@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from PIL import Image
 
-from scripts.bench import _eval_sets_ch9 as sets, library_eval_completeness as kit
+from scripts.bench import (
+    _eval_sets_ch9 as sets,
+    _eval_sets_edited as edited_sets,
+    library_eval_completeness as kit,
+)
 
 
 if TYPE_CHECKING:
@@ -253,15 +257,17 @@ def level_of(path: Path) -> float:
 def test_burst_starts_leave_three_seconds_between_bursts() -> None:
     # 30 s at 30 fps = 900 frames; a burst spans (6 - 1) x 2 = 10 frames; first start 2 s = frame 60, then every
     # 90 frames while start + 10 <= 899: 60, 150, ..., 870 (870 + 10 = 880) and 960 is past the end -> 10 bursts
-    assert sets.burst_starts(900, 30.0) == [60, 150, 240, 330, 420, 510, 600, 690, 780, 870]
-    assert sets.burst_starts(50, 30.0) == []  # a clip shorter than the first start gives none
+    assert edited_sets.burst_starts(900, 30.0) == [60, 150, 240, 330, 420, 510, 600, 690, 780, 870]
+    assert (
+        edited_sets.burst_starts(50, 30.0) == []
+    )  # a clip shorter than the first start gives none
 
 
 def test_an_edit_is_cropped_changed_and_the_same_for_the_same_seed(tmp_path: Path) -> None:
     src = jpegs(tmp_path / 'src', 1, size=64)[0]
-    sets.edit_image(src, tmp_path / 'a.jpg', seed=1)
-    sets.edit_image(src, tmp_path / 'b.jpg', seed=1)
-    sets.edit_image(src, tmp_path / 'c.jpg', seed=2)
+    edited_sets.edit_image(src, tmp_path / 'a.jpg', seed=1)
+    edited_sets.edit_image(src, tmp_path / 'b.jpg', seed=1)
+    edited_sets.edit_image(src, tmp_path / 'c.jpg', seed=2)
     assert (tmp_path / 'a.jpg').read_bytes() == (tmp_path / 'b.jpg').read_bytes()
     assert (tmp_path / 'a.jpg').read_bytes() != (tmp_path / 'c.jpg').read_bytes()
     with Image.open(tmp_path / 'a.jpg') as edit:
@@ -275,10 +281,10 @@ def edited_set(
     video = write_video(tmp_path / 'v.mp4')
     rec = Recorder()
     tree = sets.WorkTree(tmp_path / name)
-    m = sets.make_edited(
+    m = edited_sets.make_edited(
         tree,
         pool,
-        [sets.VideoSource(video, 'video')],
+        [edited_sets.VideoSource(video, 'video')],
         [SRC, sets.Source('video', 'https://example.org/v', 'CC BY-SA 4.0')],
         rec,
         seed=seed,
@@ -294,7 +300,7 @@ def test_the_edited_set_has_the_counts_the_card_asks_for(tmp_path: Path) -> None
     t = m['truth']
     frames = [f for b in t['bursts'] for f in b['frames']]
     assert len(t['bursts']) == 2  # 8 s at 10 fps: starts at 20 and 50
-    assert len(frames) == 2 * sets.BURST_LEN
+    assert len(frames) == 2 * edited_sets.BURST_LEN
     assert len(t['pairs']) == 6
     assert len(t['burst_edits']) == 3
     assert len(t['singles']) == 30 - 6 - len(frames)
@@ -310,7 +316,10 @@ def test_burst_frames_come_from_one_video_in_order(tmp_path: Path) -> None:
     root, m, _ = edited_set(tmp_path)
     for burst in m['truth']['bursts']:
         idx = [f['frame_index'] for f in burst['frames']]
-        assert idx == [burst['start_frame'] + i * sets.BURST_STRIDE for i in range(sets.BURST_LEN)]
+        assert idx == [
+            burst['start_frame'] + i * edited_sets.BURST_STRIDE
+            for i in range(edited_sets.BURST_LEN)
+        ]
         levels = [level_of(root / 'photos' / f['file']) for f in burst['frames']]
         for lv, i in zip(levels, idx, strict=True):
             assert (
@@ -334,7 +343,7 @@ def test_an_edit_carries_the_time_and_camera_of_its_original_and_another_softwar
         a, b = tags(pair['original']), tags(pair['edit'])
         assert [a[k] for k in same] == [b[k] for k in same]
         assert a['EXIF:Software'] != b['EXIF:Software']
-        assert b['EXIF:Software'] in sets.EDITORS
+        assert b['EXIF:Software'] in edited_sets.EDITORS
     for edit in t['burst_edits']:
         a, b = tags(edit['frame']), tags(edit['edit'])
         assert [a[k] for k in same] == [b[k] for k in same]
@@ -374,7 +383,7 @@ def test_a_burst_edit_belongs_to_an_inside_frame_and_names_its_neighbour(tmp_pat
     keys = set()
     for e in m['truth']['burst_edits']:
         fs = frames[e['burst']]
-        assert 1 <= e['k'] <= sets.BURST_LEN - 2
+        assert 1 <= e['k'] <= edited_sets.BURST_LEN - 2
         assert e['frame'] == fs[e['k']]['file']
         assert e['neighbour'] == fs[e['k'] + 1]['file']
         keys.add((e['burst'], e['k']))

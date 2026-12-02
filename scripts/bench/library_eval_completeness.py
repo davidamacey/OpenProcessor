@@ -44,6 +44,7 @@ from scripts.bench import (
     _eval_rows_library as library_rows,
     _eval_rows_tidy as tidy_rows,
     _eval_sets_ch9 as sets,
+    _eval_sets_edited as edited_sets,
     _eval_sets_import as import_sets,
     _eval_sets_media as media_sets,
     _eval_sets_people_text as people_sets,
@@ -171,7 +172,7 @@ VIDEO_SOURCE = sets.Source(
 )
 # Photos of the val2017 pool each set takes (disjoint: a library holding two sets must not see equal bytes twice).
 POOL_SLICES = {
-    'edited': sets.EDITED_BASE_PHOTOS,
+    'edited': edited_sets.EDITED_BASE_PHOTOS,
     'health': sets.HEALTH_PHOTOS + 1,
     'takeout': import_sets.IMPORT_PHOTOS,
     'formats': len(FORMAT_PHOTO_EXTENSIONS),
@@ -230,9 +231,9 @@ class Inputs:
         taken = {p.name for p in self.coco_2k()}
         return sorted(p for p in (self.data_root / VAL_PHOTOS).glob('*.jpg') if p.name not in taken)
 
-    def bursts(self) -> list[sets.VideoSource]:
+    def bursts(self) -> list[edited_sets.VideoSource]:
         return [
-            sets.VideoSource(self.data_root / VIDEO_CLIPS / n, VIDEO_SOURCE.name)
+            edited_sets.VideoSource(self.data_root / VIDEO_CLIPS / n, VIDEO_SOURCE.name)
             for n in BURST_CLIPS
         ]
 
@@ -277,7 +278,7 @@ def make_set(
     if name == 'folders':
         return sets.make_folders(tree, inputs.coco_2k(), COCO_SOURCE, seed)
     if name == 'edited':
-        return sets.make_edited(
+        return edited_sets.make_edited(
             tree, slices['edited'], inputs.bursts(), [COCO_SOURCE, VIDEO_SOURCE], exif, seed=seed
         )
     if name == 'takeout':
