@@ -89,6 +89,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [import_takeout_immich.md](import_takeout_immich.md) | Chapter 9 note RN9c: which fields a Google Photos Takeout export and an Immich v3.4.2 library carry (time, zone, albums, favourite, archived, description, location, people), the JSON-to-photo matching rules, the Immich API calls in order, and what an import leaves out. |
 | [decoders_and_linear_light.md](decoders_and_linear_light.md) | Chapter 9 note RN9b: the decoder, version, licence and system library for AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG and Insta360 `.insp` in the Rust engine; resampling stored renditions in linear light (method, CPU twin, measured error against a float64 reference). |
 | [offline_points_of_interest.md](offline_points_of_interest.md) | Chapter 9 note RN9a: offline place names down to a venue; Overture places, OpenStreetMap and GeoNames compared on 2,000 public geotagged photos (hit rates at 100 m and 1 km, a 100-name hand check, load size and time in PostgreSQL), licences, and the adopt decision with the gate bar for lane L-PL. |
+| [video_engine.md](video_engine.md) | Chapter 14 run RV5: the video engine on DeepStream 9.2 in C++ (decision); runtime slot add and remove, per-source seek, tracker ReID meta, grpc++ on the base image, the codec matrix of video set V with refusals, rotation and mixed sizes in one batch, arm B for stills, the licence clauses of the pinned image, and the timing rows owed to an exclusive window. |
 
 ## Related material elsewhere
 
