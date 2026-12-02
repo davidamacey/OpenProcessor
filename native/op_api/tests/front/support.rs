@@ -108,6 +108,7 @@ fn stub_router(state: StubState) -> Router {
         .route("/events", get(events))
         .route("/hold", get(hold))
         .route("/headers-out", get(headers_out))
+        .route("/session-out", get(session_out))
         .route("/accel", get(accel))
         .route("/cors-upstream", get(cors_upstream))
         .route("/status/{code}", any(status))
@@ -251,6 +252,20 @@ async fn headers_out() -> Response {
     headers.insert("keep-alive", "timeout=5".parse().unwrap());
     headers.append("set-cookie", "a=1".parse().unwrap());
     headers.append("set-cookie", "b=2".parse().unwrap());
+    response
+}
+
+/// What the Python API answers a sign-in: the session cookie and `Cache-Control: no-store`.
+async fn session_out() -> Response {
+    let mut response = "signed in".into_response();
+    let headers = response.headers_mut();
+    headers.append(
+        "set-cookie",
+        "__Host-op_session=t; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=60"
+            .parse()
+            .unwrap(),
+    );
+    headers.insert("cache-control", "no-store".parse().unwrap());
     response
 }
 

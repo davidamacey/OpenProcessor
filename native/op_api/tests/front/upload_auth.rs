@@ -197,3 +197,21 @@ async fn a_lookup_answer_without_bytes_left_means_no_limit() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_trusted_front_passes_the_clients_address_to_both_calls_and_an_untrusted_one_does_not() {
+    bounded("a_trusted_front_passes_the_clients_address", async {
+        for (trusted, want) in [("127.0.0.1", "203.0.113.9"), ("", "127.0.0.1")] {
+            let (python, control) = fake_python::start(Mode::Ok).await;
+            let front = start_front(python, &[("OP_API_TRUSTED_FRONTS", trusted)]).await;
+            let headers = [("x-forwarded-for", "203.0.113.9")];
+            let answer = post_as(&front, &upload_path("p308"), &headers, form()).await;
+            assert_eq!(answer.status, StatusCode::OK);
+            let check = control.checks.lock().unwrap()[0].1.clone();
+            let committed = control.uploaded_headers.lock().unwrap()[0].clone();
+            assert_eq!(check["x-forwarded-for"], want, "{trusted:?}");
+            assert_eq!(committed["x-forwarded-for"], want, "{trusted:?}");
+        }
+    })
+    .await;
+}

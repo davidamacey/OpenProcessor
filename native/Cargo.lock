@@ -2759,6 +2759,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "ipnet",
  "object_store",
  "op_config",
  "op_ingest",
