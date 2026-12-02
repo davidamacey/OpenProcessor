@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Review sheets and the validator of the curated identity references (``identity_references.py``).
+
+The coordinator runs a Haiku judge over the sheets; nothing here opens a model.
+
+    # review sheets for the identities of a prepared work folder that the curated file does not hold yet
+    python -I scripts/bench/identity_references_review.py sheets --work <dir> --faces <commons_faces.npz> \
+        --images <commons_faces folder> --references <identity_references.json> --out <sheets dir>
+
+``sheets`` writes ``NN_<identity>.jpg`` per identity (the proposed REFERENCE face first, then the faces linked to it,
+each under its Commons file title), ``template.jsonl`` (one line per identity: the proposed ``path`` and ``box``, the
+evidence, ``verdict`` and ``override`` left null), ``rules.txt`` and ``judge_jobs.json`` (one job per sheet:
+``identity``, ``sheet``, ``question``). A judge workflow like ``plan_hub/tools/setv_judge`` reads the jobs, looks at
+each sheet and writes ``verdict`` (``verified``, ``mixed``, ``wrong_person``) into that identity's template line.
+
+    python -I scripts/bench/identity_references_review.py validate --faces <commons_faces.npz> \
+        --filled <sheets dir>/template.jsonl --references <identity_references.json> \
+        --verified-by "<who or which workflow judged>"
+
+adds the ``verified`` lines to the curated file (created when absent). A weak proposal (see
+``identity_references.propose``) is added only when its line carries an ``override`` sentence that says why the face is
+right anyway. Then stamp a prepared work folder (its manifests get the verified boxes and ``references``):
+
+    python -I scripts/bench/identity_references_review.py apply --work <dir> --faces <commons_faces.npz> \
+        --references <identity_references.json>
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench import exclusion_truth_sheets as sheets, identity_references as refs
+
+
+COLUMNS = 4
+TITLE_CHARS = 28
+PROBLEMS_SHOWN = 20
+MANIFESTS = ('manifest.json', 'life_manifest.json')
+
+
+def _tile(images: Path, path: str, box: list[float], label: str, mark: bool) -> Image.Image:
+    tile = sheets._crop(images / path, tuple(box))  # type: ignore[arg-type]
+    draw = ImageDraw.Draw(tile)
+    draw.rectangle((0, 0, tile.width, 22), fill=(0, 0, 0))
+    draw.text((3, 2), label, fill=(255, 255, 0) if mark else (255, 255, 255), font=sheets._font(16))
+    return tile
+
+
+def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dict[str, int]:
+    """One sheet per proposal, ``template.jsonl``, ``rules.txt`` and ``judge_jobs.json`` in ``out``."""
+    out.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = []
+    jobs: list[dict[str, str]] = []
+    for number, p in enumerate(proposals, start=1):
+        name = f'{number:02d}_{sheets.slug(p.identity)}.jpg'
+        tiles = [
+            _tile(
+                images,
+                path,
+                box,
+                ('REFERENCE ' if n == 0 else '') + PurePosixPath(path).stem[:TITLE_CHARS],
+                n == 0,
+            )
+            for n, (path, box) in enumerate(zip(p.linked_paths, p.linked_boxes, strict=True))
+            if n < refs.SHEET_FACES
+        ]
+        sheets.grid(tiles, COLUMNS, sheets.REF_TILE, p.identity).save(out / name, quality=88)
+        lines.append(
+            json.dumps(
+                {
+                    'identity': p.identity,
+                    'path': p.path,
+                    'box': p.box,
+                    'sheet': name,
+                    'linked': p.linked,
+                    'with_faces': p.with_faces,
+                    'photos': p.photos,
+                    'title_support': p.title_support,
+                    'weak': p.weak,
+                    'verdict': None,
+                    'override': None,
+                }
+            )
+        )
+        jobs.append({'identity': p.identity, 'sheet': name, 'question': refs.QUESTION})
+    (out / 'template.jsonl').write_text('\n'.join(lines))
+    (out / 'judge_jobs.json').write_text(json.dumps(jobs, indent=2))
+    (out / 'rules.txt').write_text(
+        f'verdict: {", ".join(refs.VERDICTS)}\n{refs.QUESTION}\n'
+        'override: a sentence, only for a proposal marked weak that is right anyway\n'
+    )
+    return {'sheets': len(proposals)}
+
+
+def validate(
+    faces: Path,
+    filled: list[dict[str, Any]],
+    existing: dict[str, refs.Reference],
+    verified_by: str,
+    today: date,
+) -> tuple[dict[str, refs.Reference], list[str]]:
+    """The curated references with the verified lines added, and every problem of the filled template.
+
+    The evidence is computed again from the extraction, never read from the template."""
+    problems: list[str] = []
+    current = {
+        p.identity: p
+        for p in refs.propose(faces, [str(r['identity']) for r in filled if r.get('identity')])
+    }
+    merged = dict(existing)
+    for number, row in enumerate(filled, start=1):
+        who, verdict = row.get('identity'), row.get('verdict')
+        where = f'line {number} ({who})'
+        if verdict not in refs.VERDICTS:
+            problems.append(f'{where}: verdict must be one of {", ".join(refs.VERDICTS)}')
+            continue
+        if verdict != 'verified':
+            continue
+        p = current.get(str(who))
+        if p is None:
+            problems.append(f'{where}: the extraction has no usable face for it')
+            continue
+        if not _same(row, p):
+            problems.append(f'{where}: the template is from another extraction')
+            continue
+        override = row.get('override')
+        if p.weak and not (isinstance(override, str) and override.strip()):
+            problems.append(f'{where}: weak proposal ({"; ".join(p.weak)}) needs an override')
+            continue
+        merged[p.identity] = refs.Reference(
+            p.identity,
+            p.path,
+            (p.box[0], p.box[1], p.box[2], p.box[3]),
+            verified_by,
+            today.isoformat(),
+            override.strip() if isinstance(override, str) and override.strip() else None,
+        )
+    return merged, problems
+
+
+def _same(row: dict[str, Any], p: refs.Proposal) -> bool:
+    box = row.get('box')
+    return (
+        row.get('path') == p.path
+        and isinstance(box, list)
+        and len(box) == 4
+        and all(abs(a - b) < sheets.MATCH_TOLERANCE for a, b in zip(box, p.box, strict=True))
+    )
+
+
+def apply(work: Path, faces: Path, references_file: Path) -> dict[str, Any]:
+    """Give every manifest of ``work`` the verified boxes and the ``references`` stamp; the stamp lists the
+    identities with no usable reference."""
+    curated = refs.load(references_file)
+    digest = hashlib.sha256(references_file.read_bytes()).hexdigest()
+    summary: dict[str, Any] = {}
+    for name in MANIFESTS:
+        path = work / name
+        if not path.is_file():
+            continue
+        manifest = json.loads(path.read_text())
+        boxes, refused = refs.boxes_by_references(faces, manifest['photos'], curated)
+        for p in manifest['photos']:
+            if p['file'] in boxes:
+                p['main_box'] = boxes[p['file']]
+        manifest['references'] = {
+            'file': references_file.name,
+            'sha256': digest,
+            'refused': refused,
+        }
+        path.write_text(json.dumps(manifest))
+        summary[name] = {'refused': refused}
+    return summary
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest='command', required=True)
+    for name in ('sheets', 'validate', 'apply'):
+        p = sub.add_parser(name)
+        p.add_argument('--faces', type=Path, required=True, help='the stored face extraction')
+        p.add_argument('--references', type=Path, required=True, help='identity_references.json')
+    sub.choices['sheets'].add_argument('--work', type=Path, required=True)
+    sub.choices['sheets'].add_argument('--images', type=Path, required=True)
+    sub.choices['sheets'].add_argument('--out', type=Path, required=True)
+    sub.choices['validate'].add_argument('--filled', type=Path, required=True)
+    sub.choices['validate'].add_argument('--verified-by', required=True)
+    sub.choices['apply'].add_argument('--work', type=Path, required=True)
+    return ap
+
+
+def _load_if_present(path: Path) -> dict[str, refs.Reference]:
+    return refs.load(path) if path.is_file() else {}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.command == 'apply':
+            print(json.dumps(apply(args.work, args.faces, args.references)))
+            return 0
+        existing = _load_if_present(args.references)
+        if args.command == 'sheets':
+            manifest = json.loads((args.work / 'manifest.json').read_text())
+            wanted = {p['identity'] for p in manifest['photos'] if p.get('identity')} - set(
+                existing
+            )
+            print(json.dumps(write_sheets(refs.propose(args.faces, wanted), args.images, args.out)))
+            return 0
+        filled = [json.loads(line) for line in args.filled.read_text().splitlines() if line]
+        merged, problems = validate(
+            args.faces, filled, existing, args.verified_by, datetime.now(UTC).date()
+        )
+        if problems:
+            print(f'{len(problems)} problems; first {PROBLEMS_SHOWN}:', file=sys.stderr)
+            print('\n'.join(f'  {x}' for x in problems[:PROBLEMS_SHOWN]), file=sys.stderr)
+            return 1
+        refs.dump(merged.values(), args.references)
+        print(json.dumps({'curated': len(merged), 'added': len(merged) - len(existing)}))
+    except refs.ReferencesError as bad:
+        print(bad, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
