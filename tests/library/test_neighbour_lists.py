@@ -28,6 +28,7 @@ SESSION = cast('Any', None)
 ENCODER = search.TextEncoder(lambda _space: None, None)
 UUIDS = {key: uuid.UUID(int=key) for key in (10, 20, 30, 40)}
 WIRE = {key: to_wire(u) for key, u in UUIDS.items()}
+KINDS = {30: 'video'}
 
 
 @asynccontextmanager
@@ -79,7 +80,12 @@ def _ranked(monkeypatch: pytest.MonkeyPatch, keys: list[int], *, bounded: bool =
     monkeypatch.setattr(search, 'project_tx', _tx)
     monkeypatch.setattr(search.timeline, 'scope_for', scope_for)
     monkeypatch.setattr(search.timeline, 'photo_key', photo_key)
+
+    async def pin_media_kinds(_s: Any, photo_keys: list[int]) -> dict[int, str]:
+        return {k: KINDS.get(k, 'photo') for k in photo_keys}
+
     monkeypatch.setattr(search, 'pin_image_ids', pin_image_ids)
+    monkeypatch.setattr(search, 'pin_media_kinds', pin_media_kinds)
 
 
 @pytest.mark.asyncio
@@ -101,6 +107,15 @@ async def test_a_search_steps_through_its_ranked_list(
     assert got.before == ([] if previous is None else [WIRE[previous]])
     assert got.after == ([] if following is None else [WIRE[following]])
     assert (got.position, got.total, got.total_capped) == (position, 3, False)
+
+
+@pytest.mark.asyncio
+async def test_a_search_says_which_neighbour_is_a_video(monkeypatch: pytest.MonkeyPatch) -> None:
+    _ranked(monkeypatch, [10, 20, 30])
+    got = await search.search_neighbours(
+        SESSION, PROJECT, WIRE[20], NeighboursQuery(context='search', q='beach'), ENCODER
+    )
+    assert (got.before_kinds, got.after_kinds) == (['photo'], ['video'])
 
 
 @pytest.mark.asyncio
@@ -169,7 +184,7 @@ def _track(
 
     async def photos_along(_s: Any, _p: Any, **kw: Any) -> list[dict[str, Any]]:
         seen['along'] = kw
-        return [{'image_id': UUIDS[k]} for k in along]
+        return [{'image_id': UUIDS[k], 'media_kind': KINDS.get(k, 'photo')} for k in along]
 
     monkeypatch.setattr(neighbours, 'track_by_id', track_by_id)
     monkeypatch.setattr(neighbours, 'photos_along', photos_along)
@@ -187,6 +202,7 @@ async def test_a_track_steps_through_the_photos_taken_along_it(
     assert (got.before, got.after, got.position) == ([WIRE[10]], [WIRE[30]], 1)
     assert (got.total, got.total_capped) == (3, False)
     assert seen['track'] == track
+    assert (got.before_kinds, got.after_kinds) == (['photo'], ['video'])
     assert seen['along']['box'] == (1.0, 2.0, 3.0, 4.0)  # the box and span of the track's own page
     ends = await neighbours.track_neighbours(SESSION, PROJECT, WIRE[10], to_wire(track), 1)
     assert (ends.before, ends.position) == ([], 0)

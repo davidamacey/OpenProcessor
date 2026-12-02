@@ -3094,7 +3094,7 @@ export interface Track {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
   line: TrackLine;
   points: TrackPoint[];
   next_points_cursor: string | null;
@@ -3112,7 +3112,7 @@ export interface TrackCard {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
 }
 
 export interface TrackLine {
@@ -3269,7 +3269,7 @@ export interface Understood {
 }
 
 export interface VideoAlong {
-  video_id: string;
+  image_id: string;
   file_name: string;
   start_utc: string;
   duration_s: number | null;
@@ -3307,7 +3307,7 @@ export interface VideoClipState {
 }
 
 export interface VideoDetail {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   start_utc: string | null;
@@ -3388,7 +3388,7 @@ export interface VideoPersonSpan {
 }
 
 export interface VideoRow {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   duration_s: number | null;
@@ -3397,7 +3397,7 @@ export interface VideoRow {
 }
 
 export interface VideoTrack {
-  video_id: string;
+  image_id: string;
   track_id: string | null;
   source_kind: string | null;
   state: string;

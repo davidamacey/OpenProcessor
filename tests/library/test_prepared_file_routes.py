@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}/remux`` and ``.../hls/...``: ranges, headers, the 404 before a key is built, and the
+"""``GET {L}/videos/{image_id}/remux`` and ``.../hls/...``: ranges, headers, the 404 before a key is built, and the
 503 a player retries while the job is alive (RFC 8216 playlists; hls.js retries a 5xx, not a 4xx).
 
 The routes run on a bare app over a real database and a temporary store (``_playback_app``).

@@ -28920,6 +28920,7 @@
             "device": "Garmin",
             "end_utc": "2019-06-14T17:30:00Z",
             "file_name": "lisbon.gpx",
+            "image_id": null,
             "line": {
               "coordinates": [
                 [
@@ -28956,8 +28957,7 @@
             "source_label": "GPX file",
             "start_utc": "2019-06-14T08:00:00Z",
             "title": "GPS track of June 14, 2019",
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
-            "video_id": null
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
         "properties": {
@@ -28989,6 +28989,18 @@
           "file_name": {
             "title": "File Name",
             "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Image Id"
           },
           "line": {
             "$ref": "#/components/schemas/TrackLine"
@@ -29044,18 +29056,6 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The video this track was read from; null for a GPX track.",
-            "title": "Video Id"
           }
         },
         "required": [
@@ -29069,7 +29069,7 @@
           "end_utc",
           "n_points",
           "bbox",
-          "video_id",
+          "image_id",
           "line",
           "points",
           "next_points_cursor",
@@ -29091,13 +29091,13 @@
             "device": "Garmin",
             "end_utc": "2019-06-14T17:30:00Z",
             "file_name": "lisbon.gpx",
+            "image_id": null,
             "n_points": 2400,
             "source_kind": "gpx",
             "source_label": "GPX file",
             "start_utc": "2019-06-14T08:00:00Z",
             "title": "GPS track of June 14, 2019",
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
-            "video_id": null
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
         "properties": {
@@ -29130,6 +29130,18 @@
             "title": "File Name",
             "type": "string"
           },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Image Id"
+          },
           "n_points": {
             "title": "N Points",
             "type": "integer"
@@ -29156,18 +29168,6 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The video this track was read from; null for a GPX track.",
-            "title": "Video Id"
           }
         },
         "required": [
@@ -29181,7 +29181,7 @@
           "end_utc",
           "n_points",
           "bbox",
-          "video_id"
+          "image_id"
         ],
         "title": "TrackCard",
         "type": "object"
@@ -29330,9 +29330,9 @@
               {
                 "duration_s": 245.3,
                 "file_name": "drone-flight.mp4",
+                "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
                 "offset_s": 312.0,
-                "start_utc": "2026-06-14T08:12:00Z",
-                "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+                "start_utc": "2026-06-14T08:12:00Z"
               }
             ]
           }
@@ -29438,13 +29438,13 @@
                 "device": "Garmin",
                 "end_utc": "2019-06-14T17:30:00Z",
                 "file_name": "lisbon.gpx",
+                "image_id": null,
                 "n_points": 2400,
                 "source_kind": "gpx",
                 "source_label": "GPX file",
                 "start_utc": "2019-06-14T08:00:00Z",
                 "title": "GPS track of June 14, 2019",
-                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
-                "video_id": null
+                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
               }
             ]
           }
@@ -30483,9 +30483,9 @@
           {
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "offset_s": 312.0,
-            "start_utc": "2026-06-14T08:12:00Z",
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+            "start_utc": "2026-06-14T08:12:00Z"
           }
         ],
         "properties": {
@@ -30504,6 +30504,10 @@
             "title": "File Name",
             "type": "string"
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "offset_s": {
             "description": "The video start minus the track start, in seconds.",
             "title": "Offset S",
@@ -30512,14 +30516,10 @@
           "start_utc": {
             "title": "Start Utc",
             "type": "string"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "start_utc",
           "duration_s",
@@ -30846,6 +30846,7 @@
               "start_s": 71.0,
               "words": "The best 8 seconds, from 1:11."
             },
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "objects": [
               {
                 "class_name": "dog",
@@ -30894,7 +30895,6 @@
               "start_s": 3.0,
               "words": "Keeps 0:03 to 0:18."
             },
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "width": 2160
           }
         ],
@@ -31001,6 +31001,10 @@
             "default": null,
             "description": "The best span of the video; null until chosen."
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "objects": {
             "description": "The object classes found in the video, most seen first; at most 50.",
             "items": {
@@ -31106,10 +31110,6 @@
             "default": null,
             "description": "The span the person kept; null when never trimmed."
           },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
-          },
           "width": {
             "anyOf": [
               {
@@ -31124,7 +31124,7 @@
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "taken_local",
           "start_utc",
@@ -31552,8 +31552,8 @@
             "duration_s": 12.4,
             "file_name": "IMG_0100.MOV",
             "has_track": false,
-            "taken_local": "2019-06-14T18:30:00",
-            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "taken_local": "2019-06-14T18:30:00"
           }
         ],
         "properties": {
@@ -31587,6 +31587,10 @@
             "title": "Has Track",
             "type": "boolean"
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "taken_local": {
             "anyOf": [
               {
@@ -31597,14 +31601,10 @@
               }
             ],
             "title": "Taken Local"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "taken_local",
           "duration_s",
@@ -31629,6 +31629,7 @@
             "covered_to_s": 245.0,
             "empty_title": "",
             "gap_note": "No position was recorded at this moment.",
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "interpolate": true,
             "no_map_note": "The video still plays.",
             "no_map_title": "No map for this library",
@@ -31660,8 +31661,7 @@
             "source_label": "GPS from the video",
             "state": "ok",
             "thinned": false,
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
         "properties": {
@@ -31721,6 +31721,10 @@
           "gap_note": {
             "description": "The served sentence for a moment outside every segment.",
             "title": "Gap Note",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
             "type": "string"
           },
           "interpolate": {
@@ -31812,14 +31816,10 @@
               }
             ],
             "title": "Track Id"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "track_id",
           "source_kind",
           "state",
@@ -32077,8 +32077,8 @@
                 "duration_s": 12.4,
                 "file_name": "IMG_0100.MOV",
                 "has_track": false,
-                "taken_local": "2019-06-14T18:30:00",
-                "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "taken_local": "2019-06-14T18:30:00"
               }
             ]
           }

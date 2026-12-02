@@ -16,7 +16,7 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=35 * 60,
         max_queue_wait_s=15 * 60,
         exclusive_group='library_video_remux',
-        exclusive_scope='video_id',
+        exclusive_scope='image_id',
     ),
     # Deployment-wide, on the remux queue because it removes files and only the media workers
     # mount the store read-write; the periodic tick starts it every 10 minutes.
@@ -43,7 +43,7 @@ KINDS: tuple[JobKind, ...] = (
         # one transcode ahead at concurrency 1 must not fail the next by the reaper's queue-wait rule
         max_queue_wait_s=2 * 60 * 60 + 10 * 60,
         exclusive_group='library_video_transcode',
-        exclusive_scope='video_id',
+        exclusive_scope='image_id',
         gpu_affinity='none',
     ),
 )

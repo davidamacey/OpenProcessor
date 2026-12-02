@@ -63096,6 +63096,18 @@
             "title": "File Name",
             "type": "string"
           },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Image Id"
+          },
           "line": {
             "$ref": "#/components/schemas/TrackLine"
           },
@@ -63150,18 +63162,6 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The video this track was read from; null for a GPX track.",
-            "title": "Video Id"
           }
         },
         "required": [
@@ -63175,7 +63175,7 @@
           "end_utc",
           "n_points",
           "bbox",
-          "video_id",
+          "image_id",
           "line",
           "points",
           "next_points_cursor",
@@ -63235,6 +63235,18 @@
             "title": "File Name",
             "type": "string"
           },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Image Id"
+          },
           "n_points": {
             "title": "N Points",
             "type": "integer"
@@ -63261,18 +63273,6 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
-          },
-          "video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The video this track was read from; null for a GPX track.",
-            "title": "Video Id"
           }
         },
         "required": [
@@ -63286,7 +63286,7 @@
           "end_utc",
           "n_points",
           "bbox",
-          "video_id"
+          "image_id"
         ],
         "title": "TrackCard",
         "type": "object"
@@ -63401,9 +63401,9 @@
               {
                 "duration_s": 245.3,
                 "file_name": "drone-flight.mp4",
+                "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
                 "offset_s": 312.0,
-                "start_utc": "2026-06-14T08:12:00Z",
-                "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+                "start_utc": "2026-06-14T08:12:00Z"
               }
             ]
           }
@@ -65829,9 +65829,9 @@
           {
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "offset_s": 312.0,
-            "start_utc": "2026-06-14T08:12:00Z",
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+            "start_utc": "2026-06-14T08:12:00Z"
           }
         ],
         "properties": {
@@ -65850,6 +65850,10 @@
             "title": "File Name",
             "type": "string"
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "offset_s": {
             "description": "The video start minus the track start, in seconds.",
             "title": "Offset S",
@@ -65858,14 +65862,10 @@
           "start_utc": {
             "title": "Start Utc",
             "type": "string"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "start_utc",
           "duration_s",
@@ -66085,6 +66085,7 @@
               "start_s": 71.0,
               "words": "The best 8 seconds, from 1:11."
             },
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "objects": [
               {
                 "class_name": "dog",
@@ -66132,7 +66133,6 @@
               "start_s": 3.0,
               "words": "Keeps 0:03 to 0:18."
             },
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "width": 2160
           }
         ],
@@ -66237,6 +66237,10 @@
             ],
             "description": "The best span of the video; null until chosen."
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "objects": {
             "description": "The object classes found in the video, most seen first; at most 50.",
             "items": {
@@ -66339,10 +66343,6 @@
             ],
             "description": "The span the person kept; null when never trimmed."
           },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
-          },
           "width": {
             "anyOf": [
               {
@@ -66357,7 +66357,7 @@
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "taken_local",
           "start_utc",
@@ -66584,8 +66584,8 @@
             "duration_s": 12.4,
             "file_name": "IMG_0100.MOV",
             "has_track": false,
-            "taken_local": "2019-06-14T18:30:00",
-            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "taken_local": "2019-06-14T18:30:00"
           }
         ],
         "properties": {
@@ -66619,6 +66619,10 @@
             "title": "Has Track",
             "type": "boolean"
           },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
           "taken_local": {
             "anyOf": [
               {
@@ -66629,14 +66633,10 @@
               }
             ],
             "title": "Taken Local"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "file_name",
           "taken_local",
           "duration_s",
@@ -66661,6 +66661,7 @@
             "covered_to_s": 245.0,
             "empty_title": "",
             "gap_note": "No position was recorded at this moment.",
+            "image_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
             "interpolate": true,
             "no_map_note": "The video still plays.",
             "no_map_title": "No map for this library",
@@ -66692,8 +66693,7 @@
             "source_label": "GPS from the video",
             "state": "ok",
             "thinned": false,
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
-            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
           }
         ],
         "properties": {
@@ -66753,6 +66753,10 @@
           "gap_note": {
             "description": "The served sentence for a moment outside every segment.",
             "title": "Gap Note",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
             "type": "string"
           },
           "interpolate": {
@@ -66844,14 +66848,10 @@
               }
             ],
             "title": "Track Id"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
           }
         },
         "required": [
-          "video_id",
+          "image_id",
           "track_id",
           "source_kind",
           "state",
@@ -67074,8 +67074,8 @@
                 "duration_s": 12.4,
                 "file_name": "IMG_0100.MOV",
                 "has_track": false,
-                "taken_local": "2019-06-14T18:30:00",
-                "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "taken_local": "2019-06-14T18:30:00"
               }
             ]
           }
@@ -107493,17 +107493,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}": {
+    "/curation/projects/{project}/library/videos/{image_id}": {
       "get": {
         "description": "One video: its size as displayed, codec words, the types the player tests, and the track the map\nuses. 404 for an id this library does not hold.",
-        "operationId": "get_video_route_curation_projects__project__library_videos__video_id__get",
+        "operationId": "get_video_route_curation_projects__project__library_videos__image_id__get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107546,17 +107546,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/file": {
+    "/curation/projects/{project}/library/videos/{image_id}/file": {
       "get": {
         "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. Behind\nCropwright's nginx the answer is empty with an `X-Accel-Redirect` and nginx sends the bytes and the\nranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file\nis gone.",
-        "operationId": "get_video_file_route_curation_projects__project__library_videos__video_id__file_get",
+        "operationId": "get_video_file_route_curation_projects__project__library_videos__image_id__file_get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107592,17 +107592,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/hls/index.m3u8": {
+    "/curation/projects/{project}/library/videos/{image_id}/hls/index.m3u8": {
       "get": {
         "description": "The HLS playlist: every segment listed from the first second, `#EXT-X-ENDLIST` at the end, so a\nplayer plays it from 0 with the true duration. 404 until the job has written it.",
-        "operationId": "get_video_hls_playlist_route_curation_projects__project__library_videos__video_id__hls_index_m3u8_get",
+        "operationId": "get_video_hls_playlist_route_curation_projects__project__library_videos__image_id__hls_index_m3u8_get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107638,17 +107638,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/hls/{name}": {
+    "/curation/projects/{project}/library/videos/{image_id}/hls/{name}": {
       "get": {
         "description": "`init.mp4` or one `seg_NNNNN.m4s`. A part the job has not written yet answers 503 with\n`Retry-After` while the job is alive (a player retries a 5xx) and 404 once it is not; any other\nname is 404.",
-        "operationId": "get_video_hls_file_route_curation_projects__project__library_videos__video_id__hls__name__get",
+        "operationId": "get_video_hls_file_route_curation_projects__project__library_videos__image_id__hls__name__get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107693,17 +107693,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/playback": {
+    "/curation/projects/{project}/library/videos/{image_id}/playback": {
       "get": {
         "description": "How to play this video for what the browser said it can play: the original as it is, a remux,\nor an HLS version made on the server's graphics card, with the state of that version and a served\nsentence. Writes nothing. 404 for an id this library does not hold.",
-        "operationId": "get_playback_route_curation_projects__project__library_videos__video_id__playback_get",
+        "operationId": "get_playback_route_curation_projects__project__library_videos__image_id__playback_get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107787,14 +107787,14 @@
       },
       "post": {
         "description": "Start the preparation of `remux` or `transcode`, or join the one that is running (a repeat\nstarts nothing new), and record that the video is being played so the cache keeps it. A mode the\nrules refuse answers the `none` plan and starts nothing. 404 for an id this library does not hold.",
-        "operationId": "post_playback_route_curation_projects__project__library_videos__video_id__playback_post",
+        "operationId": "post_playback_route_curation_projects__project__library_videos__image_id__playback_post",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107847,17 +107847,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/remux": {
+    "/curation/projects/{project}/library/videos/{image_id}/remux": {
       "get": {
         "description": "The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the\noriginal's file route. 404 until the version is ready.",
-        "operationId": "get_video_remux_route_curation_projects__project__library_videos__video_id__remux_get",
+        "operationId": "get_video_remux_route_curation_projects__project__library_videos__image_id__remux_get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },
@@ -107893,17 +107893,17 @@
         ]
       }
     },
-    "/curation/projects/{project}/library/videos/{video_id}/track": {
+    "/curation/projects/{project}/library/videos/{image_id}/track": {
       "get": {
         "description": "Where the video was, on the video's own timeline: the positions in seconds from its start, split\nwhere the recording has holes and thinned to a bound, with the served sentences for a missing route.\nThe track is the video's own, else the GPX track that covers its time the most.",
-        "operationId": "get_video_track_route_curation_projects__project__library_videos__video_id__track_get",
+        "operationId": "get_video_track_route_curation_projects__project__library_videos__image_id__track_get",
         "parameters": [
           {
             "in": "path",
-            "name": "video_id",
+            "name": "image_id",
             "required": true,
             "schema": {
-              "title": "Video Id",
+              "title": "Image Id",
               "type": "string"
             }
           },

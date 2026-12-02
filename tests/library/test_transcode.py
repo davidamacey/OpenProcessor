@@ -338,7 +338,7 @@ def test_the_transcode_kind_runs_on_the_gpu_queue_one_at_a_time_per_video() -> N
     kind = KINDS['library_video_transcode']
     assert kind.queue == TaskQueues.MEDIA_TRANSCODE
     assert kind.gpu_affinity == 'none'
-    assert (kind.exclusive_group, kind.exclusive_scope) == ('library_video_transcode', 'video_id')
+    assert (kind.exclusive_group, kind.exclusive_scope) == ('library_video_transcode', 'image_id')
     assert kind.project_scope == 'project'
     assert (kind.soft_limit_s, kind.hard_limit_s, kind.max_queue_wait_s) == (7200, 7500, 7800)
     assert kind.soft_limit_s == transcode.SOFT_LIMIT_S
@@ -413,10 +413,10 @@ def make_world(pg_env: Any, **columns: Any) -> tuple[Any, ...]:
         'duration_s': 18.0,
         **columns,
     }
-    video_key, video_id = seed_video(pg_env, project, **columns)
+    video_key, image_id = seed_video(pg_env, project, **columns)
     playable = seed_playable(pg_env, project, video_key, mode='transcode', job_id=job_id)
-    ctx = FakeJobContext(project, job_id, {'video_id': str(video_id), 'mode': 'transcode'})
-    return pg_env, project, video_key, video_id, playable, ctx
+    ctx = FakeJobContext(project, job_id, {'image_id': str(image_id), 'mode': 'transcode'})
+    return pg_env, project, video_key, image_id, playable, ctx
 
 
 @pytest.fixture
@@ -424,8 +424,8 @@ def world(pg_env, bound_async_engine):
     return make_world(pg_env)
 
 
-def folder_path(store: RootedStore, video_id: uuid.UUID, playable: int) -> Path:
-    key = video_keys.playable_folder(PROJECT_KEY, video_id, 'transcode', playable)
+def folder_path(store: RootedStore, image_id: uuid.UUID, playable: int) -> Path:
+    key = video_keys.playable_folder(PROJECT_KEY, image_id, 'transcode', playable)
     return store.local_path_for(key)
 
 
@@ -441,10 +441,10 @@ def execute(world: Any, store: RootedStore, runner: Runner, *, nvdec: bool = Fal
 def test_a_transcode_writes_the_vod_playlist_first_then_replaces_it_and_the_row_is_ready(
     world, store
 ) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     runner = Runner()
     outcome = execute(world, store, runner)
-    folder = folder_path(store, video_id, playable)
+    folder = folder_path(store, image_id, playable)
     assert sorted(p.name for p in folder.iterdir()) == [
         'ffmpeg.m3u8',
         'index.m3u8',
@@ -483,14 +483,14 @@ def test_the_row_stops_waiting_when_the_job_starts_and_the_run_gets_the_cancel_f
 def test_a_failed_run_removes_the_folder_stores_a_closed_reason_and_fails_the_job(
     world, store
 ) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     runner = Runner(('fail', 'x.mov: Invalid data found /data/store/projects/7/secret', 2))
     with pytest.raises(JobFailedError) as failed:
         execute(world, store, runner)  # no hardware decode: no retry
     assert failed.value.code == 'unsupported_input'
     assert '/' not in str(failed.value)
     assert len(runner.calls) == 1
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     row = playable_row(pg, playable)
     assert (row['state'], row['failure'], row['bytes']) == ('failed', 'unsupported_input', 0)
 
@@ -550,14 +550,14 @@ def test_a_timeout_is_stored_as_timeout_and_a_cancel_ends_the_job_quietly(world,
 
 @pytest.mark.db
 def test_a_cancelled_run_removes_the_folder(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
 
     def cancelled(argv: list[str], **kwargs: Any) -> ffmpeg.RunResult:
         (Path(argv[-1]).parent / 'seg_00000.m4s').write_bytes(b'x')
         return ffmpeg.RunResult(-15, '', False, True)
 
     assert execute(world, store, cancelled) == {'cancelled': True}  # type: ignore[arg-type]
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable)['failure'] == 'cancelled'
 
 
@@ -585,25 +585,25 @@ def test_a_missing_original_fails_the_row_as_unreadable_without_a_run(
 
 @pytest.mark.db
 def test_a_row_replaced_while_the_job_waited_is_left_alone(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     sql(
         pg, 'UPDATE video_playables SET job_id = %s WHERE playable_key = %s', uuid.uuid4(), playable
     )
     runner = Runner()
     assert 'skipped' in execute(world, store, runner)
     assert runner.calls == []
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
 
 
 @pytest.mark.db
 def test_a_row_replaced_while_the_job_ran_removes_the_jobs_own_folder(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     runner = Runner()
     runner.on_start = lambda: sql(
         pg, 'DELETE FROM video_playables WHERE playable_key = %s', playable
     )
     execute(world, store, runner)
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable) is None
 
 

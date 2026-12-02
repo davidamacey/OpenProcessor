@@ -111,15 +111,19 @@ async def register_space(
     vector_index: VectorIndexSpec | None = None,
     ready_engines: Mapping[str, Mapping[str, Any]] | None = None,
     ensure_loaded: EnsureLoaded | None = None,
+    switch: bool = False,
 ) -> repo.SpaceRow:
     """Create a ``pending`` space. A new space is never primary: the flip makes it so.
+
+    ``switch`` is the library's encoder switch: it makes the video-frame space of the new encoder too (no
+    other call registers a video-frame or face space by hand).
 
     ``ensure_loaded(names)`` runs outside any transaction, before the registry's answer is read:
     it refuses a model the server is not serving (loading, failed, missing) with its own code.
     """
     if role is Role.PRIMARY:
         raise EmbeddingSpaceError('embedding_space_role_invalid', 'a new space is not primary')
-    if target in (Target.FACE, Target.VIDEO_FRAME):
+    if target is Target.FACE or (target is Target.VIDEO_FRAME and not switch):
         raise EmbeddingSpaceError(
             'embedding_space_target_fixed',
             f'the {target.value.replace("_", "-")} space is made with a library project and is not '

@@ -114,6 +114,14 @@ class ImportPhotos(PhotoKeys):
 
 
 @dataclass(frozen=True)
+class ClipPhotos(PhotoKeys):
+    """The photos of videos that were registered as library items and turned out to be the clip of a
+    Live Photo (its still arrived after them): they go as items, with their derived files, and leave no
+    tombstone. The file stays: it is a member of the still, and the member's row is written before this
+    runs, so the file step finds a row that still names the file."""
+
+
+@dataclass(frozen=True)
 class ErasureResult:
     """The served answer of a job, summed over its rows; ``TrashEmptyJobResult`` is built from it."""
 
@@ -261,7 +269,7 @@ async def _photo_chunk(
                 await repo.finish_chunk(session, project.id, row.id, counts, [])
             return dataclasses.replace(row, counts=counts), more
         rows, entries = await _erase_rows(
-            session, project, keys, tombstone=not isinstance(subject, ImportPhotos)
+            session, project, keys, tombstone=not isinstance(subject, ImportPhotos | ClipPhotos)
         )
         for name, n in (
             ('photos', len(rows.photo_keys)),

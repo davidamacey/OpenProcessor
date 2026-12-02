@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from src.clients.storage.roots import RootedStore
 
 PROJECT_KEY = 7
-VIDEO_ID = uuid.UUID(int=0x5EED)
+IMAGE_ID = uuid.UUID(int=0x5EED)
 PLAYABLE_KEY = 3
 ORIGINAL_KEY = 'store/projects/7/originals/ab/abcdef0123'
 ORIGINAL = b'the kept original, as stored'
@@ -49,7 +49,7 @@ class Ctx:
 
     job_id = uuid.UUID(int=1)
     project_id = uuid.UUID(int=2)
-    params: ClassVar[dict[str, str]] = {'video_id': str(VIDEO_ID)}
+    params: ClassVar[dict[str, str]] = {'image_id': str(IMAGE_ID)}
 
     def cancelled(self) -> bool:
         return False
@@ -98,11 +98,11 @@ def playable(path: str = ORIGINAL_KEY, *, duration: float | None = 18.0) -> repo
         size_bytes=len(ORIGINAL),
         duration_s=duration,
     )
-    return repo.JobPlayable(PLAYABLE_KEY, 1, VIDEO_ID, path, 'present', facts)
+    return repo.JobPlayable(PLAYABLE_KEY, 1, IMAGE_ID, path, 'present', facts)
 
 
 def folder_of(mode: str) -> str:
-    return video_keys.playable_folder(PROJECT_KEY, VIDEO_ID, mode, PLAYABLE_KEY)
+    return video_keys.playable_folder(PROJECT_KEY, IMAGE_ID, mode, PLAYABLE_KEY)
 
 
 def s3_key(key: str) -> str:

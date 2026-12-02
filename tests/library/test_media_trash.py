@@ -130,7 +130,7 @@ def test_a_trashed_video_is_gone_from_every_reader_and_back_when_restored(
     video_id = world.video_ids[0]
 
     def seen() -> Any:
-        return _read(world, lambda s: videos.video_by_id(s, world.project, video_id))
+        return _read(world, lambda s: videos.video_by_image_id(s, world.project, video_id))
 
     assert seen() is not None
     _move(world, 'video', [video_id], trash_it=True)

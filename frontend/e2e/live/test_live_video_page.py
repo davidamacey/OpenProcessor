@@ -31,12 +31,12 @@ def test_a_video_page_prepares_its_video_and_reaches_a_playable_state(
     videos = api_get(live_url, live_library, '/library/videos?limit=1')['videos']
     if not videos:
         skip_unless_seeded(f'project {live_library["slug"]} has no video')
-    video_id = videos[0]['video_id']
+    image_id = videos[0]['image_id']
     page_errors: list[str] = []
     page.on('pageerror', lambda exc: page_errors.append(str(exc)))
 
     page.goto(
-        f'{live_url}{page_path(live_library, f"/library/videos/{video_id}")}',
+        f'{live_url}{page_path(live_library, f"/library/videos/{image_id}")}',
         wait_until='domcontentloaded',
     )
     page.wait_for_function(video_pictures.PLAYABLE_JS, timeout=PLAYER_READY_MS)

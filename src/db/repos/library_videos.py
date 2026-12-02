@@ -1,9 +1,10 @@
-"""The videos a library's source scan found (``library_videos``) and their embedded tracks.
+"""The stream facts of the videos a library holds (``library_videos``) and their embedded tracks.
 
-Every function takes a session inside ``project_tx`` and never commits. A video is one row per
-``(project_id, content_key)`` (``uq_library_videos_content_key``); the scan uses the video's
-storage key as its ``content_key`` (no byte of a video is read to name it). The reads of the
-scan are by set: the rows of a chunk of files in one statement.
+Every function takes a session inside ``project_tx`` and never commits. A video is a ``photos`` row
+(``media_kind = 'video'``, written by :mod:`src.services.library.video.register`) and its facts are one
+row here by ``photo_key`` (``uq_library_videos_photo``) and by ``(project_id, content_key)``
+(``uq_library_videos_content_key``); the scan uses the video's storage key as its ``content_key``. The
+reads of the scan are by set: the rows of a chunk of files in one statement.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ class KnownVideo:
     """What the scan needs to tell an unchanged file from a changed one."""
 
     video_key: int
+    photo_key: int
     size_bytes: int
     scanned_at: dt.datetime
     tracks_reader: str | None
@@ -79,6 +81,7 @@ async def known_videos(
         select(
             LibraryVideo.content_key,
             LibraryVideo.video_key,
+            LibraryVideo.photo_key,
             LibraryVideo.size_bytes,
             LibraryVideo.scanned_at,
             LibraryVideo.tracks_reader,
@@ -87,29 +90,35 @@ async def known_videos(
         )
     )
     return {
-        r.content_key: KnownVideo(r.video_key, r.size_bytes, r.scanned_at, r.tracks_reader)
+        r.content_key: KnownVideo(
+            r.video_key, r.photo_key, r.size_bytes, r.scanned_at, r.tracks_reader
+        )
         for r in rows
     }
 
 
 VIDEO_CHUNK = 500
-"""Videos per statement: 19 columns each stay far below the 65,535-parameter limit."""
+"""Videos per statement: 20 columns each stay far below the 65,535-parameter limit."""
 
 
 async def upsert_videos(
-    session: AsyncSession, project_id: uuid.UUID, videos: Sequence[NewVideo]
+    session: AsyncSession, project_id: uuid.UUID, videos: Sequence[tuple[int, NewVideo]]
 ) -> dict[str, int]:
-    """Store the videos, or replace what a changed file's earlier scan stored; ``{content_key:
-    video_key}``. One multi-row statement per :data:`VIDEO_CHUNK` videos (``ON CONFLICT DO UPDATE``
-    cannot touch a row twice, so a ``content_key`` named twice keeps its last video).
+    """Store the facts of the videos by ``(photo_key, facts)``, or replace what a changed file's earlier
+    scan stored (the row of the same ``content_key`` keeps its photo); ``{content_key: video_key}``. One
+    multi-row statement per :data:`VIDEO_CHUNK` videos (``ON CONFLICT DO UPDATE`` cannot touch a row
+    twice, so a ``content_key`` named twice keeps its last video).
 
     ``source_state`` goes back to ``present`` and ``scanned_at`` to now: the files were just read."""
-    last = {video.content_key: video for video in videos}
+    last = {video.content_key: (photo_key, video) for photo_key, video in videos}
     wanted = list(last.values())
     keys: dict[str, int] = {}
     for start in range(0, len(wanted), VIDEO_CHUNK):
         insert = pg_insert(LibraryVideo).values(
-            [{'project_id': project_id, **v.__dict__} for v in wanted[start : start + VIDEO_CHUNK]]
+            [
+                {'project_id': project_id, 'photo_key': photo_key, **v.__dict__}
+                for photo_key, v in wanted[start : start + VIDEO_CHUNK]
+            ]
         )
         statement = insert.on_conflict_do_update(
             constraint='uq_library_videos_content_key',

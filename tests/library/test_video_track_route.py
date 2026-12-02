@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}/track`` and ``GET {L}/tracks/{track_id}/videos``: which track the map uses, the
+"""``GET {L}/videos/{image_id}/track`` and ``GET {L}/tracks/{track_id}/videos``: which track the map uses, the
 state and the served sentence of each way there is none, the shape of what is served, and the videos along
 a track. The reads are fakes (``_video_fakes``); the SQL is read by ``tests/db/test_library_video_plans.py``.
 """
@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _video_fakes import START, VIDEO_ID, World, install, point_rows, track_row, video_row
+from _video_fakes import IMAGE_ID, START, World, install, point_rows, track_row, video_row
 from fastapi import HTTPException
 
 from src.config.project_context import bind_project
@@ -38,7 +38,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 async def _track(world: World) -> VideoTrack:
-    found = await read_video_track(None, PROJECT, VIDEO_ID)  # type: ignore[arg-type]
+    found = await read_video_track(None, PROJECT, IMAGE_ID)  # type: ignore[arg-type]
     assert found is not None
     VideoTrack.model_validate(found.model_dump())
     return found
@@ -233,7 +233,7 @@ async def test_a_gpx_read_is_bounded_by_the_video_and_its_duration(world: World)
 
 async def test_a_video_this_library_does_not_hold_is_none(world: World) -> None:
     world.video = None
-    assert await read_video_track(None, PROJECT, VIDEO_ID) is None  # type: ignore[arg-type]
+    assert await read_video_track(None, PROJECT, IMAGE_ID) is None  # type: ignore[arg-type]
     assert world.calls == ['video']
 
 
@@ -258,9 +258,9 @@ async def test_the_four_routes_need_a_library_and_a_bad_id_is_404(routed: Any) -
     from src.routers.curation._common import router
 
     wanted = {
-        '/library/videos/{video_id}',
-        '/library/videos/{video_id}/file',
-        '/library/videos/{video_id}/track',
+        '/library/videos/{image_id}',
+        '/library/videos/{image_id}/file',
+        '/library/videos/{image_id}/track',
         '/library/tracks/{track_id}/videos',
     }
     found = {r.path: r for r in router.routes if isinstance(r, APIRoute) and r.path in wanted}
@@ -281,10 +281,10 @@ async def test_the_track_route_serves_the_service_answer_and_404s_a_missing_vide
 ) -> None:
     world.video = None
     with pytest.raises(HTTPException) as caught:
-        await library_videos.get_video_track_route(str(VIDEO_ID), None)  # type: ignore[arg-type]
+        await library_videos.get_video_track_route(str(IMAGE_ID), None)  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     world.video = video_row()
-    answer = await library_videos.get_video_track_route(str(VIDEO_ID), None)  # type: ignore[arg-type]
+    answer = await library_videos.get_video_track_route(str(IMAGE_ID), None)  # type: ignore[arg-type]
     assert answer.state == 'no_track'
 
 
@@ -322,7 +322,7 @@ def _along(
 
 def _video_at(i: int) -> dict[str, Any]:
     return {
-        'video_id': uuid.UUID(int=100 + i),
+        'image_id': uuid.UUID(int=100 + i),
         'path': f'source/phone/clip{i}.mp4',
         'start_utc': START + dt.timedelta(seconds=600 * i),
         'duration_s': 30.0,

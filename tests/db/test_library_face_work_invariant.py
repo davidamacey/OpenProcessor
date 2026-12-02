@@ -199,3 +199,67 @@ def test_no_write_path_leaves_a_library_photo_without_its_face_rows(library: Any
     [(photos,)] = asyncio.run(_read(text('SELECT count(*) FROM photos WHERE project_id = :p'), library.record.id))  # fmt: skip
     [(missing,)] = asyncio.run(_read(_MISSING, library.record.id))
     assert (photos, missing) == (2, 0)
+
+
+def test_a_registered_video_leaves_both_face_rows_and_its_analysis_row_pending(
+    library: Any,
+) -> None:
+    """The registration of a video goes through the same insert: the video is a library photo of kind
+    ``video`` with a state of that kind, its facts, its capture row and its ledger rows ``pending``."""
+    from datetime import UTC, datetime
+
+    from src.db.repos.library_videos import NewVideo
+    from src.domain.capture_metadata import CaptureMetadata
+    from src.services.library.video.register import VideoToRegister, register_videos
+
+    content = ContentRef.of_bytes(b'face-work-clip')
+    row = NewVideo(
+        content_key='source/media/clip.mp4', path='source/media/clip.mp4', size_bytes=content.size,
+        duration_s=12.5, codec='avc1', width=1920, height=1080, capture=None, has_track=False,
+        start_utc=datetime(2023, 10, 10, tzinfo=UTC), end_utc=None, container='mov',
+        codec_string='avc1.640028', audio_codec=None, bit_depth=8, transfer=None,
+        frame_rate=30.0, rotation_deg=0, tracks_reader='t',
+    )  # fmt: skip
+
+    async def _register() -> list[Any]:
+        async with async_session_factory()() as session, project_tx(session, library.record.id):
+            return await register_videos(
+                session,
+                library.record.id,
+                library.record.lock_key or 0,
+                [
+                    VideoToRegister(
+                        row.path, '/m/clip.mp4', row, CaptureMetadata(exif_status='ok'), content
+                    )
+                ],
+                source='test',
+                policy='store',
+            )
+
+    [answer] = asyncio.run(_register())
+    assert answer.outcome == 'registered'
+    states = asyncio.run(
+        _read(
+            text(
+                'SELECT l.kind, l.state FROM analysis_ledger l JOIN photos p USING (photo_key) '
+                'WHERE p.project_id = :p ORDER BY l.kind'
+            ),
+            library.record.id,
+        )
+    )
+    assert [(k, s) for k, s in states if k != 'capture_parser'] == [
+        ('face_detector', 'pending'),
+        ('face_grouping', 'pending'),
+        ('video_analysis', 'pending'),
+    ]
+    [(kind, state_kind, facts)] = asyncio.run(
+        _read(
+            text(
+                'SELECT p.media_kind, s.media_kind, (SELECT count(*) FROM library_videos v '
+                'WHERE v.photo_key = p.photo_key) FROM photos p JOIN photo_state s USING (photo_key) '
+                'WHERE p.project_id = :p'
+            ),
+            library.record.id,
+        )
+    )
+    assert (kind, state_kind, facts) == ('video', 'video', 1)

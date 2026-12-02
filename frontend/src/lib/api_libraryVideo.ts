@@ -20,12 +20,12 @@ const id = encodeURIComponent;
 /** One page of the videos along a track is at most this many (`TrackVideosQuery.limit`). */
 export const TRACK_VIDEOS_LIMIT = 100;
 
-/** `GET {L}/videos/{video_id}` */
+/** `GET {L}/videos/{image_id}` */
 export function getVideo(videoId: string, signal?: AbortSignal): Promise<VideoDetail> {
   return apiFetch<VideoDetail>(`${scoped()}/library/videos/${id(videoId)}`, {}, signal);
 }
 
-/** `GET {L}/videos/{video_id}/track`: the route in the video's own time, in segments. */
+/** `GET {L}/videos/{image_id}/track`: the route in the video's own time, in segments. */
 export function getVideoTrack(
   videoId: string,
   signal?: AbortSignal,
@@ -53,7 +53,7 @@ export function getTrackVideos(
   );
 }
 
-/** `GET {L}/videos/{video_id}/playback`: what to play for what this browser can play; writes nothing. */
+/** `GET {L}/videos/{image_id}/playback`: what to play for what this browser can play; writes nothing. */
 export function getPlayback(
   videoId: string,
   query: PlaybackQuery,
@@ -66,7 +66,7 @@ export function getPlayback(
   );
 }
 
-/** `POST {L}/videos/{video_id}/playback`: starts or joins the preparation of one mode. */
+/** `POST {L}/videos/{image_id}/playback`: starts or joins the preparation of one mode. */
 export function postPlayback(
   videoId: string,
   body: PlaybackRequest,

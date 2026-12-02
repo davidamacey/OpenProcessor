@@ -174,3 +174,34 @@ async def test_with_the_store_on_a_bucket_a_kept_photo_is_ingested_under_its_key
     assert [r.status for r in result.results] == ['success']
     assert result.results[0].image_path == files[0].key
     assert files[0].key.startswith('store/projects/12/originals/aa/')
+
+
+@pytest.mark.asyncio
+async def test_a_kept_video_is_registered_as_an_item_and_never_reaches_the_photo_flow(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A photo, a video and a photo: the flow gets the two photos only, the video is registered, and each
+    request photo gets its own result in request order with the totals counting all three."""
+    registered: list[Any] = []
+
+    async def register(videos: list[Any], *, source: str) -> list[IngestResult]:
+        registered.extend(videos)
+        return [
+            IngestResult(status='success', image_id='f' * 32, source_identifier=v.identifier)
+            for v in videos
+        ]
+
+    monkeypatch.setattr(uploaded_ingest, 'register_landed_videos', register)
+    clip = {**photo(1, 'b', ident='clip.mov'), 'extension': '.mov'}
+
+    got = await ingest_uploaded(
+        request(photo(0, 'a', ident='one.jpg'), clip, photo(2, 'c', ident='two.jpg')), registry=None
+    )
+
+    assert [len(files) for files in fakes['ingested']] == [2], (
+        'the video is not given to the photo flow'
+    )
+    assert [r.source_identifier for r in got.results] == ['one.jpg', 'clip.mov', 'two.jpg']
+    assert [r.image_id for r in got.results][1] == 'f' * 32
+    assert [v.identifier for v in registered] == ['clip.mov']
+    assert got.summary.successful == 3

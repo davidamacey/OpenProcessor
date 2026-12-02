@@ -60,7 +60,7 @@ class CacheReport:
 
 
 def _folder(row: repo.FolderRow) -> str:
-    return video_keys.playable_folder(row.project_key, row.video_id, row.mode, row.playable_key)
+    return video_keys.playable_folder(row.project_key, row.image_id, row.mode, row.playable_key)
 
 
 async def _remove_files(store: _Store, row: repo.FolderRow) -> bool:
@@ -100,11 +100,11 @@ async def reap_orphans(session_factory: async_sessionmaker[AsyncSession], *, sto
     async with session_factory() as session, deployment_tx(session, 'orphaned video folders'):
         for project_key in await repo.project_keys(session):
             files = await asyncio.to_thread(store.list_prefix, video_keys.videos_root(project_key))
-            ids = {v for k in files if (v := video_keys.video_id_of(k)) is not None}
-            for video_id in await repo.videos_without_row(session, project_key, sorted(ids)):
+            ids = {v for k in files if (v := video_keys.image_id_of(k)) is not None}
+            for image_id in await repo.videos_without_row(session, project_key, sorted(ids)):
                 if cleared >= MAX_REAPED:
                     return cleared
-                folder = video_keys.video_folder(project_key, video_id)
+                folder = video_keys.video_folder(project_key, image_id)
                 try:
                     await asyncio.to_thread(store.delete_prefix, folder)
                 except OSError as exc:

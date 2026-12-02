@@ -45,8 +45,10 @@ def params(planner) -> dict[str, Any]:
     ).fetchone()
     return {
         'project': base['p'],
-        'video_id': conn.execute(
-            'SELECT video_id FROM library_videos WHERE video_key = %s', (row[0],)
+        'image_id': conn.execute(
+            'SELECT ph.image_id FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
+            'WHERE v.video_key = %s',
+            (row[0],),
         ).fetchone()[0],
         'video_key': row[0],
         'mode': row[1],
@@ -59,10 +61,12 @@ def params(planner) -> dict[str, Any]:
         'project_key': conn.execute(
             'SELECT lock_key FROM projects WHERE id = %s', (base['p'],)
         ).fetchone()[0],
-        'video_ids': [
+        'image_ids': [
             r[0]
             for r in conn.execute(
-                'SELECT video_id FROM library_videos WHERE project_id = %s LIMIT 100', (base['p'],)
+                'SELECT ph.image_id FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
+                'WHERE v.project_id = %s LIMIT 100',
+                (base['p'],),
             )
         ],
     }
@@ -97,7 +101,7 @@ def test_the_play_routes_one_statement_reads_the_video_and_its_row_by_index(
     """The video by its wire id, its row of one mode and the job: no scan of either large table."""
     conn, _ = planner
     plan = explain(conn, sql_of(repo._VIEW_BY_VIDEO), params)
-    assert 'uq_library_videos_video_id' in plan, plan
+    assert 'uq_photos_image_id' in plan, plan
     assert any(index in plan for index in (UNIQUE, VIDEO_KEY)), plan
     assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Seq Scan on video_playables' not in plan, plan
@@ -106,7 +110,7 @@ def test_the_play_routes_one_statement_reads_the_video_and_its_row_by_index(
 def test_the_orphan_check_reads_the_video_index_and_never_scans_the_videos(planner, params) -> None:
     conn, _ = planner
     plan = explain(conn, sql_of(repo._WITHOUT_ROW), params)
-    assert 'uq_library_videos_video_id' in plan, plan
+    assert 'uq_photos_image_id' in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
 
 

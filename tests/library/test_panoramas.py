@@ -19,7 +19,8 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'taken_local': dt.datetime.fromisoformat('2019-06-14T18:22:05'), 'favourite': False,
         'pick': 'none', 'hidden': False, 'archived': False, 'trashed': False, 'located': False,
         'aspect': 2.0, 'thumbhash': None, 'locality': None, 'edited': False, 'live': False,
-        'raw': False, 'stack_size': None, 'projection': None,
+        'raw': False, 'stack_size': None, 'projection': None, 'media_kind': 'photo',
+        'duration_s': None,
     }  # fmt: skip
     row.update(over)
     return row

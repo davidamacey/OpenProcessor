@@ -1,0 +1,1 @@
+tests/library/test_video_scan.py::test_a_video_becomes_a_row_and_a_track_and_never_a_photo	gone: renamed to test_a_video_becomes_a_photo_of_kind_video_with_its_facts_and_a_track in the same file; a video is a library item now (lane L-VI1a)

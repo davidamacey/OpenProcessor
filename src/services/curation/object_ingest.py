@@ -36,6 +36,12 @@ from src.services.curation.ingest_models import (
     IngestResult,
 )
 from src.services.curation.upload_ingest import ingest_landed
+from src.services.library.video.uploads import (
+    LandedVideo,
+    is_video,
+    register_landed_videos,
+    with_results,
+)
 
 
 if TYPE_CHECKING:
@@ -128,6 +134,15 @@ def _split_landed(
     return fetched, failed
 
 
+def _identifier_of(item: _Item, landed: photo_path.LandedObject) -> str:
+    """The name a kept object's photo is stored under: the caller's own, else its object address."""
+    if item.named:
+        return item.identifier
+    return ObjectRef(
+        landed.bucket, landed.key, landed.etag, landed.version_id, landed.content.size
+    ).to_uri()
+
+
 def _kept_photos(
     fetched: list[tuple[_Item, photo_path.LandedObject]],
     kept: list[photo_path.KeptFile | photo_path.PhotoPathError],
@@ -144,14 +159,36 @@ def _kept_photos(
             continue
         files.append(PhotoFile(answer.key, landed.content))
         paths.append(photo_path.kept_location(answer.key))
-        if item.named:
-            identifiers.append(item.identifier)
-        else:
-            actual = ObjectRef(
-                landed.bucket, landed.key, landed.etag, landed.version_id, landed.content.size
-            )
-            identifiers.append(actual.to_uri())
+        identifiers.append(_identifier_of(item, landed))
     return files, paths, identifiers, failed
+
+
+def _split_videos(
+    fetched: list[tuple[_Item, photo_path.LandedObject]],
+    kept: list[photo_path.KeptFile | photo_path.PhotoPathError],
+) -> tuple[
+    list[tuple[_Item, photo_path.LandedObject]],
+    list[photo_path.KeptFile | photo_path.PhotoPathError],
+    list[tuple[_Item, LandedVideo]],
+    list[IngestResult],
+]:
+    """The kept objects that are photos, with their answers, and the kept videos (registered as library
+    items, never decoded); a video the front could not keep is a failed result."""
+    photos: list[tuple[_Item, photo_path.LandedObject]] = []
+    answers: list[photo_path.KeptFile | photo_path.PhotoPathError] = []
+    videos: list[tuple[_Item, LandedVideo]] = []
+    failed: list[IngestResult] = []
+    for (item, landed), answer in zip(fetched, kept, strict=True):
+        if not is_video(_extension(item.ref.key)):
+            photos.append((item, landed))
+            answers.append(answer)
+        elif isinstance(answer, photo_path.PhotoPathError):
+            failed.append(_failure(item, 'fetch_error', answer.detail))
+        else:
+            videos.append(
+                (item, LandedVideo(answer.key, _identifier_of(item, landed), landed.content))
+            )
+    return photos, answers, videos, failed
 
 
 async def _land_and_keep(
@@ -217,10 +254,15 @@ async def ingest_objects(
         return outcome
     fetched, lost, kept = await _land_and_keep(fetchable)
     outcome.failed += lost
+    fetched, kept, videos, lost = _split_videos(fetched, kept)
+    outcome.failed += lost
     files, paths, names, lost = _kept_photos(fetched, kept)
     outcome.failed += lost
     if files:
         outcome.batch = await ingest_landed(
             service, files, image_paths=paths, source=source, identifiers=names, run_id=run_id
         )
+    if videos:
+        registered = await register_landed_videos([v for _item, v in videos], source=source)
+        outcome.batch = with_results(outcome.batch, registered)
     return outcome

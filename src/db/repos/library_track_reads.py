@@ -39,13 +39,18 @@ VIDEO_SORT = sort_spec(
 )
 PHOTOS_ALONG_MAX = 200
 
-_JOIN_VIDEO = 'LEFT JOIN library_videos v ON v.video_key = t.video_key '
-VISIBLE = 't.trashed_at IS NULL AND v.trashed_at IS NULL'
-"""A track is shown when it is not in the trash and, for an embedded one, neither is its video."""
+_JOIN_VIDEO = (
+    'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    'LEFT JOIN photos vp ON vp.photo_key = v.photo_key '
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+)
+VISIBLE = 't.trashed_at IS NULL AND vs.trashed_at IS NULL'
+"""A track is shown when it is not in the trash and, for an embedded one, neither is its video (the trash
+of a video is its photo's: ``photo_state.trashed_at``)."""
 
 _CARD = (
     't.track_key, t.track_id, t.source_kind, t.device, t.file_name, t.start_utc, t.end_utc, '
-    't.n_points, t.min_lon, t.min_lat, t.max_lon, t.max_lat, v.video_id'
+    't.n_points, t.min_lon, t.min_lat, t.max_lon, t.max_lat, vp.image_id'
 )
 
 
@@ -103,11 +108,11 @@ LOCATED_TRACKS = (
     'SELECT count(*) AS n_tracks, min(t.min_lon) AS w, min(t.min_lat) AS so, '
     'max(t.max_lon) AS e, max(t.max_lat) AS n FROM media_tracks t '
     'WHERE t.project_id = :project AND t.trashed_at IS NULL '
-    'AND NOT EXISTS (SELECT 1 FROM library_videos v WHERE v.project_id = t.project_id '
-    'AND v.video_key = t.video_key AND v.trashed_at IS NOT NULL)'
+    'AND NOT EXISTS (SELECT 1 FROM library_videos v JOIN photo_state s ON s.photo_key = v.photo_key '
+    'WHERE v.video_key = t.video_key AND s.trashed_at IS NOT NULL)'
 )
-"""The same visibility as :data:`VISIBLE`, written as an anti-join on the trashed videos only: the
-partial index ``ix_library_videos_trashed`` holds just those, so the read never scans ``library_videos``."""
+"""The same visibility as :data:`VISIBLE`, written as an anti-join on the trashed videos only: a video is
+found by its primary key and its state by its own, so the read scans no video table."""
 
 
 async def located_tracks(
@@ -218,7 +223,7 @@ async def photos_along(
     kept = ''.join(f' AND {w}' for w in view)
     rows = await session.execute(
         text(
-            'SELECT p.image_id, s.taken_utc, s.lat, s.lon FROM photo_state s '  # nosec B608  constant fragments; values are bound
+            'SELECT p.image_id, p.media_kind, s.taken_utc, s.lat, s.lon FROM photo_state s '  # nosec B608  constant fragments; values are bound
             'JOIN photos p ON p.photo_key = s.photo_key '
             'WHERE s.project_id = :project AND s.lat IS NOT NULL AND s.photo_key IN '
             '(SELECT public.op_state_photos_in_box(box(point(:west, :south), point(:east, :north)))) '
@@ -255,8 +260,9 @@ async def video_total(
 ) -> Total:
     """The videos ``view`` keeps, counted to the cap inside the budget."""
     statement = text(
-        'SELECT count(*) FROM (SELECT 1 FROM library_videos v WHERE v.project_id = :project '  # nosec B608  constant fragments; values are bound
-        f'AND v.trashed_at IS NULL{_and_view(view)} LIMIT :cap) c'
+        'SELECT count(*) FROM (SELECT 1 FROM library_videos v '  # nosec B608  constant fragments; values are bound
+        'JOIN photo_state vs ON vs.photo_key = v.photo_key '
+        f'WHERE v.project_id = :project AND vs.trashed_at IS NULL{_and_view(view)} LIMIT :cap) c'
     )
     counted = await scalar_in_budget(
         session,
@@ -281,9 +287,11 @@ async def videos_page(
     keyset = keyset_clause(VIDEO_SORT, after)
     rows = await session.execute(
         text(
-            f"SELECT v.video_id, v.path, v.capture ->> 'taken_local' AS taken_local, v.duration_s, "  # nosec B608  fixed column lists, the sort's own text and bound parameters
+            f"SELECT vp.image_id, v.path, v.capture ->> 'taken_local' AS taken_local, v.duration_s, "  # nosec B608  fixed column lists, the sort's own text and bound parameters
             f'v.codec, v.has_track, {VIDEO_SORT.select_list()} FROM library_videos v '
-            f'WHERE v.project_id = :project AND v.trashed_at IS NULL{_and_view(view)} '
+            'JOIN photos vp ON vp.photo_key = v.photo_key '
+            'JOIN photo_state vs ON vs.photo_key = v.photo_key '
+            f'WHERE v.project_id = :project AND vs.trashed_at IS NULL{_and_view(view)} '
             f'{"AND " + keyset.sql if keyset.sql else ""} '
             f'ORDER BY {order_terms(VIDEO_SORT)} LIMIT :limit'
         ),

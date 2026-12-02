@@ -165,14 +165,14 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     )
     conn.execute(
         'INSERT INTO library_videos (project_id, content_key, path, size_bytes, source_state, '
-        'start_utc, end_utc, container, frame_rate, rotation_deg) '
+        'start_utc, end_utc, container, frame_rate, rotation_deg, photo_key) '
         "SELECT %s, 'ck-' || g, 'videos/' || g || '.mov', 1000, 'present', "
         "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' END, "
         "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' "
         "+ interval '1 minute' END, 'mov', CASE WHEN g %% 2 = 0 THEN 30 ELSE 60 END, "
-        'CASE WHEN g %% 5 = 4 THEN 90 ELSE 0 END '
-        'FROM generate_series(1, %s) AS g ORDER BY g',
-        (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS),
+        'CASE WHEN g %% 5 = 4 THEN 90 ELSE 0 END, p.photo_key '
+        f'FROM generate_series(1, %s) AS g JOIN ({_NUMBERED}) p ON p.n = g ORDER BY g',
+        (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS, project),
     )
     conn.execute(
         'INSERT INTO video_playables (project_id, video_key, mode, state, bytes, last_played_at) '

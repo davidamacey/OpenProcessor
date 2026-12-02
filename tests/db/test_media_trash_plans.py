@@ -113,7 +113,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
                 ('restore tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, repo.TRACK, [track[1]], trash=False)),
                 ('embedded probe', {'uq_media_tracks_track_id'}, repo.embedded_track_ids(session, project, [track[1]])),
                 ('embedded points', {'ix_media_tracks_video'}, repo.embedded_points(session, [video[0]])),
-                ('video by id', {'uq_library_videos_video_id'}, library_video_reads.video_by_id(session, project, video[1])),
+                ('video by image id', {'uq_library_videos_video_id'}, library_video_reads.video_by_image_id(session, project, video[1])),
                 ('track by id', {'uq_media_tracks_track_id'}, library_track_reads.track_by_id(session, project, track[1])),
                 ('track span', {'uq_media_tracks_track_id'}, library_metadata.track_span(session, project, track[1])),
                 ('covering track', {'ix_media_tracks_start'}, library_metadata.covering_track_id(session, project, track[2].replace(tzinfo=None))),

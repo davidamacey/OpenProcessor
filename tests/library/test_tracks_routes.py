@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _playables import video_photo
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
@@ -136,7 +137,7 @@ def test_a_track_card_is_titled_by_its_source_never_by_its_file_name() -> None:
         'min_lat': 38.7,
         'max_lon': -9.1,
         'max_lat': 38.8,
-        'video_id': None,
+        'image_id': None,
     }
     gpx = service._card(row)
     assert (gpx.title, gpx.file_name) == (
@@ -144,7 +145,7 @@ def test_a_track_card_is_titled_by_its_source_never_by_its_file_name() -> None:
         'derived_hero8_track.gpx',
     )
     assert gpx.source_label == 'GPX file'
-    video = service._card({**row, 'source_kind': 'video_embedded', 'video_id': uuid.uuid4()})
+    video = service._card({**row, 'source_kind': 'video_embedded', 'image_id': uuid.uuid4()})
     assert video.title == 'Track from a video of October 10, 2023'
     assert video.source_label == 'Video'
 
@@ -184,14 +185,15 @@ async def _store(
 
 def _video(pg: PgDatabase, project: uuid.UUID, name: str) -> tuple[int, uuid.UUID]:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        photo_key, image_id = video_photo(conn, project, f'source/m/{name}', 9)
         row = conn.execute(
             'INSERT INTO library_videos (project_id, content_key, path, size_bytes, duration_s, codec, '
-            "has_track, capture) VALUES (%s, %s, %s, 9, 12.5, 'hvc1', true, "
-            '\'{"taken_local": "2023-10-10T14:00:00"}\'::jsonb) RETURNING video_key, video_id',
-            (project, f'source/m/{name}', f'source/m/{name}'),
+            "has_track, capture, photo_key) VALUES (%s, %s, %s, 9, 12.5, 'hvc1', true, "
+            '\'{"taken_local": "2023-10-10T14:00:00"}\'::jsonb, %s) RETURNING video_key',
+            (project, f'source/m/{name}', f'source/m/{name}', photo_key),
         ).fetchone()
     assert row is not None
-    return row[0], row[1]
+    return row[0], image_id
 
 
 async def _list(project: uuid.UUID, query: TracksQuery) -> Tracks:
@@ -206,7 +208,7 @@ async def test_the_list_pages_by_cursor_maps_the_source_kind_and_names_the_video
     world: dict[str, Any],
 ) -> None:
     project, pg = world['project'], world['pg']
-    video_key, video_id = _video(pg, project, 'clip.mp4')
+    video_key, image_id = _video(pg, project, 'clip.mp4')
     await _store(project, 'video_embedded', 'clip.mp4', _fixes(0, 3), video_key)
     await _store(project, 'gpx_file', 'a.gpx', _fixes(86_400, 3))
     await _store(project, 'gpx_upload', 'b.gpx', _fixes(172_800, 3))
@@ -225,8 +227,8 @@ async def test_the_list_pages_by_cursor_maps_the_source_kind_and_names_the_video
         'a.gpx': 'gpx',
         'clip.mp4': 'video',
     }
-    assert cards['clip.mp4'].video_id == str(video_id)
-    assert cards['a.gpx'].video_id is None
+    assert cards['clip.mp4'].image_id == str(image_id)
+    assert cards['a.gpx'].image_id is None
     assert cards['a.gpx'].bbox == pytest.approx([-9.14, 38.72, -9.14, 38.7202])
 
 

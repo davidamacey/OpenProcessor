@@ -168,14 +168,14 @@ Library projects only (`409 project_not_library` on a workspace). Paths are unde
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/curation/projects/{project}/library/videos/{video_id}` | The video's facts: size as displayed, codec words, the types a player tests, the track the map uses |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/file` | The original with `Range` support (`206`, `416`; several ranges are answered for the first). `404 source_missing` when the file is gone |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/track` | The GPS positions in seconds from the video's start, split at holes and thinned, with the sentences the screen shows |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/playback` | How to play the video for what the browser can play: the original, a copy of its streams in an MP4 (remux), or an HLS version made on the server's graphics card; writes nothing |
-| POST | `/curation/projects/{project}/library/videos/{video_id}/playback` | Start or join the preparation of `remux` or `transcode` and record the play |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/remux` | The remuxed MP4 with `Range` support; `404` until ready |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/hls/index.m3u8` | The HLS playlist: every segment listed from the start |
-| GET | `/curation/projects/{project}/library/videos/{video_id}/hls/{name}` | `init.mp4` or one segment; `503` with `Retry-After` while the job has not written it yet |
+| GET | `/curation/projects/{project}/library/videos/{image_id}` | The video's facts: size as displayed, codec words, the types a player tests, the track the map uses |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/file` | The original with `Range` support (`206`, `416`; several ranges are answered for the first). `404 source_missing` when the file is gone |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/track` | The GPS positions in seconds from the video's start, split at holes and thinned, with the sentences the screen shows |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/playback` | How to play the video for what the browser can play: the original, a copy of its streams in an MP4 (remux), or an HLS version made on the server's graphics card; writes nothing |
+| POST | `/curation/projects/{project}/library/videos/{image_id}/playback` | Start or join the preparation of `remux` or `transcode` and record the play |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/remux` | The remuxed MP4 with `Range` support; `404` until ready |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/hls/index.m3u8` | The HLS playlist: every segment listed from the start |
+| GET | `/curation/projects/{project}/library/videos/{image_id}/hls/{name}` | `init.mp4` or one segment; `503` with `Retry-After` while the job has not written it yet |
 | GET | `/curation/projects/{project}/library/tracks/{track_id}/videos` | The videos recorded along a track, by start time, with a capped total |
 
 ## Reprocess

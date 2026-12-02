@@ -227,8 +227,8 @@ def project_of(ctx: JobContext) -> uuid.UUID:
     return ctx.project_id
 
 
-def video_id_of(ctx: JobContext) -> uuid.UUID:
-    return uuid.UUID(str(ctx.params['video_id']))
+def image_id_of(ctx: JobContext) -> uuid.UUID:
+    return uuid.UUID(str(ctx.params['image_id']))
 
 
 async def execute(
@@ -239,12 +239,12 @@ async def execute(
     A refusal is a failed row with a closed reason and a failed job; a cancel (a project delete)
     removes the folder and ends the job quietly.
     """
-    video_id = video_id_of(ctx)
+    image_id = image_id_of(ctx)
     async with ctx.session() as session:
-        playable = await repo.get_for_job(session, project_of(ctx), video_id, mode, ctx.job_id)
+        playable = await repo.get_for_job(session, project_of(ctx), image_id, mode, ctx.job_id)
     if playable is None:
         return {'skipped': 'the row of this job was replaced'}
-    folder = video_keys.playable_folder(project_key, video_id, mode, playable.playable_key)
+    folder = video_keys.playable_folder(project_key, image_id, mode, playable.playable_key)
     try:
         outcome = await convert(ctx, playable, folder, store)
     except JobFailedError as failed:

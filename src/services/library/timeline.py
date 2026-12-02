@@ -35,7 +35,7 @@ from src.db.queries.library_filter import (
 from src.db.queries.library_filter.exclusions import hidden_months_sql
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.db.queries.totals import scalar_in_budget
-from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.date_words import day_words, month_words
@@ -328,9 +328,12 @@ async def neighbours(
         before_keys = await _before(session, built, values, q.reach)
         position = await _position(session, built, values)
         ids = await pin_image_ids(session, [*before_keys, *after_keys])
+        kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
     return PhotoNeighbours(
         before=[ids[k] for k in before_keys],
         after=[ids[k] for k in after_keys],
+        before_kinds=[kinds[k] for k in before_keys],
+        after_kinds=[kinds[k] for k in after_keys],
         position=position,
         **total.as_wire(),
     )

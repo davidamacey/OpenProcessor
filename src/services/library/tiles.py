@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from src.config.project_context import project_api_base
 from src.domain.photo_alt import photo_alt
+from src.domain.video_words import format_duration
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import PhotoTile
 from src.services.curation.image_facts import thumbnail_url
@@ -34,10 +35,12 @@ TILES_SQL = (
     's.trashed_at IS NOT NULL AS trashed, s.lat IS NOT NULL AS located, '
     'COALESCE(d.aspect, p.width::real / p.height) AS aspect, d.thumbhash, pl.locality, '
     'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
-    'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection '
+    'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection, '
+    's.media_kind, lv.duration_s '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
     'LEFT JOIN photo_capture pc ON pc.photo_key = s.photo_key '
+    'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
     'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_runs r '
     'JOIN near_dup_members nm ON nm.run_id = r.id '
@@ -69,6 +72,7 @@ def _tile(row: RowMapping, prefix: str, *, serves_positions: bool) -> PhotoTile:
     image_id = to_wire(row['image_id'])
     taken = row['taken_local']
     thumbhash = row['thumbhash']
+    duration = row['duration_s']
     return PhotoTile(
         image_id=image_id,
         aspect=float(row['aspect']),
@@ -82,6 +86,9 @@ def _tile(row: RowMapping, prefix: str, *, serves_positions: bool) -> PhotoTile:
         stack_size=row['stack_size'],
         motion_url=f'{prefix}/library/photos/{image_id}/files/motion' if row['live'] else None,
         panorama=row['projection'],
+        media_kind=row['media_kind'],
+        duration_s=duration,
+        duration_words=None if duration is None else format_duration(duration),
     )
 
 

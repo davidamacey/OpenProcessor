@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}/file``: byte ranges (RFC 9110 section 14), the root guard, the typed 404 and a
+"""``GET {L}/videos/{image_id}/file``: byte ranges (RFC 9110 section 14), the root guard, the typed 404 and a
 session that is closed before the body streams.
 
 The route runs on a bare app over a real temporary file; the row read, the session and the rooted store
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 SIZE = 4_000
 DATA = bytes(i % 251 for i in range(SIZE))
-VIDEO_ID = str(uuid.uuid4())
+IMAGE_ID = str(uuid.uuid4())
 
 
 class _Sessions:
@@ -102,7 +102,7 @@ def client(sessions: _Sessions, served: dict[str, Any], library_record: Any) -> 
 
     app = FastAPI()
     app.add_api_route(
-        '/videos/{video_id}/file',
+        '/videos/{image_id}/file',
         library_videos.get_video_file_route,
         dependencies=[Depends(bind)],
     )
@@ -110,7 +110,7 @@ def client(sessions: _Sessions, served: dict[str, Any], library_record: Any) -> 
 
 
 def test_a_plain_get_is_the_whole_file_and_says_it_takes_ranges(client: TestClient) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file')
+    got = client.get(f'/videos/{IMAGE_ID}/file')
     assert got.status_code == 200
     assert got.content == DATA
     assert got.headers['accept-ranges'] == 'bytes'
@@ -120,7 +120,7 @@ def test_a_plain_get_is_the_whole_file_and_says_it_takes_ranges(client: TestClie
 
 
 def test_a_range_answers_206_with_that_part(client: TestClient) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=0-99'})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=0-99'})
     assert got.status_code == 206
     assert got.headers['content-range'] == f'bytes 0-99/{SIZE}'
     assert got.content == DATA[:100]
@@ -128,16 +128,16 @@ def test_a_range_answers_206_with_that_part(client: TestClient) -> None:
 
 
 def test_an_open_ended_and_a_suffix_range(client: TestClient) -> None:
-    tail = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=3900-'})
+    tail = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=3900-'})
     assert tail.status_code == 206
     assert tail.content == DATA[3900:]
-    last = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=-50'})
+    last = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=-50'})
     assert last.status_code == 206
     assert last.content == DATA[-50:]
 
 
 def test_several_ranges_are_answered_for_the_first_only(client: TestClient) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=0-9,20-29'})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=0-9,20-29'})
     assert got.status_code == 206
     assert got.headers['content-range'] == f'bytes 0-9/{SIZE}'
     assert got.content == DATA[:10]
@@ -145,20 +145,20 @@ def test_several_ranges_are_answered_for_the_first_only(client: TestClient) -> N
 
 
 def test_a_range_past_the_end_is_416_with_the_size(client: TestClient) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': f'bytes={SIZE}-'})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': f'bytes={SIZE}-'})
     assert got.status_code == 416
     assert got.headers['content-range'] == f'bytes */{SIZE}'
 
 
 def test_a_stale_if_range_gives_the_whole_file(client: TestClient) -> None:
-    first = client.get(f'/videos/{VIDEO_ID}/file')
+    first = client.get(f'/videos/{IMAGE_ID}/file')
     fresh = client.get(
-        f'/videos/{VIDEO_ID}/file',
+        f'/videos/{IMAGE_ID}/file',
         headers={'Range': 'bytes=0-9', 'If-Range': first.headers['etag']},
     )
     assert fresh.status_code == 206
     stale = client.get(
-        f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=0-9', 'If-Range': '"stale"'}
+        f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=0-9', 'If-Range': '"stale"'}
     )
     assert stale.status_code == 200
     assert stale.content == DATA
@@ -168,7 +168,7 @@ def test_a_video_this_library_does_not_hold_is_404_not_403(
     client: TestClient, served: dict[str, Any]
 ) -> None:
     served['found'] = False
-    got = client.get(f'/videos/{VIDEO_ID}/file')
+    got = client.get(f'/videos/{IMAGE_ID}/file')
     assert got.status_code == 404
     assert got.json()['detail']['error'] == 'not_found'
     assert client.get('/videos/not-a-uuid/file').status_code == 404
@@ -178,19 +178,19 @@ def test_a_gone_file_and_a_missing_source_state_are_the_typed_404(
     client: TestClient, served: dict[str, Any], tmp_path: Path
 ) -> None:
     served['present'] = False
-    got = client.get(f'/videos/{VIDEO_ID}/file')
+    got = client.get(f'/videos/{IMAGE_ID}/file')
     assert got.status_code == 404
     assert got.json()['detail']['error'] == 'source_missing'
     served['present'] = True
     served['path'] = tmp_path / 'gone.MOV'
-    again = client.get(f'/videos/{VIDEO_ID}/file')
+    again = client.get(f'/videos/{IMAGE_ID}/file')
     assert again.status_code == 404
     assert again.json()['detail']['error'] == 'source_missing'
 
 
 def test_no_session_is_open_while_the_file_streams(client: TestClient, sessions: _Sessions) -> None:
     # the Guarded response of the fixture asserts it; a leak would be a 500 here
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'Range': 'bytes=0-9'})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={'Range': 'bytes=0-9'})
     assert got.status_code == 206
     assert sessions.live == 0
 
@@ -203,7 +203,7 @@ ACCEL = {'X-Accel-Support': 'x-accel-redirect'}
 def test_with_the_proxy_header_the_answer_is_empty_and_names_the_internal_path(
     client: TestClient, sessions: _Sessions
 ) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers=ACCEL)
     assert got.status_code == 200
     assert got.content == b''
     assert got.headers['x-accel-redirect'] == '/_op_source/IMG_0001.MOV'
@@ -214,14 +214,14 @@ def test_with_the_proxy_header_the_answer_is_empty_and_names_the_internal_path(
 
 
 def test_the_range_is_left_to_nginx_not_read_by_the_route(client: TestClient) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={**ACCEL, 'Range': 'bytes=0-99'})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={**ACCEL, 'Range': 'bytes=0-99'})
     assert (got.status_code, got.content) == (200, b'')
     assert got.headers['x-accel-redirect'] == '/_op_source/IMG_0001.MOV'
 
 
 @pytest.mark.parametrize('value', ['', 'yes', 'X-ACCEL-REDIRECT', '1'])
 def test_any_other_value_of_the_header_still_streams(client: TestClient, value: str) -> None:
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers={'X-Accel-Support': value})
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers={'X-Accel-Support': value})
     assert got.status_code == 200
     assert got.content == DATA
     assert 'x-accel-redirect' not in got.headers
@@ -231,7 +231,7 @@ def test_a_root_nginx_does_not_mount_streams_even_with_the_header(
     client: TestClient, served: dict[str, Any]
 ) -> None:
     served['key'] = 'source/phone/IMG_0001.MOV'
-    got = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    got = client.get(f'/videos/{IMAGE_ID}/file', headers=ACCEL)
     assert got.content == DATA
     assert 'x-accel-redirect' not in got.headers
 
@@ -240,14 +240,14 @@ def test_the_checks_come_before_the_redirect(
     client: TestClient, served: dict[str, Any], tmp_path: Path
 ) -> None:
     served['found'] = False
-    assert client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL).status_code == 404
+    assert client.get(f'/videos/{IMAGE_ID}/file', headers=ACCEL).status_code == 404
     served['found'] = True
     served['present'] = False
-    gone = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    gone = client.get(f'/videos/{IMAGE_ID}/file', headers=ACCEL)
     assert (gone.status_code, gone.json()['detail']['error']) == (404, 'source_missing')
     served['present'] = True
     served['path'] = tmp_path / 'gone.MOV'
-    again = client.get(f'/videos/{VIDEO_ID}/file', headers=ACCEL)
+    again = client.get(f'/videos/{IMAGE_ID}/file', headers=ACCEL)
     assert (again.status_code, again.json()['detail']['error']) == (404, 'source_missing')
     assert 'x-accel-redirect' not in again.headers
 
@@ -270,10 +270,10 @@ def row(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'source_state': 'present',
     }
 
-    async def video_by_id(*_a: Any) -> dict[str, Any] | None:
+    async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         return state or None
 
-    monkeypatch.setattr(reads, 'video_by_id', video_by_id)
+    monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(files, 'build_rooted_store', lambda _paths: _Store())
     monkeypatch.setattr(files, 'storage_root_paths', lambda: None)
     return state

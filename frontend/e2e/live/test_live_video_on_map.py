@@ -64,13 +64,13 @@ def _drag_marker(page: Any) -> float:
     return video_pictures.seek_offset(page)
 
 
-def _check_one(page: Any, live_url: str, slug: str, video_id: str, pictures: Path) -> None:
-    page.goto(f'{live_url}{page_path({"slug": slug}, f"/library/videos/{video_id}")}')
+def _check_one(page: Any, live_url: str, slug: str, image_id: str, pictures: Path) -> None:
+    page.goto(f'{live_url}{page_path({"slug": slug}, f"/library/videos/{image_id}")}')
     page.locator(video_pictures.MARKER).wait_for(state='visible', timeout=PLAYER_READY_MS)
     page.wait_for_function(video_pictures.PLAYABLE_JS, timeout=PLAYER_READY_MS)
-    video_pictures.check_marker_follows_video(page, pictures, video_id)
+    video_pictures.check_marker_follows_video(page, pictures, image_id)
     _drag_marker(page)
-    video_pictures.take(page, pictures, video_id, 'drag')
+    video_pictures.take(page, pictures, image_id, 'drag')
 
 
 def test_the_marker_follows_every_video_of_the_library(
@@ -88,17 +88,17 @@ def test_the_marker_follows_every_video_of_the_library(
     failed: list[str] = []
     skipped: list[str] = []
     for video in videos:
-        video_id = video['video_id']
-        track = api_get(live_url, live_library, f'/library/videos/{video_id}/track')
+        image_id = video['image_id']
+        track = api_get(live_url, live_library, f'/library/videos/{image_id}/track')
         points = _route_points(track)
         if points == 0:
-            skipped.append(f'{video_id}: no route ({track.get("state")})')
+            skipped.append(f'{image_id}: no route ({track.get("state")})')
         elif points > MAX_ROUTE_POINTS:
-            failed.append(f'{video_id}: route has {points} points, over {MAX_ROUTE_POINTS}')
+            failed.append(f'{image_id}: route has {points} points, over {MAX_ROUTE_POINTS}')
         else:
             try:
-                _check_one(page, live_url, live_library['slug'], video_id, pictures)
+                _check_one(page, live_url, live_library['slug'], image_id, pictures)
             except PlaywrightError as exc:
-                failed.append(f'{video_id}: {type(exc).__name__}: {str(exc)[:200]}')
+                failed.append(f'{image_id}: {type(exc).__name__}: {str(exc)[:200]}')
     print(f'video_on_map: {len(videos)} videos, {len(skipped)} without a route: {skipped}')
     assert failed == [], failed

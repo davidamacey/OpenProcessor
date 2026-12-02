@@ -2930,7 +2930,7 @@ the browser cannot play is played from a version the server prepares. The wire m
   mode (`remux` or `transcode`, never `direct`). `PlaybackPlan` answers the mode (`direct`, `remux`,
   `transcode`, `none`), its `state`, the media element to mount, `url`, `ready_s` while preparing,
   `can_retry` and a served `note`.
-- `TrackCard.video_id` is the video a track was read from; null for a GPX track.
+- `TrackCard.image_id` is the image id of the video a track was read from; null for a GPX track. A video is a library item and its wire id is its `image_id` (the `video_id` of earlier releases is gone).
 
 ### Video routes
 
@@ -2939,15 +2939,15 @@ All under `{L}`; a workspace project answers `409 project_not_library`. An id th
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `{L}/videos/{video_id}` | | `VideoDetail` | `404 not_found` |
-| GET | `{L}/videos/{video_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
-| GET | `{L}/videos/{video_id}/track` | | `VideoTrack` | `404 not_found` |
+| GET | `{L}/videos/{image_id}` | | `VideoDetail` | `404 not_found` |
+| GET | `{L}/videos/{image_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
+| GET | `{L}/videos/{image_id}/track` | | `VideoTrack` | `404 not_found` |
 | GET | `{L}/tracks/{track_id}/videos` | `TrackVideosQuery` (`cursor`, `limit` at most 100) | `TrackVideos` (by `start_utc`; the total is capped at 10,000 and `total_unknown` on a timeout) | `400` (a cursor this list did not serve), `404 not_found` |
-| GET | `{L}/videos/{video_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
-| POST | `{L}/videos/{video_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
-| GET | `{L}/videos/{video_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
-| GET | `{L}/videos/{video_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
-| GET | `{L}/videos/{video_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
+| GET | `{L}/videos/{image_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
+| POST | `{L}/videos/{image_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
+| GET | `{L}/videos/{image_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
+| GET | `{L}/videos/{image_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
+| GET | `{L}/videos/{image_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
 
 The four file routes (`file`, `remux`, `hls/index.m3u8`, `hls/{name}`) send their bytes in one of two ways. Called
 directly, they stream the file with the ranges above. A request that carries `X-Accel-Support: x-accel-redirect` (set

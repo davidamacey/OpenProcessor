@@ -262,14 +262,17 @@ stack routes serve the tops stored before. Nothing is refitted: the numbers are 
 One table, `examples/formats/accepted.tsv`, lists every extension the product takes, with its media
 type, kind (`photo`, `video`, `track`, `member`, `raw`) and the library that decodes it. Python and the
 Rust engine both read it, so the folder walk, the upload dialog (`upload.accepted_extensions` of the
-ingest configuration) and the engine accept the same photo types: JPEG (also `.jfif`, `.jpe`, `.mpo`
+ingest configuration) and the engine accept the same photo types, and an upload also takes the video types of the
+table (`.mov`, `.mp4`, `.m4v`, `.3gp`; a video is kept and registered as a library item, never decoded as a
+picture; the per-file size cap stays `MAX_FILE_SIZE_MB`, 50 by default, so raise it to upload videos of a few
+hundred megabytes): JPEG (also `.jfif`, `.jpe`, `.mpo`
 and Insta360 `.insp`, read as the JPEG they are), PNG, HEIC and HEIF, AVIF, JPEG XL, JPEG 2000
 (`.jp2`, `.j2k`), GIF, BMP, WebP, TIFF, Photoshop (`.psd`) and SVG. A file is decoded by its content, never
 by its name. Limits, each refused by name as an undecodable picture: a Photoshop file is read as its
 merged image only, 8-bit RGB or grey (CMYK, 16-bit and PSB files are refused, and so is a file saved
 without the merged image); an SVG is drawn once at 1600 pixels on white with no script, no external
 reference and no text; an animated JPEG XL, GIF or AVIF shows its first frame.
-`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table: naming an extension it lacks stops the start.
+`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table of photo and video types: naming an extension it lacks stops the start.
 
 ## Folders
 
@@ -343,7 +346,12 @@ trash them.
 
 ## Videos on the map
 
-A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
+Every video the folder scan finds or a person uploads is a library item: one photo of kind `video` (its `image_id`
+is its id in every route) with its stream facts. The clip of a Live Photo is never an item: it is a member of its
+still whichever of the two the scan meets first, and a clip registered before its still arrived is removed as an
+item (its derived files go, no tombstone, the file stays). A video whose facts give no size is refused
+`video_unreadable` and counted in the scan's summary, with the sentence; a second file with the same bytes is
+counted as a duplicate. A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
 never downloads the whole file) beside the map of its GPS route, and the marker on the route moves with the
 video. The route is on the video's own timeline (seconds from its start): the positions the camera wrote
 into the file, else the GPX track that covers the video's time the most. A GPX track is looked for among

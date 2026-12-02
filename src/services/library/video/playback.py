@@ -1,4 +1,4 @@
-"""``GET`` and ``POST {L}/videos/{video_id}/playback``: how to play a video, and starting its preparation.
+"""``GET`` and ``POST {L}/videos/{image_id}/playback``: how to play a video, and starting its preparation.
 
 The decision is :func:`src.domain.video_playback.decide` (Jellyfin's direct play, direct stream and
 transcode); this module reads what it needs in one short session, asks it, and maps the answer to
@@ -66,12 +66,12 @@ class _World:
 
 
 async def _read(
-    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, video_id: uuid.UUID
+    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, image_id: uuid.UUID
 ) -> _World | None:
     """Five statements, none per row: the video, its two prepared rows, the two worker facts
     (``worker_capabilities`` belongs to no project, so a project transaction reads it)."""
     async with session_factory() as session, project_tx(session, project):
-        video = await reads.video_by_id(session, project, video_id)
+        video = await reads.video_by_image_id(session, project, image_id)
         if video is None:
             return None
         views = {
@@ -111,8 +111,8 @@ def _decision(world: _World, supported: Collection[str], failed: Collection[str]
     )
 
 
-def _url(video_id: uuid.UUID, tail: str) -> str:
-    return f'{project_api_base()}/library/videos/{video_id}/{tail}'
+def _url(image_id: uuid.UUID, tail: str) -> str:
+    return f'{project_api_base()}/library/videos/{image_id}/{tail}'
 
 
 def _unavailable(reason: Reason | None, world: _World) -> PlaybackPlan:
@@ -130,12 +130,12 @@ def _unavailable(reason: Reason | None, world: _World) -> PlaybackPlan:
     )
 
 
-def _direct(world: _World, video_id: uuid.UUID) -> PlaybackPlan:
+def _direct(world: _World, image_id: uuid.UUID) -> PlaybackPlan:
     return PlaybackPlan(
         mode='direct',
         state='ready',
         media='video',
-        url=_url(video_id, 'file'),
+        url=_url(image_id, 'file'),
         mime=media_type_of(str(world.video['path'])),
         ready_s=None,
         duration_s=world.facts.duration_s,
@@ -146,18 +146,18 @@ def _direct(world: _World, video_id: uuid.UUID) -> PlaybackPlan:
 
 
 def _prepared(
-    mode: str, view: lifecycle.PlayableView, world: _World, video_id: uuid.UUID
+    mode: str, view: lifecycle.PlayableView, world: _World, image_id: uuid.UUID
 ) -> PlaybackPlan:
     """The plan of a prepared mode from its row. A transcode is playable while it prepares once
     its first segment is ready (the playlist lists every segment from the first second)."""
     state = _STATE[view.state]
     if mode == 'remux':
         playable = state == 'ready'
-        url, mime, media = _url(video_id, 'remux'), REMUX_MIME, 'video'
+        url, mime, media = _url(image_id, 'remux'), REMUX_MIME, 'video'
         ready_s = None
     else:
         playable = state == 'ready' or (state == 'preparing' and (view.ready_s or 0.0) > 0.0)
-        url, mime, media = _url(video_id, f'hls/{INDEX_NAME}'), HLS_MIME, 'hls'
+        url, mime, media = _url(image_id, f'hls/{INDEX_NAME}'), HLS_MIME, 'hls'
         ready_s = view.ready_s if state in ('preparing', 'ready') else None
     return PlaybackPlan(
         mode=mode,
@@ -179,18 +179,18 @@ def _prepared(
     )
 
 
-def _plan_of(decision: Decision, world: _World, video_id: uuid.UUID) -> PlaybackPlan:
+def _plan_of(decision: Decision, world: _World, image_id: uuid.UUID) -> PlaybackPlan:
     if decision.mode == 'direct':
-        return _direct(world, video_id)
+        return _direct(world, image_id)
     if decision.mode == 'none':
         return _unavailable(decision.reason, world)
-    return _prepared(decision.mode, world.views[decision.mode], world, video_id)
+    return _prepared(decision.mode, world.views[decision.mode], world, image_id)
 
 
 async def plan(
     session_factory: async_sessionmaker[AsyncSession],
     project: uuid.UUID,
-    video_id: uuid.UUID,
+    image_id: uuid.UUID,
     query: PlaybackQuery,
 ) -> PlaybackPlan | None:
     """The plan for what this browser can play, or ``None`` for a video this library does not hold.
@@ -198,16 +198,16 @@ async def plan(
     Raises:
         src.config.env.EnvError: a media setting is set to something unusable.
     """
-    world = await _read(session_factory, project, video_id)
+    world = await _read(session_factory, project, image_id)
     if world is None:
         return None
-    return _plan_of(_decision(world, query.supported, query.failed), world, video_id)
+    return _plan_of(_decision(world, query.supported, query.failed), world, image_id)
 
 
 async def prepare(
     session_factory: async_sessionmaker[AsyncSession],
     project: uuid.UUID,
-    video_id: uuid.UUID,
+    image_id: uuid.UUID,
     request: PlaybackRequest,
 ) -> PlaybackPlan | None:
     """Start or join the preparation of ``request.mode`` and answer its plan; ``None`` for a video
@@ -216,13 +216,13 @@ async def prepare(
     Raises:
         src.core.exceptions.RequestRejectedError: the job queue refused the start (503, 422).
     """
-    world = await _read(session_factory, project, video_id)
+    world = await _read(session_factory, project, image_id)
     if world is None:
         return None
     decision = _decision(world, [request.mode], [])
     if decision.mode != request.mode:
-        return _plan_of(decision, world, video_id)
-    source = lifecycle.PlayableSource(world.video['video_key'], video_id, world.facts)
+        return _plan_of(decision, world, image_id)
+    source = lifecycle.PlayableSource(world.video['video_key'], image_id, world.facts)
     view = await lifecycle.prepare(
         session_factory,
         project,
@@ -236,4 +236,4 @@ async def prepare(
         return _unavailable('too_large_for_cache', world)
     async with session_factory() as session, project_tx(session, project):
         await lifecycle.record_play(session, project, source.video_key, request.mode)
-    return _prepared(request.mode, view, world, video_id)
+    return _prepared(request.mode, view, world, image_id)

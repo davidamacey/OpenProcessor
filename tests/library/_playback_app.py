@@ -46,17 +46,17 @@ class World:
     pg: Any
     project: uuid.UUID
     video_key: int
-    video_id: uuid.UUID
+    image_id: uuid.UUID
     client: TestClient
     store: RootedStore
     statements: list[str] = field(default_factory=list)
     dispatched: list[uuid.UUID] = field(default_factory=list)
 
     def url(self, tail: str) -> str:
-        return f'/videos/{self.video_id}/{tail}'
+        return f'/videos/{self.image_id}/{tail}'
 
     def folder(self, mode: str, playable_key: int) -> Path:
-        key = video_keys.playable_folder(PROJECT_KEY, self.video_id, mode, playable_key)
+        key = video_keys.playable_folder(PROJECT_KEY, self.image_id, mode, playable_key)
         return self.store.local_path_for(key, write=True)
 
     def workers(self, *queues: str, capabilities: str = '{}') -> None:
@@ -83,7 +83,7 @@ def build(
 ) -> World:
     sql(pg, 'DELETE FROM worker_capabilities')  # deployment-wide: no earlier test's worker is live
     project = make_project(pg)
-    video_key, video_id = seed_video(pg, project, **video)
+    video_key, image_id = seed_video(pg, project, **video)
     bound = replace(record, id=project, lock_key=PROJECT_KEY)
     store = RootedStore({'store': tmp_path / 'store'}, {'photos': tmp_path})
     for module in (playback, prepared_files):
@@ -111,23 +111,23 @@ def build(
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
     deps = [Depends(bind), Depends(require_library)]
     app.add_api_route(
-        '/videos/{video_id}/playback',
+        '/videos/{image_id}/playback',
         routes.get_playback_route,
         response_model=PlaybackPlan,
         dependencies=deps,
     )
     app.add_api_route(
-        '/videos/{video_id}/playback',
+        '/videos/{image_id}/playback',
         routes.post_playback_route,
         methods=['POST'],
         response_model=PlaybackPlan,
         dependencies=deps,
     )
-    app.add_api_route('/videos/{video_id}/remux', routes.get_video_remux_route, dependencies=deps)
+    app.add_api_route('/videos/{image_id}/remux', routes.get_video_remux_route, dependencies=deps)
     app.add_api_route(
-        '/videos/{video_id}/hls/index.m3u8', routes.get_video_hls_playlist_route, dependencies=deps
+        '/videos/{image_id}/hls/index.m3u8', routes.get_video_hls_playlist_route, dependencies=deps
     )
     app.add_api_route(
-        '/videos/{video_id}/hls/{name}', routes.get_video_hls_file_route, dependencies=deps
+        '/videos/{image_id}/hls/{name}', routes.get_video_hls_file_route, dependencies=deps
     )
-    return World(pg, project, video_key, video_id, TestClient(app), store, statements, dispatched)
+    return World(pg, project, video_key, image_id, TestClient(app), store, statements, dispatched)
