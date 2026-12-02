@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# The Android app's checks:
+#
+#   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device]
+#
+# Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests. --device adds the
+# instrumented tests (Compose UI tests on the Gradle managed device `pixel6api36`, stub mode): those need an
+# emulator, so they run on the Mac build host through tools/mac_build.sh (the Linux host has no KVM). The managed
+# device is removed afterwards (`cleanManagedDevices`).
+# Results: $OP_RESULTS_DIR/summary.txt (counts per group).
+#   --lint-only   ktlint and Android Lint, no tests
+#   --unit-only   no instrumented tests (the default; named for symmetry with the iOS script)
+#   --device      the instrumented tests too
+set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+LINT_ONLY=0 DEVICE=0
+for arg in "$@"; do
+  case "$arg" in
+    --lint-only) LINT_ONLY=1 ;;
+    --unit-only) DEVICE=0 ;;
+    --device) DEVICE=1 ;;
+    -h | --help)
+      sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) die "unknown argument: $arg" 2 ;;
+  esac
+done
+: >"$OP_RESULTS_DIR/summary.txt"
+ensure_core
+
+say "lint"
+gradle ktlintCheck :app:lintDebug
+echo "ktlint and Android Lint: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
+[[ $LINT_ONLY == 1 ]] && exit 0
+
+# The JVM tests open the real core against its stub server: they load the Linux build through JNA.
+say "core for this host"
+"$ANDROID_DIR/scripts/build_core.sh" --host --debug
+
+say "unit tests"
+gradle :app:testDebugUnitTest
+summarise unit "$ANDROID_DIR/app/build/test-results/testDebugUnitTest"
+
+if [[ $DEVICE == 1 ]]; then
+  trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
+  say "instrumented tests"
+  gradle :app:pixel6api36DebugAndroidTest
+  summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"
+fi
