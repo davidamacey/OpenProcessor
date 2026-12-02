@@ -180,6 +180,8 @@ def _left(pg: Any, w: dict[str, Any]) -> list[str]:
     for entry in catalogue.CATALOGUE:
         if entry.table == 'erasure_jobs':
             continue  # the job's own row, its subject columns nulled at done (asserted below)
+        if entry.table == 'phone_sync_marks':
+            continue  # a tombstone outlives its photo on purpose (catalogue.py); asserted below
         ((kind,),) = _sql(
             pg,
             'SELECT data_type FROM information_schema.columns WHERE table_name = %s '
@@ -249,6 +251,14 @@ def test_an_erased_photo_and_a_forgotten_person_leave_nothing(
     asyncio.run(scenario())
 
     assert _left(pg, w) == []
+    # what a phone is told of an erased photo: its mark stays as a tombstone (key and wire id, no content)
+    marks = _sql(
+        pg,
+        'SELECT deleted FROM phone_sync_marks WHERE project_id = %s AND kind = 1 AND key1 = ANY(%s)',
+        project,
+        photos[:2],
+    )
+    assert marks == [(True,), (True,)]
     deltas = 'SELECT count(*) FROM sum_deltas WHERE project_id = %s AND photo_key = ANY(%s)'
     assert _sql(pg, deltas, project, photos[:2]) == [(0,)]
     ops = 'SELECT count(*) FROM label_operations WHERE id = ANY(%s)'
