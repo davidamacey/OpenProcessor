@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { HOVER_DELAY_MS } from '$lib/library/hoverPlay.svelte';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
+import { mountUi } from '$lib/test/mountUi';
+import PhotoTile from './PhotoTile.svelte';
+
+const box = { top: 0, left: 0, width: 240, height: 160 };
+const video = (over: Parameters<typeof photoTile>[1] = {}) =>
+  photoTile('v1', {
+    media_kind: 'video',
+    duration_s: 62,
+    duration_words: '1:02',
+    preview_url: '/curation/projects/p/library/videos/v1/preview',
+    alt: 'Video, 1 minute 2 seconds',
+    ...over,
+  });
+
+function mountTile(photo = video()): HTMLElement {
+  return mountUi(PhotoTile, {
+    photo,
+    box,
+    month: '2026-06',
+    selected: false,
+    selecting: false,
+    onpress: () => undefined,
+    oncheck: () => undefined,
+  });
+}
+
+const button = (el: HTMLElement) =>
+  el.querySelector<HTMLElement>('[data-testid="photo-tile"]')!;
+
+describe('PhotoTile of a video', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the served length in words on the tile, and none on a photo', () => {
+    const el = mountTile();
+    expect(el.querySelector('[data-testid="tile-duration"]')!.textContent).toContain(
+      '1:02',
+    );
+    const photo = mountTile(photoTile('p1'));
+    expect(photo.querySelector('[data-testid="tile-duration"]')).toBeNull();
+  });
+
+  it('plays the served preview muted after a rest of the pointer, and stops on leave', () => {
+    const el = mountTile();
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    flushSync();
+    const clip = el.querySelector<HTMLVideoElement>('[data-testid="tile-clip"]')!;
+    expect(clip.getAttribute('src')).toContain('/videos/v1/preview');
+    expect(clip.muted).toBe(true);
+    expect(clip.hasAttribute('autoplay')).toBe(true);
+    button(el).dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-clip"]')).toBeNull();
+  });
+
+  it('plays nothing while no preview is served', () => {
+    const el = mountTile(video({ preview_url: null }));
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-clip"]')).toBeNull();
+  });
+
+  it('shows a video mark, not a broken picture, when the poster is not there yet', () => {
+    const el = mountTile();
+    expect(el.querySelector('[data-testid="tile-pending"]')).toBeNull();
+    el.querySelector('img')!.dispatchEvent(new Event('error'));
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-pending"]')).not.toBeNull();
+  });
+
+  it('keeps a Live Photo clip playing from its own motion address', () => {
+    const el = mountTile(
+      photoTile('l1', { motion_url: '/curation/projects/p/library/photos/l1/motion' }),
+    );
+    button(el).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'pen' }));
+    vi.advanceTimersByTime(HOVER_DELAY_MS + 1);
+    flushSync();
+    expect(el.querySelector('[data-testid="tile-clip"]')!.getAttribute('src')).toContain(
+      '/photos/l1/motion',
+    );
+  });
+});

@@ -6,8 +6,10 @@
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
    * it shows on hover, on focus in the tile and on every tile while something is selected, never
    * on a touch screen at rest: a long press on the photo starts a selection there. A photo with
-   * a served clip (`motion_url`) plays it muted after a 300 ms hover (a mouse or pen only, and
-   * not when less motion is asked for).
+   * a served clip (`motion_url`), or a video with a served preview (`preview_url`, null until it
+   * is prepared), plays it muted after a 300 ms hover (a mouse or pen only, and not when less
+   * motion is asked for). A video shows its served length in words at the bottom right; until
+   * its poster exists the tile shows a video mark in place of a broken picture.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
   import Icon from '$components/ui/Icon.svelte';
@@ -36,11 +38,14 @@
   let { photo, box, month, selected, selecting, onpress, oncheck }: Props = $props();
 
   let loaded = $state(false);
+  let pending = $state(false);
   const hover = new HoverPlay();
   $effect(() => () => hover.leave());
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
+  const isVideo = $derived(photo.media_kind === 'video');
+  const clip = $derived(photo.motion_url ?? photo.preview_url);
 </script>
 
 <div
@@ -62,8 +67,8 @@
     data-month={month}
     data-selected={selected || undefined}
     onclick={onpress}
-    onpointerenter={photo.motion_url ? (e) => hover.enter(e.pointerType) : undefined}
-    onpointerleave={photo.motion_url ? () => hover.leave() : undefined}
+    onpointerenter={clip ? (e) => hover.enter(e.pointerType) : undefined}
+    onpointerleave={clip ? () => hover.leave() : undefined}
     use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
     <img
@@ -75,12 +80,24 @@
       class="size-full object-cover transition duration-200 ease-out {loaded
         ? 'opacity-100'
         : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"
-      onload={() => (loaded = true)}
+      onload={() => {
+        loaded = true;
+        pending = false;
+      }}
+      onerror={() => (pending = isVideo)}
     />
-    {#if hover.playing && photo.motion_url}
+    {#if pending}
+      <span
+        class="pointer-events-none absolute inset-0 flex items-center justify-center text-fg-3"
+        data-testid="tile-pending"
+      >
+        <Icon name="video" size={28} />
+      </span>
+    {/if}
+    {#if hover.playing && clip}
       <video
         class="absolute inset-0 size-full object-cover"
-        src={resolveApiUrl(photo.motion_url)}
+        src={resolveApiUrl(clip)}
         muted
         loop
         autoplay
@@ -134,6 +151,15 @@
       {#each fillers as Filler, i (i)}
         <Filler {photo} />
       {/each}
+    </span>
+  {/if}
+  {#if isVideo}
+    <span
+      class="pointer-events-none absolute right-1 bottom-1 flex items-center gap-1 rounded-chip bg-black/50 px-1.5 py-0.5 text-meta text-white tabular-nums"
+      data-testid="tile-duration"
+    >
+      <Icon name="play" size={12} class="fill-current" />
+      {#if photo.duration_words}{photo.duration_words}{/if}
     </span>
   {/if}
   {#if photo.favourite}
