@@ -169,14 +169,16 @@ _VIEW = text(
 )
 # The video by its image id (uq_photos_image_id, then uq_library_videos_photo) with its row of one mode,
 # if any (uq_video_playables_video_mode): the play routes' one statement. A video with no row still
-# answers, with NULL playable columns. A trashed video is not found (its state's ``trashed_at``).
+# answers, with NULL playable columns. A trashed or locked video is not found (its state's ``trashed_at``,
+# ``locked``: chapter 13's locked folder).
 _VIEW_BY_VIDEO = text(
     f'SELECT v.video_key, {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
     'FROM photos ph JOIN photo_state s ON s.photo_key = ph.photo_key '
     'JOIN library_videos v ON v.photo_key = ph.photo_key '
     'LEFT JOIN video_playables p ON p.project_id = :project AND p.video_key = v.video_key '
     'AND p.mode = :mode LEFT JOIN jobs j ON j.id = p.job_id '
-    'WHERE ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL'
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL '
+    'AND NOT s.locked'
 )
 _INSERT = text(
     'INSERT INTO video_playables (project_id, video_key, mode, state) '

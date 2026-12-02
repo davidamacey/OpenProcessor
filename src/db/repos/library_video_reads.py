@@ -4,7 +4,7 @@ Every function takes a session inside ``project_tx``; the list is paged by a ser
 - a video by its image id: ``uq_photos_image_id`` (``project_id``, ``image_id``), then ``uq_library_videos_photo``
   and the photo's state by primary key; a trashed video (its ``photo_state.trashed_at``) is not found. This is the
   one resolver of every video route: the locked-folder rule of chapter 13 is one more conjunct of
-  :data:`_LIVE`;
+  :data:`_LIVE` (``NOT s.locked``);
 - a video's embedded tracks: ``ix_media_tracks_video``;
 - the GPX tracks covering a video's time, read only when it has no embedded track: ``ix_media_tracks_start``;
 - the points of those tracks: ``ix_media_track_points_time`` (``track_key``, ``t_utc``);
@@ -50,8 +50,10 @@ _VIDEO = (
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'
 
 
-_LIVE = 'ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL'
-"""A video a route may answer: this library's, and not in the trash."""
+_LIVE = (
+    'ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL AND NOT s.locked'
+)
+"""A video a route may answer: this library's, not in the trash and not in the locked folder (chapter 13)."""
 
 
 async def video_by_image_id(

@@ -177,6 +177,36 @@ _put(
     'S2_EXTRAS',
 )
 
+# --- both, the statements of chapter 13 (classified at the line join) --------------------------------------------
+
+_put(
+    _repo('gallery_state'),
+    'both',
+    "a person's photo count reads the photos that hold the person's faces; a video's faces are in its tracks, "
+    'never in `faces`, so the count is the same for either kind (chapter 13 adds the locked-folder rule)',
+    '_RECOUNT',
+    '_RECOUNT_ALL',
+    '_RECOUNT_OF_PHOTOS',
+)
+_put(
+    _repo('library_people_reads'),
+    'both',
+    'whether a person is only in the locked folder, over the photos that hold their faces (chapter 13)',
+    'ONLY_IN_LOCKED_SQL',
+)
+_put(
+    _repo('library_photo_reads'),
+    'both',
+    'a presence probe by image id outside the locked folder (chapter 13): a video is found as a photo is',
+    'IMAGE_PRESENT_UNLOCKED_SQL',
+)
+_put(
+    _repo('photo_reads'),
+    'both',
+    "the columns of a photo read by key, with its locked flag (chapter 13): a video's row answers too",
+    '_PHOTO_COLUMNS',
+)
+
 # --- video_aware: another lane owns what the statement says about videos ------------------------------------------
 
 _put(

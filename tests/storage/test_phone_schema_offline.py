@@ -268,7 +268,7 @@ def test_t1_compares_the_served_and_visibility_columns_only() -> None:
         f'n.{c}'
         for c in (
             'taken_local', 'taken_utc', 'favourite', 'pick', 'hidden', 'archived', 'trashed_at',
-            'title', 'caption', 'stack_pick_group', 'lat', 'lon', 'media_kind',
+            'title', 'caption', 'stack_pick_group', 'lat', 'lon', 'media_kind', 'locked',
         )
     ]  # fmt: skip
     assert 'updated_at' not in function.group(0)
