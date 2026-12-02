@@ -2,6 +2,7 @@
 //! Python sends keys and Rust reads, hashes and keeps the files. One module per call, each adding
 //! its own route to [`router`]. [`items`] holds what every call shares and [`wire`] the item error.
 
+pub mod adopt_upload;
 pub mod capture;
 pub mod fingerprint;
 pub mod forget_derived;
