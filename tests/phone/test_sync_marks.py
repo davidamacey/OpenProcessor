@@ -316,6 +316,27 @@ def test_a_thumbnail_written_after_the_photo_marks_it_and_an_unchanged_rewrite_d
     assert _xids(pg, project) == after
 
 
+def test_a_videos_length_marks_its_photo_and_a_rescan_that_keeps_it_does_not(pg: Any) -> None:
+    """T7 for chapter 14's ``library_videos``: the tile serves ``duration_s``, which a changed file's
+    rescan replaces without touching ``photo_state``."""
+    project = _library(pg)
+    (photo,) = _photos(project, 1)
+    before = _xids(pg, project)
+    sql(
+        pg,
+        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, duration_s, photo_key) '
+        "VALUES (%s, 'c-video', 'clips/a.mp4', 10, 4.5, %s)",
+        project,
+        photo,
+    )
+    inserted = _xids(pg, project)
+    assert inserted[(MARK_PHOTO, photo, 0)] != before[(MARK_PHOTO, photo, 0)]
+    sql(pg, 'UPDATE library_videos SET scanned_at = now() WHERE photo_key = %s', photo)
+    assert _xids(pg, project) == inserted
+    sql(pg, 'UPDATE library_videos SET duration_s = 6.0 WHERE photo_key = %s', photo)
+    assert _xids(pg, project)[(MARK_PHOTO, photo, 0)] != inserted[(MARK_PHOTO, photo, 0)]
+
+
 def test_a_place_and_a_file_of_the_photo_mark_it(pg: Any) -> None:
     project = _library(pg)
     (photo,) = _photos(project, 1)

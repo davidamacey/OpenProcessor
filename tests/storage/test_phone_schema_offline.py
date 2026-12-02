@@ -201,6 +201,7 @@ TRIGGERS: set[tuple[str, str]] = {
     ('membership_state', 'INSERT'), ('membership_state', 'UPDATE'), ('membership_state', 'DELETE'),
     # T7
     ('photo_derivatives', 'INSERT'), ('photo_derivatives', 'UPDATE'),
+    ('library_videos', 'INSERT'), ('library_videos', 'UPDATE'),
     # T8
     ('photo_capture', 'INSERT'), ('photo_capture', 'UPDATE'),
     ('photo_places', 'INSERT'), ('photo_places', 'UPDATE'), ('photo_places', 'DELETE'),
@@ -267,7 +268,7 @@ def test_t1_compares_the_served_and_visibility_columns_only() -> None:
         f'n.{c}'
         for c in (
             'taken_local', 'taken_utc', 'favourite', 'pick', 'hidden', 'archived', 'trashed_at',
-            'title', 'caption', 'stack_pick_group', 'lat', 'lon',
+            'title', 'caption', 'stack_pick_group', 'lat', 'lon', 'media_kind',
         )
     ]  # fmt: skip
     assert 'updated_at' not in function.group(0)

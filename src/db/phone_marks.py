@@ -51,11 +51,11 @@ FACE_WORK: Final = ('face_detector', 'face_grouping')
 
 PHOTO_STATE_SERVED: Final = (
     'taken_local', 'taken_utc', 'favourite', 'pick', 'hidden', 'archived', 'trashed_at', 'title',
-    'caption', 'stack_pick_group', 'lat', 'lon',
+    'caption', 'stack_pick_group', 'lat', 'lon', 'media_kind',
 )  # fmt: skip
 """T1: the ``photo_state`` columns ``photo.v1`` serves or the view rules read. ``lat`` and ``lon`` are read
-by the tile's ``location`` badge and by a place rule's box (``op_state_photos_in_box``). Chapter 13's
-``locked`` and chapter 14's ``media_kind`` join this list when those chapters join this line."""
+by the tile's ``location`` badge and by a place rule's box (``op_state_photos_in_box``). ``media_kind``
+(chapter 14) is the tile's video mark; chapter 13's ``locked`` joins this list when that chapter joins."""
 CAPTURE_SERVED: Final = (
     'taken_local',
     'taken_utc',
@@ -131,6 +131,10 @@ PHOTO_SOURCES: Final = (
         ('photo_key',),
         ('thumbhash', 'aspect'),
         members=False,
+    ),
+    # a video's length on its tile (chapter 14): a changed file's rescan replaces it with no photo_state change
+    PhotoSource(
+        'T7', 'library_videos', ('insert', 'update'), ('photo_key',), ('duration_s',), members=False
     ),
     PhotoSource(
         'T8', 'photo_capture', ('insert', 'update'), ('photo_key',), CAPTURE_SERVED, members=False
