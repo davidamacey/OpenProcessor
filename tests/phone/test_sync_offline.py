@@ -126,3 +126,248 @@ def test_the_last_ack_of_each_kind_is_the_furthest_position_whatever_the_order()
         acks.parse_ack('photo.v1:8:99:0'),
     ]
     assert acks.latest(sent) == {'photo.v1': (9, 1, 0), 'album.v1': (4, 2, 0)}
+
+
+# --- the decision of each mark (INTERFACE section 5 items 4 and 5) -----------------------------------
+
+IMAGE = uuid.UUID(int=0xA1)
+ALBUM_ID = uuid.UUID(int=0xB2)
+
+
+def _mark(kind: int, key1: int, key2: int = 0, *, xid: int = 10, deleted: bool = False) -> Any:
+    from src.db.repos.phone_sync import Mark
+
+    wire2 = uuid.UUID(int=0xC000 + key2) if kind == 3 else None
+    wire1 = ALBUM_ID if kind in (2, 3) else uuid.UUID(int=0xD000 + key1)
+    return Mark(kind, key1, key2, wire1, wire2, deleted, xid)
+
+
+def _tile(key: int, *badges: str) -> Any:
+    from src.schemas.curation.library_organise import PhotoTile
+
+    return PhotoTile(
+        image_id=uuid.UUID(int=0xD000 + key).hex,
+        aspect=1.5,
+        thumbhash=None,
+        thumbnail_url='/t',
+        taken_local='2019-06-14T18:22:05',
+        favourite=True,
+        pick='pick',
+        badges=list(badges),
+        alt='Photo of June 14, 2019',
+    )
+
+
+def _extras() -> Any:
+    import datetime as dt
+
+    from src.db.repos.phone_sync import PhotoExtras
+
+    # photo_state.taken_utc is a timestamp without a zone that holds UTC
+    return PhotoExtras(
+        dt.datetime(2019, 6, 14, 17, 22, 5, tzinfo=dt.UTC).replace(tzinfo=None),
+        dt.datetime(2026, 11, 30, 9, 14, 2, tzinfo=dt.UTC),
+        uuid.UUID(int=0xE1),
+    )
+
+
+def test_a_photo_in_view_is_its_row_with_the_tile_s_fields() -> None:
+    from src.services.phone import feed
+
+    line = feed.decide_photo('photo.v1', _mark(1, 7), {7}, {7: _tile(7, 'live')}, {7: _extras()})
+    assert line.type == 'photo.v1'
+    assert line.ack == 'photo.v1:10:7:0'
+    row = line.data
+    assert (row.favourite, row.in_timeline, row.media, row.stack_pick) == (
+        True,
+        True,
+        'live',
+        'pick',
+    )
+    assert row.taken_utc == '2019-06-14T17:22:05Z'
+    assert row.updated == '2026-11-30T09:14:02Z'
+    assert row.stack_id == uuid.UUID(int=0xE1).hex
+
+
+def test_an_archived_photo_stays_on_the_phone_out_of_the_timeline() -> None:
+    from src.services.phone import feed
+
+    line = feed.decide_photo(
+        'photo.v1', _mark(1, 7), {7}, {7: _tile(7, 'archived')}, {7: _extras()}
+    )
+    assert line.type == 'photo.v1'
+    assert line.data.in_timeline is False
+
+
+def test_a_photo_out_of_view_or_gone_is_a_delete_line_with_only_its_wire_id() -> None:
+    from src.services.phone import feed
+
+    tiles, extras = {7: _tile(7)}, {7: _extras()}
+    for mark, kept in ((_mark(1, 7), set()), (_mark(1, 7, deleted=True), {7}), (_mark(1, 8), {8})):
+        line = feed.decide_photo('photo.v1', mark, kept, tiles, extras)
+        assert line.type == 'photo.delete.v1'
+        assert line.data.model_dump() == {'image_id': mark.wire1.hex}
+        assert line.ack == f'photo.v1:10:{mark.key1}:0'
+
+
+def test_an_album_member_is_a_line_only_when_its_album_shows_and_its_photo_is_in_view() -> None:
+    from src.db.repos.phone_sync import Member
+    from src.services.phone import feed
+
+    mark = _mark(3, 4, 7)
+    held = {(4, 7): Member(4, 7, 3.0)}
+    line = feed.decide_member('album_member.v1', mark, held, {4}, {7})
+    assert line.type == 'album_member.v1'
+    assert line.data.model_dump() == {
+        'album_id': str(ALBUM_ID),
+        'image_id': mark.wire2.hex,
+        'position': 3.0,
+    }
+    for shown, kept, members in (({4}, set(), held), (set(), {7}, held), ({4}, {7}, {})):
+        gone = feed.decide_member('album_member.v1', mark, members, shown, kept)
+        assert gone.type == 'album_member.delete.v1'
+        assert gone.ack == 'album_member.v1:10:4:7'
+
+
+def test_an_album_a_hide_rule_names_or_that_is_hidden_is_a_delete_line() -> None:
+    from src.db.repos.library_albums import AlbumRow
+    from src.services.phone import feed
+
+    row = AlbumRow(4, str(ALBUM_ID), 'Lisbon', None, None, 9, 1, False, 'active', None, None)
+    found = feed._Albums({4: row}, frozenset(), {4: 2}, {})
+    line = feed.decide_album('album.v1', _mark(2, 4), found)
+    assert line.type == 'album.v1'
+    assert (line.data.name, line.data.count, line.data.sort) == ('Lisbon', 2, 'position')
+    named = feed._Albums({4: row}, frozenset({str(ALBUM_ID)}), {4: 2}, {})
+    assert feed.decide_album('album.v1', _mark(2, 4), named).type == 'album.delete.v1'
+    hidden = feed._Albums(
+        {4: AlbumRow(4, str(ALBUM_ID), 'x', None, None, 9, 1, True, 'active', None, None)},
+        frozenset(),
+        {},
+        {},
+    )
+    assert feed.decide_album('album.v1', _mark(2, 4), hidden).type == 'album.delete.v1'
+
+
+# --- resets and the completion ack (INTERFACE section 5 items 2 and 4; fact 4) -----------------------
+
+
+def _checkpoint(kind: int, xid: int) -> Any:
+    from src.db.repos.phone_sync import Checkpoint
+
+    return Checkpoint(kind, (xid, 0, 0))
+
+
+def test_the_reset_cases_and_a_caught_up_device_that_is_not_one() -> None:
+    from src.db.repos.phone_sync import Horizon
+    from src.services.phone import feed
+
+    horizon = Horizon(500, 520)
+    assert feed.reset_reason(True, [], horizon, 0) == 'requested'
+    assert feed.reset_reason(False, [_checkpoint(1, 520)], horizon, 0) == 'ahead'
+    assert feed.reset_reason(False, [_checkpoint(1, 99)], horizon, 100) == 'pruned'
+    assert feed.reset_reason(False, [_checkpoint(9, 400)], horizon, 0) == 'kind_changed'
+    # a device that completed a stream acked that stream's horizon; a later floor is at most a horizon
+    assert feed.reset_reason(False, [_checkpoint(1, 400)], horizon, 400) is None
+    assert feed.reset_reason(False, [], horizon, 400) is None
+
+
+def test_the_complete_line_acks_every_kind_at_the_horizon() -> None:
+    from src.services.phone import feed
+
+    line = feed.complete_line(['photo.v1', 'album.v1'], 7330300)
+    assert line.data.acks == ['photo.v1:7330300:0:0', 'album.v1:7330300:0:0']
+    assert line.ack == 'photo.v1:7330300:0:0'
+    assert line.data.horizon == '7330300'
+
+
+# --- the stream: pages, no session while a line is written, cut and resumed --------------------------
+
+
+class _Factory:
+    """``async_session_factory()`` whose sessions count how many are open."""
+
+    def __init__(self) -> None:
+        self.open = 0
+
+    def __call__(self) -> _Factory:
+        return self
+
+    async def __aenter__(self) -> object:
+        self.open += 1
+        return object()
+
+    async def __aexit__(self, *_: object) -> None:
+        self.open -= 1
+
+
+def _stream(monkeypatch: Any, marks: list[Any], kept: set[int], page_size: int) -> Any:
+    import contextlib
+
+    from src.db.repos import phone_sync
+    from src.services.phone import feed
+
+    factory = _Factory()
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: object, _project: object) -> Any:
+        yield _session
+
+    async def page(_s: object, _p: object, kind: int, after: Any, horizon: int, limit: int) -> Any:
+        rows = sorted((m for m in marks if m.kind == kind), key=lambda m: m.position)
+        return [m for m in rows if after < m.position and m.sync_xid < horizon][:limit]
+
+    async def page_lines(_s: object, _p: object, kind: str, page_marks: Any) -> Any:
+        return [
+            feed.decide_photo(kind, m, kept, {m.key1: _tile(m.key1)}, {m.key1: _extras()})
+            for m in page_marks
+        ]
+
+    monkeypatch.setattr(feed, 'async_session_factory', lambda: factory)
+    monkeypatch.setattr(feed, 'project_tx', tx)
+    monkeypatch.setattr(phone_sync, 'page', page)
+    monkeypatch.setattr(feed, '_page_lines', page_lines)
+    return factory
+
+
+def _read(opened: Any, factory: _Factory, stop_after: int | None = None) -> list[Any]:
+    from src.services.phone import feed
+
+    async def run() -> list[Any]:
+        out = []
+        async for line in feed.lines(opened):
+            assert factory.open == 0, 'a session is open while a line is written'
+            out.append(line)
+            if stop_after is not None and len(out) == stop_after:
+                break
+        return out
+
+    return asyncio.run(run())
+
+
+def _opened(start: tuple[int, int, int], horizon: int, page_size: int) -> Any:
+    from src.services.phone import feed
+
+    return feed.Opened(PROJECT, ('photo.v1',), {'photo.v1': start}, horizon, None, page_size)
+
+
+def test_a_three_page_stream_cut_at_every_line_and_resumed_from_the_last_ack_loses_and_repeats_nothing(
+    monkeypatch: Any,
+) -> None:
+    from src.services.phone import acks
+
+    marks = [_mark(1, k, xid=100 + k // 3) for k in range(1, 10)]
+    marks.append(_mark(1, 50, xid=900))  # a transaction at or past the horizon: not yet
+    kept = {k for k in range(1, 10) if k % 4}
+    factory = _stream(monkeypatch, marks, kept, page_size=3)
+    whole = _read(_opened((0, 0, 0), 800, 3), factory)
+    assert [line.type for line in whole][-1] == 'sync.complete.v1'
+    assert len(whole) == 10
+    expected = [(line.type, line.ack) for line in whole[:-1]]
+    for cut in range(1, len(whole)):
+        first = _read(_opened((0, 0, 0), 800, 3), factory, stop_after=cut)
+        resumed_at = acks.parse_ack(first[-1].ack).position
+        rest = _read(_opened(resumed_at, 800, 3), factory)
+        assert [(x.type, x.ack) for x in first + rest[:-1]] == expected
+    kinds = {line.type for line in whole[:-1]}
+    assert kinds == {'photo.v1', 'photo.delete.v1'}
