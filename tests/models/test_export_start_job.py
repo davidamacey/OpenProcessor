@@ -77,9 +77,16 @@ class TestStartInTheDatabase:
     @pytest.mark.asyncio
     async def test_a_status_after_the_run_carries_the_labels_the_job_read(self, pg) -> None:
         started = await start('thelabelsfromjob')
+        sql(  # a job runs before it completes: the state machine refuses queued -> completed
+            pg,
+            "UPDATE jobs SET status = 'running', owner = 'w:1', "
+            "lease_expires_at = now() + interval '2 minutes' WHERE id = %s",
+            started.job.id,
+        )
         sql(
             pg,
-            "UPDATE jobs SET status = 'completed', finished_at = now(), "
+            "UPDATE jobs SET status = 'completed', finished_at = now(), owner = NULL, "
+            'lease_expires_at = NULL, '
             'result = \'{"num_classes": 2, "class_names": ["car", "bus"]}\' '
             'WHERE id = %s',
             started.job.id,
