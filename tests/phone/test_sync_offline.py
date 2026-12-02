@@ -371,3 +371,63 @@ def test_a_three_page_stream_cut_at_every_line_and_resumed_from_the_last_ack_los
         assert [(x.type, x.ack) for x in first + rest[:-1]] == expected
     kinds = {line.type for line in whole[:-1]}
     assert kinds == {'photo.v1', 'photo.delete.v1'}
+
+
+# --- the marking job's tests (INTERFACE section 5 item 7) ----------------------------------------------
+
+
+def _rule_row(
+    key: int, kind: str, level: str, subject: dict[str, Any], *, enabled: bool = True
+) -> Any:
+    return {
+        'rule_key': key,
+        'rule_id': uuid.uuid4(),
+        'subject_kind': kind,
+        'subject': subject,
+        'level': level,
+        'enabled': enabled,
+        'entity_id': uuid.UUID(int=0xF0 + key) if kind in ('person', 'album') else None,
+        'note': None,
+    }
+
+
+def test_a_change_keeps_the_old_version_as_json_and_only_hiding_versions_are_tested() -> None:
+    import json
+
+    from src.services.phone import marks_job
+
+    old = _rule_row(1, 'class', 'hide', {'class_name': 'car'})
+    change = marks_job.change(old['rule_id'], old)
+    assert json.loads(json.dumps(change)) == change
+    assert change['old']['level'] == 'hide'
+    assert change['old']['rule_key'] == 1
+    now = {**change, 'new': marks_job.rule_version(_rule_row(1, 'class', 'show_less', {}))}
+    assert [v['level'] for _k, v in marks_job._versions([now])] == ['hide']
+    off = _rule_row(2, 'text', 'hide', {'text': 'x'}, enabled=False)
+    assert marks_job._versions([{**marks_job.change(off['rule_id'], off), 'new': None}]) == []
+
+
+def test_an_album_rule_marks_its_album_and_a_rule_s_test_is_its_own_view_rule() -> None:
+    from src.services.phone import marks_job
+
+    row = _rule_row(3, 'album', 'hide', {'entity_key': 44})
+    album = {**marks_job.change(row['rule_id'], None), 'new': marks_job.rule_version(row)}
+    assert marks_job._albums([album]) == {44}
+    tests, params = marks_job.rule_tests(_scope(), [PERSON])
+    ((test,),) = (tests,)
+    assert test.startswith('NOT (NOT (')
+    assert 'analysis_ledger' in test
+    assert params
+    assert marks_job.rule_tests(_scope(), [LESS]) == ([], {})
+
+
+def test_a_rule_write_that_cannot_queue_the_job_is_logged_not_raised(monkeypatch: Any) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.services.phone import marks_job
+
+    async def refuse(*_a: Any, **_k: Any) -> None:
+        raise RequestRejectedError(503, {'error': 'queue_unavailable', 'message': 'down'})
+
+    monkeypatch.setattr(marks_job, 'start_job', refuse)
+    change = marks_job.change(uuid.uuid4(), None)
+    asyncio.run(marks_job.start_rule_marks(object(), PROJECT, [change]))  # type: ignore[arg-type]

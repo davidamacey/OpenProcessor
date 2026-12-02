@@ -18,7 +18,7 @@ from fixtures.job_rows import sql
 
 from src.core.exceptions import RequestRejectedError
 from src.schemas.curation.phone import SyncAckRequest, SyncResetRequest, SyncStreamRequest
-from src.services.phone import acks, feed
+from src.services.phone import acks, feed, prune
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -225,6 +225,33 @@ def test_an_unknown_kind_in_an_ack_is_422_and_another_principal_s_device_is_404(
     with pytest.raises(RequestRejectedError) as missing:
         stream(project, str(uuid.uuid4()))
     assert missing.value.status_code == 404
+
+
+# --- the prune ---------------------------------------------------------------------------------------------
+
+
+def _prune(project: uuid.UUID) -> int:
+    return _run(prune.prune_library(project, deadline=float('inf')))
+
+
+def test_a_caught_up_device_is_not_reset_by_a_later_prune_and_a_stale_one_is(pg: Any) -> None:
+    helpers = _helpers()
+    project = helpers._library(pg)
+    gone, _kept = helpers._photos(project, 2)
+    sql(pg, 'DELETE FROM photos WHERE photo_key = %s', gone)
+    current, stale = _device(pg, project), _device(pg, project)
+    ack_complete(project, stale, stream(project, stale))
+    sql(
+        pg,
+        "UPDATE phone_sync_checkpoints SET ack_xid = '3'::xid8, updated_at = now() - interval '90 days' "
+        'WHERE device_key = (SELECT device_key FROM phone_devices WHERE device_id = %s)',
+        stale,
+    )
+    ack_complete(project, current, stream(project, current))
+    assert _prune(project) == 1
+    assert stream(project, current)[-1].type == 'sync.complete.v1'
+    (reset,) = stream(project, stale)
+    assert (reset.type, reset.data.reason) == ('sync.reset.v1', 'pruned')
 
 
 # --- a photo that becomes processed after the upload, under a person rule -----------------------------------

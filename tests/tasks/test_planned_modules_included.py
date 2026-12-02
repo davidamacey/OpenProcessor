@@ -43,6 +43,7 @@ TASK_FAMILIES = (
     'library_health',
     'library_automation',
     'library_understand',
+    'phone',
     'clustering',
     'embedding_reindex',
     'near_dup',

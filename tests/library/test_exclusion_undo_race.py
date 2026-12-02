@@ -85,6 +85,12 @@ def _stub(monkeypatch: pytest.MonkeyPatch, status: str | None, calls: list[str])
     monkeypatch.setattr(exclusions, '_check_room', room)
     monkeypatch.setattr(exclusions, 'save_label_operation', save)
 
+    async def phone_marks(_s: object, project: uuid.UUID, changes: list[Any]) -> None:
+        assert project == PROJECT
+        calls.append(f'phone marks {[(c["rule_id"], c["old"]) for c in changes]}')
+
+    monkeypatch.setattr(exclusions.marks_job, 'start_rule_marks', phone_marks)
+
 
 def test_an_undo_that_lost_the_race_answers_the_conflict_and_inserts_nothing(
     monkeypatch: pytest.MonkeyPatch,
@@ -107,7 +113,16 @@ def test_an_undo_of_a_written_delete_runs_after_it_took_the_status_lock(
     asyncio.run(
         exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, PARAMS)  # type: ignore[arg-type]
     )
-    assert calls == ['status', 'claims', 'photos [3, 4]', 'room', 'insert', 'fold', 'save']
+    assert calls == [
+        'status',
+        'claims',
+        'photos [3, 4]',
+        'room',
+        'insert',
+        'fold',
+        'save',
+        f'phone marks {[(str(RULE_ID), None)]}',
+    ]
 
 
 def test_an_undo_refolds_the_photos_of_the_live_claims_not_the_list_stored_at_the_delete(

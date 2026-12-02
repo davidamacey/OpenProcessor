@@ -57,7 +57,7 @@ from src.db.repos.exclusion_rules import live_decision_photos, lock_rules
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.records import lock_label_operation_status, save_label_operation
-from src.db.session import project_tx
+from src.db.session import async_session_factory, project_tx
 from src.domain.date_words import annual_words, day_words
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
@@ -84,6 +84,7 @@ from src.services.library.exclusion_holiday import holiday_subject
 from src.services.library.exclusion_identity import identity_note
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
 from src.services.library.people.listing import face_thumbnail_url
+from src.services.phone import marks_job
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
 
@@ -437,6 +438,7 @@ async def create_rule(
         rule_id = found.scalar_one()
     async with project_tx(session, project):
         (rule,) = await _answer(session, project, [await _one(session, project, str(rule_id))])
+    await marks_job.start_rule_marks(session, project, [marks_job.change(rule_id, None)])
     return ExclusionCreated(rule=rule, sweep_job_id=None, identity_note=None)
 
 
@@ -497,6 +499,7 @@ async def patch_rule(
             )
     async with project_tx(session, project):
         (rule,) = await _answer(session, project, [await _one(session, project, rule_id)])
+    await marks_job.start_rule_marks(session, project, [marks_job.change(rule_id, row)])
     return rule
 
 
@@ -538,6 +541,7 @@ async def delete_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -
             text(DELETE_RULE_SQL), {'project': project, 'rule_key': row['rule_key']}
         )
         await save_label_operation(session, project, op_id, status='written', params=params)
+    await marks_job.start_rule_marks(session, project, [marks_job.change(row['rule_id'], row)])
     return LibraryOpResponse(
         dry_run=False, n_photos=len(photos), changes={}, op_id=str(op_id), job_id=None
     )
@@ -588,6 +592,7 @@ async def undo_rule_delete(
             params=params,
             undone_at=dt.datetime.now(dt.UTC),
         )
+    await marks_job.start_rule_marks(session, project, [marks_job.change(rule['rule_id'], None)])
     return len(photos)
 
 
@@ -701,6 +706,9 @@ async def reset_rules(
         rows = await _rows(session, RULES_SQL, {'project': project})
         await _lock_decided(session, [int(r['rule_key']) for r in rows])
         await session.execute(text(DELETE_ALL_RULES_SQL), {'project': project})
+    await marks_job.start_rule_marks(
+        session, project, [marks_job.change(r['rule_id'], r) for r in rows]
+    )
     return ExclusionResetResponse(dry_run=False, n_rules_deleted=n)
 
 
@@ -741,24 +749,45 @@ async def reasons_for_photo(
     return out
 
 
-async def delete_rules_of_person(
+async def _person_rules(
     session: AsyncSession, project: uuid.UUID, person_entity_keys: Sequence[int]
-) -> int:
-    """Delete the rules of a person being forgotten (``person_entity_keys``: the person and every
-    person merged into it), locking the photos decided under them first; the rules deleted."""
+) -> list[dict[str, Any]]:
+    """Delete the rules of a person being forgotten, locking the photos decided under them first; the
+    rows deleted."""
     rows = await _rows(session, RULES_SQL, {'project': project})
     wanted = set(person_entity_keys)
     doomed = [
-        int(r['rule_key'])
+        r
         for r in rows
         if r['subject_kind'] == PERSON_RULE and int(r['subject']['entity_key']) in wanted
     ]
     if not doomed:
-        return 0
-    await _lock_decided(session, doomed)
+        return []
+    await _lock_decided(session, [int(r['rule_key']) for r in doomed])
     await session.execute(
         text(DELETE_PERSON_RULES_SQL), {'project': project, 'keys': sorted(wanted)}
     )
+    return doomed
+
+
+async def delete_rules_of_person(
+    session: AsyncSession, project: uuid.UUID, person_entity_keys: Sequence[int]
+) -> int:
+    """Delete the rules of a person being forgotten (``person_entity_keys``: the person and every
+    person merged into it), locking the photos decided under them first, in the caller's transaction;
+    the rules deleted. :func:`forget_person_rules` also tells the phones once it committed."""
+    return len(await _person_rules(session, project, person_entity_keys))
+
+
+async def forget_person_rules(project: uuid.UUID, person_entity_keys: Sequence[int]) -> int:
+    """:func:`delete_rules_of_person` in its own transaction, then, once it committed, the marking job
+    that tells every phone of the photos the rules gave back; the rules deleted."""
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            doomed = await _person_rules(session, project, person_entity_keys)
+        await marks_job.start_rule_marks(
+            session, project, [marks_job.change(r['rule_id'], r) for r in doomed]
+        )
     return len(doomed)
 
 
@@ -769,6 +798,7 @@ __all__ = [
     'create_rule',
     'delete_rule',
     'delete_rules_of_person',
+    'forget_person_rules',
     'get_rule',
     'list_rules',
     'patch_rule',

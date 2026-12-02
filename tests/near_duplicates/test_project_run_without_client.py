@@ -49,6 +49,7 @@ class FakeRecord:
     def __init__(self) -> None:
         self.edges: list[tuple[int, int, float]] = []
         self.groups: dict[str, list[repo.GroupToWrite]] = {}
+        self.stack_marks: list[tuple[uuid.UUID, uuid.UUID, Any]] = []
         self.flipped: dict[str, int] | None = None
         self.started: dict[str, Any] = {}
 
@@ -112,6 +113,11 @@ class FakeRecord:
         monkeypatch.setattr(build, 'all_frames', all_frames)
         monkeypatch.setattr(runs, 'apublish', publish)
 
+        async def stack_marks(project: uuid.UUID, run: uuid.UUID, previous: Any) -> None:
+            self.stack_marks.append((project, run, previous))
+
+        monkeypatch.setattr(runs, 'start_stack_marks', stack_marks)
+
 
 @dataclasses.dataclass
 class SimpleRun:
@@ -172,3 +178,4 @@ async def test_a_project_run_with_a_fake_session_and_no_client_runs_to_its_summa
     assert record.started['level'] == 'image'
     assert record.flipped is not None
     assert record.flipped['dedup_groups'] == 2
+    assert record.stack_marks == [(PROJECT, RUN, None)]
