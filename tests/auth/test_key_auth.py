@@ -126,12 +126,15 @@ def test_sixty_failed_keys_from_one_address_are_a_429(client: TestClient, world:
 
 
 def test_last_used_is_written_at_most_every_five_minutes(client: TestClient, world: World) -> None:
+    # the moment of the test, not ``NOW`` (taken when the module was imported: by the time a long run
+    # reaches this test it is more than five minutes old, and the key would count as stale)
+    now = dt.datetime.now(dt.UTC)
     person = world.add_user()
-    key = _make_key(world, person.user_key, ['curation.read'], last_used_at=NOW)
+    key = _make_key(world, person.user_key, ['curation.read'], last_used_at=now)
     _get(client, key, '/curation/projects')
     assert world.touches == 0
     stale = _make_key(
-        world, person.user_key, ['curation.read'], last_used_at=NOW - dt.timedelta(minutes=6)
+        world, person.user_key, ['curation.read'], last_used_at=now - dt.timedelta(minutes=6)
     )
     _get(client, stale, '/curation/projects')
     assert world.touches == 1
