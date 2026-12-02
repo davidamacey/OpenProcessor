@@ -11,14 +11,21 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections.abc import Sequence
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import FastAPI, Response
+from fastapi.responses import FileResponse
+from fastapi.testclient import TestClient
 
 from src.clients.photo_path_errors import PhotoPathError
+from src.core.db_session import get_db
+from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_devices as repo
 from src.domain import phone_words as words
+from src.routers.curation import phone as phone_router
 from src.schemas.curation.phone import (
     BackupCheckRequest,
     CheckItem,
@@ -26,8 +33,12 @@ from src.schemas.curation.phone import (
     VerifyItem,
     VerifyRequest,
 )
-from src.services.phone import backup, devices
+from src.services.library.scope import require_library
+from src.services.phone import backup, devices, media
 
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 SESSION: Any = None  # the repository functions are replaced, so no session is touched
 PROJECT = uuid.uuid4()
@@ -495,3 +506,160 @@ async def test_two_items_of_one_file_are_asked_once_and_both_answered(
     )
     assert [i.result for i in answered.items] == ['kept', 'kept']
     assert front.asked == [['store/a.jpg']]
+
+
+# --- the media gate and its routes ---------------------------------------------------------------------
+
+BODY = bytes(range(256)) * 4  # 1,024 bytes: every offset has a distinct value pattern per 256
+
+
+class _World:
+    """The photos of a fake library: which ids exist and which of them the phone may see."""
+
+    def __init__(self) -> None:
+        self.exists = {_wire(1), _wire(2)}
+        self.in_view = {_wire(1)}
+        self.sent: list[str] = []
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _World:
+    w = _World()
+    file = tmp_path / 'clip.mp4'
+    file.write_bytes(BODY)
+
+    async def find(_s: Any, _p: Any, image_id: str) -> Any:
+        if image_id not in w.exists:
+            raise RequestRejectedError(404, f'image not found: {image_id}')
+        return SimpleNamespace(photo_key=int(image_id, 16))
+
+    async def scope(_s: Any, _p: Any, **_kw: Any) -> str:
+        return 'scope'
+
+    async def visible(_s: Any, _scope: Any, keys: list[int]) -> set[int]:
+        return {k for k in keys if _wire(k) in w.in_view}
+
+    async def thumbnail(image_id: str, _session: Any, size: int) -> Response:
+        w.sent.append(f'thumbnail {image_id} {size}')
+        return Response(b'thumb', media_type='image/jpeg')
+
+    async def preview(image_id: str) -> Response:
+        w.sent.append(f'preview {image_id}')
+        return Response(b'preview', media_type='image/jpeg')
+
+    async def original(image_id: str, _session: Any, max_dim: int | None) -> Response:
+        assert max_dim is None  # the stored file, never a re-encode
+        w.sent.append(f'original {image_id}')
+        return FileResponse(file, media_type='video/mp4')
+
+    async def member(image_id: str, role: str, n: int) -> Response:
+        assert n == 0
+        w.sent.append(f'member {image_id} {role}')
+        return FileResponse(file, media_type='video/quicktime')
+
+    monkeypatch.setattr(media, 'find_photo', find)
+    monkeypatch.setattr(media, 'project_tx', _tx)
+    monkeypatch.setattr(media.query, 'library_scope', scope)
+    monkeypatch.setattr(media.view, 'phone_view_keys', visible)
+    monkeypatch.setattr(phone_router.images, 'image_thumbnail', thumbnail)
+    monkeypatch.setattr(phone_router.images, 'image_file', original)
+    monkeypatch.setattr(phone_router.library_photos, 'get_photo_preview', preview)
+    monkeypatch.setattr(phone_router.library_photos, 'get_member_file', member)
+    monkeypatch.setattr(phone_router, 'current_project_id', lambda: PROJECT)
+    return w
+
+
+@pytest.fixture
+def client(world: _World) -> TestClient:
+    app = FastAPI()
+    app.include_router(phone_router.router)
+    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.dependency_overrides[require_library] = lambda: None
+    app.dependency_overrides[get_db] = lambda: None
+    return TestClient(app)
+
+
+def _url(image_id: str, tail: str) -> str:
+    return f'/library/phone/photos/{image_id}/{tail}'
+
+
+ROUTES = ['thumbnail', 'preview', 'original', 'members/motion', 'members/edited']
+
+
+@pytest.mark.parametrize('tail', ROUTES)
+def test_a_photo_in_view_is_served(client: TestClient, world: _World, tail: str) -> None:
+    answered = client.get(_url(_wire(1), tail))
+    assert answered.status_code == 200
+    assert world.sent
+
+
+@pytest.mark.parametrize('tail', ROUTES)
+def test_a_photo_outside_the_view_is_410_and_nothing_is_sent(
+    client: TestClient, world: _World, tail: str
+) -> None:
+    answered = client.get(_url(_wire(2), tail), headers={'Range': 'bytes=0-9'})
+    assert answered.status_code == 410
+    assert answered.json()['detail']['error'] == 'photo_withheld'
+    assert answered.json()['detail']['message'] == words.REFUSAL_WORDS['photo_withheld']
+    assert world.sent == []  # no sender ran, so no byte of the photo was even looked up
+
+
+@pytest.mark.parametrize('tail', ROUTES)
+def test_a_photo_the_library_does_not_hold_is_404(client: TestClient, tail: str) -> None:
+    assert client.get(_url(_wire(9), tail)).status_code == 404
+
+
+@pytest.mark.parametrize('tail', ROUTES)
+def test_a_rule_added_after_the_photo_was_fetched_makes_the_next_request_410(
+    client: TestClient, world: _World, tail: str
+) -> None:
+    assert client.get(_url(_wire(1), tail)).status_code == 200
+    world.in_view.discard(_wire(1))  # a hide rule of its class or person, a trash, a lock
+    assert client.get(_url(_wire(1), tail)).status_code == 410
+    world.in_view.add(_wire(1))  # the rule is lifted: served again, nothing was remembered
+    assert client.get(_url(_wire(1), tail)).status_code == 200
+
+
+def test_the_thumbnail_takes_its_size_from_the_query(client: TestClient, world: _World) -> None:
+    client.get(_url(_wire(1), 'thumbnail'), params={'size': 128})
+    assert world.sent == [f'thumbnail {_wire(1)} 128']
+    assert client.get(_url(_wire(1), 'thumbnail'), params={'size': 8}).status_code == 422
+
+
+def test_a_member_role_the_phone_does_not_use_is_refused(client: TestClient) -> None:
+    assert client.get(_url(_wire(1), 'members/raw')).status_code == 422
+
+
+@pytest.mark.parametrize('tail', ['original', 'members/motion'])
+def test_a_range_answer_is_206_with_the_right_bytes(client: TestClient, tail: str) -> None:
+    answered = client.get(_url(_wire(1), tail), headers={'Range': 'bytes=100-299'})
+    assert answered.status_code == 206
+    assert answered.content == BODY[100:300]
+    assert answered.headers['content-range'] == f'bytes 100-299/{len(BODY)}'
+    assert answered.headers['accept-ranges'] == 'bytes'
+
+
+@pytest.mark.parametrize('tail', ['original', 'members/motion'])
+def test_an_open_ended_and_a_suffix_range_are_served(client: TestClient, tail: str) -> None:
+    assert client.get(_url(_wire(1), tail), headers={'Range': 'bytes=1000-'}).content == BODY[1000:]
+    assert client.get(_url(_wire(1), tail), headers={'Range': 'bytes=-24'}).content == BODY[-24:]
+
+
+@pytest.mark.parametrize('tail', ['original', 'members/motion'])
+def test_a_range_past_the_end_is_416_with_the_total(client: TestClient, tail: str) -> None:
+    answered = client.get(_url(_wire(1), tail), headers={'Range': 'bytes=5000-6000'})
+    assert answered.status_code == 416
+    assert answered.headers['content-range'] == f'bytes */{len(BODY)}'
+
+
+def test_several_ranges_are_answered_as_the_first_one_alone(client: TestClient) -> None:
+    answered = client.get(_url(_wire(1), 'original'), headers={'Range': 'bytes=0-9,20-29'})
+    assert answered.status_code == 206
+    assert answered.content == BODY[:10]
+    assert not answered.headers['content-type'].startswith('multipart/')
+
+
+def test_no_range_header_sends_the_whole_file(client: TestClient) -> None:
+    answered = client.get(_url(_wire(1), 'original'))
+    assert (answered.status_code, answered.content) == (200, BODY)
+    assert answered.headers['accept-ranges'] == 'bytes'

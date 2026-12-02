@@ -97856,6 +97856,229 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/members/{role}": {
+      "get": {
+        "description": "The photo's Live Photo clip (`motion`) or edited copy (`edited`) as stored, answering one `Range`,\nonly while the photo is in the phone's view.",
+        "operationId": "get_phone_member_curation_projects__project__library_phone_photos__image_id__members__role__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "motion",
+                "edited"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Member",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/original": {
+      "get": {
+        "description": "The stored original, byte for byte (never a re-encode), answering one `Range` (`206`, `416`), only\nwhile the photo is in the phone's view. A video plays from this route by byte ranges.",
+        "operationId": "get_phone_original_curation_projects__project__library_phone_photos__image_id__original_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Original",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/preview": {
+      "get": {
+        "description": "The photo's 1600 px preview (a video's poster), only while the photo is in the phone's view.",
+        "operationId": "get_phone_preview_curation_projects__project__library_phone_photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Preview",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/thumbnail": {
+      "get": {
+        "description": "The photo's thumbnail (the library's own, written once and kept), only while the photo is in the\nphone's view.",
+        "operationId": "get_phone_thumbnail_curation_projects__project__library_phone_photos__image_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Longest edge of the thumbnail, in pixels.",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 256,
+              "description": "Longest edge of the thumbnail, in pixels.",
+              "maximum": 512,
+              "minimum": 32,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Thumbnail",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/photos/annotations": {
       "post": {
         "description": "Set favourite, pick, archive or hidden on a selection, as one operation. A photo already at\nthe asked value is left alone. More than 200 photos run as a job (`job_id`).",

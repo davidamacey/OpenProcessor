@@ -6,6 +6,9 @@ the phone's media).
 - ``DELETE {L}/phone/devices/{device_id}``   forget a phone: its key is ended, its rows deleted
 - ``POST   {L}/phone/backup/check``          which of these files the library holds (planning only)
 - ``POST   {L}/phone/backup/verify``         whether each stored copy is safe (the only proof)
+- ``GET    {L}/phone/photos/{image_id}/thumbnail|preview|original|members/{role}``  the photo's bytes,
+  only inside the person's view (410 ``photo_withheld`` otherwise); ``original`` and the members answer one
+  ``Range`` (RFC 9110 section 14: ``206``, ``416``, ``Accept-Ranges``) so a video plays by byte ranges
 
 Chapter 16's other lanes append their routes here, each a thin adapter over one service function. The wire
 models are in ``src/schemas/curation/phone.py``. ``{L}`` is ``/library`` under the bound project.
@@ -19,18 +22,21 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, Query, Request, Response
+from fastapi.responses import FileResponse
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
 from src.config.project_context import current_project_id, current_project_key
 from src.core.db_session import DbSessionDep
 from src.domain import phone_words as words
+from src.routers.curation import images, library_photos
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
+from src.routers.curation._range_send import first_range_scope
 from src.schemas.curation.phone import (
     BackupCheckAnswer,
     BackupCheckRequest,
@@ -43,8 +49,11 @@ from src.schemas.curation.phone import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import backup, devices
+from src.services.phone import backup, devices, media
 
+
+if TYPE_CHECKING:
+    from starlette.types import Receive, Scope, Send
 
 TAG = 'Phone'
 _LIBRARY = [Depends(require_library)]
@@ -196,6 +205,96 @@ async def post_backup_verify(
         )
     except (PhotoPathUnavailableError, PhotoPathCallError) as exc:
         raise api_error(503, 'image_engine_unavailable', str(exc)) from exc
+
+
+class _FirstRange(Response):
+    """A file answer that serves the first range of a multi-range request (RFC 9110 section 14.2 lets a
+    server do so): a media element asks for one range and a client can never make the server build a
+    multipart body. The store's own files are sent by the front, which serves one range."""
+
+    def __init__(self, inner: Response) -> None:
+        super().__init__()
+        self._inner = inner
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self._inner(first_range_scope(scope), receive, send)
+
+
+def _one_range(sent: Response) -> Response:
+    """``sent`` as it is for a file of the store; a file read in place from a folder, one range only."""
+    return _FirstRange(sent) if isinstance(sent, FileResponse) else sent
+
+
+async def _in_view(session: DbSessionDep, image_id: str) -> None:
+    await media.require_in_view(session, current_project_id(), image_id)
+
+
+_WITHHELD: dict[int | str, dict[str, Any]] = {
+    410: {'description': "the photo is outside the phone's view (`photo_withheld`)"}
+}
+
+
+@router.get(
+    '/library/phone/photos/{image_id}/thumbnail',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_thumbnail(
+    image_id: str,
+    session: DbSessionDep,
+    size: Annotated[
+        int, Query(ge=32, le=512, description='Longest edge of the thumbnail, in pixels.')
+    ] = 256,
+) -> Response:
+    """The photo's thumbnail (the library's own, written once and kept), only while the photo is in the
+    phone's view."""
+    await _in_view(session, image_id)
+    return await images.image_thumbnail(image_id, session, size)
+
+
+@router.get(
+    '/library/phone/photos/{image_id}/preview',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_preview(image_id: str, session: DbSessionDep) -> Response:
+    """The photo's 1600 px preview (a video's poster), only while the photo is in the phone's view."""
+    await _in_view(session, image_id)
+    return await library_photos.get_photo_preview(image_id)
+
+
+@router.get(
+    '/library/phone/photos/{image_id}/original',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_original(image_id: str, session: DbSessionDep) -> Response:
+    """The stored original, byte for byte (never a re-encode), answering one `Range` (`206`, `416`), only
+    while the photo is in the phone's view. A video plays from this route by byte ranges."""
+    await _in_view(session, image_id)
+    return _one_range(await images.image_file(image_id, session, None))
+
+
+@router.get(
+    '/library/phone/photos/{image_id}/members/{role}',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_member(
+    image_id: str, role: Literal['motion', 'edited'], session: DbSessionDep
+) -> Response:
+    """The photo's Live Photo clip (`motion`) or edited copy (`edited`) as stored, answering one `Range`,
+    only while the photo is in the phone's view."""
+    await _in_view(session, image_id)
+    return _one_range(await library_photos.get_member_file(image_id, role, 0))
 
 
 __all__ = ['TAG', 'router']
