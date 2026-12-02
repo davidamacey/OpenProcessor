@@ -60,6 +60,25 @@ second of media), never a timing. Rank: purity bar, then IDR, then cost.
 
 The join of tracks to the same actor's stills (RV3's fourth bar) needs the photo stack: it is the gate's `people` row.
 
+## Setup
+
+| Item | Value |
+|---|---|
+| Image | the pinned DeepStream 9.2 image of RV5 (`video_engine.md`, Setup), the long-lived container on GPU 2 |
+| Spike | RV5's spike with the face paths, `--tracker`, `--interval`, `--precision`, a per-frame dump (detector, track, parent track, class, box, score) and one-frame streams for JPEG photos; out of tree in the private bundle |
+| Detectors | L-VM part 1's graphs (`pytorch_models/video/manifest.json`, re-exported on 2 December so SCRFD carries the `value_info` fix): YOLO26 small and SCRFD 10G, `fp32` built as FP16 (`network-mode=2`) and the Q/DQ graph built with `network-mode=0` (TensorRT runs Q/DQ layers in INT8 by itself; the engine's own renderer does the same). Object threshold 0.25, face threshold 0.5 (applied in the graph) |
+| Face class | the spike's SCRFD parser writes class 80, so the tracker (`checkClassMatch: 1`) never mixes a face with a person |
+| Batching | one source at a time (K = 1, engine batch 4), so `interval` counts one stream's frames; `nvinfer` counts batches, and the engine's full slots approximate the same |
+| Tracker files | NVIDIA's samples from the image, unchanged (`checkClassMatch: 1` is already their value); the ReID arm replaces the sample's `tltEncodedModel`, `tltModelKey` and `modelEngineFile` with `onnxFile` (NVIDIA's ReIdentificationNet ONNX) and its own engine path, nothing else |
+| Run | `scripts/research/video/trackers_eval.py score` per arm, `coco` for object recall, `rank`, `decide`; `.venv/bin/python -m pytest tests/research_scripts/test_trackers_eval.py` for the helpers |
+
+## Deviations from the card, and why
+
+- The DV14c proposals are at score 0.5, not 0.3: the SCRFD graph applies the photo engine's face threshold itself.
+- The Q/DQ graphs build at `network-mode=0`, not 1: the engine renderer's reading of the nvinfer page (explicit quantisation needs no
+  precision flag and no calibration file), and the INT8 COCO run below differs from FP16, which shows the graph is not the FP16 one.
+- Set V's four film subjects (long, truth in several chunks) are not in the people arms; the 91 phone-class commons clips are.
+
 ## Results
 
-Not yet scored.
+Pending: DV14c judging, then scoring of arms A, B and C (numbers stay private; this section will state pass or fail per bar).
