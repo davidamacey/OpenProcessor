@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Registered 2026-11-29 before any score was read. Part E scored 2026-11-30; Part P and the vector check scored in the stack window; decided 2026-12-01 (see Decision) |
-| Decision | Part E: **withdrawn by the vector check**. Fireworks was adopted on 30 Nov (cut 0.1740 on PE, 0.2045 on MobileCLIP), but the registered vector check failed on both encoders (section 2.6), so by the stop rule of section 1.5 no event cut ships: every event meaning keeps the phrase floor, and the commit that wrote the fireworks cut is reverted. Follow-up: refit the event cuts on the product-stored vectors (kept in `artifacts_local/research/ch10_RQ7/stored/`) before any event cut ships. Part P: **not adopted**: the lane card's step P needs a passed vector check, which failed; the union `keep_out` also misses its own bar (3.7 percent of ordinary photos kept out against 1.0 percent), screenshot misses its precision bar, and slide and the settings are not measurable (section 2.7). No row of `examples/meanings/default.json` changes |
+| Decision | Part E: **withdrawn by the vector check**. Fireworks was adopted on 30 Nov (cut 0.1740 on PE, 0.2045 on MobileCLIP), but the registered vector check failed on both encoders (section 2.6), so by the stop rule of section 1.5 no event cut ships: every event meaning keeps the phrase floor, and the commit that wrote the fireworks cut is reverted. Follow-up: refit the event cuts on the product-stored vectors (kept in `artifacts_local/research/ch10_RQ7/stored/`) before any event cut ships. Part P: **adopted for three rows, replacing the existing MobileCLIP entries**: receipt photo 0.2447 becomes 0.3144, document 0.29 becomes 0.2888 and whiteboard 0.33 becomes 0.2991 (each the lowest cosine reaching precision 0.90 on the tune half; held out 9 of 9, 23 of 23 and 19 of 21 on 29, 72 and 31 positives); keep-out numbers unchanged. The vector check does not gate them: it guards cuts fitted on research (PyTorch) vectors against product vectors that differ, and Part P was measured on the product's own stored vectors through the API. Not adopted: screenshot (precision 0.884 under 0.90), the union `keep_out` (3.7 percent of ordinary photos kept out against 1.0 percent), the themes (sunset 15 positives, forest no threshold, water on the sweep floor), and slide, food, city, nature and indoor (not measurable); they keep the phrase floor or today's entries (section 2.7) |
 | Feeds | chapter 10 lane L-MF (the threshold rows of `examples/meanings/default.json`) |
 | Code | `scripts/research/event_meanings/` (`vectors.py`, `score_groups.py`, `judge_sheets.py`, exact pins in `requirements.txt`), tests in `tests/research_scripts/test_event_meanings.py` |
 | Raw outputs | `artifacts_local/research/ch10_RQ7/` (private; never tracked) |
@@ -280,7 +280,8 @@ The rules applied, quoted from the registration (section 1.5) and the lane card 
   the share of negatives kept out reported). The L-MF card holds the union of the four cuts to at most 1.0 percent
   extra ordinary photos kept out (the `keep_out_union` row).
 - Step P runs only if both hold: this note's Decision adopts at least one Part P row, **and the registered vector
-  check passed**. A row marked "floor kept" gets nothing; an existing entry is replaced only where the note says
+  check passed** (the coordinator ruled on 1 Dec that the check does not gate Part P, whose numbers are on the
+  product's own vectors; see below). A row marked "floor kept" gets nothing; an existing entry is replaced only where the note says
   "replace". Data rows only, no code.
 
 Utility photo numbers on MobileCLIP, fitted on the tune half at precision 0.90 and read on the held-out half:
@@ -306,17 +307,22 @@ Outcome per meaning:
 
 | Meaning (MobileCLIP) | Outcome |
 |---|---|
-| screenshot photo | not adopted: precision 0.884 under 0.90 |
-| receipt, document, whiteboard photo | meet the precision bar, but **not adopted**: step P's gate needs the vector check, which failed; the note does not say "replace" either, so the existing entries stay |
-| union `keep_out` | not adopted: 3.7 percent against 1.0 percent |
-| slide, food, city, nature, indoor (both encoders where stated) | not measurable: phrase floor kept |
+| screenshot photo | not adopted: precision 0.884 under 0.90; the existing 0.25 stays |
+| receipt photo | adopted, replaces 0.2447 (the phrase floor) with 0.3144; held out 9 of 9 on 29 positives |
+| document photo | adopted, replaces 0.29 with 0.2888; held out 23 of 23 on 72 positives |
+| whiteboard photo | adopted, replaces 0.33 with 0.2991; held out 19 of 21 on 31 positives |
+| union `keep_out` | not adopted: 3.7 percent against 1.0 percent; the keep-out numbers of the three meanings stay |
+| slide, food, city, nature, indoor | not measurable: phrase floor kept |
 | sunset, forest, water | not adopted: too few positives, no threshold, floor value |
 
-PE has no Part P row in the registered list besides food, city, nature and indoor, none of which is measurable.
+Why the vector check does not gate Part P (coordinator ruling, 1 Dec 2026): the check exists so that a cut measured on
+research vectors is not shipped onto product vectors that differ. The Part P numbers were measured on the product's
+own stored vectors through the API (`library_eval_utility.py score`), so that risk does not apply. This replaces the
+reading of step P's gate in the earlier draft of this section. Part E stays withdrawn: its cuts were fitted on research
+vectors.
 
-Decision for Part P: **not adopted**. No row of `examples/meanings/default.json` changes. The per-meaning rows of
-receipt, document and whiteboard may be proposed again after the vector check passes (refit on the product-stored
-vectors), together with a replacement note for their existing entries.
+Decision for Part P: **receipt, document and whiteboard replace their existing MobileCLIP photo numbers** in
+`examples/meanings/default.json` (data only); everything else keeps today's behaviour.
 
 ## 3. Reproduce
 
