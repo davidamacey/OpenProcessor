@@ -46,7 +46,7 @@ IDENTITIES = (('entities', 'entity_key'), ('photos', 'photo_key'))
 """The identity columns whose keys the loaders write by hand (``base + g``, the foreign keys off)."""
 
 
-def _advance_identities(conn: Any, tables: set[str]) -> None:
+def advance_identities(conn: Any, tables: set[str]) -> None:
     """Move each identity's sequence past the keys the loaders wrote into any loaded table that holds
     the column, so a later fixture of the module's database (a library seeded through the sequence)
     never draws a key a loader already used."""
@@ -89,7 +89,7 @@ def make_planner(
                 loader(conn, project, 0)
                 loader(conn, other, 1_000_000)
             conn.execute('RESET session_replication_role')
-            _advance_identities(conn, {table for table, _ in loaders})
+            advance_identities(conn, {table for table, _ in loaders})
             # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
             # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
             vacuum(conn, *sorted({table for table, _ in loaders}))

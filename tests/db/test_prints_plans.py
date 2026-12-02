@@ -24,6 +24,7 @@ import _library_query_seed as seed
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _library9_frame import advance_identities
 from _plan_seed import analyse
 from _research_seed import make_project
 from _storage_seed import scalar
@@ -302,6 +303,9 @@ def birthday_library(pg):
                 {'p': project, 'base': base, 'n': n},
             )
         conn.execute('RESET session_replication_role')
+        # the people above took their keys by hand: a library seeded later in this database draws its keys
+        # from the sequence, which must be past them
+        advance_identities(conn, {'person_details', 'entities', 'entity_state'})
         analyse(conn, 'person_details', 'entities', 'entity_state')
         yield conn, mine
 
