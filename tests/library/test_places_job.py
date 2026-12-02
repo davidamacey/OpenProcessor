@@ -20,7 +20,7 @@ from db._library_people_seed import PeopleWorld, new_people_world
 from src.db.repos import library_places as repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.repos.photo_state import store_photo_states
-from src.schemas.curation.library_organise import PlacesQuery
+from src.schemas.curation.library_browse import PlacesQuery
 from src.services.library import place_list, places, places_load
 
 

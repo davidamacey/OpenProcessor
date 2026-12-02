@@ -24,6 +24,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ExclusionDecision
 from src.domain.library_filter import LibraryFilterSpec
+from src.schemas.curation.library_browse import AlbumCreate
 from src.schemas.curation.library_curate import (
     ExclusionPreviewRequest,
     ExclusionRuleCreate,
@@ -31,7 +32,6 @@ from src.schemas.curation.library_curate import (
 )
 from src.schemas.curation.library_metadata import TrackQuery
 from src.schemas.curation.library_organise import (
-    AlbumCreate,
     LibrarySelection,
     NeighboursQuery,
     PageQuery,

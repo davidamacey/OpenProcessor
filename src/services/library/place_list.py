@@ -18,7 +18,7 @@ from src.domain.country_names import country_name
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import POINT_PREFIX, parse_place_key, parse_point_key
 from src.domain.points_of_interest import UNKNOWN_POINT
-from src.schemas.curation.library_organise import PlaceEntry, Places, PlacesQuery
+from src.schemas.curation.library_browse import PlaceEntry, Places, PlacesQuery
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, timeline

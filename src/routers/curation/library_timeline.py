@@ -25,9 +25,8 @@ from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._search_params import ready_text_tower, search_executor
+from src.schemas.curation.library_browse import Facets, FacetsQuery
 from src.schemas.curation.library_organise import (
-    Facets,
-    FacetsQuery,
     NeighboursQuery,
     PageQuery,
     PhotoNeighbours,

@@ -26,7 +26,7 @@ from src.db.queries.library_filter import (
     rule_fields,
 )
 from src.db.session import async_session_factory
-from src.schemas.curation.library_organise import FacetField, FacetsQuery
+from src.schemas.curation.library_browse import FacetField, FacetsQuery
 from src.services.library import facets, query
 
 

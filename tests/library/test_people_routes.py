@@ -21,7 +21,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.main import app
-from src.schemas.curation.library_organise import FacetsQuery
+from src.schemas.curation.library_browse import FacetsQuery
 from src.schemas.curation.library_people import (
     FacesQuery,
     GroupingRunRequest,

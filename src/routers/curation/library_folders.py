@@ -17,7 +17,7 @@ from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
-from src.schemas.curation.library_organise import Folders
+from src.schemas.curation.library_browse import Folders
 from src.services.curation.list_cursor import CursorError
 from src.services.library import folders
 from src.services.library.scope import require_library
