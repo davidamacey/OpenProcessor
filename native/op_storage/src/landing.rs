@@ -99,6 +99,59 @@ impl Landing {
         }
     }
 
+    /// Take a finished file that another process left on this volume, as part `index` of upload
+    /// `upload_id`: one `rename(2)` into `<upload_id>/<index>.part`, so nothing is copied and the
+    /// source is gone from where it was. A rename across file systems fails with `EXDEV`
+    /// (<https://doc.rust-lang.org/std/fs/fn.rename.html>; <https://man7.org/linux/man-pages/man2/rename.2.html>)
+    /// and is an error here, never a copy and a delete. `upload_id` must be a fresh id: a rename
+    /// replaces a file that is already under the part's name. Hash the part, then give it its name
+    /// with [`Landing::name_by_content`] or drop it with [`Landing::discard_adopted`].
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Io`] when the folder cannot be made or the rename fails; its `source` kind
+    /// is [`std::io::ErrorKind::CrossesDevices`] across file systems and
+    /// [`std::io::ErrorKind::NotFound`] when `from` is gone. The source is untouched on an error.
+    pub async fn adopt_part(
+        &self,
+        upload_id: Uuid,
+        index: u32,
+        from: &Path,
+    ) -> Result<PathBuf, StorageError> {
+        let dir = self.root.join(upload_id.to_string());
+        let path = dir.join(format!("{index}.part"));
+        tokio::fs::create_dir_all(&dir)
+            .await
+            .map_err(|e| StorageError::io("create folder", &dir, e))?;
+        if let Err(e) = tokio::fs::rename(from, &path).await {
+            // The folder is ours and empty: leave nothing behind for the reconcile tick.
+            let _ = tokio::fs::remove_dir(&dir).await;
+            return Err(StorageError::io("rename", from, e));
+        }
+        Ok(path)
+    }
+
+    /// Delete a part [`Landing::adopt_part`] made, and its upload folder when that is empty now. A
+    /// part that is already gone is not an error.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::OutsideRoot`] when `path` is not inside the landing root,
+    /// [`StorageError::Io`] when the delete fails for another reason.
+    pub async fn discard_adopted(&self, path: &Path) -> Result<(), StorageError> {
+        self.check_inside(path)?;
+        match tokio::fs::remove_file(path).await {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(StorageError::io("remove", path, e)),
+        }
+        if let Some(dir) = path.parent() {
+            // Fails, harmlessly, when something else is in it.
+            let _ = tokio::fs::remove_dir(dir).await;
+        }
+        Ok(())
+    }
+
     /// Give a finished part its name `<sha256>.<upload_id>.<index>` under its project, moving it
     /// inside the landing root without replacing anything: the new name is made with `link(2)`,
     /// which fails with `EEXIST` rather than overwrite (<https://man7.org/linux/man-pages/man2/link.2.html>),
