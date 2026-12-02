@@ -269,7 +269,10 @@ def project(pg: PgDatabase) -> uuid.UUID:
     from _research_seed import make_project
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return make_project(conn, f'scan-{uuid.uuid4().hex[:8]}')
+        project = make_project(conn, f'scan-{uuid.uuid4().hex[:8]}')
+        # a library: its photos get the ``photo_state`` row a video's kind and trash are read from
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+        return project
 
 
 def _count(pg: PgDatabase, sql: str, project: uuid.UUID) -> int:
