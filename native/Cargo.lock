@@ -3102,7 +3102,9 @@ dependencies = [
 name = "op_phone_ffi"
 version = "0.1.0"
 dependencies = [
+ "jni",
  "op_phone_core",
+ "rustls-platform-verifier",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

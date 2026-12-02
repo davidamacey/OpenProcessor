@@ -57,11 +57,17 @@ android {
     // The Proguard rule the platform verifier asks for travels with the library.
     consumerProguardFiles("consumer-rules.pro")
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   sourceSets.getByName("main") { kotlin.directories.add("generated/kotlin") }
 
   testOptions { unitTests.isReturnDefaultValues = true }
+}
+
+// The JVM unit tests call the Linux build of the core (`build_core.sh --host`) through JNA.
+tasks.withType<Test>().configureEach {
+  systemProperty("jna.library.path", layout.projectDirectory.dir("generated/host").asFile.path)
 }
 
 dependencies {
@@ -73,4 +79,11 @@ dependencies {
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  // The plain JAR carries the desktop `jnidispatch` the AAR does not.
+  testImplementation(libs.jna)
+
+  androidTestImplementation(libs.androidx.test.core)
+  androidTestImplementation(libs.androidx.test.ext.junit)
+  androidTestImplementation(libs.androidx.test.runner)
+  androidTestImplementation(libs.kotlinx.coroutines.core)
 }

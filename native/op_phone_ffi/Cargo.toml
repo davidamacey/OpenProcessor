@@ -36,6 +36,12 @@ thiserror = { workspace = true }
 # (`#[uniffi::export(async_runtime = "tokio")]`).
 uniffi = { workspace = true, features = ["tokio"] }
 
+# Android only: the platform certificate verifier needs one JNI call with the app's Context before
+# any networking (`src/android.rs`; https://github.com/rustls/rustls-platform-verifier#crate-initialization).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -21,6 +21,8 @@
     reason = "every exported call fails with the one `PhoneError`, documented on the type; a section per binding would repeat it 25 times in the doc comment a shell's IDE shows"
 )]
 
+#[cfg(target_os = "android")]
+mod android;
 mod error;
 mod hints;
 mod records;

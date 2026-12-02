@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Build the phone core for Android: the shared library per ABI and the Kotlin bindings.
 #
-#   phone/android/scripts/build_core.sh [--debug] [--abi arm64-v8a|x86_64]... [--dry-run]
+#   phone/android/scripts/build_core.sh [--debug] [--abi arm64-v8a|x86_64]... [--host] [--dry-run]
 #
 # Runs on the Linux build host or the Mac (JDK is not needed here; the Android NDK is): set
 # ANDROID_NDK_HOME (default $ANDROID_HOME/ndk/28.2.13676358, ANDROID_HOME defaulting to
 # ~/Android/Sdk) and have the Rust targets installed: `rustup target add aarch64-linux-android
 # x86_64-linux-android` (the script names what is missing and installs nothing). With no --abi it
 # builds both ABIs: arm64-v8a (devices) and x86_64 (the emulator on an Intel or Linux host).
+# --host builds nothing for Android: it builds the library for this machine into
+# core/generated/host, where the JVM unit tests of :core load it through JNA.
 #
 # Output (never committed; both folders are ignored by phone/android/core/.gitignore):
 #   phone/android/core/src/main/jniLibs/<abi>/libop_phone_ffi.so   the library, loaded by JNA
 #   phone/android/core/generated/kotlin/                           the generated bindings (a source folder of :core)
+#   phone/android/core/generated/host/libop_phone_ffi.so           with --host: the library for this machine
 #
 # How: `cargo ndk` builds op_phone_ffi (cdylib) per ABI into a jniLibs folder
 # (https://github.com/bbqsrc/cargo-ndk), at API level 30 (the app's minSdk, CARGO_NDK_PLATFORM);
@@ -27,11 +30,13 @@ usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
 PROFILE=release
 DRY=0
+HOST=0
 ABIS=()
 while (($#)); do
   case "$1" in
     --debug) PROFILE=debug ;;
     --dry-run) DRY=1 ;;
+    --host) HOST=1 ;;
     --abi)
       shift
       [[ ${1:-} =~ ^(arm64-v8a|x86_64)$ ]] || {
@@ -78,7 +83,7 @@ run() {
   [[ $DRY == 1 ]] || "$@"
 }
 
-if [[ $DRY == 0 ]]; then
+if [[ $DRY == 0 && $HOST == 0 ]]; then
   [[ -d $ANDROID_NDK_HOME ]] || {
     echo "the Android NDK is not at $ANDROID_NDK_HOME: install 'ndk;28.2.13676358' with sdkmanager or set ANDROID_NDK_HOME" >&2
     exit 3
@@ -95,6 +100,14 @@ if [[ $DRY == 0 ]]; then
       exit 4
     }
   done
+fi
+
+if [[ $HOST == 1 ]]; then
+  cd "$NATIVE"
+  run cargo build -p op_phone_ffi --lib --locked "${CARGO_PROFILE_FLAG[@]}"
+  run mkdir -p "$CORE/generated/host"
+  run cp "$CARGO_TARGET_DIR/$PROFILE/libop_phone_ffi.so" "$CORE/generated/host/"
+  exit 0
 fi
 
 cd "$NATIVE"
