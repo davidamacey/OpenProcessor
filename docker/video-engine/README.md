@@ -1,0 +1,63 @@
+# Video engine image
+
+The video engine (`native/video_engine/`, C++ on DeepStream 9.2 Service Maker) analyses many videos at
+once on one card and streams each video's stills, boxes and ended tracks back over gRPC. This folder
+holds its image: `Dockerfile` (stages `build`, `test`, `runtime`) and `entrypoint.sh`.
+
+**The image is built locally and never pulled or pushed.** It stands on NVIDIA's DeepStream container,
+whose licence governs redistribution (see `docs/research/video_engine.md`, Licence, and
+`ATTRIBUTION.md`). No release script or workflow names it; `tests/compose/test_image_policy.py`
+fails if one does.
+
+## Build
+
+From the repository root:
+
+```bash
+make video-engine-image                       # compose build of video-engine-0 (the dev overlay holds the build)
+
+docker build -f docker/video-engine/Dockerfile --build-context engine_src=native/video_engine \
+  --target test -t op-video-engine-test:local docker/video-engine      # the unit tests (no GPU)
+```
+
+The base image is pinned by digest (`ARG DS_BASE`). The `build` stage compiles with clang-tidy on; the
+`test` stage runs `ctest` (no test needs a GPU). The `runtime` stage holds the binary, the parser
+library, the configs and the entrypoint, and runs as uid 10001. Nothing walks the GStreamer registry
+during a build: a plugin that fails to load without a GPU would be blacklisted into the image for good.
+
+## Run
+
+```bash
+docker compose --profile video up -d video-engine-0          # one card (VIDEO_ENGINE_0_GPU_ID, default 0)
+docker compose --profile video-second-gpu up -d video-engine-1   # a second card (default 2)
+```
+
+`entrypoint.sh` checks, in this order: exactly one GPU is visible; the TensorRT and CUDA versions are
+readable; the model manifest is mounted at `/models/video`; every element of the chain loads from a
+registry made at that moment. It then builds the TensorRT engines that are missing (`video_engine
+--build-engines`, minutes on the first start) into the `openprocessor-video-engines` volume, under the
+engine key
+
+```
+trt<TensorRT>-cuda<CUDA>-sm<compute capability>-<card name>-b<slots>-<precision>-m<hash of manifest.json>
+```
+
+so another card, TensorRT, slot count, precision or model set builds again under a new folder. When a
+build fails the engine still starts, reports itself not ready and names the missing engine in `Status`
+(`not_ready_reason`); the healthcheck (`video_engine --probe`, exit 0 only when ready) stays red and no
+video is accepted.
+
+Settings (read by the entrypoint, never by C++): `OP_VIDEO_ENGINE_SLOTS` (16),
+`OP_VIDEO_ENGINE_FRESH_SLOTS` (2), `OP_VIDEO_DETECTOR_PRECISION` (`fp16`); see `env.template`.
+
+## The service
+
+gRPC `op.video_engine.v1.VideoEngine` on 50051 (internal network only): `Analyse` (server stream per
+video), `Status`, `Cancel`; the standard `grpc.health.v1.Health` service too. Messages up to 16 MiB.
+Admission: K slots, `fresh_slots` of them held for `PRIORITY_FRESH`, a `solo` request runs with no
+batch-mate, at most K requests wait and the next gets `RESOURCE_EXHAUSTED`. On SIGTERM the engine
+refuses new videos and ends each running one at its next closed window with `UNAVAILABLE` and the time
+to resume at; the compose `stop_grace_period` (45 s) is longer than the 30 s drain.
+
+Prometheus metrics (`op_video_engine_*`) are on 8002 inside the container, published on loopback as
+`VIDEO_ENGINE_0_METRICS_PORT` and `VIDEO_ENGINE_1_METRICS_PORT`.
