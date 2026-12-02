@@ -452,7 +452,7 @@ async def test_a_ready_space_with_a_hole_runs_a_backfill_instead_of_promoting(
 
 
 @pytest.mark.asyncio
-async def test_three_complete_builds_flip_together_once_and_retire_the_old_three(
+async def test_every_complete_build_flips_together_once_and_retires_the_old_spaces(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spaces, runs = _ready_candidates(total=10, done=8, skipped=2)
@@ -463,6 +463,7 @@ async def test_three_complete_builds_flip_together_once_and_retire_the_old_three
     assert sorted(reg.cleared) == sorted(
         [
             (Target.FRAME, KEY_PE_FRAME),
+            (Target.VIDEO_FRAME, KEY_PE_FRAME),
             (Target.ITEM, KEY_PE_CROP),
             (Target.BOX, KEY_PE_CROP),
         ]
@@ -552,10 +553,10 @@ async def test_a_half_switched_library_flips_only_the_targets_still_on_the_old_e
     spaces = [
         by_hand,
         old_frame,
-        *(primaries[t] for t in (Target.ITEM, Target.BOX)),
-        *(_space(t, KEY_CLIP) for t in (Target.ITEM, Target.BOX)),
+        *(primaries[t] for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
+        *(_space(t, KEY_CLIP) for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
     ]
-    runs = {t: _run() for t in (Target.ITEM, Target.BOX)}
+    runs = {t: _run() for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)}
     reg = _Registry(monkeypatch, _snapshot(spaces, runs))
     assert await switch.promote_when_built(PROJECT) is True
     assert reg.flipped == [[(t, KEY_CLIP) for t in TARGETS if t is not Target.FRAME]]
