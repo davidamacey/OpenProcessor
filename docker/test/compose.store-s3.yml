@@ -80,6 +80,8 @@ services:
     <<: *store-bucket
   media-transcode-worker:
     <<: *store-bucket
+  media-analyse-worker:
+    <<: *store-bucket
   library-render:
     <<: *store-bucket
   trainer:

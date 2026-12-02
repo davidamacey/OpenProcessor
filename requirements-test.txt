@@ -101,6 +101,12 @@ types-requests==2.33.0.20261030
 types-tabulate==0.10.0.20261006
 types-tqdm==4.70.0.20261122
 
+# scripts/codegen/video_engine_stubs.py: the generator of src/clients/_video_engine_pb/. grpcio-tools 1.82 is
+# yanked and 1.83+ need protobuf 7 (onnx, onnxruntime and opensearch-protobufs need 6): 1.81.0 is the newest that resolves.
+grpcio-tools==1.81.0
+mypy-protobuf==5.1.0
+types-protobuf==7.35.1.20261122
+
 # tests/curation/test_seed_class_registry.py (reads ONNX metadata)
 onnx==1.21.0
 # tests/test_trt_utils.py runs the real FP16 graph rewrite (skipped without it)

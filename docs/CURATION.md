@@ -370,6 +370,26 @@ side, six-second segments. The version is made once for everyone and kept in the
 the page says how much is ready; a seek beyond what is ready waits for the converter to get there. A video
 longer than 4 hours is not converted, and a server with no working video encoder says so.
 
+## Video analysis
+
+Every registered video is analysed once by the video engine, newest additions first and across both cards, with no
+one watching. A one-minute tick queues as many analysis jobs as the engines have room for: the videos registered in
+the last 24 hours first, then the backlog by capture time, newest first, one library at a time in turn. Each job
+holds one stream to an engine, sends each still the engine keeps to the photo engine (the same models and the
+library's encoder as a photo) and stores a window of stills at a time: the frames, their vectors, their faces
+joined to the engine's tracks, the text on them and the objects the engine followed. A pause, a restart or the
+end of a 30 minute slice resumes where the last window ended. When the last window is stored the poster (the
+sharpest still of the first third) becomes the video's thumbnail, and the video is searched like a photo.
+
+A video the engine refuses is final and says why in words: it cannot be read, it is too long (6 hours) or too
+large (8,192 pixels a side), too much of it is damaged, or the engine stopped three times with it in flight.
+A video in a codec the graphics card cannot decode is first copied to a form it can (an analysis copy kept
+beside the prepared versions, never played) and then analysed. An engine that is down is waited for (1, 5 and 15
+minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
+videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
+you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
+lists the engines.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM

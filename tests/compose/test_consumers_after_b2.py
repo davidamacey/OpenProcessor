@@ -30,6 +30,7 @@ EXPECTED = {
     TaskQueues.MEDIA_TRANSCODE: 'media-transcode-worker',
     TaskQueues.MEDIA_RENDER: 'library-render',
     TaskQueues.BACKUP: 'backup-worker',
+    TaskQueues.MEDIA_ANALYSE: 'media-analyse-worker',
     TaskQueues.GPU_TRAIN: 'curation-trainer',
     TaskQueues.GPU_EXPORT: 'model-export-worker',
     TaskQueues.GPU_EVAL: 'curation-evaluator',

@@ -146,6 +146,24 @@ _put(
     'TILES_SQL',
 )
 _put(
+    _repo('video_dispatch_reads'),
+    'video_aware',
+    'L-VI2: the analysis work lists and counts read the videos only (the media kind of the state row or the '
+    "video row's own join), and a video's analysis facts",
+    'FRESH_SQL',
+    'BACKLOG_SQL',
+    'UNDATED_SQL',
+    'COUNTS_SQL',
+    'ANALYSIS_SQL',
+    'VIDEOS_AMONG_SQL',
+)
+_put(
+    _repo('video_frames'),
+    'video_aware',
+    'L-VI2: the analysis job reads a registered video through its library_videos row',
+    '_FACTS',
+)
+_put(
     _repo('library_photo_reads'),
     'video_aware',
     'L-VI1a: PhotoDetail.media_kind (W14b) is read here',

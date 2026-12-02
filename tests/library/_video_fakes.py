@@ -98,7 +98,7 @@ class World:
 
 def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     """Replace the reads of the detail and track services by ``world``."""
-    from src.db.repos import library_video_reads as reads
+    from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
     from src.services.library.video import detail, track
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
@@ -122,6 +122,10 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         world.calls.append('scope')
         return SimpleNamespace(location_policy=world.policy)
 
+    async def analysis_row(*_a: Any) -> Any:
+        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
+
+    monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
     monkeypatch.setattr(reads, 'covering_tracks', covering_tracks)

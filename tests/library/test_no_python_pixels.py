@@ -1,4 +1,4 @@
-"""No module under ``src/services/library`` or ``src/domain`` opens or decodes a photo.
+"""No module under ``src/services/library`` or ``src/domain`` opens or decodes a photo or a video frame.
 
 Rust does every step that touches a photo's bytes. These two trees may draw on an empty canvas
 (``Image.new``, ``ImageDraw``, ``ImageFont``: the cards of a render) and nothing else of an imaging
@@ -29,6 +29,7 @@ DECODER_MODULES = frozenset(
         'turbojpeg',
         'wand',
         'av',
+        'decord',
         'PIL.ImageFile',
         'PIL.JpegImagePlugin',
         'PIL.PngImagePlugin',
@@ -44,6 +45,7 @@ FORBIDDEN_CALLS = frozenset(
         'cv2.imread',
         'cv2.imdecode',
         'imageio.imread',
+        'cv2.VideoCapture',
     }
 )
 ALLOWED_PIL_NAMES = frozenset({'Image', 'ImageDraw', 'ImageFont'})
@@ -106,6 +108,11 @@ def test_the_two_trees_open_no_picture() -> None:
         'from PIL import ImageOps',
         'import imageio.v3',
         'from PIL.ImageFile import ImageFile',
+        # a video frame is a picture too: the video engine decodes, Python never does
+        'import av',
+        'import decord',
+        'import cv2',
+        'from torchvision.io import read_video',
     ],
 )
 def test_the_scan_sees_each_way_of_opening_a_picture(source: str) -> None:

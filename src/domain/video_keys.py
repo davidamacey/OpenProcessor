@@ -18,11 +18,21 @@ from src.domain.wire_ids import to_wire
 VIDEO_KIND = 'video'
 #: The two preparations (the ``video_playables.mode`` values and the wire's ``PreparedMode``).
 PREPARED_MODES = ('remux', 'transcode')
+#: Every mode a folder may hold: the two preparations a person plays, and the ``analysis`` copy the video engine
+#: reads when NVDEC cannot decode the original (stored, never served; the preview of a later lane joins it).
+STORED_MODES = (*PREPARED_MODES, 'analysis')
+ANALYSIS_NAME = 'analysis.mp4'
 REMUX_NAME = 'remux.mp4'
 #: What a client may ask of an HLS folder; the route checks a name against this before any key is built.
 HLS_NAME = re.compile(r'(?:init\.mp4|seg_[0-9]{5}\.m4s|index\.m3u8)')
 #: The encoder's own progress playlist: written by the job, never served.
 FFMPEG_PLAYLIST = 'ffmpeg.m3u8'
+STILLS_FOLDER = 'stills'
+
+
+def still_name(t_s: float) -> str:
+    """The file of the still taken at ``t_s`` seconds: the time in whole milliseconds, nine digits."""
+    return f'{round(t_s * 1000):09d}.jpg'
 
 
 def videos_root(project_key: int) -> str:
@@ -61,8 +71,8 @@ def playable_folder(project_key: int, image_id: uuid.UUID, mode: str, playable_k
     """
     if not isinstance(image_id, uuid.UUID):
         raise TypeError(f'video id must be a uuid.UUID: {image_id!r}')
-    if mode not in PREPARED_MODES:
-        raise ValueError(f'not a prepared video mode: {mode!r}')
+    if mode not in STORED_MODES:
+        raise ValueError(f'not a stored video mode: {mode!r}')
     if playable_key < 1:
         raise ValueError(f'playable key must be at least 1: {playable_key}')
     return store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id), f'{mode}-{playable_key}')
@@ -76,6 +86,22 @@ def remux_file(folder: str) -> str:
 def remux_part_file(folder: str) -> str:
     """The file ffmpeg writes a remux to; renamed to :func:`remux_file` when complete."""
     return _in_folder(folder, REMUX_NAME + '.part')
+
+
+def analysis_file(folder: str) -> str:
+    """The progressive H.264 MP4 inside an ``analysis`` folder."""
+    return _in_folder(folder, ANALYSIS_NAME)
+
+
+def still_file(project_key: int, image_id: uuid.UUID, t_s: float) -> str:
+    """``store/projects/<key>/derived/video/<video id>/stills/<ms>.jpg``: the kept still of a sampled frame.
+
+    The folder is under the video's own, so erasing the video removes its stills (L-VI1b's root rule).
+    """
+    return _in_folder(
+        store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id), STILLS_FOLDER),
+        still_name(t_s),
+    )
 
 
 def hls_file(folder: str, name: str) -> str:

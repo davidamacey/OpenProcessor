@@ -72167,7 +72167,8 @@
                   "video_codec",
                   "video_too_long",
                   "video_too_large",
-                  "video_corrupt"
+                  "video_corrupt",
+                  "video_engine_failed"
                 ],
                 "type": "string"
               },
@@ -115776,6 +115777,60 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/analyse": {
+      "post": {
+        "description": "Analyse the chosen videos again: their analysis starts over (a frame with a face a person confirmed is\nkept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video\nwhose analysis is running is left alone; 422 when the selection has no video or more than 1,000.",
+        "operationId": "analyse_videos_curation_projects__project__library_videos_analyse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyse Videos",
+        "tags": [
+          "Curation",
+          "Library video analysis"
         ]
       }
     },

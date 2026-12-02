@@ -96,3 +96,6 @@ PHONE_MARKS_RECONCILE = 102
 # before its name check, so of two writers that give one name under one parent the second reads the first's
 # committed keyword and is told which keyword holds the name (chapter 9).
 LIBRARY_KEYWORD_NAME = 99
+# pg_try_advisory_xact_lock(103, 0): the one-minute tick that queues the video analysis jobs the engines can take
+# (chapter 14, lane L-VI2; the jobs themselves are one at a time per video by their exclusive group).
+LIBRARY_VIDEO_DISPATCH = 103

@@ -24,6 +24,7 @@ from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_l
 from src.db.repos.library_videos import NewVideo, upsert_videos
 from src.db.repos.photos import NewPhoto
 from src.db.repos.state import store_states
+from src.domain.decode_route import VIDEO_GPU
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts, display_size
 from src.services.curation.ingest_index import store_new_photos
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
 
-VIDEO_DECODE_ROUTE: Final = 'video_gpu'
+VIDEO_DECODE_ROUTE: Final = VIDEO_GPU
 """``photos.decode_route`` of a video: the engine decodes it with NVDEC (``INTERFACE.md`` fact 16)."""
 UNREADABLE: Final = 'video_unreadable'
 """The refusal word (``REFUSAL_WORDS``) of a video whose facts give no size."""

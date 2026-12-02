@@ -62,6 +62,7 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'library-worker',
         'media-remux-worker',
         'media-transcode-worker',
+        'media-analyse-worker',
         'library-render',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',

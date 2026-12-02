@@ -46,7 +46,7 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
 PROVED_ELSEWHERE = (TaskQueues.ASSIST_LOOP, TaskQueues.CLUSTER, TaskQueues.GPU_TRAIN)
 # The library queue has no job kind of its own yet: each library lane that routes a task module to
 # TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.
-# The three media queues are consumed by media-remux-worker, media-transcode-worker and
+# The media queues are consumed by media-remux-worker, media-transcode-worker, media-analyse-worker and
 # library-render-worker; their jobs arrive with the video and render lanes, which prove them in
 # their own live tests.
 PROVED_LATER = (

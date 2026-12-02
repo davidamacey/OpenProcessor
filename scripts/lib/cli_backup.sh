@@ -12,7 +12,7 @@
 # Workers and apps that must be stopped while the database is replaced (backup-worker too: its
 # beat-driven stall tick must not send the restore's executor again while the CLI runs it).
 _BACKUP_APP_SERVICES=(
-    api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker media-remux-worker media-transcode-worker library-render
+    api api-py jobs-worker interactive-worker periodic-worker open-vocab-worker jobs-beat flower cluster-worker library-worker media-remux-worker media-transcode-worker media-analyse-worker library-render
     curation-detection-worker curation-vlm-worker curation-auto-label-worker
     curation-assist-loop-worker backup-worker
 )

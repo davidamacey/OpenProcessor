@@ -33,6 +33,9 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'projection': None,
         'media_kind': 'photo',
         'duration_s': None,
+        'analysed': False,
+        'analysis_started': False,
+        'analysis_state': None,
     }
     row.update(over)
     return row

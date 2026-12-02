@@ -34,6 +34,7 @@ WORKER_SERVICES = (
     'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'media-analyse-worker',
     'library-render',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',

@@ -69,3 +69,12 @@ def test_the_names_are_unique_and_cpu_routes_are_prefixed() -> None:
 def test_a_route_outside_the_vocabulary_is_rejected(route: str) -> None:
     with pytest.raises(ValueError, match='unknown decode route'):
         check_route(route)
+
+
+def test_the_video_routes_are_their_own_closed_list_and_the_photo_list_is_unchanged() -> None:
+    from src.domain.decode_route import VIDEO_DECODE_ROUTES
+
+    assert VIDEO_DECODE_ROUTES == ('video_gpu', 'video_prepared')
+    assert not set(VIDEO_DECODE_ROUTES) & set(DECODE_ROUTES)
+    for route in VIDEO_DECODE_ROUTES:
+        assert check_route(route) == route

@@ -1,0 +1,197 @@
+"""What the video dispatcher reads: the videos waiting to be analysed (fresh ones newest first, then the backlog
+by capture time), the jobs of the kind already live, and the counts and rate the jobs page shows.
+
+Every statement names its index (plan tests V21 to V24, ``tests/db/test_video_plans.py``): the fresh list walks
+``ix_analysis_ledger_open`` backwards and reads each photo and its state by primary key; the backlog list walks
+``ix_photo_state_videos`` and reads each ledger row by primary key. A list is a keyset page (``photo_key`` or
+``(taken_local, photo_key)`` after the last row), never ``OFFSET``. A ledger row is ``pending`` until the video is
+analysed; a refused video is ``failed`` and is never listed, and one waiting for its analysis copy is not either
+(``reason = 'analysis_copy'``: the copy's job starts the analysis when it is ready).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+WAITING_FOR_COPY: Final = 'analysis_copy'
+FRESH_WITHIN: Final = dt.timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """One video waiting for analysis."""
+
+    photo_key: int
+    image_id: uuid.UUID
+    created_at: dt.datetime
+    taken_local: dt.datetime | None = None
+
+
+FRESH_SQL = text(
+    'SELECT l.photo_key, p.image_id, p.created_at FROM analysis_ledger l '
+    'JOIN photos p ON p.photo_key = l.photo_key '
+    'JOIN photo_state ps ON ps.photo_key = l.photo_key AND ps.trashed_at IS NULL '
+    "WHERE l.project_id = :project AND l.kind = 'video_analysis' AND l.state = 'pending' "
+    "AND l.reason IS DISTINCT FROM 'analysis_copy' AND l.photo_key < :before "
+    'ORDER BY l.photo_key DESC LIMIT :n'
+)
+BACKLOG_SQL = text(
+    'SELECT ps.photo_key, p.image_id, p.created_at, ps.taken_local FROM photo_state ps '
+    "JOIN analysis_ledger l ON l.photo_key = ps.photo_key AND l.kind = 'video_analysis' "
+    "AND l.state = 'pending' AND l.reason IS DISTINCT FROM 'analysis_copy' "
+    'JOIN photos p ON p.photo_key = ps.photo_key '
+    "WHERE ps.project_id = :project AND ps.media_kind = 'video' AND ps.trashed_at IS NULL "
+    'AND (ps.taken_local < :after_taken '
+    'OR (ps.taken_local = :after_taken AND ps.photo_key < :after_key)) '
+    'ORDER BY ps.taken_local DESC, ps.photo_key DESC LIMIT :n'
+)
+UNDATED_SQL = text(
+    'SELECT ps.photo_key, p.image_id, p.created_at FROM photo_state ps '
+    "JOIN analysis_ledger l ON l.photo_key = ps.photo_key AND l.kind = 'video_analysis' "
+    "AND l.state = 'pending' AND l.reason IS DISTINCT FROM 'analysis_copy' "
+    'JOIN photos p ON p.photo_key = ps.photo_key '
+    "WHERE ps.project_id = :project AND ps.media_kind = 'video' AND ps.trashed_at IS NULL "
+    'AND ps.taken_local IS NULL AND ps.photo_key < :after_key '
+    'ORDER BY ps.photo_key DESC LIMIT :n'
+)
+LIVE_SQL = text(
+    "SELECT params ->> 'image_id' AS image_id FROM jobs WHERE project_id = :project "
+    "AND kind = 'library_video_analyse' AND status IN ('queued', 'running') "
+    'ORDER BY created_at DESC LIMIT :n'
+)
+COUNTS_SQL = text(
+    "SELECT (SELECT count(*) FROM photo_state WHERE project_id = :project AND media_kind = 'video' "
+    'AND trashed_at IS NULL) AS total, '
+    "(SELECT count(*) FROM analysis_ledger WHERE project_id = :project AND kind = 'video_analysis' "
+    "AND state = 'pending') AS pending"
+)
+RATE_SQL = text(
+    "SELECT count(*) AS finished, COALESCE(sum((result ->> 'media_s')::float8), 0) AS media_s "
+    "FROM jobs WHERE project_id = :project AND kind = 'library_video_analyse' "
+    "AND created_at > now() - interval '1 hour' AND status = 'completed'"
+)
+
+PAGE: Final = 50
+LIVE_LIMIT: Final = 1_000
+NEVER: Final = dt.datetime.fromisoformat('9999-12-31T00:00:00')
+"""A taken time after every real one: the start of the backlog walk."""
+
+
+async def fresh_page(session: AsyncSession, project: uuid.UUID, before: int) -> list[Waiting]:
+    """The next newest registered pending videos below ``before`` (``photo_key``), newest first."""
+    rows = await session.execute(FRESH_SQL, {'project': project, 'before': before, 'n': PAGE})
+    return [Waiting(r.photo_key, r.image_id, r.created_at) for r in rows]
+
+
+async def backlog_page(
+    session: AsyncSession, project: uuid.UUID, after_taken: dt.datetime, after_key: int
+) -> list[Waiting]:
+    """The next pending videos by capture time, newest first, after ``(after_taken, after_key)``."""
+    rows = await session.execute(
+        BACKLOG_SQL,
+        {'project': project, 'after_taken': after_taken, 'after_key': after_key, 'n': PAGE},
+    )
+    return [Waiting(r.photo_key, r.image_id, r.created_at, r.taken_local) for r in rows]
+
+
+async def undated_page(session: AsyncSession, project: uuid.UUID, after_key: int) -> list[Waiting]:
+    """The pending videos with no capture time, after ``after_key``, newest key first (they follow every dated one)."""
+    rows = await session.execute(
+        UNDATED_SQL, {'project': project, 'after_key': after_key, 'n': PAGE}
+    )
+    return [Waiting(r.photo_key, r.image_id, r.created_at) for r in rows]
+
+
+async def live_images(session: AsyncSession, project: uuid.UUID) -> set[str]:
+    """The image ids (text) of the analysis jobs queued or running in the project."""
+    rows = await session.execute(LIVE_SQL, {'project': project, 'n': LIVE_LIMIT})
+    return {r.image_id for r in rows}
+
+
+@dataclass(frozen=True)
+class Counts:
+    total: int
+    pending: int
+
+
+async def counts(session: AsyncSession, project: uuid.UUID) -> Counts:
+    """The videos of the library and how many still wait for analysis."""
+    row = (await session.execute(COUNTS_SQL, {'project': project})).one()
+    return Counts(int(row.total), int(row.pending))
+
+
+@dataclass(frozen=True)
+class Rate:
+    finished: int
+    media_s: float
+
+
+async def rate(session: AsyncSession, project: uuid.UUID) -> Rate:
+    """The analysis jobs that finished in the last hour and the media seconds they covered."""
+    row = (await session.execute(RATE_SQL, {'project': project})).one()
+    return Rate(int(row.finished), float(row.media_s))
+
+
+ANALYSIS_SQL = text(
+    'SELECT v.analysed_at, v.analysed_to_s, v.duration_s, l.state, l.reason '
+    'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
+    "LEFT JOIN analysis_ledger l ON l.photo_key = ph.photo_key AND l.kind = 'video_analysis' "
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id'
+)
+
+
+@dataclass(frozen=True)
+class AnalysisRow:
+    """Where one video's analysis stands: its ledger row and its resume point."""
+
+    analysed_at: dt.datetime | None
+    analysed_to_s: float | None
+    duration_s: float | None
+    state: str | None
+    reason: str | None
+
+
+async def analysis_row(
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
+) -> AnalysisRow | None:
+    """The analysis facts of the video ``image_id`` names (``uq_photos_image_id``, the unique ``photo_key`` of
+    ``library_videos`` and the ledger's primary key), or ``None`` when the library holds no such video."""
+    row = (
+        await session.execute(ANALYSIS_SQL, {'project': project, 'image_id': image_id})
+    ).one_or_none()
+    return None if row is None else AnalysisRow(*row)
+
+
+VIDEOS_AMONG_SQL = text(
+    "SELECT photo_key, image_id FROM photos WHERE project_id = :project AND media_kind = 'video' "
+    'AND photo_key = ANY(:keys) ORDER BY photo_key'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+@dataclass(frozen=True)
+class VideoRef:
+    photo_key: int
+    image_id: uuid.UUID
+
+
+async def videos_among(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[VideoRef]:
+    """The videos among ``photo_keys`` (a selection's photos), by primary key."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(
+        VIDEOS_AMONG_SQL, {'project': project, 'keys': sorted(set(photo_keys))}
+    )
+    return [VideoRef(r.photo_key, r.image_id) for r in rows]

@@ -64,3 +64,4 @@ services:
   curation-evaluator: *profile_env
   jobs-worker: *profile_env
   open-vocab-worker: *profile_env
+  media-analyse-worker: *profile_env

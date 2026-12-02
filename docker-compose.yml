@@ -1150,6 +1150,9 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The one-minute video dispatch tick reads each video engine's status.
+      - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
+      - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
       # reload_promoted reads the model repository and asks Triton to load; serving_inventory
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
@@ -1636,6 +1639,80 @@ services:
               device_ids: [ '${MEDIA_GPU_ID:-0}' ]
               capabilities:
                 - gpu
+
+  # The `media_analyse` queue's consumer: one video at a time per child, each holding one server-streamed
+  # `Analyse` call to a video engine (the engine owns the GPU and the decode) and sending each still it
+  # keeps to the photo engine, so this worker has no GPU. Shaped on library-worker, not on the media
+  # workers: it needs the frame-engine, encoder and Triton settings (`process`, the library's encoders)
+  # that the media image's anchor leaves out, and the store read-write for the stills it keeps.
+  media-analyse-worker:
+    init: true
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    mem_reservation: 1g
+    command: celery -A src.tasks.app worker -Q media_analyse -c ${OP_MEDIA_ANALYSE_CONCURRENCY:-8} --max-tasks-per-child=20 --hostname media_analyse@%h -E
+    stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
+      - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
+      - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
+      - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
+      - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
+      - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
+      - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
+      - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
+      - REMAP_SIGTERM=SIGQUIT
+      - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
+      - OP_DB_HOST=${OP_DB_HOST:-postgres}
+      - OP_DB_PORT=${OP_DB_PORT:-5432}
+      - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
+      - OP_DB_APP_USER=${OP_DB_APP_USER:-op_app}
+      - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
+      - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
+      - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - TRITON_URL=triton-server:8001
+    tmpfs:
+      - /run/op-prom-worker:mode=1777
+    volumes:
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+      - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_analyse"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      triton-server:
+        condition: service_healthy
+    networks:
+      - triton_net
 
   # The `media_render` queue's consumer (slideshow renders of a memory and the beat analysis of a
   # music track): the optional openprocessor-library-render image, compose profile `render`. It
