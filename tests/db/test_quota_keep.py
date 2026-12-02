@@ -3,7 +3,7 @@ erase lowers it, a folder photo is not counted, and twenty keeps at once never p
 
 The keep transaction is written as the product writes it (``ingest_index.store_new_photos``): the person acts, and
 the admission and the photo row share one transaction, so the row lock taken by ``quota.admit`` is released by
-the commit that moves the counter. Each runs as the
+the commit that moves the counter, whoever acts. Each runs as the
 application role through the bound engine.
 """
 
@@ -19,7 +19,7 @@ from _accounts_rows import person
 from _research_seed import make_project
 from sqlalchemy import text
 
-from src.db.session import async_session_factory, bind_user_actor, project_tx
+from src.db.session import async_session_factory, bind_user_actor, project_tx, system_actor
 from src.services.accounts import quota
 
 
@@ -50,10 +50,13 @@ def owned(pg) -> Any:
         return project, owner
 
 
-async def _keep(project: uuid.UUID, owner: int, size: int, key: str | None = None) -> int | None:
-    """One keep as the product writes it: the person acts, and the admission and the photo row share one
-    transaction; the photo key, or ``None`` when the quota has no room."""
-    with bind_user_actor(owner):
+async def _keep(
+    project: uuid.UUID, owner: int, size: int, key: str | None = None, *, as_service: bool = False
+) -> int | None:
+    """One keep as the product writes it: the person acts (a service key acts as the system), and the admission
+    and the photo row share one transaction; the photo key, or ``None`` when the quota has no room."""
+    actor = system_actor('test service key') if as_service else bind_user_actor(owner)
+    with actor:
         async with async_session_factory()() as session, project_tx(session, project):
             if not (await quota.admit(session, project, [size]))[0]:
                 return None
@@ -96,6 +99,31 @@ async def test_keeps_into_two_projects_of_one_owner_share_one_quota(owned: Any, 
         ]
     assert len([t for t in tasks if t.result() is not None]) == 13
     assert (await quota.usage(owner)).used_bytes == 195 * MB
+
+
+@pytest.mark.asyncio
+async def test_a_service_key_and_the_person_uploading_at_once_share_one_quota(owned: Any) -> None:
+    """The system actor sees no ``users`` row inside a project transaction; it is held to the quota all the same."""
+    project, owner = owned
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(_keep(project, owner, 15 * MB, as_service=bool(n % 2)))
+            for n in range(20)
+        ]
+    assert len([t for t in tasks if t.result() is not None]) == 13
+    assert (await quota.usage(owner)).used_bytes == 195 * MB
+
+
+@pytest.mark.asyncio
+async def test_a_service_key_is_refused_past_the_quota_and_free_for_an_account_without_one(
+    owned: Any, pg
+) -> None:
+    project, owner = owned
+    assert await _keep(project, owner, 200 * MB, as_service=True) is not None
+    assert await _keep(project, owner, 1, as_service=True) is None
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('UPDATE users SET quota_bytes = NULL WHERE user_key = %s', (owner,))
+    assert await _keep(project, owner, 900 * MB, as_service=True) is not None
 
 
 @pytest.mark.asyncio

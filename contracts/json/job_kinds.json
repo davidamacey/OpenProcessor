@@ -2,6 +2,7 @@
   "advisory_locks": {
     "ACCOUNTS_PRUNE": 95,
     "ACCOUNT_DELETE": 96,
+    "ACCOUNT_QUOTA": 97,
     "BEAT": 1,
     "CLUSTER_REFRESH": 14,
     "DB_BACKUP": 19,

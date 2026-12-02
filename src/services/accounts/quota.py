@@ -11,13 +11,13 @@ Three questions, one rule each:
 * what the front may read of one body (:func:`project_bytes_left`, the answer of ``upload_check``);
 * whether a batch may be kept: :func:`precheck_project` refuses the whole batch early (413, nothing kept) and
   :func:`admit`, called in the transaction that inserts the photo rows, is the guarantee: it locks the person's
-  ``users`` row and admits photo by photo, so twenty uploads at once never pass the quota.
+  quota and admits photo by photo, so twenty uploads at once never pass the quota.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from src.db.repos import account_usage, project_members
 from src.domain.export_words import size_words
@@ -119,23 +119,36 @@ async def precheck_project(project_id: uuid.UUID, incoming_bytes: int) -> None:
             raise AccountRefusalError(413, 'quota_exceeded')
 
 
+async def _limit_of(session: AsyncSession, owner: int) -> int | Literal['gone'] | None:
+    """The owner's quota. Inside a project transaction the row policy of ``users`` shows a person only to
+    themselves, so a service key or another system actor reads nothing there: then the owner is read in a short
+    deployment session of the system, the way the early check reads. A person nobody can read is ``'gone'``."""
+    seen = await account_usage.limit_of(session, owner)
+    if seen is None:
+        async with credential_tx('quota limit') as other:
+            seen = await account_usage.limit_of(other, owner)
+    return 'gone' if seen is None else seen.quota_bytes
+
+
 async def admit(session: AsyncSession, project_id: uuid.UUID, sizes: Sequence[int]) -> list[bool]:
     """Inside the transaction that inserts the photo rows of a project (its counter moves in the same
     transaction): which of ``sizes`` stay within the owner's quota, each judged on the usage plus what the
     admitted ones before it add.
 
-    A person with a quota has their ``users`` row locked (``FOR UPDATE``, released by the transaction's end) before
-    the usage is read, so two transactions of one owner never both pass the same bytes; a person with no limit is
-    not locked. The row is the actor's own (the policy of ``users``): an upload by anyone else, a service key,
-    sees no row and is left to :func:`precheck_project`. In a project transaction only this project's counter is
-    visible, so the owner's other projects are read in a short second session; an owner of one project opens
-    none. A project nobody owns admits nothing."""
+    A person with a quota is locked by an advisory lock of the transaction (``ACCOUNT_QUOTA``) before the usage is
+    read, so two transactions of one owner never both pass the same bytes, whoever acts: the lock needs no row
+    the actor cannot see. A person with no limit is not locked. In a project transaction only this project's
+    counter is visible, so the owner's other projects are read in a short second session; an owner of one
+    project opens none. A project nobody owns, or an owner nobody can read, admits nothing."""
     owner = await project_members.owner_key_of(session, project_id)
     if owner is None:
         return [False] * len(sizes)
-    limit = await account_usage.lock_limit(session, owner)
+    limit = await _limit_of(session, owner)
+    if limit == 'gone':
+        return [False] * len(sizes)
     if limit is None:
         return [True] * len(sizes)
+    await account_usage.lock_quota(session, owner)
     here = (await account_usage.uploaded_bytes(session, [project_id])).get(project_id, 0)
     elsewhere = (await project_members.owned_project_ids(session, owner)) - {project_id}
     used = here

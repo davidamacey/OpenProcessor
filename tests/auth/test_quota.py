@@ -42,6 +42,9 @@ class Store:
     quotas: dict[int, int | None] = field(default_factory=dict)
     locked: list[int] = field(default_factory=list)
     elsewhere_reads: int = 0
+    invisible: set[int] = field(default_factory=set)
+    """Owners whose ``users`` row the acting person or system cannot see inside a project transaction."""
+    deployment: int = 0
 
 
 @pytest.fixture
@@ -52,7 +55,11 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     async def tx(reason: str) -> AsyncIterator[None]:
         if reason == 'quota other projects':
             held.elsewhere_reads += 1
-        yield None
+        held.deployment += 1
+        try:
+            yield None
+        finally:
+            held.deployment -= 1
 
     async def owned_project_ids(_s: Any, user_key: int) -> frozenset[uuid.UUID]:
         return frozenset(p for p, owner in held.owners.items() if owner == user_key)
@@ -63,13 +70,12 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     async def uploaded_bytes(_s: Any, ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         return {p: held.counters[p] for p in ids if p in held.counters}
 
-    async def lock_limit(_s: Any, user_key: int) -> int | None:
-        limit = held.quotas.get(user_key)
-        if limit is not None:
-            held.locked.append(user_key)
-        return limit
+    async def lock_quota(_s: Any, user_key: int) -> None:
+        held.locked.append(user_key)
 
     async def limit_of(_s: Any, user_key: int) -> account_usage.Limit | None:
+        if user_key in held.invisible and not held.deployment:
+            return None  # a project transaction of another actor: the row policy hides the person
         return account_usage.Limit(held.quotas[user_key]) if user_key in held.quotas else None
 
     monkeypatch.setattr(quota, 'credential_tx', tx)
@@ -77,7 +83,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     monkeypatch.setattr(project_members, 'owned_project_ids', owned_project_ids)
     monkeypatch.setattr(project_members, 'owner_key_of', owner_key_of)
     monkeypatch.setattr(account_usage, 'uploaded_bytes', uploaded_bytes)
-    monkeypatch.setattr(account_usage, 'lock_limit', lock_limit)
+    monkeypatch.setattr(account_usage, 'lock_quota', lock_quota)
     return held
 
 
@@ -226,6 +232,37 @@ async def test_the_usage_at_admit_is_this_project_plus_the_owners_other_projects
         False,
     ]  # 190 + 10 = 200, then one over
     assert store.elsewhere_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_a_system_actor_that_cannot_see_the_owner_row_is_still_held_to_the_quota(
+    store: Store,
+) -> None:
+    """A service key uploads into a limited account: the actor sees no ``users`` row in the project transaction,
+    and the answer is the quota's, never "no limit"; the owner is locked all the same."""
+    store.owners = {MINE: 7}
+    store.counters = {MINE: 184 * MB}
+    store.quotas = {7: 200 * MB}
+    store.invisible = {7}
+    assert await quota.admit(SESSION, MINE, [15 * MB, 15 * MB, 1 * MB]) == [True, False, True]
+    assert store.locked == [7]
+
+
+@pytest.mark.asyncio
+async def test_a_system_actor_uploading_into_an_unlimited_account_is_admitted(store: Store) -> None:
+    store.owners = {MINE: 7}
+    store.quotas = {7: None}
+    store.invisible = {7}
+    assert await quota.admit(SESSION, MINE, [10**12]) == [True]
+    assert store.locked == []
+
+
+@pytest.mark.asyncio
+async def test_an_owner_nobody_can_read_admits_nothing(store: Store) -> None:
+    """The project has an owner member row but no person behind it (the row is gone): closed, not open."""
+    store.owners = {MINE: 7}
+    store.invisible = {7}
+    assert await quota.admit(SESSION, MINE, [1]) == [False]
 
 
 @pytest.mark.asyncio

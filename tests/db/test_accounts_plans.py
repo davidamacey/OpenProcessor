@@ -758,15 +758,3 @@ def test_a16_the_quota_of_a_person_reads_the_users_primary_key(planner) -> None:
     found = _plan(conn, 'SELECT quota_bytes FROM users WHERE user_key = %(u)s', params)
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found
-
-
-def test_a16_the_keep_locks_the_quota_row_of_the_owner_by_the_primary_key(planner) -> None:
-    """``account_usage.lock_limit``: ``FOR UPDATE`` on one person's row, and none at all for a person with no limit."""
-    conn, params = planner
-    found = _plan(
-        conn,
-        'SELECT quota_bytes FROM users WHERE user_key = %(u)s AND quota_bytes IS NOT NULL FOR UPDATE',
-        params,
-    )
-    assert 'pk_users' in found, found
-    assert 'Seq Scan' not in found, found
