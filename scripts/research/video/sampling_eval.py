@@ -13,7 +13,8 @@ Subcommands, in order (the work folder is on the NAS; only a staged copy of the 
     stage      copy the frames to the API's source root;  unstage  removes that copy
     ingest     create the library project, bulk-ingest the frames as photos, write the frame table
     collect    the 63 queries (deep ranked lists) and the similarity rows of the 2 s samples
-    score      arms x metrics -> results JSON and the markdown table
+    score      arms x metrics -> results JSON and the table
+    poster-prepare / poster-score   the poster rule, 40 blind pairs judged by eye
 
 Folders come from the environment (no default points at a real place): RV2_SET_V (set V), RV2_WORK (run folder; holds
 `work/`, `venv/` for TransNetV2 and `shim/ffmpeg`), RV2_FFMPEG (the product ffmpeg), RV2_STAGE_HOST (a folder inside
@@ -50,6 +51,7 @@ FFPROBE: Final = 'ffprobe'
 API: Final = 'http://127.0.0.1:5303'
 STAGE_HOST: Final = Path(os.environ.get('RV2_STAGE_HOST', 'rv-sampling-frames'))
 STAGE_CONTAINER: Final = '/data/source/rv-sampling-frames'
+LIBRARY_FOLDER: Final = 'source/source_root/rv-sampling-frames'  # how the library names that folder (photo detail `folder`)
 
 FPS: Final = 4  # the densest grid; every arm is a subset of it
 MAX_SIDE: Final = 448  # the encoders resize to 336 (PE) and 256 (MobileCLIP); never upscaled
@@ -163,8 +165,8 @@ def cmd_extract(args: argparse.Namespace) -> None:
             meta = fut.result()
             done += 1
             print(
-                f'[{done}/{len(clips)}] {meta["clip"]}: {meta["n_frames"]} frames, {len(meta["keyframe_times"])} key '
-                f'frames, {time.time() - started:.0f}s',
+                f'[{done}/{len(clips)}] {meta["clip"]}: {meta["n_frames"]} frames, '
+                f'{time.time() - started:.0f}s',
                 flush=True,
             )
     metas = {c: json.loads((frames_dir(c) / 'meta.json').read_text()) for c in clips}
@@ -309,6 +311,39 @@ def load_queries() -> list[dict[str, Any]]:
     return out
 
 
+def poster_pick(qualities: list[float]) -> int:
+    """Index of the best quality among the first third's frames (the earliest on a tie)."""
+    return max(range(len(qualities)), key=lambda i: (qualities[i], -i))
+
+
+def sign_test_p(wins: int, losses: int) -> float:
+    """Two-sided exact sign test p-value (ties dropped)."""
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    tail = sum(math.comb(n, k) for k in range(min(wins, losses) + 1)) / 2**n
+    return float(min(1.0, 2 * tail))
+
+
+def fill_missing(
+    hits: list[Hit], present: dict[str, set[int]], n_frames: dict[str, int]
+) -> list[Hit]:
+    """Frames the library stored as duplicates of a byte-identical file have no photo of their own: they take the
+    score of the nearest earlier frame of the same clip that has one (the later one if none is earlier)."""
+    score = {(clip, k): sc for clip, k, sc in hits}
+    out = list(hits)
+    for clip, have in present.items():
+        ordered = sorted(have)
+        for k in range(n_frames[clip]):
+            if k in have or not ordered:
+                continue
+            earlier = [j for j in ordered if j < k]
+            src = earlier[-1] if earlier else ordered[0]
+            if (clip, src) in score:
+                out.append((clip, k, score[(clip, src)]))
+    return out
+
+
 # --- shots (TransNetV2) ----------------------------------------------------------------------------------------
 
 SHOT_THRESHOLD: Final = 0.5  # the model's published default
@@ -388,8 +423,11 @@ def ingest_folder(c: Any, slug: str, deadline_s: float) -> dict[str, Any]:
     body = {'folder': STAGE_CONTAINER, 'source': 'rv2_frames', 'extensions': ['.jpg'], 'batch_size': 32,
             'concurrency': 16}  # fmt: skip
     r = c.post(f'/curation/projects/{slug}/ingest/bulk', json=body)
-    r.raise_for_status()
-    run_id = r.json()['run_id']
+    if r.status_code == 409 and r.json()['detail'].get('error') == 'bulk_ingest_busy':
+        run_id = r.json()['detail']['run_id']  # attach to the run that is already going
+    else:
+        r.raise_for_status()
+        run_id = r.json()['run_id']
     end = time.time() + deadline_s
     last = 0.0
     while time.time() < end:
@@ -404,19 +442,19 @@ def ingest_folder(c: Any, slug: str, deadline_s: float) -> dict[str, Any]:
 
 
 def frame_table(c: Any, slug: str) -> dict[str, list[Any]]:
-    """image_id -> [clip, k] through the path lookup (10,000 paths per call)."""
-    paths = {f'{STAGE_CONTAINER}/{clip}/{frame_name(k)}': (clip, k)
-             for clip, m in json.loads((WORK / 'clips.json').read_text()).items() for k in range(m['n_frames'])}  # fmt: skip
-    keys = list(paths)
+    """image_id -> [clip, k]: the folder search lists each clip's photos, the photo detail names the file."""
+    clips = json.loads((WORK / 'clips.json').read_text())
+
+    def one(args: tuple[str, str]) -> tuple[str, list[Any]]:
+        clip, image_id = args
+        d = c.get(f'/curation/projects/{slug}/library/photos/{image_id}').json()
+        return image_id, [clip, int(Path(d['file_name']).stem)]
+
     table: dict[str, list[Any]] = {}
-    for i in range(0, len(keys), 10000):
-        r = c.post(
-            f'/curation/projects/{slug}/ingest/path_lookup',
-            json={'image_paths': keys[i : i + 10000]},
-        )
-        r.raise_for_status()
-        for path, image_id in r.json()['known_paths'].items():
-            table[image_id] = list(paths[path])
+    for clip in clips:
+        tiles = search_pages(c, slug, {'folder': f'{LIBRARY_FOLDER}/{clip}'}, 10**6)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            table.update(pool.map(one, [(clip, t['image_id']) for t in tiles]))
     return table
 
 
@@ -469,27 +507,32 @@ def cmd_collect(args: argparse.Namespace) -> None:
     c = client()
     out = WORK / args.tag
     table: dict[str, list[Any]] = json.loads((out / 'frames.json').read_text())
+    clips = json.loads((WORK / 'clips.json').read_text())
+    present: dict[str, set[int]] = {}
+    for clip, k in table.values():
+        present.setdefault(clip, set()).add(k)
+    n_frames = {c_: m['n_frames'] for c_, m in clips.items()}
     queries = {}
     for q in load_queries():
         tiles = search_pages(c, args.project, {'q': q['text']}, MAX_HITS)
-        queries[q['id']] = [
-            [*table[t['image_id']], t['score']] for t in tiles if t['image_id'] in table
-        ]
+        hits = [(*table[t['image_id']], t['score']) for t in tiles if t['image_id'] in table]
+        queries[q['id']] = [list(h) for h in fill_missing(hits, present, n_frames)]
         print(f'{q["id"]} {q["text"]!r}: {len(tiles)} frames', flush=True)
     (out / 'queries.json').write_text(json.dumps(queries))
     by_frame = {(clip, k): image_id for image_id, (clip, k) in table.items()}
     step = round(BASE_STEP_S * FPS)
     rows: dict[str, dict[str, dict[str, float]]] = {}
     bound: dict[str, dict[str, float]] = {}
-    for clip, meta in json.loads((WORK / 'clips.json').read_text()).items():
+    for clip, meta in clips.items():
         for k in range(0, meta['n_frames'] - step, step):
-            example = by_frame.get((clip, k))
+            earlier = [j for j in present.get(clip, ()) if j <= k]
+            example = by_frame.get((clip, max(earlier) if earlier else min(present[clip])))
             if example is None:
                 continue
             tiles = search_pages(
                 c,
                 args.project,
-                {'example_image_id': example, 'folder': f'{STAGE_CONTAINER}/{clip}'},
+                {'example_image_id': example, 'folder': f'{LIBRARY_FOLDER}/{clip}'},
                 args.row_cap,
             )
             near = {}
@@ -497,6 +540,12 @@ def cmd_collect(args: argparse.Namespace) -> None:
                 hit = table.get(t['image_id'])
                 if hit and hit[0] == clip and k < hit[1] <= k + step:
                     near[str(hit[1])] = t['score']
+            for j in range(
+                k + 1, k + step + 1
+            ):  # a duplicate frame is identical to the one before it
+                if (clip, j) not in by_frame:
+                    src = max((x for x in present.get(clip, ()) if k <= x < j), default=k)
+                    near[str(j)] = 1.0 if src == k else near.get(str(src), 1.0)
             rows.setdefault(clip, {})[str(k)] = near
             bound.setdefault(clip, {})[str(k)] = min((t['score'] for t in tiles), default=0.0)
         print(f'rows {clip}', flush=True)
@@ -586,6 +635,99 @@ def cmd_score(args: argparse.Namespace) -> None:
               f'{r["time_in_span"]:6.3f} {r["span_coverage"]:6.3f} {r["recall_ratio_to_reference"]:6.3f}')  # fmt: skip
 
 
+# --- poster rule (blind pairs, judged by eye) ------------------------------------------------------------------
+
+POSTER_CLIPS: Final = 40
+POSTER_PER_SHEET: Final = 4
+TILE: Final = (320, 240)
+
+
+def frame_quality(c: Any, slug: str, image_id: str) -> float:
+    """The library's photo quality (`sharpness_quality`, no culling profile so the default blur limit)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from src.domain.memory_scoring import sharpness_quality
+
+    sig = c.get(f'/curation/projects/{slug}/library/photos/{image_id}').json()['signals']
+    sharp = (sig.get('sharpness') or {}).get('value')
+    clipped = (sig.get('exposure') or {}).get('value')
+    return float(sharpness_quality(sharp, None, clipped))
+
+
+def cmd_poster_prepare(args: argparse.Namespace) -> None:
+    """Pick 40 clips, the first frame against the best-quality frame of the first third, as blind sheets."""
+    c = client()
+    out = WORK / args.tag / 'poster'
+    out.mkdir(parents=True, exist_ok=True)
+    clips = json.loads((WORK / 'clips.json').read_text())
+    by_frame = {
+        (clip, k): iid
+        for iid, (clip, k) in json.loads((WORK / args.tag / 'frames.json').read_text()).items()
+    }
+    rng = random.Random(SEED)
+    eligible = sorted(n for n, m in clips.items() if n.startswith('cv_') and m['duration_s'] >= 9.0)
+    chosen = rng.sample(eligible, POSTER_CLIPS)
+    pairs = []
+    for clip in chosen:
+        last = clips[clip]['n_frames'] // 3
+        ks = [k for k in range(last + 1) if (clip, k) in by_frame]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            q = list(
+                pool.map(
+                    lambda k, clip=clip: frame_quality(c, args.project, by_frame[(clip, k)]), ks
+                )
+            )
+        best = ks[poster_pick(q)]
+        pairs.append({'clip': clip, 'first': 0, 'best': best, 'q_first': q[0], 'q_best': max(q), 'same': best == 0,
+                      'best_on_left': rng.random() < 0.5})  # fmt: skip
+    judged = [p for p in pairs if not p['same']]
+    (out / 'key.json').write_text(
+        json.dumps({'pairs': pairs, 'judged': [p['clip'] for p in judged]}, indent=1)
+    )
+    for n, chunk in enumerate(range(0, len(judged), POSTER_PER_SHEET), 1):
+        group = judged[chunk : chunk + POSTER_PER_SHEET]
+        inputs: list[str] = []
+        for p in group:
+            left, right = (p['best'], p['first']) if p['best_on_left'] else (p['first'], p['best'])
+            inputs += [
+                '-i',
+                str(frames_dir(p['clip']) / frame_name(left)),
+                '-i',
+                str(frames_dir(p['clip']) / frame_name(right)),
+            ]
+        w, h = TILE
+        fit = ''.join(
+            f'[{i}:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2[t{i}];'
+            for i in range(len(group) * 2)
+        )
+        layout = '|'.join(f'{(i % 2) * w}_{(i // 2) * h}' for i in range(len(group) * 2))
+        tiles = ''.join(f'[t{i}]' for i in range(len(group) * 2))
+        run([FFMPEG, '-v', 'error', '-nostdin', *inputs, '-filter_complex', f'{fit}{tiles}xstack=inputs={len(group) * 2}:layout={layout}', '-frames:v', '1', '-y', str(out / f'sheet_{n:02d}.jpg')])  # fmt: skip
+    print(
+        f'{len(judged)} pairs to judge on {n} sheets in {out}; {len(pairs) - len(judged)} clips keep their first frame'
+    )
+
+
+def cmd_poster_score(args: argparse.Namespace) -> None:
+    """`answers.json` maps pair number (1-based, sheet order) to L, R or tie: which poster looks better."""
+    out = WORK / args.tag / 'poster'
+    key = json.loads((out / 'key.json').read_text())
+    answers = json.loads((out / 'answers.json').read_text())
+    pairs = [p for p in key['pairs'] if not p['same']]
+    wins = losses = ties = 0
+    for i, p in enumerate(pairs, 1):
+        a = answers[str(i)]
+        if a == 'tie':
+            ties += 1
+        elif (a == 'L') == p['best_on_left']:
+            wins += 1
+        else:
+            losses += 1
+    res = {'pairs_judged': len(pairs), 'same_frame': len(key['pairs']) - len(pairs), 'quality_rule_wins': wins,
+           'first_frame_wins': losses, 'ties': ties, 'sign_test_p': sign_test_p(wins, losses)}  # fmt: skip
+    (out / 'results.json').write_text(json.dumps(res, indent=1))
+    print(res)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -615,12 +757,24 @@ def main(argv: list[str] | None = None) -> int:
     col.add_argument('--tag', required=True)
     col.add_argument('--project', required=True)
     col.add_argument(
-        '--row-cap', type=int, default=3000, help='frames kept per similarity row query'
+        '--row-cap',
+        type=int,
+        default=500,
+        help='nearest frames kept per similarity row query (one page)',
     )
     col.set_defaults(fn=cmd_collect)
     sc = sub.add_parser('score', help='arms x metrics, written to <tag>/results.json')
     sc.add_argument('--tag', required=True)
     sc.set_defaults(fn=cmd_score)
+    pp = sub.add_parser(
+        'poster-prepare', help='40 blind pairs: first frame against the best of the first third'
+    )
+    pp.add_argument('--tag', required=True)
+    pp.add_argument('--project', required=True)
+    pp.set_defaults(fn=cmd_poster_prepare)
+    ps = sub.add_parser('poster-score', help='fold the answers of the blind judging')
+    ps.add_argument('--tag', required=True)
+    ps.set_defaults(fn=cmd_poster_score)
     args = p.parse_args(argv)
     args.fn(args)
     return 0

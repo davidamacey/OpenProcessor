@@ -102,3 +102,28 @@ def test_paired_bootstrap_interval_of_a_constant_gap_is_that_gap() -> None:
 
 def test_parse_shots_reads_the_cli_json() -> None:
     assert se.parse_shots([{'start_time': '0.000', 'end_time': '33.600'}]) == [(0.0, 33.6)]
+
+
+def test_poster_pick_takes_the_best_and_the_earliest_on_a_tie() -> None:
+    assert se.poster_pick([0.2, 0.9, 0.9, 0.1]) == 1
+    assert se.poster_pick([0.5]) == 0
+
+
+def test_sign_test_is_exact_and_two_sided() -> None:
+    assert se.sign_test_p(0, 0) == 1.0
+    assert se.sign_test_p(10, 0) == pytest.approx(2 / 1024)
+    assert se.sign_test_p(5, 5) == 1.0
+
+
+def test_fill_missing_gives_a_duplicate_frame_the_score_of_the_frame_before_it() -> None:
+    hits = [('a', 0, 0.5), ('a', 3, 0.7), ('b', 1, 0.2)]
+    out = se.fill_missing(hits, {'a': {0, 3}, 'b': {1}}, {'a': 5, 'b': 2})
+    assert {(c, k): s for c, k, s in out} == {
+        ('a', 0): 0.5, ('a', 1): 0.5, ('a', 2): 0.5, ('a', 3): 0.7, ('a', 4): 0.7, ('b', 0): 0.2, ('b', 1): 0.2,
+    }  # fmt: skip
+
+
+def test_fill_missing_adds_nothing_when_the_source_frame_was_not_returned() -> None:
+    out = se.fill_missing([('a', 0, 0.5)], {'a': {0, 2}}, {'a': 4})
+    assert ('a', 3, 0.5) not in out
+    assert ('a', 1, 0.5) in out
