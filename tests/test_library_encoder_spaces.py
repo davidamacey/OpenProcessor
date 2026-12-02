@@ -51,6 +51,9 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[spaces_repo.NewSpace]:
     async def seed(_session: Any, _project_id: Any, _frame_model_key: str) -> None:
         return None
 
+    async def add_owner(_session: Any, _project_id: Any) -> None:
+        return None  # the acting person's member row: a database insert, stood in
+
     monkeypatch.setattr(store.repo, 'create_project', create_project)
     monkeypatch.setattr(store.spaces_repo, 'add_spaces', add_spaces)
     monkeypatch.setattr(store.spaces_repo, 'list_model_versions', lambda _s: rows)
@@ -62,6 +65,7 @@ def created(monkeypatch: pytest.MonkeyPatch) -> list[spaces_repo.NewSpace]:
         ),
     )
     monkeypatch.setattr(store, 'seed_default_profile', seed)
+    monkeypatch.setattr(store.project_members, 'add_owner', add_owner)
     return inserted
 
 
