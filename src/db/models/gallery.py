@@ -265,14 +265,14 @@ class PhotoState(Base):
     revision: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime]
     utility_by_metadata: Mapped[bool] = mapped_column(server_default=text('false'))
+    # (the order of the revisions: 0036 adds these, 0037 the two below) a locked photo is hidden too (D13); the fold of ``locked_set`` claims, with the time of the newest lock
+    locked: Mapped[bool] = mapped_column(server_default=text('false'))
+    locked_at: Mapped[dt.datetime | None]
     media_kind: Mapped[str] = mapped_column(server_default='photo')
     """Folded from ``photos.media_kind``, which a claim never changes: ``video`` for a registered video."""
     trim: Mapped[Any | None] = mapped_column(JSONB)
     """The span a person kept of a video (``start_s``, ``end_s``), folded from the newest live ``video_trim``
     claim; ``NULL``: no trim. The fold is lane L-VTR's."""
-    # a locked photo is hidden too (D13); the fold of ``locked_set`` claims, with the time of the newest lock
-    locked: Mapped[bool] = mapped_column(server_default=text('false'))
-    locked_at: Mapped[dt.datetime | None]
 
 
 _TAKEN = (

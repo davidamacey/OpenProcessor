@@ -10,12 +10,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import _accounts_plan as accounts
+import _backup_plan as backup
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _near_dup_plan as near_dup
+import _phone_plan as phone
 import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
@@ -307,6 +309,17 @@ PLAIN_INDEXES |= {'ix_geo_country_shapes_box'}
 UNPROTECTED |= {'geo_country_shapes'}
 FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
 
+# 0034: chapter 11's two deployment-wide tables (no project column, no row security) and their indexes
+TABLES |= backup.TABLES
+UNIQUE_CONSTRAINTS |= backup.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= backup.PARTIAL_INDEXES
+PLAIN_INDEXES |= backup.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= backup.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= backup.NAMED_CHECKS
+POLICIES |= backup.POLICIES
+UNPROTECTED |= backup.UNPROTECTED
+FOREIGN_KEYS |= backup.FOREIGN_KEYS
+
 # 0036: chapter 13's account tables, policies, functions and checks
 TABLES |= accounts.TABLES
 UNIQUE_CONSTRAINTS |= accounts.UNIQUE_CONSTRAINTS
@@ -318,6 +331,26 @@ TRIGGERS |= accounts.TRIGGERS
 POLICIES |= accounts.POLICIES
 UNPROTECTED |= accounts.UNPROTECTED
 FOREIGN_KEYS |= accounts.FOREIGN_KEYS
+
+# 0037b (the video cut-over) drops what named a video's own id and trash: the unique key on the id, the partial
+# index on the trash, and the predicate of the size index (a video's trash is its photo's)
+UNIQUE_CONSTRAINTS -= {'uq_library_videos_video_id'}
+PARTIAL_INDEXES -= {'ix_library_videos_trashed', 'ix_library_videos_size'}
+PLAIN_INDEXES -= {'ix_library_videos_trashed'}
+PLAIN_INDEXES |= {'ix_library_videos_size'}
+
+# 0039: chapter 16's phone sync: five library tables, the marking functions and their statement triggers
+TABLES |= phone.TABLES
+UNIQUE_CONSTRAINTS |= phone.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= phone.PARTIAL_INDEXES
+PLAIN_INDEXES |= phone.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= phone.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= phone.NAMED_CHECKS
+FUNCTIONS |= phone.FUNCTIONS
+TRIGGERS |= phone.TRIGGERS
+POLICIES |= phone.POLICIES
+UNPROTECTED |= phone.UNPROTECTED
+FOREIGN_KEYS |= phone.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

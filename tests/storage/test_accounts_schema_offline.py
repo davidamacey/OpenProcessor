@@ -500,7 +500,8 @@ def test_photo_state_gains_the_lock_and_a_check_that_a_locked_photo_is_hidden(up
 
 def test_the_model_of_photo_state_carries_the_lock_the_check_and_the_index() -> None:
     table = Base.metadata.tables['photo_state']
-    assert [c.name for c in table.columns][-2:] == ['locked', 'locked_at']
+    # 0036 appends them; 0037 (the video kind and trim) follows it, so they are the two before those
+    assert [c.name for c in table.columns][-4:] == ['locked', 'locked_at', 'media_kind', 'trim']
     assert 'ck_photo_state_locked_hidden' in {c.name for c in table.constraints}
     index = next(i for i in table.indexes if i.name == 'ix_photo_state_locked')
     assert [c.name for c in index.columns] == ['project_id', 'taken_local', 'photo_key']

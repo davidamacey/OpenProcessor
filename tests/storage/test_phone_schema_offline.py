@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from _phone_plan import COLUMNS
 from _storage_render import _render, create_table_columns, create_tables, statements
 from alembic.script import ScriptDirectory
 
@@ -32,24 +33,6 @@ VERSIONS = Path('src/db/migrations/versions')
 BASE_HEAD = '0037b_library_video_cutover'
 """The head of ``int/ch16`` when lane B16 started; the plan's ``0038_sharing`` joins later."""
 
-COLUMNS: dict[str, tuple[str, ...]] = {
-    'phone_devices': (
-        'device_key', 'project_id', 'device_id', 'credential_ref', 'name', 'platform', 'os_version',
-        'app_version', 'created_at', 'last_seen_at', 'last_backup_at', 'backed_up', 'waiting', 'failed',
-        'last_error', 'settings',
-    ),
-    'phone_sync_checkpoints': (
-        'device_key', 'project_id', 'kind', 'ack_xid', 'ack_key1', 'ack_key2', 'updated_at',
-    ),
-    'phone_sync_marks': (
-        'project_id', 'kind', 'key1', 'key2', 'wire1', 'wire2', 'deleted', 'sync_xid',
-    ),
-    'phone_connect_codes': (
-        'code_sha256', 'user_key', 'project_id', 'device_name', 'platform', 'challenge', 'state',
-        'expires_at', 'used_at',
-    ),
-    'phone_sync_floors': ('project_id', 'pruned_below'),
-}  # fmt: skip
 CREATION_ORDER = (
     'phone_devices',
     'phone_sync_checkpoints',
