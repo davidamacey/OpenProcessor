@@ -16,6 +16,7 @@ import io.github.davidamacey.cropwright.ui.connect.ConnectContent
 import io.github.davidamacey.cropwright.ui.connect.LibraryChoiceContent
 import io.github.davidamacey.cropwright.ui.connect.QrScannerScreen
 import io.github.davidamacey.cropwright.ui.connect.RegisteringContent
+import io.github.davidamacey.cropwright.ui.settings.SettingsScreen
 
 /** The first screen is the phase of the connect flow; once a library is chosen, the four tabs. */
 @Composable
@@ -48,7 +49,7 @@ fun RootScreen(model: AppModel) {
     }
 
     Phase.Ready -> {
-      MainTabs()
+      MainTabs(settings = { SettingsScreen(model) })
     }
   }
 }

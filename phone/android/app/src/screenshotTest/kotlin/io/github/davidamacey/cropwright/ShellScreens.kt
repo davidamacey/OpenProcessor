@@ -9,5 +9,5 @@ import io.github.davidamacey.cropwright.ui.theme.CropwrightTheme
 @ScreenMatrix
 @Composable
 fun ShellTabs() {
-    CropwrightTheme { MainTabs() }
+    CropwrightTheme { MainTabs(settings = {}) }
 }

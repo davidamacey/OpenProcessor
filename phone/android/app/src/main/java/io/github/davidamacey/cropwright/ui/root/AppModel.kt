@@ -11,12 +11,14 @@ import io.github.davidamacey.cropwright.core.ServerLibrary
 import io.github.davidamacey.cropwright.support.ConnectPayload
 import io.github.davidamacey.cropwright.support.ConnectRequest
 import io.github.davidamacey.cropwright.support.ConnectResult
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.Pkce
 import io.github.davidamacey.cropwright.support.SecretAccount
 import io.github.davidamacey.cropwright.support.ServerAddress
 import io.github.davidamacey.cropwright.support.UiText
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -139,7 +141,7 @@ class AppModel(
     }
     try {
       core = openCore(slug, env.secrets.read(SecretAccount.DEVICE_KEY))
-      mutableState.update { it.copy(phase = Phase.Ready) }
+      mutableState.update { it.copy(phase = Phase.Ready, deviceId = deviceId()) }
     } catch (_: PhoneException) {
       mutableState.update { it.copy(phase = Phase.ChooseLibrary, libraries = LibrariesState.Loading) }
       loadLibrariesNow()
@@ -354,7 +356,7 @@ class AppModel(
       core = opened
       env.stored.put(Stored.LIBRARY, slug)
       mutableState.value.libraryName?.let { env.stored.put(Stored.LIBRARY_NAME, it) }
-      mutableState.update { it.copy(phase = Phase.Ready) }
+      mutableState.update { it.copy(phase = Phase.Ready, deviceId = deviceId()) }
     } catch (error: PhoneException) {
       mutableState.update { it.copy(registration = RegistrationState.Failed(sentence(error))) }
     }
@@ -364,6 +366,37 @@ class AppModel(
   fun chooseAnotherLibrary() {
     mutableState.update { it.copy(phase = Phase.ChooseLibrary) }
     loadLibraries()
+  }
+
+  // endregion
+
+  // region settings
+
+  /** The switches, as the settings screen shows them. */
+  val settings: Flow<DeviceSettingsValues> = env.settings.values
+
+  val appVersion: String get() = env.device.appVersion
+
+  /** Stores a change of the switches; a new picture-cache size reaches the core's cache at once. */
+  fun changeSettings(change: (DeviceSettingsValues) -> DeviceSettingsValues) {
+    scope.launch {
+      val before = env.settings.current()
+      env.settings.update(change)
+      val after = env.settings.current()
+      if (after.cacheGb != before.cacheGb) applyCacheCap(after.capBytes)
+    }
+  }
+
+  private suspend fun applyCacheCap(cap: ULong) {
+    val cache = core?.cache() ?: return
+    val issue =
+      try {
+        withContext(env.io) { cache.setCapBytes(cap) }
+        null
+      } catch (error: PhoneException) {
+        sentence(error)
+      }
+    mutableState.update { it.copy(cacheIssue = issue) }
   }
 
   // endregion

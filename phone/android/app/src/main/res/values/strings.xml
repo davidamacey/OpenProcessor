@@ -12,7 +12,6 @@
     <string name="photos_placeholder">Your library\'s photos appear here once the library is read.</string>
     <string name="albums_placeholder">Your library\'s albums appear here once the library is read.</string>
     <string name="backup_placeholder">Back up this phone\'s photos here once backup is switched on.</string>
-    <string name="settings_placeholder">The settings of this phone appear here.</string>
 
     <string name="error_enter_address">Enter your server\'s address, for example https://photos.example.org.</string>
     <string name="error_not_server_code">This code is not a Cropwright server\'s code.</string>
@@ -55,4 +54,33 @@
     <string name="register_title">This phone</string>
     <string name="register_working">Adding this phone to the library</string>
     <string name="register_other">Choose another library</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_backup">Backup</string>
+    <string name="settings_wifi_only">Wi-Fi only</string>
+    <string name="settings_cellular">Allow cellular data</string>
+    <string name="settings_backup_footer">Cellular data is used only when Wi-Fi only is off.</string>
+    <string name="settings_section_storage">Storage on this phone</string>
+    <string name="settings_cache">Picture cache</string>
+    <string name="settings_cache_value">%1$d GB</string>
+    <string name="settings_free_up">Free up space after</string>
+    <plurals name="settings_free_up_value">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="settings_storage_footer">Backed-up photos older than this are offered for removal from this phone.</string>
+    <string name="settings_section_deleting">Deleting</string>
+    <string name="settings_delete_up">Deleting here deletes in the library</string>
+    <string name="settings_delete_down">Deleting in the library offers deleting here</string>
+    <string name="settings_deleting_footer">Both are off until you switch them on.</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_library">Library</string>
+    <string name="settings_this_phone">This phone</string>
+    <string name="sign_out_ask">Sign out of this library?</string>
+    <string name="sign_out_message">This phone is removed from the library\'s Phones page. Photos on this phone and in the library stay.</string>
+    <string name="sign_out_failed_title">Could not sign out</string>
+    <string name="sign_out_anyway">Sign out anyway</string>
+    <string name="stay_signed_in">Stay signed in</string>
 </resources>

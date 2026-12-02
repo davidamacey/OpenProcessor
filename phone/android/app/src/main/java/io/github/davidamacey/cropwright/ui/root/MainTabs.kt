@@ -25,7 +25,10 @@ import io.github.davidamacey.cropwright.R
  * https://developer.android.com/develop/ui/compose/components/navigation-bar
  */
 @Composable
-fun MainTabs(modifier: Modifier = Modifier) {
+fun MainTabs(
+  settings: @Composable () -> Unit,
+  modifier: Modifier = Modifier,
+) {
   val navController = rememberNavController()
   val entry = navController.currentBackStackEntryAsState().value
   NavigationSuiteScaffold(
@@ -59,9 +62,7 @@ fun MainTabs(modifier: Modifier = Modifier) {
       composable<BackupRoute> {
         PlaceholderScreen(R.string.tab_backup, R.drawable.ic_cloud_upload, R.string.backup_placeholder)
       }
-      composable<SettingsRoute> {
-        PlaceholderScreen(R.string.tab_settings, R.drawable.ic_settings, R.string.settings_placeholder)
-      }
+      composable<SettingsRoute> { settings() }
     }
   }
 }

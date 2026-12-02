@@ -3,10 +3,13 @@ package io.github.davidamacey.cropwright.ui.root
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.AuthMethod
 import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.core.SettingValue
 import io.github.davidamacey.cropwright.support.Pkce
 import io.github.davidamacey.cropwright.support.UiText
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -342,5 +345,65 @@ class AppModelTest {
       assertEquals(Phase.Connect, model.state.value.phase)
       assertNull(rig.secrets.held["device-key"])
       assertNull(model.state.value.signOutIssue)
+    }
+
+  @Test
+  fun changingTheCacheSizeResizesTheCoresCache() =
+    runTest {
+      val model = model { signedInBefore(library = "family") }
+      model.changeSettings { it.copy(cacheGb = 5) }
+      advanceUntilIdle()
+      verify { rig.cache.setCapBytes(5_000_000_000UL) }
+      assertNull(model.state.value.cacheIssue)
+    }
+
+  @Test
+  fun aSwitchThatIsNotTheCacheSizeLeavesTheCacheAlone() =
+    runTest {
+      val model = model { signedInBefore(library = "family") }
+      model.changeSettings { it.copy(wifiOnly = false) }
+      advanceUntilIdle()
+      verify(exactly = 0) { rig.cache.setCapBytes(any()) }
+      assertEquals(false, rig.settings.current().wifiOnly)
+    }
+
+  @Test
+  fun aCacheThatCannotBeResizedSaysWhy() =
+    runTest {
+      val model =
+        model {
+          signedInBefore(library = "family")
+          every { cache.setCapBytes(any()) } throws PhoneException.Failed("The cache folder is not writable.")
+        }
+      model.changeSettings { it.copy(cacheGb = 10) }
+      advanceUntilIdle()
+      assertEquals(UiText.Served("The cache folder is not writable."), model.state.value.cacheIssue)
+      model.changeSettings { it.copy(cacheGb = 1) }
+      advanceUntilIdle()
+    }
+
+  @Test
+  fun theSwitchesAreReportedWithTheRegistration() =
+    runTest {
+      val model = model()
+      model.changeSettings { it.copy(wifiOnly = false, cacheGb = 5) }
+      advanceUntilIdle()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val reported = rig.reports.single().settings
+      assertEquals(SettingValue.Flag(false), reported["wifi_only"])
+      assertEquals(SettingValue.Number(5), reported["cache_gb"])
+    }
+
+  @Test
+  fun signingOutReturnsTheSwitchesToTheirDefaults() =
+    runTest {
+      val model = model { signedInBefore(library = "family") }
+      model.changeSettings { it.copy(wifiOnly = false) }
+      advanceUntilIdle()
+      model.signOut(force = true)
+      advanceUntilIdle()
+      assertEquals(true, rig.settings.current().wifiOnly)
     }
 }
