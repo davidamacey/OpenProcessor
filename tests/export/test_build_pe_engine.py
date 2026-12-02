@@ -114,6 +114,26 @@ def test_the_profile_and_workspace_are_what_the_old_trtexec_flags_set(
     assert written == [(b'PLAN', plan)]
 
 
+def test_a_build_without_a_workspace_flag_takes_trt_build_settings_for_its_model(
+    builder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The bench stand-in tool names no workspace: the one helper decides (default 4 GB, the env override)."""
+    rec = _install_fakes(monkeypatch)
+    monkeypatch.setattr(builder.trt_utils, 'atomic_write_plan', lambda data, path: None)
+    monkeypatch.delenv('OP_TRT_BUILD_TARGET', raising=False)
+    monkeypatch.delenv('GPU_PROFILE', raising=False)
+    argv = [
+        '--onnx', 'x.onnx', '--plan', str(tmp_path / 'null_detector_640' / '1' / 'model.plan'),
+        '--min-shapes', 'x:1x3x4x4', '--opt-shapes', 'x:2x3x4x4', '--max-shapes', 'x:4x3x4x4',
+    ]  # fmt: skip
+    monkeypatch.delenv('OP_TRT_WORKSPACE_GB', raising=False)
+    assert builder.main(argv) == 0
+    assert rec.calls['config']['memory_pool_limits'] == {'WORKSPACE': 4 * GB}
+    monkeypatch.setenv('OP_TRT_WORKSPACE_GB', '3')
+    assert builder.main(argv) == 0
+    assert rec.calls['config']['memory_pool_limits'] == {'WORKSPACE': 3 * GB}
+
+
 def test_a_failed_build_installs_nothing_and_exits_nonzero(
     builder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
