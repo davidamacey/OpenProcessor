@@ -23,7 +23,12 @@ from harness.waits import expect_handled, wait_for_paint
 API_PREFIX = '/curation'
 DEFAULT_PREFIX = f'{API_PREFIX}/projects/default'
 BETA_PREFIX = f'{API_PREFIX}/projects/beta'
-GLOBAL_EXACT_PATHS = {f'{API_PREFIX}/projects', f'{API_PREFIX}/health', f'{API_PREFIX}/events'}
+GLOBAL_EXACT_PATHS = {
+    f'{API_PREFIX}/projects',
+    f'{API_PREFIX}/health',
+    f'{API_PREFIX}/events',
+    f'{API_PREFIX}/auth/session',
+}
 
 CLASSES = [
     {

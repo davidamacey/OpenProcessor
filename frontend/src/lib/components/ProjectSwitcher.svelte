@@ -186,7 +186,7 @@
 <!-- Below sm the menu is as wide as the top bar (the nearest positioned ancestor), not hung from the
      button, which sits 100 px in and pushed the page 30 px sideways. -->
 <div
-  class="relative min-w-24 shrink max-sm:static"
+  class="relative min-w-24 shrink max-sm:static md:max-lg:min-w-20"
   bind:this={root}
   data-testid="project-switcher"
 >

@@ -153,6 +153,20 @@ class Stub:
         # sign-in and setup pages: the default is the install owner, so every existing test runs
         # signed in. `test_signin_account.py` overrides it (a 401 `not_signed_in` for no session).
         self.on('GET', rf'^{re.escape(api_prefix)}/auth/session$', session_info())
+        # The Ingest page's browser upload and the account's Profile tab read the person's space on every
+        # visit; the default is the contract's own example, a person with a 200 GB limit.
+        self.on(
+            'GET',
+            rf'^{re.escape(api_prefix)}/account/usage$',
+            fill(
+                'UsageView',
+                used_bytes=48_000_000_000,
+                quota_bytes=200_000_000_000,
+                bytes_left=152_000_000_000,
+                fraction=0.24,
+                sentence='You have used 48 GB of your 200 GB.',
+            ),
+        )
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
         # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares

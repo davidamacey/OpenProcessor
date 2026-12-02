@@ -139,6 +139,7 @@ describe('bulk ingest contract', () => {
         'options',
         'progress',
         'stage_s',
+        'stage_s_unavailable',
         'decode_routes',
         'attempts',
         'can_cancel',

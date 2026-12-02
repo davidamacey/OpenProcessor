@@ -29,11 +29,13 @@ API_PREFIX = '/curation'
 DEFAULT_PROJECT_PREFIX = f'{API_PREFIX}/projects/default'
 
 # The only exact paths a GLOBAL call may hit: the project list, the
-# global health and the global event stream.
+# global health, the global event stream and the question of who is signed in
+# (the root layout asks it before anything else; a person belongs to no project).
 GLOBAL_EXACT_PATHS = {
     f'{API_PREFIX}/projects',
     f'{API_PREFIX}/health',
     f'{API_PREFIX}/events',
+    f'{API_PREFIX}/auth/session',
 }
 
 CLASSES = {'classes': [], 'thresholds': {}, 'reserved_hotkeys': []}

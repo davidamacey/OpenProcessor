@@ -9,15 +9,25 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8');
+// The entrypoint fills in the API prefix at container start; the maps are run with the default one.
+const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8').replaceAll(
+  '__API_PREFIX__',
+  '/curation',
+);
 
-/** Run the `map $source $target { ... }` block of `nginx.conf` on `value`. */
+/**
+ * Run the `map $source $target { ... }` block of `nginx.conf` on `value`. A result is a variable
+ * (`$name`, here a named group of the pattern) or a quoted string that interpolates `${name}`
+ * (https://nginx.org/en/docs/http/ngx_http_map_module.html).
+ */
 function mapped(source: string, target: string, value: string): string {
-  const block = conf.match(new RegExp(`map \\$${source} \\$${target} \\{([^}]*)\\}`));
+  const block = conf.match(
+    new RegExp(`map \\$${source} \\$${target} \\{\\n([\\s\\S]*?)\\n\\}`),
+  );
   expect(block, `no map ${source} ${target}`).not.toBeNull();
   let fallback = '';
   for (const line of block![1]!.split('\n').map((l) => l.trim().replace(/;$/, ''))) {
-    if (!line) continue;
+    if (!line || line.startsWith('#')) continue;
     const [pattern, result] = line.split(/\s+(?=\S+$)/) as [string, string];
     if (pattern === 'default') {
       fallback = result;
@@ -26,8 +36,13 @@ function mapped(source: string, target: string, value: string): string {
     expect(pattern.startsWith('~')).toBe(true);
     const found = value.match(new RegExp(pattern.slice(1)));
     if (found) {
-      const name = result.slice(1);
-      return found.groups?.[name] ?? '';
+      const group = (name: string) => found.groups?.[name] ?? '';
+      if (result.startsWith('"')) {
+        return result
+          .slice(1, -1)
+          .replace(/\$\{(\w+)\}/g, (_, name: string) => group(name));
+      }
+      return group(result.slice(1));
     }
   }
   return fallback === '$' + source ? value : fallback;
@@ -52,6 +67,16 @@ describe('the access log of the Google sign-in redirect', () => {
     );
     expect(request('/x?zipcode=12345&a=1')).toBe('/x?zipcode=12345&a=1');
     expect(request('/index.html')).toBe('/index.html');
+  });
+
+  it('hides the token of a setup link in the logged path and keeps the rest', () => {
+    expect(request('/curation/auth/setup/SECRET-token_1')).toBe(
+      '/curation/auth/setup/***',
+    );
+    expect(request('/curation/auth/setup/SECRET?x=1')).toBe(
+      '/curation/auth/setup/***?x=1',
+    );
+    expect(request('/curation/auth/status')).toBe('/curation/auth/status');
   });
 
   it('never logs the query of a referrer (the assets of the callback page carry its address)', () => {

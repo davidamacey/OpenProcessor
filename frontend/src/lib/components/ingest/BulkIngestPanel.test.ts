@@ -101,6 +101,15 @@ describe('BulkIngestPanel', () => {
     ctl.stop();
   });
 
+  it('says so when the stage timers could not be read, instead of showing nothing', async () => {
+    const { ctl } = controller(runFixture({ stage_s: {}, stage_s_unavailable: true }));
+    await render(ctl);
+    await vi.waitFor(() => expect(byId('bulk-run')).toBeTruthy());
+    expect(byId('bulk-stages')).toBeNull();
+    expect(byId('bulk-stages-unavailable')?.textContent).toContain('could not be read');
+    ctl.stop();
+  });
+
   it('shows the run average, not the empty recent window, once a run has stopped', async () => {
     const run = runFixture({
       status: 'cancelled',

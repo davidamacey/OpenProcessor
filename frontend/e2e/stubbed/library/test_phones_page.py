@@ -4,6 +4,7 @@ states, forgetting a phone and connecting one with the QR code, at 1440 and 430 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -48,7 +49,13 @@ def test_every_phone_is_listed_with_its_served_state_words(stub, page, app_url, 
     expect(page.get_by_test_id('phone-row')).to_have_count(len(data.devices))
     expect(page.get_by_role('heading', level=1)).to_have_text('Phones')
     for words in STATE_WORDS.values():
-        expect(page.get_by_text(words, exact=True)).to_be_visible()
+        # The row's own "Backed up" count label reads the same as the state word, so look at the badge.
+        badge = (
+            page.get_by_test_id('phone-row')
+            .locator('h2 + span')
+            .filter(has_text=re.compile(rf'^\s*{re.escape(words)}\s*$'))
+        )
+        expect(badge.first).to_be_visible()
     expect(page.get_by_text('The photo was too large')).to_be_visible()
     _no_sideways_scroll(page)
     _axe(page)

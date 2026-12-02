@@ -44,24 +44,27 @@ def test_the_more_menu_offers_the_zip_only_with_a_selection(stub, page, app_url)
     expect(page.get_by_test_id('bulk-zip')).to_have_text('Download as zip')
 
 
-def test_a_library_that_keeps_everything_offers_all_three_location_choices(stub, page, app_url):
+def test_a_library_that_keeps_everything_offers_all_four_location_choices(stub, page, app_url):
     _open(stub, page, app_url)
     dialog = _open_dialog(page)
     group = dialog.get_by_role('radiogroup', name='Location in the copies')
-    expect(group.get_by_role('radio')).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(group.get_by_role('radio')).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     expect(dialog.get_by_test_id('zip-estimate')).to_contain_text('about 504 MB')
     expect(group.get_by_role('radio', name='Keep the place')).to_be_checked()
 
 
 @pytest.mark.parametrize(
     ('policy', 'offered'),
-    [('store_coarse', ['Blur the place', 'Remove the place']), ('drop', ['Remove the place'])],
+    [
+        ('store_coarse', ['Blur the place', 'Remove the place', 'Only the picture']),
+        ('drop', ['Remove the place', 'Only the picture']),
+    ],
 )
 def test_the_choice_never_offers_more_than_the_policy_allows(stub, page, app_url, policy, offered):
     _open(stub, page, app_url, policy=policy)
     dialog = _open_dialog(page)
     radios = dialog.get_by_role('radiogroup', name='Location in the copies').get_by_role('radio')
-    expect(radios).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(radios).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
     enabled = radios.and_(page.locator(':not([disabled])'))
     expect(enabled).to_have_text(offered)
     expect(enabled.first).to_be_checked()
