@@ -272,7 +272,7 @@ COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 # The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
 # derives this from the imports).
 COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_media.py ./scripts/bench/
-COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
+COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
      scripts/lib/trt_engine_batch.tsv ./scripts/lib/
@@ -753,7 +753,7 @@ COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/f
 # `openprocessor faces purge`, `ocr purge` and `identity-text purge` run these in this image.
 COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.py \
     scripts/purge_identity_text.py ./scripts/
-COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
+COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/api_auth_httpx.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
      scripts/lib/trt_engine_batch.tsv ./scripts/lib/
