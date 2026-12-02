@@ -386,6 +386,14 @@ pub fn shared_folders() -> &'static (PathBuf, PathBuf) {
     })
 }
 
+/// The maintenance file every test front reads: its folder exists and the file does not, so the
+/// install is not in maintenance.
+pub fn maintenance_file() -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("front/maintenance");
+    std::fs::create_dir_all(&folder).unwrap();
+    folder.join("state.json")
+}
+
 /// A loopback address that refuses every connection, and the socket that holds it. A socket that
 /// is bound and never told to listen answers a connect with a reset, and while it lives nobody
 /// else can bind its port, so nothing can start to listen there between the bind and the test.
@@ -418,6 +426,10 @@ pub fn settings(upstream: SocketAddr, extra: &[(&str, &str)]) -> ApiSettings {
         ),
         ("OP_SOURCE_ROOT".to_owned(), sources.display().to_string()),
         ("OP_EXIFTOOL_POOL_SIZE".to_owned(), "1".to_owned()),
+        (
+            "OP_MAINTENANCE_FILE".to_owned(),
+            maintenance_file().display().to_string(),
+        ),
         // the upload disk guard measures the real volume under the temp folder, so a test that is
         // not about the guard must not depend on how full the host disk is
         ("OP_DISK_LOW_PCT".to_owned(), "0".to_owned()),

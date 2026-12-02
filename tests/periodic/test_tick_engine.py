@@ -35,7 +35,9 @@ def test_a_tick_runs_on_a_bounded_pool_that_fails_fast() -> None:
         pool = current_async_engine().sync_engine.pool
         return type(pool), pool.size(), pool._max_overflow, pool.timeout()  # type: ignore[attr-defined]
 
-    kind, size, overflow, timeout = run_periodic('probe', body())
+    probed = run_periodic('probe', body())
+    assert probed is not None  # a tick is skipped only while the install is in maintenance
+    kind, size, overflow, timeout = probed
     assert kind is not NullPool
     assert (size, overflow, timeout) == (TICK_POOL_SIZE, 0, TICK_POOL_TIMEOUT_S)
     assert TICK_POOL_SIZE >= 3  # lock connection + body session + a nested job-start session

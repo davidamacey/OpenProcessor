@@ -99,6 +99,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
     # so a git worktree can share the main checkout's secrets folder.
     'OP_SECRETS_DIR',
+    # compose-only var: `backup-worker`'s ${OP_BACKUP_DIR:-./library-backup} mount is the reader (the folder of
+    # the default backup target); `./openprocessor backup init` creates it in shell.
+    'OP_BACKUP_DIR',
     # compose-only vars -- docker-compose.yml's own
     # ${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}
     # interpolation is the reader, not Python code (see fresh-start E2E
@@ -140,7 +143,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_VLM_WAIT_S',
     'OP_VLM_POLL_S',
     # Control plane: read by docker-compose.yml's own ${VAR:-default} interpolation (the Postgres,
-    # Valkey and Celery services) and by the shell CLI (`openprocessor db backup`).
+    # Valkey and Celery services).
     'OP_PG_MAX_CONNECTIONS',
     'OP_PG_SHARED_BUFFERS',
     'OP_PG_MEM_LIMIT',
@@ -159,9 +162,6 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_STOP_GRACE_JOBS',
     'OP_PERIODIC_MEM_LIMIT',
     'OP_BEAT_MEM_LIMIT',
-    'OP_DB_BACKUP_KEEP',
-    'OP_DB_BACKUP_DIR',
-    'OP_DB_BACKUP_INTERVAL_H',
     # Read by compose interpolation only: the jobs replica count and the per-service stop grace
     # periods in docker-compose.yml, the PgBouncer overlay's image and pool sizes in
     # docker-compose.pgbouncer.yml, the Docker socket group of the GPU-arbiter overlay and the

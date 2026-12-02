@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:exif="http://ns.adobe.com/exif/1.0/"
+    xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+    xmp:Rating="5"
+    xmp:CreateDate="2019-06-14T17:22:05+01:00"
+    exif:GPSLatitude="38,43.338N"
+    exif:GPSLongitude="9,8.358W">
+   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">The first pastel de nata</rdf:li></rdf:Alt></dc:description>
+   <dc:subject><rdf:Bag><rdf:li>food</rdf:li><rdf:li>Lisbon</rdf:li></rdf:Bag></dc:subject>
+   <Iptc4xmpExt:PersonInImage><rdf:Bag><rdf:li>Ana</rdf:li></rdf:Bag></Iptc4xmpExt:PersonInImage>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

@@ -1,0 +1,328 @@
+"""`openprocessor backup ...` against the docker shim: the shell half of the library backup.
+
+The server half (scripts/backup/cli.py) runs inside backup-worker; here the shim records the
+`docker compose run` it would be given. Docs: https://docs.docker.com/reference/cli/docker/compose/run/.
+"""
+
+from __future__ import annotations
+
+import os
+import pty
+import select
+import stat
+import subprocess
+import time
+from typing import TYPE_CHECKING
+
+import test_cli_project
+from installer_harness import REPO_ROOT
+from test_cli_project import cli
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+    from installer_harness import Shimmed
+
+inst = test_cli_project.inst
+
+PY = 'run --rm -T backup-worker python -m scripts.backup.cli'
+PY_ONLINE = 'run --rm --no-deps -T backup-worker python -m scripts.backup.cli'
+
+
+def _calls(shimmed: Shimmed) -> list[str]:
+    return [ln for ln in shimmed.log.read_text().splitlines() if ln.startswith('docker compose')]
+
+
+def _flags(shimmed: Shimmed, *, api: bool = True) -> None:
+    """Mutations allowed; the API container runs (and the shim's curl answers) unless `api` is off."""
+    shimmed.flag('allow_mutations')
+    if api:
+        shimmed.flag('api_container')
+
+
+def cli_tty(
+    shimmed: Shimmed, inst: Path, args: list[str], answers: list[tuple[bytes, str]]
+) -> tuple[int, str, str]:
+    """Run the CLI on a pseudo-terminal (its controlling terminal); each time a prompt marker
+    appears, type its answer. Output and errors arrive together on the terminal.
+
+    The terminal is made by `setsid --ctty` in a spawned child. The test process is never forked: a fork of
+    an xdist worker copies its threads and its channel to the controller, and a child that failed to exec
+    would go on running the worker's tests on that channel."""
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        ['setsid', '--ctty', '--wait', str(inst / 'openprocessor'), *args],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        cwd=str(shimmed.root),
+        env=shimmed.env(),
+        close_fds=True,
+    )
+    os.close(slave)
+    seen = b''
+    everything = b''
+    given = 0
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.2)
+        if not ready:
+            continue
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        seen += chunk
+        everything += chunk
+        while given < len(answers) and answers[given][0] in seen:
+            os.write(master, answers[given][1].encode() + b'\n')
+            seen = seen.replace(answers[given][0], b'', 1)
+            given += 1
+    try:
+        code = proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        code = proc.wait()
+    finally:
+        os.close(master)
+    return code, everything.decode(errors='replace'), ''
+
+
+def test_the_terminal_helper_never_forks_the_test_process(
+    shimmed: Shimmed, inst: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fork of an xdist worker that failed to exec would run the worker's tests on its channel."""
+
+    def refuse(*_a: object, **_k: object) -> None:
+        raise AssertionError('the test process was forked')
+
+    monkeypatch.setattr(os, 'fork', refuse)
+    monkeypatch.setattr(os, 'forkpty', refuse)
+    _flags(shimmed)
+    rc, out, _ = cli_tty(shimmed, inst, ['backup', 'init'], [])
+    assert rc == 0, out
+
+
+# ---- init -------------------------------------------------------------------------------------
+
+
+def test_init_makes_the_secrets_once_and_runs_the_server_half(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    password = inst / 'secrets' / 'backup' / 'local' / 'repository_password'
+    scratch = inst / 'secrets' / 'backup' / 'verify_db_password'
+    assert cli(shimmed, inst, 'backup', 'init').returncode == 0
+    first = (password.read_text(), scratch.read_text())
+    assert len(first[0]) == 44
+    assert stat.S_IMODE(password.stat().st_mode) == 0o600
+    assert cli(shimmed, inst, 'backup', 'init').returncode == 0
+    assert (password.read_text(), scratch.read_text()) == first
+    assert sum(f'{PY} init' in c for c in _calls(shimmed)) == 2
+    assert all(first[0] not in line for line in shimmed.log.read_text().splitlines())
+
+
+# ---- target add -------------------------------------------------------------------------------
+
+
+def test_target_add_keeps_every_secret_out_of_argv_and_history(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed)
+    repo = 's3:s3.example.com/bucket'
+    rc, _out, err = cli_tty(
+        shimmed,
+        inst,
+        ['backup', 'target', 'add', 'cloud', '--repository', repo],
+        [
+            (b'input hidden): ', 'pw-secret-1'),
+            (b'input hidden): ', 'AKIAKEYSECRET'),
+            (b'input hidden): ', 'S3SECRETSECRET'),
+        ],
+    )
+    assert rc == 0, err
+    folder = inst / 'secrets' / 'backup' / 'cloud'
+    assert (folder / 'repository_password').read_text() == 'pw-secret-1'
+    assert (folder / 'AWS_ACCESS_KEY_ID').read_text() == 'AKIAKEYSECRET'
+    assert (folder / 'AWS_SECRET_ACCESS_KEY').read_text() == 'S3SECRETSECRET'
+    assert stat.S_IMODE((folder / 'AWS_SECRET_ACCESS_KEY').stat().st_mode) == 0o600
+    log = shimmed.log.read_text()
+    for secret in ('pw-secret-1', 'AKIAKEYSECRET', 'S3SECRETSECRET'):
+        assert secret not in log
+    assert f'{PY} target add cloud --repository {repo}' in log
+    assert not (shimmed.home / '.bash_history').exists()
+
+
+def test_a_failed_add_removes_the_secrets_it_wrote(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    shimmed.flag('backup_cli_fail')
+    rc, _out, _err = cli_tty(
+        shimmed,
+        inst,
+        ['backup', 'target', 'add', 'nas', '--repository', '/backup/local/nas'],
+        [(b'input hidden): ', 'pw')],
+    )
+    assert rc != 0
+    assert not (inst / 'secrets' / 'backup' / 'nas').exists()
+
+
+def test_a_repository_url_with_a_login_is_refused(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    done = cli(
+        shimmed, inst, 'backup', 'target', 'add', 'rest1', '--repository', 'rest:https://u:p@h/r'
+    )
+    assert done.returncode == 2
+    assert not (inst / 'secrets' / 'backup' / 'rest1').exists()
+    assert not _calls(shimmed)
+
+
+def test_a_bad_target_name_is_refused(shimmed: Shimmed, inst: Path) -> None:
+    done = cli(shimmed, inst, 'backup', 'target', 'add', 'Bad Name', '--repository', 's3:h/b')
+    assert done.returncode == 2
+
+
+# ---- online and offline -----------------------------------------------------------------------
+
+
+def test_now_goes_through_the_api_server_half_without_other_services(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed)
+    done = cli(shimmed, inst, 'backup', 'now', '--target', 'local')
+    assert done.returncode == 0, done.stderr
+    assert any(f'{PY_ONLINE} now --target local' in c for c in _calls(shimmed))
+    assert not any(' up ' in c for c in _calls(shimmed))
+
+
+def test_offline_is_refused_while_the_api_answers(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    done = cli(shimmed, inst, 'backup', 'now', '--offline')
+    assert done.returncode == 2
+    assert 'second runner' in done.stderr + done.stdout
+    assert not (shimmed.state / 'mutations.log').exists()
+
+
+def test_online_is_refused_while_the_api_is_down(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    shimmed.flag('health_down')  # the container runs but nothing answers
+    done = cli(shimmed, inst, 'backup', 'now')
+    assert done.returncode == 2
+    assert '--offline' in done.stderr + done.stdout
+    assert not any('scripts.backup.cli' in c for c in _calls(shimmed))
+
+
+def test_an_offline_backup_starts_the_worker_and_puts_the_stack_back(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _flags(shimmed, api=False)
+    done = cli(shimmed, inst, 'backup', 'now', '--offline', '--target', 'local')
+    assert done.returncode == 0, done.stderr
+    calls = _calls(shimmed)
+    up = next(i for i, c in enumerate(calls) if c.endswith(' up -d --wait backup-worker'))
+    run = next(i for i, c in enumerate(calls) if f'{PY} now --offline --target local' in c)
+    stop = next(i for i, c in enumerate(calls) if c.endswith(' stop backup-worker'))
+    assert up < run < stop
+
+
+# ---- restore ----------------------------------------------------------------------------------
+
+
+def test_restore_without_yes_and_without_a_terminal_changes_nothing(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    done = cli(shimmed, inst, 'backup', 'restore', 'latest')
+    assert done.returncode != 0
+    assert not (shimmed.state / 'mutations.log').exists()
+
+
+def test_a_no_at_the_question_changes_nothing(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    rc, out, err = cli_tty(shimmed, inst, ['backup', 'restore', 'latest'], [(b'[y/N] ', 'n')])
+    assert rc != 0, err
+    assert not any('scripts.backup' in c for c in _calls(shimmed))
+    assert 'nothing changed' in out + err
+
+
+def test_a_yes_at_the_question_restores_through_the_api(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    rc, _out, err = cli_tty(shimmed, inst, ['backup', 'restore', 'latest'], [(b'[y/N] ', 'y')])
+    assert rc == 0, err
+    assert any(f'{PY_ONLINE} restore latest' in c for c in _calls(shimmed))
+
+
+def test_the_offline_restore_runs_the_documented_sequence(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed, api=False)
+    shimmed.flag('services', 'api\njobs-worker\nbackup-worker\npostgres\nvalkey\n')
+    done = cli(
+        shimmed,
+        inst,
+        'backup',
+        'restore',
+        'latest',
+        '--offline',
+        '--fresh',
+        '--yes',
+        '--target',
+        'nas',
+    )
+    assert done.returncode == 0, done.stderr
+    calls = _calls(shimmed)
+    marks = [
+        next(i for i, c in enumerate(calls) if needle in c)
+        for needle in (
+            ' stop api jobs-worker backup-worker',
+            ' up -d --wait postgres valkey',
+            ' run --rm --no-deps db-migrate',
+            'scripts.backup.restore --target nas --run latest --fresh',
+        )
+    ]
+    assert marks == sorted(marks)
+    assert calls[-1].endswith(' up -d')
+
+
+def test_a_failed_offline_restore_brings_the_stack_back(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed, api=False)
+    shimmed.flag('restore_script_fail')
+    shimmed.flag('services', 'api\nbackup-worker\npostgres\nvalkey\n')
+    done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')
+    assert done.returncode != 0
+    assert 'bringing the stack back up' in done.stderr + done.stdout
+    assert _calls(shimmed)[-1].endswith(' up -d')
+
+
+def test_offline_restore_is_refused_while_the_api_answers(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    done = cli(shimmed, inst, 'backup', 'restore', 'latest', '--offline', '--yes')
+    assert done.returncode == 2
+    assert not (shimmed.state / 'mutations.log').exists()
+
+
+def test_the_stopped_service_list_gains_the_backup_worker() -> None:
+    text = (REPO_ROOT / 'scripts' / 'lib' / 'cli_backup.sh').read_text()
+    assert 'curation-assist-loop-worker backup-worker' in text
+
+
+# ---- the old commands -------------------------------------------------------------------------
+
+
+def test_db_backup_answers_unknown_command_with_the_new_name(shimmed: Shimmed, inst: Path) -> None:
+    done = cli(shimmed, inst, 'db', 'backup')
+    assert done.returncode != 0
+    text = done.stderr + done.stdout
+    assert 'Unknown command' in text
+    assert 'backup now' in text
+    assert not _calls(shimmed)
+
+
+def test_the_help_names_backup_and_not_db() -> None:
+    text = (REPO_ROOT / 'scripts' / 'lib' / 'cli_core.sh').read_text()
+    assert 'backup restore <point|latest>' in text
+    assert 'db backup' not in text
+
+
+def test_the_backup_lib_ships_in_the_release() -> None:
+    manifest = (REPO_ROOT / 'release-manifest.txt').read_text().split()
+    assert 'scripts/lib/cli_backup.sh' in manifest
+    assert 'scripts/lib/cli_db.sh' not in manifest

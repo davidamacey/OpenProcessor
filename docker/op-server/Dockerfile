@@ -31,12 +31,14 @@ COPY native /repo/native
 # the table of accepted file types `op_config` embeds (`native/op_config/src/formats.rs`)
 COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # the contract files the binary embeds (the retired-variable list, the QuickTime per-make time
-# table), from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out
+# table, the maintenance-mode rules), from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out
 # of the main context; hadolint cannot know a build context)
 # hadolint ignore=DL3022
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quicktime_time_rules.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenance_file.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/repo/native/target \
     cargo build --release --locked --manifest-path native/Cargo.toml -p op_server \

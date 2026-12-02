@@ -8,7 +8,7 @@ kind's soft limit, and the next tick restarts it. A batch that moved fewer rows 
 followed by a short pause (round 3, M3: a 0.2 s beat kept 30 writers' p99 within 0.4 % of no compactor).
 
 The drift check is the rebuild of ``rebuild_tallies``: it inserts correcting deltas, which the next
-compaction folds in. It is a beat tick of its own, not a job, with the long limits of ``db_backup``:
+compaction folds in. It is a beat tick of its own, not a job, with long limits:
 at 10 million items it took about 140 s per project (round 3, M4).
 """
 

@@ -10,7 +10,7 @@ revision.
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.library_complete import HEALTH_KINDS, IMPORT_SOURCE_KINDS, IMPORT_SUBJECT_KINDS
+from src.db.models.library_complete import HEALTH_KINDS, IMPORT_SUBJECT_KINDS
 
 
 QUEUE_NAMES_0031 = (
@@ -18,7 +18,10 @@ QUEUE_NAMES_0031 = (
     'gpu_train', 'gpu_export', 'gpu_eval', 'cluster', 'library', 'media_remux', 'media_transcode',
     'media_render',
 )  # fmt: skip
-"""``TaskQueues.ALL`` as 0031 saw it (``tests/storage/test_library9_schema_offline.py`` compares them)."""
+"""``TaskQueues.ALL`` as 0031 saw it; a queue added later widens the check in its own revision."""
+
+IMPORT_SOURCE_KINDS_0031 = ('takeout', 'immich')
+"""``IMPORT_SOURCE_KINDS`` as 0031 saw it; a source added later widens the check in its own revision."""
 
 _PHOTO = 'bigint NOT NULL -> photos(photo_key) CASCADE'
 
@@ -71,7 +74,7 @@ LIBRARY_IMPORT_ITEMS = Table(
     ),
     (
         pk('project_id', 'source_kind', 'subject_kind', 'source_ref'),
-        ck('source_kind', closed_set('source_kind', IMPORT_SOURCE_KINDS)),
+        ck('source_kind', closed_set('source_kind', IMPORT_SOURCE_KINDS_0031)),
         ck('subject_kind', closed_set('subject_kind', IMPORT_SUBJECT_KINDS)),
         ck('one_subject', '(photo_key IS NULL) <> (entity_key IS NULL)'),
     ),

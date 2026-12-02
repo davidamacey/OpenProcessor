@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Root layout: only what every route shares, project-scoped or not —
-   * global CSS, the toast host, the blocking error for an unreachable
+   * global CSS, the toast host, the maintenance screen, the blocking error for an unreachable
    * project list, and the global `project.*` event stream. The app shell
    * (top bar, nav, sidebar, every project-scoped store) lives in
    * `p/[project]/+layout.svelte`; `/projects` renders its own header.
@@ -12,6 +12,7 @@
   import { updated } from '$app/state';
   import type { Snippet } from 'svelte';
   import Toast from '$components/Toast.svelte';
+  import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
 
@@ -75,3 +76,7 @@
   {/if}
   <Toast />
 {/if}
+
+<!-- Outside the branch above: while the server is offline for a restore even the project list
+     refuses, and the person must see the maintenance screen, not that failure. -->
+<MaintenanceScreen />

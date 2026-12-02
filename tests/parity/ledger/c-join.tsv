@@ -1,0 +1,2 @@
+# Join lane c-join (int/combined): chapter 11's 0034 chains on chapter S's 0033, so 0033 is no longer the head
+tests/storage/test_library9_schema_offline.py::test_the_probe_queue_revision_chains_on_0032_and_is_the_one_head	python: tests/storage/test_library9_schema_offline.py::test_the_probe_queue_revision_chains_on_0032_and_is_in_the_one_chain

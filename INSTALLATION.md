@@ -351,14 +351,45 @@ too, as libpq does. A mode the server cannot honour, an unreadable roots file, o
 not supported yet. The Python processes hand `OP_DB_SSLMODE` to libpq, which reads its roots from
 `PGSSLROOTCERT` or `~/.postgresql/root.crt` and ignores `OP_DB_SSLROOTCERT`.
 
-**Backup and restore.** `./openprocessor db backup [--out DIR]` writes a `pg_dump` custom-format
-dump to `OP_DB_BACKUP_DIR` (default `./db-backups`; point it at a disk other than the
-PostgreSQL volume's). `OP_DB_BACKUP_INTERVAL_H` makes the periodic worker take one on a schedule.
-`./openprocessor db restore <file> [--yes]` stops the apps, replaces the database, applies any
-newer migrations (a dump from an older schema is upgraded), clears the event table (its cursors
-belong to the old transaction counter) and restarts the stack. The recovery point is the last dump; there
-is no point-in-time recovery in 0.7.0. The dump holds the whole record (projects, photos, items, labels, clusters,
-vectors, recognised text).
+**Library backup.** `./openprocessor backup` copies the library to places you choose, with
+[restic](https://restic.readthedocs.io/en/stable/) (encrypted, deduplicated, one repository per place). The installer
+makes the default place `local`, a folder at `OP_BACKUP_DIR` (default `./library-backup`; point it at a disk other
+than the PostgreSQL volume's), and prints the recovery sheet. The Backup page of the web app sets the schedule,
+retention and what is included; the server's terminal does what the page cannot (credentials never cross the API):
+
+```bash
+./openprocessor backup init                       # the default place and the recovery sheet (safe to repeat)
+./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]   # asks for the passwords on the terminal
+./openprocessor backup now|verify|list [--target NAME] [--offline]
+./openprocessor backup restore <run id|latest> [--target NAME] [--yes] [--offline [--fresh]]
+./openprocessor backup recovery-sheet
+./openprocessor backup maintenance status|resume
+```
+
+`--offline` is for a stopped stack and is refused while the API answers (one runner only). A restore builds the
+chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
+restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
+point is the copy you pick; there is no point-in-time recovery in 0.7.0.
+
+*Copied by default:* the database (projects, photos, claims, labels, clusters, vectors, faces, recognised text,
+configuration), the state files (dataset imports, uploads of workspace projects, training runs, bake-off results) and the
+promoted models' ONNX files. *Copied when you switch it on:* uploaded originals, folders of originals you name, the
+`.env` and compose files. *Never copied:* `secrets/` (you keep it: the recovery sheet lists the files), thumbnails, previews
+and crops (made again on a view), prepared video versions, exported zips and print files (made again by their jobs),
+`events`, TensorRT engines, Valkey and monitoring data. Photos in a bucket store are checked for presence, not copied;
+turn on the bucket's versioning and replication.
+
+**The 3-2-1 rule** (three copies, two kinds of media, one off site; stated on the Immich
+[backup page](https://docs.immich.app/administration/backup-and-restore)) applies to your photo folders too, which the
+product reads and never writes: back them up with your own tool. Phone to folder: a sync app (for example Syncthing or
+your phone's own folder sync) that writes into a folder the library imports from, so the phone is copy one and the folder
+copy two.
+
+**A new machine.** Keep a copy of `secrets/` and `.env` off the server (the recovery sheet says which files). Put them
+in the new install folder, mount the disk or bucket, install, then `./openprocessor backup target add NAME --repository
+URL` for any place other than `local`, and `./openprocessor backup restore latest --offline --fresh [--target NAME]`. A password lost is
+data lost ([restic encryption](https://restic.readthedocs.io/en/stable/070_encryption.html)). Hosts that share the
+state volume over a network file system may see maintenance mode a second late: keep the volume on the host that restores.
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
@@ -368,7 +399,7 @@ single-host (it needs the local Docker socket).
 **Upgrades are stop-the-world in 0.7.0:** old and new processes never run together, and
 `./openprocessor upgrade` stops everything first. A later release is planned to write its migrations as
 expand-then-contract so that a rolling upgrade becomes possible. A PostgreSQL major version moves only
-with a release, through `db backup` and `db restore`.
+with a release, through `backup now` and `backup restore`.
 
 **Things to know.** Messages for a queue whose profile never started stay in Valkey after the
 reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. A user of the GPU-arbiter overlay
@@ -734,10 +765,15 @@ version cannot upgrade in place; export your datasets and import them" and exits
 backs up or stops anything. Export the datasets of the old install and import them into a new one.
 A move between two 0.6.x releases and a re-run of the same version are not affected.
 
+The restore point the upgrade takes is made by the `backup` command of the install being upgraded. Every
+release that can upgrade in place (0.7.0 and later) has it. A release whose command line has no `backup` would
+stop at that step before changing anything; no such release exists from 0.7.0, and the 0.6.x installs are the
+export-and-import case above.
+
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
 different version (release files and `.env`; it does not restore data). The upgrade itself
-dumps the database first (`./openprocessor db backup`, into `db-backups/`; a postgres that is not running, also after `openprocessor stop`, is
-started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when the dump fails.
+takes a restore point first (`./openprocessor backup now`, or `--offline` when the API is down; a postgres that is not running, also after `openprocessor stop`, is
+started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the

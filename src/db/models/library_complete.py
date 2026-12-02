@@ -38,7 +38,7 @@ HEALTH_KINDS = (
     'orphan_derived',
     'root_unmounted',
 )
-IMPORT_SOURCE_KINDS = ('takeout', 'immich')
+IMPORT_SOURCE_KINDS = ('takeout', 'immich', 'apple_photos')
 IMPORT_SUBJECT_KINDS = ('photo', 'album', 'person')
 
 

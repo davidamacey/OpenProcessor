@@ -90,6 +90,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [decoders_and_linear_light.md](decoders_and_linear_light.md) | Chapter 9 note RN9b: the decoder, version, licence and system library for AVIF, JPEG XL, MPO, TIFF, PSD, JPEG 2000, SVG and Insta360 `.insp` in the Rust engine; resampling stored renditions in linear light (method, CPU twin, measured error against a float64 reference). |
 | [offline_points_of_interest.md](offline_points_of_interest.md) | Chapter 9 note RN9a: offline place names down to a venue; Overture places, OpenStreetMap and GeoNames compared on 2,000 public geotagged photos (hit rates at 100 m and 1 km, a 100-name hand check, load size and time in PostgreSQL), licences, and the adopt decision with the gate bar for lane L-PL. |
 | [image_slim_note.md](image_slim_note.md) | Chapter S note RS: a keep, move or drop decision for every requirements line, the torch-free PE tokenizer, export on CPU torch, SAM 3 and Beat This! pins, one ffmpeg, FAISS wheels, tritonclient extras, trainer on Python 3.13, the PE engine build without trtexec, Lingua size, and the W0/W1 measurements still owed |
+| [import_apple_photos.md](import_apple_photos.md) | Chapter 11 note RN11: what an iCloud Photos data copy and an osxphotos export of a Mac library carry (files, the `Photo Details` CSV, XMP sidecars), how rows pair with files inside one ZIP part, and what is not carried; each column marked Apple, tool docs, observed or not stated |
 
 ## Related material elsewhere
 

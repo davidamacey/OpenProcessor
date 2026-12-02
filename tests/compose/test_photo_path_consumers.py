@@ -9,7 +9,8 @@ The queues are those with a job that reads or writes a photo through the front:
 * ``jobs``: ingest, backfill, combine, erasure of derived files;
 * ``interactive``, ``open_vocab``, ``autolabel``, ``assist_loop``: routes' follow-ups and the model workers;
 * ``gpu_probe``: the probe job cuts the crops of each photo through the front;
-* ``library``: the metadata scan, the source scan, sidecar export, send to project, erasure.
+* ``library``: the metadata scan, the source scan, sidecar export, send to project, erasure;
+* ``backup``: the bucket presence check of a run reads the store's keys through the front.
 
 ``periodic`` ticks only start jobs, and ``cluster`` and the two ``media_*`` queues never call the front.
 """
@@ -25,7 +26,16 @@ from tests.compose._helpers import REPO_ROOT, _load_yaml
 
 
 PHOTO_PATH_QUEUES = frozenset(
-    {'jobs', 'interactive', 'open_vocab', 'autolabel', 'assist_loop', 'library', 'gpu_probe'}
+    {
+        'jobs',
+        'interactive',
+        'open_vocab',
+        'autolabel',
+        'assist_loop',
+        'library',
+        'gpu_probe',
+        'backup',
+    }
 )
 FILES = ('docker-compose.yml', 'docker/test/compose.yml')
 

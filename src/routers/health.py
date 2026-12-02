@@ -41,6 +41,7 @@ from src.services.models.model_readiness import (
 )
 from src.services.models.triton_control import TritonControlService
 from src.tasks.runtime.gpu_app import visible_devices
+from src.utils.maintenance_state import read_state
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -214,6 +215,18 @@ async def _disk_entry() -> dict[str, Any]:
     }
 
 
+def _maintenance_entry() -> dict[str, Any]:
+    """The ``services.maintenance`` report: not ready while a restore (or an unreadable maintenance
+    file) holds the install, so a load balancer drains it. ``/`` stays 200, so no container restarts."""
+    state = read_state().state
+    return {
+        'ok': state.level == 'off',
+        'level': state.level,
+        'reason': state.reason,
+        'detail': state.label or 'off',
+    }
+
+
 async def _face_data_counts() -> FaceDataCounts:
     return await asyncio.wait_for(stored_face_counts(), timeout=_READY_PROBE_TIMEOUT_S)
 
@@ -274,6 +287,8 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     services['faces'] = await _faces_entry()
     services['disk'] = await _disk_entry()
     all_ok = all_ok and services['disk']['ok']
+    services['maintenance'] = _maintenance_entry()
+    all_ok = all_ok and services['maintenance']['ok']
     payload: dict[str, Any] = {
         'status': 'ready' if all_ok else 'not_ready',
         'version': settings.api_version,

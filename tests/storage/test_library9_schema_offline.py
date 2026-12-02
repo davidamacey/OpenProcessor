@@ -67,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0033_probe_queue'
+    assert code_head() == '0034_library_backup'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -190,20 +190,23 @@ def _probe_queue() -> Any:
     return importlib.import_module(PROBE_QUEUE_MODULE)
 
 
-def test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares() -> None:
-    """0031 froze its list; a queue added later widens the check in its own revision (0033_probe_queue)."""
+def test_the_queue_list_is_frozen_and_is_the_queues_the_build_declared_then() -> None:
+    """0031 froze its list; a queue added later widens the check in its own revision (0033_probe_queue
+    holds ``gpu_probe``, 0034 ``backup``), so each frozen list is a prefix of what the build declares now."""
     assert plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue'] == tables.QUEUE_NAMES_0031
-    assert (
-        (*tables.QUEUE_NAMES_0031, 'gpu_probe') == _probe_queue().QUEUE_NAMES_0033 == TaskQueues.ALL
-    )
+    probe = _probe_queue().QUEUE_NAMES_0033
+    assert probe == (*tables.QUEUE_NAMES_0031, 'gpu_probe')
+    assert TaskQueues.ALL[: len(probe)] == probe
 
 
-def test_the_probe_queue_revision_chains_on_0032_and_is_the_one_head() -> None:
+def test_the_probe_queue_revision_chains_on_0032_and_is_in_the_one_chain() -> None:
     module = _probe_queue()
     assert module.revision == '0033_probe_queue'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0032_understanding_indexes'
-    assert code_head() == module.revision
+    script = ScriptDirectory.from_config(migrate.alembic_config())
+    assert module.revision in {r.revision for r in script.walk_revisions()}
+    assert script.get_heads() == [code_head()]
 
 
 def test_the_probe_queue_revision_swaps_the_queue_check_for_the_widened_list() -> None:
@@ -212,7 +215,10 @@ def test_the_probe_queue_revision_swaps_the_queue_check_for_the_widened_list() -
         ('queue_controls', 'DROP CONSTRAINT ck_queue_controls_queue'),
         ('queue_controls', 'ADD CONSTRAINT ck_queue_controls_queue'),
     ]
-    assert _check_list(up, 'queue_controls', 'ck_queue_controls_queue') == TaskQueues.ALL
+    assert (
+        _check_list(up, 'queue_controls', 'ck_queue_controls_queue')
+        == _probe_queue().QUEUE_NAMES_0033
+    )
     assert 'NOT VALID' not in up
 
 

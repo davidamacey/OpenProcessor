@@ -17,6 +17,7 @@ failure is on the task, not only in a log line.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -33,6 +34,7 @@ from src.db.repos import projects as projects_repo
 from src.db.session import async_session_factory, sync_deployment_tx
 from src.services.jobs.service import start_job
 from src.services.projects.records import record_from_row
+from src.utils.maintenance_state import tick_held
 
 
 if TYPE_CHECKING:
@@ -151,8 +153,17 @@ async def start_job_or_busy(
     return True
 
 
-def run_periodic[T](name: str, body: Awaitable[T]) -> T:
-    """Run one tick's coroutine on a new event loop with its own engine bound."""
+def run_periodic[T](name: str, body: Awaitable[T]) -> T | None:
+    """Run one tick's coroutine on a new event loop with its own engine bound.
+
+    While the install is in maintenance the tick is skipped (``None``) and its body is never awaited,
+    except the one tick that nudges a stalled restore (``backup_maintenance``).
+    """
+    if tick_held(name):
+        logger.info('periodic_tick_skipped', task=name, reason='maintenance')
+        if isinstance(body, Coroutine):
+            body.close()  # never awaited: closing it avoids the "was never awaited" warning
+        return None
     return asyncio.run(run_with_tick_engine(body, f'op-periodic-{name}'))
 
 

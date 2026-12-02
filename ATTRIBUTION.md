@@ -651,6 +651,18 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 
 ---
 
+## restic (backup engine)
+
+### Repository Information
+- **Repository:** https://github.com/restic/restic (release 0.20.0, https://restic.net/)
+- **License:** BSD-2-Clause
+- **Authors:** Alexander Neumann and the restic contributors
+
+### Usage in This Project
+- The `api` image carries the unmodified official release binary (`restic_0.20.0_linux_amd64.bz2`, checked against its line of the release's `SHA256SUMS` when the image is built) at `/usr/local/bin/restic`. It is a separate program, started as a child process only by `src/clients/restic.py`; nothing links it and no restic source is copied into this repository.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:

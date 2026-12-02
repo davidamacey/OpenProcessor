@@ -16,6 +16,7 @@ from src.services.jobs.vlm_batch_sweep import run_sweep
 from src.tasks.app import app
 from src.tasks.runtime.context import Paused
 from src.tasks.runtime.register import register_job
+from src.utils.maintenance_state import tick_held
 
 
 if TYPE_CHECKING:
@@ -106,6 +107,10 @@ async def vlm_verify_region_batch(ctx: JobContext) -> dict[str, Any]:
 )
 def vlm_batch_staging_sweep() -> None:
     """Delete staged verify-region images whose job is terminal or long gone."""
+    if tick_held(
+        'vlm_batch_staging_sweep'
+    ):  # it reads the jobs table: not while a restore holds the install
+        return
     run_sweep()
 
 

@@ -13,12 +13,13 @@
 #              `openprocessor models install` and `export` run in it.
 #   segmenter  the promptable segmentation service (SAM 3): the ML layer plus SAM 3 and its extras
 #
-#   base ------------------------------> runtime-base --+--> api
+#   base ------------------------------> runtime-base --+--> api (+ restic-fetch binary)
 #   builder (runtime set, freeze)                        +--> media (+ ffmpeg-fetch binary)
 #     \-> builder-ml (requirements-ml.txt) -> /delta/ml   \--> ml-base (+ /delta/ml, one layer)
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
 #            \-> builder-segmenter -> /delta/segmenter          \--> segmenter (+ builder-segmenter delta)
+#     \-> ffmpeg-fetch, restic-fetch (pinned release binaries, never an image)
 #
 # Each extra set installs under its parent's pip freeze (`-c`: a constraint fixes a version and
 # never adds a package, https://pip.pypa.io/en/stable/user_guide/#constraints-files) and ships as
@@ -46,7 +47,7 @@ ARG OS_PACKAGES_REFRESH=initial
 # security fixes.
 # procps -> pgrep, used by the curation worker services' healthchecks
 # (docker-compose.yml `profiles: [curation]`) -- the api image is shared with those workers.
-# postgresql-client -> pg_dump, used by the periodic worker's db_backup tick (src/services/periodic/db_backup.py)
+# postgresql-client -> pg_dump, used by the backup worker's backup run (src/services/backup/runs.py)
 # libimage-exiftool-perl -> exiftool, the lossless GPS strip of a `drop` project's exports
 # (src/clients/exiftool_client.py; https://exiftool.org/). The capture read is the Rust front's.
 # util-linux -> setpriv, which arms the parent-death signal of each ExifTool process without a
@@ -353,6 +354,26 @@ ADD --checksum=sha256:8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb
     /out/COPYING.GPLv3
 RUN python -I -c "import tarfile; tarfile.open('/tmp/ffmpeg.tar.xz').extract('ffmpeg', '/out', filter='data')" \
     && test -x /out/ffmpeg
+
+# -----------------------------------------------------------------------------
+# restic-fetch: the pinned restic release binary (never reaches an image by itself)
+# -----------------------------------------------------------------------------
+# restic 0.20.0 (BSD-2-Clause), the backup engine src/clients/restic.py runs as a child process:
+# https://github.com/restic/restic/releases/tag/v0.20.0
+# The release asset is one bzip2-compressed static binary; the checksum is its line of the
+# release's SHA256SUMS. ADD --checksum fails the build when a byte differs
+# (https://docs.docker.com/reference/dockerfile/#add---checksum) and ADD does not unpack a remote
+# file that is not a tar, so Python's bz2 unpacks it.
+FROM builder AS restic-fetch
+
+ARG RESTIC_VERSION=0.20.0
+ADD --checksum=sha256:0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 \
+    https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2 \
+    /tmp/restic.bz2
+RUN python -I -c "import bz2, pathlib; pathlib.Path('/out').mkdir(); pathlib.Path('/out/restic').write_bytes(bz2.decompress(pathlib.Path('/tmp/restic.bz2').read_bytes()))" \
+    && chmod 0755 /out/restic \
+    && /out/restic version > /tmp/restic.version \
+    && grep -q "^restic ${RESTIC_VERSION} " /tmp/restic.version
 
 # -----------------------------------------------------------------------------
 # media: the two media workers (compose services media-remux-worker and media-transcode-worker)
@@ -673,6 +694,8 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 # docker-compose.yml overrides CMD with environment-specific worker counts.
 FROM runtime-base AS api
 
+# restic (BSD-2-Clause), the backup engine; root-owned, mode 0755, started only by src/clients/restic.py.
+COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
@@ -687,6 +710,8 @@ COPY --chown=appuser:appuser scripts/db/ ./scripts/db/
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
+# `./openprocessor backup restore --offline` runs scripts.backup.restore in backup-worker.
+COPY --chown=appuser:appuser scripts/backup/ ./scripts/backup/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 # `openprocessor places install` (and the installer) fetch and load the GeoNames place data here.
 COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/fetch_geonames.py ./scripts/library/

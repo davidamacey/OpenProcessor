@@ -24,6 +24,7 @@ PYTHON_SERVICES = (
     'jobs-worker',
     'interactive-worker',
     'periodic-worker',
+    'backup-worker',
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
@@ -39,8 +40,15 @@ PYTHON_SERVICES = (
     'curation-trainer',
 )
 # The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
-# and the prepared video versions (kind `video`) of the two media workers.
-STORE_WRITERS = ('api-py', 'curation-trainer', 'media-remux-worker', 'media-transcode-worker')
+# and the prepared video versions (kind `video`) of the two media workers, and the files a restore puts
+# back (`restic restore --overwrite never`, only keys the store lacks) by the backup worker.
+STORE_WRITERS = (
+    'api-py',
+    'curation-trainer',
+    'media-remux-worker',
+    'media-transcode-worker',
+    'backup-worker',
+)
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 
@@ -135,6 +143,7 @@ SCRATCH_WRITERS = (
     'media-remux-worker',
     'media-transcode-worker',
     'library-render',
+    'backup-worker',
 )
 EXTRA_LINES = {
     'api': {'OP_STORAGE_CACHE_ROOT': '/data/store-cache'},

@@ -25,7 +25,7 @@ from src.config.queue import (
     broker_transport_options,
     declared_queues,
 )
-from src.config.task_routes import ROUTES, celery_task_routes
+from src.config.task_routes import NON_JOB_TASKS, ROUTES, celery_task_routes
 
 
 if TYPE_CHECKING:
@@ -122,7 +122,10 @@ def task_route_problems(app: Celery) -> tuple[list[str], list[str]]:
     kindless = [
         name
         for name in names
-        if name in ROUTES and ROUTES[name] not in NON_JOB_QUEUES and name not in KIND_BY_TASK
+        if name in ROUTES
+        and ROUTES[name] not in NON_JOB_QUEUES
+        and name not in NON_JOB_TASKS
+        and name not in KIND_BY_TASK
     ]
     return unrouted, kindless
 
