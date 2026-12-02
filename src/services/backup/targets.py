@@ -32,12 +32,12 @@ from src.schemas.curation.backup import (
     BackupSchedule,
     BackupTarget,
     BackupTargetPatch,
+    BackupVerifyResult,
     KeptDatabase,
     MaintenanceState,
     RestorePoint,
     RestorePoints,
     RetentionPolicy,
-    VerifyResult,
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import schedule
@@ -82,7 +82,7 @@ def _left_out(run: RunRow) -> list[str]:
 
 def run_wire(run: RunRow) -> BackupRun:
     """A run as the screen reads it: its served sentence and colour, and its check when it has one."""
-    verify = None if run.verify is None else VerifyResult.model_validate(run.verify)
+    verify = None if run.verify is None else BackupVerifyResult.model_validate(run.verify)
     return BackupRun(
         run_id=str(run.run_id),
         target_id=str(run.target_id),

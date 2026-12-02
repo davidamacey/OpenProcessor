@@ -54,7 +54,7 @@ from src.db.repos import (
 from src.db.session import deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.schemas.curation.backup import VerifyRequest, VerifyResult
+from src.schemas.curation.backup import BackupVerifyResult, VerifyRequest
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, targets
 from src.services.jobs.service import start_job
@@ -95,9 +95,9 @@ def _iso(moment: dt.datetime) -> str:
     return moment.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
-def failure(code: str, message: str, now: dt.datetime, **fields: Any) -> VerifyResult:
+def failure(code: str, message: str, now: dt.datetime, **fields: Any) -> BackupVerifyResult:
     """A verify that found a problem with the copy itself."""
-    return VerifyResult(
+    return BackupVerifyResult(
         passed=False,
         error_code=code,  # the served code, checked by the model
         message=message,
@@ -117,7 +117,7 @@ def group_of(target: TargetRow) -> tuple[int, int]:
 
 def check_repository(
     client: ResticClient, group: tuple[int, int], now: dt.datetime
-) -> VerifyResult:
+) -> BackupVerifyResult:
     """Read group ``group`` of the repository's data.
 
     Raises:
@@ -128,7 +128,7 @@ def check_repository(
         client.check(timeout_s=CHECK_TIMEOUT_S, read_data_subset=group)
     except RepositoryDamagedError:
         return failure('verify_mismatch', words.CHECK_DAMAGED, now, read_subset=subset)
-    return VerifyResult(
+    return BackupVerifyResult(
         passed=True, message=words.check_passed(subset), finished_at=_iso(now), read_subset=subset
     )
 
@@ -383,7 +383,7 @@ def _drop_leftovers(server: dump_restore.Server) -> None:
             databases.drop_database(conn, name)
 
 
-def _refusal(exc: Exception, when: str, now: dt.datetime) -> VerifyResult | None:
+def _refusal(exc: Exception, when: str, now: dt.datetime) -> BackupVerifyResult | None:
     """The result a refusal or a finding of the copy becomes, or ``None`` for an error that says nothing of it."""
     if isinstance(exc, dump_restore.NotEnoughSpaceError):
         return failure('not_enough_space', words.ERROR_WORDS['not_enough_space'], now)
@@ -396,7 +396,7 @@ def _refusal(exc: Exception, when: str, now: dt.datetime) -> VerifyResult | None
     return None
 
 
-async def restore_test(subject: Subject, now: dt.datetime) -> VerifyResult:
+async def restore_test(subject: Subject, now: dt.datetime) -> BackupVerifyResult:
     """Restore the run's copy on the scratch server, count it, and check its originals.
 
     The scratch database and files are removed at the end, on a failure too.
@@ -449,7 +449,7 @@ async def restore_test(subject: Subject, now: dt.datetime) -> VerifyResult:
             present_only=subject.bucket,
             copied=subject.target.include_originals or subject.bucket,
         )
-        return VerifyResult(passed=True, message=message, finished_at=_iso(now), **fields)
+        return BackupVerifyResult(passed=True, message=message, finished_at=_iso(now), **fields)
     except (dump_restore.DumpRestoreError, ResticError) as exc:
         refused = _refusal(exc, when, now)
         if refused is None:
@@ -542,7 +542,7 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
         await runs_repo.fail_stale_verifies(session, target.target_key)
         await runs_repo.insert_verify_running(session, verify_id, target.target_key, ctx.job_id)
     client = targets.restic_client_for(target)
-    result: VerifyResult | None = None
+    result: BackupVerifyResult | None = None
     restored = False
     try:
         if do_check:
@@ -582,15 +582,15 @@ async def run_verify_job(ctx: JobContext) -> dict[str, Any]:
     }
 
 
-def _interrupted(code: str | None, message: str) -> VerifyResult:
+def _interrupted(code: str | None, message: str) -> BackupVerifyResult:
     """What a verify that could not use the repository says: nothing of the copy, only why it stopped."""
-    return VerifyResult(
+    return BackupVerifyResult(
         passed=False, error_code=code, message=message, finished_at=_iso(dt.datetime.now(dt.UTC))
     )
 
 
 async def _record_check(
-    ctx: JobContext, run: RunRow, target: TargetRow, result: VerifyResult
+    ctx: JobContext, run: RunRow, target: TargetRow, result: BackupVerifyResult
 ) -> None:
     """Write a repository check's result on the backup it followed and, when it found nothing, move to the next
     share. A check that found damage keeps its share, so the damage is read again and stays visible."""
@@ -601,7 +601,12 @@ async def _record_check(
 
 
 async def _finish(
-    ctx: JobContext, verify_id: uuid.UUID, run: RunRow, result: VerifyResult, *, restored: bool
+    ctx: JobContext,
+    verify_id: uuid.UUID,
+    run: RunRow,
+    result: BackupVerifyResult,
+    *,
+    restored: bool,
 ) -> None:
     """End the verify row; a restore test's result is also written on the backup it tested."""
     document = result.model_dump(mode='json')

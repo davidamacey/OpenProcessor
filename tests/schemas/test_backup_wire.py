@@ -28,7 +28,7 @@ EXPECTED = {
     'RestorePoint',
     'RestorePoints',
     'VerifyRequest',
-    'VerifyResult',
+    'BackupVerifyResult',
     'RestoreRequest',
     'KeptDatabase',
     'MaintenanceState',
@@ -235,7 +235,7 @@ def test_the_fields_use_those_literal_lists() -> None:
     assert _values(wire.BackupRun, 'status') == set(get_args(wire.BackupRunStatus))
     assert _values(wire.MaintenanceState, 'level') == set(get_args(wire.MaintenanceLevel))
     assert _values(wire.BackupRun, 'error_code') == set(get_args(wire.BackupErrorCode))
-    assert _values(wire.VerifyResult, 'error_code') == set(get_args(wire.BackupErrorCode))
+    assert _values(wire.BackupVerifyResult, 'error_code') == set(get_args(wire.BackupErrorCode))
 
 
 def test_the_lists_are_counted_pages_with_their_rows() -> None:

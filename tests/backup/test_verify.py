@@ -32,7 +32,7 @@ from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.schemas.curation.backup import VerifyRequest, VerifyResult
+from src.schemas.curation.backup import BackupVerifyResult, VerifyRequest
 from src.services.backup import dump_restore, targets, verify
 from src.services.backup.verify import SampleResult, Subject
 
@@ -612,8 +612,12 @@ class Recorder:
         self.target = _target()
         self.run = _run()
         self.verified_at: dt.datetime | None = None
-        self.check: VerifyResult | Exception = VerifyResult(passed=True, read_subset='1/28')
-        self.restore: VerifyResult | Exception = VerifyResult(passed=True, message='restored')
+        self.check: BackupVerifyResult | Exception = BackupVerifyResult(
+            passed=True, read_subset='1/28'
+        )
+        self.restore: BackupVerifyResult | Exception = BackupVerifyResult(
+            passed=True, message='restored'
+        )
         self.log: list[tuple[str, Any]] = []
         monkeypatch.setenv('OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch'))
         monkeypatch.setattr(verify.targets_repo, 'get_by_id', self._target_by_id)
@@ -655,13 +659,13 @@ class Recorder:
 
         return write
 
-    def _check(self, _client: Any, group: tuple[int, int], _now: dt.datetime) -> VerifyResult:
+    def _check(self, _client: Any, group: tuple[int, int], _now: dt.datetime) -> BackupVerifyResult:
         self.log.append(('check', group))
         if isinstance(self.check, Exception):
             raise self.check
         return self.check
 
-    async def _restore(self, _subject: Any, _now: dt.datetime) -> VerifyResult:
+    async def _restore(self, _subject: Any, _now: dt.datetime) -> BackupVerifyResult:
         self.log.append(('restore', None))
         if isinstance(self.restore, Exception):
             raise self.restore
@@ -748,7 +752,7 @@ async def test_the_scheduled_start_restores_again_once_the_restore_test_is_older
 async def test_a_check_that_finds_damage_stops_before_the_restore_and_keeps_its_share(
     job: Recorder,
 ) -> None:
-    job.check = VerifyResult(
+    job.check = BackupVerifyResult(
         passed=False, error_code='verify_mismatch', message=words.CHECK_DAMAGED, read_subset='1/28'
     )
     with pytest.raises(JobFailedError) as caught:
@@ -770,7 +774,7 @@ async def test_a_persons_request_restores_without_reading_a_share(job: Recorder)
 
 @pytest.mark.asyncio
 async def test_a_failed_restore_test_clears_the_good_mark_and_fails_the_job(job: Recorder) -> None:
-    job.restore = VerifyResult(passed=False, error_code='verify_mismatch', message='counts')
+    job.restore = BackupVerifyResult(passed=False, error_code='verify_mismatch', message='counts')
     with pytest.raises(JobFailedError):
         await verify.run_verify_job(_scheduled(job))  # type: ignore[arg-type]
     assert job.written('record_restore_test')[1] == {'passed': False}

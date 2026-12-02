@@ -184,7 +184,7 @@ export interface BackupRun {
   error_code: string | null;
   message: string;
   verified_at: string | null;
-  verify: VerifyResult | null;
+  verify: BackupVerifyResult | null;
   forgotten: boolean;
   job_id: string | null;
 }
@@ -240,6 +240,17 @@ export interface BackupTargetPatch {
   include_install_files: boolean | null;
   include_sources: string[] | null;
   verify_every_days: number | null;
+}
+
+export interface BackupVerifyResult {
+  passed: boolean;
+  error_code: string | null;
+  message: string;
+  finished_at: string | null;
+  read_subset: string | null;
+  tables_checked: number;
+  originals_sampled: number;
+  originals_matched: number;
 }
 
 export interface BirthDate {
@@ -3287,17 +3298,6 @@ export interface Understood {
 
 export interface VerifyRequest {
   run_id: string | null;
-}
-
-export interface VerifyResult {
-  passed: boolean;
-  error_code: string | null;
-  message: string;
-  finished_at: string | null;
-  read_subset: string | null;
-  tables_checked: number;
-  originals_sampled: number;
-  originals_matched: number;
 }
 
 export interface VideoAlong {
