@@ -15,17 +15,9 @@ whole phrase set as the product applies it (``scripts/bench/library_eval_meaning
 that applies the best of several phrases. Snow and pets carry a number for each encoder (measured 2026-11-27 on the
 ``/embed`` vectors of each install, held-out precision at least 0.95 on both halves); sunset, forest and water
 carry a PE number only until the same tool has measured them on a MobileCLIP library: they use its phrase floor.
-
-Fireworks carries RQ7's fitted cut for each encoder (``artifacts_local/research/ch10_RQ7/report.json``, key
-``fitted_threshold`` of the fireworks rows; ``docs/research/event_meanings_thresholds.md``, Part E, rounds them
-to 0.1740 and 0.2045). The other event meanings keep the phrase floor.
 """
 
 from __future__ import annotations
-
-import json
-import subprocess
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -71,16 +63,6 @@ MEASURED = {
         0.26871615648269653,
     ),
 }  # fmt: skip
-
-# RQ7 Part E: name -> (PE cut, MobileCLIP cut), one number for the photo and the group
-RQ7_EVENT = {'fireworks': (0.1740427166223526, 0.20453666150569916)}
-# RQ7 measured these seven and kept the phrase floor; four more were not measurable on public data
-RQ7_FLOOR_KEPT = (
-    'beach_day', 'christmas', 'dinner', 'festival', 'graduation', 'party', 'swimming',
-    'picnic', 'sightseeing', 'sports_match', 'winter_sport',
-)  # fmt: skip
-BASE = '3bb156783'  # int/ch9 as last merged into int/ch10 (the chapter 8 utility keep-out refit included); move it when a merge from int/ch9 changes the file
-DEFAULT_JSON = 'examples/meanings/default.json'
 
 # measured on the whole phrase set as the product applies it, PE only (MobileCLIP uses the phrase floor)
 PE_ONLY_MEASURED = {'water': 0.20}
@@ -247,12 +229,9 @@ def test_every_other_meaning_has_no_threshold_of_its_own(body) -> None:
     others = [
         m
         for m in body.meanings
-        if m.name not in MEASURED
-        and m.name not in PE_ONLY_MEASURED
-        and m.name not in RQ7_EVENT
-        and m.kind != 'utility'
+        if m.name not in MEASURED and m.name not in PE_ONLY_MEASURED and m.kind != 'utility'
     ]
-    assert len(others) == 15
+    assert len(others) == 16
     assert all(m.thresholds == {} for m in others)
     assert {'city', 'party'} <= {m.name for m in others}
 
@@ -292,7 +271,7 @@ def test_a_meaning_without_a_number_is_judged_by_the_phrase_floor_and_listed_not
         assert city.photo == phrase_floor(model)
         assert mountains.source == 'measured'
         assert snow.source == 'measured'
-        assert document.n_not_measured(body, model) == (15 if model == PE else 19)
+        assert document.n_not_measured(body, model) == (16 if model == PE else 20)
 
 
 def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() -> None:
@@ -300,52 +279,3 @@ def test_the_template_is_scorable_only_for_a_model_with_a_number_or_a_floor() ->
     assert template.scorable_for(MOBILE)
     assert not template.scorable_for('unknown_encoder@1')
     assert not template.scorable_for(None)
-
-
-@pytest.mark.parametrize('name', sorted(RQ7_EVENT))
-def test_an_event_meaning_with_an_rq7_cut_has_it_for_both_encoders_as_photo_and_group(
-    body, name: str
-) -> None:
-    entry = _by_name(body)[name]
-    assert set(entry.thresholds) == {PE, MOBILE}
-    for key, number in zip((PE, MOBILE), RQ7_EVENT[name], strict=True):
-        got = entry.thresholds[key]
-        assert got.photo == got.group == number
-        assert got.keep_out is None
-        assert document.limits_for(body, key)[name] == Limits(number, number, 'measured', None)
-
-
-def test_the_floor_kept_and_the_parked_event_meanings_have_no_number_of_their_own(body) -> None:
-    assert len(RQ7_FLOOR_KEPT) == 11
-    for name in RQ7_FLOOR_KEPT:
-        assert _by_name(body)[name].thresholds == {}, name
-
-
-def _file_at(commit: str) -> dict:
-    root = Path(__file__).resolve().parents[2]
-    try:
-        shown = subprocess.run(
-            ['git', 'show', f'{commit}:{DEFAULT_JSON}'],
-            cwd=root, check=True, capture_output=True, timeout=30,
-        )  # fmt: skip
-    except (OSError, subprocess.SubprocessError):
-        pytest.skip(f'{commit} is not in this checkout (an archive, or a shallow clone)')
-    return json.loads(shown.stdout)
-
-
-def test_no_entry_of_the_file_changed_but_the_rq7_rows() -> None:
-    before = {m['name']: m for m in _file_at(BASE)['meanings']}
-    after = {
-        m['name']: m
-        for m in json.loads((Path(__file__).resolve().parents[2] / DEFAULT_JSON).read_text())[
-            'meanings'
-        ]
-    }
-    assert set(before) == set(after)  # no meaning added or renamed
-    for name, entry in after.items():
-        if name in RQ7_EVENT:
-            assert {k: v for k, v in entry.items() if k != 'thresholds'} == {
-                k: v for k, v in before[name].items() if k != 'thresholds'
-            }
-        else:
-            assert entry == before[name], name
