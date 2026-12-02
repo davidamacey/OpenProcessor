@@ -19,6 +19,7 @@ import httpx
 from scripts.bench import (
     _eval_life_data as data,
     exclusion_truth as et,
+    identity_references as refs,
     library_eval_memories as lm,
     memories_placed_truth as pt,
 )
@@ -164,22 +165,24 @@ def prepare_run(
     root: str,
     hours: tuple[int, int],
     identity_truth: dict[str, et.Truth],
-    main_boxes: dict[str, list[float] | None] | None = None,
 ) -> Run:
     """Ingest the first part of the library with memories off, post the views, group people, exclude, set the
     profile, add the calendar, switch memories on and build.
 
     ``identity_truth`` (``--truth-jsonl``, by file name) decides which persons the rules exclude: the exclusion
-    maps an identity to its persons by the truth's own face box, so ``main_boxes`` plays no part in it.
-    ``main_boxes`` (``memories_placed_truth.identity_main_boxes``) replaces the manifest's centre-face box of each
-    photo it names for everything else that maps an identity to its person by ``main_box`` (``name_people``)."""
+    maps an identity to its persons by the truth's own face box.
+
+    The manifest must carry the stamp of the curated references (``identity_references.require_stamp``): the main
+    box of each photo is its identity's verified face (``name_people`` maps an identity to its person by it), and
+    an identity with no verified reference is not excluded (its row is not scored)."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
+    try:
+        refused = refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
     life = json.loads((work / LIFE_MANIFEST).read_text())
-    boxes = main_boxes or {}
-    for p in life['photos']:
-        if p['file'] in boxes:
-            p['main_box'] = boxes[p['file']]
+    life['photos'] = refs.without_refused(life['photos'], refused)
     run = Run(
         api,
         work,

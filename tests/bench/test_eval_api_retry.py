@@ -11,6 +11,7 @@ import pytest
 
 from scripts.bench import _eval_api
 from scripts.bench._eval_api import HttpApi, ingest, ingest_failure_lines
+from tests.scripts.identity_reference_fakes import stamped
 
 
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ def _manifest(work: Path) -> None:
         {'file': f, 'identity': 'x', 'excluded': True, 'main_box': [0.1, 0.1, 0.4, 0.5]}
         for f in ('a.jpg', 'b.jpg')
     ]
-    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'manifest.json').write_text(json.dumps(stamped(photos)))
     (work / 'truth.jsonl').write_text(
         '\n'.join(json.dumps({'file': f, 'status': 'absent'}) for f in ('a.jpg', 'b.jpg'))
     )

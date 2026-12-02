@@ -195,7 +195,9 @@ def test_prepare_copies_only_held_out_identities_with_capture_times(tmp_path: Pa
             )
     written: list[tuple[str, str]] = []
     work = tmp_path / 'work'
-    manifest = ev.prepare(records, images, work, 0, lambda p, t: written.append((p.name, t)))
+    manifest = ev.prepare(
+        records, images, work, 0, lambda p, t: written.append((p.name, t)), main_boxes={}
+    )
     held = set(ev.split_identities([r['identity'] for r in records], 0)[0]) | set(
         ev.split_identities([r['identity'] for r in records], 0)[1]
     )
@@ -592,6 +594,93 @@ def test_eligibility_refuses_faces_that_do_not_link(tmp_path: Path) -> None:
     assert ev.identity_eligibility(path) == {'scattered': 'no_linked_group'}
 
 
+def test_prepare_records_the_commons_path_and_the_curated_box_not_the_centre_face(
+    tmp_path: Path,
+) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    records: list[dict[str, Any]] = []
+    for i in range(10):
+        for j in range(8):
+            name = f'p{i}_{j}.jpg'
+            (images / name).write_bytes(b'x')
+            records.append(
+                {
+                    'file': name,
+                    'identity': f'id{i}',
+                    'face_side_px': 80.0,
+                    'main_box': [0.4, 0.4, 0.6, 0.6],  # the face nearest the centre: a bystander's
+                }
+            )
+    curated: dict[str, list[float] | None] = {
+        r['file']: [0.1, 0.1, 0.3, 0.3] for r in records if r['identity'] != 'id3'
+    }
+    manifest = ev.prepare(
+        records, images, tmp_path / 'work', 0, lambda p, t: None, main_boxes=curated
+    )
+    by_path = {p['path']: p for p in manifest['photos']}
+    assert set(by_path) <= {r['file'] for r in records}
+    assert all(p['file'] != p['path'] for p in manifest['photos'])
+    for path, p in by_path.items():
+        want = None if p['identity'] == 'id3' else [0.1, 0.1, 0.3, 0.3]
+        assert p['main_box'] == want, path
+
+
+def test_prepare_from_references_stamps_the_manifest_and_names_the_refused(
+    tmp_path: Path,
+) -> None:
+    from scripts.bench import identity_references as refs
+
+    faces = tmp_path / 'set.npz'
+    names = {f'person_{i:02d}': 8 for i in range(12)}
+    _identity_set(faces, names)
+    images = tmp_path / 'images'
+    images.mkdir()
+    for k in range(len(np.load(faces)['files'])):
+        (images / f'{k}.jpg').write_bytes(b'x')
+    files = [str(f) for f in np.load(faces)['files']]
+    who_of = [str(w) for w in np.load(faces)['identity']]
+    first = {w: files[who_of.index(w)] for w in names}
+    curated = tmp_path / 'refs.json'
+    refs.dump(
+        [
+            refs.Reference(w, path, (0.4, 0.4, 0.6, 0.6), 'me', '2026-12-01')
+            for w, path in first.items()
+            if w != 'person_00'
+        ],
+        curated,
+    )
+    manifest, refused = ev.prepare_from_references(
+        faces, images, tmp_path / 'work', 0, curated, lambda p, t: None
+    )
+    assert set(refused) == {'person_00'}
+    stamped = json.loads((tmp_path / 'work' / 'manifest.json').read_text())
+    assert stamped['references']['refused'] == refused
+    assert stamped['references']['file'] == 'refs.json'
+    mine = [p for p in manifest['photos'] if p['identity'] != 'person_00']
+    assert mine
+    boxes = [p['main_box'] for p in mine if p['main_box']]
+    assert boxes
+    assert {round(b[2], 2) for b in boxes} <= {
+        0.6,
+        0.42,
+    }  # the face of each photo that looks like the reference
+    assert all(p['main_box'] is None for p in manifest['photos'] if p['identity'] == 'person_00')
+
+
+def test_preparing_without_the_curated_references_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(
+            [
+                '--prepare',
+                '--set', f'commons={tmp_path / "set.npz"}',
+                '--images', str(tmp_path),
+                '--work', str(tmp_path / 'work'),
+            ]
+        )  # fmt: skip
+    assert stopped.value.code == 2
+
+
 def test_prepare_drops_an_identity_that_cannot_be_a_person(tmp_path: Path) -> None:
     images = tmp_path / 'images'
     images.mkdir()
@@ -610,6 +699,7 @@ def test_prepare_drops_an_identity_that_cannot_be_a_person(tmp_path: Path) -> No
         0,
         lambda p, t: None,
         eligibility={weak: 'too_few_gated_faces'},
+        main_boxes={},
     )
     assert weak not in {p['identity'] for p in manifest['photos']}
     assert {p['identity'] for p in manifest['photos']} == set(held) - {weak}
@@ -633,7 +723,9 @@ def _write_truth(path: Path, photos: list[dict[str, Any]]) -> Path:
     return path
 
 
-def _manifest_dir(tmp_path: Path, photos: list[dict[str, Any]]) -> Path:
+def _manifest_dir(
+    tmp_path: Path, photos: list[dict[str, Any]], refused: dict[str, str] | None = None
+) -> Path:
     from PIL import Image
 
     work = tmp_path / 'work'
@@ -643,7 +735,10 @@ def _manifest_dir(tmp_path: Path, photos: list[dict[str, Any]]) -> Path:
     plain = [{k: v for k, v in p.items() if k not in {'truth', 'image_id'}} for p in photos]
     for p in plain:
         p['main_box'] = None
-    (work / 'manifest.json').write_text(json.dumps({'photos': plain}))
+    manifest: dict[str, Any] = {'photos': plain}
+    if refused is not None:
+        manifest['references'] = {'file': 'refs.json', 'sha256': '0' * 64, 'refused': refused}
+    (work / 'manifest.json').write_text(json.dumps(manifest))
     return work
 
 
@@ -651,7 +746,7 @@ def test_scoring_without_a_truth_file_is_refused_in_one_sentence(
     tmp_path: Path, capsys: Any
 ) -> None:
     photos = _photos(2, 10)
-    work = _manifest_dir(tmp_path, photos)
+    work = _manifest_dir(tmp_path, photos, {})
     with pytest.raises(SystemExit) as stopped:
         ev.main(['--project', 'x', '--work', str(work)], api=FakeApi(photos))
     assert stopped.value.code == ea.EXIT_PRECONDITION
@@ -671,12 +766,59 @@ def test_a_truth_file_that_does_not_hold_is_refused_before_the_api_is_used(
     tmp_path: Path, capsys: Any
 ) -> None:
     photos = _photos(2, 10)
-    work = _manifest_dir(tmp_path, photos)
+    work = _manifest_dir(tmp_path, photos, {})
     truth = _write_truth(tmp_path / 't.jsonl', photos[:-1])
     with pytest.raises(SystemExit) as stopped:
         ev.main(['--project', 'x', '--work', str(work), '--truth', str(truth)], api=FakeApi([]))
     assert stopped.value.code == ea.EXIT_PRECONDITION
     assert 'the truth file is not valid' in capsys.readouterr().err
+
+
+def test_a_manifest_not_made_from_verified_references_is_refused_before_the_truth_is_read(
+    tmp_path: Path, capsys: Any
+) -> None:
+    photos = _photos(2, 10)
+    work = _manifest_dir(tmp_path, photos)  # no references stamp: its boxes are the centre faces
+    truth = _write_truth(tmp_path / 't.jsonl', photos)
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(['--project', 'x', '--work', str(work), '--truth', str(truth)], api=FakeApi(photos))
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert 'verified references' in capsys.readouterr().err
+
+
+def test_an_identity_with_no_verified_reference_is_not_excluded_and_its_row_is_not_scored(
+    tmp_path: Path, capsys: Any
+) -> None:
+    photos = _photos(4, 10)  # id0 and id1 are excluded
+    work = _manifest_dir(tmp_path, photos, {'id0': 'no verified reference for id0'})
+    for p in photos:
+        if p['identity'] == 'id0':
+            p['truth'] = Truth(
+                'kept', excluded_present=frozenset()
+            )  # its photos need no face judged
+    truth = _write_truth(tmp_path / 't.jsonl', photos)
+    with pytest.raises(SystemExit) as stopped:
+        ev.main(['--project', 'x', '--work', str(work), '--truth', str(truth)], api=FakeApi(photos))
+    # the truth file holds as written for a manifest whose id0 is no longer excluded: the run goes on to
+    # ask for the image ids (argparse exit 2), not to refuse the truth file (precondition)
+    assert stopped.value.code == 2
+    assert 'image id' in capsys.readouterr().err
+
+
+def test_the_scored_photos_demote_the_refused_identities_and_keep_the_rest() -> None:
+    manifest: dict[str, Any] = {
+        'photos': [
+            {'file': 'a.jpg', 'identity': 'id0', 'excluded': True, 'main_box': None},
+            {'file': 'b.jpg', 'identity': 'id1', 'excluded': True, 'main_box': [0, 0, 1, 1]},
+        ],
+        'references': {'file': 'r.json', 'sha256': '0' * 64, 'refused': {'id0': 'not shown: art'}},
+    }
+    photos, refused = ev.verified_photos(manifest)
+    assert refused == {'id0': 'not shown: art'}
+    assert [p['excluded'] for p in photos] == [False, True]
+    assert (
+        manifest['photos'][0]['excluded'] is True
+    )  # the manifest on disk is never rewritten with it
 
 
 def _centre_bystander_photos(sizes: list[float]) -> tuple[list[dict[str, Any]], FakeApi]:
@@ -826,7 +968,12 @@ def test_kept_photos_share_ten_minute_windows_with_excluded_photos(tmp_path: Pat
             records.append({'file': name, 'identity': f'id{i}', 'face_side_px': 80.0})
     written: dict[str, str] = {}
     manifest = ev.prepare(
-        records, images, tmp_path / 'work', 0, lambda p, t: written.__setitem__(p.name, t)
+        records,
+        images,
+        tmp_path / 'work',
+        0,
+        lambda p, t: written.__setitem__(p.name, t),
+        main_boxes={},
     )
     excluded = [_epoch(written[p['file']]) for p in manifest['photos'] if p['excluded']]
     kept = [p for p in manifest['photos'] if not p['excluded']]

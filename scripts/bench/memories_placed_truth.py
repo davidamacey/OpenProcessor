@@ -31,7 +31,6 @@ import numpy as np
 
 from scripts.bench import exclusion_truth as et, exclusion_truth_sheets as sheets
 from scripts.bench._eval_api import judge
-from src.domain.person_identity import GROUPING_FLOOR
 
 
 if TYPE_CHECKING:
@@ -117,8 +116,10 @@ def reference_faces(
 ) -> dict[str, tuple[str, list[Image.Image]]]:
     """Per excluded suspect: its identity (from the manifest) and ``STRIP_FACES`` clear faces of that identity.
 
-    The faces are the ones ``exclusion_truth_sheets`` shows for its exclusion sheets (the identity's recorded main
-    faces that look most alike), never from the suspect's own photo."""
+    The faces are the ones ``exclusion_truth_sheets`` shows for its exclusion sheets, taken at the manifest's
+    ``main_box`` of each photo of the identity. Those boxes are the face of its verified reference
+    (``identity_references.boxes_by_references``; the callers refuse a manifest made without it), so the strip
+    shows the identity and never a bystander. Never from the suspect's own photo."""
     by_file = {p['file']: p for p in photos}
     wanted = [s for s in suspects if s.question == EXCLUDED and s.file in by_file]
     if not wanted:
@@ -132,62 +133,6 @@ def reference_faces(
             who,
             sheets.clearest_faces(work, mine, candidates, sheets.STRIP_FACES, vectors),
         )
-    return out
-
-
-def _unit(emb: np.ndarray) -> np.ndarray:
-    unit: np.ndarray = emb / np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-12)
-    return unit
-
-
-def _reference_face(found: dict[str, list[int]], unit: np.ndarray, score: np.ndarray) -> int | None:
-    """The detected face of the identity that most of its photos hold: the row whose embedding is linked
-    (``GROUPING_FLOOR``) to a face of the most photos; the highest mean best match among equals. Only faces the
-    reference sheets accept (``REF_MIN_SCORE``) can be it."""
-    candidates = [r for rows in found.values() for r in rows if score[r] >= sheets.REF_MIN_SCORE]
-
-    def fit(row: int) -> tuple[int, float]:
-        best = [
-            max((float(unit[row] @ unit[r]) for r in rows), default=-1.0) for rows in found.values()
-        ]
-        return sum(b >= GROUPING_FLOOR for b in best), sum(best) / len(best)
-
-    return max(candidates, key=fit, default=None)
-
-
-def identity_main_boxes(
-    faces_file: Path, photos: list[dict[str, Any]]
-) -> dict[str, list[float] | None]:
-    """Per manifest photo, the box of its identity's own face, chosen by what the face looks like.
-
-    The manifest's ``main_box`` is the detection nearest the photo's centre, which is a bystander's face in
-    many photos. Here the identity's reference face is the face most of its photos hold (``_reference_face``,
-    over every detection of the stored extraction, found by the photo's commons ``path``), and each photo's
-    own face is the detection that looks most like it, at ``GROUPING_FLOOR`` or better. A photo with no such
-    detection (a turned face, no ``path``, no detection) has ``None``: it has no face to vote with."""
-    z = np.load(faces_file)
-    unit, score, box = _unit(z['emb'].astype(np.float32)), z['score'], z['box']
-    files = [str(f) for f in z['files']]
-    rows_of: dict[str, list[int]] = {}
-    for row, image in enumerate(z['face_img']):
-        rows_of.setdefault(files[int(image)], []).append(row)
-    out: dict[str, list[float] | None] = {}
-    for who in sorted({p['identity'] for p in photos if p.get('identity')}):
-        mine = [p for p in photos if p.get('identity') == who]
-        found = {p['file']: rows_of.get(p.get('path') or '', []) for p in mine}
-        reference = _reference_face(found, unit, score)
-        for p in mine:
-            fits = (
-                [(float(unit[reference] @ unit[r]), r) for r in found[p['file']]]
-                if reference is not None
-                else []
-            )
-            top = max(fits, default=None)
-            out[p['file']] = (
-                [float(v) for v in box[top[1]]]
-                if top is not None and top[0] >= GROUPING_FLOOR
-                else None
-            )
     return out
 
 

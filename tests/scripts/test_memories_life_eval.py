@@ -23,6 +23,7 @@ from scripts.bench import (
     library_eval_memories_life as life,
     memories_placed_truth as pt,
 )
+from tests.scripts.identity_reference_fakes import stamped
 from tests.scripts.life_eval_fakes import SEED, SERIES, LateStack, Stack, by_bar, manifest
 
 
@@ -1086,60 +1087,32 @@ def _capture_exclusion(monkeypatch: pytest.MonkeyPatch) -> list[list[dict[str, A
     return seen
 
 
-def test_the_reference_boxes_replace_the_centre_boxes_the_identities_are_mapped_by(
+def test_an_identity_with_no_verified_reference_is_not_excluded_in_the_run(
     stack: tuple[Stack, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake, work = stack
     seen = _capture_exclusion(monkeypatch)
-    face = next(p for p in fake.photos if p['identity'] and p['group'] == 'base')
-    other = next(p for p in fake.photos if p['identity'] and p['file'] != face['file'])
-    boxes: dict[str, list[float] | None] = {face['file']: [0.1, 0.2, 0.3, 0.4], other['file']: None}
-    life.prepare_run(fake, work, str(work), (2, 4), {}, boxes)
-    by_file = {p['file']: p for p in seen[0]}
-    assert by_file[face['file']]['main_box'] == [0.1, 0.2, 0.3, 0.4]
-    untouched = next(p for p in seen[0] if p['file'] not in boxes)
-    assert (
-        untouched['main_box'] is None
-    )  # the manifest's own box is kept where no reference box is given
+    manifest = json.loads((work / 'manifest.json').read_text())
+    who = next(p['identity'] for p in manifest['photos'] if p['excluded'])
+    refused = {who: f'no verified reference for {who} in the curated file'}
+    (work / 'manifest.json').write_text(json.dumps(stamped(manifest['photos'], refused)))
+    life.prepare_run(fake, work, str(work), (2, 4), {})
+    mine = [p for p in seen[0] if p['identity'] == who]
+    assert mine
+    assert not any(p['excluded'] for p in mine)
+    assert any(p['excluded'] for p in seen[0] if p['identity'] != who)
 
 
-def test_scoring_with_the_extraction_maps_identities_by_reference_faces_and_says_so(
+def test_a_manifest_not_made_from_verified_references_is_refused_with_exit_8(
     stack: tuple[Stack, Path],
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-) -> None:
-    fake, work = stack
-    seen = _capture_exclusion(monkeypatch)
-    extraction = tmp_path / 'faces.npz'
-    extraction.write_bytes(b'x')
-    given: list[tuple[Path, list[dict[str, Any]]]] = []
-
-    def reference_boxes(path: Path, photos: list[dict[str, Any]]) -> dict[str, list[float] | None]:
-        given.append((path, photos))
-        return {p['file']: [0.5, 0.5, 0.6, 0.6] for p in photos if p['identity']}
-
-    monkeypatch.setattr(pt, 'identity_main_boxes', reference_boxes)
-    life.main(
-        ['--project', 'p', '--work', str(work), '--row', 'albums', '--faces', str(extraction)],
-        api=fake,
-    )
-    assert given[0][0] == extraction
-    assert {p['main_box'] == [0.5, 0.5, 0.6, 0.6] for p in seen[0] if p['identity']} == {True}
-    assert '"identity_to_person": "reference_faces"' in capsys.readouterr().out
-    life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
-    assert '"identity_to_person": "centre_face"' in capsys.readouterr().out
-
-
-def test_an_extraction_that_is_not_there_is_refused_with_exit_8(
-    stack: tuple[Stack, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake, work = stack
     monkeypatch.setattr(life, 'load_identity_truth', lambda _args: {})
+    manifest = json.loads((work / 'manifest.json').read_text())
+    (work / 'manifest.json').write_text(json.dumps({'photos': manifest['photos']}))
     with pytest.raises(SystemExit) as exit_info:
-        life.main(
-            ['--project', 'p', '--work', str(work), '--faces', str(tmp_path / 'gone.npz')], api=fake
-        )
+        life.main(['--project', 'p', '--work', str(work), '--row', 'albums'], api=fake)
     assert exit_info.value.code == 8
 
 
