@@ -334,6 +334,8 @@ def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> 
     return {
         'before': before,
         'after': after,
+        'before_kinds': ['photo'] * len(before),
+        'after_kinds': ['photo'] * len(after),
         'position': at,
         'total': total,
         'total_capped': False,
