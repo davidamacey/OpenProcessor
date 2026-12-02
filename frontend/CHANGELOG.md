@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The page the phone app opens (`/connect/phone`) is a `main` landmark, so a screen reader can jump to it and axe finds no content outside a landmark.
+
 - A bulk ingest run whose stage timers could not be read says so under the run ("Where the time went could not be read this time.") instead of showing nothing; the run's `stage_s_unavailable` flag is in its type and pinned to the contract.
 
 - Emptying the trash counts the videos in it again: the confirmation names them (`3 photos, 1 video and 2 GPS tracks`) and sends them in the confirmed count, which the server checks (a video waits among the photos, but its count is served apart).

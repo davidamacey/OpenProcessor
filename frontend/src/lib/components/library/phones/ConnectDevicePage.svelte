@@ -60,44 +60,48 @@
   }
 </script>
 
-<PageShell data-testid="connect-device-page">
-  <PageHeader title="Connect this {label}" />
-  {#if !complete}
-    <EmptyState
-      icon="smartphone"
-      title="Open this page from the app"
-      description="The Cropwright app opens this page with the name of your phone and the library to connect. Start again from the app."
-    />
-  {:else}
-    <dl class="mb-4 grid gap-2 text-body" data-testid="connect-asked">
-      <div>
-        <dt class="text-meta text-fg-3">Device</dt>
-        <dd class="text-fg-1" data-testid="connect-device-name">{params.device_name}</dd>
-      </div>
-      <div>
-        <dt class="text-meta text-fg-3">Library</dt>
-        <dd class="text-fg-1" data-testid="connect-device-library">{params.library}</dd>
-      </div>
-    </dl>
-    {#if phase === 'failed'}
-      <div class="mb-4">
-        <ErrorState title="The phone was not connected" message={failure} />
-      </div>
-    {/if}
-    {#if phase === 'connected'}
-      <p class="text-body text-fg-2" data-testid="connect-done">
-        The app should open now. If it does not, go back to it and try again.
-      </p>
-    {:else}
-      <Button
-        variant="primary"
+<main>
+  <PageShell data-testid="connect-device-page">
+    <PageHeader title="Connect this {label}" />
+    {#if !complete}
+      <EmptyState
         icon="smartphone"
-        loading={phase === 'connecting'}
-        data-testid="connect-device"
-        onclick={() => void connect()}
-      >
-        {phase === 'failed' ? 'Try again' : `Connect this ${label}`}
-      </Button>
+        title="Open this page from the app"
+        description="The Cropwright app opens this page with the name of your phone and the library to connect. Start again from the app."
+      />
+    {:else}
+      <dl class="mb-4 grid gap-2 text-body" data-testid="connect-asked">
+        <div>
+          <dt class="text-meta text-fg-3">Device</dt>
+          <dd class="text-fg-1" data-testid="connect-device-name">
+            {params.device_name}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-meta text-fg-3">Library</dt>
+          <dd class="text-fg-1" data-testid="connect-device-library">{params.library}</dd>
+        </div>
+      </dl>
+      {#if phase === 'failed'}
+        <div class="mb-4">
+          <ErrorState title="The phone was not connected" message={failure} />
+        </div>
+      {/if}
+      {#if phase === 'connected'}
+        <p class="text-body text-fg-2" data-testid="connect-done">
+          The app should open now. If it does not, go back to it and try again.
+        </p>
+      {:else}
+        <Button
+          variant="primary"
+          icon="smartphone"
+          loading={phase === 'connecting'}
+          data-testid="connect-device"
+          onclick={() => void connect()}
+        >
+          {phase === 'failed' ? 'Try again' : `Connect this ${label}`}
+        </Button>
+      {/if}
     {/if}
-  {/if}
-</PageShell>
+  </PageShell>
+</main>
