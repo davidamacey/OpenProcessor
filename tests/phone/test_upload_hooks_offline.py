@@ -209,5 +209,10 @@ async def test_the_limit_is_the_served_ingest_limit_unless_set(world: World) -> 
 
 
 @pytest.mark.asyncio
+async def test_a_terminated_upload_is_only_logged(world: World) -> None:
+    assert await create(hook('post-terminate', header={}, upload_id='12-abc')) == {}
+
+
+@pytest.mark.asyncio
 async def test_an_event_the_service_does_not_use_is_ignored(world: World) -> None:
     assert await create(hook('post-finish')) == {}

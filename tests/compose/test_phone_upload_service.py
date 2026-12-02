@@ -146,3 +146,19 @@ def test_it_waits_for_the_volumes_and_the_api(svc: dict[str, Any]) -> None:
     assert depends['volumes-init']['condition'] == 'service_completed_successfully'
     assert depends['api']['condition'] == 'service_healthy'
     assert svc['networks'] == ['triton_net']
+
+
+def test_the_sweep_may_write_in_the_upload_folder_and_nowhere_else_in_the_store() -> None:
+    """tusd has no expiry: the periodic worker removes old uploads, through a subpath mount of the one folder."""
+    mounts = _services()['periodic-worker']['volumes']
+    assert 'openprocessor-store:/data/store:ro' in mounts
+    folder = [m for m in mounts if isinstance(m, dict) and m['target'] == UPLOAD_DIR]
+    assert folder == [
+        {
+            'type': 'volume',
+            'source': 'openprocessor-store',
+            'target': UPLOAD_DIR,
+            'volume': {'subpath': 'phone-uploads'},
+        }
+    ]
+    assert 'read_only' not in folder[0]

@@ -48,6 +48,7 @@ tusd never gives up on a hook that is still working (a test reads both numbers).
 
 PRE_CREATE: Final = 'pre-create'
 PRE_FINISH: Final = 'pre-finish'
+POST_TERMINATE: Final = 'post-terminate'
 
 
 def _refused(error: UploadRefusedError, *, reject: bool) -> HookResponse:
@@ -122,6 +123,12 @@ async def pre_finish(
     )
 
 
+def post_terminate(hook: HookRequest) -> HookResponse:
+    """tusd has removed the upload's files; nothing of ours is kept, so this is only logged."""
+    logger.info('phone_upload_terminated', upload_id=hook.event.upload.id)
+    return HookResponse()
+
+
 async def handle_hook(
     hook: HookRequest,
     authorization: str | None,
@@ -134,5 +141,7 @@ async def handle_hook(
         return await pre_create(hook, authorization, access=access, bind=bind)
     if hook.type == PRE_FINISH:
         return await pre_finish(hook, authorization, access=access, bind=bind)
+    if hook.type == POST_TERMINATE:
+        return post_terminate(hook)
     logger.warning('phone_upload_hook_ignored', hook=hook.type)
     return HookResponse()

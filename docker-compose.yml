@@ -1079,6 +1079,15 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      # The one folder it may write in the store: op.periodic.phone_upload_sweep removes what unfinished phone
+      # uploads left in tusd's folder (tusd has no expiry of its own). A subpath mount over the read-only
+      # store, so nothing else under /data/store becomes writable here. Another OP_PHONE_UPLOAD_ROOT is not mounted
+      # here: the sweep then fails loudly instead of sweeping nothing.
+      - type: volume
+        source: openprocessor-store
+        target: /data/store/phone-uploads
+        volume:
+          subpath: phone-uploads
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
