@@ -30,7 +30,7 @@ from src.services.training import augmentation_presets as catalog
 
 REPO = Path(__file__).resolve().parents[2]
 AUGMENT_PY = REPO / 'docker' / 'trainer' / 'augment.py'
-TRAINER_DOCKERFILE = REPO / 'docker' / 'trainer' / 'Dockerfile'
+TRAINER_DOCKERFILE = REPO / 'Dockerfile'  # the `trainer` target of the root Dockerfile
 CATALOG_PY = REPO / 'src' / 'services' / 'training' / 'augmentation_presets.py'
 
 BAD = {'enabled': True, 'preset': 'no_such_preset'}
@@ -199,10 +199,15 @@ def test_catalog_imports_only_the_standard_library() -> None:
 
 
 def test_trainer_image_ships_the_catalog_next_to_augment() -> None:
-    dockerfile = TRAINER_DOCKERFILE.read_text()
+    stage = re.search(
+        r'^FROM \S+ AS trainer$(.*?)^FROM ',
+        TRAINER_DOCKERFILE.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert stage is not None
     assert re.search(
         r'^COPY\b.*\bsrc/services/training/augmentation_presets\.py\s+\./augmentation_presets\.py',
-        dockerfile,
+        stage.group(1),
         re.MULTILINE,
     ), 'trainer Dockerfile must copy the preset catalog into /app'
 
