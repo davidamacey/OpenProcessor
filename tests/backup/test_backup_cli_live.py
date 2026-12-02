@@ -3,9 +3,10 @@
 Replaces the test of the old ``db backup`` and ``db restore`` commands. The ownership of the vector and text tables
 after a restore is checked where the restore is: ``tests/db/test_backup_dump_restore_db.py``. This test drives the
 command line the way a person does, on a stack the gate runbook starts under its own compose project
-(``OP_BACKUP_LIVE_PROJECT`` names it; the test is skipped without it and never touches another project).
+(``OP_BACKUP_LIVE_PROJECT`` names it; the test is skipped without it and never touches another project). It is not
+under ``tests/db/``: every test there needs the ``db`` marker (``tests/fixtures/db_marker_policy.py``).
 
-Run: ``OP_BACKUP_LIVE_PROJECT=<name> .venv/bin/python -m pytest tests/db/test_backup_restore.py -m live``.
+Run: ``OP_BACKUP_LIVE_PROJECT=<name> .venv/bin/python -m pytest tests/backup/test_backup_cli_live.py -m live``.
 """
 
 from __future__ import annotations
