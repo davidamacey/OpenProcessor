@@ -4,9 +4,10 @@ import {
   getPlayback,
   getTrackVideos,
   getVideo,
+  getVideoMoments,
+  getVideoPeople,
   getVideoTrack,
   moveTracks,
-  moveVideos,
   postPlayback,
 } from '$lib/api_libraryVideo';
 
@@ -65,22 +66,32 @@ describe('video routes', () => {
   });
 });
 
+describe('moments and people routes', () => {
+  it('reads the moments of one video for the words, and its people', async () => {
+    await getVideoMoments('i 1', 'kids on the beach');
+    await getVideoPeople('i 1');
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/i%201/moments',
+    );
+    expect(call(0).url.searchParams.get('q')).toBe('kids on the beach');
+    expect(call(1).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/i%201/people',
+    );
+  });
+});
+
 describe('trash routes', () => {
-  it('moves videos and tracks in and out of the trash, one POST each', async () => {
-    await moveVideos(['v1', 'v2'], true);
-    await moveVideos(['v1'], false);
-    await moveTracks(['t1'], true);
+  it('moves tracks in and out of the trash, one POST each (a video goes to the photo trash)', async () => {
+    await moveTracks(['t1', 't2'], true);
     await moveTracks(['t1'], false);
-    const paths = [0, 1, 2, 3].map((n) => call(n).url.pathname);
+    const paths = [0, 1].map((n) => call(n).url.pathname);
     expect(paths).toEqual([
-      '/curation/projects/holiday/library/videos/trash',
-      '/curation/projects/holiday/library/videos/restore',
       '/curation/projects/holiday/library/tracks/trash',
       '/curation/projects/holiday/library/tracks/restore',
     ]);
     expect(call(0).init.method).toBe('POST');
     expect(JSON.parse(String(call(0).init.body))).toEqual({
-      ids: ['v1', 'v2'],
+      ids: ['t1', 't2'],
       dry_run: false,
     });
   });

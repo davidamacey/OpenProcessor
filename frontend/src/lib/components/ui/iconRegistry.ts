@@ -111,6 +111,10 @@ import Keyboard from '@lucide/svelte/icons/keyboard';
 import Import from '@lucide/svelte/icons/import';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import Workflow from '@lucide/svelte/icons/workflow';
+import Captions from '@lucide/svelte/icons/captions';
+import Highlighter from '@lucide/svelte/icons/highlighter';
+import Scissors from '@lucide/svelte/icons/scissors';
+import Timer from '@lucide/svelte/icons/timer';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -235,6 +239,11 @@ export const ICONS = {
   jobs: ListChecks,
   statistics: ChartColumn,
   outbound: Globe,
+  // Video: its length on a tile, its captions, the trim and the highlight (a Live Photo is `live`).
+  duration: Timer,
+  captions: Captions,
+  trim: Scissors,
+  highlight: Highlighter,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

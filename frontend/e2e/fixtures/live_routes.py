@@ -216,7 +216,7 @@ _OPTIONAL = frozenset(
 )
 # A video page asks the server to prepare the version the browser can play (a remux or transcode)
 # when it opens, a write the read-only guard refuses; the writes tier opens it instead.
-VIDEO_PAGE_ROUTE = '/p/[project]/library/videos/[videoId]'
+VIDEO_PAGE_ROUTE = '/p/[project]/library/videos/[imageId]'
 VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
 # Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
 # an id for them, or the screen writes when it opens and a writes-tier test covers it.

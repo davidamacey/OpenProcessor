@@ -21,6 +21,10 @@ export function photoTile(id: string, over: Partial<PhotoTile> = {}): PhotoTile 
     stack_size: null,
     motion_url: null,
     panorama: null,
+    media_kind: 'photo',
+    duration_s: null,
+    duration_words: null,
+    preview_url: null,
     ...over,
   };
 }

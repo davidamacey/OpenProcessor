@@ -1,8 +1,10 @@
 /**
  * The library's video routes (`{prefix}/library/videos/...`): one video, its route on the map, the
- * videos recorded along a track, and the playback plan with the request that starts a prepared
- * version. Wire models are the generated `contracts/ts/libraryWire.ts`. The bytes themselves
- * (`file`, `remux`, `hls/...`) are never fetched here: the player requests the served `url`.
+ * moments a search matched and the people seen in it, the videos recorded along a track, the
+ * playback plan with the request that starts a prepared version, and the tracks' trash (a video
+ * goes to the trash as a photo does). Wire models are the generated
+ * `contracts/ts/libraryWire.ts`. The bytes themselves (`file`, `remux`, `hls/...`) are never
+ * fetched here: the player requests the served `url`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
@@ -12,6 +14,8 @@ import type {
   PlaybackRequest,
   TrackVideos,
   VideoDetail,
+  VideoMoments,
+  VideoPeople,
   VideoTrack,
 } from '$contracts/ts/libraryWire';
 
@@ -21,17 +25,42 @@ const id = encodeURIComponent;
 export const TRACK_VIDEOS_LIMIT = 100;
 
 /** `GET {L}/videos/{image_id}` */
-export function getVideo(videoId: string, signal?: AbortSignal): Promise<VideoDetail> {
-  return apiFetch<VideoDetail>(`${scoped()}/library/videos/${id(videoId)}`, {}, signal);
+export function getVideo(imageId: string, signal?: AbortSignal): Promise<VideoDetail> {
+  return apiFetch<VideoDetail>(`${scoped()}/library/videos/${id(imageId)}`, {}, signal);
 }
 
 /** `GET {L}/videos/{image_id}/track`: the route in the video's own time, in segments. */
 export function getVideoTrack(
-  videoId: string,
+  imageId: string,
   signal?: AbortSignal,
 ): Promise<VideoTrack> {
   return apiFetch<VideoTrack>(
-    `${scoped()}/library/videos/${id(videoId)}/track`,
+    `${scoped()}/library/videos/${id(imageId)}/track`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/moments?q=`: the spans of this video the words match, best first. */
+export function getVideoMoments(
+  imageId: string,
+  q: string,
+  signal?: AbortSignal,
+): Promise<VideoMoments> {
+  return apiFetch<VideoMoments>(
+    `${scoped()}/library/videos/${id(imageId)}/moments${qs({ q })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/people`: the people seen in this video, with the spans. */
+export function getVideoPeople(
+  imageId: string,
+  signal?: AbortSignal,
+): Promise<VideoPeople> {
+  return apiFetch<VideoPeople>(
+    `${scoped()}/library/videos/${id(imageId)}/people`,
     {},
     signal,
   );
@@ -55,12 +84,12 @@ export function getTrackVideos(
 
 /** `GET {L}/videos/{image_id}/playback`: what to play for what this browser can play; writes nothing. */
 export function getPlayback(
-  videoId: string,
+  imageId: string,
   query: PlaybackQuery,
   signal?: AbortSignal,
 ): Promise<PlaybackPlan> {
   return apiFetch<PlaybackPlan>(
-    `${scoped()}/library/videos/${id(videoId)}/playback${qs({ ...query })}`,
+    `${scoped()}/library/videos/${id(imageId)}/playback${qs({ ...query })}`,
     {},
     signal,
   );
@@ -68,22 +97,14 @@ export function getPlayback(
 
 /** `POST {L}/videos/{image_id}/playback`: starts or joins the preparation of one mode. */
 export function postPlayback(
-  videoId: string,
+  imageId: string,
   body: PlaybackRequest,
   signal?: AbortSignal,
 ): Promise<PlaybackPlan> {
   return apiFetch<PlaybackPlan>(
-    `${scoped()}/library/videos/${id(videoId)}/playback`,
+    `${scoped()}/library/videos/${id(imageId)}/playback`,
     { method: 'POST', body: JSON.stringify(body) },
     signal,
-  );
-}
-
-/** `POST {L}/videos/trash` or `/videos/restore`: move videos to or out of the trash as one operation. */
-export function moveVideos(ids: string[], trash: boolean): Promise<MediaTrashResponse> {
-  return postMove(
-    trash ? `${scoped()}/library/videos/trash` : `${scoped()}/library/videos/restore`,
-    ids,
   );
 }
 
