@@ -3,21 +3,27 @@
 
     # write the sheets and the answer template for a prepared --work folder
     python -I scripts/bench/exclusion_truth_sheets.py sheets --work <dir> --set commons=<commons_faces.npz> \
+        --images <commons dir> --references <identity_references.json> \
         --out <sheets dir> [--per-sheet 20] [--kept-from <dir>/hidden_kept.txt]
 
     # check a filled template against the manifest; with --out also write the truth file the scoring reads
     python -I scripts/bench/exclusion_truth_sheets.py validate --work <dir> --set commons=<commons_faces.npz> \
         --filled <sheets dir>/template.jsonl --out <dir>/truth.jsonl
 
-``sheets`` writes, per excluded identity, ``NN_<name>_ref.jpg`` (its clearest faces, to know the person) and
-``NN_<name>_p<k>.jpg`` (its photos in a numbered grid, every detected face drawn with its own number), one
-``excluded_refs.jpg`` (one clearest face per excluded identity, for judging kept photos) and
+``sheets`` writes, per excluded identity, ``NN_<name>_ref.jpg`` (its verified reference face, to know the person)
+and ``NN_<name>_p<k>.jpg`` (its photos in a numbered grid, every detected face drawn with its own number), one
+``excluded_refs.jpg`` (the reference face of each excluded identity, for judging kept photos) and
 ``template.jsonl``: one line per photo of the manifest. For a photo of an excluded identity the checker sets
 ``status`` to ``face`` (and ``pick`` to the number of the drawn face that is the identity), ``present_no_face``
 or ``absent``. A photo of a kept identity is on a sheet only when ``--kept-from`` lists it (the photos a rule
 hid, ``hidden_kept.txt`` of a scoring run): the checker sets ``excluded_present`` to the names of the excluded
 identities that appear in it, ``[]`` for none; the lines of the photos left out stay ``null`` (not judged).
-The truth schema is in ``exclusion_truth.py``; the validator resolves each ``pick`` to its box and detector
+The faces on the reference sheets are cropped from the curated references only (``identity_references.py``):
+the work folder must be stamped by ``library_eval_exclusion.py --prepare --references`` (or
+``identity_references_review.py apply``) from the same file as ``--references``. An identity with no verified
+reference, or one marked not shown, gets no sheet and no reference: it is not excluded, its photos are
+kept ones with nothing to judge, and its name and reason are printed (``identities_refused``) and written to
+``refused_identities.json``. The truth schema is in ``exclusion_truth.py``; the validator resolves each ``pick`` to its box and detector
 score from the stored extraction the manifest was made from (``--set``).
 """
 
@@ -38,8 +44,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import exclusion_truth as et
-from scripts.bench.library_eval_exclusion import photo_records
+from scripts.bench import exclusion_truth as et, identity_references as refs
+from scripts.bench._eval_api import refuse
+from scripts.bench.library_eval_exclusion import verified_photos
 from scripts.bench.library_eval_people import parse_set
 
 
@@ -47,7 +54,6 @@ CELL = 320  # px of one photo cell
 COLUMNS = 5
 PER_SHEET = 20
 REF_TILE = 180
-REF_FACES = 8
 STRIP_FACES = 3  # reference faces under a suspect's cell
 STRIP_HEIGHT = 120
 STRIP_LABEL = 20
@@ -65,6 +71,7 @@ PALETTE = (
 REF_PAD = 0.25  # the share of a face box added around a reference crop
 MATCH_TOLERANCE = 1e-4
 PROBLEMS_SHOWN = 20
+REFUSED_FILE = 'refused_identities.json'
 
 
 def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -78,25 +85,20 @@ def slug(name: str) -> str:
 def photo_rows(path: Path, photos: list[dict[str, Any]]) -> dict[str, list[int]]:
     """The rows of the stored extraction's detected faces, per manifest photo.
 
-    The manifest photos of an identity are its extraction images in order (``--prepare`` copies them so), and
-    the recorded main face box must agree; a manifest from another extraction is refused."""
-    records = photo_records(path)
-    face_img = np.load(path)['face_img']
-    rows_of: dict[int, list[int]] = {}
-    for row, image in enumerate(face_img):
-        rows_of.setdefault(int(image), []).append(row)
-    by_identity: dict[str, list[int]] = {}
-    for i, r in enumerate(records):
-        by_identity.setdefault(r['identity'], []).append(i)
+    A manifest photo is its extraction image by the Commons ``path`` it records, and the identity must be the
+    same; a manifest from another extraction (an unknown path or another identity) is refused."""
+    z = np.load(path)
+    files = [str(f) for f in z['files']]
+    identity_of = {f: str(who) for f, who in zip(files, z['identity'], strict=True)}
+    rows_of: dict[str, list[int]] = {f: [] for f in files}
+    for row, image in enumerate(z['face_img']):
+        rows_of[files[int(image)]].append(row)
     out: dict[str, list[int]] = {}
-    seen: dict[str, int] = {}
     for p in photos:
-        k = seen.get(p['identity'], 0)
-        seen[p['identity']] = k + 1
-        mine = by_identity.get(p['identity'], [])
-        if k >= len(mine) or not _same_box(records[mine[k]]['main_box'], p.get('main_box')):
+        source = p.get('path')
+        if source not in rows_of or identity_of[source] != p['identity']:
             raise SystemExit('the manifest does not match the stored extraction (--set)')
-        out[p['file']] = rows_of.get(mine[k], [])
+        out[p['file']] = rows_of[source]
     return out
 
 
@@ -124,29 +126,6 @@ def faces_by_file(path: Path) -> dict[str, list[tuple[et.Box, float]]]:
             (tuple(float(v) for v in box[row]), float(score[row]))  # type: ignore[arg-type]
         )
     return found
-
-
-def main_vectors(
-    path: Path, photos: list[dict[str, Any]], rows: dict[str, list[int]] | None = None
-) -> dict[str, np.ndarray]:
-    """The unit embedding of each photo's recorded main face (photos with no face are left out)."""
-    z = np.load(path)
-    box, emb = z['box'], z['emb'].astype(np.float32)
-    out = {}
-    rows_of = rows or photo_rows(path, photos)
-    for p in photos:
-        found = rows_of[p['file']]
-        if p.get('main_box') is None or not found:
-            continue
-        best = max(found, key=lambda r: et.iou(box[r], p['main_box']))
-        out[p['file']] = emb[best] / (np.linalg.norm(emb[best]) or 1.0)
-    return out
-
-
-def _same_box(a: list[float] | None, b: list[float] | None) -> bool:
-    if a is None or b is None:
-        return a is None and b is None
-    return bool(np.allclose(a, b, atol=MATCH_TOLERANCE))
 
 
 def _load(path: Path) -> Image.Image:
@@ -253,6 +232,16 @@ def _crop(path: Path, box: et.Box) -> Image.Image:
     return ImageOps.pad(crop, (REF_TILE, REF_TILE), color=(0, 0, 0))
 
 
+def reference_crop(images: Path, who: str, references: dict[str, refs.Reference]) -> Image.Image:
+    """The face of an excluded identity's curated reference, cropped from its photo under ``images``.
+
+    The identity has to hold a verified reference with a face; otherwise the run stops."""
+    found = references.get(who)
+    if found is None or found.path is None or found.box is None:
+        raise refs.ReferencesError(f'no verified reference for {who} in the curated file')
+    return _crop(images / found.path, found.box)
+
+
 def clearest_faces(
     work: Path,
     mine: list[dict[str, Any]],
@@ -289,9 +278,15 @@ def write_sheets(
     out: Path,
     per_sheet: int = PER_SHEET,
     kept_from: set[str] | None = None,
-    vectors: dict[str, np.ndarray] | None = None,
+    *,
+    references: dict[str, refs.Reference],
+    images: Path,
 ) -> dict[str, int]:
-    """Write the sheets and ``template.jsonl`` into ``out``; returns the counts of what was written."""
+    """Write the sheets and ``template.jsonl`` into ``out``; returns the counts of what was written.
+
+    ``manifest`` is the one the scoring reads (``verified_photos``: an identity with no verified reference is no
+    longer excluded). The reference faces are cropped from ``references`` (the curated file) in ``images``
+    and from nowhere else; an excluded identity the file does not hold stops the run."""
     out.mkdir(parents=True, exist_ok=True)
     photos = manifest['photos']
     excluded = sorted({p['identity'] for p in photos if p['excluded']})
@@ -300,12 +295,15 @@ def write_sheets(
     for index, who in enumerate(excluded, start=1):
         mine = [p for p in photos if p['identity'] == who]
         base = f'{index:02d}_{slug(who)}'
-        refs = clearest_faces(work, mine, candidates, REF_FACES, vectors or {})
-        if refs:
-            grid(refs, 4, REF_TILE, f'{who}: the clearest faces').save(
-                out / f'{base}_ref.jpg', quality=88
-            )
-            count['sheets'] += 1
+        crop = reference_crop(images, who, references)
+        stamped = references[who]
+        grid(
+            [crop],
+            4,
+            REF_TILE,
+            f'{who}: the verified reference face ({stamped.verified_by}, {stamped.verified_on})',
+        ).save(out / f'{base}_ref.jpg', quality=88)
+        count['sheets'] += 1
         written = write_pages(
             [(p['file'], work / p['file'], candidates[p['file']]) for p in mine],
             out,
@@ -320,9 +318,7 @@ def write_sheets(
         count['kept_photos'], pages = _kept_sheets(
             photos, work, candidates, out, per_sheet, kept_from, sheet_of
         )
-        count['sheets'] += pages + _excluded_refs(
-            photos, excluded, work, candidates, out, vectors or {}
-        )
+        count['sheets'] += pages + _excluded_refs(excluded, references, images, out)
     lines = []
     for p in photos:
         sheet, n = sheet_of.get(p['file'], (None, None))
@@ -360,23 +356,15 @@ def _kept_sheets(
 
 
 def _excluded_refs(
-    photos: list[dict[str, Any]],
-    excluded: list[str],
-    work: Path,
-    candidates: et.Candidates,
-    out: Path,
-    vectors: dict[str, np.ndarray],
+    excluded: list[str], references: dict[str, refs.Reference], images: Path, out: Path
 ) -> int:
     tiles = []
     for who in excluded:
-        face = clearest_faces(
-            work, [p for p in photos if p['identity'] == who], candidates, 1, vectors
-        )
-        if face:
-            draw = ImageDraw.Draw(face[0])
-            draw.rectangle((0, 0, REF_TILE, 22), fill=(0, 0, 0))
-            draw.text((3, 2), who[:24], fill=(255, 255, 0), font=_font(16))
-            tiles.append(face[0])
+        face = reference_crop(images, who, references)
+        draw = ImageDraw.Draw(face)
+        draw.rectangle((0, 0, REF_TILE, 22), fill=(0, 0, 0))
+        draw.text((3, 2), who[:24], fill=(255, 255, 0), font=_font(16))
+        tiles.append(face)
     if tiles:
         grid(tiles, KEPT_REF_COLUMNS, REF_TILE, 'the excluded identities').save(
             out / 'excluded_refs.jpg', quality=88
@@ -421,6 +409,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument('--work', type=Path, required=True)
         p.add_argument('--set', dest='stored', type=parse_set, required=True)
     sub.choices['sheets'].add_argument('--out', type=Path, required=True)
+    sub.choices['sheets'].add_argument(
+        '--images',
+        type=Path,
+        required=True,
+        help='folder the stored extraction names its files under',
+    )
+    sub.choices['sheets'].add_argument(
+        '--references', type=Path, required=True, help='identity_references.json'
+    )
     sub.choices['sheets'].add_argument('--per-sheet', type=int, default=PER_SHEET)
     sub.choices['sheets'].add_argument('--kept-from', type=Path)
     sub.choices['validate'].add_argument('--filled', type=Path, required=True)
@@ -428,36 +425,51 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _sheets_command(
+    args: argparse.Namespace,
+    manifest: dict[str, Any],
+    candidates: et.Candidates,
+    refused: dict[str, str],
+) -> int:
+    try:
+        refs.require_references_file(manifest, args.references)
+        references = refs.load(args.references)
+        kept_from = (
+            {line for line in args.kept_from.read_text().splitlines() if line}
+            if args.kept_from
+            else None
+        )
+        counts = write_sheets(
+            manifest,
+            args.work,
+            candidates,
+            args.out,
+            args.per_sheet,
+            kept_from,
+            references=references,
+            images=args.images,
+        )
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
+    (args.out / REFUSED_FILE).write_text(json.dumps(refused, indent=2) + '\n')
+    print(json.dumps({**counts, 'identities_refused': refused}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     manifest = json.loads((args.work / 'manifest.json').read_text())
-    rows = photo_rows(args.stored[1], manifest['photos'])
-    candidates = candidate_faces(args.stored[1], manifest['photos'], rows)
+    photos, refused = verified_photos(manifest)
+    manifest = {**manifest, 'photos': photos}
+    rows = photo_rows(args.stored[1], photos)
+    candidates = candidate_faces(args.stored[1], photos, rows)
     if args.command == 'validate':
         try:
             return validate(manifest, args.work, candidates, args.filled, args.out)
         except et.TruthError as bad:
             print(bad.sentence(), file=sys.stderr)
             return 1
-    kept_from = (
-        {line for line in args.kept_from.read_text().splitlines() if line}
-        if args.kept_from
-        else None
-    )
-    print(
-        json.dumps(
-            write_sheets(
-                manifest,
-                args.work,
-                candidates,
-                args.out,
-                args.per_sheet,
-                kept_from,
-                main_vectors(args.stored[1], manifest['photos'], rows),
-            )
-        )
-    )
-    return 0
+    return _sheets_command(args, manifest, candidates, refused)
 
 
 if __name__ == '__main__':

@@ -426,6 +426,18 @@ def require_stamp(manifest: dict[str, Any]) -> dict[str, str]:
     return {str(who): str(why) for who, why in found['refused'].items()}
 
 
+def require_references_file(manifest: dict[str, Any], references_file: Path) -> None:
+    """Refuse a manifest stamped from another version of the curated file than ``references_file``: its
+    refused list and boxes would not be the ones the file now holds."""
+    found = manifest.get('references')
+    wanted = hashlib.sha256(references_file.read_bytes()).hexdigest()
+    if not isinstance(found, dict) or found.get('sha256') != wanted:
+        raise ReferencesError(
+            f'the manifest was made from another version of {references_file.name}: run '
+            'identity_references_review.py apply (or --prepare) again before this step'
+        )
+
+
 def without_refused(photos: list[dict[str, Any]], refused: dict[str, str]) -> list[dict[str, Any]]:
     """The photos with an identity that has no verified reference no longer excluded: its row is not scored."""
     return [{**p, 'excluded': False} if p.get('identity') in refused else p for p in photos]

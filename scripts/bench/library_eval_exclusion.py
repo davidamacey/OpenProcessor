@@ -10,7 +10,7 @@ Three modes (spec: ``20_p2b_curate.md`` section 11):
 
     # write the test library: copies of held-out identities with capture times, into --work
     python -I scripts/bench/library_eval_exclusion.py --prepare --work <dir> --images <commons dir> \
-        --set commons=<commons_faces.npz> [--seed 0]
+        --set commons=<commons_faces.npz> --references <identity_references.json> [--seed 0]
 
     # score against a running API (ingests the copies first when the manifest has no image ids)
     python -I scripts/bench/library_eval_exclusion.py --project <slug> --work <dir> --truth <truth.jsonl> \
@@ -22,6 +22,14 @@ Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled 
 the other half, whose identities the fit never saw. Half of the held-out identities are excluded
 (``POST {L}/exclusions``, a ``person`` rule at ``block``); the photos of the others are the control
 that measures false exclusion.
+
+``--prepare`` records, per photo, its Commons ``path`` and the face of its identity's curated reference
+(``identity_references.py``) as ``main_box``, never the face nearest the centre, and stamps the manifest with
+the references file's hash and the identities it refused (no verified reference, or the photos do not show the
+person). Scoring refuses a manifest without the stamp (exit 8); a refused identity is not excluded and its
+photos are scored as ordinary kept photos; its name and reason are in ``identities_refused``. The only centre
+face left is ``photo_records``' own ``main_box``/``face_side_px`` and the eligibility cut that reads it
+(``identity_eligibility``): they pick which identities enter the kit, and nothing is scored from them.
 
 Scoring needs the truth file (``--truth``, schema in ``exclusion_truth.py``, made with
 ``exclusion_truth_sheets.py``): what each photo really shows. Without it the run is refused (exit 8): the
@@ -71,6 +79,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import scripts.bench._exclusion_fit as fit
+import scripts.bench.identity_references as refs
 import scripts.bench.library_eval_people as people
 import scripts.research.face_grouping.heldout as ho
 from scripts.bench._eval_api import (
@@ -395,8 +404,14 @@ def prepare(
     seed: int,
     writer: Any = write_exif_time,
     eligibility: dict[str, str | None] | None = None,
+    *,
+    main_boxes: dict[str, list[float] | None],
 ) -> dict[str, Any]:
     """Copy the held-out identities' photos into ``work`` with capture times; write ``manifest.json``.
+
+    Each photo records its Commons ``path`` and its ``main_box``: the identity's own face of its curated
+    reference (``main_boxes`` by that path, ``identity_references.boxes_by_references``), never the face nearest
+    the centre. A photo with no such face has ``None``.
 
     An identity ``eligibility`` marks ineligible is dropped after the seeded cut (the fit half and the
     cut of the others do not move); the manifest counts the dropped per reason. The kept identities' photos
@@ -432,7 +447,15 @@ def prepare(
             name = f'{len(photos):06d}{Path(r["file"]).suffix}'
             shutil.copyfile(images / r['file'], work / name)
             writer(work / name, _exif_time(taken))
-            photos.append({**r, 'file': name, 'excluded': who in excluded})
+            photos.append(
+                {
+                    **r,
+                    'file': name,
+                    'path': r['file'],
+                    'main_box': main_boxes.get(r['file']),
+                    'excluded': who in excluded,
+                }
+            )
     manifest = {
         'seed': seed,
         'identities_dropped': dropped,
@@ -441,6 +464,47 @@ def prepare(
     }
     (work / 'manifest.json').write_text(json.dumps(manifest))
     return manifest
+
+
+def prepare_from_references(
+    faces: Path,
+    images: Path,
+    work: Path,
+    seed: int,
+    references_file: Path,
+    writer: Any = write_exif_time,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """``prepare`` with the main boxes of the curated references (``identity_references``), and the stamp.
+
+    Returns the manifest (already written, with its ``references`` stamp) and the identities refused for want
+    of a usable reference, each with the reason: their photos get no box and are not excluded."""
+    curated = refs.load(references_file)
+    records = photo_records(faces)
+    main_boxes, refused = refs.boxes_by_references(
+        faces, [{**r, 'path': r['file']} for r in records], curated
+    )
+    manifest = prepare(
+        records,
+        images,
+        work,
+        seed,
+        writer,
+        identity_eligibility(faces),
+        main_boxes=main_boxes,
+    )
+    refs.stamp(manifest, references_file, refused)
+    (work / 'manifest.json').write_text(json.dumps(manifest))
+    return manifest, refused
+
+
+def verified_photos(manifest: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The manifest photos with an identity that has no verified reference no longer excluded, and the
+    refused identities; a manifest not made from the curated references stops the run."""
+    try:
+        refused = refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
+    return refs.without_refused(manifest['photos'], refused), refused
 
 
 # ------------------------------------------------------------------ scoring against the API
@@ -794,6 +858,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--work', type=Path)
     ap.add_argument(
+        '--references',
+        type=Path,
+        help='identity_references.json: the verified face of each identity (--prepare needs it)',
+    )
+    ap.add_argument(
         '--truth',
         type=Path,
         help='the per-photo truth file (JSONL, schema in exclusion_truth.py); scoring needs it',
@@ -822,22 +891,21 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         print(json.dumps(result, indent=1, default=float))
         return code
     if args.prepare:
-        if len(args.sets) != 1 or not args.images or not args.work:
-            ap.error('--prepare needs one --set, --images and --work')
-        path = args.sets[0][1]
-        manifest = prepare(
-            photo_records(path),
-            args.images,
-            args.work,
-            args.seed,
-            eligibility=identity_eligibility(path),
-        )
+        if len(args.sets) != 1 or not args.images or not args.work or not args.references:
+            ap.error('--prepare needs one --set, --images, --work and --references')
+        try:
+            manifest, refused = prepare_from_references(
+                args.sets[0][1], args.images, args.work, args.seed, args.references
+            )
+        except refs.ReferencesError as bad:
+            refuse(str(bad))
         print(
             json.dumps(
                 {
                     'photos': len(manifest['photos']),
                     'identities_dropped': manifest['identities_dropped'],
                     'kept_photos_in_excluded_events': manifest['kept_photos_in_excluded_events'],
+                    'identities_refused': refused,
                 }
             )
         )
@@ -847,12 +915,13 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
+    photos, refused = verified_photos(manifest)
     if not args.truth:
         refuse(
             'no scoring without the truth file of the photos: pass --truth (exclusion_truth_sheets.py)'
         )
     try:
-        truth = load_truth(args.truth, manifest['photos'], lambda f: oriented_size(args.work / f))
+        truth = load_truth(args.truth, photos, lambda f: oriented_size(args.work / f))
     except TruthError as bad:
         refuse(bad.sentence())
     if args.ingest_root:
@@ -865,13 +934,14 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         ap.error('the manifest has photos with no image id: pass --ingest-root')
     group_people(client, args.sweep_timeout)
     hidden_kept: list[str] = []
-    scored = attach_truth(manifest['photos'], truth)
+    scored = attach_truth(verified_photos(manifest)[0], truth)
     if args.body_link:
         result, code = score_body_link(client, scored, args.sweep_timeout, hidden_kept)  # type: ignore[arg-type]
     else:
         result, code = score(client, scored, args.sweep_timeout, hidden_kept=hidden_kept)
     (args.work / 'hidden_kept.txt').write_text('\n'.join(hidden_kept))
     result['identities_dropped'] = manifest.get('identities_dropped', {})
+    result['identities_refused'] = refused
     for row in result['bars']:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '
