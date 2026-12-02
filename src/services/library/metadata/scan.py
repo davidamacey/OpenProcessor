@@ -4,8 +4,10 @@ For each folder source of the project the media pass (:func:`scan_library_media`
 files and members of photos and reads those that are new or changed: a file at or after the source's
 watermark, or an older one that no stored row (or GPX ledger entry) holds with its size, so a file copied
 in with its old time kept is found and a file already stored is never read again (:func:`_unseen`). A video gets the front's ``capture`` and ``tracks``
-calls and one ``library_videos`` row (no ``photos`` row, no frame decoded) and its embedded track under
-the project's location policy; a GPX file is parsed and stored the same way. A file that did not read
+calls (no frame is decoded) and is registered as a library item (:func:`~src.services.library.video.register.register_videos`:
+one ``photos`` row, its state and its ``library_videos`` facts) with its embedded track under the project's
+location policy; the clip of a Live Photo is a member of its still and never an item. A GPX file is parsed and
+stored the same way. A file that did not read
 (an outage of the reader) is left for the next pass: the source's watermark does not move past it.
 
 Pausable and sliced: after a chunk of files the handler returns :class:`Yield` once its slice ran, and
@@ -35,9 +37,10 @@ from src.clients.photo_path import (
 from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.library_files import orphans_page, photos_after
-from src.db.repos.library_videos import NewVideo, known_videos, upsert_videos
+from src.db.repos.library_videos import KnownVideo, NewVideo, known_videos, upsert_videos
 from src.domain.gps_track import TRACKS_READER_VERSION, GpxRefusedError, parse_gpx, video_clock
 from src.domain.location_policy import apply_location_policy
+from src.domain.video_words import REFUSAL_WORDS
 from src.services.curation.bulk_ingest.folder_scan import (
     LIBRARY_MEDIA_WATERMARK_META,
     MediaEntry,
@@ -59,6 +62,7 @@ from src.services.library.metadata.bundles import (
     recorded_members,
 )
 from src.services.library.metadata.tracks import FileSegments, store_files, store_segments
+from src.services.library.video.register import UNREADABLE, VideoToRegister, register_videos
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
@@ -70,6 +74,7 @@ if TYPE_CHECKING:
 
     from src.clients.photo_path import PhotoPathClient
     from src.domain.capture_metadata import CaptureMetadata
+    from src.domain.content_ref import ContentRef
     from src.domain.gps_track import FileTracks
     from src.services.curation.bulk_ingest.source_queue import SourceQueue
     from src.services.curation.bulk_ingest.sources import IngestSource
@@ -90,6 +95,8 @@ class ScanCounts:
     """What a scan did, by outcome; ``failed`` files are retried by the next pass."""
 
     videos: int = 0
+    duplicates: int = 0
+    unreadable: int = 0
     unchanged: int = 0
     gpx_files: int = 0
     segments: int = 0
@@ -208,6 +215,7 @@ async def _scan_videos(
     project_id: uuid.UUID,
     lock_key: int,
     policy: str,
+    source: str,
     keyed: dict[MediaEntry, str],
     counts: ScanCounts,
 ) -> None:
@@ -229,38 +237,104 @@ async def _scan_videos(
     counts.erased += len(erased)
     todo = [(entry, key) for entry, key in todo if key not in erased]
     reads = await read_videos(client, [(key, entry.size) for entry, key in todo])
+    good = []
+    for (entry, key), read in zip(todo, reads, strict=True):
+        if isinstance(read, PhotoPathError):
+            counts.missing += read.kind == 'not_found'
+            counts.failed += read.kind != 'not_found'
+        else:
+            good.append((entry, key, read))
+    clips = [
+        MemberFile('motion', key, entry.size, read.capture.taken_local) for entry, key, read in good
+    ]
     async with ctx.session() as session:
-        good = []
-        for (entry, key), read in zip(todo, reads, strict=True):
-            if isinstance(read, PhotoPathError):
-                counts.missing += read.kind == 'not_found'
-                counts.failed += read.kind != 'not_found'
-            else:
-                good.append((entry, key, read))
-        clips = [
-            MemberFile('motion', key, entry.size, read.capture.taken_local)
-            for entry, key, read in good
-        ]
         pairs = await link_members(session, project_id, lock_key, clips)
-        counts.linked += sum(key in pairs.linked for _entry, key, _read in good)
-        # the clip of a Live Photo is a member, never a video of its own
-        stored = [(entry, key, read) for entry, key, read in good if key not in pairs.linked]
-        await _store_videos(session, project_id, policy, stored)
-        counts.videos += len(stored)
+    counts.linked += sum(key in pairs.linked for _entry, key, _read in good)
+    # the clip of a Live Photo is a member, never a video of its own
+    stored = [(entry, key, read) for entry, key, read in good if key not in pairs.linked]
+    fresh = [t for t in stored if t[1] not in known]
+    prints = await _fingerprints(client, [key for _entry, key, _read in fresh], counts)
+    async with ctx.session() as session:
+        await _store_videos(
+            session,
+            project_id,
+            lock_key,
+            policy,
+            source,
+            [(t, known[t[1]]) for t in stored if t[1] in known],
+            [(t, prints[t[1]]) for t in fresh if t[1] in prints],
+            counts,
+        )
+
+
+async def _fingerprints(
+    client: PhotoPathClient, keys: Sequence[str], counts: ScanCounts
+) -> dict[str, ContentRef]:
+    """The size, imohash and SHA-256 of the files (the front reads each file whole, so this runs outside any
+    transaction); a file that did not read is counted ``failed`` (``missing``: gone) and left for the next pass."""
+    if not keys:
+        return {}
+    found: dict[str, ContentRef] = {}
+    for key, answer in zip(keys, await client.fingerprint(keys), strict=True):
+        if isinstance(answer, PhotoPathError):
+            counts.missing += answer.kind == 'not_found'
+            counts.failed += answer.kind != 'not_found'
+        else:
+            found[key] = answer
+    return found
 
 
 async def _store_videos(
     session: AsyncSession,
     project_id: uuid.UUID,
+    lock_key: int,
     policy: str,
-    stored: Sequence[tuple[MediaEntry, str, VideoRead]],
+    source: str,
+    changed: Sequence[tuple[tuple[MediaEntry, str, VideoRead], KnownVideo]],
+    fresh: Sequence[tuple[tuple[MediaEntry, str, VideoRead], ContentRef]],
+    counts: ScanCounts,
 ) -> None:
-    """The video rows of a page and their embedded tracks, written as a set."""
-    video_keys = await upsert_videos(
+    """The videos of a page: the new ones registered as library items, the facts of the changed ones
+    replaced on the photo they have, and the embedded tracks of both, written as sets."""
+    registered = await register_videos(
         session,
         project_id,
-        [video_row(key, entry.size, read, policy) for entry, key, read in stored],
+        lock_key,
+        [
+            VideoToRegister(
+                key,
+                str(entry.path),
+                video_row(key, entry.size, read, policy),
+                read.capture,
+                content,
+            )
+            for (entry, key, read), content in fresh
+        ],
+        source=source,
+        policy=policy,
     )
+    video_keys: dict[str, int] = {}
+    for answer in registered:
+        if answer.outcome == 'registered' and answer.video_key is not None:
+            video_keys[answer.key] = answer.video_key
+            counts.videos += 1
+        elif answer.outcome == 'duplicate':
+            counts.duplicates += 1
+        elif answer.reason == UNREADABLE:
+            counts.unreadable += 1
+        else:
+            counts.failed += 1
+    video_keys.update(
+        await upsert_videos(
+            session,
+            project_id,
+            [
+                (known.photo_key, video_row(key, entry.size, read, policy))
+                for (entry, key, read), known in changed
+            ],
+        )
+    )
+    counts.videos += len(changed)
     await store_files(
         session,
         project_id,
@@ -272,7 +346,8 @@ async def _store_videos(
                 read.tracks.device,
                 read.tracks.segments,
             )
-            for entry, key, read in stored
+            for (entry, key, read), _known_or_content in [*changed, *fresh]
+            if key in video_keys
         ],
         policy,
     )
@@ -374,14 +449,15 @@ async def scan_chunk(
     project_id: uuid.UUID,
     lock_key: int,
     policy: str,
+    source: str,
     entries: Sequence[MediaEntry],
 ) -> ScanCounts:
-    """One chunk of the media pass. Reads happen outside any transaction; a chunk's rows are
-    written together."""
+    """One chunk of the media pass (``source`` is the ingest source's tag). Reads happen outside any
+    transaction; a chunk's rows are written together."""
     counts = ScanCounts()
     keyed = await asyncio.to_thread(_keys_of, entries, counts)
     videos = {e: k for e, k in keyed.items() if e.kind == 'video'}
-    await _scan_videos(ctx, client, project_id, lock_key, policy, videos, counts)
+    await _scan_videos(ctx, client, project_id, lock_key, policy, source, videos, counts)
     for entry in keyed:
         if entry.kind == 'track':
             await _scan_gpx(ctx, project_id, policy, entry, counts)
@@ -558,11 +634,12 @@ async def _read_slice(
     project_id: uuid.UUID,
     lock_key: int,
     policy: str,
+    source: str,
     queue: SourceQueue,
     seen_gpx: dict[str, str],
     entries: list[MediaEntry],
 ) -> JobResult | Yield | Paused | None:
-    done = await scan_chunk(ctx, client, project_id, lock_key, policy, entries)
+    done = await scan_chunk(ctx, client, project_id, lock_key, policy, source, entries)
     state.counts.add(done)
     if not (done.failed or done.missing):
         read = {str(e.path): _stamp(e) for e in entries if e.kind == 'track'}
@@ -571,7 +648,15 @@ async def _read_slice(
             await asyncio.to_thread(queue.meta_set, GPX_SEEN_META, seen_gpx)
     await ctx.checkpoint(state.cursor())
     await ctx.progress(state.counts.videos, None, STEP_MEDIA, asdict(state.counts))
-    worked = bool(done.videos or done.gpx_files or done.linked or done.orphans or done.failed)
+    worked = bool(
+        done.videos
+        or done.duplicates
+        or done.unreadable
+        or done.gpx_files
+        or done.linked
+        or done.orphans
+        or done.failed
+    )
     return await _interrupted(ctx, worked=worked)
 
 
@@ -599,7 +684,18 @@ async def _scan_source(
     walk = scan_library_media(
         Path(source.path), should_stop=ctx.cancelled, now=started, stats=stats
     )
-    read = partial(_read_slice, ctx, state, client, project_id, lock_key, policy, queue, seen_gpx)
+    read = partial(
+        _read_slice,
+        ctx,
+        state,
+        client,
+        project_id,
+        lock_key,
+        policy,
+        source.source_tag,
+        queue,
+        seen_gpx,
+    )
     try:
         while page := await asyncio.to_thread(_take, walk, LISTING_PAGE):
             todo = await _unseen(ctx, project_id, page, watermark, seen_gpx)
@@ -638,4 +734,9 @@ async def run(ctx: JobContext) -> JobResult | Yield | Paused:
         state.source_index = len(sources)
         if (stop := await _relink(ctx, state, client, project_id, lock_key, sources)) is not None:
             return stop
-    return JobResult(asdict(state.counts), with_errors=state.counts.failed > 0)
+    summary: dict[str, Any] = asdict(state.counts)
+    if state.counts.unreadable:
+        summary['notes'] = [
+            f'{state.counts.unreadable} videos: {REFUSAL_WORDS[UNREADABLE]}',
+        ]
+    return JobResult(summary, with_errors=state.counts.failed > 0)

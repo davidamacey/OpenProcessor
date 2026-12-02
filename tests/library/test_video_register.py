@@ -1,0 +1,197 @@
+"""A video becomes a library item: one photo row, its state, its facts and its pending ledger rows.
+
+The first group is offline: the writers ``register_videos`` calls are replaced by recorders, so the order of the
+calls and what each is given are proved without a database. The ``db`` group runs the real writers against
+PostgreSQL 18 (pending the wave run).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from src.db.repos.library_videos import NewVideo
+from src.domain.capture_metadata import CaptureMetadata
+from src.domain.content_ref import ContentRef
+from src.services.curation.ingest_index import PhotoStore
+from src.services.library.video import register
+from src.services.library.video.register import (
+    VideoToRegister,
+    displayed_size,
+    new_photo,
+    register_videos,
+)
+
+
+if TYPE_CHECKING:
+    from src.db.repos.photos import NewPhoto
+
+KEY = 'source/media/trip/clip.mp4'
+IMOHASH = 'ab' * 16
+SHA = 'cd' * 32
+
+
+def _row(key: str = KEY, **kw: Any) -> NewVideo:
+    base: dict[str, Any] = {
+        'content_key': key, 'path': key, 'size_bytes': 4096, 'duration_s': 12.5, 'codec': 'avc1',
+        'width': 1920, 'height': 1080, 'capture': None, 'has_track': False, 'start_utc': None,
+        'end_utc': None, 'container': 'mov', 'codec_string': 'avc1.640028', 'audio_codec': None,
+        'bit_depth': 8, 'transfer': None, 'frame_rate': 30.0, 'rotation_deg': 0,
+        'tracks_reader': 'v1',
+    }  # fmt: skip
+    return NewVideo(**{**base, **kw})
+
+
+def _video(key: str = KEY, imohash: str = IMOHASH, **kw: Any) -> VideoToRegister:
+    return VideoToRegister(
+        key=key,
+        identifier=f'/media/{key}',
+        row=_row(key, **kw),
+        capture=CaptureMetadata(exif_status='ok'),
+        content=ContentRef(size=4096, imohash=imohash, sha256=SHA),
+    )
+
+
+def test_the_displayed_size_swaps_a_quarter_turn() -> None:
+    assert displayed_size(_row(rotation_deg=90)) == (1080, 1920)
+    assert displayed_size(_row(rotation_deg=0)) == (1920, 1080)
+
+
+@pytest.mark.parametrize('facts', [{'width': None}, {'height': None}, {'width': 0}])
+def test_a_video_with_no_size_has_no_displayed_size(facts: dict[str, Any]) -> None:
+    assert displayed_size(_row(**facts)) is None
+
+
+def test_the_photo_row_of_a_video_is_a_video_of_one_frame_on_the_video_route() -> None:
+    photo = new_photo(_video(rotation_deg=90), (1080, 1920), 'media_scan')
+
+    assert photo.media_kind == 'video'
+    assert (photo.width, photo.height, photo.frame) == (1080, 1920, 1)
+    assert photo.decode_route == 'video_gpu'
+    assert photo.storage_key == KEY
+    assert photo.imohash == bytes.fromhex(IMOHASH)
+    assert photo.content_sha256 == bytes.fromhex(SHA)
+    assert photo.source == 'media_scan'
+
+
+class _Calls:
+    """Recorders for the writers; ``duplicate`` names an image id the project already holds."""
+
+    def __init__(self, duplicate: dict[str, str] | None = None) -> None:
+        self.events: list[str] = []
+        self.photos: list[NewPhoto] = []
+        self.capture: list[dict[str, Any]] = []
+        self.facts: list[tuple[int, NewVideo]] = []
+        self.ledger: list[Any] = []
+        self.duplicate = duplicate or {}
+
+    async def store_new_photos(self, _s: Any, _p: Any, _k: int, rows: list[NewPhoto]) -> PhotoStore:
+        self.events.append('photos')
+        self.photos = list(rows)
+        stored = {
+            r.image_id: 100 + i for i, r in enumerate(rows) if r.image_id not in self.duplicate
+        }
+        return PhotoStore(
+            stored=stored, duplicate=dict(self.duplicate), taken=set(), raced=set(), lost=set(),
+            unframed=set(),
+        )  # fmt: skip
+
+    async def store_states(self, _s: Any, _p: Any, *, capture: list[dict[str, Any]]) -> None:
+        self.events.append('state')
+        self.capture = capture
+
+    async def upsert_videos(
+        self, _s: Any, _p: Any, videos: list[tuple[int, NewVideo]]
+    ) -> dict[str, int]:
+        self.events.append('facts')
+        self.facts = videos
+        return {v.content_key: 7 for _k, v in videos}
+
+    async def record_ledger(self, _s: Any, _p: Any, entries: list[Any]) -> int:
+        self.events.append('ledger')
+        self.ledger = entries
+        return len(entries)
+
+    async def analyser(self, _s: Any, **_kw: Any) -> int:
+        return 3
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
+    c = _Calls()
+    monkeypatch.setattr(register, 'store_new_photos', c.store_new_photos)
+    monkeypatch.setattr(register, 'store_states', c.store_states)
+    monkeypatch.setattr(register, 'upsert_videos', c.upsert_videos)
+    monkeypatch.setattr(register, 'record_ledger', c.record_ledger)
+    monkeypatch.setattr(register, 'get_or_create_analyser', c.analyser)
+    monkeypatch.setattr(register, 'capture_analyser', lambda _s: c.analyser(_s))
+    return c
+
+
+async def _register(videos: list[VideoToRegister]) -> list[register.Registered]:
+    return await register_videos(None, None, 1, videos, source='media_scan', policy='store')  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_video_is_stored_through_the_one_photo_writer_then_its_state_facts_and_ledger(
+    calls: _Calls,
+) -> None:
+    [answer] = await _register([_video()])
+
+    assert calls.events == ['photos', 'state', 'facts', 'ledger']
+    assert answer.outcome == 'registered'
+    assert (answer.photo_key, answer.video_key) == (100, 7)
+    assert answer.image_id == calls.photos[0].image_id
+    assert [photo_key for photo_key, _row_ in calls.facts] == [100]
+    assert [r['photo_key'] for r in calls.capture] == [100]
+
+
+@pytest.mark.asyncio
+async def test_the_analysis_ledger_row_is_pending_and_the_capture_row_done(calls: _Calls) -> None:
+    await _register([_video()])
+
+    by_kind = {e.kind: e.state for e in calls.ledger}
+    assert by_kind == {'capture_parser': 'done', 'video_analysis': 'pending'}
+    assert {e.photo_key for e in calls.ledger} == {100}
+
+
+@pytest.mark.asyncio
+async def test_a_video_with_no_size_is_refused_and_stores_nothing(calls: _Calls) -> None:
+    [answer] = await _register([_video(width=None)])
+
+    assert (answer.outcome, answer.reason) == ('refused', 'video_unreadable')
+    assert calls.photos == []
+    assert calls.facts == []
+
+
+@pytest.mark.asyncio
+async def test_a_duplicate_answers_the_held_image_and_writes_no_facts(calls: _Calls) -> None:
+    held = new_photo(_video(), (1920, 1080), 'media_scan').image_id
+    calls.duplicate = {held: 'f' * 32}
+
+    [answer] = await _register([_video()])
+
+    assert (answer.outcome, answer.image_id) == ('duplicate', 'f' * 32)
+    assert calls.facts == []
+    assert [e for e in calls.ledger if e.kind == 'video_analysis'] == []
+
+
+@pytest.mark.asyncio
+async def test_each_video_of_a_call_gets_its_own_answer_in_order(calls: _Calls) -> None:
+    videos = [
+        _video('source/a.mp4', 'aa' * 16),
+        _video('source/b.mp4', 'bb' * 16, height=None),
+        _video('source/c.mp4', 'cc' * 16),
+    ]
+
+    answers = await _register(videos)
+
+    assert [(a.key, a.outcome) for a in answers] == [
+        ('source/a.mp4', 'registered'),
+        ('source/b.mp4', 'refused'),
+        ('source/c.mp4', 'registered'),
+    ]
+    assert [p.media_kind for p in calls.photos] == ['video', 'video']
+    assert dataclasses.is_dataclass(answers[0])
