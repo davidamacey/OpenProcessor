@@ -13,6 +13,7 @@ SOURCE_LABELS: Final[Mapping[str, str]] = {
     'takeout': 'Google Takeout',
     'immich': 'Immich',
     'apple_photos': 'Apple Photos',
+    'phone': 'Phone',
 }
 SUBJECT_LABELS: Final[Mapping[str, str]] = {
     'photo': 'Photo',

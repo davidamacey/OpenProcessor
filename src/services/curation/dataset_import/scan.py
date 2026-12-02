@@ -274,14 +274,14 @@ def _scan_once(
 def front_keys(images: list[Path]) -> list[tuple[Path, str]]:
     """``(image, file key)`` of each image the front can name; an image under no mounted root
     (for example one only readable under the export root) has no key and stays unsized."""
-    from src.clients import photo_path
+    from src.clients import photo_path_keys
     from src.clients.storage.roots import RootNotConfiguredError
 
     keyed: list[tuple[Path, str]] = []
     for image in images:
         try:
-            keyed.append((image, photo_path.file_key(str(image))))
-        except (photo_path.UnservablePathError, RootNotConfiguredError):
+            keyed.append((image, photo_path_keys.file_key(str(image))))
+        except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
             continue
     return keyed
 
@@ -289,7 +289,7 @@ def front_keys(images: list[Path]) -> list[tuple[Path, str]]:
 async def _fill_sizes(sizes: ImageSizes) -> None:
     """One ``fingerprint`` call for every image a reader asked the size of; an image the front
     cannot read stays unknown, and the reader reports it as ``image_unreadable``."""
-    from src.clients import photo_path
+    from src.clients import photo_path, photo_path_answers
 
     keyed = await asyncio.to_thread(front_keys, list(sizes.wanted))
     if not keyed:
@@ -298,7 +298,7 @@ async def _fill_sizes(sizes: ImageSizes) -> None:
         [key for _, key in keyed], dimensions=True
     )
     for (image, _key), answer in zip(keyed, answers, strict=True):
-        if isinstance(answer, photo_path.Fingerprint):
+        if isinstance(answer, photo_path_answers.Fingerprint):
             sizes.known[image] = (answer.width, answer.height)
 
 

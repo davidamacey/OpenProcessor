@@ -27,7 +27,7 @@ EXPECTED = {
     'BackupRuns',
     'RestorePoint',
     'RestorePoints',
-    'VerifyRequest',
+    'BackupVerifyRequest',
     'BackupVerifyResult',
     'RestoreRequest',
     'KeptDatabase',

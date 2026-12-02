@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Response
 
-from src.clients.photo_path import in_bucket
+from src.clients.photo_path_keys import in_bucket
 from src.core.store_response import store_response
 from src.domain import accel_paths
 from src.domain.stored_file import StoredFile

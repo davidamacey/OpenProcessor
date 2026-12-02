@@ -15,7 +15,7 @@ import pytest
 from _embedding_registry_fake import new_space
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.curation import ingest_index, item_embed_inline
 from src.services.curation.ingest_finish import PhotoJob, finish_photos

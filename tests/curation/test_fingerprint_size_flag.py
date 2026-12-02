@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from curation.reprocess_fixtures import jpeg_bytes
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.domain.content_ref import ContentRef
 from src.services.curation.derived_files import DerivedPhoto, _source_file
 from src.services.curation.engine_detect import oriented_size, photo_file_for_path
@@ -62,7 +62,7 @@ async def test_a_photo_row_with_its_content_asks_the_front_for_nothing(photo_fro
 @pytest.mark.asyncio
 async def test_a_photo_row_without_content_is_fingerprinted_once(photo_front: Any) -> None:
     path = photo_front.put('a.jpg', jpeg_bytes((40, 30)))
-    photo = DerivedPhoto('ab' * 16, path, storage_key=photo_path.file_key(path))
+    photo = DerivedPhoto('ab' * 16, path, storage_key=photo_path_keys.file_key(path))
 
     file = await _source_file(photo)
 

@@ -245,7 +245,7 @@ def test_sizes_are_the_fronts_answers_in_batched_fingerprint_calls(
 def test_a_file_the_front_cannot_read_is_counted_unreadable(
     tmp_path: Path, front: PhotoFront, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.clients.photo_path import PhotoPathError
+    from src.clients.photo_path_errors import PhotoPathError
 
     root = _folder(tmp_path)
     real = front.fingerprint
@@ -265,7 +265,7 @@ def test_a_file_the_front_cannot_read_is_counted_unreadable(
 def test_a_front_that_cannot_answer_fails_the_preview_it_guesses_no_sizes(
     tmp_path: Path, front: PhotoFront, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.clients.photo_path import PhotoPathUnavailableError
+    from src.clients.photo_path_errors import PhotoPathUnavailableError
     from src.core.exceptions import EngineUnavailableError
 
     root = _folder(tmp_path)

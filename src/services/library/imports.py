@@ -2,7 +2,10 @@
 
 The import scripts (``scripts/library/import_takeout.py``, ``import_immich.py``) run outside the product,
 because those formats change. They put each file in through the product's own ingest routes, then send what
-the source knows about it, 500 items at a time, to ``POST {L}/imports/{kind}/batch``. :func:`apply_batch` is
+the source knows about it, 500 items at a time, to ``POST {L}/imports/{kind}/batch``. The phone app is the
+kind ``phone``: its ``source_ref`` is ``<device id>/<local ref>`` and it sends the capture time and place
+PhotoKit has, the favourite flag, the album names and the caption, which fold as any source's do (the actor
+is ``import:phone``, below a person's edit). :func:`apply_batch` is
 that route's body.
 
 **One transaction per batch, one operation.** The items' rows are inserted first (``INSERT ... ON CONFLICT DO

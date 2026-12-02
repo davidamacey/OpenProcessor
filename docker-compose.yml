@@ -404,6 +404,10 @@ services:
       # Internal listener for Python's photo-path calls; never published.
       - OP_API_INTERNAL_LISTEN=0.0.0.0:8001
       - OP_LANDING_ROOT=/data/store/landing
+      # Where a finished phone upload sits before adopt_upload moves it into landing: the same volume
+      # as landing (a rename), the folder phone-upload's -upload-dir names. The front refuses an empty value,
+      # so the default is spelled out here.
+      - OP_PHONE_UPLOAD_ROOT=${OP_PHONE_UPLOAD_ROOT:-/data/store/phone-uploads}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -673,6 +677,92 @@ services:
     networks:
       - triton_net
 
+  # The phone's resumable upload server: tusd (MIT), the tus project's reference server. It has its own
+  # port because nginx does not forward the IETF draft's 104 interim response, which Apple's URLSession
+  # sends and expects (chapter 16, INTERFACE section 7). It stores nothing of ours: its blocking hooks
+  # call api-py (/internal/phone/v1/upload_hooks) with the client's Authorization forwarded, and when the
+  # last byte is in, pre-finish moves the file into landing and ingests it before tusd answers.
+  # The folder is on the store volume (the same file system as landing, so the move is a rename), made
+  # by volumes-init; tusd runs as the same user as the front, which can therefore remove from it.
+  # Flags: https://tus.github.io/tusd/getting-started/configuration/ and
+  # https://tus.github.io/tusd/advanced-topics/hooks/ (tusd v2.10.4 cmd/tusd/cli/flags.go):
+  #   -hooks-enabled-events lists pre-finish: it is off by default.
+  #   -hooks-http-timeout 90s: pre-finish adopts and ingests a file of up to 400 MB (the default is 15 s);
+  #   -hooks-http-retry 0: a retried pre-finish would run the adopt and the ingest twice;
+  #   -network-timeout 120s: the default 60 s would cut the final PATCH while the hook runs;
+  #   -disable-download: an upload URL is a capability, it must never serve the file back;
+  #   -disable-cors: a native app is no browser.
+  # TLS: a certificate and key under ${OP_SECRETS_DIR}/tls (chapter 13's files) are served by tusd itself.
+  # Without them tusd speaks plain http and the container refuses to start unless the port is published
+  # on loopback only.
+  # The image is pinned by digest (the index of tusproject/tusd:v2.10.4, read from the registry).
+  phone-upload:
+    init: true
+    image: tusproject/tusd:v2.10.4@sha256:ec682f1113ec5a2855fd537a8c8316a6cef6060c945272396e5199a231693027
+    logging: *default-logging
+    restart: always
+    mem_reservation: 64m
+    # The installing user, like the store's other writers: the folder volumes-init made is theirs.
+    user: "${OP_UID:-1000}:${OP_GID:-1000}"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        tls=""
+        if [ -s /run/secrets/op_tls/fullchain.pem ] && [ -s /run/secrets/op_tls/privkey.pem ]; then
+          tls="-tls-certificate /run/secrets/op_tls/fullchain.pem -tls-key /run/secrets/op_tls/privkey.pem"
+        else
+          case "$${OP_PHONE_UPLOAD_PUBLISH_ADDRESS:-}" in
+            127.*|localhost|::1|'[::1]') ;;
+            *) echo "phone-upload: refusing to start: no TLS files under secrets/tls and the port is published on '$${OP_PHONE_UPLOAD_PUBLISH_ADDRESS:-}', not loopback. Add fullchain.pem and privkey.pem, or unset OP_BIND_ADDRESS." >&2; exit 1 ;;
+          esac
+        fi
+        exec tusd "$$@" $$tls
+      - phone-upload
+    command:
+      - -port=4617
+      - -base-path=/phone/v1/uploads/
+      - -upload-dir=${OP_PHONE_UPLOAD_ROOT:-/data/store/phone-uploads}
+      - -enable-experimental-protocol
+      - -hooks-http=http://api-py:4613/internal/phone/v1/upload_hooks
+      - -hooks-http-forward-headers=Authorization
+      - -hooks-http-timeout=90s
+      - -hooks-http-retry=0
+      - -hooks-enabled-events=pre-create,pre-finish,post-terminate
+      - -max-size=${OP_PHONE_UPLOAD_MAX_BYTES:-0}
+      - -network-timeout=120s
+      - -disable-download
+      - -disable-cors
+    environment:
+      OP_PHONE_UPLOAD_PUBLISH_ADDRESS: ${OP_BIND_ADDRESS:-127.0.0.1}
+    ports:
+      - '${OP_BIND_ADDRESS:-127.0.0.1}:${PHONE_UPLOAD_PORT:-4617}:4617'
+    volumes:
+      - openprocessor-store:/data/store
+      # fullchain.pem and privkey.pem, the files Cropwright's nginx serves with (chapter 13).
+      - ${OP_SECRETS_DIR:-./secrets}/tls:/run/secrets/op_tls:ro
+    healthcheck:
+      # tusd's own metrics page (-expose-metrics is on by default), over http or, with TLS, https.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4617/metrics || wget -q -O /dev/null --no-check-certificate https://127.0.0.1:4617/metrics"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      volumes-init:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    networks:
+      - triton_net
+
   # ===================================================================
   # Control plane (B2): Postgres (all relational state), Valkey (the Celery broker) and the
   # Celery services. Passwords are files under ./secrets (mode 600, created by the installer
@@ -818,7 +908,7 @@ services:
     command:
       - sh
       - -c
-      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /var/lib/openprocessor/maintenance /data/store/landing
+      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /var/lib/openprocessor/maintenance /data/store/landing /data/store/phone-uploads
     volumes:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
@@ -1071,6 +1161,15 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
+      # The one folder it may write in the store: op.periodic.phone_upload_sweep removes what unfinished phone
+      # uploads left in tusd's folder (tusd has no expiry of its own). A subpath mount over the read-only
+      # store, so nothing else under /data/store becomes writable here. Another OP_PHONE_UPLOAD_ROOT is not mounted
+      # here: the sweep then fails loudly instead of sweeping nothing.
+      - type: volume
+        source: openprocessor-store
+        target: /data/store/phone-uploads
+        volume:
+          subpath: phone-uploads
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data

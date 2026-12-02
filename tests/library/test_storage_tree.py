@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathError, PhotoPathRefusedError
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathRefusedError
 from src.db.repos import storage_tree_links as repo
 from src.services.library import storage_tree as service
 from src.tasks.runtime.context import JobResult

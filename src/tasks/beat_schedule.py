@@ -25,6 +25,7 @@ JOB_STATS_INTERVAL_S = 30
 VLM_STAGING_SWEEP_INTERVAL_S = 15 * 60
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
+PHONE_UPLOAD_SWEEP_INTERVAL_S = 24 * 60 * 60
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
 SERVING_INVENTORY_INTERVAL_S = 60
@@ -58,6 +59,8 @@ HOURLY_EXPIRES_S = 60 * 60
 BACKUP_TICK_S = 10 * 60
 BACKUP_MAINTENANCE_TICK_S = 60
 """The restore's stall tick: a stalled executor is sent again within a minute of ``EXECUTOR_STALL_S``."""
+PHONE_SYNC_PRUNE_INTERVAL_S = 24 * 60 * 60
+PHONE_MARKS_RECONCILE_INTERVAL_S = 24 * 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -90,6 +93,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['upload_sweep'] = _every('op.periodic.upload_sweep', UPLOAD_SWEEP_INTERVAL_S)
     schedule['direct_upload_sweep'] = _every(
         'op.periodic.direct_upload_sweep', DIRECT_UPLOAD_SWEEP_INTERVAL_S
+    )
+    schedule['phone_upload_sweep'] = _every(
+        'op.periodic.phone_upload_sweep', PHONE_UPLOAD_SWEEP_INTERVAL_S
     )
     schedule['serving_inventory'] = _every(
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
@@ -162,6 +168,12 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
+    )
+    schedule['phone_sync_prune'] = _every(
+        'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S
+    )
+    schedule['phone_marks_reconcile'] = _every(
+        'op.periodic.phone_marks_reconcile', PHONE_MARKS_RECONCILE_INTERVAL_S
     )
     return schedule
 

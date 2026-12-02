@@ -1,0 +1,232 @@
+//! The upload queue: one row per resource to send, with the back-off of its retries.
+
+use rusqlite::{Connection, OptionalExtension, params};
+
+use super::StoreError;
+use super::assets::{AssetKey, ResourceKind, UploadRole};
+
+/// The first retry waits this many seconds; each failure doubles it.
+pub const BACKOFF_BASE_SECS: i64 = 30;
+/// A retry never waits longer than this.
+pub const BACKOFF_CAP_SECS: i64 = 3600;
+
+/// How long to wait after `attempts` failures (`attempts >= 1`): 30 s, 60 s, 120 s and so on,
+/// capped at one hour.
+#[must_use]
+pub fn backoff_secs(attempts: u32) -> i64 {
+    let doublings = attempts.saturating_sub(1).min(20);
+    (BACKOFF_BASE_SECS << doublings).min(BACKOFF_CAP_SECS)
+}
+
+/// Where an upload is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadState {
+    /// Waiting for its turn (or for its back-off to pass).
+    Queued,
+    /// The shell's session is sending it.
+    InFlight,
+    /// Sent and accepted.
+    Done,
+}
+
+impl UploadState {
+    fn parse(word: &str) -> Option<Self> {
+        Some(match word {
+            "queued" => Self::Queued,
+            "in_flight" => Self::InFlight,
+            "done" => Self::Done,
+            _ => return None,
+        })
+    }
+}
+
+/// A stored upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadRow {
+    /// The resource it sends.
+    pub key: AssetKey,
+    /// Where it is.
+    pub state: UploadState,
+    /// How many times it failed.
+    pub attempts: u32,
+    /// Seconds since the epoch before which it is not tried again.
+    pub next_attempt_at: i64,
+    /// The last failure.
+    pub last_error: Option<String>,
+}
+
+/// An upload that may start now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueUpload {
+    /// The resource to send.
+    pub key: AssetKey,
+    /// Its role (`OP-Role`).
+    pub role: UploadRole,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its image id as the core derived it.
+    pub image_id: String,
+    /// Its SHA-256 in hex (`OP-Sha256`).
+    pub sha256: String,
+    /// For a member, the image id of its original (`OP-Of`).
+    pub of_image_id: Option<String>,
+    /// How many times it failed before.
+    pub attempts: u32,
+}
+
+/// Put a resource in the queue (again): queued, no failures, due now.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn enqueue(conn: &Connection, key: &AssetKey) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO uploads (local_ref, resource_kind, state) VALUES (?1, ?2, 'queued')
+         ON CONFLICT (local_ref, resource_kind) DO UPDATE SET
+             state = 'queued', attempts = 0, next_attempt_at = 0, last_error = NULL",
+        params![key.local_ref, key.kind.as_str()],
+    )?;
+    Ok(())
+}
+
+/// One upload.
+///
+/// # Errors
+///
+/// A SQLite error, or [`StoreError::Unknown`].
+pub fn get(conn: &Connection, key: &AssetKey) -> Result<Option<UploadRow>, StoreError> {
+    let row = conn
+        .query_row(
+            "SELECT state, attempts, next_attempt_at, last_error FROM uploads
+             WHERE local_ref = ?1 AND resource_kind = ?2",
+            params![key.local_ref, key.kind.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    row.map(|(state, attempts, next_attempt_at, last_error)| {
+        let state = UploadState::parse(&state).ok_or(StoreError::Unknown {
+            what: "upload state",
+            value: state,
+        })?;
+        Ok(UploadRow {
+            key: key.clone(),
+            state,
+            attempts,
+            next_attempt_at,
+            last_error,
+        })
+    })
+    .transpose()
+}
+
+/// Set the state of a queued or running upload.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn set_state(conn: &Connection, key: &AssetKey, state: UploadState) -> Result<(), StoreError> {
+    let word = match state {
+        UploadState::Queued => "queued",
+        UploadState::InFlight => "in_flight",
+        UploadState::Done => "done",
+    };
+    conn.execute(
+        "UPDATE uploads SET state = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
+        params![key.local_ref, key.kind.as_str(), word],
+    )?;
+    Ok(())
+}
+
+/// Record a failure: back to the queue, one more attempt, due after the back-off. Returns when.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn record_failure(
+    conn: &Connection,
+    key: &AssetKey,
+    now: i64,
+    error: &str,
+) -> Result<i64, StoreError> {
+    let attempts: u32 = conn.query_row(
+        "SELECT attempts FROM uploads WHERE local_ref = ?1 AND resource_kind = ?2",
+        params![key.local_ref, key.kind.as_str()],
+        |row| row.get(0),
+    )?;
+    let attempts = attempts.saturating_add(1);
+    let due = now.saturating_add(backoff_secs(attempts));
+    conn.execute(
+        "UPDATE uploads SET state = 'queued', attempts = ?3, next_attempt_at = ?4, last_error = ?5
+         WHERE local_ref = ?1 AND resource_kind = ?2",
+        params![key.local_ref, key.kind.as_str(), attempts, due, error],
+    )?;
+    Ok(due)
+}
+
+/// The statement of [`due`] (`?1` the time, `?2` the limit), public so a test can ask SQLite for
+/// its query plan.
+pub const DUE_SQL: &str =
+    "SELECT a.local_ref, a.resource_kind, a.size, a.image_id, a.sha256, u.attempts,
+                o.image_id
+         FROM uploads u
+         JOIN local_assets a ON a.local_ref = u.local_ref AND a.resource_kind = u.resource_kind
+         LEFT JOIN local_assets o ON o.local_ref = a.local_ref
+                                 AND o.resource_kind IN ('photo', 'video')
+         WHERE u.state = 'queued' AND u.next_attempt_at <= ?1 AND a.state = 'absent'
+           AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
+                OR (o.image_id IS NOT NULL AND o.state <> 'server_deleted'))
+         ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),
+                  a.created_ms, a.local_ref, a.resource_kind
+         LIMIT ?2";
+
+/// The queued uploads that are due at `now`, originals before members, oldest asset first. A
+/// member is listed only once its original has an image id (it is sent with `OP-Of`), and never
+/// when its asset was erased on the server.
+///
+/// # Errors
+///
+/// A SQLite error, or [`StoreError::Unknown`].
+pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, StoreError> {
+    let mut stmt = conn.prepare(DUE_SQL)?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt.query_map(params![now, limit], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            row.get::<_, u32>(5)?,
+            row.get::<_, Option<String>>(6)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (local_ref, kind, size, image_id, sha256, attempts, original) = row?;
+        let kind = ResourceKind::parse(&kind).ok_or(StoreError::Unknown {
+            what: "resource kind",
+            value: kind,
+        })?;
+        let (Some(image_id), Some(sha256)) = (image_id, sha256) else {
+            continue;
+        };
+        let role = kind.role();
+        out.push(DueUpload {
+            key: AssetKey { local_ref, kind },
+            role,
+            size: u64::try_from(size).unwrap_or(0),
+            image_id,
+            sha256,
+            of_image_id: (role != UploadRole::Original).then_some(original).flatten(),
+            attempts,
+        });
+    }
+    Ok(out)
+}

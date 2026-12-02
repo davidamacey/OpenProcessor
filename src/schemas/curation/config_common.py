@@ -300,6 +300,17 @@ ErrorCode = Literal[
     'share_picture_busy',
     'share_upload_limit',
     'share_comment_refused',
+    # the phone app (`upload_too_large` above is also its code; `quota_exceeded` is chapter 13's, reused)
+    'device_not_found',
+    'sync_type_unknown',
+    'photo_withheld',
+    'digest_mismatch',
+    'upload_role_invalid',
+    'upload_original_unknown',
+    'library_not_writable',
+    'credential_refused',
+    'device_code_invalid',
+    'quota_exceeded',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

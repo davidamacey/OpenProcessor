@@ -86,3 +86,9 @@ RESTORE_SWAP = 110
 # lane L-TP; the job itself is one at a time by its exclusive group). 94 to 96 and 110 are taken by the other
 # chapters' lines; 97 is the first free number above them, and 100 is left unused.
 LIBRARY_VIDEO_PREPARE = 97
+# pg_try_advisory_xact_lock(101, <project lock_key>): the daily prune of one library's phone sync tombstones
+# (chapter 16, lane L-SF).
+PHONE_SYNC_PRUNE = 101
+# pg_try_advisory_xact_lock(102, <project lock_key>): the daily tick that starts the phone marks reconcile of one
+# library (chapter 16, lane L-SF; the job itself is one per library per day by its idempotency key).
+PHONE_MARKS_RECONCILE = 102

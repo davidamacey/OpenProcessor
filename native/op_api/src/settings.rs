@@ -24,6 +24,7 @@ use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
 
 use crate::middleware::maintenance::MaintenanceSettings;
+use crate::photo_path::adopt_upload::AdoptSettings;
 use crate::photo_path::land::LandSettings;
 use crate::upload::PyCallSettings;
 
@@ -168,6 +169,8 @@ pub struct ApiSettings {
     pub land: LandSettings,
     /// The maintenance file and the rules for what a restore refuses.
     pub maintenance: MaintenanceSettings,
+    /// The folder of finished phone uploads.
+    pub adopt: AdoptSettings,
 }
 
 impl ApiSettings {
@@ -220,6 +223,7 @@ impl ApiSettings {
             py_call: PyCallSettings::from_env(env)?,
             land: LandSettings::from_env(env)?,
             maintenance: MaintenanceSettings::from_env(env)?,
+            adopt: AdoptSettings::from_env(env)?,
         })
     }
 }

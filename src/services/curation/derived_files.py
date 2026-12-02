@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
@@ -151,9 +151,9 @@ async def _poster_file(photo: DerivedPhoto) -> PhotoFile:
 async def _fingerprinted(photo: DerivedPhoto, key: str) -> PhotoFile:
     try:
         [answer] = await photo_path.get_photo_path_client().fingerprint([key])
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
-    if isinstance(answer, photo_path.PhotoPathError):
+    if isinstance(answer, photo_path_errors.PhotoPathError):
         if answer.kind == 'not_found':
             raise FileNotFoundError(photo.image_path)
         raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
@@ -166,15 +166,15 @@ async def _source_file(photo: DerivedPhoto) -> PhotoFile:
     if photo.media_kind == 'video':
         return await _poster_file(photo)
     try:
-        key = photo.storage_key or photo_path.file_key(photo.image_path)
+        key = photo.storage_key or photo_path_keys.file_key(photo.image_path)
         if photo.content is not None:
             return PhotoFile(key, photo.content)
         [answer] = await photo_path.get_photo_path_client().fingerprint([key])
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
-    except photo_path.UnservablePathError as exc:
+    except photo_path_keys.UnservablePathError as exc:
         raise FileNotFoundError(photo.image_path) from exc
-    if isinstance(answer, photo_path.PhotoPathError):
+    if isinstance(answer, photo_path_errors.PhotoPathError):
         if answer.kind == 'not_found':
             raise FileNotFoundError(photo.image_path)
         raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')

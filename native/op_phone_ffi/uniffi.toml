@@ -1,0 +1,13 @@
+# Swift module names (https://mozilla.github.io/uniffi-rs/latest/swift/configuration.html): the Swift
+# file imports `OPPhoneCoreFFI`, the C module of the xcframework; the app imports nothing but the
+# generated `OPPhoneCore.swift`, which is compiled into it.
+[bindings.swift]
+module_name = "OPPhoneCore"
+ffi_module_name = "OPPhoneCoreFFI"
+ffi_module_filename = "OPPhoneCoreFFI"
+generate_immutable_records = true
+
+# The Kotlin package of chapter 17's Android app.
+[bindings.kotlin]
+package_name = "io.github.davidamacey.cropwright.core"
+cdylib_name = "op_phone_ffi"

@@ -32,6 +32,8 @@
     "MIGRATE": 2,
     "NEAR_DUP_RESCORE": 17,
     "OPEN_VOCAB_SWEEP": 11,
+    "PHONE_MARKS_RECONCILE": 102,
+    "PHONE_SYNC_PRUNE": 101,
     "PROJECT_SIZE_RECONCILE": 21,
     "REAPER": 16,
     "REGION_TEXT_VOTE_SWEEP": 67,
@@ -1517,6 +1519,24 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.families_c.open_vocab_drain"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": null,
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": true,
+      "max_attempts": 3,
+      "max_queue_wait_s": 21600,
+      "name": "phone_marks_rule",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.phone.marks_rule"
     },
     {
       "auto_resume": false,

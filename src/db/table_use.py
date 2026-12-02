@@ -560,4 +560,29 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the output routes and the file route; the sweep of superseded and stale files removes the stored file and sets file_deleted_at (lane L-PX); a project delete cascades the row',
         'chapter 12',
     ),
+    'phone_devices': (
+        'the device connect and the device report (lanes L-DC, L-DV)',
+        'the Phones list, the phone config and the feed (lanes L-DV, L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_checkpoints': (
+        'the feed acks (lane L-SF)',
+        'the feed, which resumes after them (lane L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_marks': (
+        'the marking triggers (lane B16), the rule-change job and the prune (lane L-SF)',
+        'the feed (lane L-SF)',
+        'chapter 16',
+    ),
+    'phone_connect_codes': (
+        'the device connect route (lane L-DC)',
+        'the device token route and the expiry sweep (lanes L-DC, L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_floors': (
+        'the prune and the restore settle (lane L-SF)',
+        'the feed, which resets a checkpoint below the floor (lane L-SF)',
+        'chapter 16',
+    ),
 }

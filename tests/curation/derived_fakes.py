@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.clients.frame_engine import EngineAnswer
 from src.domain import derived_keys, frame_engine_wire as wire
 
@@ -95,7 +95,7 @@ class CuttingDerivedEngine(FakeDerivedEngine):
     ) -> EngineAnswer | EngineFailure:
         answer = await super().__call__(pool, photo, plan, boxes, caller=caller, derived=derived)
         if isinstance(answer, EngineAnswer):
-            with Image.open(photo_path.key_path(photo.key)) as source:
+            with Image.open(photo_path_keys.key_path(photo.key)) as source:
                 frame = source.convert('RGB')
             for cut in derived.cuts:
                 folder = derived_folder(self.store, 'crops', derived.image_id, derived.project_key)

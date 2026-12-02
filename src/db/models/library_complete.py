@@ -38,7 +38,7 @@ HEALTH_KINDS = (
     'orphan_derived',
     'root_unmounted',
 )
-IMPORT_SOURCE_KINDS = ('takeout', 'immich', 'apple_photos')
+IMPORT_SOURCE_KINDS = ('takeout', 'immich', 'apple_photos', 'phone')
 IMPORT_SUBJECT_KINDS = ('photo', 'album', 'person')
 
 
@@ -117,9 +117,10 @@ class LibraryStatistics(Base):
 
 
 class LibraryImportItem(Base):
-    """One item a person brought in from another library (``takeout``, ``immich``), with the values that
-    import sent (``fields``), which a re-run compares against. I1 is the idempotent upsert by the primary
-    key; the two partial indexes serve the erasure of a photo or a person."""
+    """One item a person brought in from another library or a phone (``takeout``, ``immich``,
+    ``phone``), with the values that import sent (``fields``), which a re-run compares against. I1 is
+    the idempotent upsert by the primary key; the two partial indexes serve the erasure of a photo or
+    a person."""
 
     __tablename__ = 'library_import_items'
     __table_args__ = (

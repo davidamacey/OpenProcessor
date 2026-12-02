@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.job_rows import sql
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 
 from .record_job import Job
 from .record_seed import located
@@ -41,7 +41,7 @@ async def test_a_dataset_import_file_is_placed_in_the_targets_upload_folder(
     await world.add_image('file-a', seed=5, uploaded=True, items=[{'bbox': BOX, 'cls': 'car'}])
     (source_key,) = _storage_keys(world, 'file-a')
     assert source_key.startswith('source/project_state/file-a/uploads/')
-    source_file = photo_path.key_path(source_key)
+    source_file = photo_path_keys.key_path(source_key)
 
     job = Job(world, ['file-a'], 'file-t', ['car'])
     await job.start()
@@ -49,7 +49,7 @@ async def test_a_dataset_import_file_is_placed_in_the_targets_upload_folder(
 
     assert result.counts['files_linked'] + result.counts['files_copied'] == 1  # D-Q1: no refusal
     (target_key,) = _storage_keys(world, 'file-t')
-    placed = photo_path.key_path(target_key)
+    placed = photo_path_keys.key_path(target_key)
     folder = world.records['file-t'].resources.upload_root / 'combined' / 'file-a'
     assert placed.is_relative_to(folder)
     assert placed.read_bytes() == source_file.read_bytes()

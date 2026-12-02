@@ -200,7 +200,7 @@ class BackupTargetPatch(LibraryWire):
 # --- runs, verify, restore points -------------------------------------------------------
 
 
-class VerifyRequest(LibraryWire):
+class BackupVerifyRequest(LibraryWire):
     """``POST /curation/backup/targets/{target_id}/verify``: check one restore point, or the newest."""
 
     model_config = example(run_id=None)

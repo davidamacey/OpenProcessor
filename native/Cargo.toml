@@ -14,6 +14,8 @@ members = [
     "op_local_file",
     "op_media",
     "op_print",
+    "op_phone_core",
+    "op_phone_ffi",
     "op_server",
     "op_storage",
     "op_upload_loadgen",
@@ -61,10 +63,12 @@ protox = "=0.10.0"
 rcgen = { version = "=0.14.10", default-features = false }
 regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false }
+rusqlite = { version = "=0.43.0", default-features = false }
 rustix = "=1.1.6"
 rustls = { version = "=0.23.46", default-features = false }
 rustls-platform-verifier = "=0.7.1"
 rustybuzz = "=0.20.1"
+schemars = { version = "=1.2.3", default-features = false }
 serde = "=1.0.229"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
@@ -90,7 +94,13 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false }
 turbojpeg = { version = "=1.5.1", default-features = false }
 turbojpeg-sys = { version = "=1.2.0", default-features = false }
+# The tus 1.0 client of the phone core (https://docs.rs/tus-uploader/0.1.0/); the transport is ours.
+tus-uploader = { version = "=0.1.0", default-features = false }
 unicode-general-category = "=1.1.0"
+# The phone core's foreign-function layer: proc-macro interfaces and Swift/Kotlin bindings from a built
+# library (https://mozilla.github.io/uniffi-rs/latest/). Default features stay on: `macro-scaffolding` writes the C entry points and
+# `cargo-metadata` lets the bindgen find uniffi.toml; `tokio` is set by the one member that exports async.
+uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
 xmp-writer = "=0.3.3"
 

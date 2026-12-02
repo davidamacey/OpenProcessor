@@ -160,6 +160,13 @@ from src.db.models.near_dup import (
     NearDupRun,
 )
 from src.db.models.ops import PrivacyPurge, UpgradeRun
+from src.db.models.phone import (
+    PhoneConnectCode,
+    PhoneDevice,
+    PhoneSyncCheckpoint,
+    PhoneSyncFloor,
+    PhoneSyncMark,
+)
 from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
 from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
 from src.db.models.region_text import RegionTextRun
@@ -303,6 +310,11 @@ __all__ = [
     'OrphanFile',
     'PartitionCluster',
     'PersonDetail',
+    'PhoneConnectCode',
+    'PhoneDevice',
+    'PhoneSyncCheckpoint',
+    'PhoneSyncFloor',
+    'PhoneSyncMark',
     'Photo',
     'PhotoCapture',
     'PhotoCounts',

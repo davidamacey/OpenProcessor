@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.core.logging import get_logger
 from src.services.curation.engine_detect import (
     detect_file,
@@ -39,7 +39,7 @@ async def redetect_image(service: CurationIngestService, photo: StoredPhoto) -> 
     """Re-detect one stored photo. Returns ``{'refreshed', 'created', 'removed'}`` (the photo's items
     the run found again, made new, and the ones left with no detection or claim); raises on a photo
     the engine cannot read."""
-    path = photo_path.kept_location(photo.storage_key)
+    path = photo_path_keys.kept_location(photo.storage_key)
     file = await photo_file_for_key(photo.storage_key)
     if file is None:
         raise ValueError(f'the stored photo is not readable: {photo.storage_key!r}')

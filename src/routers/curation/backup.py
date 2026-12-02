@@ -28,10 +28,10 @@ from src.schemas.curation.backup import (
     BackupRuns,
     BackupTarget,
     BackupTargetPatch,
+    BackupVerifyRequest,
     MaintenanceState,
     RestorePoints,
     RestoreRequest,
-    VerifyRequest,
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
@@ -111,7 +111,7 @@ async def run_backup_now(session: DbSessionDep, target_id: str) -> JobRefWire:
     '/backup/targets/{target_id}/verify', response_model=JobRefWire, status_code=202, tags=[TAG]
 )
 async def verify_backup_now(
-    session: DbSessionDep, target_id: str, body: VerifyRequest
+    session: DbSessionDep, target_id: str, body: BackupVerifyRequest
 ) -> JobRefWire:
     """Check a backup by restoring it on a scratch server and counting what came back; `run_id` names the
     backup, `null` is the newest. The answer is the job. 404 for an unknown place or backup; 409 while another

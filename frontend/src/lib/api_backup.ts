@@ -14,7 +14,7 @@ import type {
   MaintenanceState,
   RestorePoints,
   RestoreRequest,
-  VerifyRequest,
+  BackupVerifyRequest,
 } from '$contracts/ts/libraryWire';
 
 /** Runs and restore points per page. */
@@ -92,7 +92,7 @@ export function startBackupVerify(
   targetId: string,
   runId: string | null,
 ): Promise<JobRefWire> {
-  const body: VerifyRequest = { run_id: runId };
+  const body: BackupVerifyRequest = { run_id: runId };
   return apiFetch<JobRefWire>(
     `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/verify`,
     { method: 'POST', body: JSON.stringify(body) },

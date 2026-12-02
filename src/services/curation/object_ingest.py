@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.config.project_context import current_project_id, current_project_key
 from src.core.exceptions import EngineUnavailableError
 from src.db.repos.photos import known_source_identifiers
@@ -118,13 +118,13 @@ def _refuse_unsupported(
 
 
 def _split_landed(
-    items: list[_Item], landed: list[photo_path.LandedObject | photo_path.PhotoPathError]
+    items: list[_Item], landed: list[photo_path.LandedObject | photo_path_errors.PhotoPathError]
 ) -> tuple[list[tuple[_Item, photo_path.LandedObject]], list[IngestResult]]:
     """The fetched objects, and a failed result for each that the front could not fetch or that is empty."""
     fetched: list[tuple[_Item, photo_path.LandedObject]] = []
     failed: list[IngestResult] = []
     for item, outcome in zip(items, landed, strict=True):
-        if isinstance(outcome, photo_path.PhotoPathError):
+        if isinstance(outcome, photo_path_errors.PhotoPathError):
             kind = _KIND_OF_LAND_ERROR.get(outcome.kind, 'fetch_error')
             failed.append(_failure(item, kind, outcome.detail))
         elif outcome.content.size == 0:
@@ -145,7 +145,7 @@ def _identifier_of(item: _Item, landed: photo_path.LandedObject) -> str:
 
 def _kept_photos(
     fetched: list[tuple[_Item, photo_path.LandedObject]],
-    kept: list[photo_path.KeptFile | photo_path.PhotoPathError],
+    kept: list[photo_path.KeptFile | photo_path_errors.PhotoPathError],
 ) -> tuple[list[PhotoFile], list[str], list[str | None], list[IngestResult]]:
     """The files to ingest with their stored paths and object addresses, and a failed result for
     each object the front could not keep."""
@@ -154,35 +154,35 @@ def _kept_photos(
     identifiers: list[str | None] = []
     failed: list[IngestResult] = []
     for (item, landed), answer in zip(fetched, kept, strict=True):
-        if isinstance(answer, photo_path.PhotoPathError):
+        if isinstance(answer, photo_path_errors.PhotoPathError):
             failed.append(_failure(item, 'fetch_error', answer.detail))
             continue
         files.append(PhotoFile(answer.key, landed.content))
-        paths.append(photo_path.kept_location(answer.key))
+        paths.append(photo_path_keys.kept_location(answer.key))
         identifiers.append(_identifier_of(item, landed))
     return files, paths, identifiers, failed
 
 
 def _split_videos(
     fetched: list[tuple[_Item, photo_path.LandedObject]],
-    kept: list[photo_path.KeptFile | photo_path.PhotoPathError],
+    kept: list[photo_path.KeptFile | photo_path_errors.PhotoPathError],
 ) -> tuple[
     list[tuple[_Item, photo_path.LandedObject]],
-    list[photo_path.KeptFile | photo_path.PhotoPathError],
+    list[photo_path.KeptFile | photo_path_errors.PhotoPathError],
     list[tuple[_Item, LandedVideo]],
     list[IngestResult],
 ]:
     """The kept objects that are photos, with their answers, and the kept videos (registered as library
     items, never decoded); a video the front could not keep is a failed result."""
     photos: list[tuple[_Item, photo_path.LandedObject]] = []
-    answers: list[photo_path.KeptFile | photo_path.PhotoPathError] = []
+    answers: list[photo_path.KeptFile | photo_path_errors.PhotoPathError] = []
     videos: list[tuple[_Item, LandedVideo]] = []
     failed: list[IngestResult] = []
     for (item, landed), answer in zip(fetched, kept, strict=True):
         if not is_video(_extension(item.ref.key)):
             photos.append((item, landed))
             answers.append(answer)
-        elif isinstance(answer, photo_path.PhotoPathError):
+        elif isinstance(answer, photo_path_errors.PhotoPathError):
             failed.append(_failure(item, 'fetch_error', answer.detail))
         else:
             videos.append(
@@ -202,7 +202,7 @@ async def _land_and_keep(
         kept = (
             await client.keep(project_key, [o.landing_key for _, o in fetched]) if fetched else []
         )
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise EngineUnavailableError(str(exc)) from exc
     return fetched, lost, list(kept)
 

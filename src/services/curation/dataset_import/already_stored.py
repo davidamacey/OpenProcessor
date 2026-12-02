@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import ContentRef
 from src.services.curation.dataset_import.scan import front_keys
@@ -30,7 +30,7 @@ async def count_already_stored(images: Sequence[Path]) -> int:
         return 0
     try:
         answers = await photo_path.get_photo_path_client().fingerprint([key for _, key in keyed])
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise EngineUnavailableError(str(exc)) from exc
     contents = [a for a in answers if isinstance(a, ContentRef)]
     resolved = await resolve_stored_contents(contents)

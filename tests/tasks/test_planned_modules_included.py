@@ -46,6 +46,7 @@ TASK_FAMILIES = (
     'backup',
     'library_print',
     'library_print_export',
+    'phone',
     'clustering',
     'embedding_reindex',
     'near_dup',

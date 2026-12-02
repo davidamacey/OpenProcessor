@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathUnavailableError
+from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.config.project_context import ProjectHasNoKeyError
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle

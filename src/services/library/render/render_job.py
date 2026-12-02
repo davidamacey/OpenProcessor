@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import in_bucket
+from src.clients.photo_path_keys import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.job_kinds.library_render import RENDER_SOFT_LIMIT_S
 from src.config.storage import storage_root_paths, store_is_bucket

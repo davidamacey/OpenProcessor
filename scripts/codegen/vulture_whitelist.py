@@ -246,7 +246,6 @@ _.TARGET_NAME_PATTERN  # src/domain/backup_policy.py: the backup_targets name ch
 _.DEFAULT_INCLUDE_SOURCES  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
 _.DEFAULT_CHECK_NEXT_GROUP  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
 _.DEFAULT_CHECK_GROUPS  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
-_.VerifyRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-VF (chapter 11); entry removed by that lane
 _.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
 _.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
 _.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
@@ -349,3 +348,20 @@ _.UPLOAD_FILES_DEFAULT  # src/domain/share_words.py: the link's upload default: 
 _.UPLOAD_BYTES_DEFAULT  # src/domain/share_words.py: the link's upload default: first caller lane L-GU (chapter 15); entry removed by that lane
 _.SHARE_ZIP_KEEP_HOURS  # src/domain/share_words.py: how long a share zip is kept: first caller lane L-SL (chapter 15); entry removed by that lane
 _.SESSION_DAYS  # src/domain/share_words.py: the longest a link session lasts: first caller lane L-SG (chapter 15); entry removed by that lane
+_.SyncStreamRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncAckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncResetRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.PhoneConfig  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneConnect  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceReport  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneDevices  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceConnectRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceConnectAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceTokenRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.not_seen_words  # src/domain/phone_words.py: the served words of a phone not seen for days: first caller lane L-DV (chapter 16); entry removed by that lane
+_.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard test tests/phone/test_marks_cover_view_tables.py (vulture scans without tests)
+_.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py

@@ -13,6 +13,7 @@ use tokio::sync::Semaphore;
 
 use crate::forward::Forwarder;
 use crate::metrics::Metrics;
+use crate::photo_path::adopt_upload::AdoptSettings;
 use crate::photo_path::land::LandState;
 use crate::settings::{ApiSettings, SettingsError};
 use crate::upload::PyCall;
@@ -96,6 +97,8 @@ pub struct AppState {
     pub py_call: PyCall,
     /// The fetch of object-store photos.
     pub land: LandState,
+    /// Where finished phone uploads wait to be adopted.
+    pub adopt: AdoptSettings,
 }
 
 impl AppState {
@@ -146,6 +149,7 @@ impl AppState {
             derived: Arc::new(derived),
             py_call: PyCall::new(&settings.py_call).map_err(BuildError::PyCall)?,
             land: LandState::new(&settings.land),
+            adopt: settings.adopt.clone(),
         })
     }
 }

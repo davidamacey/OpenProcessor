@@ -67,6 +67,7 @@ TASK_MODULES = (
     'src.tasks.backup',
     'src.tasks.library_print_export',
     'src.tasks.library_print',
+    'src.tasks.phone',
 )
 
 

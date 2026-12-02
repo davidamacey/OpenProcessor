@@ -95,6 +95,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [import_apple_photos.md](import_apple_photos.md) | Chapter 11 note RN11: what an iCloud Photos data copy and an osxphotos export of a Mac library carry (files, the `Photo Details` CSV, XMP sidecars), how rows pair with files inside one ZIP part, and what is not carried; each column marked Apple, tool docs, observed or not stated |
 | [print_pdf_stack.md](print_pdf_stack.md) | Chapter 12 note RN12: the print PDF stack (krilla, lopdf, xmp-writer, img-parts, rustybuzz) proved on a 300-page spike against 8 PDF/X-4 rules; shop page rules (Prodigi, Lulu), output-intent profile, fonts, country paper defaults from CLDR, JPEG quality for print |
 | [video_engine.md](video_engine.md) | Chapter 14 run RV5: the video engine on DeepStream 9.2 in C++ (decision); runtime slot add and remove, per-source seek, tracker ReID meta, grpc++ on the base image, the codec matrix of video set V with refusals, rotation and mixed sizes in one batch, arm B for stills, the licence clauses of the pinned image, and the timing rows owed to an exclusive window. |
+| [phone_stack_note.md](phone_stack_note.md) | Chapter 16 note RN16: what the official pages say about tusd 2.10.4 (flags, hooks, IETF draft interop 3 to 6, image user and digest), URLSession resumable and background uploads, UniFFI 0.33, XcodeGen and fastlane; nothing measured yet (no Mac or Docker in the lane), the spike commands, the open points, and the changes owed to the interface. |
 
 ## Related material elsewhere
 

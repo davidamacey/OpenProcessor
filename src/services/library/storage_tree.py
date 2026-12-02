@@ -23,7 +23,8 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import PhotoPathError, PhotoPathRefusedError, get_photo_path_client
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathRefusedError
 from src.config.storage import store_is_bucket
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import storage_tree_links as repo

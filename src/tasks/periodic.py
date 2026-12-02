@@ -32,6 +32,7 @@ from src.services.periodic import (
     library_zip_expire,
     near_dup_ticks,
     open_vocab_sweep,
+    phone_upload_sweep,
     project_size_reconcile,
     region_text_vote,
     reload_promoted,
@@ -42,6 +43,7 @@ from src.services.periodic import (
     video_cache,
 )
 from src.services.periodic.runner import run_periodic
+from src.services.phone import prune as phone_prune, reconcile as phone_reconcile
 from src.tasks.app import app
 
 
@@ -72,6 +74,12 @@ def upload_sweep_tick() -> None:
 def direct_upload_sweep_tick() -> None:
     """Remove direct-upload objects and open multipart uploads a day old that were never finished."""
     run_periodic('direct_upload_sweep', direct_upload_sweep.tick())
+
+
+@app.task(name='op.periodic.phone_upload_sweep', **_TICK)
+def phone_upload_sweep_tick() -> None:
+    """Remove the files of phone uploads nobody has touched for the expiry."""
+    run_periodic('phone_upload_sweep', phone_upload_sweep.tick())
 
 
 @app.task(name='op.periodic.job_stats', **_TICK)
@@ -258,3 +266,15 @@ def library_health_tick() -> None:
 def library_automation_tick() -> None:
     """Start the rule run in every library that has an enabled rule."""
     run_periodic('library_automation', library_automation.tick())
+
+
+@app.task(name='op.periodic.phone_sync_prune', **_TICK)
+def phone_sync_prune_tick() -> None:
+    """Drop the phone sync tombstones no phone seen within the retention still needs, in every library."""
+    run_periodic('phone_sync_prune', phone_prune.tick())
+
+
+@app.task(name='op.periodic.phone_marks_reconcile', **_TICK)
+def phone_marks_reconcile_tick() -> None:
+    """Start the daily phone marks reconcile in every library with an enabled hide rule."""
+    run_periodic('phone_marks_reconcile', phone_reconcile.tick())

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from curation.derived_fakes import IMAGE_ID, PROJECT_KEY
 from curation.seen_fakes import seen
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.domain import derived_keys
 from src.domain.claim_builders_region import put_regions
 from src.domain.claim_kinds import ClaimKind
@@ -188,5 +188,5 @@ async def test_a_move_to_the_same_box_erases_nothing(front: MagicMock) -> None:
 
 @pytest.mark.asyncio
 async def test_a_failed_erase_leaves_the_edit_standing(front: MagicMock) -> None:
-    front.forget_derived.side_effect = photo_path.PhotoPathUnavailableError('front is down')
+    front.forget_derived.side_effect = photo_path_errors.PhotoPathUnavailableError('front is down')
     await geometry_service._forget_old_crop(IMAGE_ID, ORIGINAL, MOVED)

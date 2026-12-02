@@ -127,6 +127,8 @@ import MessageCircle from '@lucide/svelte/icons/message-circle';
 import Share2 from '@lucide/svelte/icons/share-2';
 import UserPlus from '@lucide/svelte/icons/user-plus';
 import Mail from '@lucide/svelte/icons/mail';
+import QrCode from '@lucide/svelte/icons/qr-code';
+import Smartphone from '@lucide/svelte/icons/smartphone';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -271,6 +273,8 @@ export const ICONS = {
   'user-plus': UserPlus,
   mail: Mail,
   'message-circle': MessageCircle,
+  smartphone: Smartphone,
+  'qr-code': QrCode,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

@@ -34,7 +34,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.clients import print_engine
-from src.clients.photo_path import PhotoPathUnavailableError, get_photo_path_client
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.clients.storage.roots import build_rooted_store
 from src.clients.storage.scratch import place_all
 from src.config.job_kinds.library_print_export import EXPORT_SOFT_LIMIT_S

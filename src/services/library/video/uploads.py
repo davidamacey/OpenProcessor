@@ -12,7 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.clients.photo_path import PhotoPathError, get_photo_path_client, kept_location
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import kept_location
 from src.config.project_context import current_project_key
 from src.db.session import async_session_factory, project_tx
 from src.domain.accepted_formats import extensions_of_kind

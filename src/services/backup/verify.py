@@ -54,7 +54,7 @@ from src.db.repos import (
 from src.db.session import deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.schemas.curation.backup import BackupVerifyResult, VerifyRequest
+from src.schemas.curation.backup import BackupVerifyRequest, BackupVerifyResult
 from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import dump_restore, targets
 from src.services.jobs.service import start_job
@@ -632,7 +632,9 @@ def _wire_id(raw: str, what: str) -> uuid.UUID:
         raise rejection(404, 'not_found', f'There is no {what} {raw}.') from None
 
 
-async def start_verify(session: AsyncSession, target_id: str, body: VerifyRequest) -> JobRefWire:
+async def start_verify(
+    session: AsyncSession, target_id: str, body: BackupVerifyRequest
+) -> JobRefWire:
     """``POST /curation/backup/targets/{target_id}/verify``: restore one backup of the target on the scratch server
     and count it, as a job. ``body.run_id`` names the backup; ``None`` is the newest.
 

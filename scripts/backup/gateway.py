@@ -20,7 +20,7 @@ from scripts.curation._project_worker_utils import curation_api_prefix
 from src.db.engine import run_with_engine
 from src.db.repos import backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
-from src.schemas.curation.backup import VerifyRequest
+from src.schemas.curation.backup import BackupVerifyRequest
 from src.services.backup import targets, verify
 from src.services.jobs import status as job_status
 
@@ -134,7 +134,7 @@ class DirectGateway:
     def start_verify(self, target: Target, run_id: str | None) -> str:
         async def start() -> str:
             async with async_session_factory()() as session:
-                body = VerifyRequest(run_id=run_id)
+                body = BackupVerifyRequest(run_id=run_id)
                 return (await verify.start_verify(session, target.target_id, body)).id
 
         return self._run(start())

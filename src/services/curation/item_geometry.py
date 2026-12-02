@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.config.env import EnvError
 from src.config.project_context import current_project_id, current_project_key
 from src.core.exceptions import RequestRejectedError
@@ -187,8 +187,8 @@ async def _forget_old_crop(
         front = photo_path.get_photo_path_client()
         await front.forget_derived(current_project_key(), boxes={wire_id: [old_id]})
     except (
-        photo_path.PhotoPathCallError,
-        photo_path.PhotoPathUnavailableError,
+        photo_path_errors.PhotoPathCallError,
+        photo_path_errors.PhotoPathUnavailableError,
         EnvError,
     ) as exc:
         logger.warning('forget_derived_failed', image_id=wire_id, error=str(exc))

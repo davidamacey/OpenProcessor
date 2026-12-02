@@ -67,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0037b_library_video_cutover'  # chapter 14 added 0037 and 0037b after it
+    assert code_head() == '0039_phone_sync'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

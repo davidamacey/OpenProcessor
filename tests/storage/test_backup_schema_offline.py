@@ -101,7 +101,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == '0033_probe_queue'
-    assert code_head() == '0037b_library_video_cutover'
+    assert code_head() == '0039_phone_sync'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -235,7 +235,8 @@ def test_the_import_source_list_gains_apple_photos_and_the_wire_and_the_model_ag
         'immich',
         'apple_photos',
     )
-    assert IMPORT_SOURCE_KINDS == ('takeout', 'immich', 'apple_photos')
+    assert changes.IMPORT_SOURCE_KINDS_0034 == ('takeout', 'immich', 'apple_photos')
+    assert IMPORT_SOURCE_KINDS[:3] == changes.IMPORT_SOURCE_KINDS_0034  # 0039 appends ``phone``
     assert get_args(ImportSource) == IMPORT_SOURCE_KINDS
 
 

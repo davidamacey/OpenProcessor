@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathError, SidecarWritten
+from src.clients.photo_path import SidecarWritten
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.library_sidecars import SidecarRow
 from src.domain.sidecar_tags import (

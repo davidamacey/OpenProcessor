@@ -16,7 +16,7 @@ from _content_fake import offline_file, offline_files
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.domain.content_ref import ContentRef, PhotoFile, sha256_hex
 from src.services.near_duplicates.content_key import content_image_id
 

@@ -186,3 +186,8 @@ pypdfium2==5.15.2
 # scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
 # 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
 webvtt-py==0.8.0
+# scripts/bench/_phone_upload.py (the chapter 16 kit): the tus 1.0 client of the scripted phone. It needs
+# requests and aiohttp, which the app pins in requirements.txt, and tinydb for its URL store. Imported late:
+# the offline suite does not need it, the live kit run does.
+tuspy==1.1.0
+tinydb==4.9.0

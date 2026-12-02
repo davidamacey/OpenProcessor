@@ -25,6 +25,45 @@ export interface AlbumCreate {
   sort: string;
 }
 
+export interface AlbumDeleteLine {
+  type: string;
+  data: AlbumGone;
+  ack: string;
+}
+
+export interface AlbumGone {
+  album_id: string;
+}
+
+export interface AlbumLine {
+  type: string;
+  data: AlbumRow;
+  ack: string;
+}
+
+export interface AlbumMemberDeleteLine {
+  type: string;
+  data: AlbumMemberGone;
+  ack: string;
+}
+
+export interface AlbumMemberGone {
+  album_id: string;
+  image_id: string;
+}
+
+export interface AlbumMemberLine {
+  type: string;
+  data: AlbumMemberRow;
+  ack: string;
+}
+
+export interface AlbumMemberRow {
+  album_id: string;
+  image_id: string;
+  position: number;
+}
+
 export interface AlbumPatch {
   title: string | null;
   description: string | null;
@@ -42,6 +81,15 @@ export interface AlbumReorderRequest {
   image_ids: string[];
   after_image_id: string | null;
   expected_revision: number;
+}
+
+export interface AlbumRow {
+  album_id: string;
+  name: string;
+  cover_image_id: string | null;
+  count: number;
+  sort: string;
+  updated: string;
 }
 
 export interface AlbumShare {
@@ -176,6 +224,15 @@ export interface Automations {
   max_actions: number;
 }
 
+export interface BackupCheckAnswer {
+  items: CheckResult[];
+}
+
+export interface BackupCheckRequest {
+  device_id: string;
+  items: CheckItem[];
+}
+
 export interface BackupIncludes {
   originals: boolean;
   state_files: boolean;
@@ -260,6 +317,10 @@ export interface BackupTargetPatch {
   include_install_files: boolean | null;
   include_sources: string[] | null;
   verify_every_days: number | null;
+}
+
+export interface BackupVerifyRequest {
+  run_id: string | null;
 }
 
 export interface BackupVerifyResult {
@@ -534,6 +595,16 @@ export interface CaptureWire {
   keywords_read: string[];
 }
 
+export interface CheckItem {
+  ref: string;
+  image_id: string;
+}
+
+export interface CheckResult {
+  ref: string;
+  state: string;
+}
+
 export interface ChipAlternative {
   chip_id: string;
   label: string;
@@ -620,6 +691,17 @@ export interface ColourChoices {
 export interface CommentCreate {
   body: string;
   image_id: string | null;
+}
+
+export interface CompleteData {
+  horizon: string;
+  acks: string[];
+}
+
+export interface CompleteLine {
+  type: string;
+  data: CompleteData;
+  ack: string;
 }
 
 export interface ContactSheetOptions {
@@ -746,6 +828,36 @@ export interface DetailsChoice {
   allowed: boolean;
   reason: string | null;
   default: boolean;
+}
+
+export interface DeviceConnectAnswer {
+  redirect: string;
+}
+
+export interface DeviceConnectRequest {
+  device_name: string;
+  platform: string;
+  challenge: string;
+  state: string;
+  project: string;
+}
+
+export interface DeviceReport {
+  name: string;
+  platform: string;
+  os_version: string;
+  app_version: string;
+  backed_up: number;
+  waiting: number;
+  failed: number;
+  last_backup_at: string | null;
+  last_error: string | null;
+  settings: Record<string, boolean | number | string>;
+}
+
+export interface DeviceTokenRequest {
+  code: string;
+  code_verifier: string;
 }
 
 export interface DuplicateFile {
@@ -2403,6 +2515,57 @@ export interface PersonSubject {
   person_id: string;
 }
 
+export interface PhoneConfig {
+  upload_base_url: string;
+  upload_max_bytes: number;
+  check_max_items: number;
+  verify_max_items: number;
+  feed_kinds: string[];
+  page_size: number;
+  cache_cap_default_bytes: number;
+  refusals: Record<string, string>;
+}
+
+export interface PhoneConnect {
+  server_url: string;
+  library: string;
+}
+
+export interface PhoneDevice {
+  device_id: string;
+  name: string;
+  platform: string;
+  os_version: string;
+  app_version: string;
+  created_at: string;
+  last_seen_at: string;
+  last_backup_at: string | null;
+  backed_up: number;
+  waiting: number;
+  failed: number;
+  last_error: string | null;
+  settings: Record<string, boolean | number | string>;
+  state: string;
+  state_label: string;
+}
+
+export interface PhoneDevices {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  devices: PhoneDevice[];
+  words: PhoneScreenWords;
+  feed_lag_s: number;
+  feed_sentence: string | null;
+}
+
+export interface PhoneScreenWords {
+  forget_body: string;
+  connect_help: string;
+  connect_copy_help: string;
+}
+
 export interface PhotoAlong {
   image_id: string;
   taken_utc: string;
@@ -2416,6 +2579,12 @@ export interface PhotoAnnotations {
   archived: boolean;
   hidden: boolean;
   trashed_at: string | null;
+}
+
+export interface PhotoDeleteLine {
+  type: string;
+  data: PhotoGone;
+  ack: string;
 }
 
 export interface PhotoDetail {
@@ -2480,6 +2649,16 @@ export interface PhotoFileWire {
   path: string;
 }
 
+export interface PhotoGone {
+  image_id: string;
+}
+
+export interface PhotoLine {
+  type: string;
+  data: PhotoRow;
+  ack: string;
+}
+
 export interface PhotoMeaning {
   meaning_id: string;
   name: string;
@@ -2511,6 +2690,23 @@ export interface PhotoPersonWire {
   person_id: string;
   name: string | null;
   age_years: number | null;
+}
+
+export interface PhotoRow {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  taken_local: string | null;
+  taken_utc: string | null;
+  favourite: boolean;
+  in_timeline: boolean;
+  media: string;
+  duration_s: number | null;
+  stack_id: string | null;
+  stack_pick: string;
+  badges: string[];
+  alt: string;
+  updated: string;
 }
 
 export interface PhotoSignalWire {
@@ -3109,6 +3305,15 @@ export interface RepresentativeBox {
   bbox_norm: number[];
   thumbnail_url: string;
   same_text_as: string;
+}
+
+export interface ResetData {
+  reason: string;
+}
+
+export interface ResetLine {
+  type: string;
+  data: ResetData;
 }
 
 export interface RestorePoint {
@@ -3750,6 +3955,22 @@ export interface SweepStateWord {
   label: string;
 }
 
+export interface SyncAckRequest {
+  device_id: string;
+  acks: string[];
+}
+
+export interface SyncResetRequest {
+  device_id: string;
+  kinds: string[];
+}
+
+export interface SyncStreamRequest {
+  device_id: string;
+  kinds: string[];
+  reset: boolean;
+}
+
 export interface TemplateSlot {
   box: number[];
   to_trim: string[];
@@ -4197,8 +4418,24 @@ export interface UserPicks {
   picks: UserPick[];
 }
 
+export interface VerifyAnswer {
+  items: VerifyOutcome[];
+}
+
+export interface VerifyItem {
+  ref: string;
+  image_id: string;
+  sha256: string;
+}
+
+export interface VerifyOutcome {
+  ref: string;
+  result: string;
+}
+
 export interface VerifyRequest {
-  run_id: string | null;
+  device_id: string;
+  items: VerifyItem[];
 }
 
 export interface VideoAlong {

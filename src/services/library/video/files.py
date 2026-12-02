@@ -13,7 +13,7 @@ import posixpath
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from src.clients.photo_path import in_bucket
+from src.clients.photo_path_keys import in_bucket
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError

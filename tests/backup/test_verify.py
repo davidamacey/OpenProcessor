@@ -32,7 +32,7 @@ from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.schemas.curation.backup import BackupVerifyResult, VerifyRequest
+from src.schemas.curation.backup import BackupVerifyRequest, BackupVerifyResult
 from src.services.backup import dump_restore, targets, verify
 from src.services.backup.verify import SampleResult, Subject
 
@@ -543,7 +543,7 @@ def route(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_verify_request_without_a_run_checks_the_newest_by_restoring(
     route: dict[str, Any],
 ) -> None:
-    ref = await verify.start_verify(object(), str(route['target'].target_id), VerifyRequest())  # type: ignore[arg-type]
+    ref = await verify.start_verify(object(), str(route['target'].target_id), BackupVerifyRequest())  # type: ignore[arg-type]
     assert route['kind'] == 'backup_verify'
     assert route['project'] is None  # deployment-wide
     assert route['params'] == {'target_id': str(route['target'].target_id), 'mode': 'restore'}
@@ -556,7 +556,7 @@ async def test_a_verify_request_names_the_backup_it_checks(route: dict[str, Any]
     await verify.start_verify(
         object(),  # type: ignore[arg-type]
         str(route['target'].target_id),
-        VerifyRequest(run_id=str(run.run_id)),
+        BackupVerifyRequest(run_id=str(run.run_id)),
     )
     assert route['params']['run_id'] == str(run.run_id)
 
@@ -580,7 +580,7 @@ async def test_a_verify_request_for_something_that_is_not_there_is_a_404_and_sta
     else:
         route['run'] = _run(kind='verify')
     with pytest.raises(RequestRejectedError) as caught:
-        await verify.start_verify(object(), target_id, VerifyRequest(run_id=run_id))  # type: ignore[arg-type]
+        await verify.start_verify(object(), target_id, BackupVerifyRequest(run_id=run_id))  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     assert route['params'] is None
 

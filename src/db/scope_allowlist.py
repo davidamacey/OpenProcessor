@@ -37,6 +37,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.library.calendar.grants',  # before a Google revoke: does another project's account hold the same person
     'src.services.backup*',  # the backup targets and runs are deployment-wide tables
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
+    'src.services.accounts.device_connect',  # the device token route finds a connect code by its hash before it knows the person (chapter 16)
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (

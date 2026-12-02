@@ -37,6 +37,7 @@ describe('the library sidebar entries', () => {
       'health',
       'backup',
       'jobs',
+      'phones',
       'statistics',
       'outbound',
       'things',
@@ -65,7 +66,7 @@ describe('the library sidebar entries', () => {
       expect(where(id)?.group, id).toBe('utilities');
       expect(entryOf(`/library/${id}/x`)?.id, id).toBe(id);
     }
-    for (const id of ['health', 'backup', 'jobs', 'statistics', 'outbound']) {
+    for (const id of ['health', 'backup', 'jobs', 'phones', 'statistics', 'outbound']) {
       expect(where(id)?.group, id).toBe('server');
       expect(entryOf(`/library/${id}`)?.id, id).toBe(id);
     }

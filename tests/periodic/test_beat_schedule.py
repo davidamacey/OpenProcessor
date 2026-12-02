@@ -23,6 +23,7 @@ EXPECTED = {
     'vlm_batch_staging_sweep',
     'upload_sweep',
     'direct_upload_sweep',
+    'phone_upload_sweep',
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',
@@ -52,6 +53,8 @@ EXPECTED = {
     'library_automation',
     'project_size_reconcile',
     'region_text_vote',
+    'phone_sync_prune',
+    'phone_marks_reconcile',
 }
 EVERY_HOUR = {
     'library_memories',
@@ -96,6 +99,12 @@ def test_the_library_backup_tick_runs_every_ten_minutes() -> None:
 
 def test_the_restore_stall_tick_runs_every_minute() -> None:
     assert build_schedule()['backup_maintenance']['schedule'] == 60.0
+
+
+def test_the_phone_upload_sweep_runs_daily_and_its_tick_is_registered(worker_app) -> None:
+    entry = build_schedule()['phone_upload_sweep']
+    assert entry['schedule'] == 24 * 60 * 60.0
+    assert entry['task'] in worker_app.tasks
 
 
 def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:

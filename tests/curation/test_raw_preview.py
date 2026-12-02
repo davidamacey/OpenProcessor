@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.clients.photo_path import PhotoPathCallError, PhotoPathError, RawPreview
+from src.clients.photo_path_answers import RawPreview
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.clients.storage.roots import RootedStore
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.derived_keys import raw_preview_path

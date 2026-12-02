@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.clients.photo_path import originals_dir
+from src.clients.photo_path_keys import originals_dir
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config

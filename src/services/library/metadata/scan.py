@@ -27,13 +27,9 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import (
-    PhotoPathError,
-    UnservablePathError,
-    file_key,
-    get_photo_path_client,
-    key_path,
-)
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import UnservablePathError, file_key, key_path
 from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.library_files import orphans_page, photos_after

@@ -41,7 +41,7 @@ UPLOADED_PREFIX = f'{STORE_ROOT}/'
 """A key under the store root is an original the product kept (an upload)."""
 FOLDER_PREFIX = 'source/'
 """A key under a watched folder's root is an original read where it lies: ``source/<root name>/<path>``
-(``photo_path.file_key``), for ``source_root`` and every alias alike."""
+(``photo_path_keys.file_key``), for ``source_root`` and every alias alike."""
 
 PHOTO_BYTES_SQL = text(
     'SELECT COALESCE(sum(size_bytes) FILTER (WHERE storage_key LIKE :uploaded), 0)::bigint AS uploaded, '

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.library_videos import KnownVideo
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef

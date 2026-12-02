@@ -16,7 +16,8 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
+from src.clients.photo_path import KeptFile
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
 from src.core.disk_space import require_disk_space
@@ -125,7 +126,7 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
     monkeypatch.setattr(ingest_router, 'slug_for_key', slug_for_key)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
     monkeypatch.setattr(
-        uploaded_ingest.photo_path,
+        uploaded_ingest.photo_path_keys,
         'key_path',
         lambda key: Path('/data/store') / key.split('/', 1)[1],
     )

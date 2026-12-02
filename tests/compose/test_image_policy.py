@@ -283,3 +283,13 @@ def test_the_video_engine_services_never_pull() -> None:
     video = {n: s for n, s in _services().items() if n.startswith('video-engine-')}
     assert video
     assert all(spec['pull_policy'] == 'never' for spec in video.values())
+
+
+def test_the_phone_upload_image_is_third_party_pinned_by_digest_and_not_root() -> None:
+    """tusd is not built here: its digest pin and its explicit non-root ``user`` are the policy."""
+    spec = _services()['phone-upload']
+    assert not _is_ours(spec, {var for _, var, _, _ in image_table()})
+    assert re.fullmatch(r'tusproject/tusd:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}', spec['image'])
+    assert 'phone-upload' not in _THIRD_PARTY_WITHOUT_USER
+    assert str(spec['user']).startswith('${OP_UID:-1000}')
+    assert not is_root(str(spec['user']))

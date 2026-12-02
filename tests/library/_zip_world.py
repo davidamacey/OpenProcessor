@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from src.clients.photo_path import LocationCopied, PhotoPathError, SidecarWritten
+from src.clients.photo_path import LocationCopied, SidecarWritten
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos import library_zip as zip_repo
 from src.services.library import zip_job
 

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0020.changes import swap_check
 from src.db.migrations.schema_0031.tables import IMPORT_SOURCE_KINDS_0031, QUEUE_NAMES_0031
-from src.db.models.library_complete import IMPORT_SOURCE_KINDS
 
 
 QUEUE_NAMES_0033 = (*QUEUE_NAMES_0031, 'gpu_probe')
 """The list chapter S's ``0033_probe_queue`` wrote, the revision 0034 chains on (frozen here)."""
 QUEUE_NAMES_0034 = (*QUEUE_NAMES_0033, 'backup')
 """``TaskQueues.ALL`` as 0034 saw it."""
+IMPORT_SOURCE_KINDS_0034 = (*IMPORT_SOURCE_KINDS_0031, 'apple_photos')
+"""``IMPORT_SOURCE_KINDS`` as 0034 saw it (chapter 16's ``0039_phone_sync`` appends ``phone``)."""
 
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
@@ -24,7 +25,7 @@ CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...]
         'library_import_items',
         'source_kind',
         'source_kind',
-        IMPORT_SOURCE_KINDS,
+        IMPORT_SOURCE_KINDS_0034,
         IMPORT_SOURCE_KINDS_0031,
     ),
 )
