@@ -104,6 +104,7 @@ const SCANNED_FILES = [
   'lib/api_libraryLookup.ts',
   'lib/api_sharing.ts',
   'lib/api_libraryLocked.ts',
+  'lib/api_libraryPhones.ts',
   'lib/api_libraryBrowse.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
@@ -126,6 +127,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_embeddingSpaces.ts',
   'lib/api_backup.ts',
   'lib/api_sharing.ts',
+  'lib/api_libraryPhones.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -691,6 +693,7 @@ const PENDING_ROUTES: Array<{
     scope: 'global',
   },
   { route: 'GET /server/remote_access', lane: 'L-EX', chapter: 15, scope: 'global' },
+  { route: 'POST /account/devices/connect', lane: 'L-DC', chapter: 16, scope: 'global' },
   { route: 'GET /shared', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/partners', lane: 'L-PA', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*', lane: 'L-AL', chapter: 15, scope: 'global' },
