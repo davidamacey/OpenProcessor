@@ -15,6 +15,7 @@
 #include <gst/gst.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +49,8 @@ struct PipelineOptions {
   std::string tracker_config;
   std::string tracker_lib = "/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so";
   int jpeg_quality = 85;
+  // Called with every frame of a running video, as the core sees it (the CLI's --record-meta).
+  std::function<void(const FrameRecord&)> record_frame;
 };
 
 class DeepStreamPipeline final : public VideoPipeline, private BatchListener, private SlotListener {

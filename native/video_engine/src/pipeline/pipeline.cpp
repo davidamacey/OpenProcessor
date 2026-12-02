@@ -144,7 +144,12 @@ std::unique_ptr<DeepStreamPipeline> DeepStreamPipeline::create(PipelineOptions o
 
   p->objects_ = read_nvinfer_config(o.objects_config, defects);
   p->detectors_.objects_id = p->objects_.gie_id;
-  p->detectors_.object_labels = read_labels(p->objects_.labels_file, defects);
+  if (p->objects_.labels_file.empty()) {
+    defects->push_back(std::filesystem::path(o.objects_config).filename().string() +
+                       ": names no labelfile-path; classes are named from it");
+  } else {
+    p->detectors_.object_labels = read_labels(p->objects_.labels_file, defects);
+  }
   if (o.face_path != FacePath::kNone) {
     p->faces_ = read_nvinfer_config(o.faces_config, defects);
     p->detectors_.faces_id = p->faces_.gie_id;
@@ -509,6 +514,9 @@ void DeepStreamPipeline::on_batch(GstBuffer* buffer) {
       }
       if (s->builder->frames_seen() == 0 && s->bin) {
         s->builder->set_decoder(s->bin->decoders());
+      }
+      if (options_.record_frame) {
+        options_.record_frame(FrameRecord{s->job.request.video_ref(), sf.frame, still.outcome});
       }
       s->builder->add_frame(sf.frame, still.outcome, std::move(still.jpeg));
     }

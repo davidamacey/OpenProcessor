@@ -124,6 +124,12 @@ if(OP_VE_PIPELINE)
     PRIVATE nvds_service_maker ${OP_VE_NVDSGST_META} ${OP_VE_NVDSGST_HELPER}
             ${OP_VE_NVBUFSURFACE} ${OP_VE_JPEGENC} CUDA::cudart)
   op_ve_strict(op_video_pipeline)
+
+  # The batch CLI: the gate's and RV6's instrument.
+  add_executable(video_engine_batch src/cli/batch_main.cpp)
+  target_link_libraries(video_engine_batch PRIVATE op_video_pipeline nlohmann_json::nlohmann_json)
+  op_ve_strict(video_engine_batch)
+  install(TARGETS video_engine_batch RUNTIME DESTINATION bin)
   install(DIRECTORY configs/ DESTINATION configs)
 
   # -- the server and main.cpp (lane L-VE1b): its source and test lists go here ------------------
