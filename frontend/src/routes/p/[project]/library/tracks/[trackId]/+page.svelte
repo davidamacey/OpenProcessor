@@ -24,7 +24,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getTrackVideos } from '$lib/api_libraryVideo';
   import { plural } from '$lib/format/plural';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { libraryHref, videoPath } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { TrackStore } from '$lib/library/trackStore.svelte';
@@ -75,8 +75,7 @@
     void id;
   });
 
-  const videoHref = (videoId: string): string =>
-    libraryHref(`/library/videos/${encodeURIComponent(videoId)}`);
+  const videoHref = (imageId: string): string => libraryHref(videoPath(imageId));
   // The viewer walks the photos taken along this track, oldest first, as the list beside the map.
   const photoHref = (imageId: string): string =>
     viewerHref(imageId, { context: `track:${trackId}`, filter: NO_FILTER });
@@ -102,7 +101,7 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      {#if track && !track.video_id}<MoveToTrashButton kind="track" id={trackId} />{/if}
+      {#if track && !track.video_id}<MoveToTrashButton id={trackId} />{/if}
       {#if track?.video_id}
         <a
           class="btn btn-primary touch:min-h-11"

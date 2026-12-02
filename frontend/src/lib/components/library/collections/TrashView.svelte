@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * Trash: the photos, videos and GPS tracks waiting to be erased, one tab each, every row with
-   * the days it has left. Select rows to restore them. Empty trash first reads what it would
-   * erase (the served counts of the three kinds and, when a trained model still uses copies, the
+   * Trash: the photos (videos among them) and the GPS tracks waiting to be erased, one tab each,
+   * every row with the days it has left. Select rows to restore them. Empty trash first reads
+   * what it would erase (the served counts and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
   import { tick } from 'svelte';
@@ -22,17 +22,11 @@
     TrashEmptyResponse,
     TrashTile,
     TrashTrackTile,
-    TrashVideoTile,
   } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
-  import {
-    emptyTrash,
-    listTrash,
-    restorePhotos,
-    type TrashKind,
-  } from '$lib/api_libraryCollections';
-  import { moveTracks, moveVideos } from '$lib/api_libraryVideo';
+  import { emptyTrash, listTrash, restorePhotos } from '$lib/api_libraryCollections';
+  import { moveTracks } from '$lib/api_libraryVideo';
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
   import { pluralTotal } from '$lib/format/count';
@@ -42,12 +36,11 @@
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
-  let kind = $state<TrashKind>('photo');
+  let kind = $state<'photo' | 'track'>('photo');
   let photos = $state.raw<TrashTile[]>([]);
-  let media = $state.raw<(TrashVideoTile | TrashTrackTile)[]>([]);
-  /** The tab counts: photos from the last photo page, videos and tracks from every page. */
+  let media = $state.raw<TrashTrackTile[]>([]);
+  /** The tab counts: photos from the last photo page, tracks from every page. */
   let nPhotos = $state(0);
-  let nVideos = $state(0);
   let nTracks = $state(0);
   let total = $state(0);
   let totalCapped = $state(false);
@@ -64,9 +57,8 @@
     try {
       const page = await listTrash(null, signal, kind);
       photos = page.photos;
-      media = kind === 'video' ? page.videos : page.tracks;
+      media = page.tracks;
       if (kind === 'photo') nPhotos = page.total;
-      nVideos = page.n_videos;
       nTracks = page.n_tracks;
       total = page.total;
       totalCapped = page.total_capped;
@@ -93,7 +85,7 @@
     try {
       const page = await listTrash(nextCursor, undefined, kind);
       photos = [...photos, ...page.photos];
-      media = [...media, ...(kind === 'video' ? page.videos : page.tracks)];
+      media = [...media, ...page.tracks];
       nextCursor = page.next_cursor;
     } catch (e) {
       toastStore.error(apiErrorText(e));
@@ -106,7 +98,7 @@
     if (!selected.delete(id)) selected.add(id);
   }
 
-  const NOUN = { photo: 'photo', video: 'video', track: 'GPS track' } as const;
+  const NOUN = { photo: 'photo', track: 'GPS track' } as const;
 
   async function restoreSelected(): Promise<{ n: number; opId: string | null }> {
     if (kind === 'photo') {
@@ -116,7 +108,7 @@
       });
       return { n: res.n_photos, opId: res.op_id };
     }
-    const res = await (kind === 'video' ? moveVideos : moveTracks)([...selected], false);
+    const res = await moveTracks([...selected], false);
     return { n: res.n_changed, opId: res.op_id };
   }
 
@@ -156,11 +148,10 @@
     await load();
   }
 
-  /** The kinds a trash holds, as one phrase: `3 photos, 1 video and 2 GPS tracks`. */
+  /** The kinds a trash holds, as one phrase: `3 photos and 2 GPS tracks`. */
   function itemsText(c: TrashEmptyResponse): string {
     const parts = [
       c.n_photos > 0 ? plural(c.n_photos, 'photo') : '',
-      c.n_videos > 0 ? plural(c.n_videos, 'video') : '',
       c.n_tracks > 0 ? plural(c.n_tracks, 'GPS track') : '',
     ].filter(Boolean);
     return parts.length > 1
@@ -171,13 +162,12 @@
   const shown = $derived(kind === 'photo' ? photos.length : media.length);
   const tabs = $derived([
     { id: 'photo', label: 'Photos', icon: 'library' as const, count: nPhotos },
-    { id: 'video', label: 'Videos', icon: 'video' as const, count: nVideos },
     { id: 'track', label: 'Tracks', icon: 'track' as const, count: nTracks },
   ]);
 
   function selectAll(): void {
     if (kind === 'photo') photos.forEach((p) => selected.add(p.image_id));
-    else media.forEach((m) => selected.add('video_id' in m ? m.video_id : m.track_id));
+    else media.forEach((m) => selected.add(m.track_id));
   }
 
   /** What emptying would erase, read before anything is asked. */
@@ -207,7 +197,7 @@
     try {
       const res = await emptyTrash({
         dry_run: false,
-        confirm_count: emptying.n_photos + emptying.n_videos + emptying.n_tracks,
+        confirm_count: emptying.n_photos + emptying.n_tracks,
       });
       toastStore.success(`Erasing ${itemsText(res)} from the trash`);
       emptying = null;
@@ -291,7 +281,7 @@
     items={tabs}
     value={kind}
     label="What is in the trash"
-    onselect={(id) => (kind = id as TrashKind)}
+    onselect={(id) => (kind = id as 'photo' | 'track')}
   />
 
   {#if status === 'loading'}
@@ -341,7 +331,7 @@
       Select {NOUN[kind]}s to restore them, or empty the trash to erase everything now.
     </p>
     {#if kind !== 'photo'}
-      <TrashMediaList {kind} rows={media} {selected} ontoggle={toggle} />
+      <TrashMediaList rows={media} {selected} ontoggle={toggle} />
     {:else}
       <ul class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-grid">
         {#each photos as p (p.image_id)}

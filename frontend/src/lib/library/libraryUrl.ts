@@ -23,6 +23,11 @@ export type LibraryPath = `/library${string}`;
  *  has merged, so the one place that adds it is here. */
 export const VIDEOS_ONLY = { ...NO_FILTER, media_kind: 'video' } as LibraryFilter;
 
+/** The path of one video's page, from the project root: `/library/videos/<image id>`. */
+export function videoPath(imageId: string): LibraryPath {
+  return `/library/videos/${encodeURIComponent(imageId)}`;
+}
+
 /** The app path of `path` in the active project (or `slug`), for `resolve()` and `goto()`. */
 export function libraryHref(path: LibraryPath, slug?: string): string {
   return projectHref(path, slug);
