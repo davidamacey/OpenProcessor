@@ -12,6 +12,7 @@ from fastapi import Body, Depends, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.routers._read_only import TELEMETRY_POST
 from src.routers.curation._common import router
 from src.schemas.curation.library_today import PhotosViewedRequest
 from src.services.library import exposure
@@ -27,6 +28,7 @@ ViewedBody = Annotated[PhotosViewedRequest, Body()]
     response_class=Response,
     tags=['Library'],
     dependencies=[Depends(require_library)],
+    openapi_extra=TELEMETRY_POST,
 )
 async def photos_viewed(session: DbSessionDep, body: ViewedBody) -> Response:
     """The viewer opened these photos (at most 200). Photos the library does not hold, or does not show
