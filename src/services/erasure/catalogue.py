@@ -163,6 +163,10 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('job_items', 'item_id', 'explicit'),
     # a claim that names a photo only through a wire id (a duplicate verdict's second member)
     Entry('claims', 'subject_pair_id', 'explicit'),
+    # chapter 16: a phone's tombstone of an erased photo (kind 1, key1 = photo_key) holds only wire ids and
+    # is pruned by retention (OP_PHONE_TOMBSTONE_DAYS); the runner writes no statement on it, so the phone
+    # hears of the erasure
+    Entry('phone_sync_marks', 'key1', 'explicit'),
 )
 
 # Files a subject owns that are not rows (15a section 8). The runner removes the first two after

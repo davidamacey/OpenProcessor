@@ -254,3 +254,5 @@ _.DeviceConnectAnswer  # src/schemas/curation/phone.py: wire model of a chapter 
 _.DeviceTokenRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
 _.not_seen_words  # src/domain/phone_words.py: the served words of a phone not seen for days: first caller lane L-DV (chapter 16); entry removed by that lane
 _.adopt_upload  # src/clients/photo_path.py: client of the front's adopt_upload call: first caller lane L-UP (chapter 16); entry removed by that lane
+_.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard test tests/phone/test_marks_cover_view_tables.py (vulture scans without tests)
+_.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
