@@ -74,3 +74,9 @@ LIBRARY_ZIP_EXPIRE = 93
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
+# pg_try_advisory_xact_lock(101, <project lock_key>): the daily prune of one library's phone sync tombstones
+# (chapter 16, lane L-SF).
+PHONE_SYNC_PRUNE = 101
+# pg_try_advisory_xact_lock(102, <project lock_key>): the daily tick that starts the phone marks reconcile of one
+# library (chapter 16, lane L-SF; the job itself is one per library per day by its idempotency key).
+PHONE_MARKS_RECONCILE = 102

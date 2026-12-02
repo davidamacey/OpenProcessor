@@ -24,7 +24,7 @@ from src.schemas.curation.library_people import ForgetRequest, ForgetResponse
 from src.services.erasure.kept import kept_answer
 from src.services.face_identity.persons import faces_of_person, person_chain
 from src.services.jobs.service import start_job
-from src.services.library.exclusions import delete_rules_of_person
+from src.services.library.exclusions import forget_person_rules
 from src.services.library.people import edits
 from src.services.library.people.listing import person_wire
 from src.services.rejections import rejection
@@ -72,8 +72,7 @@ async def forget_person(
                 requested_by='api',
             )
         job_id = str(started.job.id)
-        async with async_session_factory()() as session, project_tx(session, project):
-            await delete_rules_of_person(session, project, keys)
+        await forget_person_rules(project, keys)
     return ForgetResponse(
         dry_run=request.dry_run,
         n_faces=faces.n_faces,

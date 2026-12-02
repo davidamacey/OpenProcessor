@@ -46,6 +46,7 @@ from src.config.task_routes import (
     library_zip,
     near_dup,
     periodic,
+    phone,
     promote,
     record_derived,
     region_text,
@@ -99,6 +100,7 @@ _MODULES = (
     library_health,
     library_automation,
     library_understand,
+    phone,
 )
 
 

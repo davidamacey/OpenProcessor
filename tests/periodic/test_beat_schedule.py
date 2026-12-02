@@ -50,6 +50,8 @@ EXPECTED = {
     'library_automation',
     'project_size_reconcile',
     'region_text_vote',
+    'phone_sync_prune',
+    'phone_marks_reconcile',
 }
 EVERY_HOUR = {
     'library_memories',

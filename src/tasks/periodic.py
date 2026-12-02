@@ -41,6 +41,7 @@ from src.services.periodic import (
     video_cache,
 )
 from src.services.periodic.runner import run_periodic
+from src.services.phone import prune as phone_prune, reconcile as phone_reconcile
 from src.tasks.app import app
 
 
@@ -253,3 +254,15 @@ def library_health_tick() -> None:
 def library_automation_tick() -> None:
     """Start the rule run in every library that has an enabled rule."""
     run_periodic('library_automation', library_automation.tick())
+
+
+@app.task(name='op.periodic.phone_sync_prune', **_TICK)
+def phone_sync_prune_tick() -> None:
+    """Drop the phone sync tombstones no phone seen within the retention still needs, in every library."""
+    run_periodic('phone_sync_prune', phone_prune.tick())
+
+
+@app.task(name='op.periodic.phone_marks_reconcile', **_TICK)
+def phone_marks_reconcile_tick() -> None:
+    """Start the daily phone marks reconcile in every library with an enabled hide rule."""
+    run_periodic('phone_marks_reconcile', phone_reconcile.tick())
