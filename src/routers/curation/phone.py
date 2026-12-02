@@ -4,6 +4,8 @@ the phone's media).
 - ``PUT    {L}/phone/devices/{device_id}``   a phone registers or reports (only its own key)
 - ``GET    {L}/phone/devices``               the Phones list, most recently seen first
 - ``DELETE {L}/phone/devices/{device_id}``   forget a phone: its key is ended, its rows deleted
+- ``POST   {L}/phone/backup/check``          which of these files the library holds (planning only)
+- ``POST   {L}/phone/backup/verify``         whether each stored copy is safe (the only proof)
 
 Chapter 16's other lanes append their routes here, each a thin adapter over one service function. The wire
 models are in ``src/schemas/curation/phone.py``. ``{L}`` is ``/library`` under the bound project.
@@ -21,16 +23,27 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Query, Request
 
-from src.config.project_context import current_project_id
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
+from src.config.project_context import current_project_id, current_project_key
 from src.core.db_session import DbSessionDep
 from src.domain import phone_words as words
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
-from src.schemas.curation.phone import DeviceId, DeviceReport, PhoneDevice, PhoneDevices
+from src.schemas.curation.phone import (
+    BackupCheckAnswer,
+    BackupCheckRequest,
+    DeviceId,
+    DeviceReport,
+    PhoneDevice,
+    PhoneDevices,
+    VerifyAnswer,
+    VerifyRequest,
+)
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import devices
+from src.services.phone import backup, devices
 
 
 TAG = 'Phone'
@@ -143,6 +156,46 @@ async def delete_phone_device(
     return await devices.forget_device(
         session, current_project_id(), device_id, caller, port, now=_now()
     )
+
+
+@router.post(
+    '/library/phone/backup/check',
+    response_model=BackupCheckAnswer,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+)
+async def post_backup_check(
+    body: BackupCheckRequest, caller: CallerDep, session: DbSessionDep
+) -> BackupCheckAnswer:
+    """Which of up to 1,000 files the library holds, by the content id the phone computed: `present` or
+    `absent` for each, in the order asked. `present` is a plan, never a proof; only verify lets a phone
+    delete."""
+    return await backup.check(session, current_project_id(), caller, body)
+
+
+@router.post(
+    '/library/phone/backup/verify',
+    response_model=VerifyAnswer,
+    dependencies=_LIBRARY,
+    tags=[TAG],
+)
+async def post_backup_verify(
+    body: VerifyRequest, caller: CallerDep, session: DbSessionDep
+) -> VerifyAnswer:
+    """Prove the stored copies of up to 500 files: `kept` only when the library holds the photo, its
+    SHA-256 equals the phone's and the stored original is there; else `missing`, `different` or
+    `not_stored`. 503 `image_engine_unavailable` when the front cannot be asked."""
+    try:
+        return await backup.verify(
+            session,
+            current_project_id(),
+            current_project_key(),
+            caller,
+            body,
+            get_photo_path_client(),
+        )
+    except (PhotoPathUnavailableError, PhotoPathCallError) as exc:
+        raise api_error(503, 'image_engine_unavailable', str(exc)) from exc
 
 
 __all__ = ['TAG', 'router']

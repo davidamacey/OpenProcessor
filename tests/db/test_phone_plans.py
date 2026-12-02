@@ -144,3 +144,20 @@ def test_s8_the_prune_walks_the_tombstone_index_and_sets_the_floor_by_key(phone_
     assert 'Seq Scan on phone_sync_marks' not in prune, prune
     floor = _phone_plan(conn, project, S8_FLOOR, {'horizon': '9000'})
     assert 'Conflict Arbiter Indexes: pk_phone_sync_floors' in floor, floor
+
+
+# --- lane L-DV: S9, verify's read of the SHA-256 and storage key ------------------------------------------
+
+S9_VERIFY = (
+    'SELECT image_id, content_sha256, storage_key FROM photos WHERE project_id = %(project)s '
+    'AND image_id = ANY(%(ids)s::uuid[])'
+)
+
+
+def test_s9_verify_reads_the_image_id_key_and_no_more_than_the_asked_ids(phone_seed) -> None:
+    conn, project, _device = phone_seed
+    ids = [str(uuid.uuid4()) for _ in range(500)]
+    found = _phone_plan(conn, project, S9_VERIFY, {'ids': ids})
+    assert 'uq_photos_image_id' in found, found
+    assert 'Seq Scan on photos' not in found, found
+    assert 'JIT' not in found, found

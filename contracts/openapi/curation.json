@@ -3878,6 +3878,70 @@
         "title": "Automations",
         "type": "object"
       },
+      "BackupCheckAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "state": "absent"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BackupCheckAnswer",
+        "type": "object"
+      },
+      "BackupCheckRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/check``: which of these does the library hold. Planning only.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckItem"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "BackupCheckRequest",
+        "type": "object"
+      },
       "BakeoffComparison": {
         "properties": {
           "common_classes": {
@@ -8117,6 +8181,64 @@
           "keywords_read"
         ],
         "title": "CaptureWire",
+        "type": "object"
+      },
+      "CheckItem": {
+        "additionalProperties": false,
+        "description": "One asset the phone asks about: its own handle and the id it computed from the file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id"
+        ],
+        "title": "CheckItem",
+        "type": "object"
+      },
+      "CheckResult": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "state": "absent"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "description": "`present` is a plan, never a proof: only verify allows a deletion.",
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "title": "CheckResult",
         "type": "object"
       },
       "ChipAlternative": {
@@ -65311,6 +65433,138 @@
         "title": "VectorRefresh",
         "type": "object"
       },
+      "VerifyAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "result": "kept"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyOutcome"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "VerifyAnswer",
+        "type": "object"
+      },
+      "VerifyItem": {
+        "additionalProperties": false,
+        "description": "One asset whose copy the phone wants proved: the SHA-256 of its file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41",
+            "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id",
+          "sha256"
+        ],
+        "title": "VerifyItem",
+        "type": "object"
+      },
+      "VerifyOutcome": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "result": "kept"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "result": {
+            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but its file is not stored.",
+            "enum": [
+              "kept",
+              "missing",
+              "different",
+              "not_stored"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "result"
+        ],
+        "title": "VerifyOutcome",
+        "type": "object"
+      },
+      "VerifyRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/verify``: prove the stored copies before the phone deletes anything.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41",
+                "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "VerifyRequest",
+        "type": "object"
+      },
       "VerifyResult": {
         "properties": {
           "accepted": {
@@ -97301,6 +97555,114 @@
         "tags": [
           "Curation",
           "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/backup/check": {
+      "post": {
+        "description": "Which of up to 1,000 files the library holds, by the content id the phone computed: `present` or\n`absent` for each, in the order asked. `present` is a plan, never a proof; only verify lets a phone\ndelete.",
+        "operationId": "post_backup_check_curation_projects__project__library_phone_backup_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCheckAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Backup Check",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/backup/verify": {
+      "post": {
+        "description": "Prove the stored copies of up to 500 files: `kept` only when the library holds the photo, its\nSHA-256 equals the phone's and the stored original is there; else `missing`, `different` or\n`not_stored`. 503 `image_engine_unavailable` when the front cannot be asked.",
+        "operationId": "post_backup_verify_curation_projects__project__library_phone_backup_verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Backup Verify",
+        "tags": [
+          "Curation",
+          "Phone"
         ]
       }
     },

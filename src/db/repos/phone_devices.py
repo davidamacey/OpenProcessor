@@ -12,6 +12,9 @@ constant so the plan test reads the very text the code sends.
   ``ix_phone_devices_seen``; the first page binds an infinite time and the largest key, so one statement
   serves every page.
 * ``COUNT_SQL``: the devices of the library, counted up to a cap.
+* ``PRESENT_SQL`` (S7): which of up to 1,000 content ids the library holds, by ``uq_photos_image_id``.
+* ``VERIFY_SQL`` (S9): the same ids with the SHA-256 and the storage key the verify answer compares and asks
+  the front about (up to 500 ids).
 * ``LAG_SQL``: how long the transaction that holds the feed's horizon has been open.
 """
 
@@ -74,6 +77,15 @@ COUNT_SQL = text(
     'SELECT count(*) FROM (SELECT 1 FROM phone_devices WHERE project_id = :project LIMIT :cap) c'
 )
 
+PRESENT_SQL = text(
+    'SELECT image_id FROM photos WHERE project_id = :project AND image_id = ANY(:ids)'  # nosec B608
+)
+
+VERIFY_SQL = text(
+    'SELECT image_id, content_sha256, storage_key FROM photos '  # nosec B608
+    'WHERE project_id = :project AND image_id = ANY(:ids)'
+)
+
 # The horizon of the feed is the oldest transaction id still running (``pg_snapshot_xmin``): the backend that
 # holds that id has been open since its ``xact_start``. A backend the role may not see has no ``xact_start``
 # and counts as no lag, never as a made-up one.
@@ -102,6 +114,14 @@ class DeviceRow:
     failed: int
     last_error: str | None
     settings: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class VerifyRow:
+    """What verify compares: the photo's SHA-256 (``None`` before it is hashed) and its kept original's key."""
+
+    content_sha256: bytes | None
+    storage_key: str
 
 
 def _row(r: Any) -> DeviceRow:
@@ -201,3 +221,28 @@ async def device_count(session: AsyncSession, project: uuid.UUID, cap: int) -> i
 async def feed_lag_seconds(session: AsyncSession) -> int:
     """Seconds the oldest running transaction has been open (0 when none is visible to this role)."""
     return int((await session.execute(LAG_SQL)).scalar_one())
+
+
+async def present_image_ids(
+    session: AsyncSession, project: uuid.UUID, image_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The ids among ``image_ids`` the library holds (S7)."""
+    if not image_ids:
+        return set()
+    found = await session.execute(PRESENT_SQL, {'project': project, 'ids': image_ids})
+    return {r.image_id for r in found}
+
+
+async def verify_rows(
+    session: AsyncSession, project: uuid.UUID, image_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, VerifyRow]:
+    """The SHA-256 and storage key of each id the library holds (S9)."""
+    if not image_ids:
+        return {}
+    found = await session.execute(VERIFY_SQL, {'project': project, 'ids': image_ids})
+    return {
+        r.image_id: VerifyRow(
+            None if r.content_sha256 is None else bytes(r.content_sha256), r.storage_key
+        )
+        for r in found
+    }

@@ -10,15 +10,23 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_devices as repo
 from src.domain import phone_words as words
-from src.schemas.curation.phone import DeviceReport
-from src.services.phone import devices
+from src.schemas.curation.phone import (
+    BackupCheckRequest,
+    CheckItem,
+    DeviceReport,
+    VerifyItem,
+    VerifyRequest,
+)
+from src.services.phone import backup, devices
 
 
 SESSION: Any = None  # the repository functions are replaced, so no session is touched
@@ -316,3 +324,174 @@ async def test_a_cursor_of_another_list_is_refused(monkeypatch: pytest.MonkeyPat
         await devices.list_devices(
             SESSION, PROJECT, cursor=encode_cursor('library_imports', ['x']), limit=2, now=NOW
         )
+
+
+# --- the presence check and verify -------------------------------------------------------------------
+
+SHA = bytes(range(32))
+OTHER_SHA = bytes(reversed(range(32)))
+
+
+def _wire(n: int) -> str:
+    return f'{n:032x}'
+
+
+class _Front:
+    def __init__(self, answers: dict[str, bool | PhotoPathError]) -> None:
+        self.answers = answers
+        self.asked: list[list[str]] = []
+
+    async def originals_present(
+        self, _project_key: int, keys: Sequence[str]
+    ) -> list[bool | PhotoPathError]:
+        self.asked.append(list(keys))
+        return [self.answers[k] for k in keys]
+
+
+@pytest.fixture
+def held(monkeypatch: pytest.MonkeyPatch) -> dict[uuid.UUID, repo.VerifyRow]:
+    """The library holds image ids 1 and 2 (3 is not held); the caller's device is registered."""
+    rows: dict[uuid.UUID, repo.VerifyRow] = {
+        uuid.UUID(_wire(1)): repo.VerifyRow(SHA, 'store/a.jpg'),
+        uuid.UUID(_wire(2)): repo.VerifyRow(SHA, 'store/b.jpg'),
+    }
+
+    async def by_id(_s: Any, _p: Any, device_id: uuid.UUID) -> repo.DeviceRow | None:
+        return _row(device_id=device_id) if device_id == uuid.UUID(DEVICE) else None
+
+    async def present(_s: Any, _p: Any, ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        assert ids == sorted(set(ids))  # one sorted set, however often an id is asked
+        return {i for i in ids if i in rows}
+
+    async def verify_rows(
+        _s: Any, _p: Any, ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, repo.VerifyRow]:
+        return {i: rows[i] for i in ids if i in rows}
+
+    monkeypatch.setattr(repo, 'device_by_id', by_id)
+    monkeypatch.setattr(repo, 'present_image_ids', present)
+    monkeypatch.setattr(repo, 'verify_rows', verify_rows)
+    monkeypatch.setattr(backup, 'project_tx', _tx)
+    return rows
+
+
+def _check_body(*ids: str) -> BackupCheckRequest:
+    return BackupCheckRequest(
+        device_id=DEVICE,
+        items=[CheckItem(ref=f'r{n}', image_id=i) for n, i in enumerate(ids)],
+    )
+
+
+def _verify_body(*items: tuple[str, bytes]) -> VerifyRequest:
+    return VerifyRequest(
+        device_id=DEVICE,
+        items=[
+            VerifyItem(ref=f'r{n}', image_id=i, sha256=sha.hex())
+            for n, (i, sha) in enumerate(items)
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_presence_answers_in_the_order_asked_and_names_a_bad_id_absent(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    answered = await backup.check(
+        SESSION, PROJECT, _caller(), _check_body(_wire(2), _wire(3), 'nonsense', _wire(1), _wire(2))
+    )
+    assert [(i.ref, i.state) for i in answered.items] == [
+        ('r0', 'present'),
+        ('r1', 'absent'),
+        ('r2', 'absent'),
+        ('r3', 'present'),
+        ('r4', 'present'),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('key', 'status'), [(uuid.uuid4(), 404), (None, 401)])
+async def test_backup_answers_only_the_key_the_device_registered_with(
+    held: dict[uuid.UUID, repo.VerifyRow], key: uuid.UUID | None, status: int
+) -> None:
+    with pytest.raises(RequestRejectedError) as refused:
+        await backup.check(SESSION, PROJECT, _caller(key), _check_body(_wire(1)))
+    assert refused.value.status_code == status
+    with pytest.raises(RequestRejectedError):
+        await backup.verify(
+            SESSION, PROJECT, 7, _caller(key), _verify_body((_wire(1), SHA)), _Front({})
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_device_nobody_registered_is_not_found(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    body = _check_body(_wire(1)).model_copy(update={'device_id': str(uuid.uuid4())})
+    with pytest.raises(RequestRejectedError) as refused:
+        await backup.check(SESSION, PROJECT, _caller(), body)
+    assert refused.value.detail['error'] == 'device_not_found'
+
+
+@pytest.mark.asyncio
+async def test_verify_keeps_only_an_equal_sha256_with_the_file_stored(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    held[uuid.UUID(_wire(4))] = repo.VerifyRow(None, 'store/d.jpg')  # not hashed yet
+    held[uuid.UUID(_wire(5))] = repo.VerifyRow(SHA, 'store/e.jpg')  # the front refuses its key
+    front = _Front(
+        {
+            'store/a.jpg': True,
+            'store/b.jpg': False,
+            'store/e.jpg': PhotoPathError('store/e.jpg', 'not_an_original', 'refused'),
+        }
+    )
+    answered = await backup.verify(
+        SESSION,
+        PROJECT,
+        7,
+        _caller(),
+        _verify_body(
+            (_wire(1), SHA),  # kept
+            (_wire(2), SHA),  # the store lost the file
+            (_wire(3), SHA),  # the library does not hold it
+            (_wire(1), OTHER_SHA),  # held, other bytes
+            (_wire(4), SHA),  # no SHA-256 to compare
+            (_wire(5), SHA),  # the key is not an original of this library
+            ('nonsense', SHA),
+        ),
+        front,
+    )
+    assert [i.result for i in answered.items] == [
+        'kept',
+        'not_stored',
+        'missing',
+        'different',
+        'not_stored',
+        'not_stored',
+        'missing',
+    ]
+    assert front.asked == [['store/a.jpg', 'store/b.jpg', 'store/e.jpg']]
+
+
+@pytest.mark.asyncio
+async def test_verify_does_not_ask_the_front_when_nothing_is_equal(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    front = _Front({})
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(1), OTHER_SHA)), front
+    )
+    assert [i.result for i in answered.items] == ['different']
+    assert front.asked == []
+
+
+@pytest.mark.asyncio
+async def test_two_items_of_one_file_are_asked_once_and_both_answered(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    front = _Front({'store/a.jpg': True})
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(1), SHA), (_wire(1), SHA)), front
+    )
+    assert [i.result for i in answered.items] == ['kept', 'kept']
+    assert front.asked == [['store/a.jpg']]

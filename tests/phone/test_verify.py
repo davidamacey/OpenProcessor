@@ -1,0 +1,176 @@
+"""The presence check and verify on a real PostgreSQL (pending the wave run): the answers equal what the
+library holds, and a deletion is only allowed for an equal SHA-256 whose file is stored."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+import pytest
+from fixtures.job_rows import sql
+
+from src.clients.photo_path_errors import PhotoPathError
+from src.core.exceptions import RequestRejectedError
+from src.db.repos.photos import NewPhoto, insert_photos
+from src.db.session import async_session_factory, project_tx
+from src.schemas.curation.phone import BackupCheckRequest, CheckItem, VerifyItem, VerifyRequest
+from src.services.phone import backup, devices
+from tests.phone.test_sync_marks import _library
+
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+TIMEOUT_S = 60
+KEY = uuid.uuid4()
+CALLER = devices.DeviceCaller(user_key=1, api_key_id=KEY)
+PROJECT_KEY = 7
+
+
+def _run(coro: Any) -> Any:
+    return asyncio.run(asyncio.wait_for(coro, TIMEOUT_S))
+
+
+class _Front:
+    """The front's ``originals_present``: a key is stored unless the test says it is not."""
+
+    def __init__(self, missing: set[str] | None = None, refused: set[str] | None = None) -> None:
+        self.missing = missing or set()
+        self.refused = refused or set()
+        self.asked: list[list[str]] = []
+
+    async def originals_present(
+        self, _project_key: int, keys: Sequence[str]
+    ) -> list[bool | PhotoPathError]:
+        self.asked.append(list(keys))
+        return [
+            PhotoPathError(k, 'not_an_original', 'not an original of this project')
+            if k in self.refused
+            else k not in self.missing
+            for k in keys
+        ]
+
+
+def _library_with(pg: Any, n: int) -> tuple[uuid.UUID, list[str], list[bytes]]:
+    """A library with a registered device and ``n`` photos with a known SHA-256 each."""
+    project = _library(pg)
+    shas = [hashlib.sha256(f'file {i}'.encode()).digest() for i in range(n)]
+    new = [
+        NewPhoto(uuid.uuid4().hex, uuid.uuid4().bytes, shas[i], f'store/p/{i}.jpg', 10, 4, 3, 1, 'gpu', 'upload')
+        for i in range(n)
+    ]  # fmt: skip
+
+    async def add() -> None:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await insert_photos(session, project, new)
+
+    _run(add())
+    device = uuid.uuid4()
+    sql(
+        pg,
+        'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, os_version, '
+        "app_version) VALUES (%s, %s, %s, 'Phone', 'ios', '18', '1')",
+        project,
+        device,
+        KEY,
+    )
+    _DEVICES[project] = str(device)
+    return project, [p.image_id for p in new], shas
+
+
+_DEVICES: dict[uuid.UUID, str] = {}
+
+
+def _check(project: uuid.UUID, ids: list[str], caller: devices.DeviceCaller = CALLER) -> Any:
+    body = BackupCheckRequest(
+        device_id=_DEVICES[project],
+        items=[CheckItem(ref=f'ref{i}', image_id=image) for i, image in enumerate(ids)],
+    )
+
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            return await backup.check(session, project, caller, body)
+
+    return _run(go())
+
+
+def _verify(project: uuid.UUID, items: list[tuple[str, bytes]], front: _Front) -> Any:
+    body = VerifyRequest(
+        device_id=_DEVICES[project],
+        items=[
+            VerifyItem(ref=f'ref{i}', image_id=image, sha256=sha.hex())
+            for i, (image, sha) in enumerate(items)
+        ],
+    )
+
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            return await backup.verify(session, project, PROJECT_KEY, CALLER, body, front)
+
+    return _run(go())
+
+
+def test_presence_answers_equal_the_stored_set_in_the_order_asked(pg: Any) -> None:
+    project, ids, _ = _library_with(pg, 3)
+    unknown = [uuid.uuid4().hex, 'not-a-wire-id']
+    answered = _check(project, [ids[2], unknown[0], ids[0], unknown[1], ids[1]])
+    assert [(i.ref, i.state) for i in answered.items] == [
+        ('ref0', 'present'),
+        ('ref1', 'absent'),
+        ('ref2', 'present'),
+        ('ref3', 'absent'),
+        ('ref4', 'present'),
+    ]
+
+
+def test_presence_does_not_see_another_librarys_photo(pg: Any) -> None:
+    project, _ids, _ = _library_with(pg, 1)
+    _other, theirs, _ = _library_with(pg, 1)
+    assert [i.state for i in _check(project, theirs).items] == ['absent']
+
+
+def test_a_device_of_another_key_or_no_key_is_refused(pg: Any) -> None:
+    project, ids, _ = _library_with(pg, 1)
+    with pytest.raises(RequestRejectedError) as other:
+        _check(project, ids, devices.DeviceCaller(user_key=1, api_key_id=uuid.uuid4()))
+    assert other.value.status_code == 404
+    with pytest.raises(RequestRejectedError) as none:
+        _check(project, ids, devices.DeviceCaller(user_key=1, api_key_id=None))
+    assert none.value.status_code == 401
+
+
+def test_verify_keeps_only_an_equal_sha256_whose_file_is_stored(pg: Any) -> None:
+    project, ids, shas = _library_with(pg, 4)
+    front = _Front(missing={'store/p/1.jpg'}, refused={'store/p/2.jpg'})
+    answered = _verify(
+        project,
+        [
+            (ids[0], shas[0]),  # equal, stored
+            (ids[1], shas[1]),  # equal, the store lost the file
+            (ids[2], shas[2]),  # equal, the front refuses the key
+            (ids[3], shas[0]),  # same id, other bytes
+            (uuid.uuid4().hex, shas[0]),  # not in the library
+        ],
+        front,
+    )
+    assert [i.result for i in answered.items] == [
+        'kept',
+        'not_stored',
+        'not_stored',
+        'different',
+        'missing',
+    ]
+    assert front.asked == [
+        ['store/p/0.jpg', 'store/p/1.jpg', 'store/p/2.jpg']
+    ]  # only the equal ones
+
+
+def test_a_photo_with_no_sha256_yet_is_never_kept(pg: Any) -> None:
+    project, ids, shas = _library_with(pg, 1)
+    sql(pg, 'UPDATE photos SET content_sha256 = NULL WHERE project_id = %s', project)
+    front = _Front()
+    answered = _verify(project, [(ids[0], shas[0])], front)
+    assert [i.result for i in answered.items] == ['not_stored']
+    assert front.asked == []

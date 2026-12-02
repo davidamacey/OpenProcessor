@@ -62,12 +62,12 @@ class CredentialPort(Protocol):
     ) -> None: ...
 
 
-def _refusal(status: int, code: str) -> RequestRejectedError:
+def refusal(status: int, code: str) -> RequestRejectedError:
     return RequestRejectedError(status, error_body(code, words.REFUSAL_WORDS[code]))  # type: ignore[arg-type]
 
 
 def not_found() -> RequestRejectedError:
-    return _refusal(404, 'device_not_found')
+    return refusal(404, 'device_not_found')
 
 
 def as_wire(row: repo.DeviceRow, now: dt.datetime) -> PhoneDevice:
@@ -129,7 +129,7 @@ async def report_device(
             ``device_not_found`` for a device another credential owns, 422 for a bad time.
     """
     if caller.api_key_id is None:
-        raise _refusal(401, 'credential_refused')
+        raise refusal(401, 'credential_refused')
     last_backup = _instant(report.last_backup_at)
     async with project_tx(session, project):
         row = await repo.upsert_device(
