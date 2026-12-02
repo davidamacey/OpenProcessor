@@ -49,11 +49,11 @@ ROW_SIZES: Final = {
     # sort_area, sort_rank
     'items': '8 + 16 + 8 + 16 + 4 + 4 + 4 + 8 + 4 + 2',
     # line_key, project_id, photo_key, item_key, analyser_id, seq, text, text_raw, box_norm, polygon,
-    # det_score, rec_score, rel_height, language
+    # det_score, rec_score, rel_height, language, video_frame_key
     'text_lines': (
         '8 + 16 + 8 + 8 + 4 + 2 + octet_length(r.text) + coalesce(octet_length(r.text_raw), 0) '
         '+ 4 * cardinality(r.box_norm) + 4 * coalesce(cardinality(r.polygon), 0) + 4 + 4 + 4 '
-        '+ coalesce(octet_length(r.language), 0)'
+        '+ coalesce(octet_length(r.language), 0) + 8'
     ),
 }
 """The counted shared tables and the size of one row of each, over the alias ``r``. A column that
