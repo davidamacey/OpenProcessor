@@ -54,7 +54,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.curation.harness_store_guard import refusal_message, stale_project_folders
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.config.project_context import current_project_key
 from src.config.region_state import RegionStatus
 from src.db.engine import run_with_engine

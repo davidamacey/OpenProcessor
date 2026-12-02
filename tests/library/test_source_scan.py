@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource

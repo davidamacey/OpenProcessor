@@ -39,7 +39,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
-from src.clients.photo_path import PhotoPathCallError, PhotoPathError, get_photo_path_client
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.config.project_context import current_project, current_project_key
 from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger, renditions_analyser

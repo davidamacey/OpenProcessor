@@ -26,7 +26,8 @@ import httpx
 import psycopg
 import pytest
 
-from src.clients.photo_path import MovedFile, PhotoPathClient, PhotoPathError, QuarantineMove
+from src.clients.photo_path import MovedFile, PhotoPathClient, QuarantineMove
+from src.clients.photo_path_errors import PhotoPathError
 from src.domain import quarantine_words as words
 from src.domain.storage_keys import QUARANTINE_DIR, is_quarantinable, quarantine_key
 from src.services.curation.bulk_ingest.walk import iter_image_paths

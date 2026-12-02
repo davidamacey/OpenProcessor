@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.erasure import JobRow
 from src.services.erasure import files
 

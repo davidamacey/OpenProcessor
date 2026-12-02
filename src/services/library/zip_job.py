@@ -22,12 +22,8 @@ import datetime as dt
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.photo_path import (
-    LocationCopyItem,
-    PhotoPathError,
-    SidecarItem,
-    get_photo_path_client,
-)
+from src.clients.photo_path import LocationCopyItem, SidecarItem, get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.db.repos import (

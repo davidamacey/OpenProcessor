@@ -19,7 +19,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from src.clients.photo_path import PhotoPathError, get_photo_path_client
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import erased_originals, erasure as repo, library_media_trash as media
 from src.db.session import async_session_factory, deployment_tx

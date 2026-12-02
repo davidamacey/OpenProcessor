@@ -219,11 +219,11 @@ async def fake_embed_on_gpu(
 async def fake_photo_file_for_key(key: str) -> Any:
     """A file the test wrote under a configured root; ``None`` for a key no root serves or a
     file that is gone."""
-    from src.clients import photo_path
+    from src.clients import photo_path_keys
 
     try:
-        path = photo_path.key_path(key)
-    except photo_path.UnservablePathError:
+        path = photo_path_keys.key_path(key)
+    except photo_path_keys.UnservablePathError:
         return None
     return object() if path.is_file() else None
 

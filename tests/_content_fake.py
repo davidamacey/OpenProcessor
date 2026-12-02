@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from src.clients import photo_path
-from src.clients.photo_path import Fingerprint, PhotoPathError, file_key
+from src.clients import photo_path, photo_path_keys
+from src.clients.photo_path_answers import Fingerprint
+from src.clients.photo_path_errors import PhotoPathError
+from src.clients.photo_path_keys import file_key
 from src.domain.capture_metadata import unknown_capture
 from src.domain.content_ref import ContentRef, PhotoFile
 
@@ -56,7 +58,7 @@ class FrontCalls:
         out: list[Fingerprint | ContentRef | PhotoPathError] = []
         for key in keys:
             try:
-                data = photo_path.key_path(key).read_bytes()
+                data = photo_path_keys.key_path(key).read_bytes()
             except OSError as exc:
                 out.append(PhotoPathError(key, 'not_found', str(exc)))
                 continue
@@ -159,11 +161,11 @@ class OfflinePhotos(FrontCalls):
         return PhotoFile(key, content_of(data))
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        real_key_path = photo_path.key_path
+        real_key_path = photo_path_keys.key_path
 
         def key_path(key: str) -> Path:
             return self.paths[key] if key in self.paths else real_key_path(key)
 
-        monkeypatch.setattr(photo_path, 'key_path', key_path)
+        monkeypatch.setattr(photo_path_keys, 'key_path', key_path)
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: self)
         monkeypatch.setattr('_content_fake._ACTIVE', self)

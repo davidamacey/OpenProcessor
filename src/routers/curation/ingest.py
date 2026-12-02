@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.config.direct_upload import direct_upload_enabled
 from src.config.project_context import current_project, current_project_id
 from src.config.projects import CORE_SLUG
@@ -77,16 +77,16 @@ if TYPE_CHECKING:
     from src.config import DetectionProfile
 
 
-async def _fingerprints(paths: Sequence[str]) -> list[PhotoFile | photo_path.PhotoPathError]:
+async def _fingerprints(paths: Sequence[str]) -> list[PhotoFile | photo_path_errors.PhotoPathError]:
     """The file of each servable path, described by the front (one ``fingerprint`` call); an item
-    the front cannot read is its :class:`~src.clients.photo_path.PhotoPathError`."""
-    keys = await asyncio.to_thread(lambda: [photo_path.file_key(p) for p in paths])
+    the front cannot read is its :class:`~src.clients.photo_path_errors.PhotoPathError`."""
+    keys = await asyncio.to_thread(lambda: [photo_path_keys.file_key(p) for p in paths])
     try:
         answers = await photo_path.get_photo_path_client().fingerprint(keys)
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise EngineUnavailableError(str(exc)) from exc
     return [
-        a if isinstance(a, photo_path.PhotoPathError) else PhotoFile(k, a)
+        a if isinstance(a, photo_path_errors.PhotoPathError) else PhotoFile(k, a)
         for a, k in zip(answers, keys, strict=True)
     ]
 
@@ -118,7 +118,7 @@ async def curation_ingest_image(
     if not is_servable_image_path(body.path):
         raise HTTPException(status_code=422, detail=f'{body.path}: {UNSERVABLE_PATH_ERROR}')
     [file] = await _fingerprints([body.path])
-    if isinstance(file, photo_path.PhotoPathError):
+    if isinstance(file, photo_path_errors.PhotoPathError):
         raise HTTPException(status_code=404, detail=f'cannot read {body.path}: {file.detail}')
 
     service = await get_ingest_service(registry)
@@ -171,7 +171,7 @@ async def curation_ingest_batch(
     answers = await _fingerprints([i.path for i in servable]) if servable else []
     erased_early: list[IngestImageResponse] = []
     for item, file in zip(servable, answers, strict=True):
-        if isinstance(file, photo_path.PhotoPathError):
+        if isinstance(file, photo_path_errors.PhotoPathError):
             failed_early.append(
                 IngestImageResponse(
                     status='failed',

@@ -33,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.core.logging import get_logger
 from src.db.repos import face_regions as repo, library_report as report_repo
 from src.db.repos.analysers import get_or_create_analyser
@@ -337,7 +337,7 @@ async def _read_files(
     out: dict[int, CaptureMetadata] = {}
     outage: set[int] = set()
     for row, answer in zip(rows, answers, strict=True):
-        if isinstance(answer, photo_path.PhotoPathError):
+        if isinstance(answer, photo_path_errors.PhotoPathError):
             if answer.kind == READ_OUTAGE:
                 outage.add(row.photo_key)
         elif answer.parser is None:

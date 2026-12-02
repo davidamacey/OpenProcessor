@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.clients.storage.roots import RootNotConfiguredError
 from src.db.repos.photo_reads import crops_of_photos, photo_storage_keys
 from src.db.session import async_session_factory, project_tx
@@ -74,8 +74,8 @@ async def read_stems(
 def _held(storage_key: str) -> bool:
     """Whether a configured root or the store holds ``storage_key`` (``kept_location`` names it)."""
     try:
-        photo_path.kept_location(storage_key)
-    except (photo_path.UnservablePathError, RootNotConfiguredError):
+        photo_path_keys.kept_location(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
         return False
     return True
 

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.services.curation import reprocess_images
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec

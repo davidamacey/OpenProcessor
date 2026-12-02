@@ -73,7 +73,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.clients.storage.roots import RootNotConfiguredError
 from src.core.logging import get_logger
 from src.db.repos import analysers, results, score_reads
@@ -367,15 +367,15 @@ def _entropy(probs: list[float]) -> float:
 
 
 def _resolve_image(storage_key: str) -> str | None:
-    """The name of the photo of a storage key (:func:`~src.clients.photo_path.kept_location`): its
+    """The name of the photo of a storage key (:func:`~src.clients.photo_path_keys.kept_location`): its
     file, or the key of an object of a bucket store, which the engine reads by the key and reports
     missing when it is gone; ``None`` (never raises) for a key that names no configured root or no
     file."""
     try:
-        name = photo_path.kept_location(storage_key)
-    except (photo_path.UnservablePathError, RootNotConfiguredError):
+        name = photo_path_keys.kept_location(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
         return None
-    if photo_path.in_bucket(storage_key):
+    if photo_path_keys.in_bucket(storage_key):
         return name
     return name if Path(name).is_file() else None
 

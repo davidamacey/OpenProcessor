@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 import numpy as np
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_answers, photo_path_errors, photo_path_keys
 from src.clients.pe_encoder import _l2_normalize
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config.project_context import current_project_key
@@ -86,8 +86,8 @@ async def photo_file_for_path(path: str, *, dimensions: bool = False) -> PhotoFi
     ``None`` when the path is unservable or its file is gone (the caller reports the photo as
     unreadable, as an unreadable file always was)."""
     try:
-        key = await asyncio.to_thread(photo_path.file_key, path)
-    except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
+        key = await asyncio.to_thread(photo_path_keys.file_key, path)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError) as exc:
         logger.warning('photo_file_unreadable', path=path, error=str(exc))
         return None
     return await photo_file_for_key(key, dimensions=dimensions)
@@ -97,13 +97,13 @@ async def photo_file_for_key(key: str, *, dimensions: bool = False) -> PhotoFile
     """The stored photo ``key`` as the Rust front describes it (key, size and hashes; with
     ``dimensions`` also the oriented size of its header, which :func:`oriented_size` reads, at the
     cost of one ExifTool read), for the engine to read by its key; ``None`` when its file is gone.
-    A front that is down raises :class:`~src.clients.photo_path.PhotoPathUnavailableError`: nothing
+    A front that is down raises :class:`~src.clients.photo_path_errors.PhotoPathUnavailableError`: nothing
     is known about the photo."""
     front = photo_path.get_photo_path_client()
     [answer] = await (
         front.fingerprint([key], dimensions=True) if dimensions else front.fingerprint([key])
     )
-    if isinstance(answer, photo_path.PhotoPathError):
+    if isinstance(answer, photo_path_errors.PhotoPathError):
         logger.warning('photo_file_unreadable', key=key, error=f'{answer.kind}: {answer.detail}')
         return None
     return PhotoFile(key, answer)
@@ -117,7 +117,10 @@ def oriented_size(file: PhotoFile) -> tuple[int, int]:
         ValueError: the front gave no readable size.
     """
     content = file.content
-    if not isinstance(content, photo_path.Fingerprint) or min(content.width, content.height) < 1:
+    if (
+        not isinstance(content, photo_path_answers.Fingerprint)
+        or min(content.width, content.height) < 1
+    ):
         raise ValueError(f'the photo front gave no size for {file.key}')
     return content.width, content.height
 

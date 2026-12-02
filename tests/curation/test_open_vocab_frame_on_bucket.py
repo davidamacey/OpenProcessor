@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import Fingerprint
+from src.clients.photo_path_answers import Fingerprint
 from src.db.repos.rerun_reads import StoredPhoto
 from src.domain.content_ref import PhotoFile
 from src.services.curation import open_vocab_run as ovr

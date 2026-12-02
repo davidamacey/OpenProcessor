@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.clients.storage.scratch import remove_inside
@@ -296,7 +296,7 @@ def _remap_rows_to_export_ids(rows: list[_ExportRow], id_map: dict[int, int]) ->
 
 def _resolve_source_path(storage_key: str) -> Path | None:
     """The file of a photo's storage key (``source/...`` or ``store/projects/<key>/originals/...``),
-    resolved as the image server resolves it (:func:`src.clients.photo_path.key_path`).
+    resolved as the image server resolves it (:func:`src.clients.photo_path_keys.key_path`).
 
     Returns ``None`` (never raises) for a key that names no configured root or no file: a missing
     source image skips that one file's pixel copy, not the export (its labels are already written).
@@ -310,8 +310,8 @@ def _resolve_source_path(storage_key: str) -> Path | None:
             return None
         return Path(storage_key)
     try:
-        path = photo_path.key_path(storage_key)
-    except (photo_path.UnservablePathError, RootNotConfiguredError):
+        path = photo_path_keys.key_path(storage_key)
+    except (photo_path_keys.UnservablePathError, RootNotConfiguredError):
         return None
     return path if path.is_file() else None
 

@@ -3,7 +3,7 @@
 The manifest names each photo by its storage key (``source/...`` for a photo under a source root,
 ``store/projects/<key>/originals/...`` for a kept original), never by a file path. The three
 callers of the copy plan (multi-class labels, multi-class negative frames, single-class labels)
-resolve that key through the store's resolver, :func:`src.clients.photo_path.key_path`.
+resolve that key through the store's resolver, :func:`src.clients.photo_path_keys.key_path`.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from PIL import Image
 from curation.dataset_import.op_export_fixtures import config, export_source, item, multi_registry
 from curation.export_fakes import make_item, single_class_service
 from curation.open_vocab_fixtures import install_cutting_engine
-from src.clients import photo_path
+from src.clients import photo_path_keys
 from src.config.storage import store_local_dir
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_images import image_file_stem
@@ -36,7 +36,7 @@ JPEG = PICTURE.getvalue()
 
 def _source_key(photo_front: Any, name: str) -> str:
     """The key of a photo written under the source root."""
-    return photo_path.file_key(photo_front.put(name, JPEG))
+    return photo_path_keys.file_key(photo_front.put(name, JPEG))
 
 
 def _kept_key() -> str:

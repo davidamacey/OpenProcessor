@@ -476,7 +476,7 @@ def test_the_photo_file_is_opened_by_its_storage_key(
         asked.append(key)
         return frame
 
-    monkeypatch.setattr('src.clients.photo_path.key_path', key_path)
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', key_path)
 
     assert pp._resolve_image('source/photos/frame.jpg') == str(frame)
     assert asked == ['source/photos/frame.jpg']
@@ -485,15 +485,15 @@ def test_the_photo_file_is_opened_by_its_storage_key(
 def test_a_key_no_root_serves_or_a_missing_file_is_no_photo(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from src.clients import photo_path
+    from src.clients import photo_path_keys
     from src.services.curation import probe_predictions as pp
 
     def unservable(key: str) -> Path:
-        raise photo_path.UnservablePathError(key)
+        raise photo_path_keys.UnservablePathError(key)
 
-    monkeypatch.setattr('src.clients.photo_path.key_path', unservable)
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', unservable)
     assert pp._resolve_image('source/nowhere/x.jpg') is None
-    monkeypatch.setattr('src.clients.photo_path.key_path', lambda _key: tmp_path / 'gone.jpg')
+    monkeypatch.setattr('src.clients.photo_path_keys.key_path', lambda _key: tmp_path / 'gone.jpg')
     assert pp._resolve_image('source/photos/gone.jpg') is None
 
 
