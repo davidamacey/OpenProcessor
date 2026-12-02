@@ -127,3 +127,7 @@ def test_fill_missing_adds_nothing_when_the_source_frame_was_not_returned() -> N
     out = se.fill_missing([('a', 0, 0.5)], {'a': {0, 2}}, {'a': 4})
     assert ('a', 3, 0.5) not in out
     assert ('a', 1, 0.5) in out
+
+
+def test_uniform_arm_can_start_late_off_the_judged_grid() -> None:
+    assert se.uniform_frames(40, 2.0, 1.0) == {4, 12, 20, 28, 36}

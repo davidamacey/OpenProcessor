@@ -65,7 +65,12 @@ SCENE_SHARES: Final = (
     0.20,
 )  # share of 2 s intervals the three scene thresholds fire on
 CAPS: Final = (100, 200, 400, 800)  # MAX_FRAMES_PER_VIDEO candidates
-UNIFORM_STEPS_S: Final = (0.5, 1.0, 2.0, 4.0)
+UNIFORM_STEPS_S: Final = (0.5, 1.0, 2.0, 4.0)  # the card's arms
+EXTRA_STEPS_S: Final = (8.0, 16.0)  # beyond the card: where the recall curve falls
+OFFSET_STEPS_S: Final = (2.0, 4.0)  # sampled OFFSET_S late, off the judged grid
+OFFSET_S: Final = (
+    1.0  # off the judged 2 s grid, to test that the truth's grid does not favour the arm
+)
 SHOT_UNIFORM_S: Final = 4.0
 SEED: Final = 14
 FFMPEG_TIMEOUT_S: Final = 1800
@@ -188,9 +193,9 @@ def cmd_extract(args: argparse.Namespace) -> None:
 # --- arms (pure: frame indices of a clip on the 4 fps grid) ------------------------------------------------------
 
 
-def uniform_frames(n: int, step_s: float) -> set[int]:
+def uniform_frames(n: int, step_s: float, offset_s: float = 0.0) -> set[int]:
     step = max(1, round(step_s * FPS))
-    return set(range(0, n, step))
+    return set(range(round(offset_s * FPS), n, step))
 
 
 def capped_uniform_frames(n: int, duration_s: float, step_s: float, cap: int) -> set[int]:
@@ -378,7 +383,7 @@ def shots_clip(clip: str, src: Path) -> int:
 
 def cmd_shots(args: argparse.Namespace) -> None:
     (WORK / 'shots').mkdir(parents=True, exist_ok=True)
-    clips = clip_sources()
+    clips = {c: p for c, p in clip_sources().items() if not args.only or c in args.only}
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for i, (clip, n) in enumerate(
             zip(clips, pool.map(lambda c: shots_clip(c, clips[c]), clips), strict=True), 1
@@ -512,13 +517,38 @@ def cmd_collect(args: argparse.Namespace) -> None:
     for clip, k in table.values():
         present.setdefault(clip, set()).add(k)
     n_frames = {c_: m['n_frames'] for c_, m in clips.items()}
-    queries = {}
-    for q in load_queries():
-        tiles = search_pages(c, args.project, {'q': q['text']}, MAX_HITS)
-        hits = [(*table[t['image_id']], t['score']) for t in tiles if t['image_id'] in table]
-        queries[q['id']] = [list(h) for h in fill_missing(hits, present, n_frames)]
-        print(f'{q["id"]} {q["text"]!r}: {len(tiles)} frames', flush=True)
-    (out / 'queries.json').write_text(json.dumps(queries))
+    if args.part in ('queries', 'both'):
+        # The library search answers at most 500 frames per query (no cursor), and 4 fps neighbours of the best
+        # frames would fill them; so each clip is searched on its own (folder filter) and every clip keeps its
+        # own top frames: the best frame of a video is the same, whatever the arm.
+        def one(job: tuple[str, str]) -> tuple[str, str, list[dict[str, Any]]]:
+            qid, clip = job
+            text = next(q['text'] for q in all_queries if q['id'] == qid)
+            return (
+                qid,
+                clip,
+                search_pages(
+                    c, args.project, {'q': text, 'folder': f'{LIBRARY_FOLDER}/{clip}'}, MAX_HITS
+                ),
+            )
+
+        all_queries = load_queries()
+        hits_by_q: dict[str, list[Hit]] = {q['id']: [] for q in all_queries}
+        jobs = [(q['id'], clip) for q in all_queries for clip in clips]
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            for n, (qid, _clip, tiles) in enumerate(pool.map(one, jobs), 1):
+                hits_by_q[qid] += [
+                    (*table[t['image_id']], t['score']) for t in tiles if t['image_id'] in table
+                ]
+                if n % 500 == 0:
+                    print(f'queries {n}/{len(jobs)}', flush=True)
+        queries = {
+            qid: [list(h) for h in fill_missing(h, present, n_frames)]
+            for qid, h in hits_by_q.items()
+        }
+        (out / 'queries.json').write_text(json.dumps(queries))
+    if args.part == 'queries':
+        return
     by_frame = {(clip, k): image_id for image_id, (clip, k) in table.items()}
     step = round(BASE_STEP_S * FPS)
     rows: dict[str, dict[str, dict[str, float]]] = {}
@@ -568,12 +598,24 @@ def build_arms(tag: str) -> tuple[dict[str, dict[str, set[int]]], dict[str, floa
     step = round(BASE_STEP_S * FPS)
     gaps = [1.0 - rows[c][k].get(k + step, bound[c][k]) for c in rows for k in rows[c]]
     taus = {f'top{round(p * 100)}': quantile_threshold(gaps, p) for p in SCENE_SHARES}
-    shots = {c: parse_shots(json.loads((WORK / 'shots' / f'{c}.json').read_text())) for c in clips}
+    shots = {
+        c: parse_shots(json.loads((WORK / 'shots' / f'{c}.json').read_text()))
+        for c in clips
+        if (WORK / 'shots' / f'{c}.json').exists()
+    }
     arms: dict[str, dict[str, set[int]]] = {
         'all 4 fps (reference)': {c: set(range(m['n_frames'])) for c, m in clips.items()}
     }
     for st in UNIFORM_STEPS_S:
         arms[f'uniform {st:g} s'] = {c: uniform_frames(m['n_frames'], st) for c, m in clips.items()}
+    for st in EXTRA_STEPS_S:
+        arms[f'uniform {st:g} s (extra)'] = {
+            c: uniform_frames(m['n_frames'], st) for c, m in clips.items()
+        }
+    for st in OFFSET_STEPS_S:
+        arms[f'uniform {st:g} s, offset {OFFSET_S:g} s (extra)'] = {
+            c: uniform_frames(m['n_frames'], st, OFFSET_S) for c, m in clips.items()
+        }
     arms['key frames'] = {c: keyframe_frames(keyframes[c], m['n_frames']) for c, m in clips.items()}
     for name, tau in taus.items():
         for mode in ('mid', 'first'):
@@ -581,9 +623,12 @@ def build_arms(tag: str) -> tuple[dict[str, dict[str, set[int]]], dict[str, floa
                 c: scene_frames(m['n_frames'], rows.get(c, {}), tau, mode, bound.get(c, {}))
                 for c, m in clips.items()
             }
-    arms['TransNetV2 shots + uniform 4 s'] = {
-        c: shot_frames(shots[c], m['n_frames'], SHOT_UNIFORM_S) for c, m in clips.items()
-    }
+    if len(shots) == len(clips):
+        arms['TransNetV2 shots + uniform 4 s'] = {
+            c: shot_frames(shots[c], m['n_frames'], SHOT_UNIFORM_S) for c, m in clips.items()
+        }
+    else:
+        print(f'TransNetV2 arm skipped: shots for {len(shots)} of {len(clips)} clips', flush=True)
     for cap in CAPS:
         arms[f'uniform 2 s, cap {cap}'] = {
             c: capped_uniform_frames(m['n_frames'], m['duration_s'], 2.0, cap)
@@ -613,7 +658,9 @@ def cmd_score(args: argparse.Namespace) -> None:
         coverage = sum(span_coverage(arm, q['spans']) for q in queries) / len(queries)
         table.append({'arm': name, 'frames_per_min': frames / minutes, 'frames': frames, 'span_coverage': coverage,
                       **{k: sum(v) / len(v) for k, v in per_query[name].items()}})  # fmt: skip
-    candidates = [r for r in table if r['arm'] != ref and 'cap' not in r['arm']]
+    candidates = [
+        r for r in table if r['arm'] != ref and 'cap' not in r['arm'] and '(extra)' not in r['arm']
+    ]
     best = max(candidates, key=lambda r: r['recall'])
     for r in table:
         r['recall_ratio_to_reference'] = r['recall'] / next(
@@ -629,10 +676,14 @@ def cmd_score(args: argparse.Namespace) -> None:
         'arms': table,
     }
     (WORK / args.tag / 'results.json').write_text(json.dumps(result, indent=1))
-    print(f'{"arm":42} {"fr/min":>7} {"R@10":>6} {"P@10":>6} {"tis":>6} {"cover":>6} {"vs ref":>6}')
+    print(f'best card arm: {best["arm"]}; thresholds {taus}')
+    print(
+        f'{"arm":42} {"fr/min":>7} {"R@10":>6} {"P@10":>6} {"tis":>6} {"cover":>6} {"vs ref":>6}  diff to best, 95% CI'
+    )
     for r in table:
         print(f'{r["arm"]:42} {r["frames_per_min"]:7.1f} {r["recall"]:6.3f} {r["precision"]:6.3f} '
-              f'{r["time_in_span"]:6.3f} {r["span_coverage"]:6.3f} {r["recall_ratio_to_reference"]:6.3f}')  # fmt: skip
+              f'{r["time_in_span"]:6.3f} {r["span_coverage"]:6.3f} {r["recall_ratio_to_reference"]:6.3f}  '
+              f'[{r["recall_minus_best_ci95"][0]:+.3f}, {r["recall_minus_best_ci95"][1]:+.3f}]')  # fmt: skip
 
 
 # --- poster rule (blind pairs, judged by eye) ------------------------------------------------------------------
@@ -738,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
     ex.set_defaults(fn=cmd_extract)
     sh = sub.add_parser('shots', help='TransNetV2 shot boundaries per clip')
     sh.add_argument('--workers', type=int, default=2)
+    sh.add_argument('--only', nargs='*', default=[], help='clip names (default: all)')
     sh.set_defaults(fn=cmd_shots)
     sub.add_parser('stage', help='copy the frames under the API source root').set_defaults(
         fn=cmd_stage
@@ -756,6 +808,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     col.add_argument('--tag', required=True)
     col.add_argument('--project', required=True)
+    col.add_argument('--part', choices=('queries', 'rows', 'both'), default='both')
+    col.add_argument('--workers', type=int, default=4)
     col.add_argument(
         '--row-cap',
         type=int,
