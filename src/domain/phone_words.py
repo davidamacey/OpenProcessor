@@ -50,6 +50,15 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'quota_exceeded': 'There is not enough space left in your allowance for this file.',
 }
 REFUSAL_CODES: Final[tuple[str, ...]] = tuple(REFUSAL_WORDS)
+FEED_HELD: Final = (
+    'New changes are reaching phones late: the server has had a transaction open for {seconds} seconds. '
+    'It clears when that transaction ends.'
+)
+
+
+def feed_held_words(seconds: int) -> str:
+    """The sentence of the Phones list while the feed is held back for ``seconds``."""
+    return FEED_HELD.format(seconds=seconds)
 
 
 def not_seen_words(days: int) -> str:

@@ -15920,6 +15920,126 @@
         "title": "DetectorView",
         "type": "object"
       },
+      "DeviceReport": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/phone/devices/{device_id}``: what the app reports after a run.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0.0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The switches the app reports.",
+            "maxProperties": 32,
+            "propertyNames": {
+              "maxLength": 40
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "waiting": {
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "backed_up",
+          "waiting",
+          "failed"
+        ],
+        "title": "DeviceReport",
+        "type": "object"
+      },
       "DirectUploadFileRequest": {
         "additionalProperties": false,
         "description": "One file the browser will send. ``name`` gives only the extension (lowercased); the key is\nthe server's.",
@@ -40928,6 +41048,254 @@
           "person_id"
         ],
         "title": "PersonSubject",
+        "type": "object"
+      },
+      "PhoneDevice": {
+        "additionalProperties": false,
+        "description": "One phone of the library, as the Phones page and the app list it.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "created_at": "2026-11-01T08:00:00Z",
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "last_seen_at": "2026-11-30T21:40:12Z",
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "state": "backed_up",
+            "state_label": "Backed up",
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0.0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "state": {
+            "enum": [
+              "backed_up",
+              "waiting",
+              "failing",
+              "not_seen"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "Served words for the state, e.g. \"Not seen for 9 days\".",
+            "title": "State Label",
+            "type": "string"
+          },
+          "waiting": {
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "created_at",
+          "last_seen_at",
+          "last_backup_at",
+          "backed_up",
+          "waiting",
+          "failed",
+          "last_error",
+          "settings",
+          "state",
+          "state_label"
+        ],
+        "title": "PhoneDevice",
+        "type": "object"
+      },
+      "PhoneDevices": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/devices``, most recently seen first.",
+        "examples": [
+          {
+            "devices": [
+              {
+                "app_version": "1.0.0",
+                "backed_up": 18240,
+                "created_at": "2026-11-01T08:00:00Z",
+                "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                "failed": 0,
+                "last_backup_at": "2026-11-30T21:40:11Z",
+                "last_seen_at": "2026-11-30T21:40:12Z",
+                "name": "Anna's iPhone",
+                "os_version": "18.2",
+                "platform": "ios",
+                "settings": {
+                  "include_videos": true,
+                  "upload_on_cellular": false
+                },
+                "state": "backed_up",
+                "state_label": "Backed up",
+                "waiting": 12
+              }
+            ],
+            "feed_lag_s": 0,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "feed_lag_s": {
+            "description": "Seconds the feed is held back by a transaction left open on the server; 0 when none.",
+            "minimum": 0.0,
+            "title": "Feed Lag S",
+            "type": "integer"
+          },
+          "feed_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when the feed is held back; else null.",
+            "title": "Feed Sentence"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "devices",
+          "feed_lag_s",
+          "feed_sentence"
+        ],
+        "title": "PhoneDevices",
         "type": "object"
       },
       "PhotoAlong": {
@@ -96933,6 +97301,196 @@
         "tags": [
           "Curation",
           "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/devices": {
+      "get": {
+        "description": "The phones of the library, most recently seen first, each with served words for its state, and\na served sentence while the feed is held back by a transaction left open on the server.",
+        "operationId": "get_phone_devices_curation_projects__project__library_phone_devices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Devices",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/devices/{device_id}": {
+      "delete": {
+        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.",
+        "operationId": "delete_phone_device_curation_projects__project__library_phone_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Phone Device",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      },
+      "put": {
+        "description": "A phone registers itself or reports after a run: its counts, switches and last error. Only the\nkey the phone connected with may write its row (404 `device_not_found` for any other).",
+        "operationId": "put_phone_device_curation_projects__project__library_phone_devices__device_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Phone Device",
+        "tags": [
+          "Curation",
+          "Phone"
         ]
       }
     },
