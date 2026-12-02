@@ -73,12 +73,23 @@ def import_once(w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, *regions: dict[
 
 
 def person_named(w: PeopleWorld, name: str) -> list[int]:
-    rows = w.sql("SELECT entity_key FROM entity_state WHERE kind = 'person' AND name = %s", name)
+    rows = w.sql(
+        "SELECT entity_key FROM entity_state WHERE project_id = %s AND kind = 'person' AND name = %s",
+        w.project,
+        name,
+    )
     return [r[0] for r in rows]
 
 
 def import_claims(w: PeopleWorld) -> int:
-    return w.sql("SELECT count(*) FROM claims WHERE actor = 'import:face_region'")[0][0]
+    return w.sql(
+        "SELECT count(*) FROM claims WHERE project_id = %s AND actor = 'import:face_region'",
+        w.project,
+    )[0][0]
+
+
+def faces_held(w: PeopleWorld) -> int:
+    return w.sql('SELECT count(*) FROM faces WHERE project_id = %s', w.project)[0][0]
 
 
 def test_a_region_confirms_the_face_it_covers_and_another_becomes_a_face_of_its_own(
@@ -94,7 +105,9 @@ def test_a_region_confirms_the_face_it_covers_and_another_becomes_a_face_of_its_
     assert w.state(face) == (alice, 'confirmed')
     own = w.sql(
         'SELECT f.face_key, f.landmarks, f.det_score, f.side_px FROM faces f '
-        "JOIN analysers a ON a.analyser_id = f.analyser_id WHERE a.kind = 'face_region_import'"
+        'JOIN analysers a ON a.analyser_id = f.analyser_id '
+        "WHERE f.project_id = %s AND a.kind = 'face_region_import'",
+        w.project,
     )
     assert len(own) == 1
     assert own[0][1] is None
@@ -112,10 +125,10 @@ def test_a_second_run_over_the_same_files_writes_no_claim_and_makes_no_face(
     seed(w)
     import_once(w, monkeypatch, ALICE, BOB)
     claims = import_claims(w)
-    faces = w.sql('SELECT count(*) FROM faces')[0][0]
+    faces = faces_held(w)
     import_once(w, monkeypatch, ALICE, BOB)
     assert import_claims(w) == claims
-    assert w.sql('SELECT count(*) FROM faces')[0][0] == faces
+    assert faces_held(w) == faces
     assert len(person_named(w, 'Alice')) == 1
 
 
@@ -130,7 +143,12 @@ def test_a_person_with_the_name_is_found_not_made(
     )
     import_once(w, monkeypatch, region('  ALICE ', 0.2, 0.2, 0.2, 0.2))
     assert w.state(face) == (existing, 'confirmed')
-    assert w.sql("SELECT count(*) FROM entity_state WHERE kind = 'person'")[0][0] == 1
+    assert (
+        w.sql(
+            "SELECT count(*) FROM entity_state WHERE project_id = %s AND kind = 'person'", w.project
+        )[0][0]
+        == 1
+    )
 
 
 def test_a_persons_rejection_of_an_imported_face_survives_a_re_run(

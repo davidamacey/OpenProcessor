@@ -213,12 +213,13 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
 
 
 def geo_places(conn: Any) -> None:
-    """About 200,000 places on a world grid (shared reference data: no project)."""
+    """About 200,000 places on a world grid (shared reference data: no project, so a second library seeded in
+    the same database finds them there and adds none)."""
     conn.execute(
         'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, lat, lon, population, '
         "dataset_version) SELECT g, 'place-' || g, 'place-' || g, 'DE', -85 + (g %% 425) * 0.4, "
         "-179.8 + ((g / 425) %% 900) * 0.4, 1000 + g %% 5000, '1' "
-        'FROM generate_series(1, %s) AS g ORDER BY g',
+        'FROM generate_series(1, %s) AS g ORDER BY g ON CONFLICT DO NOTHING',
         (GEO_PLACES,),
     )
     analyse(conn, 'geo_places')
@@ -232,7 +233,7 @@ def geo_country_shapes(conn: Any) -> None:
         "dataset_version) SELECT g %% 250 + 1, 'DE', g / 250, 0, "
         "polygon(box(point(x, y), point(x + 0.2, y + 0.2))), '1' "
         'FROM (SELECT g, -179.8 + (g %% 1800) * 0.2 AS x, -85 + (g / 1800) * 5 AS y '
-        'FROM generate_series(0, %s) AS g) p ORDER BY g',
+        'FROM generate_series(0, %s) AS g) p ORDER BY g ON CONFLICT DO NOTHING',
         (GEO_SHAPES - 1,),
     )
     analyse(conn, 'geo_country_shapes')

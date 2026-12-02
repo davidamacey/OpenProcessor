@@ -108,9 +108,10 @@ def seeded_conn(pg):
                 conn.execute(
                     'WITH e AS (INSERT INTO entities (project_id, kind, analyser_id) '
                     'SELECT %(p)s, %(k)s, %(a)s FROM generate_series(1, %(n)s) RETURNING entity_key) '
-                    'INSERT INTO entity_state (entity_key, project_id, kind, name, path, state, '
-                    'member_count, revision, updated_at) SELECT entity_key, %(p)s, %(k)s, '
-                    "%(k)s || ' ' || entity_key, CASE WHEN %(k)s = 'keyword' THEN 'group/' || entity_key END, "
+                    'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, path, '
+                    'state, member_count, revision, updated_at) SELECT entity_key, %(p)s, %(k)s, '
+                    "%(k)s || ' ' || entity_key, %(k)s || ' ' || entity_key, "
+                    "CASE WHEN %(k)s = 'keyword' THEN 'group/' || entity_key END, "
                     "'active', 1 + entity_key %% 50, 1, now() FROM e",
                     {'p': owner, 'k': kind, 'a': det, 'n': count},
                 )

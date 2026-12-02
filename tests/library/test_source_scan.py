@@ -27,7 +27,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
-from src.services.library import source_scan
+from src.services.library import health_report, source_scan
 from src.services.library.metadata import chain
 from src.services.library.source_scan import Gone, Move, Reading, _moves
 
@@ -215,6 +215,9 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         return PREFIX + str(Path(path).relative_to(root))
 
     monkeypatch.setattr(source_scan, 'file_key', key_of)
+    # the scan takes a source's key prefix from the health report's ``source_prefix``, which reads the
+    # name through its own import (https://docs.python.org/3/library/unittest.mock.html#where-to-patch)
+    monkeypatch.setattr(health_report, 'file_key', key_of)
     monkeypatch.setattr(source_scan, 'key_path', lambda key: root / key.removeprefix(PREFIX))
     return root
 

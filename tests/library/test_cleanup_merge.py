@@ -16,16 +16,19 @@ from typing import Any
 
 import psycopg
 import pytest
-from _exclusion_worlds import _sql
+from _exclusion_worlds import _analyser, _sql
+from _library_gf_seed import builder_for
 from _stack_worlds import GROUP_A, GROUP_B, seed_run
 
 from src.domain import cleanup as rules
+from src.domain.claim_payloads import FlagSet, TextSet
 from src.domain.claims import ClaimKind
 from src.domain.cleanup_words import job_sentence
 from src.domain.library_operations import LIBRARY_OPERATION_KINDS, OPERATION_SENTENCES
 from src.schemas.curation.library_tidy import CleanupMergeRequest
 from src.services.erasure import kept
 from src.services.library import cleanup_merge as merge, operations
+from src.services.record import human
 
 
 NOON = dt.datetime(2024, 5, 1, 12, tzinfo=dt.UTC)
@@ -186,6 +189,7 @@ class _Ctx:
         self.op_id = str(uuid.uuid4())
         self.params: dict[str, Any] = {'op_id': self.op_id, 'all': True}
         self.project_id = uuid.uuid4()
+        self.project_slug: str | None = None
         self.pages = 0
         self.cancel_after = cancel_after
         self.saved: Any = None
@@ -430,6 +434,28 @@ async def test_every_merge_read_names_the_project_and_does_not_rely_on_row_secur
 # --- database tests (pending the wave run) --------------------------------------------------
 
 
+async def _favourite(project: uuid.UUID, keys: list[int]) -> None:
+    """Mark the photos favourite the way a person does: a claim each, folded into ``photo_state``. A mark
+    written into ``photo_state`` alone would not survive the undo's refold from the claims."""
+    await human.run_gallery_act(
+        project,
+        kind='annotate',
+        params={},
+        photo_keys=keys,
+        build_for=builder_for(ClaimKind.FAVOURITE_SET, FlagSet(value=True)),
+    )
+
+
+async def _caption(project: uuid.UUID, key: int, caption: str) -> None:
+    await human.run_gallery_act(
+        project,
+        kind='annotate',
+        params={},
+        photo_keys=[key],
+        build_for=builder_for(ClaimKind.TEXT_SET, TextSet(caption=caption)),
+    )
+
+
 def _state(world: dict[str, Any], keys: list[int]) -> list[tuple[Any, ...]]:
     return _sql(
         world['pg'],
@@ -460,12 +486,9 @@ async def test_a_merge_carries_the_marks_onto_the_keeper_and_its_undo_gives_back
 ) -> None:
     keys = world['keys']
     lineage = _stack(world, top=1)
-    _sql(
-        world['pg'],
-        "UPDATE photo_state SET favourite = true, caption = 'Beach' WHERE photo_key = %s",
-        keys[0],
-    )
-    _sql(world['pg'], "UPDATE photo_state SET caption = 'Sunset' WHERE photo_key = %s", keys[2])
+    await _favourite(world['project'], [keys[0]])
+    await _caption(world['project'], keys[0], 'Beach')
+    await _caption(world['project'], keys[2], 'Sunset')
     stack = [keys[0], keys[1], keys[2]]
     before = _state(world, stack)
     dry = await _merge(world, stack_ids=[lineage.hex], dry_run=True)
@@ -489,7 +512,8 @@ async def test_an_edited_copy_stack_is_never_merged_by_all_stacks(world: dict[st
     _stack(world, top=1, reason='edited_copy')
     before = _state(world, [keys[0], keys[1], keys[2]])
     done = await _merge(world, all_near_copies=True, dry_run=False)
-    assert done.n_stacks == 0
+    # _stack seeds GROUP_B beside it as a plain near-copy stack: that one is the only stack merged
+    assert done.n_stacks == 1
     assert _state(world, [keys[0], keys[1], keys[2]]) == before
 
 
@@ -516,14 +540,15 @@ async def test_an_edit_that_joined_a_near_copy_stack_keeps_the_stack_whole(
         'UPDATE photo_state SET taken_local = %s WHERE photo_key = ANY(%s)',
         NOON.replace(tzinfo=None), [keys[0], keys[1], keys[2]],
     )  # fmt: skip
+    parser = _analyser(world['pg'], 'capture_parser')
     for key, software in ((keys[0], None), (keys[1], 'Adobe Lightroom Classic 13.0')):
         _sql(
             world['pg'],
-            'INSERT INTO photo_capture (photo_key, project_id, camera_make, camera_model, software) '
-            "VALUES (%s, %s, 'FUJIFILM', 'X100V', %s) ON CONFLICT (photo_key) DO UPDATE SET "
-            'camera_make = EXCLUDED.camera_make, camera_model = EXCLUDED.camera_model, '
-            'software = EXCLUDED.software',
-            key, world['project'], software,
+            'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, camera_make, '
+            "camera_model, software) VALUES (%s, %s, %s, 'ok', 'FUJIFILM', 'X100V', %s) "
+            'ON CONFLICT (photo_key) DO UPDATE SET camera_make = EXCLUDED.camera_make, '
+            'camera_model = EXCLUDED.camera_model, software = EXCLUDED.software',
+            key, world['project'], parser, software,
         )  # fmt: skip
     await _skipped(world, lineage, 'edited_copy')
 
@@ -686,15 +711,9 @@ async def _scripted_world(pg: Any, stacks: int) -> tuple[dict[str, Any], list[uu
         'FROM unnest(%s::uuid[], %s::bigint[]) AS u(lin, top) WHERE g.lineage_id = u.lin',
         lineages, [keys[3 * i + 1] for i in range(stacks)],
     )  # fmt: skip
-    for i in range(stacks):
-        if i % 2 == 0:
-            _sql(pg, 'UPDATE photo_state SET favourite = true WHERE photo_key = %s', keys[3 * i])
-        if i % 3 == 0:
-            _sql(
-                pg,
-                'UPDATE photo_state SET caption = %s WHERE photo_key = %s',
-                f'cap {i}', keys[3 * i + 2],
-            )  # fmt: skip
+    await _favourite(project, [keys[3 * i] for i in range(0, stacks, 2)])
+    for i in range(0, stacks, 3):
+        await _caption(project, keys[3 * i + 2], f'cap {i}')
     return world, lineages
 
 
@@ -740,6 +759,14 @@ async def test_a_merge_of_two_hundred_stacks_is_undone_in_one_call(
         # 400 trashed photos are over the inline undo size: the same walk runs as the bulk job
         ctx = _Ctx()
         ctx.project_id = world['project']
+        # the bulk job binds its project by slug through the project registry, as a worker's job context
+        # does; the autouse registry of tests/conftest.py knows only ``default``
+        from src.services.projects.registry import ProjectRegistry, set_project_registry
+
+        ((ctx.project_slug,),) = _sql(pg, 'SELECT slug FROM projects WHERE id = %s', ctx.project_id)
+        registry = ProjectRegistry()
+        set_project_registry(registry)
+        await registry.refresh_strict()
         ctx.params = {'op_id': done.op_id, 'action': 'undo'}
         out = await operations.run_bulk_job(ctx)  # type: ignore[arg-type]
         assert out['complete'] is True

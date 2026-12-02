@@ -149,7 +149,7 @@ async def library_photos(project: uuid.UUID, n: int) -> list[int]:
             uuid.uuid4().hex,
             os.urandom(16),
             os.urandom(32),
-            f'p/{i}.jpg',
+            f'source/p/{i}.jpg',
             10,
             4,
             3,

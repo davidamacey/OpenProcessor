@@ -269,6 +269,8 @@ NAMED_CHECKS |= library9.NAMED_CHECKS
 POLICIES |= library9.POLICIES
 UNPROTECTED |= library9.UNPROTECTED
 FOREIGN_KEYS |= library9.FOREIGN_KEYS
+# 0032: chapter 10's two partial indexes (the camera pairs of a library, the age of a short-lived result)
+PARTIAL_INDEXES |= {'ix_photo_capture_camera', 'ix_jobs_result_age'}
 # 0035: chapter 12's tables, keys and checks
 TABLES |= prints.TABLES
 UNIQUE_CONSTRAINTS |= prints.UNIQUE_CONSTRAINTS

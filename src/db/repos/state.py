@@ -35,13 +35,12 @@ from sqlalchemy import (
     select,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID, insert as pg_insert
+from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.clustering import ClusterActivation, ClusterMembership
 from src.db.models.item_state import BoxStateRow, ItemStateRow
 from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
-from src.db.models.summaries import PhotoCounts
 from src.db.repos import text_search
 from src.db.repos.gallery_state import delete_photo_memberships
 from src.db.repos.photo_locks import lock_photos
@@ -533,23 +532,20 @@ async def _insert_deltas(
     return len(deltas)
 
 
+# one array bind for the keys, so a batch of any size stays one statement under the protocol's limit of
+# 65,535 bind parameters (seven per row as a VALUES list stopped at 9,362 photos)
+_ADD_ZERO_COUNTS = text(
+    'INSERT INTO photo_counts (photo_key, project_id, items, labeled, validated, unlabeled, '
+    'in_holdout) SELECT u.k, :p, 0, 0, 0, 0, 0 FROM unnest(:keys) AS u(k) ORDER BY u.k '
+    'ON CONFLICT (photo_key) DO NOTHING'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())), bindparam('p', type_=UUID(as_uuid=True)))
+
+
 async def _add_zero_counts(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> None:
     """The photo's ``photo_counts`` base row: a new key no other transaction can hold."""
-    await session.execute(
-        pg_insert(PhotoCounts)
-        .values(
-            [
-                {
-                    'photo_key': k, 'project_id': project_id, 'items': 0, 'labeled': 0,
-                    'validated': 0, 'unlabeled': 0, 'in_holdout': 0,
-                }
-                for k in sorted(photo_keys)
-            ]
-        )
-        .on_conflict_do_nothing(index_elements=['photo_key'])
-    )  # fmt: skip
+    await session.execute(_ADD_ZERO_COUNTS, {'p': project_id, 'keys': sorted(photo_keys)})
 
 
 async def store_states(

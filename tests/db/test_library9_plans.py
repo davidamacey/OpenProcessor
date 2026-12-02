@@ -179,7 +179,7 @@ def test_s1_the_snapshot_is_read_by_its_primary_key(planner) -> None:
 
     conn, params = planner
     statement = SNAPSHOT_SQL.text.replace(':project', '%(p)s')
-    assert_plan(conn, params, statement, 'library_statistics', 'library_statistics_pkey')
+    assert_plan(conn, params, statement, 'library_statistics', 'pk_library_statistics')
 
 
 def test_s1_the_photo_bytes_use_the_project_index_and_no_sequential_scan(planner) -> None:
@@ -331,7 +331,7 @@ def _jobs(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(p)s, (ARRAY['library_places','library_render','library_people_assign'])[1 + mod(g, 3)], "
         "(ARRAY['library','media_render','library'])[1 + mod(g, 3)], "
         "CASE WHEN mod(g, 1000) = 0 THEN 'queued' WHEN mod(g, 50) = 0 THEN 'failed' ELSE 'completed' END, "
-        "interval '1 hour', CASE WHEN mod(g, 1000) = 0 THEN now() - interval '2 days' END, "
+        "interval '1 hour', 'test', CASE WHEN mod(g, 1000) = 0 THEN now() - interval '2 days' END, "
         "CASE WHEN mod(g, 1000) <> 0 THEN now() - g * interval '1 minute' END, "
         "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
         {'p': project, 'n': JOB_ROWS},
@@ -369,7 +369,7 @@ def test_j1_the_claim_reads_the_row_by_key_and_the_hold_by_its_key(planner) -> N
     conn, params = planner
     named = {**params, 'id': uuid.uuid4(), 'owner': 'w:1', 'ttl': 60, 'exempt': ['library_erasure']}
     found = explain(conn, _named(jobs._CLAIM), named, project=params['p'])
-    assert 'jobs_pkey' in found, found
+    assert 'pk_jobs' in found, found
     assert 'queue_controls' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
@@ -407,7 +407,11 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
         kinds=['library_places', 'library_people_assign'],
         statuses=['failed'],
     )
-    compiled = delete(Job).where(Job.id.in_(ids)).compile(dialect=pg_dialect.dialect())
+    compiled = (
+        delete(Job)
+        .where(Job.id.in_(ids))
+        .compile(dialect=pg_dialect.dialect(), compile_kwargs={'render_postcompile': True})
+    )
     found = explain(conn, str(compiled), compiled.params, project=params['p'])
     assert 'ix_jobs_project_recent' in found, found
     assert 'Seq Scan on jobs' not in found, found

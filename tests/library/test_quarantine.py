@@ -593,13 +593,15 @@ def test_a_folder_original_a_kept_copy_in_another_project_still_uses_is_left_in_
     data = b'shared with a model'
     world.quarantine_setting(True)
     world.source()
-    key, photo = world.put('trips/a.jpg', data)
+    # a file name of its own: the other project's row that holds it stays in the module's database after
+    # the test, and would hold the file of a later test that used the same key
+    key, photo = world.put('trips/kept-copy.jpg', data)
     workspace = _kept_copy(world, key, data)
     before = world.tree()
     world.trash_and_empty(photo)
     assert world.tree() == before
     assert world.front.calls == []
-    assert (world.root / 'trips/a.jpg').read_bytes() == data
+    assert (world.root / 'trips/kept-copy.jpg').read_bytes() == data
     assert _sql(
         world.pg,
         'SELECT count(*) FROM photos WHERE project_id = %s AND storage_key = %s',
@@ -620,7 +622,9 @@ def test_a_folder_original_a_second_library_on_the_same_root_holds_is_left_in_pl
     data = b'two libraries'
     world.quarantine_setting(True)
     world.source()
-    key, photo = world.put('trips/a.jpg', data)
+    # a file name of its own: the other project's row that holds it stays in the module's database after
+    # the test, and would hold the file of a later test that used the same key
+    key, photo = world.put('trips/second-library.jpg', data)
     with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
         other = make_project(conn, f'qr-lib2-{uuid.uuid4().hex[:8]}')
     _sql(world.pg, "UPDATE projects SET kind = 'library' WHERE id = %s", other)
@@ -638,7 +642,7 @@ def test_a_folder_original_a_second_library_on_the_same_root_holds_is_left_in_pl
     )
     world.trash_and_empty(photo)
     assert world.front.calls == []
-    assert (world.root / 'trips/a.jpg').read_bytes() == data
+    assert (world.root / 'trips/second-library.jpg').read_bytes() == data
 
 
 @db
@@ -666,7 +670,11 @@ def test_a_crash_between_the_move_and_the_tombstone_write_is_repaired_by_the_nex
     held = world.root / QUARANTINE_DIR / world.slug / 'trips/a.jpg'
     assert held.is_file()
     assert (world.tombstone(data) or (None, None, None))[1] is None
-    job = _sql(world.pg, "SELECT id FROM jobs WHERE kind = 'library_erasure'")[0][0]
+    job = _sql(
+        world.pg,
+        "SELECT id FROM jobs WHERE project_id = %s AND kind = 'library_erasure'",
+        world.project,
+    )[0][0]
 
     async def resume() -> None:
         async with asyncio.timeout(120):

@@ -179,16 +179,16 @@ STORED: dict[int, list[int] | None] = {
 
 
 @pytest.fixture
-def world(pg: Any) -> PeopleWorld:
+def world(pg: Any, bound_async_engine: Any) -> PeopleWorld:
     w = new_people_world(pg)
     for n, stored in STORED.items():
         key = w.photo(n)
+        # the photo's photo_state row comes with the photo (store_states): date it
         w.sql(
-            'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
-            "VALUES (%s, %s, TIMESTAMP '2020-01-01' + %s * interval '1 hour', 1, now())",
-            key,
-            w.project,
+            "UPDATE photo_state SET taken_local = TIMESTAMP '2020-01-01' + %s * interval '1 hour' "
+            'WHERE photo_key = %s',
             n,
+            key,
         )
         w.sql(
             "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('signals', "

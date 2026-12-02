@@ -15,8 +15,10 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 from _app_plan import app_explain
-from _plan_seed import analyse
+from _library_seed import vacuum
 from _research_seed import make_project
+from sqlalchemy import ARRAY
+from sqlalchemy.dialects import postgresql
 
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
@@ -40,6 +42,36 @@ def seeded_registry() -> tuple[
     return loaders, seeded
 
 
+IDENTITIES = (('entities', 'entity_key'), ('photos', 'photo_key'))
+"""The identity columns whose keys the loaders write by hand (``base + g``, the foreign keys off)."""
+
+
+def _advance_identities(conn: Any, tables: set[str]) -> None:
+    """Move each identity's sequence past the keys the loaders wrote into any loaded table that holds
+    the column, so a later fixture of the module's database (a library seeded through the sequence)
+    never draws a key a loader already used."""
+    for owner, column in IDENTITIES:
+        holders = [
+            r[0]
+            for r in conn.execute(
+                'SELECT table_name FROM information_schema.columns WHERE table_schema = %s '
+                'AND column_name = %s AND table_name = ANY(%s)',
+                ('public', column, sorted(tables | {owner})),
+            )
+        ]
+        highest = ', '.join(
+            f'(SELECT max({column}) FROM {table})'  # nosec B608  catalog names
+            for table in holders
+        )
+        found = conn.execute('SELECT pg_get_serial_sequence(%s, %s)', (owner, column)).fetchone()
+        assert found is not None
+        sequence = found[0]
+        conn.execute(
+            f'SELECT setval(%s, greatest({highest}, (SELECT last_value FROM {sequence})))',  # nosec B608  catalog names
+            (sequence,),
+        )
+
+
 def make_planner(
     loaders: list[tuple[str, Loader]],
 ) -> Callable[[Any], Iterator[tuple[Any, dict[str, Any]]]]:
@@ -57,7 +89,10 @@ def make_planner(
                 loader(conn, project, 0)
                 loader(conn, other, 1_000_000)
             conn.execute('RESET session_replication_role')
-            analyse(conn, *sorted({table for table, _ in loaders}))
+            _advance_identities(conn, {table for table, _ in loaders})
+            # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
+            # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
+            vacuum(conn, *sorted({table for table, _ in loaders}))
             yield conn, {'p': project}
 
     return planner
@@ -102,5 +137,17 @@ def explain_sql(conn: Any, sql: str, params: dict[str, Any]) -> str:
 
 
 def named(statement: Any) -> str:
-    """A SQLAlchemy ``text`` as the driver's ``%(name)s`` style."""
-    return re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', statement.text)
+    """A SQLAlchemy ``text`` as the driver's ``%(name)s`` style. A bind the statement types as an array
+    keeps its type as a cast: the application sends it typed, and an untyped literal of a client-side
+    bind leaves ``unnest`` ambiguous."""
+    arrays = {
+        name: bind.type.compile(dialect=postgresql.dialect())
+        for name, bind in statement._bindparams.items()  # the text's declared bind types
+        if isinstance(bind.type, ARRAY)
+    }
+
+    def typed(match: re.Match[str]) -> str:
+        name = match.group(1)
+        return f'%({name})s' + (f'::{arrays[name]}' if name in arrays else '')
+
+    return re.sub(r'(?<![:\w]):(\w+)', typed, statement.text)

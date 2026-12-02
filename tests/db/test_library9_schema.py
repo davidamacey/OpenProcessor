@@ -287,9 +287,11 @@ def test_the_folder_index_is_built_under_the_c_collation(conn) -> None:
 def test_a_prefix_range_takes_a_siblings_keys_by_the_default_collation_and_only_its_own_by_c(
     conn,
 ) -> None:
-    """Red against the default collation: in ``en_US.utf8`` ``/`` and ``-`` are ignored at the first level, so
-    ``source/a-b/y.jpg`` sorts between ``source/a/x.jpg`` and ``source/a0/z.jpg`` and a range
-    ``[source/a/, source/a0)`` holds it. Under ``C`` the range is the folder's own keys."""
+    """Red against the default collation: ``en_US.utf8`` does not order keys by their bytes, so a range
+    ``[source/a/, source/a0)`` is not the folder's keys. Before glibc 2.28 ``/`` and ``-`` were ignored at the
+    first level and the range took the sibling ``source/a-b/y.jpg``; the glibc of the PostgreSQL image (Debian
+    trixie) puts ``source/a0/`` before ``source/a/x.jpg`` and the range loses the folder's own key. Under ``C``
+    the range is the folder's own keys."""
     project = make_project(conn, f'l9-col-{uuid.uuid4().hex[:6]}')
     for key in ('source/a/x.jpg', 'source/a-b/y.jpg', 'source/a0/z.jpg'):
         _photo_at(conn, project, key)
@@ -307,7 +309,7 @@ def test_a_prefix_range_takes_a_siblings_keys_by_the_default_collation_and_only_
         database != 'C'
     ):  # the product's database (en_US.utf8); a C database cannot show the difference
         by_default = [r[0] for r in conn.execute(query.format(c=''), args).fetchall()]
-        assert 'source/a-b/y.jpg' in by_default
+        assert by_default != in_c, by_default
 
 
 def _snapshot(conn) -> dict[str, list[Any]]:
@@ -335,6 +337,9 @@ def test_the_downgrade_refuses_while_a_face_has_no_detection_and_up_down_up_is_t
     engine = pg.engine('owner')
     cfg = migrate.alembic_config()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # the schema at head, before any downgrade: the refused one below still takes the later
+        # revisions down (each runs in its own transaction) before 0031's guard stops it
+        before = _snapshot(conn)
         key = photo(conn, world['a'], 'l9-down-face')
         face = _face(conn, world, key, landmarks=None, det_score=None)
         with engine.connect() as connection:
@@ -342,8 +347,12 @@ def test_the_downgrade_refuses_while_a_face_has_no_detection_and_up_down_up_is_t
             with pytest.raises(Exception, match=FACES_WITHOUT_DETECTION_SENTENCE[:40]):
                 command.downgrade(cfg, BASE_HEAD)
             connection.rollback()
-        conn.execute('DELETE FROM faces WHERE face_key = %s', (face,))
-        before = _snapshot(conn)
+        # the guard reads every face of the database, and the module's earlier tests leave faces drawn
+        # without a detection: remove them all, as the refusal tells the operator to
+        deleted = conn.execute(
+            'DELETE FROM faces WHERE landmarks IS NULL OR det_score IS NULL RETURNING face_key'
+        ).fetchall()
+        assert (face,) in deleted
         with engine.connect() as connection:
             cfg.attributes['connection'] = connection
             command.downgrade(cfg, BASE_HEAD)

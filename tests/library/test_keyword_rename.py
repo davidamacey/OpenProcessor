@@ -106,6 +106,9 @@ def tree(monkeypatch: pytest.MonkeyPatch) -> Tree:
             t.rows[child] = _row(child, old.name or '', parent, old.path or '')
         return wanted
 
+    async def lock_keyword_name(_s: Any, _p: Any, _name_key: str, _parent: int | None) -> None:
+        t.events.append('name_lock')
+
     async def keyword_key_by_name(
         _s: Any, _p: Any, name_key: str, parent: int | None
     ) -> int | None:
@@ -129,6 +132,7 @@ def tree(monkeypatch: pytest.MonkeyPatch) -> Tree:
     monkeypatch.setattr(keywords.repo, 'keyword_rows', keyword_rows)
     monkeypatch.setattr(keywords, 'keyword_subtree', keyword_subtree)
     monkeypatch.setattr(keywords, 'keyword_key_by_name', keyword_key_by_name)
+    monkeypatch.setattr(keywords, 'lock_keyword_name', lock_keyword_name)
     monkeypatch.setattr(keywords, 'lock_entities', lock_entities, raising=False)
     monkeypatch.setattr(keywords.human, 'run_gallery_one', run_gallery_one)
     monkeypatch.setattr(keywords, 'read_keyword', read_keyword)
@@ -157,6 +161,8 @@ def test_the_subtree_and_the_new_parent_are_locked_before_the_name_is_checked(tr
     _patch(tree, 2, name='Algarve', parent_id=_id(4), move=True)
     assert tree.locked[0] == [2, 3, 4]
     assert tree.events.index('lock') < tree.events.index('name_check')
+    # the name's own lock comes right before its check: a second writer of the name waits there
+    assert tree.events.index('name_lock') == tree.events.index('name_check') - 1
     (draft,) = tree.drafts
     assert draft.payload.name == 'Algarve'
     assert str(draft.payload.parent_entity_id) == _id(4)
@@ -215,8 +221,7 @@ def _claims_of_the_rename(pg: Any, name: str) -> tuple[str, int, int]:
     """The rename's operation, its entity_named claims and all its claims."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         op = conn.execute(
-            "SELECT op_id FROM label_operations WHERE kind = 'keyword_edit' "
-            "AND params->>'name' = %s",
+            "SELECT id FROM label_operations WHERE kind = 'keyword_edit' AND params->>'name' = %s",
             (name,),
         ).fetchone()
         assert op is not None

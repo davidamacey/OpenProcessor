@@ -92,3 +92,7 @@ PHONE_SYNC_PRUNE = 101
 # pg_try_advisory_xact_lock(102, <project lock_key>): the daily tick that starts the phone marks reconcile of one
 # library (chapter 16, lane L-SF; the job itself is one per library per day by its idempotency key).
 PHONE_MARKS_RECONCILE = 102
+# pg_advisory_xact_lock(99, hashtext(<project id>:<parent key>:<name key>)): a keyword's rename or move, taken
+# before its name check, so of two writers that give one name under one parent the second reads the first's
+# committed keyword and is told which keyword holds the name (chapter 9).
+LIBRARY_KEYWORD_NAME = 99

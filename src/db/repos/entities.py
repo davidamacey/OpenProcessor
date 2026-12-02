@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.config.advisory_locks import LIBRARY_KEYWORD_NAME
 from src.db.models.gallery import Entity, EntityState
 from src.db.repos.upserts import any_of
 
@@ -116,6 +117,23 @@ async def entity_keys_by_id(
         )
     )
     return {wanted[r.entity_id]: r.entity_key for r in rows}
+
+
+_LOCK_KEYWORD_NAME = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_KEYWORD_NAME}, '  # nosec B608  an int constant
+    "hashtext(CAST(:p AS text) || ':' || coalesce(CAST(:parent AS text), '') || ':' || :name))"
+)
+
+
+async def lock_keyword_name(
+    session: AsyncSession, project: uuid.UUID, name_key: str, parent_key: int | None
+) -> None:
+    """Hold the lock of the name ``name_key`` under ``parent_key`` to the end of the transaction. Taken
+    before :func:`keyword_key_by_name`, it makes two writers of one name check one after the other:
+    the second waits for the first to commit, so its check reads the first's keyword."""
+    await session.execute(
+        _LOCK_KEYWORD_NAME, {'p': project, 'parent': parent_key, 'name': name_key}
+    )
 
 
 async def keyword_key_by_name(

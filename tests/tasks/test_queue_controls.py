@@ -163,7 +163,13 @@ def test_a_held_queue_is_not_sent_again_nor_failed_for_its_wait(env, broker) -> 
 def test_a_queue_not_held_is_sent_and_failed_as_before(env, broker) -> None:
     hold(env, 'media_render')
     sent = queued(env)
-    late = queued(env, queued_at=three_days_ago(), max_queue_wait=HOUR)
+    # dispatched when it was queued, so rule c leaves it and rule d fails it (as test_reaper_rules)
+    late = queued(
+        env,
+        queued_at=three_days_ago(),
+        max_queue_wait=HOUR,
+        last_dispatched_at=dt.datetime.now(dt.UTC),
+    )
     report = reaper(broker).tick()
     assert report.queue_wait_failed == 1
     assert status(env, late) == 'failed'

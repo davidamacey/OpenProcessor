@@ -16,7 +16,7 @@ from typing import Any
 import psycopg
 import pytest
 from _app_plan import app_explain
-from _plan_seed import analyse
+from _library_seed import vacuum
 from _research_seed import make_project
 
 
@@ -51,7 +51,8 @@ def planner(pg):
             loader(conn, project, 0)
             loader(conn, other, 1_000_000)
         conn.execute('RESET session_replication_role')
-        analyse(conn, *sorted({table for table, _ in SEEDED}))
+        # VACUUM ANALYZE: the index-only plans need the visibility map autovacuum would set
+        vacuum(conn, *sorted({table for table, _ in SEEDED}))
         yield conn, {'p': project}
 
 

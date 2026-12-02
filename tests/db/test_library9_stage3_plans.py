@@ -186,8 +186,8 @@ def points_planner(pg):
         conn.execute('DELETE FROM geo_points')
         conn.execute(
             'INSERT INTO geo_points (point_id, gers_id, name, kind, lat, lon, dataset_version) '
-            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g * 7919) %% 14000) / 100.0, "
-            "-180 + ((g * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
+            "SELECT g, md5(g::text)::uuid, 'place ' || g, 'park', -60 + ((g::bigint * 7919) %% 14000) / 100.0, "
+            "-180 + ((g::bigint * 104729) %% 36000) / 100.0, 'overture-2026-11-18.0' "
             'FROM generate_series(1, %(n)s) g',
             {'n': POINTS},
         )
@@ -348,7 +348,7 @@ def test_pl7_the_loaded_version_is_read_by_the_primary_key_not_by_a_heap_walk(
     from src.db.repos import library_points
 
     plan = _explain(points_planner, str(library_points._VERSION), {})
-    assert 'geo_points_pkey' in plan, plan
+    assert 'pk_geo_points' in plan, plan
     assert 'Seq Scan on geo_points' not in plan, plan
 
 
