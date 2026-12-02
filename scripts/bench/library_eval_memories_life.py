@@ -141,7 +141,12 @@ ALBUM_UTILITY = Bar(
 
 # late: every eligible held-back photo, with no build call
 LATE_DRAFTS = Bar('late_drafts_of_ended_periods', 0.0, 1.0, 'upper', 30)
-LATE_IN_ALBUM = Bar('late_photos_in_saved_album', 1.0, 0.95, 'lower', 100, ALBUM_SERIES)
+# The albums' recall bar, over the eligible late photos after the judged truth: the bar proves late photos join
+# live albums without a rebuild, and its misses are the album row's keep-out misses, which ``ALBUM_RECALL`` already
+# bounds (coordinator decision of 2 Dec 2026).
+LATE_IN_ALBUM = Bar(
+    'late_photos_in_saved_album', ALBUM_RECALL.point, ALBUM_RECALL.bound, 'lower', 100, ALBUM_SERIES
+)
 LATE_IN_MEMORY = Bar('late_photos_counted_in_suggested_memory', 1.0, 0.85, 'lower', 20)
 LATE_SAVED = Bar('late_saved_memory_kept_and_refreshed', 1.0, 0.70, 'lower', 10)
 LATE_SUGGESTION = Bar('late_album_suggestion_on_events_path', 1.0, 0.0, 'lower', 3)
@@ -510,7 +515,7 @@ def late_suspect(run: Run, photo: dict[str, Any]) -> pt.Suspect:
 
 
 def late_in_albums(run: Run) -> dict[str, Any]:
-    """Every eligible late photo is in its album, except what the judged truth rules out of the expected set.
+    """The eligible late photos are in their album at the albums' recall bar, less what the judged truth rules out.
 
     A late photo missing from its album is a suspect on the judge's sheets and stays expected until the truth
     rules it a utility photo or an excluded person's (the albums row's rule); misses with no judgement make

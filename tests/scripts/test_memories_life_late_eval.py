@@ -50,30 +50,67 @@ def test_a_draft_after_the_first_build_fails_the_drafts_row(
     assert _late(fake, work)[life.LATE_DRAFTS.name]['verdict'] == 'fail'
 
 
-def _a_late_photo(fake: LateStack, big: bool = True) -> dict[str, Any]:
-    """An eligible held-back photo of a series that has an album and (big) an event memory."""
-    return next(
+def _late_photos(fake: LateStack) -> list[dict[str, Any]]:
+    """The eligible held-back photos of the series that have an album and an event memory."""
+    return [
         p
         for p in fake.photos
         if p['group'] == 'late'
         and data.eligible(p)
         and p['series'] not in fake.plan['all_late']
-        and (p['series'] % 2 == 0) == big
+        and p['series'] not in fake.plan['private']
+        and p['series'] % 2 == 0
+    ]
+
+
+def _a_late_photo(fake: LateStack, big: bool = True) -> dict[str, Any]:
+    """An eligible held-back photo of a series that has an album and (big) an event memory."""
+    return next(p for p in _late_photos(fake) if (p['series'] % 2 == 0) == big)
+
+
+def _miss(fake: LateStack, count: int) -> list[dict[str, Any]]:
+    """Drop ``count`` eligible late photos from their albums."""
+    gone = _late_photos(fake)[:count]
+    fake.late_missing_from_album = {fake._id(p['file']) for p in gone}
+    return gone
+
+
+def _over_the_recall_bar(fake: LateStack) -> int:
+    """Misses that put the late row under the albums' recall bar: one more than its share of the eligible photos."""
+    return int((1 - life.ALBUM_RECALL.point) * len(_late_photos(fake))) + 2
+
+
+def test_the_late_row_uses_the_albums_recall_bar() -> None:
+    bar = life.LATE_IN_ALBUM
+    assert (bar.point, bar.bound, bar.side) == (
+        life.ALBUM_RECALL.point,
+        life.ALBUM_RECALL.bound,
+        'lower',
     )
+
+
+def test_a_late_photo_missing_from_its_album_is_a_suspect_and_a_few_misses_pass_the_bar(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    late = _miss(fake, 1)[0]
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    row = life.row_late(run)[1]
+    assert row['verdict'] == 'pass'
+    assert run.suspects == [pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1)]
 
 
 def test_a_late_photo_missing_from_its_album_is_unverified_until_the_judge_rules_on_it(
     late_stack: tuple[LateStack, Path],
 ) -> None:
     fake, work = late_stack
-    late = _a_late_photo(fake)
-    fake.late_missing_from_album = {fake._id(late['file'])}
+    _miss(fake, _over_the_recall_bar(fake))
     run = life.prepare_run(fake, work, str(work), (2, 4))
     life.row_albums(run)
     row = life.row_late(run)[1]
     assert row['verdict'] == 'unverified'
-    assert 'no verified truth for 1 suspects' in row['reason']
-    assert run.suspects == [pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1)]
+    assert 'no verified truth for' in row['reason']
 
 
 @pytest.mark.parametrize(
@@ -89,14 +126,13 @@ def test_the_judged_truth_decides_whether_a_missing_late_photo_leaves_the_expect
     late_stack: tuple[LateStack, Path], question: str, ruling: object, verdict: str
 ) -> None:
     fake, work = late_stack
-    late = _a_late_photo(fake)
-    image_id = fake._id(late['file'])
-    fake.late_missing_from_album = {image_id}
+    gone = _miss(fake, _over_the_recall_bar(fake))
     if question == pt.EXCLUDED:
         fake.flagged = {
-            image_id
-        }  # the product flags it, so the judge sees it on the excluded sheet
-    rows = _late(fake, work, truth={(late['file'], question): ruling})  # type: ignore[dict-item]
+            fake._id(p['file']) for p in gone
+        }  # the judge sees them on the excluded sheet
+    truth = {(p['file'], question): ruling for p in gone}
+    rows = _late(fake, work, truth=truth)  # type: ignore[arg-type]
     assert rows[life.LATE_IN_ALBUM.name]['verdict'] == verdict
 
 
