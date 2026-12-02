@@ -57,6 +57,15 @@ repos:
         types: [python]
         files: ^(src|scripts|docker|export)/
 
+  # The video engine's C++ and proto (native/video_engine/, CMake, not a Cargo member): clang-format
+  # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c++, c, proto]
+        files: ^native/video_engine/.*\.(cpp|hpp|h|proto)$
+
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
     rev: v2.15.1
@@ -298,12 +307,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-clippy
         name: cargo clippy -D warnings (native/)
         entry: scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       # rustdoc lints (broken links, bare URLs, bad HTML) are warnings; -D warnings makes them errors
       # (https://doc.rust-lang.org/rustdoc/lints.html). The `missing_docs` check is in clippy above.
       - id: cargo-doc
@@ -312,18 +323,21 @@ repos:
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-test
         name: cargo test (native/, no GPU, no network)
         entry: scripts/dev/native_cargo.sh cargo test --workspace --locked
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-deny
         name: cargo deny licenses, bans, sources (native/)
         entry: scripts/dev/native_cargo.sh cargo deny check licenses bans sources
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
         name: cargo deny advisories (native/, needs network)
@@ -332,6 +346,7 @@ repos:
         pass_filenames: false
         stages: [pre-push]
         files: ^native/
+        exclude: ^native/video_engine/
 
       - id: check-naming-leaks
         name: Ban private-company and domain-vendor naming leaks (naming sweep)

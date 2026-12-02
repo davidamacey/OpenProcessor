@@ -1,0 +1,24 @@
+# clang-tidy for the video engine's own sources (CMake option OP_VE_CLANG_TIDY, on in the image's
+# build stage). Generated protobuf code and NVIDIA headers are not checked: the header filter only
+# names this tree's src/. Checks: https://clang.llvm.org/extra/clang-tidy/checks/list.html
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  -performance-enum-size,
+  modernize-use-override,
+  modernize-use-nullptr,
+  modernize-use-emplace,
+  modernize-use-equals-default,
+  modernize-use-equals-delete,
+  modernize-make-unique,
+  modernize-loop-convert,
+  readability-braces-around-statements,
+  readability-else-after-return,
+  readability-redundant-member-init,
+  misc-unused-parameters,
+  misc-unused-using-decls
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/src/(core|pipeline|parsers|cli|server)/.*'
+FormatStyle: file
