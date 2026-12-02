@@ -1,0 +1,1 @@
+tests/scripts/test_phone_eval_device.py::test_the_restore_row_waits_for_chapter_11s_kit	gone: chapter 11's kit is in the tree; replaced by tests/scripts/test_phone_eval_device.py::test_the_restore_row_builds_chapter_11s_kit_and_its_stack_guard_refuses_a_bad_name
