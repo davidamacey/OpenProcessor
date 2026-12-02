@@ -51661,6 +51661,113 @@
         "title": "ReloadPromotedResponse",
         "type": "object"
       },
+      "RemoteAccess": {
+        "additionalProperties": false,
+        "description": "``GET /curation/server/remote_access`` (admin).",
+        "examples": [
+          {
+            "checks": [
+              {
+                "check": "public_url",
+                "label": "Public address",
+                "sentence": "The address links are built from is set.",
+                "state": "ok"
+              }
+            ],
+            "links_ready": true,
+            "sentence": "Links work for anyone who holds them, from wherever this address is reachable."
+          }
+        ],
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RemoteAccessCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "links_ready": {
+            "title": "Links Ready",
+            "type": "boolean"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "links_ready",
+          "sentence"
+        ],
+        "title": "RemoteAccess",
+        "type": "object"
+      },
+      "RemoteAccessCheck": {
+        "additionalProperties": false,
+        "description": "One check of whether this server can be reached from outside the home network.",
+        "examples": [
+          {
+            "check": "public_url",
+            "label": "Public address",
+            "sentence": "The address links are built from is set.",
+            "state": "ok"
+          }
+        ],
+        "properties": {
+          "check": {
+            "enum": [
+              "api_port_loopback",
+              "public_url",
+              "public_url_scheme",
+              "https",
+              "mail_account",
+              "links_beyond_home"
+            ],
+            "title": "Check",
+            "type": "string"
+          },
+          "guide_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: a page of the remote-access guide.",
+            "title": "Guide Url"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "warning",
+              "problem",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "state",
+          "label",
+          "sentence",
+          "guide_url"
+        ],
+        "title": "RemoteAccessCheck",
+        "type": "object"
+      },
       "Render": {
         "additionalProperties": false,
         "description": "``GET {L}/renders/{render_id}``.",
@@ -126063,6 +126170,28 @@
         "summary": "Vlm Verify Region Batch",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/server/remote_access": {
+      "get": {
+        "description": "Can a share link be opened from outside the home network, and what is wrong if not (admin).",
+        "operationId": "get_remote_access_curation_server_remote_access_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccess"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Remote Access",
+        "tags": [
+          "Sharing: remote access"
         ]
       }
     },
