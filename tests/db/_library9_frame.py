@@ -17,6 +17,8 @@ import psycopg
 from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
+from sqlalchemy import ARRAY
+from sqlalchemy.dialects import postgresql
 
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
@@ -133,5 +135,17 @@ def explain_sql(conn: Any, sql: str, params: dict[str, Any]) -> str:
 
 
 def named(statement: Any) -> str:
-    """A SQLAlchemy ``text`` as the driver's ``%(name)s`` style."""
-    return re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', statement.text)
+    """A SQLAlchemy ``text`` as the driver's ``%(name)s`` style. A bind the statement types as an array
+    keeps its type as a cast: the application sends it typed, and an untyped literal of a client-side
+    bind leaves ``unnest`` ambiguous."""
+    arrays = {
+        name: bind.type.compile(dialect=postgresql.dialect())
+        for name, bind in statement._bindparams.items()  # the text's declared bind types
+        if isinstance(bind.type, ARRAY)
+    }
+
+    def typed(match: re.Match[str]) -> str:
+        name = match.group(1)
+        return f'%({name})s' + (f'::{arrays[name]}' if name in arrays else '')
+
+    return re.sub(r'(?<![:\w]):(\w+)', typed, statement.text)
