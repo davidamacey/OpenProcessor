@@ -16,6 +16,7 @@ import sys
 import threading
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -557,7 +558,7 @@ def test_an_erase_chunk_holding_the_photo_makes_the_repoint_wait_and_find_nothin
         except Exception as exc:  # the thread hands the failure to the assert
             found.append(exc)
 
-    worker = threading.Thread(target=repoint)
+    worker = threading.Thread(target=copy_context().run, args=(repoint,))
     original = runner.lock_items
 
     async def lock_items_then_repoint(session: Any, keys: Any) -> Any:

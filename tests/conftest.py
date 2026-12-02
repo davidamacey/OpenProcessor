@@ -745,6 +745,17 @@ def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
         main.app.dependency_overrides.pop(auth.authenticate, None)
 
 
+@pytest.fixture(scope='session', autouse=True)
+def _system_actor_for_wide_fixtures() -> Iterator[None]:
+    """A module- or session-scoped fixture is set up before any function-scoped one, so it would begin its
+    transactions with no actor; it acts as the system too, as a script that seeds a database does. Each test
+    still enters its own actor below, so a test that changes the actor cannot leak it into the next."""
+    from src.db.session import system_actor
+
+    with system_actor('test fixture'):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _system_actor_by_default() -> Iterator[None]:
     """Every test body acts as the system, as a tick or a script does: each transaction it begins binds an

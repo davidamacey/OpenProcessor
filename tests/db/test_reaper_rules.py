@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -162,7 +163,7 @@ def test_two_reapers_at_once_never_requeue_one_job_twice(env) -> None:
         reaper(broker).tick()
 
     with ThreadPoolExecutor(2) as pool:
-        for future in [pool.submit(run, b) for b in brokers]:
+        for future in [pool.submit(copy_context().run, run, b) for b in brokers]:
             future.result(60)
     sent = [job for b in brokers for _kind, job in b.sent]
     assert sorted(sent) == sorted(jobs)  # every job dispatched exactly once, none twice

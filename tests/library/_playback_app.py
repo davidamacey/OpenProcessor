@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from _playables import seed_video
+from _signed_in import sign_in
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from fixtures.job_rows import make_project, sql
@@ -107,7 +108,7 @@ def build(
         with bind_project(bound):
             yield
 
-    app = FastAPI()
+    app: FastAPI = sign_in(FastAPI())
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
     deps = [Depends(bind), Depends(require_library)]
     app.add_api_route(

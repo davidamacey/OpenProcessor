@@ -7,7 +7,7 @@ parameter (a 422 on every request).
 
 from collections.abc import AsyncIterator
 
-from fastapi import Request
+from fastapi import Depends, FastAPI, Request
 
 from src.core.auth import Principal
 from src.db.session import system_actor
@@ -37,3 +37,16 @@ async def as_owner(request: Request) -> AsyncIterator[None]:
     request.state.session_record = None
     with system_actor('test: signed in as the install owner'):
         yield
+
+
+def sign_in(app: FastAPI) -> FastAPI:
+    """A bare test app (no ``create_app``, so no ``authenticate``) signed in as the owner, as the real
+    app's own dependency signs in every request: each request of it binds the actor ``as_owner`` binds.
+    Call it before the routes are added: FastAPI copies the app's dependencies into each route as it is
+    added (``APIRouter.add_api_route``)."""
+    if app.routes and any(getattr(r, 'dependant', None) is not None for r in app.routes):
+        msg = 'sign_in(app) must run before any route is added'
+        raise RuntimeError(msg)
+    if not any(d.dependency is as_owner for d in app.router.dependencies):
+        app.router.dependencies.append(Depends(as_owner))
+    return app

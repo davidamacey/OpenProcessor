@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import TYPE_CHECKING
 
 import pytest
@@ -96,8 +97,8 @@ def test_a_concurrent_second_start_waits_then_loses(pg, engine) -> None:
         return None
 
     with ThreadPoolExecutor(2) as pool:
-        first = pool.submit(holder)
-        second = pool.submit(loser)
+        first = pool.submit(copy_context().run, holder)
+        second = pool.submit(copy_context().run, loser)
         release.wait(0.5)  # the loser is now blocked on the holder's uncommitted index entry
         release.set()
         first.result(15)
@@ -118,7 +119,9 @@ def test_twenty_racing_starts_make_exactly_one_job(pg, engine) -> None:
             return 'created'
 
     with ThreadPoolExecutor(20) as pool:
-        outcomes = [f.result(30) for f in [pool.submit(attempt) for _ in range(20)]]
+        outcomes = [
+            f.result(30) for f in [pool.submit(copy_context().run, attempt) for _ in range(20)]
+        ]
     assert outcomes.count('created') == 1
     assert outcomes.count('busy') == 19
 
