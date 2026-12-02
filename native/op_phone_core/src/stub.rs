@@ -87,6 +87,50 @@ impl StubTransport {
         )
     }
 
+    /// The sign-in status. Neither `AuthStatus` (chapter 13's) nor `ProjectSummary` has an example
+    /// in this line's contract, so these two answers are written here from the fields the app
+    /// reads; the full scenario offers two methods (one not offered, with its served reason) and the
+    /// empty one is a server whose owner has not been set up.
+    fn auth_status(&self) -> Value {
+        if self.scenario == Scenario::Empty {
+            return json!({
+                "setup_required": true,
+                "setup_message": "This server has no owner yet. Run the setup command on the server.",
+                "methods": [],
+            });
+        }
+        json!({
+            "setup_required": false,
+            "setup_message": null,
+            "methods": [
+                {"method": "password", "label": "Email and password", "offered": true, "reason": null},
+                {"method": "passkey", "label": "Passkey", "offered": false,
+                 "reason": "Passkeys need the server's address set over HTTPS."},
+            ],
+        })
+    }
+
+    /// The project list: a library to back up into, and the two kinds the app must not offer (a
+    /// labelling workspace and a library the person may only read).
+    fn projects(&self) -> Value {
+        let project = |slug: &str, name: &str, kind: &str, writable: bool| {
+            json!({
+                "slug": slug, "display_name": name, "kind": kind, "writable": writable,
+                "selectable": true, "status": "active",
+            })
+        };
+        let projects = if self.scenario == Scenario::Empty {
+            Vec::new()
+        } else {
+            vec![
+                project("family-photos", "Family photos", "library", true),
+                project("street-signs", "Street signs", "workspace", true),
+                project("shared-trips", "Shared trips", "library", false),
+            ]
+        };
+        json!({"projects": projects, "next_cursor": null})
+    }
+
     /// Answer a buffered call.
     ///
     /// # Errors
@@ -137,6 +181,9 @@ impl StubTransport {
             // Not in the contract's examples (chapter 13 owns `ApiKeyCreated`): the stub's own key.
             Route::DeviceToken => Self::json(200, &json!({"secret": "op_stub_0000_stub"})),
             Route::SyncStream => Self::json(200, &json!({})),
+            Route::AuthStatus => Self::json(200, &self.auth_status()),
+            Route::ListProjects(_) => Self::json(200, &self.projects()),
+            Route::ForgetDevice => Self::json(200, &self.example("PhoneDevice")),
         })
     }
 

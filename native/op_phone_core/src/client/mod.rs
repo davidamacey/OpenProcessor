@@ -24,6 +24,7 @@ use crate::wire::SyncStreamRequest;
 
 pub mod backup;
 pub mod devices;
+pub mod directory;
 pub mod feed;
 pub mod http;
 pub mod media;
@@ -107,11 +108,18 @@ pub enum Route<'a> {
     Preview(&'a str),
     /// `POST /curation/auth/device/token` (outside the library).
     DeviceToken,
+    /// `GET /curation/auth/status` (outside the library, public).
+    AuthStatus,
+    /// `GET /curation/projects?selectable=true&limit=200[&cursor=..]` (outside the library): the
+    /// projects the credential may open, one page after the cursor.
+    ListProjects(Option<&'a str>),
+    /// `DELETE {L}/phone/devices/{device_id}`.
+    ForgetDevice,
 }
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 9] = [
+    pub const FIXED: [Route<'static>; 12] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -121,6 +129,9 @@ impl Route<'_> {
         Route::BackupVerify,
         Route::ImportBatch,
         Route::DeviceToken,
+        Route::AuthStatus,
+        Route::ListProjects(None),
+        Route::ForgetDevice,
     ];
 
     /// The HTTP method.
@@ -133,9 +144,26 @@ impl Route<'_> {
             | Self::BackupVerify
             | Self::ImportBatch
             | Self::DeviceToken => "POST",
-            Self::SyncReset => "DELETE",
+            Self::SyncReset | Self::ForgetDevice => "DELETE",
             Self::PutDevice => "PUT",
-            Self::Config | Self::Thumbnail(_) | Self::Preview(_) => "GET",
+            Self::Config
+            | Self::Thumbnail(_)
+            | Self::Preview(_)
+            | Self::AuthStatus
+            | Self::ListProjects(_) => "GET",
+        }
+    }
+
+    /// The query string pairs, in order; the transport encodes them.
+    #[must_use]
+    pub fn query(&self) -> Vec<(&'static str, &str)> {
+        match self {
+            Self::ListProjects(cursor) => {
+                let mut pairs = vec![("selectable", "true"), ("limit", "200")];
+                pairs.extend(cursor.map(|c| ("cursor", c)));
+                pairs
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -153,13 +181,15 @@ impl Route<'_> {
             Self::SyncStream => format!("{base}/phone/sync/stream"),
             Self::SyncAck | Self::SyncReset => format!("{base}/phone/sync/ack"),
             Self::Config => format!("{base}/phone/config"),
-            Self::PutDevice => format!("{base}/phone/devices/{device_id}"),
+            Self::PutDevice | Self::ForgetDevice => format!("{base}/phone/devices/{device_id}"),
             Self::BackupCheck => format!("{base}/phone/backup/check"),
             Self::BackupVerify => format!("{base}/phone/backup/verify"),
             Self::ImportBatch => format!("{base}/imports/phone/batch"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),
             Self::Preview(id) => format!("{base}/phone/photos/{id}/preview"),
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),
+            Self::AuthStatus => "/curation/auth/status".to_owned(),
+            Self::ListProjects(_) => "/curation/projects".to_owned(),
         }
     }
 }
@@ -352,6 +382,15 @@ impl ApiClient {
     #[must_use]
     pub fn library(&self) -> &str {
         &self.library
+    }
+
+    /// This client's credential and transport, bound to another library and device.
+    fn bound_to(&self, library: &str, device_id: &str) -> Self {
+        Self {
+            library: library.to_owned(),
+            device_id: device_id.to_owned(),
+            ..self.clone()
+        }
     }
 
     fn path(&self, route: &Route<'_>) -> String {
