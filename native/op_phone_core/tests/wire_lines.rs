@@ -1,8 +1,8 @@
 //! The feed's lines as the server writes them (`INTERFACE.md` section 5), read into `SyncLine`.
 
-use op_phone_core::wire::{BackupCheckAnswer, Media, SyncLine, SyncStreamRequest};
+use op_phone_core::wire::{BackupCheckAnswer, HdrKind, Media, SyncLine, SyncStreamRequest};
 
-const PHOTO: &str = r#"{"type": "photo.v1", "data": {"image_id": "a1", "aspect": 1.5, "thumbhash": null, "taken_local": "2019-06-14T18:22:05", "taken_utc": null, "favourite": false, "in_timeline": true, "media": "live", "duration_s": null, "stack_id": null, "stack_pick": null, "badges": ["location"], "alt": "Photo", "updated": "2026-12-01T10:00:00Z"}, "ack": "photo.v1:7330213:1882:0"}"#;
+const PHOTO: &str = r#"{"type": "photo.v2", "data": {"image_id": "a1", "aspect": 1.5, "thumbhash": null, "taken_local": "2019-06-14T18:22:05", "taken_utc": null, "favourite": false, "in_timeline": true, "media": "live", "duration_s": null, "stack_id": null, "stack_pick": null, "badges": ["location"], "alt": "Photo", "updated": "2026-12-01T10:00:00Z", "hdr_kind": "gain_map"}, "ack": "photo.v2:7330213:1882:0"}"#;
 
 fn parse(line: &str) -> Result<SyncLine, serde_json::Error> {
     serde_json::from_str(line)
@@ -12,13 +12,13 @@ fn parse(line: &str) -> Result<SyncLine, serde_json::Error> {
 fn every_line_type_of_the_feed_reads() {
     let lines = [
         PHOTO,
-        r#"{"type": "photo.delete.v1", "data": {"image_id": "a1"}, "ack": "photo.v1:7330215:1901:0"}"#,
+        r#"{"type": "photo.delete.v2", "data": {"image_id": "a1"}, "ack": "photo.v2:7330215:1901:0"}"#,
         r#"{"type": "album.v1", "data": {"album_id": "b1", "name": "Trip", "cover_image_id": null, "count": 3, "sort": "manual", "updated": "u"}, "ack": "album.v1:1:2:0"}"#,
         r#"{"type": "album.delete.v1", "data": {"album_id": "b1"}, "ack": "album.v1:2:2:0"}"#,
         r#"{"type": "album_member.v1", "data": {"album_id": "b1", "image_id": "a1", "position": 3.0}, "ack": "album_member.v1:3:1:1"}"#,
         r#"{"type": "album_member.delete.v1", "data": {"album_id": "b1", "image_id": "a1"}, "ack": "album_member.v1:4:1:1"}"#,
         r#"{"type": "sync.reset.v1", "data": {"reason": "requested"}}"#,
-        r#"{"type": "sync.complete.v1", "data": {"horizon": "7330300", "acks": ["photo.v1:7330300:0:0", "album.v1:7330300:0:0"]}, "ack": "photo.v1:7330300:0:0"}"#,
+        r#"{"type": "sync.complete.v1", "data": {"horizon": "7330300", "acks": ["photo.v2:7330300:0:0", "album.v1:7330300:0:0"]}, "ack": "photo.v2:7330300:0:0"}"#,
     ];
     for line in lines {
         let parsed = parse(line).unwrap_or_else(|e| panic!("{line}: {e}"));
@@ -33,10 +33,47 @@ fn a_photo_line_carries_its_row_and_ack() {
         SyncLine::Photo { data, ack } => {
             assert_eq!(data.media, Media::Live);
             assert_eq!(data.badges, ["location"]);
-            assert_eq!(ack, "photo.v1:7330213:1882:0");
+            assert_eq!(data.hdr_kind, Some(HdrKind::GainMap));
+            assert_eq!(ack, "photo.v2:7330213:1882:0");
         }
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn the_hdr_words_read_and_a_row_not_yet_read_is_null() {
+    for (word, kind) in [
+        ("none", HdrKind::Sdr),
+        ("gain_map", HdrKind::GainMap),
+        ("pq", HdrKind::Pq),
+        ("hlg", HdrKind::Hlg),
+    ] {
+        let line = PHOTO.replace(
+            r#""hdr_kind": "gain_map""#,
+            &format!(r#""hdr_kind": "{word}""#),
+        );
+        match parse(&line).unwrap() {
+            SyncLine::Photo { data, .. } => {
+                assert_eq!(data.hdr_kind, Some(kind));
+                assert_eq!(kind.as_str(), word);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    let unread = PHOTO.replace(r#""hdr_kind": "gain_map""#, r#""hdr_kind": null"#);
+    match parse(&unread).unwrap() {
+        SyncLine::Photo { data, .. } => assert_eq!(data.hdr_kind, None),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_v1_photo_lines_are_no_longer_read() {
+    let v1 = PHOTO.replace("photo.v2", "photo.v1");
+    assert!(parse(&v1).is_err());
+    let gone =
+        r#"{"type": "photo.delete.v1", "data": {"image_id": "a1"}, "ack": "photo.v1:1:1:0"}"#;
+    assert!(parse(gone).is_err());
 }
 
 #[test]

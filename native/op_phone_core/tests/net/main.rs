@@ -12,5 +12,6 @@ mod client;
 mod common;
 mod directory;
 mod engine;
+mod hints;
 mod stub;
 mod tus;

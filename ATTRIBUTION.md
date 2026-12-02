@@ -662,3 +662,19 @@ For questions about attribution or licensing:
 ---
 
 **Last Updated:** November 2026
+
+---
+
+## JNA (Java Native Access)
+
+The Android app loads the phone core's shared library through **JNA** (https://github.com/java-native-access/jna),
+the library UniFFI's Kotlin bindings are built on. JNA is dual-licensed under LGPL-2.1-or-later and
+Apache-2.0; this project uses it under Apache-2.0 as the unmodified `net.java.dev.jna:jna` AAR. Its
+`jnidispatch` is 16 KB page aligned from release 5.17.0.
+
+## rustls-platform-verifier
+
+The phone core checks server certificates on Android with the system's trust manager through
+**rustls-platform-verifier** (https://github.com/rustls/rustls-platform-verifier, Apache-2.0 or MIT):
+the Rust crate, and the unmodified Kotlin component `org.rustls:rustls-platform-verifier` from the
+project's Maven archive at the version of the crate in `native/Cargo.lock`.

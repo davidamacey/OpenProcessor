@@ -46,6 +46,7 @@ http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
+jni = "=0.22.4"
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
 murmur3 = "=0.5.2"
