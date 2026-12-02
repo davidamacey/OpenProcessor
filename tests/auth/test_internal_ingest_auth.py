@@ -313,3 +313,15 @@ def test_the_internal_routes_are_class_internal_and_ask_the_upload_scope() -> No
         klass = route_class(method, path)
         assert klass == 'internal'
         assert required_scope(klass, method, path) == 'upload'
+
+
+def test_the_front_serves_the_quota_sentence_of_the_accounts_words() -> None:
+    """The Rust front cannot import ``account_words``; its copy of the sentence is held equal here."""
+    from pathlib import Path
+
+    from src.domain.account_words import ACCOUNT_REFUSALS
+
+    refusal = Path(__file__).resolve().parents[2] / 'native/op_ingest/src/upload/refusal.rs'
+    source = refusal.read_text(encoding='utf-8')
+    assert f'"{ACCOUNT_REFUSALS["quota_exceeded"]}"' in source
+    assert 'QUOTA_EXCEEDED_CODE: &str = "quota_exceeded"' in source

@@ -215,3 +215,21 @@ async fn a_trusted_front_passes_the_clients_address_to_both_calls_and_an_untrust
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_upload_over_bytes_left_stops_with_413_and_nothing_stays_landed() {
+    bounded("an_upload_over_bytes_left_stops_with_413", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        *control.bytes_left.lock().unwrap() = Some(5);
+        let front = start_front(python, &[]).await;
+        let body = multipart(&[Part::File("a.jpg", ABC), Part::File("b.jpg", ABC)]);
+        let answer = post_as(&front, &upload_path("p309"), &[], body).await;
+        assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(error_code(&answer), "quota_exceeded");
+        assert!(control.uploaded.lock().unwrap().is_empty(), "no commit");
+        assert_eq!(landing_files(309), 0, "nothing landed");
+        let one = post_as(&front, &upload_path("p310"), &[], form()).await;
+        assert_eq!(one.status, StatusCode::OK, "three bytes fit in five");
+    })
+    .await;
+}

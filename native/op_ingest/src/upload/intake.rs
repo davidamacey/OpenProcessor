@@ -78,7 +78,7 @@ pub(super) struct Intake<S: PartSink> {
     pub(super) project: ProjectId,
     pub(super) upload_id: Uuid,
     pub(super) dialect: Dialect,
-    grant: UploadGrant,
+    pub(super) grant: UploadGrant,
     core: CoreForm,
     started: Instant,
     pub(super) content_length: Option<u64>,
@@ -86,6 +86,9 @@ pub(super) struct Intake<S: PartSink> {
     pub(super) images: Vec<Image>,
     pub(super) total: u64,
     pub(super) total_exceeded: bool,
+    /// Bytes of every photo of this request that has landed, accepted or not, against
+    /// [`UploadGrant::bytes_left`].
+    pub(super) landed: u64,
     fields: Fields,
     pub(super) ordinal: usize,
     wrong_images: Vec<Value>,
@@ -125,6 +128,7 @@ impl<S: PartSink> Intake<S> {
             images: Vec::new(),
             total: 0,
             total_exceeded: false,
+            landed: 0,
             fields: Fields::default(),
             ordinal: 0,
             wrong_images: Vec::new(),

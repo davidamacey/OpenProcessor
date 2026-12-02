@@ -58,6 +58,7 @@ impl<S: PartSink> Intake<S> {
         let pipe = PartPipe::start(self.state.as_ref(), self.project, self.upload_id, writer);
         match self.pump(field, &pipe, &mut permit).await {
             Ok(size) => {
+                self.landed += size;
                 permit.settle(size);
                 let photo = pipe
                     .end()
@@ -108,6 +109,9 @@ impl<S: PartSink> Intake<S> {
                     .map_err(|busy| Stop::Refused(busy.into()))?;
             }
             size += chunk.len() as u64;
+            if self.passes_quota(size) {
+                return Err(Stop::Refused(Refusal::QuotaExceeded));
+            }
             if size > settings.max_file_bytes {
                 return Err(Stop::Refused(Refusal::FileTooLarge {
                     max_file_size_mb: settings.max_file_mb(),
@@ -116,6 +120,15 @@ impl<S: PartSink> Intake<S> {
             pipe.send(chunk).await?;
         }
         Ok(size)
+    }
+
+    /// Whether the photos landed so far plus `size` bytes of the one on the way are more than the
+    /// caller may still upload. The body is not read any further then: the request is refused, and
+    /// every file it landed is removed.
+    fn passes_quota(&self, size: u64) -> bool {
+        self.grant
+            .bytes_left
+            .is_some_and(|left| self.landed.saturating_add(size) > left)
     }
 
     /// Read a part to its end and drop it, counting its bytes against the file cap. Returns the

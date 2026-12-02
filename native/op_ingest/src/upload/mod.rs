@@ -73,7 +73,7 @@ pub use form::{
     parse_image_paths, path_suffix, python_repr, unsupported_message, upload_extension,
 };
 pub use grant::UploadGrant;
-pub use refusal::{RETRY_AFTER_SECONDS, Refusal};
+pub use refusal::{QUOTA_EXCEEDED_CODE, QUOTA_EXCEEDED_MESSAGE, RETRY_AFTER_SECONDS, Refusal};
 pub use sink::{PartSink, ReceivedPart, SinkError, UploadEnd};
 pub use wire::{
     BatchResponse, BatchStatus, BatchSummary, DetectorError, ImageStatus, IngestImageResponse,

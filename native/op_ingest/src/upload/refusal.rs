@@ -16,6 +16,12 @@ use crate::disk_space::{DiskError, InsufficientStorage};
 /// Seconds a refused client is told to wait; the engine-unavailable answer says the same.
 pub const RETRY_AFTER_SECONDS: u32 = 5;
 
+/// The code and sentence of [`Refusal::QuotaExceeded`]: `quota_exceeded` of
+/// `src/domain/account_words.py`, whose test holds the two copies equal.
+pub const QUOTA_EXCEEDED_CODE: &str = "quota_exceeded";
+/// The served sentence of [`QUOTA_EXCEEDED_CODE`].
+pub const QUOTA_EXCEEDED_MESSAGE: &str = "That would pass your storage limit. Remove some photos or ask an administrator for more space.";
+
 /// A request that is refused as a whole. Nothing of it is kept.
 #[derive(Debug)]
 pub enum Refusal {
@@ -45,6 +51,10 @@ pub enum Refusal {
         /// The limit in bytes.
         limit: u64,
     },
+    /// The caller's storage left is smaller than the photos of the request: 413 `quota_exceeded`,
+    /// with the sentence the accounts words serve for that code. The body is cut as soon as the
+    /// photos on the way pass what is left.
+    QuotaExceeded,
     /// A file, or the whole body, is over the size limit: 413.
     FileTooLarge {
         /// The file cap in MB, named in the answer.
@@ -96,9 +106,10 @@ impl Refusal {
             | Self::PathsNotJson(_)
             | Self::PathsNotList
             | Self::PathsMismatch { .. } => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::TooManyImages { .. } | Self::TotalTooLarge { .. } | Self::FileTooLarge { .. } => {
-                StatusCode::PAYLOAD_TOO_LARGE
-            }
+            Self::TooManyImages { .. }
+            | Self::TotalTooLarge { .. }
+            | Self::FileTooLarge { .. }
+            | Self::QuotaExceeded => StatusCode::PAYLOAD_TOO_LARGE,
             Self::InsufficientStorage(_) => StatusCode::INSUFFICIENT_STORAGE,
             Self::Malformed(_) => StatusCode::BAD_REQUEST,
             Self::BodyIdle { .. } => StatusCode::REQUEST_TIMEOUT,
@@ -125,6 +136,9 @@ impl Refusal {
             }),
             Self::TotalTooLarge { limit } => json!({
                 "detail": format!("total upload bytes exceeds the per-request limit of {limit} bytes")
+            }),
+            Self::QuotaExceeded => json!({
+                "detail": { "error": QUOTA_EXCEEDED_CODE, "message": QUOTA_EXCEEDED_MESSAGE }
             }),
             Self::FileTooLarge { max_file_size_mb } => json!({
                 "detail": format!("File too large. Maximum: {max_file_size_mb}MB"),
