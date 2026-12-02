@@ -143,7 +143,8 @@ async def test_a_new_link_supersedes_the_earlier_ones(user_key: int) -> None:
 @pytest.mark.asyncio
 async def test_the_prune_removes_expired_sessions_and_flows_in_batches(user_key: int) -> None:
     old = NOW - dt.timedelta(days=100)
-    await _issue(user_key, when=old - sessions.SESSION_ABSOLUTE)
+    # expires one second before the cut-off: the prune deletes ``expires_at < before`` only
+    await _issue(user_key, when=old - sessions.SESSION_ABSOLUTE - dt.timedelta(seconds=1))
     async with credential_tx('prune') as session:
         removed = await accounts.delete_expired_sessions(session, old)
         assert removed >= 1

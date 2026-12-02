@@ -109,7 +109,9 @@ async def test_a_person_transaction_sees_only_that_persons_keys_whatever_the_sta
 async def test_a_revoked_and_an_expired_key_read_as_ended(people) -> None:
     alice, _ = people
     revoked = await _make(alice)
-    expiring = await _make(alice, expires_at=(NOW + dt.timedelta(seconds=1)).isoformat())
+    # the clock now, not the module's NOW: a key may not expire in the past (``expiry_past``)
+    now = dt.datetime.now(dt.UTC)
+    expiring = await _make(alice, expires_at=(now + dt.timedelta(seconds=1)).isoformat())
     await service.revoke_key(alice, revoked.key.id, CONTEXT)
     gone = await lookup_key(parse_api_key(revoked.secret) or '')
     assert gone is not None
@@ -117,7 +119,7 @@ async def test_a_revoked_and_an_expired_key_read_as_ended(people) -> None:
     later = await lookup_key(parse_api_key(expiring.secret) or '')
     assert later is not None
     assert later.expires_at is not None
-    assert later.expires_at <= NOW + dt.timedelta(seconds=2)
+    assert later.expires_at <= now + dt.timedelta(seconds=2)
 
 
 @pytest.mark.asyncio
@@ -209,6 +211,11 @@ async def test_the_prune_deletes_job_keys_that_expired_long_ago_and_nothing_else
         assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 2
         assert await repo.delete_dead_job_keys(session, NOW - dt.timedelta(days=30)) == 0
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        kinds = sorted(r[0] for r in conn.execute('SELECT kind FROM api_keys').fetchall())
+        kinds = sorted(
+            r[0]
+            for r in conn.execute(
+                'SELECT kind FROM api_keys WHERE user_key = %s', (alice,)
+            ).fetchall()
+        )  # this test's person: other tests on the same database make keys of their own
     assert kinds == ['job', 'person']
     assert person_key.key.id is not None
