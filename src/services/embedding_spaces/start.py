@@ -114,6 +114,7 @@ async def register_and_build(
             dim=dim,
             created_by=requested_by,
             ensure_loaded=engine_state.require_loaded,
+            switch=switch,
         )
     except EmbeddingSpaceError as refusal:
         if refusal.code != 'embedding_space_exists' or idempotency_key is None:

@@ -436,6 +436,61 @@ def test_statement_20_the_kept_stills_of_a_video_and_of_a_set_of_faces_use_the_u
     )
 
 
+def test_statement_21_the_videos_along_a_track_walk_the_time_index_and_join_the_photo_and_its_state_by_key(
+    world,
+) -> None:
+    """V14: the wire id is the photo's ``image_id``, the trash is the photo's state, both by primary key."""
+    conn, params = world
+    assert_plan(
+        conn,
+        params,
+        'SELECT vp.image_id, v.path, v.start_utc, v.duration_s FROM library_videos v '
+        'JOIN photos vp ON vp.photo_key = v.photo_key '
+        'JOIN photo_state vs ON vs.photo_key = v.photo_key '
+        "WHERE v.project_id = %(p)s AND vs.trashed_at IS NULL AND v.start_utc >= TIMESTAMPTZ '2015-01-01' "
+        "AND v.start_utc <= TIMESTAMPTZ '2015-02-01' AND v.end_utc >= TIMESTAMPTZ '2015-01-02' "
+        'ORDER BY v.start_utc, v.video_key LIMIT 51',
+        'library_videos',
+        'ix_library_videos_time',
+    )
+
+
+def test_statement_22_a_video_route_resolves_its_image_id_by_the_unique_photo_key_then_the_primary_keys(
+    world,
+) -> None:
+    """The one resolver of every video route: ``uq_photos_image_id``, then the state and the facts."""
+    conn, params = world
+    image = conn.execute(
+        'SELECT image_id FROM photos WHERE project_id = %s LIMIT 1', (params['p'],)
+    ).fetchone()
+    assert_plan(
+        conn,
+        {**params, 'image': image[0] if image else uuid.uuid4()},
+        'SELECT v.video_key, v.photo_key, ph.image_id, v.path FROM photos ph '
+        'JOIN photo_state s ON s.photo_key = ph.photo_key '
+        'JOIN library_videos v ON v.photo_key = ph.photo_key '
+        'WHERE ph.project_id = %(p)s AND ph.image_id = %(image)s AND s.trashed_at IS NULL',
+        'photos',
+        'uq_photos_image_id',
+    )
+
+
+def test_statement_23_the_duration_of_a_page_of_tiles_is_read_by_the_unique_photo_key(
+    world,
+) -> None:
+    """The tile builder's left join to the video facts."""
+    conn, params = world
+    assert_plan(
+        conn,
+        params,
+        'SELECT s.photo_key, lv.duration_s FROM photo_state s '
+        'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
+        'WHERE s.photo_key = ANY(%(videos)s) AND s.project_id = %(p)s',
+        'library_videos',
+        'uq_library_videos_photo',
+    )
+
+
 # --- the statements chapter 14 changes (lane L-VI1b): V13, V15 and V16 -------------------------
 
 

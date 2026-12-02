@@ -99,6 +99,47 @@ def test_a_trashed_video_is_in_the_photo_trash_out_of_the_timeline_and_restore_r
     assert page.photos == []
 
 
+@db
+def test_a_trashed_video_is_gone_from_the_video_readers_and_its_embedded_track_follows(
+    world: Any,
+) -> None:
+    from _library_media_trash_seed import trash_photos
+
+    from src.db.repos import library_track_reads as tracks, library_video_reads as videos
+
+    image_id = world.image_ids[0]
+
+    def seen() -> Any:
+        return _listed(
+            world, lambda s: _in_tx(s, world, videos.video_by_image_id(s, world.project, image_id))
+        )
+
+    assert seen() is not None
+    trash_photos(world.project, [world.photo_keys[0]])
+    assert seen() is None
+    cards = _listed(
+        world,
+        lambda s: _in_tx(
+            s,
+            world,
+            tracks.tracks_page(
+                s, world.project, time_from=None, time_to=None, after=None, limit=50
+            ),
+        ),
+    )
+    assert {str(c['track_id']) for c in cards}.isdisjoint(map(str, world.embedded_track_ids)), (
+        "an embedded track follows its video's trash"
+    )
+    assert len(cards) == 2, 'the two GPX tracks stay'
+    trash_photos(world.project, [world.photo_keys[0]], trash=False)
+    assert seen() is not None
+
+
+async def _in_tx(session: Any, world: Any, call: Any) -> Any:
+    async with project_tx(session, world.project):
+        return await call
+
+
 # --- step 2: erase -------------------------------------------------------------------------------
 
 

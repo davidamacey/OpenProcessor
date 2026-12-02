@@ -61,7 +61,7 @@
     const ctrl = (routeCtrl = new AbortController());
     route = { status: 'loading', track: null, error: null };
     try {
-      const got = await getVideoTrack(video.video_id, ctrl.signal);
+      const got = await getVideoTrack(video.image_id, ctrl.signal);
       if (ctrl.signal.aborted) return;
       route = { status: 'ready', track: got, error: null };
       source = got.source_label;

@@ -37,3 +37,7 @@ CORRUPT_WINDOW_SHARE: Final = 0.01
 #: Face crops of a video face (section 6): at most this many per sampled frame, this wide.
 FACE_CROPS_PER_FRAME: Final = 8
 FACE_CROP_WIDTH_PX: Final = 160
+
+#: The version of the analysis method: the analyser the ``video_analysis`` ledger rows name. The analysis lane
+#: raises it when what it writes for a video changes, and every stored video is then analysed again.
+ANALYSIS_VERSION: Final = '1'

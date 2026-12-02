@@ -25,10 +25,12 @@ INSERT_PHOTOS_CALLERS = {
     ('scripts/curation/seed_live_harness.py', '_store_photos'),
 }
 
-#: The callers of the shared insert: library ingest, and combine, whose target is never a library
-#: (``require_existing_target`` refuses one 422 ``target_is_library``).
+#: The callers of the shared insert: library ingest, combine (whose target is never a library:
+#: ``require_existing_target`` refuses one 422 ``target_is_library``) and the registration of videos
+#: (``media_kind = 'video'``), which writes the ``video_analysis`` row ``pending`` beside the two face rows.
 STORE_NEW_PHOTOS_CALLERS = {
     ('src/services/curation/ingest_index.py', '_insert_new'),
+    ('src/services/library/video/register.py', 'register_videos'),
     ('src/services/projects/combine/record_copy.py', '_store_photos'),
 }
 

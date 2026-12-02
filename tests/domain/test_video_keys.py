@@ -93,7 +93,7 @@ def test_the_video_folder_holds_every_mode_and_names_its_video_back() -> None:
     assert folder == f'store/projects/12/derived/video/{to_wire(VIDEO)}'
     assert folder.startswith(video_keys.videos_root(12) + '/')
     assert video_keys.playable_folder(12, VIDEO, 'remux', 7).startswith(folder + '/')
-    assert video_keys.video_id_of(f'{folder}/remux-7/remux.mp4') == VIDEO
+    assert video_keys.image_id_of(f'{folder}/remux-7/remux.mp4') == VIDEO
 
 
 @pytest.mark.parametrize(
@@ -105,4 +105,4 @@ def test_the_video_folder_holds_every_mode_and_names_its_video_back() -> None:
     ],
 )
 def test_a_key_that_names_no_video_has_no_video_id(key: str) -> None:
-    assert video_keys.video_id_of(key) is None
+    assert video_keys.image_id_of(key) is None

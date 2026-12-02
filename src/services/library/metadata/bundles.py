@@ -18,7 +18,6 @@ from src.db.repos.library_files import (
     NewOrphan,
     NewPhotoFile,
     delete_orphans,
-    delete_videos,
     insert_orphans,
     member_sizes,
     orphan_sizes,
@@ -293,16 +292,26 @@ async def recorded_members(
     return {key for _role, key, size in items if key in own or sizes.get(key) == size}
 
 
+@dataclass(frozen=True)
+class Adopted:
+    """What :func:`adopt_clips` found: the clips that became members, and the photos of the clips that had
+    been registered as library items before their still arrived (to be removed as items)."""
+
+    clips: int
+    registered: tuple[int, ...]
+
+
 async def adopt_clips(
     session: AsyncSession,
     project_id: uuid.UUID,
     project_lock_key: int,
     photos: Sequence[tuple[int, str]],
-) -> int:
+) -> Adopted:
     """For photos that arrived after their clip: the videos stored under the stem of each photo that are
-    its Live Photo clip (capture times within two seconds) become its ``motion`` member, and the video
-    rows go (a clip of a Live Photo is never a video of its own). The photos are ``(photo_key,
-    storage_key)``; returns the clips adopted."""
+    its Live Photo clip (capture times within two seconds) become its ``motion`` member, written first.
+    A clip is never an item of its own, so the video rows of the clips go as well: their photos are
+    returned for the caller to remove (the erasure runner, after this transaction, with no tombstone: the
+    file stays, it is a member). The photos are ``(photo_key, storage_key)``."""
     by_clip: dict[str, int] = {}
     for photo_key, storage_key in photos:
         for clip in motion_candidates(storage_key):
@@ -320,7 +329,9 @@ async def adopt_clips(
         session,
         project_id,
         project_lock_key,
-        [NewPhotoFile(by_clip[v.content_key], 'motion', v.content_key, 0) for v in adopted],
+        [
+            NewPhotoFile(by_clip[v.content_key], 'motion', v.content_key, v.size_bytes)
+            for v in adopted
+        ],
     )
-    await delete_videos(session, [v.video_key for v in adopted])
-    return len(adopted)
+    return Adopted(len(adopted), tuple(sorted(v.photo_key for v in adopted)))

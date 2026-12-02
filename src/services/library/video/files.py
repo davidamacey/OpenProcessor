@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}/file``: a video's original, with byte ranges.
+"""``GET {L}/videos/{image_id}/file``: a video's original, with byte ranges.
 
 The row is read inside a short session; the file is sent after the session is closed, from the rooted
 store's local path of the row's storage key (a key outside the configured roots is refused), or, for a
@@ -57,14 +57,14 @@ def media_type_of(name: str) -> str:
 
 
 async def find_video_file(
-    session: AsyncSession, project_id: uuid.UUID, video_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
 ) -> VideoFile | None:
     """The original of a video, or ``None`` for a video this library does not hold.
 
     Raises:
         RequestRejectedError: 404 when the row's key names no reachable root.
     """
-    video = await reads.video_by_id(session, project_id, video_id)
+    video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
     key: str = video['path']

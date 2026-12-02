@@ -139,6 +139,8 @@ async def page_docs(
     missing_only: bool,
 ) -> list[ReadDoc]:
     """Up to ``limit`` subjects with a key above ``after``, in key order."""
+    if target is Target.VIDEO_FRAME:
+        return []
     rows = await session.execute(
         text(page_sql(target, table, missing_only=missing_only)),
         {**_params(project_id, target), 'after': after, 'limit': limit},
@@ -150,7 +152,7 @@ async def docs_by_keys(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> list[ReadDoc]:
     """The subjects among ``keys`` that exist and would be embedded, in key order."""
-    if not keys:
+    if not keys or target is Target.VIDEO_FRAME:
         return []
     rows = await session.execute(
         text(by_keys_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}
@@ -174,7 +176,10 @@ def total_sql(target: Target) -> str:
 
 
 async def count_subjects(session: AsyncSession, project_id: uuid.UUID, target: Target) -> int:
-    """How many subjects a full build of ``target`` visits (summary totals, P3)."""
+    """How many subjects a full build of ``target`` visits (summary totals, P3). A video-frame space has
+    none: the sampled frame is not kept, so its vectors are written by the analysis, never rebuilt here."""
+    if target is Target.VIDEO_FRAME:
+        return 0
     found = await session.execute(text(total_sql(target)), _params(project_id, target))
     return int(found.scalar_one())
 
@@ -239,7 +244,7 @@ async def current_revisions(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> dict[int, int]:
     """``{key: revision now}`` of the subjects among ``keys`` that still exist."""
-    if not keys:
+    if not keys or target is Target.VIDEO_FRAME:
         return {}
     rows = await session.execute(
         text(revisions_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}

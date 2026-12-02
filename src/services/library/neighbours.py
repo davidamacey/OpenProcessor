@@ -91,9 +91,18 @@ async def track_neighbours(
             end_utc=row['end_utc'],
         )
     ids = [to_wire(r['image_id']) for r in along]
+    kinds = [r['media_kind'] for r in along]
     total = Total(len(ids), capped=len(ids) >= PHOTOS_ALONG_MAX)
     if own not in ids:
         return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
     at = ids.index(own)
     before, after = around(ids, at, reach)
-    return PhotoNeighbours(before=before, after=after, position=at, **total.as_wire())
+    before_kinds, after_kinds = around(kinds, at, reach)
+    return PhotoNeighbours(
+        before=before,
+        after=after,
+        before_kinds=before_kinds,
+        after_kinds=after_kinds,
+        position=at,
+        **total.as_wire(),
+    )

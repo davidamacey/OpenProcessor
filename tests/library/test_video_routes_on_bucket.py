@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 PROJECT_KEY = 7
 PLAYABLE_KEY = 3
-VIDEO_ID = uuid.UUID(int=0x5EED)
+IMAGE_ID = uuid.UUID(int=0x5EED)
 ORIGINAL_KEY = 'store/projects/7/originals/ab/abcdef0123'
 SEGMENT = b'0123456789'
 RANGE = {'Range': 'bytes=2-5'}
@@ -59,10 +59,10 @@ def world(
         'path': ORIGINAL_KEY,
         'source_state': 'present',
     }
-    folder = video_keys.playable_folder(PROJECT_KEY, VIDEO_ID, 'remux', PLAYABLE_KEY).removeprefix(
+    folder = video_keys.playable_folder(PROJECT_KEY, IMAGE_ID, 'remux', PLAYABLE_KEY).removeprefix(
         'store/'
     )
-    hls = video_keys.playable_folder(PROJECT_KEY, VIDEO_ID, 'transcode', PLAYABLE_KEY).removeprefix(
+    hls = video_keys.playable_folder(PROJECT_KEY, IMAGE_ID, 'transcode', PLAYABLE_KEY).removeprefix(
         'store/'
     )
     client.put(f'{folder}/remux.mp4', SEGMENT)
@@ -73,7 +73,7 @@ def world(
     async def view(*_a: Any) -> Any:
         return state['view']
 
-    async def video_by_id(*_a: Any) -> dict[str, Any]:
+    async def video_by_image_id(*_a: Any) -> dict[str, Any]:
         return {'path': state['path'], 'source_state': state['source_state']}
 
     @asynccontextmanager
@@ -89,7 +89,7 @@ def world(
         monkeypatch.setattr(module, 'storage_root_paths', lambda: None)
     monkeypatch.setattr(prepared_files, '_view', view)
     monkeypatch.setattr(prepared_files, 'current_project_key', lambda: PROJECT_KEY)
-    monkeypatch.setattr(reads, 'video_by_id', video_by_id)
+    monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(playback_routes, 'async_session_factory', lambda: None)
     monkeypatch.setattr(playback_routes, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(library_videos, 'async_session_factory', lambda: session)
@@ -108,28 +108,28 @@ def client(world: Any, library_record: ProjectRecord) -> TestClient:
     app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
     deps = [Depends(bind)]
     app.add_api_route(
-        '/videos/{video_id}/file', library_videos.get_video_file_route, dependencies=deps
+        '/videos/{image_id}/file', library_videos.get_video_file_route, dependencies=deps
     )
     app.add_api_route(
-        '/videos/{video_id}/remux', playback_routes.get_video_remux_route, dependencies=deps
+        '/videos/{image_id}/remux', playback_routes.get_video_remux_route, dependencies=deps
     )
     app.add_api_route(
-        '/videos/{video_id}/hls/index.m3u8',
+        '/videos/{image_id}/hls/index.m3u8',
         playback_routes.get_video_hls_playlist_route,
         dependencies=deps,
     )
     app.add_api_route(
-        '/videos/{video_id}/hls/{name}', playback_routes.get_video_hls_file_route, dependencies=deps
+        '/videos/{image_id}/hls/{name}', playback_routes.get_video_hls_file_route, dependencies=deps
     )
     return TestClient(app)
 
 
 def url(tail: str) -> str:
-    return f'/videos/{VIDEO_ID}/{tail}'
+    return f'/videos/{IMAGE_ID}/{tail}'
 
 
 def key_of(mode: str, name: str) -> str:
-    folder = video_keys.playable_folder(PROJECT_KEY, VIDEO_ID, mode, PLAYABLE_KEY)
+    folder = video_keys.playable_folder(PROJECT_KEY, IMAGE_ID, mode, PLAYABLE_KEY)
     return f'{folder.removeprefix("store/")}/{name}'
 
 

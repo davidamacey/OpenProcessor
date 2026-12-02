@@ -51,7 +51,7 @@ class PlayableSource:
     """The video a version is made from: its keys and the stream facts the size rule reads."""
 
     video_key: int
-    video_id: uuid.UUID
+    image_id: uuid.UUID
     facts: VideoFacts
 
 
@@ -131,12 +131,12 @@ async def view(
 
 
 async def view_of_video(
-    session: AsyncSession, project: uuid.UUID, video_id: uuid.UUID, mode: str
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID, mode: str
 ) -> PlayableView | None:
-    """:func:`view` of the video ``video_id`` names, in the same statement that finds the video;
+    """:func:`view` of the video ``image_id`` names, in the same statement that finds the video;
     ``None`` when the library holds no such video."""
-    found = await repo.view_by_video_id(
-        session, project, video_id, mode, grace_s=PLAYABLE_START_GRACE_S
+    found = await repo.view_by_image_id(
+        session, project, image_id, mode, grace_s=PLAYABLE_START_GRACE_S
     )
     return None if found is None else _present(found[1])
 
@@ -171,7 +171,7 @@ async def _new_attempt(
         if old is None:
             key, created = await repo.insert_or_get(session, project, source.video_key, mode)
             return key if created else None
-    folder = video_keys.playable_folder(project_key, source.video_id, mode, old.playable_key)
+    folder = video_keys.playable_folder(project_key, source.image_id, mode, old.playable_key)
     await asyncio.to_thread(store.delete_prefix, folder)
     async with session_factory() as session, project_tx(session, project):
         key, created = await repo.supersede(
@@ -197,7 +197,7 @@ async def _start(
                 session,
                 kind,
                 project,
-                params={'video_id': str(source.video_id), 'mode': mode},
+                params={'image_id': str(source.image_id), 'mode': mode},
                 idempotency_key=f'video-playable:{playable_key}',
                 with_rows=record,
             )

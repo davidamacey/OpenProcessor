@@ -63,7 +63,7 @@ LEDGER_OPEN_SQL = text(
 
 BASE_SQL = text(
     'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
-    'p.size_bytes, '
+    'p.size_bytes, p.media_kind, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '

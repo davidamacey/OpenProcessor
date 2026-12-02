@@ -149,9 +149,12 @@ pub fn extensions_of(kind: Kind) -> Vec<&'static str> {
         .collect()
 }
 
-/// The photo extensions: the upload receiver's accepted list when no setting narrows it.
-pub fn photo_extensions() -> Vec<&'static str> {
-    extensions_of(Kind::Photo)
+/// The extensions an upload may offer: every photo type and every video type (a video is kept and
+/// registered as a library item, never decoded as a picture).
+pub fn upload_extensions() -> Vec<&'static str> {
+    let mut list = extensions_of(Kind::Photo);
+    list.extend(extensions_of(Kind::Video));
+    list
 }
 
 static RAW_FILE_TYPES: LazyLock<Vec<String>> = LazyLock::new(|| {
@@ -190,7 +193,7 @@ pub fn picture_file_types() -> &'static [String] {
 
 /// `OP_UPLOAD_ACCEPTED_EXTENSIONS` as every reader takes it: split on commas, each entry trimmed and
 /// lower-cased, empty entries dropped, then checked by [`narrowed_upload_extensions`]. `None` (the
-/// setting is absent) is every photo type of the table.
+/// setting is absent) is every photo and video type of the table.
 ///
 /// # Errors
 ///
@@ -202,7 +205,7 @@ pub fn parse_upload_extensions(raw: Option<&str>) -> Result<Vec<String>, String>
             .map(|e| e.trim().to_lowercase())
             .filter(|e| !e.is_empty())
             .collect(),
-        None => photo_extensions().into_iter().map(str::to_owned).collect(),
+        None => upload_extensions().into_iter().map(str::to_owned).collect(),
     };
     narrowed_upload_extensions(&list)?;
     Ok(list)
@@ -236,13 +239,13 @@ pub fn decoders_of_setting(raw: Option<&str>) -> Result<Vec<String>, String> {
 ///
 /// # Errors
 ///
-/// An empty list, or an extension that is not a photo type of the table: a setting may only narrow
-/// the table.
+/// An empty list, or an extension that is not a photo or video type of the table: a setting may only
+/// narrow the table.
 pub fn narrowed_upload_extensions(list: &[String]) -> Result<(), String> {
     if list.is_empty() {
         return Err("lists no extension, so every photo would be refused".into());
     }
-    let allowed = photo_extensions();
+    let allowed = upload_extensions();
     let unknown: Vec<&str> = list
         .iter()
         .map(String::as_str)
@@ -252,7 +255,7 @@ pub fn narrowed_upload_extensions(list: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "names {}, which the table of accepted photo types lacks; it may only narrow: {}",
+            "names {}, which the table of accepted photo and video types lacks; it may only narrow: {}",
             unknown.join(", "),
             allowed.join(", ")
         ))
@@ -323,7 +326,8 @@ mod tests {
         let named =
             |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
         assert!(narrowed_upload_extensions(&named(&[".png", ".avif"])).is_ok());
-        for widened in [&[".jpg", ".docx"][..], &[".mov"], &[".cr2"], &[]] {
+        assert!(narrowed_upload_extensions(&named(&[".mov", ".mp4"])).is_ok());
+        for widened in [&[".jpg", ".docx"][..], &[".mkv"], &[".cr2"], &[]] {
             assert!(
                 narrowed_upload_extensions(&named(widened)).is_err(),
                 "{widened:?}"

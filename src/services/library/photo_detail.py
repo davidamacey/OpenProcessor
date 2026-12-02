@@ -283,6 +283,7 @@ async def read_photo_detail(
         image_id=image_id,
         file_name=file_name,
         file_size_bytes=base['size_bytes'],
+        media_kind=base['media_kind'],
         file_format=file_format(file_name),
         folder=stored_folder(base['source_identifier'], base['storage_key']),
         source_state=base['source_state'],

@@ -42,7 +42,7 @@ from src.db.repos import (
     meaning_reads,
     vector_search,
 )
-from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
@@ -504,9 +504,12 @@ async def search_neighbours(
         at = ranked.keys.index(own)
         before_keys, after_keys = around(ranked.keys, at, q.reach)
         ids = await pin_image_ids(session, [*before_keys, *after_keys])
+        kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
     return PhotoNeighbours(
         before=[ids[k] for k in before_keys],
         after=[ids[k] for k in after_keys],
+        before_kinds=[kinds[k] for k in before_keys],
+        after_kinds=[kinds[k] for k in after_keys],
         position=at,
         **total.as_wire(),
     )
