@@ -112,6 +112,23 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
 
 
+@pytest.fixture(autouse=True)
+def _structlog_config_restored() -> Iterator[None]:
+    """A test that reconfigures structlog leaves it as it found it, down to the same processors list.
+
+    ``configure_logging`` caches each logger on first use (``cache_logger_on_first_use``), and a cached
+    logger keeps the processors list it was made with. ``capture_logs`` edits the configured list in place
+    "to not break references held by bound loggers" (structlog 26.1, ``structlog/testing.py``;
+    https://www.structlog.org/en/stable/testing.html), so a test that swaps the list (``configure_logging``
+    again, ``reset_defaults``) leaves every logger cached before it out of reach of a later capture.
+    Putting the same list object back keeps them in reach."""
+    import structlog
+
+    saved = structlog.get_config()
+    yield
+    structlog.configure(**saved)
+
+
 @pytest.fixture(scope='session')
 def _maintenance_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp('maintenance')
