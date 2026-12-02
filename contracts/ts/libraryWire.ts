@@ -459,6 +459,17 @@ export interface CandidateEvidence {
   face_url: string | null;
 }
 
+export interface CaptionTrack {
+  caption_id: string;
+  source: string;
+  language: string | null;
+  label: string;
+  source_words: string;
+  cue_count: number;
+  url: string;
+  speakers: string[];
+}
+
 export interface CaptureLocationWire {
   latitude: number;
   longitude: number;
@@ -646,6 +657,11 @@ export interface CullingSuggestion {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -690,6 +706,7 @@ export interface CullingSuggestionsQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface DateRangeSubject {
@@ -811,6 +828,7 @@ export interface EventsQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   kind: string | null;
 }
 
@@ -843,6 +861,11 @@ export interface ExclusionCandidatePhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   evidence: CandidateEvidence[];
 }
 
@@ -1017,6 +1040,7 @@ export interface FacetsQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   fields: string[];
   limit: number;
 }
@@ -1047,6 +1071,11 @@ export interface FeaturedPhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   years_ago: number;
 }
 
@@ -1445,6 +1474,7 @@ export interface LibraryFilter {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface LibraryOpResponse {
@@ -1513,6 +1543,7 @@ export interface LibrarySettings {
   storage_tree_template: string;
   health_check_minutes: number;
   health_check_share: number;
+  video_transcript: boolean;
   revision: number;
 }
 
@@ -1539,6 +1570,7 @@ export interface LibrarySettingsPatch {
   storage_tree_template: string | null;
   health_check_minutes: number | null;
   health_check_share: number | null;
+  video_transcript: boolean | null;
   expected_revision: number;
 }
 
@@ -1738,6 +1770,11 @@ export interface MemoryCandidate {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   mark: string | null;
 }
 
@@ -1808,6 +1845,11 @@ export interface MemoryPhoto {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -1858,6 +1900,20 @@ export interface MetadataReport {
   offset_labels: Record<string, string>;
   computed_at: string | null;
   refreshing: boolean;
+}
+
+export interface MotionPlayback {
+  mode: string;
+  state: string;
+  media: string | null;
+  url: string | null;
+  mime: string | null;
+  ready_s: number | null;
+  duration_s: number | null;
+  retry_after_s: number | null;
+  can_retry: boolean;
+  note: string;
+  image_id: string;
 }
 
 export interface MusicSuggested {
@@ -1919,6 +1975,7 @@ export interface NeighboursQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   context: string;
   order: string;
   reach: number;
@@ -2097,6 +2154,7 @@ export interface PersonPhotosQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface PersonSubject {
@@ -2147,6 +2205,7 @@ export interface PhotoDetail {
   excluded_by: ExcludedBy[];
   has_text_lines: boolean;
   panorama: string | null;
+  media_kind: string;
   motion_note: string | null;
 }
 
@@ -2198,6 +2257,8 @@ export interface PhotoMeaningsQuery {
 export interface PhotoNeighbours {
   before: string[];
   after: string[];
+  before_kinds: string[];
+  after_kinds: string[];
   position: number | null;
   total: number;
   total_capped: boolean;
@@ -2247,6 +2308,11 @@ export interface PhotoTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
 }
 
 export interface PhotosViewedRequest {
@@ -2320,6 +2386,7 @@ export interface PlacesQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   level: string;
   parent: string | null;
 }
@@ -2397,6 +2464,11 @@ export interface PrintCandidate {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   ppi: number;
   ppi_level: string;
   ppi_words: string;
@@ -2691,6 +2763,7 @@ export interface Queues {
   stages: QueueStage[];
   count_labels: Record<string, string>;
   sentence: string;
+  video_backlog: VideoBacklog | null;
 }
 
 export interface RankingPatch {
@@ -2915,6 +2988,7 @@ export interface SearchQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface SearchSaveRequest {
@@ -2946,7 +3020,13 @@ export interface SearchTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   score: number;
+  moment: VideoMoment | null;
 }
 
 export interface SendToProjectJobResult {
@@ -3088,6 +3168,11 @@ export interface StackMember {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -3147,6 +3232,7 @@ export interface StacksQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface StageRunRequest {
@@ -3159,6 +3245,26 @@ export interface StatisticsDay {
   photos: number;
 }
 
+export interface StorageBar {
+  kind: string;
+  label: string;
+  size_bytes: number;
+  size_words: string;
+  share: number;
+}
+
+export interface StorageRoot {
+  root_id: string;
+  label: string;
+  kind: string;
+  kind_words: string;
+  bars: StorageBar[];
+  used_bytes: number;
+  used_words: string;
+  free_bytes: number | null;
+  free_words: string;
+}
+
 export interface StorageTree {
   enabled: boolean;
   template: string;
@@ -3167,6 +3273,12 @@ export interface StorageTree {
   last_built_at: string | null;
   refusal: string | null;
   sentence: string;
+}
+
+export interface StorageUse {
+  roots: StorageRoot[];
+  snapshot_at: string | null;
+  note: string;
 }
 
 export interface SuggestItem {
@@ -3258,7 +3370,15 @@ export interface TimelineBucketsQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   granularity: string;
+}
+
+export interface TimelineClip {
+  image_id: string;
+  start_s: number;
+  end_s: number;
+  with_sound: boolean;
 }
 
 export interface TimelineDocument {
@@ -3310,6 +3430,7 @@ export interface TimelineLocateQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -3368,6 +3489,7 @@ export interface TimelinePhotosQuery {
   size_min_bytes: number | null;
   size_max_bytes: number | null;
   colour: string[] | null;
+  media_kind: string | null;
   bucket: string;
   order: string;
 }
@@ -3381,6 +3503,7 @@ export interface TimelineShot {
   motion: TimelineMotion;
   chapter_title: string | null;
   caption: string | null;
+  clip: TimelineClip | null;
 }
 
 export interface TimelineTitleCard {
@@ -3423,7 +3546,7 @@ export interface Track {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
   line: TrackLine;
   points: TrackPoint[];
   next_points_cursor: string | null;
@@ -3441,7 +3564,7 @@ export interface TrackCard {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
 }
 
 export interface TrackLine {
@@ -3524,9 +3647,7 @@ export interface TrashPage {
   total_capped: boolean;
   total_unknown: boolean;
   photos: TrashTile[];
-  videos: TrashVideoTile[];
   tracks: TrashTrackTile[];
-  n_videos: number;
   n_tracks: number;
   retention_days: number;
 }
@@ -3555,6 +3676,11 @@ export interface TrashTile {
   stack_size: number | null;
   motion_url: string | null;
   panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   trashed_at: string;
   days_left: number;
 }
@@ -3564,15 +3690,6 @@ export interface TrashTrackTile {
   file_name: string;
   start_utc: string | null;
   n_points: number;
-  trashed_at: string;
-  days_left: number;
-}
-
-export interface TrashVideoTile {
-  video_id: string;
-  file_name: string;
-  start_utc: string | null;
-  duration_s: number | null;
   trashed_at: string;
   days_left: number;
 }
@@ -3597,15 +3714,45 @@ export interface VerifyRequest {
 }
 
 export interface VideoAlong {
-  video_id: string;
+  image_id: string;
   file_name: string;
   start_utc: string;
   duration_s: number | null;
   offset_s: number;
 }
 
+export interface VideoAnalysis {
+  state: string;
+  words: string;
+  progress: number | null;
+  windows_done: number;
+  windows_total: number | null;
+  refusal: string | null;
+  analysed_at: string | null;
+  eta_words: string | null;
+}
+
+export interface VideoBacklog {
+  videos_done: number;
+  videos_total: number;
+  eta_s: number | null;
+  words: string;
+}
+
+export interface VideoClipRequest {
+  source: string;
+}
+
+export interface VideoClipState {
+  state: string;
+  source: string | null;
+  file_url: string | null;
+  duration_s: number | null;
+  words: string;
+}
+
 export interface VideoDetail {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   start_utc: string | null;
@@ -3620,10 +3767,73 @@ export interface VideoDetail {
   probe_types: ProbeType[];
   has_track: boolean;
   track_id: string | null;
+  analysis: VideoAnalysis | null;
+  poster_url: string | null;
+  storyboard_url: string | null;
+  captions: CaptionTrack[];
+  objects: VideoObject[];
+  transcript: VideoTranscript;
+  trim: VideoTrim | null;
+  highlight: VideoHighlight | null;
+}
+
+export interface VideoHighlight {
+  start_s: number;
+  end_s: number;
+  score: number;
+  reasons: string[];
+  words: string;
+}
+
+export interface VideoMoment {
+  t_s: number;
+  time_words: string;
+  start_s: number;
+  end_s: number;
+  why: string;
+  why_words: string;
+}
+
+export interface VideoMoments {
+  image_id: string;
+  q: string;
+  moments: VideoMoment[];
+  note: string;
+}
+
+export interface VideoObject {
+  class_name: string;
+  words: string;
+  spans: VideoObjectSpan[];
+}
+
+export interface VideoObjectSpan {
+  start_s: number;
+  end_s: number;
+  words: string;
+}
+
+export interface VideoPeople {
+  image_id: string;
+  people: VideoPerson[];
+  note: string;
+}
+
+export interface VideoPerson {
+  person_id: string;
+  name: string | null;
+  cover_url: string | null;
+  spans: VideoPersonSpan[];
+}
+
+export interface VideoPersonSpan {
+  start_s: number;
+  end_s: number;
+  words: string;
 }
 
 export interface VideoRow {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   duration_s: number | null;
@@ -3632,7 +3842,7 @@ export interface VideoRow {
 }
 
 export interface VideoTrack {
-  video_id: string;
+  image_id: string;
   track_id: string | null;
   source_kind: string | null;
   state: string;
@@ -3663,6 +3873,24 @@ export interface VideoTrackPoint {
 
 export interface VideoTrackSegment {
   points: VideoTrackPoint[];
+}
+
+export interface VideoTranscript {
+  state: string;
+  words: string;
+}
+
+export interface VideoTrim {
+  start_s: number;
+  end_s: number;
+  revision: number;
+  words: string;
+}
+
+export interface VideoTrimEdit {
+  start_s: number;
+  end_s: number;
+  expected_revision: number;
 }
 
 export interface Videos {

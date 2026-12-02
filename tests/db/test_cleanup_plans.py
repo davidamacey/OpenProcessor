@@ -82,10 +82,17 @@ def _seed_files(conn: Any, project: Any) -> None:
         'FROM photos WHERE project_id = %(project)s ORDER BY photo_key LIMIT %(n)s',
         {'source': row[0], 'root': root, 'project': project, 'n': FILES},
     )
+    # videos are photos: keys past the largest of the project, their state untrashed, the facts by photo_key
+    ((base,),) = conn.execute('SELECT COALESCE(max(photo_key), 0) + 1 FROM photo_state').fetchall()
     conn.execute(
-        'INSERT INTO library_videos (project_id, content_key, path, size_bytes) '
-        "SELECT %s, 'v' || g, 'v' || g || '.mp4', g * 100000 FROM generate_series(1, 20000) g",
-        (project,),
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at, media_kind) '
+        "SELECT %s + g, %s, 1, now(), 'video' FROM generate_series(1, 20000) g",
+        (base, project),
+    )
+    conn.execute(
+        'INSERT INTO library_videos (project_id, photo_key, content_key, path, size_bytes) '
+        "SELECT %s, %s + g, 'v' || g, 'v' || g || '.mp4', g * 100000 FROM generate_series(1, 20000) g",
+        (project, base),
     )
 
 

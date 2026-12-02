@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}/track``: where the video was, second by second, on the video's own timeline.
+"""``GET {L}/videos/{image_id}/track``: where the video was, second by second, on the video's own timeline.
 
 Which track: the video's own (``media_tracks.video_key``), else the GPX track that overlaps the video
 the most (:func:`~src.domain.video_track_time.best_covering`), else none. The points are read in one
@@ -152,16 +152,16 @@ async def _read_segments(
 
 
 def _empty(
-    video_id: uuid.UUID,
+    image_id: uuid.UUID,
     state: VideoTrackState,
     rows: Sequence[Mapping[str, Any]],
     alignment: Alignment = 'none',
 ) -> VideoTrack:
-    return _wire(video_id, state, rows, alignment, [], thinned=False, duration_s=None)
+    return _wire(image_id, state, rows, alignment, [], thinned=False, duration_s=None)
 
 
 def _wire(
-    video_id: uuid.UUID,
+    image_id: uuid.UUID,
     state: VideoTrackState,
     rows: Sequence[Mapping[str, Any]],
     alignment: Alignment,
@@ -177,7 +177,7 @@ def _wire(
     points = [p for s in segments for p in s]
     named = None if first is None else first['file_name']
     return VideoTrack(
-        video_id=str(video_id),
+        image_id=str(image_id),
         track_id=None if first is None else str(first['track_id']),
         source_kind=kind,
         state=state,
@@ -231,26 +231,26 @@ def _caption(kind: str | None, file_name: str | None) -> str:
 
 
 async def read_video_track(
-    session: AsyncSession, project_id: uuid.UUID, video_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
 ) -> VideoTrack | None:
     """The track of a video on its own timeline, or ``None`` for a video this library does not hold.
     The session is inside ``project_tx``."""
-    video = await reads.video_by_id(session, project_id, video_id)
+    video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
     policy = (await library_scope(session, project_id)).location_policy or 'store'
     choice = await choose_track(session, project_id, video, policy)
     if choice.state is not None:
-        return _empty(video_id, choice.state, choice.rows)
+        return _empty(image_id, choice.state, choice.rows)
     alignment, segments, stride = await _read_segments(session, choice, video)
     if alignment == 'none':
-        return _empty(video_id, 'no_time', choice.rows)
+        return _empty(image_id, 'no_time', choice.rows)
     clipped = clip_to_video(segments, video['duration_s'])
     if not clipped:
-        return _empty(video_id, 'outside', choice.rows, alignment)
+        return _empty(image_id, 'outside', choice.rows, alignment)
     bounded, was_thinned = thin(clipped)
     return _wire(
-        video_id,
+        image_id,
         'ok',
         choice.rows,
         alignment,
@@ -287,7 +287,7 @@ async def read_track_videos(
             project_id,
             track_start=start,
             track_end=end,
-            view=view.videos,
+            view=view.on('v.photo_key'),
             view_params=view.params,
         )
     )
@@ -298,14 +298,14 @@ async def read_track_videos(
         track_end=end,
         after=None if state is None else state.after,
         limit=query.limit + 1,
-        view=view.videos,
+        view=view.on('v.photo_key'),
         view_params=view.params,
     )
     kept, next_cursor = split_rows(rows, reads.ALONG_SORT, query.limit, total.as_wire())
     return TrackVideos(
         videos=[
             VideoAlong(
-                video_id=str(r['video_id']),
+                image_id=str(r['image_id']),
                 file_name=PurePosixPath(r['path']).name,
                 start_utc=iso_utc(r['start_utc']),
                 duration_s=r['duration_s'],

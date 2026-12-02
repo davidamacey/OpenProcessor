@@ -1,11 +1,14 @@
 """The metadata scan of a library's videos and GPX files: rows, never a photo, the track under the policy.
 
 The first group is offline (the front's calls are fakes). The ``db`` group runs ``scan_chunk`` against a
-real PostgreSQL (pending the wave run: needs PostgreSQL 18).
+real PostgreSQL (pending the wave run: needs PostgreSQL 18). A video is a library item: one ``photos`` row of
+kind ``video`` with its facts in ``library_videos`` (``tests/library/test_video_register.py`` proves the
+registration itself).
 """
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import uuid
 from contextlib import asynccontextmanager
@@ -19,6 +22,7 @@ import pytest
 from src.clients.photo_path import PhotoPathError
 from src.db.repos.library_videos import KnownVideo
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.content_ref import ContentRef
 from src.domain.gps_track import (
     TRACKS_READER_VERSION,
     AudioStreamFacts,
@@ -93,6 +97,7 @@ class _Client:
         self.track = tracks
         self.capture_calls: list[list[str]] = []
         self.track_calls: list[tuple[str, int]] = []
+        self.fingerprint_calls: list[list[str]] = []
 
     async def capture(self, keys: list[str]) -> list[Any]:
         self.capture_calls.append(list(keys))
@@ -101,6 +106,18 @@ class _Client:
     async def tracks(self, key: str, size: int) -> Any:
         self.track_calls.append((key, size))
         return self.track if self.track is not None else _read().tracks
+
+    async def fingerprint(self, keys: list[str]) -> list[Any]:
+        """The bytes' identity of each file: made from its key, so two files are never duplicates."""
+        self.fingerprint_calls.append(list(keys))
+        return [
+            ContentRef(
+                size=4096,
+                imohash=hashlib.sha256(k.encode()).hexdigest()[:32],
+                sha256=hashlib.sha256(k.encode()).hexdigest(),
+            )
+            for k in keys
+        ]
 
 
 def test_a_video_row_holds_the_storage_key_the_streams_and_the_clock() -> None:
@@ -129,7 +146,7 @@ def test_a_video_row_names_the_reader_that_made_its_track() -> None:
 
 
 def _known(tracks_reader: str | None, size: int = 4096) -> KnownVideo:
-    return KnownVideo(1, size, datetime.now(UTC) + timedelta(seconds=5), tracks_reader)
+    return KnownVideo(1, 2, size, datetime.now(UTC) + timedelta(seconds=5), tracks_reader)
 
 
 def test_a_video_stored_by_an_older_track_reader_is_not_unchanged(tmp_path: Path) -> None:
@@ -181,6 +198,57 @@ async def test_a_failed_capture_read_is_a_failure_not_a_row() -> None:
     assert client.track_calls == [('c', 3)], 'the tracks call is made only for a video that read'
 
 
+@pytest.mark.asyncio
+async def test_the_scan_counts_what_registration_answered_and_refreshes_a_known_video_on_its_photo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.services.library.video.register import Registered
+
+    sent: dict[str, Any] = {}
+
+    async def register(_s: Any, _p: Any, _k: int, videos: list[Any], **kw: Any) -> list[Registered]:
+        sent['keys'] = [v.key for v in videos]
+        sent['source'] = kw['source']
+        return [
+            Registered('source/a.mp4', 'registered', image_id='1' * 32, photo_key=5, video_key=50),
+            Registered('source/b.mp4', 'duplicate', image_id='2' * 32),
+            Registered('source/c.mp4', 'refused', reason='video_unreadable'),
+            Registered('source/d.mp4', 'failed', reason='not stored'),
+        ]
+
+    async def upsert(_s: Any, _p: Any, videos: list[Any]) -> dict[str, int]:
+        sent['refreshed'] = [(photo_key, row.content_key) for photo_key, row in videos]
+        return {row.content_key: 90 for _k, row in videos}
+
+    async def store_files(_s: Any, _p: Any, files: list[Any], _policy: str) -> None:
+        sent['tracks_of'] = [f.video_key for f in files]
+
+    monkeypatch.setattr(scan, 'register_videos', register)
+    monkeypatch.setattr(scan, 'upsert_videos', upsert)
+    monkeypatch.setattr(scan, 'store_files', store_files)
+    counts = scan.ScanCounts()
+    keys = ['source/a.mp4', 'source/b.mp4', 'source/c.mp4', 'source/d.mp4']
+    fresh = [
+        ((_entry(tmp_path, f'{k[-5]}.mp4'), k, _read()), ContentRef(4096, 'a' * 32, 'b' * 64))
+        for k in keys
+    ]
+    old = (_entry(tmp_path, 'old.mp4'), 'source/old.mp4', _read())
+    known = KnownVideo(9, 77, 4096, datetime.now(UTC), TRACKS_READER_VERSION)
+
+    session: Any = None  # the writers are replaced, nothing reads it
+    await scan._store_videos(
+        session, uuid.uuid4(), 7, 'store', 'media_scan', [(old, known)], fresh, counts
+    )
+
+    assert (counts.videos, counts.duplicates, counts.unreadable, counts.failed) == (2, 1, 1, 1)
+    assert sent['source'] == 'media_scan'
+    assert sent['keys'] == keys
+    assert sent['refreshed'] == [(77, 'source/old.mp4')], 'the changed file keeps its own photo'
+    assert sorted(sent['tracks_of']) == [50, 90], (
+        'a duplicate, a refusal and a failure get no track'
+    )
+
+
 # --- against PostgreSQL ------------------------------------------------------------------------
 
 
@@ -220,7 +288,9 @@ def _entry(tmp_path: Path, name: str, size: int = 4096) -> MediaEntry:
 async def _scan(
     ctx: _Ctx, client: _Client, project: uuid.UUID, policy: str, entries: list[MediaEntry]
 ) -> Any:
-    return await scan.scan_chunk(cast('Any', ctx), cast('Any', client), project, 7, policy, entries)
+    return await scan.scan_chunk(
+        cast('Any', ctx), cast('Any', client), project, 7, policy, 'media_scan', entries
+    )
 
 
 @pytest.fixture
@@ -231,7 +301,7 @@ def keyed(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.db
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine', 'keyed')
-async def test_a_video_becomes_a_row_and_a_track_and_never_a_photo(
+async def test_a_video_becomes_a_photo_of_kind_video_with_its_facts_and_a_track(
     pg: PgDatabase, project: uuid.UUID, tmp_path: Path
 ) -> None:
     client = _Client(tracks=_read().tracks)
@@ -245,8 +315,25 @@ async def test_a_video_becomes_a_row_and_a_track_and_never_a_photo(
     )
 
     assert counts.videos == 1
-    assert _count(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', project) == 0
+    assert (
+        _count(
+            pg,
+            "SELECT count(*) FROM photos WHERE project_id = %s AND media_kind = 'video' "
+            "AND decode_route = 'video_gpu'",
+            project,
+        )
+        == 1
+    )
     assert _count(pg, 'SELECT count(*) FROM library_videos WHERE project_id = %s', project) == 1
+    assert (
+        _count(
+            pg,
+            'SELECT count(*) FROM library_videos v JOIN photo_state s USING (photo_key) '
+            "WHERE v.project_id = %s AND s.media_kind = 'video'",
+            project,
+        )
+        == 1
+    ), 'its state folds the kind'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         video = conn.execute(
             "SELECT path, has_track, start_utc, capture->>'offset_source' FROM library_videos "

@@ -1,4 +1,4 @@
-"""Wire models of the library's trash: its page, the photo, video and track tiles, the move of media,
+"""Wire models of the library's trash: its page, the photo and track tiles, the move of tracks,
 and emptying it. The base classes, example helpers and the photo tile come from ``library_organise``
 (one copy); ``TrashRequest`` stays there because an album's add and remove take it too.
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into
@@ -34,26 +34,6 @@ class TrashTile(PhotoTile):
     days_left: int
 
 
-class TrashVideoTile(LibraryResponse):
-    """A video in the trash: the file's name (never its storage key) and the days it has left."""
-
-    model_config = example(
-        video_id=IMAGE_ID,
-        file_name='IMG_0042.MOV',
-        start_utc='2026-05-01T09:30:00',
-        duration_s=12.5,
-        trashed_at='2026-11-01T10:00:00',
-        days_left=12,
-    )
-
-    video_id: str
-    file_name: str
-    start_utc: str | None
-    duration_s: float | None
-    trashed_at: str
-    days_left: int
-
-
 class TrashTrackTile(LibraryResponse):
     """A GPX track in the trash."""
 
@@ -75,7 +55,7 @@ class TrashTrackTile(LibraryResponse):
 
 
 class MediaTrashRequest(LibraryWire):
-    """``POST {L}/videos/trash`` and ``/restore``, ``POST {L}/tracks/trash`` and ``/restore``."""
+    """``POST {L}/tracks/trash`` and ``/restore``."""
 
     model_config = example(ids=[IMAGE_ID], dry_run=False)
 
@@ -100,22 +80,14 @@ class MediaTrashResponse(LibraryResponse):
 class TrashPage(CountedPage):
     model_config = page_example(
         photos=[sample(TrashTile)],
-        videos=[],
         tracks=[],
-        n_videos=0,
         n_tracks=0,
         retention_days=30,
     )
 
     photos: list[TrashTile]
-    videos: list[TrashVideoTile] = Field(
-        default_factory=list, description='Filled for `kind=video`.'
-    )
     tracks: list[TrashTrackTile] = Field(
         default_factory=list, description='Filled for `kind=track`.'
-    )
-    n_videos: int = Field(
-        default=0, description='Trashed videos (the tab counts), capped at 10,001.'
     )
     n_tracks: int = Field(default=0, description='Trashed GPS tracks, capped at 10,001.')
     retention_days: int
@@ -181,7 +153,10 @@ class TrashEmptyJobResult(LibraryResponse):
     n_photos: int
     n_items: int
     n_faces: int
-    n_videos: int = 0
+    n_videos: int = Field(
+        default=0,
+        description='Videos among the items the trash holds, counted apart from `n_photos`.',
+    )
     n_tracks: int = 0
     n_track_points: int = 0
     kept_for_models: KeptForModels
@@ -207,7 +182,10 @@ class TrashEmptyResponse(LibraryResponse):
     n_photos: int
     n_items: int
     n_faces: int
-    n_videos: int = 0
+    n_videos: int = Field(
+        default=0,
+        description='Videos among the items the trash holds, counted apart from `n_photos`.',
+    )
     n_tracks: int = 0
     n_track_points: int = 0
     n_quarantine: int = Field(

@@ -190,6 +190,10 @@ build: ## Build all containers
 	@echo "Building containers..."
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
 
+.PHONY: video-engine-image
+video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream licence)
+	$(COMPOSE) --profile video build video-engine-0
+
 .PHONY: rebuild
 rebuild: ## Rebuild containers without cache
 	@echo "Rebuilding containers (no cache)..."
@@ -607,6 +611,21 @@ export-all: ## Export all YOLO11 sizes (nano through xlarge) as TensorRT engines
 export-onnx: ## Export the default detector's fused ONNX only (no engine)
 	@echo "Exporting the fused ONNX only..."
 	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats onnx
+
+# The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
+# the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
+VIDEO_CALIBRATION_DIR ?=
+VIDEO_CALIBRATION_LIST ?= manifests/coco2k.txt
+.PHONY: export-video-models
+export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
+	@if [ -z "$(VIDEO_CALIBRATION_DIR)" ]; then \
+		echo "Usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos [VIDEO_CALIBRATION_LIST=manifests/coco2k.txt]"; \
+		echo "  the list file holds one photo path per line, relative to VIDEO_CALIBRATION_DIR"; \
+		exit 1; \
+	fi
+	$(COMPOSE) run --rm --no-deps -T -v "$(abspath $(VIDEO_CALIBRATION_DIR)):/calibration:ro" model-export \
+		python /app/export/video_models.py --models yolo26_small,scrfd_10g --precision fp16,int8 \
+		--calibration-root /calibration --calibration-list "/calibration/$(VIDEO_CALIBRATION_LIST)"
 
 .PHONY: export-custom
 export-custom: ## Export custom model (usage: make export-custom MODEL=/path/to/model.pt [NAME=custom_name] [BATCH=32])

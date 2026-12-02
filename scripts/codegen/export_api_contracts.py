@@ -74,12 +74,15 @@ LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_browse',
     'src.schemas.curation.library_trash',
     'src.schemas.curation.library_search',
     'src.schemas.curation.library_rules',
     'src.schemas.curation.library_metadata',
     'src.schemas.curation.library_people',
     'src.schemas.curation.library_video',
+    'src.schemas.curation.library_video_analysis',
+    'src.schemas.curation.library_storage',
     'src.schemas.curation.library_create',
     'src.schemas.curation.library_calendar',
     'src.schemas.curation.library_identity_text',

@@ -5,25 +5,42 @@
    * out of the timeline: this page opens from a track.
    */
   import { untrack } from 'svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import MoveToTrashButton from '$components/library/MoveToTrashButton.svelte';
   import VideoOnMap from '$components/library/video/VideoOnMap.svelte';
   import Chip from '$components/ui/Chip.svelte';
+  import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { VideoDetail } from '$contracts/ts/libraryWire';
   import { getVideo } from '$lib/api_libraryVideo';
+  import { ACTS } from '$lib/library/bulkActions';
+  import { runAct } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
 
-  const videoId = $derived(page.params.videoId ?? '');
+  const imageId = $derived(page.params.imageId ?? '');
   let status = $state<'loading' | 'failed' | 'ready'>('loading');
   let error = $state<unknown>(null);
   let video = $state<VideoDetail | null>(null);
   let source = $state<string | null>(null);
   let ctrl = new AbortController();
+  let trashing = $state(false);
+
+  /** A video goes to the trash as a photo does: at once, with the served count and Undo. */
+  async function trash(): Promise<void> {
+    if (trashing) return;
+    trashing = true;
+    const ok = await runAct(
+      ACTS.trash,
+      [{ image_ids: [imageId], filter: null, buckets: null }],
+      () => undefined,
+    );
+    trashing = false;
+    if (ok) await goto(resolve(libraryHref('/library/videos') as '/'));
+  }
 
   async function load(id: string): Promise<void> {
     ctrl.abort();
@@ -44,7 +61,7 @@
   }
 
   $effect(() => {
-    const id = videoId;
+    const id = imageId;
     untrack(() => void load(id));
     return () => ctrl.abort();
   });
@@ -57,7 +74,16 @@
       {#if source}<Chip>{source}</Chip>{/if}
     {/snippet}
     {#snippet actions()}
-      {#if video}<MoveToTrashButton kind="video" id={videoId} />{/if}
+      {#if video}
+        <Button
+          icon="trash"
+          loading={trashing}
+          data-testid="video-trash"
+          onclick={() => void trash()}
+        >
+          Move to trash
+        </Button>
+      {/if}
       <a
         class="btn touch:min-h-11"
         href={resolve(libraryHref('/library/places?view=tracks') as '/')}
@@ -79,11 +105,11 @@
     <ErrorState
       title="This video did not load"
       {error}
-      onretry={() => void load(videoId)}
+      onretry={() => void load(imageId)}
     />
   {:else if video}
-    {#key video.video_id}
-      <VideoOnMap {video} bind:source />
+    {#key imageId}
+      <VideoOnMap {video} {imageId} bind:source />
     {/key}
   {/if}
 </PageShell>

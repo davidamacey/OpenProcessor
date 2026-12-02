@@ -18,7 +18,7 @@ from src.db.queries.library_filter import facet_sql, refuse_pending_facets
 from src.db.session import project_tx
 from src.domain.country_names import country_name
 from src.domain.display_names import class_display_name
-from src.schemas.curation.library_organise import Facets, FacetValue
+from src.schemas.curation.library_browse import Facets, FacetValue
 from src.services.library import query, timeline
 
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.schemas.curation.library_organise import FacetField, FacetsQuery
+    from src.schemas.curation.library_browse import FacetField, FacetsQuery
 
 
 # a facet whose label the database cannot spell (``geo_places`` holds towns, not country names)

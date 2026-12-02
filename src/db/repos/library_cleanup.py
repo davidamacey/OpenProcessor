@@ -7,8 +7,9 @@ application role):
   for the category's filter, stopped at the list cap, with their bytes summed over the same rows
   (``photos`` by its primary key). The builder's own conjuncts choose the index: ``pk_photo_state`` and the
   stacks probes for CU1, ``ix_membership_state_subject`` for CU2, ``ix_photo_signals_blur`` for CU4.
-- ``large_video_totals`` (CU3): ``ix_library_videos_size (project_id, size_bytes DESC) WHERE trashed_at IS
-  NULL``, stopped at the cap.
+- ``large_video_totals`` (CU3): ``ix_library_videos_size (project_id, size_bytes DESC)`` read in size order,
+  each video's trash read from its photo by ``pk_photo_state`` (a video is a photo, chapter 14), stopped at
+  the cap.
 - ``duplicate_files_page`` and ``duplicate_files_totals``: the project's folder sources, their files by
   ``ix_ingest_source_files_image (source_id, image_id)``, each file's photo by ``uq_photos_image_id``
   (``image_id`` of the file row is the 32 hex digits of the batch answer; PostgreSQL reads that form as a
@@ -101,8 +102,10 @@ async def category_totals(
 
 _VIDEOS = text(
     _SUMS.format(
-        inner='SELECT size_bytes, path AS k FROM library_videos WHERE project_id = :project '
-        'AND trashed_at IS NULL AND size_bytes > :min_bytes ORDER BY size_bytes DESC LIMIT :cu_cap'
+        inner='SELECT v.size_bytes, v.path AS k FROM library_videos v '
+        'JOIN photo_state s ON s.photo_key = v.photo_key WHERE v.project_id = :project '
+        'AND s.trashed_at IS NULL AND v.size_bytes > :min_bytes '
+        'ORDER BY v.size_bytes DESC LIMIT :cu_cap'
     )
 )
 

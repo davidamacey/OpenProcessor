@@ -224,3 +224,25 @@ def test_the_metadata_utility_verdict_is_stored_from_the_facts_of_the_file(
 
 def test_with_no_facts_of_the_file_no_photo_is_a_utility_photo() -> None:
     assert fold_photo(CAPTURE, []).utility_by_metadata is False
+
+
+def test_a_photo_folds_as_a_photo_and_a_registered_video_keeps_its_media_kind() -> None:
+    """``media_kind`` is the photo's own (``photos.media_kind``): the fold carries it from the file facts, no
+    claim changes it, and folding again (a rebuild of ``photo_state``) gives the same value."""
+    assert fold_photo(CAPTURE, []).media_kind == 'photo'
+    video = PhotoFileFacts('clip.mp4', 1920, 1080, 'Canon', 'EOS', None, 'video')
+    folded = fold_photo(CAPTURE, [], video)
+    assert folded.media_kind == 'video'
+    h = History()
+    h.add(ClaimKind.FAVOURITE_SET, FlagSet(value=True))
+    with_claims = fold_photo(CAPTURE, h.claims, video)
+    assert with_claims.media_kind == 'video'
+    assert with_claims.favourite is True
+    assert fold_photo(CAPTURE, h.claims, video) == with_claims  # a rebuild reproduces it
+
+
+def test_the_metadata_utility_rule_ignores_the_media_kind_of_the_facts() -> None:
+    still = PhotoFileFacts('a.png', 4000, 3000)
+    as_video = PhotoFileFacts('a.png', 4000, 3000, media_kind='video')
+    assert fold_photo(CAPTURE, [], still).utility_by_metadata is True
+    assert fold_photo(CAPTURE, [], as_video).utility_by_metadata is True

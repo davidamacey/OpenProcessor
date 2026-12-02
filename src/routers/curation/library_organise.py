@@ -76,8 +76,8 @@ async def restore_photos(request: TrashRequest) -> LibraryOpResponse:
 
 @router.get('/library/trash', response_model=TrashPage, dependencies=[LibraryGuard])
 async def list_trash(session: DbSessionDep, page: Annotated[TrashQuery, Query()]) -> TrashPage:
-    """The trash of one kind (`kind`: photo, video or track; photo by default), newest trashed first,
-    with the days each row has left and the number of trashed videos and tracks for the tabs."""
+    """The trash of one kind (`kind`: photo or track; photo by default, and a video is a photo), newest
+    trashed first, with the days each row has left and the number of trashed tracks for the tabs."""
     try:
         return await media_trash.list_trash_by_kind(
             session, current_project_id(), page.kind, cursor=page.cursor, limit=page.limit

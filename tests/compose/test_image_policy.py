@@ -227,3 +227,59 @@ def test_the_print_program_and_its_assets_are_installed_where_the_client_looks()
     }
     ignored = (REPO_ROOT / '.dockerignore').read_text(encoding='utf-8')
     assert 'native/op_print' not in ignored
+
+
+# -- the video engine image is built locally and never pushed ------------------------------------
+# It is built on NVIDIA's DeepStream container, whose licence governs redistribution
+# (docs/research/video_engine.md, Licence). The release builds, tags and pushes the images of
+# `image_keys.sh`; the engine must be in neither that table nor any publishing script or workflow.
+
+_VIDEO_ENGINE = re.compile(r'video[-_]engine|VIDEO_ENGINE_IMAGE', re.IGNORECASE)
+_PUBLISHING = (
+    'scripts/lib/image_keys.sh',
+    'scripts/docker-build-push.sh',
+    'scripts/release/build_and_publish.sh',
+    'scripts/release/build_deploy_bundle.sh',
+)
+
+
+def names_the_video_engine(text: str) -> bool:
+    return _VIDEO_ENGINE.search(text) is not None
+
+
+def publishing_files() -> list[Path]:
+    workflows = sorted((REPO_ROOT / '.github' / 'workflows').glob('*.yml'))
+    return [*(REPO_ROOT / name for name in _PUBLISHING), *workflows]
+
+
+def test_the_policy_spots_the_video_engine_in_a_push_step() -> None:
+    assert names_the_video_engine('docker push davidamacey/openprocessor-video-engine:0.7.0')
+    assert names_the_video_engine(
+        '    "video_engine|OP_VIDEO_ENGINE_IMAGE|build|docker/video-engine/Dockerfile|x|"'
+    )
+    assert names_the_video_engine('tags: ${{ env.OP_VIDEO_ENGINE_IMAGE }}')
+    assert not names_the_video_engine('docker push davidamacey/openprocessor-frame-engine:0.7.0')
+
+
+def test_the_video_engine_is_not_in_the_release_image_table() -> None:
+    table = image_table()
+    assert table
+    for key, var, dockerfile, _target in table:
+        assert not names_the_video_engine(f'{key} {var} {dockerfile}'), key
+
+
+def test_no_publishing_script_or_workflow_names_the_video_engine() -> None:
+    files = publishing_files()
+    assert len(files) > 4
+    named = [
+        str(path.relative_to(REPO_ROOT))
+        for path in files
+        if names_the_video_engine(path.read_text(encoding='utf-8'))
+    ]
+    assert not named, f'the video engine image would be built or pushed by: {named}'
+
+
+def test_the_video_engine_services_never_pull() -> None:
+    video = {n: s for n, s in _services().items() if n.startswith('video-engine-')}
+    assert video
+    assert all(spec['pull_policy'] == 'never' for spec in video.values())

@@ -43,6 +43,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     count: 'photos_total',
   },
   {
+    id: 'videos',
+    label: 'Videos',
+    path: '/library/videos',
+    icon: 'video',
+    group: 'library',
+  },
+  {
     id: 'favourites',
     label: 'Favourites',
     path: '/library/albums/favourites',

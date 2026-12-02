@@ -96,8 +96,8 @@ def store(tmp_path: Path) -> RootedStore:
 @pytest.fixture
 def world(pg_env, bound_async_engine, broker):
     project = make_project(pg_env)
-    video_key, video_id = seed_video(pg_env, project)
-    return pg_env, project, lifecycle.PlayableSource(video_key, video_id, facts())
+    video_key, image_id = seed_video(pg_env, project)
+    return pg_env, project, lifecycle.PlayableSource(video_key, image_id, facts())
 
 
 def run_prepare(world: Any, store: RootedStore, source: Any = None, mode: str = 'remux') -> Any:
@@ -133,7 +133,7 @@ def jobs(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
 
 def folder(store: RootedStore, source: Any, key: int) -> Path:
     return store.local_path_for(
-        video_keys.playable_folder(PROJECT_KEY, source.video_id, 'remux', key), write=True
+        video_keys.playable_folder(PROJECT_KEY, source.image_id, 'remux', key), write=True
     )
 
 
@@ -151,7 +151,7 @@ def test_a_first_prepare_inserts_the_row_and_starts_one_job_with_the_identity_ke
     )
     [(key, params, status, job_id)] = jobs(pg, project)
     assert key == f'video-playable:{view.playable_key}'
-    assert params == {'video_id': str(source.video_id), 'mode': 'remux'}
+    assert params == {'image_id': str(source.image_id), 'mode': 'remux'}
     assert status == 'queued'
     assert playable_row(pg, view.playable_key)['job_id'] == job_id
     assert broker.sent == [job_id]
@@ -358,7 +358,7 @@ def test_a_version_over_half_the_cache_is_refused_and_starts_nothing(
 ) -> None:
     pg, project, source = world
     monkeypatch.setenv('OP_MEDIA_CACHE_MAX_GB', '1')
-    big = lifecycle.PlayableSource(source.video_key, source.video_id, facts(size_bytes=GB))
+    big = lifecycle.PlayableSource(source.video_key, source.image_id, facts(size_bytes=GB))
     view = run_prepare(world, store, big)
     assert (view.state, view.refused) == ('none', True)
     assert jobs(pg, project) == []
@@ -373,6 +373,6 @@ def test_a_ready_version_is_returned_even_when_its_size_is_over_the_bound(
     pg, project, source = world
     key = seed_playable(pg, project, source.video_key, state='ready', size_bytes=100)
     monkeypatch.setenv('OP_MEDIA_CACHE_MAX_GB', '1')
-    big = lifecycle.PlayableSource(source.video_key, source.video_id, facts(size_bytes=GB))
+    big = lifecycle.PlayableSource(source.video_key, source.image_id, facts(size_bytes=GB))
     view = run_prepare(world, store, big)
     assert (view.state, view.playable_key, view.refused) == ('ready', key, False)

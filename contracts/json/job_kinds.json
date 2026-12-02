@@ -27,6 +27,7 @@
     "LIBRARY_STATISTICS_NIGHTLY": 91,
     "LIBRARY_TODAY_PICK": 80,
     "LIBRARY_TRASH_EXPIRE": 30,
+    "LIBRARY_VIDEO_PREPARE": 97,
     "LIBRARY_ZIP_EXPIRE": 93,
     "MIGRATE": 2,
     "NEAR_DUP_RESCORE": 17,
@@ -1358,7 +1359,7 @@
     {
       "auto_resume": false,
       "exclusive_group": "library_video_remux",
-      "exclusive_scope": "video_id",
+      "exclusive_scope": "image_id",
       "gpu_affinity": "none",
       "hard_limit_s": 2100,
       "maintenance": false,
@@ -1376,7 +1377,7 @@
     {
       "auto_resume": false,
       "exclusive_group": "library_video_transcode",
-      "exclusive_scope": "video_id",
+      "exclusive_scope": "image_id",
       "gpu_affinity": "none",
       "hard_limit_s": 7500,
       "maintenance": false,
@@ -1885,7 +1886,8 @@
     "media_transcode",
     "media_render",
     "gpu_probe",
-    "backup"
+    "backup",
+    "media_analyse"
   ],
   "retry_outcomes": [
     "interrupted",

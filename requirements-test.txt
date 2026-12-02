@@ -183,3 +183,6 @@ pgvector==0.5.1
 # Test only: never in the API image.
 pikepdf==10.18.3
 pypdfium2==5.15.2
+# scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
+# 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
+webvtt-py==0.8.0

@@ -251,7 +251,13 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
             size=source.size_bytes, imohash=source.imohash, sha256=source.content_sha256
         )
     )
-    return DerivedPhoto(source.image_id, path, storage_key=source.storage_key, content=content)
+    return DerivedPhoto(
+        source.image_id,
+        path,
+        storage_key=source.storage_key,
+        content=content,
+        media_kind=source.media_kind,
+    )
 
 
 def stored_original_key(photo: DerivedPhoto) -> str | None:

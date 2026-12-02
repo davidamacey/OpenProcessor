@@ -16,12 +16,14 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._common import router
-from src.schemas.curation.library_organise import (
+from src.schemas.curation.library_browse import (
     Album,
     AlbumCreate,
     AlbumPatch,
     AlbumReorderRequest,
     Albums,
+)
+from src.schemas.curation.library_organise import (
     LibraryOpResponse,
     PageQuery,
     TimelinePhotos,

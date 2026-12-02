@@ -2881,8 +2881,8 @@ operations).
 | POST | `{L}/photos/annotations` | `AnnotationsRequest` (`selection`, `set` with `favourite`, `pick`, `archived`, `hidden`; a field sent as null is not asked; `dry_run`) | `LibraryOpResponse` (`n_photos` changed, `changes` per field, `op_id`, `job_id`) | `400`, `422` (an empty `set`) |
 | POST | `{L}/photos/trash` | `TrashRequest` (`selection`, `dry_run`) | `LibraryOpResponse` | `400` |
 | POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
-| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default), `video` or `track`) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30; only the asked kind's list is filled; `n_videos` and `n_tracks` count the other tabs) | `400` (a cursor this list did not serve) |
-| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos plus the videos plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos`, `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
+| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default) or `track`; a video is a photo and is listed with the photos) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`, and a photo tile its `media_kind`; `retention_days` 30; only the asked kind's list is filled; `n_tracks` counts the other tab) | `400` (a cursor this list did not serve) |
+| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos (videos among them) plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos` (counted apart from `n_photos`), `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
 | GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
 | POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
 
@@ -2938,7 +2938,7 @@ the browser cannot play is played from a version the server prepares. The wire m
   mode (`remux` or `transcode`, never `direct`). `PlaybackPlan` answers the mode (`direct`, `remux`,
   `transcode`, `none`), its `state`, the media element to mount, `url`, `ready_s` while preparing,
   `can_retry` and a served `note`.
-- `TrackCard.video_id` is the video a track was read from; null for a GPX track.
+- `TrackCard.image_id` is the image id of the video a track was read from; null for a GPX track. A video is a library item and its wire id is its `image_id` (the `video_id` of earlier releases is gone).
 
 ### Video routes
 
@@ -2947,15 +2947,15 @@ All under `{L}`; a workspace project answers `409 project_not_library`. An id th
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `{L}/videos/{video_id}` | | `VideoDetail` | `404 not_found` |
-| GET | `{L}/videos/{video_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
-| GET | `{L}/videos/{video_id}/track` | | `VideoTrack` | `404 not_found` |
+| GET | `{L}/videos/{image_id}` | | `VideoDetail` | `404 not_found` |
+| GET | `{L}/videos/{image_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
+| GET | `{L}/videos/{image_id}/track` | | `VideoTrack` | `404 not_found` |
 | GET | `{L}/tracks/{track_id}/videos` | `TrackVideosQuery` (`cursor`, `limit` at most 100) | `TrackVideos` (by `start_utc`; the total is capped at 10,000 and `total_unknown` on a timeout) | `400` (a cursor this list did not serve), `404 not_found` |
-| GET | `{L}/videos/{video_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
-| POST | `{L}/videos/{video_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
-| GET | `{L}/videos/{video_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
-| GET | `{L}/videos/{video_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
-| GET | `{L}/videos/{video_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
+| GET | `{L}/videos/{image_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
+| POST | `{L}/videos/{image_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
+| GET | `{L}/videos/{image_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
+| GET | `{L}/videos/{image_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
+| GET | `{L}/videos/{image_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
 
 The four file routes (`file`, `remux`, `hls/index.m3u8`, `hls/{name}`) send their bytes in one of two ways. Called
 directly, they stream the file with the ranges above. A request that carries `X-Accel-Support: x-accel-redirect` (set
@@ -3102,19 +3102,17 @@ train, assign and rebalance routes, `/clusters/albums` and the `global` and `fac
 dedup groups of the current image-level near-duplicate run, `group_id` being the lineage uuid. Both lists page by a keyset walk with
 `page * size` at most 10,000 (`400` above). `/faces/search` and `/faces/identify` search the face space of `core`.
 
-### Trash of videos and GPS tracks (lane L-V4)
+### Trash of videos and GPS tracks (lanes L-V4 and L-VI1b)
 
-A video and a GPX track have the photo's safety net: one trash, 30 days, restore, erase when the trash is emptied or the days run out.
-`POST {L}/videos/trash`, `POST {L}/videos/restore`, `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest`
-(`ids`: wire ids, 1 to 5,000; `dry_run`) and answer `MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown
-id and a row already in the asked state are skipped and not counted. A real call records an operation (`media_trash` or `media_restore`) that
-`POST {L}/operations/{op_id}/undo` takes back by the opposite move. A track read from a video follows its video: asking for it alone answers
-`422 embedded_track`. A trashed video answers `404` on every video route; a trashed track is absent from the lists, the detail, the
-covering-track read and the geotag. `POST {L}/trash/empty` erases the three kinds in one job; erasing a video also removes its embedded tracks
-and points and its prepared playback files (the video cache job removes the folders at its next run), and a source folder is never touched.
-The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
-scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
-erased track gave it.
+A video is a photo (chapter 14), so it has the photo's trash: `POST {L}/photos/trash` and `POST {L}/photos/restore` move it, `GET {L}/trash`
+lists it with the photos, and it is erased with them when the trash is emptied or the 30 days run out. Erasing a video removes its rows (frames,
+faces, captions, highlight, embedded tracks and points), the vectors of its frames and its derived files, leaves the tombstone of a source-folder
+original and never touches the file in a source folder; its prepared playback files go at the next run of the video cache job. A GPX track keeps its own
+trash: `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest` (`ids`: wire ids, 1 to 5,000; `dry_run`) and answer
+`MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown id and a row already in the asked state are skipped
+and not counted. A real call records an operation (`media_trash` or `media_restore`) that `POST {L}/operations/{op_id}/undo` takes back by the
+opposite move. A track read from a video follows its video: asking for it alone answers `422 embedded_track`. A trashed track is absent from the
+lists, the detail, the covering-track read and the geotag. `POST {L}/trash/empty` erases photos, videos and tracks in one job.
 
 ## Create-phase wire models (lane W-C, chapter 5)
 

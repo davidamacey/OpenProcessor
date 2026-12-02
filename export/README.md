@@ -30,6 +30,7 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 | `download_face_models.py` | Download pre-trained face models | PyTorch weights |
 | `download_paddleocr.py` | Download PP-OCRv6 models | ONNX models |
 | `download_pytorch_models.py` | Download YOLO11 PyTorch models | PyTorch weights |
+| `video_models.py` | The video engine's two detectors as ONNX graphs plus `manifest.json` (`op-video-models-1`): YOLO26 small and SCRFD 10G, each ending in `[batch, 300, 6]`; `scrfd_end2end.py` appends the SCRFD decode and NMS to the graph, `video_quantize.py` makes the INT8 Q/DQ graphs (ModelOpt PTQ, head kept FP32). `make export-video-models` | `pytorch_models/video/` |
 | `export_worker.py` | The `model-export-worker` service: runs the builds `POST /models/upload` and `POST /models/{model_name}/export` queue (a `jobs` row on the `gpu_export` queue; read it at `GET /models/export/{task_id}`), then loads the engines into Triton (a loaded model is unloaded first). It runs `ultralytics_export.py` for every head kind (the head kind only names the engine: `{name}_trt` for the NMS-free head of YOLO26 and YOLOv10, `{name}_trt_end2end` for an embedded-NMS head); a job queued by an older version has no head kind and fails with "re-upload the model" | the job row |
 
 ## Model Directory Structure
@@ -330,6 +331,21 @@ docker compose run --rm model-export python /app/export/download_paddleocr.py
 docker compose run --rm model-export python /app/export/export_paddleocr_det.py
 docker compose run --rm model-export python /app/export/export_paddleocr_rec.py
 ```
+
+### Video engine detectors
+
+```bash
+# FP32 ONNX (nvinfer builds it as FP16) and INT8 Q/DQ ONNX of YOLO26 small and SCRFD 10G
+make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos
+```
+
+Writes `pytorch_models/video/manifest.json` (schema `op-video-models-1`) and, per model, `model.fp32.onnx`,
+`model.int8_qdq.onnx` and `labels.txt`, plus `calibration_<model>.txt`, the 512 public photos the INT8 graph was
+calibrated on. Both graphs end in `[batch, 300, 6]` (`x1, y1, x2, y2, score, class` in letterboxed input pixels).
+The INT8 graphs quantise the backbone and neck only: the head, the decode and the NMS stay FP32. The manifest's
+`input` holds the `nvinfer` keys (`net-scale-factor`, `offsets`, `model-color-format`, `symmetric-padding`, ...) that
+equal what the photo engine feeds each model. `yolo26s.pt` must already be in `pytorch_models/`. The licence of each
+model is in its manifest entry; SCRFD's pretrained weights are for non-commercial research use (`ATTRIBUTION.md`).
 
 ## Model Specifications
 

@@ -37,10 +37,11 @@ STORED_SQL = text(
     'SELECT COALESCE(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project'
 )
 VIDEO_TRACK_SQL = text(
-    'SELECT (SELECT count(*) FROM library_videos WHERE project_id = :project '
-    'AND trashed_at IS NULL)::bigint, '
+    'SELECT (SELECT count(*) FROM library_videos v JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE v.project_id = :project AND vs.trashed_at IS NULL)::bigint, '
     '(SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL)::bigint'
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND vs.trashed_at IS NULL)::bigint'
 )
 FAVOURITES_SQL = text(
     'SELECT count(*) FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragment; value is bound
@@ -62,7 +63,7 @@ LEDGER_OPEN_SQL = text(
 
 BASE_SQL = text(
     'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
-    'p.size_bytes, '
+    'p.size_bytes, p.media_kind, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
@@ -117,7 +118,8 @@ TRACK_SQL = text(
     'SELECT t.track_id FROM public.op_tracks_spanning(CAST(:t AS timestamptz)) AS k(track_key) '
     'JOIN media_tracks t ON t.track_key = k.track_key '
     'LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL '
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND vs.trashed_at IS NULL '
     'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(

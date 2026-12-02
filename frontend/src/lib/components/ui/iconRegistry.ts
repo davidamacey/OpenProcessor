@@ -119,6 +119,10 @@ import Printer from '@lucide/svelte/icons/printer';
 import Crop from '@lucide/svelte/icons/crop';
 import LayoutTemplate from '@lucide/svelte/icons/layout-template';
 import Replace from '@lucide/svelte/icons/replace';
+import Captions from '@lucide/svelte/icons/captions';
+import Highlighter from '@lucide/svelte/icons/highlighter';
+import Scissors from '@lucide/svelte/icons/scissors';
+import Timer from '@lucide/svelte/icons/timer';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -252,6 +256,11 @@ export const ICONS = {
   crop: Crop,
   layout: LayoutTemplate,
   swap: Replace,
+  // Video: its length on a tile, its captions, the trim and the highlight (a Live Photo is `live`).
+  duration: Timer,
+  captions: Captions,
+  trim: Scissors,
+  highlight: Highlighter,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

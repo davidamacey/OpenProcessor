@@ -22,10 +22,16 @@ async def _create(slug: str, kind: str):
     return row, spaces
 
 
-def test_a_library_is_created_with_four_primary_spaces_the_face_one_512_wide() -> None:
+def test_a_library_is_created_with_five_primary_spaces_the_face_one_512_wide() -> None:
     row, spaces = asyncio.run(_create('memories', 'library'))
     assert row.kind == 'library'
-    assert {s.target for s in spaces} == {Target.ITEM, Target.BOX, Target.FRAME, Target.FACE}
+    assert {s.target for s in spaces} == {
+        Target.ITEM,
+        Target.BOX,
+        Target.FRAME,
+        Target.FACE,
+        Target.VIDEO_FRAME,
+    }
     assert {(s.role, s.status) for s in spaces} == {(Role.PRIMARY, Status.READY)}
     face = next(s for s in spaces if s.target is Target.FACE)
     name = space_key(*FACE_SPACE_ENCODER)

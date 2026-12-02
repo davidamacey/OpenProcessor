@@ -78,7 +78,7 @@ async def all_frames(env: Env) -> dict[int, MemberDoc]:
     while True:
         async with env.scope() as session:
             block = await stream_frame_vectors(
-                session, project, env.plan.space_key, after, FRAME_BATCH
+                session, project, env.plan.space_key, after, FRAME_BATCH, stills_only=True
             )
         if not block.photo_keys:
             return found

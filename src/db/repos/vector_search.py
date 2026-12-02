@@ -60,6 +60,10 @@ _FACE_FROM = (
     'face_state s JOIN faces fc ON fc.face_key = s.face_key '
     'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.trashed_at IS NULL'
 )
+# a video frame is searched where its video is not in the trash; ``ps`` is the video's ``photo_state`` row
+_VIDEO_FRAME_FROM = (
+    'video_frames s JOIN photo_state ps ON ps.photo_key = s.photo_key AND ps.trashed_at IS NULL'
+)
 _PROJECT = 's.project_id = :search_project'
 """The filter binds ``:flt_project`` too (the serving-partition probe of ``cluster_uids`` reads it), so
 every statement of a filtered search binds both names to the one project."""
@@ -68,7 +72,7 @@ every statement of a filtered search binds both names to the one project."""
 @dataclass(frozen=True)
 class Hit:
     """One ranked subject: the item it belongs to (in a frame space the photo: ``item_key`` holds
-    its ``photo_key``), its cosine distance and, in a box space, the box that matched and whether its
+    its ``photo_key``; in a video-frame space the sampled frame: ``item_key`` holds its ``video_frame_key``), its cosine distance and, in a box space, the box that matched and whether its
     vector was made from an older region revision."""
 
     item_key: int
@@ -117,7 +121,11 @@ def _from(target: Target) -> tuple[str, str]:
         return _FRAME_FROM, 's.photo_key'
     if target is Target.FACE:
         return _FACE_FROM, 's.face_key'
-    msg = f'a search reads an item, a box, a frame or a face space, not {target.value}'
+    if target is Target.VIDEO_FRAME:
+        return _VIDEO_FRAME_FROM, 's.video_frame_key'
+    msg = (
+        f'a search reads an item, a box, a frame, a face or a video-frame space, not {target.value}'
+    )
     raise ValueError(msg)
 
 
@@ -227,6 +235,8 @@ def _columns(target: Target) -> str:
         return f's.photo_key AS item_key, {distance}'
     if target is Target.FACE:
         return f's.face_key AS item_key, {distance}'
+    if target is Target.VIDEO_FRAME:
+        return f's.video_frame_key AS item_key, {distance}'
     base = f's.item_key, {distance}'
     if target is Target.ITEM:
         return base
@@ -237,6 +247,20 @@ def _hits(rows: Sequence[Any], target: Target) -> list[Hit]:
     if target is not Target.BOX:
         return [Hit(int(r.item_key), float(r.d)) for r in rows]
     return [Hit(int(r.item_key), float(r.d), str(r.box_id), bool(r.stale)) for r in rows]
+
+
+def exact_sql(target: Target, table: str, where: str, exclude: str | None) -> str:
+    """The statement of :func:`search_exact`: the filtered subjects joined to their vectors by the vector
+    table's primary key, every distance computed and the nearest ``:search_limit`` kept. One text, so the
+    plan test reads the statement the search runs."""
+    source, subject = _from(target)
+    vec = checked_table(table)
+    return (
+        'WITH cand AS MATERIALIZED ('  # nosec B608  validated name, bound values
+        f'SELECT {_columns(target)} FROM {source} JOIN {vec} v ON v.subject_key = {subject} '
+        f'WHERE {_where(where, exclude)}) '
+        'SELECT * FROM cand ORDER BY d, item_key LIMIT :search_limit'
+    )
 
 
 async def search_exact(
@@ -253,16 +277,9 @@ async def search_exact(
 ) -> list[Hit]:
     """The ``limit`` nearest subjects among the filtered rows, exact: the rows are read by the
     subject key, the distance is computed for each and the result is sorted."""
-    source, subject = _from(target)
-    vec = checked_table(table)
     exclude, extra = _exclusion(target, excluded_key=excluded_key)
     rows = await session.execute(
-        text(
-            'WITH cand AS MATERIALIZED ('  # nosec B608  validated name, bound values
-            f'SELECT {_columns(target)} FROM {source} JOIN {vec} v ON v.subject_key = {subject} '
-            f'WHERE {_where(where, exclude)}) '
-            'SELECT * FROM cand ORDER BY d, item_key LIMIT :search_limit'
-        ),
+        text(exact_sql(target, table, where, exclude)),
         {
             **params,
             **extra,

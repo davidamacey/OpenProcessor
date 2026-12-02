@@ -51,7 +51,7 @@ class FolderRow:
 
     playable_key: int
     project_key: int
-    video_id: uuid.UUID
+    image_id: uuid.UUID
     mode: str
     bytes: int
     last_played_at: dt.datetime
@@ -63,20 +63,21 @@ class JobPlayable:
 
     playable_key: int
     video_key: int
-    video_id: uuid.UUID
+    image_id: uuid.UUID
     path: str
     source_state: str
     facts: VideoFacts
 
 
-# The unique index uq_video_playables_video_mode and uq_library_videos_video_id: the video is
-# named by the job's params, the job id only proves this is still the row that job was made for.
+# The unique index uq_video_playables_video_mode and uq_photos_image_id: the video is named by the
+# job's params, the job id only proves this is still the row that job was made for.
 _FOR_JOB = text(
-    'SELECT p.playable_key, v.video_key, v.video_id, v.path, v.source_state, v.container, v.codec, '
+    'SELECT p.playable_key, v.video_key, ph.image_id, v.path, v.source_state, v.container, v.codec, '
     'v.codec_string, v.audio_codec, v.bit_depth, v.transfer, v.width, v.height, v.rotation_deg, '
     'v.frame_rate, v.size_bytes, v.duration_s '
-    'FROM library_videos v JOIN video_playables p ON p.video_key = v.video_key '
-    'WHERE v.project_id = :project AND v.video_id = :video_id AND p.project_id = :project '
+    'FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
+    'JOIN video_playables p ON p.video_key = v.video_key '
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id AND p.project_id = :project '
     'AND p.mode = :mode AND p.job_id = :job_id'
 )
 _PROGRESS = text(
@@ -95,12 +96,12 @@ _FAILED = text(
 
 
 async def get_for_job(
-    session: AsyncSession, project: uuid.UUID, video_id: uuid.UUID, mode: str, job_id: uuid.UUID
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID, mode: str, job_id: uuid.UUID
 ) -> JobPlayable | None:
     """The row ``job_id`` was started for with its video, or ``None`` when the row was replaced."""
     row = (
         await session.execute(
-            _FOR_JOB, {'project': project, 'video_id': video_id, 'mode': mode, 'job_id': job_id}
+            _FOR_JOB, {'project': project, 'image_id': image_id, 'mode': mode, 'job_id': job_id}
         )
     ).one_or_none()
     if row is None:
@@ -120,7 +121,7 @@ async def get_for_job(
         duration_s=row.duration_s,
     )
     return JobPlayable(
-        row.playable_key, row.video_key, row.video_id, row.path, row.source_state, facts
+        row.playable_key, row.video_key, row.image_id, row.path, row.source_state, facts
     )
 
 
@@ -166,15 +167,16 @@ _VIEW = text(
     'FROM video_playables p LEFT JOIN jobs j ON j.id = p.job_id '
     'WHERE p.project_id = :project AND p.video_key = :video_key AND p.mode = :mode'
 )
-# The video by its wire id (uq_library_videos_video_id) with its row of one mode, if any
-# (uq_video_playables_video_mode): the play routes' one statement. A video with no row still
-# answers, with NULL playable columns.
+# The video by its image id (uq_photos_image_id, then uq_library_videos_photo) with its row of one mode,
+# if any (uq_video_playables_video_mode): the play routes' one statement. A video with no row still
+# answers, with NULL playable columns. A trashed video is not found (its state's ``trashed_at``).
 _VIEW_BY_VIDEO = text(
     f'SELECT v.video_key, {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
-    'FROM library_videos v '
+    'FROM photos ph JOIN photo_state s ON s.photo_key = ph.photo_key '
+    'JOIN library_videos v ON v.photo_key = ph.photo_key '
     'LEFT JOIN video_playables p ON p.project_id = :project AND p.video_key = v.video_key '
     'AND p.mode = :mode LEFT JOIN jobs j ON j.id = p.job_id '
-    'WHERE v.project_id = :project AND v.video_id = :video_id AND v.trashed_at IS NULL'
+    'WHERE ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL'
 )
 _INSERT = text(
     'INSERT INTO video_playables (project_id, video_key, mode, state) '
@@ -199,8 +201,9 @@ _TOUCH = text(
 )
 _TOTAL = text('SELECT COALESCE(sum(bytes), 0) FROM video_playables')
 _FOLDER_ROW = (
-    'SELECT p.playable_key, pr.lock_key AS project_key, v.video_id, p.mode, p.bytes, p.last_played_at '
+    'SELECT p.playable_key, pr.lock_key AS project_key, ph.image_id, p.mode, p.bytes, p.last_played_at '
     'FROM video_playables p JOIN library_videos v ON v.video_key = p.video_key '
+    'JOIN photos ph ON ph.photo_key = v.photo_key '
     'JOIN projects pr ON pr.id = p.project_id '
 )
 # The unplayed-for-an-hour rows, least recently played first, from ix_video_playables_lru; the
@@ -218,14 +221,15 @@ _DEAD_ROWS = text(
     _FOLDER_ROW + 'LEFT JOIN jobs j ON j.id = p.job_id '
     f'WHERE {_DEAD} ORDER BY p.playable_key LIMIT :limit'
 )
-# The library projects, and the videos among a list of ids that have no row in one project (the
-# unique index (project_id, video_id) through the project's unique lock key): the cache removes the
+# The library projects, and the videos among a list of image ids that have no row in one project (the
+# unique index (project_id, image_id) through the project's unique lock key): the cache removes the
 # folders of the latter.
 _PROJECT_KEYS = text('SELECT lock_key FROM projects ORDER BY lock_key')
 _WITHOUT_ROW = text(
-    'SELECT u.id FROM unnest(CAST(:video_ids AS uuid[])) AS u(id) '
-    'WHERE NOT EXISTS (SELECT 1 FROM library_videos v JOIN projects pr ON pr.id = v.project_id '
-    'WHERE pr.lock_key = :project_key AND v.video_id = u.id) ORDER BY u.id'
+    'SELECT u.id FROM unnest(CAST(:image_ids AS uuid[])) AS u(id) '
+    'WHERE NOT EXISTS (SELECT 1 FROM photos ph JOIN projects pr ON pr.id = ph.project_id '
+    "WHERE pr.lock_key = :project_key AND ph.image_id = u.id AND ph.media_kind = 'video') "
+    'ORDER BY u.id'
 )
 _DELETE_BY_KEY = text(
     'DELETE FROM video_playables WHERE playable_key = :key RETURNING playable_key'
@@ -270,10 +274,10 @@ async def view(
     return None if row is None else _row(row)
 
 
-async def view_by_video_id(
+async def view_by_image_id(
     session: AsyncSession,
     project: uuid.UUID,
-    video_id: uuid.UUID,
+    image_id: uuid.UUID,
     mode: str,
     *,
     grace_s: float,
@@ -285,7 +289,7 @@ async def view_by_video_id(
             _VIEW_BY_VIDEO,
             {
                 'project': project,
-                'video_id': video_id,
+                'image_id': image_id,
                 'mode': mode,
                 'grace': grace_s,
                 'dead': list(DEAD_JOB_STATUSES),
@@ -381,12 +385,12 @@ async def project_keys(session: AsyncSession) -> list[int]:
 
 
 async def videos_without_row(
-    session: AsyncSession, project_key: int, video_ids: Sequence[uuid.UUID]
+    session: AsyncSession, project_key: int, image_ids: Sequence[uuid.UUID]
 ) -> list[uuid.UUID]:
-    """The ids among ``video_ids`` that no video of the project has (one statement), ascending."""
-    if not video_ids:
+    """The ids among ``image_ids`` that no video of the project has (one statement), ascending."""
+    if not image_ids:
         return []
     result = await session.execute(
-        _WITHOUT_ROW, {'project_key': project_key, 'video_ids': sorted(set(video_ids))}
+        _WITHOUT_ROW, {'project_key': project_key, 'image_ids': sorted(set(image_ids))}
     )
     return [row.id for row in result]

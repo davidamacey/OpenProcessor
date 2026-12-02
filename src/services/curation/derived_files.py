@@ -89,6 +89,8 @@ class DerivedPhoto:
     image_path: str
     storage_key: str | None = None
     content: ContentRef | None = None
+    media_kind: str = 'photo'
+    """``video`` for a registered video: the engine cuts its files from the poster, never from the video."""
 
 
 @dataclass(frozen=True)
@@ -119,9 +121,50 @@ async def _missing(keys: Sequence[str]) -> list[int]:
     return [i for i, here in enumerate(present) if not here]
 
 
+def _rendition_key(photo: DerivedPhoto, name: str) -> str:
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(current_project_key()).split('/'),
+        derived_keys.THUMBS,
+        derived_keys.check_image_id(photo.image_id),
+        derived_keys.rendition_file_name(name),
+    )
+
+
+async def _poster_file(photo: DerivedPhoto) -> PhotoFile:
+    """The source of a video row's files: its largest stored rendition (the poster the analysis wrote).
+    The photo engine decodes pictures, so the video file is never handed to it; when no rendition is left
+    there is no source (``FileNotFoundError``, the typed source-missing answer) until the video is analysed
+    again.
+
+    Raises:
+        FileNotFoundError: no rendition of the video is in the store.
+    """
+    keys = [_rendition_key(photo, entry.name) for entry in reversed(derived_keys.RENDITIONS)]
+    absent = set(await _missing(keys))
+    for position, key in enumerate(keys):
+        if position not in absent:
+            return await _fingerprinted(photo, key)
+    raise FileNotFoundError(photo.image_path)
+
+
+async def _fingerprinted(photo: DerivedPhoto, key: str) -> PhotoFile:
+    try:
+        [answer] = await photo_path.get_photo_path_client().fingerprint([key])
+    except photo_path.PhotoPathUnavailableError as exc:
+        raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
+    if isinstance(answer, photo_path.PhotoPathError):
+        if answer.kind == 'not_found':
+            raise FileNotFoundError(photo.image_path)
+        raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
+    return PhotoFile(key, answer)
+
+
 async def _source_file(photo: DerivedPhoto) -> PhotoFile:
     """The photo as the engine reads it: its key and its content, from the stored row when it has
-    them, else as the front reports it."""
+    them, else as the front reports it. A video row is read through its poster (:func:`_poster_file`)."""
+    if photo.media_kind == 'video':
+        return await _poster_file(photo)
     try:
         key = photo.storage_key or photo_path.file_key(photo.image_path)
         if photo.content is not None:
@@ -272,13 +315,7 @@ async def rendition_store_key(photo: DerivedPhoto, size: int) -> str:
     """The store key of the thumbnail of ``photo`` that serves ``size`` (see :func:`rendition_for`);
     the engine writes it when it is missing."""
     entry = rendition_for(size)
-    key = make_key(
-        STORE_ROOT,
-        *derived_keys.derived_dir(current_project_key()).split('/'),
-        derived_keys.THUMBS,
-        derived_keys.check_image_id(photo.image_id),
-        derived_keys.rendition_file_name(entry.name),
-    )
+    key = _rendition_key(photo, entry.name)
     if await _missing([key]):
         await _render(photo, renditions=[entry.name])
     return key

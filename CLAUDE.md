@@ -95,6 +95,7 @@ connection pooler for PostgreSQL.
 |---|---|---|---|
 | `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | TensorRT models, explicit model control |
 | `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame, calling the Triton models as a client (`native/frame_engine/`); must share Triton's card (`FRAME_ENGINE_GPU_ID`); ingest answers 503 `engine_unavailable` while it is down |
+| `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`native/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its engines on first start |
 | `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
 | `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
 | `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
@@ -290,7 +291,7 @@ a browser; type checks do not prove a feature works.
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
 block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
 Prometheus 4604, Grafana 4605, Loki 4606,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
 The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).

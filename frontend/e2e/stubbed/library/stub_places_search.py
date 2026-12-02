@@ -214,7 +214,7 @@ def track_card(track_id: str, name: str, device: str | None, n_points: int = 6) 
         'end_utc': END,
         'n_points': n_points,
         'bbox': [-9.14, 38.70, -9.09, 38.75],
-        'video_id': None,
+        'image_id': None,
     }
 
 
@@ -226,7 +226,7 @@ TRACK_CARDS = [
         'title': 'Track from a video of June 14, 2019',
         'source_kind': 'video',
         'source_label': 'Video',
-        'video_id': 'vid-1',
+        'image_id': 'vid-1',
     },
 ]
 

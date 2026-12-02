@@ -82,3 +82,7 @@ LIBRARY_HEALTH_NIGHTLY = 90
 # renames, so the lock outlives the swap): one restore executor per install at a time across every worker, host and the command line
 # (chapter 11). It ends with the executor's connection, also when the worker is killed.
 RESTORE_SWAP = 110
+# pg_try_advisory_xact_lock(97, 0): the ten-minute tick that starts the prepare-ahead job of videos (chapter 14,
+# lane L-TP; the job itself is one at a time by its exclusive group). 94 to 96 and 110 are taken by the other
+# chapters' lines; 97 is the first free number above them, and 100 is left unused.
+LIBRARY_VIDEO_PREPARE = 97

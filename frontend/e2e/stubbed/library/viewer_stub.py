@@ -334,6 +334,8 @@ def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> 
     return {
         'before': before,
         'after': after,
+        'before_kinds': ['photo'] * len(before),
+        'after_kinds': ['photo'] * len(after),
         'position': at,
         'total': total,
         'total_capped': False,
@@ -417,7 +419,7 @@ TRACK = {
     'end_utc': '2024-12-25T13:30:00Z',
     'n_points': 5400,
     'bbox': [-9.2, 38.7, -9.1, 38.8],
-    'video_id': None,
+    'image_id': None,
 }
 
 KEYWORDS = (

@@ -14,13 +14,14 @@ from __future__ import annotations
 from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.migrations.schema_0020.changes import ANALYSER_KINDS_0020, swap_check
 from src.db.migrations.schema_0026.changes import CONFIG_KINDS_0026
-from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.config import CONFIG_KINDS
 from src.db.models.jobs import PAUSE_REASONS
 from src.db.models.near_dup import STACK_REASONS
 from src.db.models.photos import PHOTO_PROJECTIONS
 
 
+# the list 0031 itself sets; 0037 widens the model's with the video kinds, so it is not the model's
+ANALYSER_KINDS_0031 = (*ANALYSER_KINDS_0020, 'face_drawn', 'face_region_import')
 # the claim kinds 0031 adds; the downgrade removes their catalogue rows
 NEW_CLAIM_KINDS = ('person_pinned_set',)
 
@@ -110,7 +111,7 @@ PAUSE_REASONS_0001 = ('user', 'audit', 'budget', 'project_paused', 'vlm_unavaila
 
 # (table, constraint name, column, the new list, the previous list)
 CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
-    ('analysers', 'kind', 'kind', ANALYSER_KINDS, ANALYSER_KINDS_0020),
+    ('analysers', 'kind', 'kind', ANALYSER_KINDS_0031, ANALYSER_KINDS_0020),
     ('config_documents', 'kind', 'kind', CONFIG_KINDS, CONFIG_KINDS_0026),
     ('jobs', 'pause_reason', 'pause_reason', PAUSE_REASONS, PAUSE_REASONS_0001),
 )

@@ -34,6 +34,10 @@ MODULE = 'src.db.migrations.versions.0031_library_completeness'
 PROBE_QUEUE_MODULE = 'src.db.migrations.versions.0033_probe_queue'
 VERSIONS = Path('src/db/migrations/versions')
 BASE_HEAD = '0030_collection_words'
+VIDEO_ANALYSER_KINDS = (
+    'video_analysis', 'video_tracks', 'video_captions', 'video_highlight', 'video_objects',
+    'video_transcript',
+)  # fmt: skip
 
 
 def _render(module_name: str, name: str) -> str:
@@ -67,7 +71,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0035_prints_books'
+    assert code_head() == '0037b_library_video_cutover'  # chapter 14 added 0037 and 0037b after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -154,7 +158,7 @@ def test_each_widened_closed_list_is_the_plans_and_the_models(table: str, name: 
     from src.db.models.jobs import PAUSE_REASONS
 
     models = {
-        'analysers': ANALYSER_KINDS,
+        'analysers': ANALYSER_KINDS[: -len(VIDEO_ANALYSER_KINDS)],  # 0037 appends the video kinds
         'config_documents': CONFIG_KINDS,
         'jobs': PAUSE_REASONS,
     }
@@ -192,7 +196,8 @@ def _probe_queue() -> Any:
 
 def test_the_queue_list_is_frozen_and_is_the_queues_the_build_declared_then() -> None:
     """0031 froze its list; a queue added later widens the check in its own revision (0033_probe_queue
-    holds ``gpu_probe``, 0034 ``backup``), so each frozen list is a prefix of what the build declares now."""
+    holds ``gpu_probe``, 0034 ``backup``, 0037 ``media_analyse``), so each frozen list is a prefix of what the
+    build declares now."""
     assert plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue'] == tables.QUEUE_NAMES_0031
     probe = _probe_queue().QUEUE_NAMES_0033
     assert probe == (*tables.QUEUE_NAMES_0031, 'gpu_probe')

@@ -6,7 +6,10 @@ by its primary key. Each statement is a module constant so the plan test reads t
 
 * ``PHOTO_BYTES_SQL``: the stored originals' bytes by where they live, over ``ix_photos_project_photo``.
 * ``FILE_ROLES_SQL``: the photos with a motion file and with a raw file, over ``ix_photo_files_project_id``.
-* ``VIDEOS_SQL``: the videos not in the trash and their bytes, an index-only scan of ``ix_library_videos_size``.
+* ``VIDEOS_SQL``: the videos not in the trash and their bytes: the videos' own index of ``photo_state``
+  (``ix_photo_state_videos``) and each video's facts by ``uq_library_videos_photo`` (a video is a photo, chapter 14).
+* ``SHOWN_VIDEOS_SQL``: the videos the timeline shows, over ``ix_photo_state_videos``: the part of the timeline's
+  photo tally that is videos.
 * ``ADDED_DAYS_SQL``: the photos added per day of the last 365 days, over ``ix_photos_created_brin``
   (https://www.postgresql.org/docs/18/brin.html) or the project index, whichever the planner prices lower.
 * ``SNAPSHOT_SQL``: the row of the project, by the primary key of ``library_statistics``.
@@ -23,7 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from src.db.queries.library_filter import summary_buckets_sql
 from src.domain.library_day import UTC_NAME
-from src.domain.library_visibility import SHOWN
+from src.domain.library_visibility import SHOWN, VISIBILITY_SQL
 from src.domain.storage_keys import STORE_ROOT
 
 
@@ -43,7 +46,7 @@ FOLDER_PREFIX = 'source/'
 PHOTO_BYTES_SQL = text(
     'SELECT COALESCE(sum(size_bytes) FILTER (WHERE storage_key LIKE :uploaded), 0)::bigint AS uploaded, '
     'COALESCE(sum(size_bytes) FILTER (WHERE storage_key LIKE :folders), 0)::bigint AS folders '
-    'FROM photos WHERE project_id = :project'
+    "FROM photos WHERE project_id = :project AND media_kind = 'photo'"
 )
 FILE_ROLES_SQL = text(
     "SELECT count(DISTINCT photo_key) FILTER (WHERE role = 'motion')::bigint AS live, "
@@ -51,8 +54,13 @@ FILE_ROLES_SQL = text(
     'FROM photo_files WHERE project_id = :project'
 )
 VIDEOS_SQL = text(
-    'SELECT count(*)::bigint AS n, COALESCE(sum(size_bytes), 0)::bigint AS bytes '
-    'FROM library_videos WHERE project_id = :project AND trashed_at IS NULL'
+    'SELECT count(*)::bigint AS n, COALESCE(sum(v.size_bytes), 0)::bigint AS bytes '
+    'FROM photo_state s JOIN library_videos v ON v.photo_key = s.photo_key '
+    "WHERE s.project_id = :project AND s.media_kind = 'video' AND s.trashed_at IS NULL"
+)
+SHOWN_VIDEOS_SQL = text(
+    'SELECT count(*)::bigint FROM photo_state '  # nosec B608  constant fragments
+    f"WHERE project_id = :project AND media_kind = 'video' AND {VISIBILITY_SQL} = {SHOWN}"
 )
 ADDED_DAYS_SQL = text(
     'SELECT (created_at AT TIME ZONE :zone)::date AS day, count(*)::bigint AS photos '
@@ -108,6 +116,10 @@ async def file_roles(session: AsyncSession, project: uuid.UUID) -> FileRoles:
 async def video_totals(session: AsyncSession, project: uuid.UUID) -> VideoTotals:
     row = (await session.execute(VIDEOS_SQL, {'project': project})).one()
     return VideoTotals(int(row.n), int(row.bytes))
+
+
+async def shown_video_count(session: AsyncSession, project: uuid.UUID) -> int:
+    return int((await session.execute(SHOWN_VIDEOS_SQL, {'project': project})).scalar_one())
 
 
 async def added_per_day(

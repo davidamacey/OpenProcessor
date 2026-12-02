@@ -1,7 +1,7 @@
 """The play routes (file, remux, HLS) read a video and its prepared version in one statement.
 
 Each request opens a project transaction already (scope setting, commit); the old read ran
-``video_by_id`` and then ``lifecycle.view``, one more round trip per request on the hottest routes.
+``video_by_image_id`` and then ``lifecycle.view``, one more round trip per request on the hottest routes.
 A fake session counts the statements the read sends; the plan of the statement is a database test
 (``tests/db/test_video_playables_plans.py``).
 """

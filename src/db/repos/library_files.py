@@ -53,10 +53,11 @@ class NewOrphan:
 
 @dataclass(frozen=True)
 class VideoAt:
-    """A video row as the pairing reads it."""
+    """A registered video as the pairing reads it: its photo, its file and its capture."""
 
-    video_key: int
+    photo_key: int
     content_key: str
+    size_bytes: int
     capture: dict[str, Any] | None
 
 
@@ -195,13 +196,15 @@ async def photos_after(
     limit: int = PAGE,
 ) -> list[tuple[int, str]]:
     """The next photos by key whose storage key starts with ``key_prefix`` (a source's folder), as
-    ``(photo_key, storage_key)``: ``ix_photos_project_photo`` in key order, the prefix a filter."""
+    ``(photo_key, storage_key)``: ``ix_photos_project_photo`` in key order, the prefix and the kind
+    (a video is never the still a clip or an edit belongs to) filters."""
     rows = await session.execute(
         select(Photo.photo_key, Photo.storage_key)
         .where(
             Photo.project_id == project_id,
             Photo.photo_key > after_photo_key,
             func.starts_with(Photo.storage_key, key_prefix),
+            Photo.media_kind == 'photo',
         )
         .order_by(Photo.photo_key)
         .limit(limit)
@@ -216,16 +219,13 @@ async def videos_by_content_key(
     if not content_keys:
         return []
     rows = await session.execute(
-        select(LibraryVideo.video_key, LibraryVideo.content_key, LibraryVideo.capture).where(
+        select(
+            LibraryVideo.photo_key,
+            LibraryVideo.content_key,
+            LibraryVideo.size_bytes,
+            LibraryVideo.capture,
+        ).where(
             LibraryVideo.project_id == project_id, any_of(LibraryVideo.content_key, content_keys)
         )
     )
-    return [VideoAt(r.video_key, r.content_key, r.capture) for r in rows]
-
-
-async def delete_videos(session: AsyncSession, video_keys: Sequence[int]) -> None:
-    """Video rows that became a photo's motion member (their tracks go with them)."""
-    if video_keys:
-        await session.execute(
-            delete(LibraryVideo).where(any_of(LibraryVideo.video_key, video_keys))
-        )
+    return [VideoAt(r.photo_key, r.content_key, r.size_bytes, r.capture) for r in rows]

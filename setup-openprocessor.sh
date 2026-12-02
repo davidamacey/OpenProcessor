@@ -1575,6 +1575,8 @@ PORT_DEFAULTS=(
     "S3_LOCAL_PORT 4614 s3local"
     "FLOWER_PORT 4615 monitoring"
     "DOCS_PORT 4616 docs"
+    "VIDEO_ENGINE_0_METRICS_PORT 4618 video"
+    "VIDEO_ENGINE_1_METRICS_PORT 4619 video"
 )
 
 _host_ports_from_docker_ports() {
@@ -1636,6 +1638,8 @@ plan_ports() {
             monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
             s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
             docs) [[ -f "${OP_DIR}/docker-compose.docs.yml" ]] || continue ;;
+            # The video engine's image is built from a checkout, never installed from a release.
+            video) [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" ]] || continue ;;
             *) _has_tier "$tier" || continue ;;
         esac
         if [[ -n "$base" ]]; then

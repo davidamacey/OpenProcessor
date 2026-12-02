@@ -864,6 +864,64 @@ services:
     networks:
       - verify_net
 
+  # The video engine on a real card (profile `video`; never part of the default harness, which has
+  # no GPU). The analysis worker's live tests ask it over gRPC at video-engine-0:50051. It reads
+  # videos from the same folders as production, read-only, and builds its TensorRT engines into
+  # a harness volume on first start. Needs ./pytorch_models/video (the model files).
+  video-engine-0:
+    profiles: ["video"]
+    build:
+      context: ../../docker/video-engine
+      dockerfile: Dockerfile
+      target: runtime
+      additional_contexts:
+        engine_src: ../../native/video_engine
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-video-engine:latest
+    pull_policy: never
+    user: "10001:10001"
+    init: true
+    stop_grace_period: 45s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+      OP_VIDEO_ENGINE_SLOTS: ${OP_VIDEO_ENGINE_SLOTS:-4}
+      OP_VIDEO_ENGINE_FRESH_SLOTS: ${OP_VIDEO_ENGINE_FRESH_SLOTS:-1}
+      OP_VIDEO_DETECTOR_PRECISION: ${OP_VIDEO_DETECTOR_PRECISION:-fp16}
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/data/store:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/source:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state:/var/lib/openprocessor:ro
+      - type: bind
+        source: ../../pytorch_models/video
+        target: /models/video
+        read_only: true
+        bind:
+          create_host_path: false
+      - video-engines:/var/lib/op-video-engines
+    healthcheck:
+      test: ["CMD", "/opt/openprocessor/video-engine/bin/video_engine", "--probe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 900s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: [ '${VIDEO_ENGINE_0_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
+    depends_on:
+      verify-data-init:
+        condition: service_completed_successfully
+    networks:
+      - verify_net
+
 networks:
   verify_net:
     driver: bridge
+
+volumes:
+  video-engines:

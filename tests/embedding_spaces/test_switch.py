@@ -150,7 +150,7 @@ async def test_three_builds_start_with_one_key_each_and_the_switch_flag(
 ) -> None:
     reg = _Registry(monkeypatch, _snapshot(_pe_primaries()))
     started = await _start('re-embed-2026-11-26')
-    assert len(started) == 3
+    assert len(started) == len(TARGETS) == 4, 'frame, item, box and video frame'
     assert {kw['target'] for kw in reg.registered} == set(TARGETS)
     assert {kw['idempotency_key'] for kw in reg.registered} == {
         f're-embed-2026-11-26:{t.value}' for t in TARGETS
@@ -202,7 +202,7 @@ async def test_each_build_of_one_space_key_has_a_scope_of_its_own(
             switch=True,
         )
     scopes = [kw['scope'] for kw in seen]
-    assert len(set(scopes)) == 3
+    assert len(set(scopes)) == len(TARGETS)
     assert scopes == [f'{t.value}:{KEY_CLIP}' for t in TARGETS]
     assert all(kw['params']['switch'] is True for kw in seen)
 
@@ -452,7 +452,7 @@ async def test_a_ready_space_with_a_hole_runs_a_backfill_instead_of_promoting(
 
 
 @pytest.mark.asyncio
-async def test_three_complete_builds_flip_together_once_and_retire_the_old_three(
+async def test_every_complete_build_flips_together_once_and_retires_the_old_spaces(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     spaces, runs = _ready_candidates(total=10, done=8, skipped=2)
@@ -463,6 +463,7 @@ async def test_three_complete_builds_flip_together_once_and_retire_the_old_three
     assert sorted(reg.cleared) == sorted(
         [
             (Target.FRAME, KEY_PE_FRAME),
+            (Target.VIDEO_FRAME, KEY_PE_FRAME),
             (Target.ITEM, KEY_PE_CROP),
             (Target.BOX, KEY_PE_CROP),
         ]
@@ -552,10 +553,10 @@ async def test_a_half_switched_library_flips_only_the_targets_still_on_the_old_e
     spaces = [
         by_hand,
         old_frame,
-        *(primaries[t] for t in (Target.ITEM, Target.BOX)),
-        *(_space(t, KEY_CLIP) for t in (Target.ITEM, Target.BOX)),
+        *(primaries[t] for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
+        *(_space(t, KEY_CLIP) for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)),
     ]
-    runs = {t: _run() for t in (Target.ITEM, Target.BOX)}
+    runs = {t: _run() for t in (Target.ITEM, Target.BOX, Target.VIDEO_FRAME)}
     reg = _Registry(monkeypatch, _snapshot(spaces, runs))
     assert await switch.promote_when_built(PROJECT) is True
     assert reg.flipped == [[(t, KEY_CLIP) for t in TARGETS if t is not Target.FRAME]]
@@ -577,3 +578,70 @@ def test_a_run_is_complete_when_it_finished_after_visiting_every_subject_and_fai
     run: dict[str, Any] | None, complete: bool
 ) -> None:
     assert switch.run_is_complete(run) is complete
+
+
+# --- the video-frame space moves with the others ----------------------------------------------
+
+
+def test_the_switch_covers_the_video_frame_space_with_the_frame_encoder() -> None:
+    assert Target.VIDEO_FRAME in switch.TARGETS
+
+
+@pytest.mark.asyncio
+async def test_the_video_frame_space_of_the_install_encoder_is_built_with_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reg = _Registry(monkeypatch, _snapshot(_pe_primaries()))
+
+    await _start('re-embed-2026-12-01')
+
+    video = [kw for kw in reg.registered if kw['target'] is Target.VIDEO_FRAME]
+    assert [(kw['model_key'], kw['version'], kw['switch']) for kw in video] == [
+        ('mobileclip2_s2', 2, True)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_video_frame_build_has_no_subjects_in_the_record() -> None:
+    from src.db.repos import reindex_reads
+
+    class _NoSession:
+        async def execute(self, *_a: object, **_k: object) -> object:
+            raise AssertionError('a video-frame build reads nothing from the record')
+
+    session: Any = _NoSession()
+    project = uuid.uuid4()
+    assert await reindex_reads.count_subjects(session, project, Target.VIDEO_FRAME) == 0
+    assert (
+        await reindex_reads.page_docs(
+            session, project, Target.VIDEO_FRAME, 't', after=0, limit=10, missing_only=True
+        )
+        == []
+    )
+    assert await reindex_reads.docs_by_keys(session, project, Target.VIDEO_FRAME, [1]) == []
+    assert await reindex_reads.current_revisions(session, project, Target.VIDEO_FRAME, [1]) == {}
+
+
+class PastTheGuardError(Exception):
+    """Raised by the stand-in transaction: the call got past the refusals of the target."""
+
+
+@pytest.mark.asyncio
+async def test_only_the_switch_may_register_a_video_frame_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.embedding_spaces import spaces
+
+    def past_the_guard(*_a: Any, **_k: Any) -> Any:
+        raise PastTheGuardError
+
+    monkeypatch.setattr(spaces, 'deployment_tx', past_the_guard)
+    asked: dict[str, Any] = {
+        'model_key': 'x', 'version': 1, 'target': Target.VIDEO_FRAME, 'created_by': 't',
+    }  # fmt: skip
+    with pytest.raises(EmbeddingSpaceError) as refused:
+        await spaces.register_space(None, uuid.uuid4(), **asked)  # type: ignore[arg-type]
+    assert refused.value.code == 'embedding_space_target_fixed'
+
+    with pytest.raises(PastTheGuardError):
+        await spaces.register_space(None, uuid.uuid4(), switch=True, **asked)  # type: ignore[arg-type]

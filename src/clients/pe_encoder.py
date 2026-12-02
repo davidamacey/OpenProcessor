@@ -75,10 +75,10 @@ def crop_encoder_build() -> EncoderBuild:
 
 def served_encoder_for(target: Target) -> EncoderBuild:
     """The image encoder build whose vectors fill a space of ``target``: the frame encoder (its
-    336 input) for frame vectors, the face recogniser (its 112 input) for face vectors, the crop
+    336 input) for frame and video-frame vectors, the face recogniser (its 112 input) for face vectors, the crop
     encoder for the vectors of items and boxes. A space is registered for one such build and takes
     no other."""
-    if target is Target.FRAME:
+    if target in (Target.FRAME, Target.VIDEO_FRAME):
         return EncoderBuild(PE_IMAGE_MODEL, PE_SIZE)
     if target is Target.FACE:
         return EncoderBuild(FRAME_ENGINE_FACE_RECOGNISER, FACE_INPUT_SIZE)

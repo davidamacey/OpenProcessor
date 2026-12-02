@@ -106,11 +106,11 @@ def _ingest_clip(api: Any, library: Any, clip: bytes) -> str:
 
     videos = wait_until(listed, timeout=180)
     assert len(videos) == 1, videos
-    return str(videos[0]['video_id'])
+    return str(videos[0]['image_id'])
 
 
-def _plan(api: Any, library: Any, video_id: str, mode: str, *, start: bool) -> dict[str, Any]:
-    url = f'{library.prefix}/library/videos/{video_id}/playback'
+def _plan(api: Any, library: Any, image_id: str, mode: str, *, start: bool) -> dict[str, Any]:
+    url = f'{library.prefix}/library/videos/{image_id}/playback'
     if start:
         response = api.post(url, json={'mode': mode})
     else:
@@ -127,24 +127,24 @@ def test_a_video_plays_seeks_and_is_prepared_with_the_store_on_a_bucket(
     client = store_client()
     with ingest_project(api, 's3media', kind='library') as library:
         slug = library.slug
-        video_id = _ingest_clip(api, library, clip)
+        image_id = _ingest_clip(api, library, clip)
         prefix = project_prefix(slug)
-        prepared_prefix = f'{prefix}derived/video/{video_id.replace("-", "")}/'
+        prepared_prefix = f'{prefix}derived/video/{image_id.replace("-", "")}/'
 
         middle = len(clip) // 2
         wanted = {'Range': f'bytes={middle}-{middle + 4095}'}
-        part = api.get(f'{library.prefix}/library/videos/{video_id}/file', headers=wanted)
+        part = api.get(f'{library.prefix}/library/videos/{image_id}/file', headers=wanted)
         assert part.status_code == 206, part.text[:200]
         assert part.content == clip[middle : middle + 4096]
         assert part.headers['content-range'] == f'bytes {middle}-{middle + 4095}/{len(clip)}'
 
         made = []
         for mode in ('remux', 'transcode'):
-            plan = _plan(api, library, video_id, mode, start=True)
+            plan = _plan(api, library, image_id, mode, start=True)
             if plan['mode'] == 'none':
                 continue  # the rules refuse this version here (transcode: no NVENC)
             ready = wait_for_state(
-                lambda m=mode: _plan(api, library, video_id, m, start=False),
+                lambda m=mode: _plan(api, library, image_id, m, start=False),
                 lambda p: p['state'] in ('ready', 'failed', 'unavailable'),
                 timeout=PREPARE_TIMEOUT_S,
             )

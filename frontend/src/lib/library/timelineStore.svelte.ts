@@ -53,6 +53,7 @@ export const NO_FILTER: LibraryFilter = {
   size_min_bytes: null,
   size_max_bytes: null,
   colour: null,
+  media_kind: null,
 };
 
 export class TimelineStore {

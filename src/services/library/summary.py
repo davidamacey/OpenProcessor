@@ -93,9 +93,9 @@ async def _videos_and_tracks(session: AsyncSession, scope: FilterScope) -> tuple
     """The videos and tracks the video and track lists show: the two index-only counts, or while an
     exclusion rule leaves some out the counts of the two lists (capped)."""
     view = view_filter_of(scope)
-    if not (view.videos or view.tracks):
+    if not (view.applies or view.tracks):
         return await reads.count_videos_and_tracks(session, _project(scope))
-    videos = await video_total(session, _project(scope), view.videos, view.params)
+    videos = await video_total(session, _project(scope), view.on('v.photo_key'), view.params)
     tracks = await track_total(session, _project(scope), None, None, view.tracks, view.params)
     return videos.n, tracks.n
 

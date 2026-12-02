@@ -143,6 +143,14 @@ from src.db.models.library_memories import (
     SmartAlbumOverride,
 )
 from src.db.models.library_prints import PrintDocument, PrintMember, PrintOutput
+from src.db.models.library_video import (
+    VideoCaption,
+    VideoCaptionText,
+    VideoFaceTrack,
+    VideoFrame,
+    VideoHighlight,
+    VideoObjectTrack,
+)
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
     NearDupEdge,
@@ -348,6 +356,12 @@ __all__ = [
     'TrainingRun',
     'UpgradeRun',
     'VectorGap',
+    'VideoCaption',
+    'VideoCaptionText',
+    'VideoFaceTrack',
+    'VideoFrame',
+    'VideoHighlight',
+    'VideoObjectTrack',
     'VideoPlayable',
     'VlmEndpointProbe',
     'VlmUsageHourly',

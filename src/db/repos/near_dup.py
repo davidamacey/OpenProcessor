@@ -257,9 +257,11 @@ def without_vector_sql(level: str, vector_table: str) -> str:
     source, subject = (
         ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
     )
+    # a video joins no stack or burst: its poster vector is for search and meanings (fact 15)
+    stills = " AND s.media_kind = 'photo'" if level == 'image' else ''
     vec = checked_table(vector_table)
     return (
-        f'SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
+        f'SELECT 1 FROM {source} WHERE s.project_id = :project{stills} '  # nosec B608 - validated table name, bound values
         f'AND (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject} LIMIT 1) IS NULL LIMIT :cap'
     )
 

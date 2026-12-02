@@ -92,6 +92,7 @@ on what it was measured, and every result that matters has a reproduce command.
 | [image_slim_note.md](image_slim_note.md) | Chapter S note RS: a keep, move or drop decision for every requirements line, the torch-free PE tokenizer, export on CPU torch, SAM 3 and Beat This! pins, one ffmpeg, FAISS wheels, tritonclient extras, trainer on Python 3.13, the PE engine build without trtexec, Lingua size, and the W0/W1 measurements still owed |
 | [import_apple_photos.md](import_apple_photos.md) | Chapter 11 note RN11: what an iCloud Photos data copy and an osxphotos export of a Mac library carry (files, the `Photo Details` CSV, XMP sidecars), how rows pair with files inside one ZIP part, and what is not carried; each column marked Apple, tool docs, observed or not stated |
 | [print_pdf_stack.md](print_pdf_stack.md) | Chapter 12 note RN12: the print PDF stack (krilla, lopdf, xmp-writer, img-parts, rustybuzz) proved on a 300-page spike against 8 PDF/X-4 rules; shop page rules (Prodigi, Lulu), output-intent profile, fonts, country paper defaults from CLDR, JPEG quality for print |
+| [video_engine.md](video_engine.md) | Chapter 14 run RV5: the video engine on DeepStream 9.2 in C++ (decision); runtime slot add and remove, per-source seek, tracker ReID meta, grpc++ on the base image, the codec matrix of video set V with refusals, rotation and mixed sizes in one batch, arm B for stills, the licence clauses of the pinned image, and the timing rows owed to an exclusive window. |
 
 ## Related material elsewhere
 

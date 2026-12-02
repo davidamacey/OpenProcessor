@@ -1,0 +1,19 @@
+# nvinfer template of the object detector (YOLO26 small, end to end, [batch, 300, 6]).
+# The engine renders it at start (src/pipeline/config_check.cpp): the model manifest's input keys
+# (infer-dims, model-color-format, net-scale-factor, offsets, maintain-aspect-ratio,
+# symmetric-padding), the ONNX, labels and engine paths, num-detected-classes, batch-size,
+# gpu-id, network-mode and custom-lib-path are written over these.
+# Keys: https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvinfer.html
+# interval: run RV5's starting point (detect every other frame); run RV6 sets the value.
+[property]
+gie-unique-id=1
+process-mode=1
+network-type=0
+interval=1
+cluster-mode=4
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+output-tensor-meta=0
+
+[class-attrs-all]
+pre-cluster-threshold=0.25
+topk=300

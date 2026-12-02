@@ -1,0 +1,18 @@
+# nvinfer template of the face detector on face path P: SCRFD 10G (decode and NMS in the graph,
+# [batch, 300, 6]) as a secondary detector on the object detector's person boxes, after the
+# tracker, so a face carries its person's track. Rendered at start like objects.txt;
+# operate-on-class-ids is written from the labels file's "person" line, never a literal.
+# The threshold is the photo engine's FACE_CONFIDENCE (src/services/engine_inference.py), which
+# the graph already applies.
+[property]
+gie-unique-id=2
+process-mode=2
+operate-on-gie-id=1
+network-type=0
+cluster-mode=4
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+output-tensor-meta=0
+
+[class-attrs-all]
+pre-cluster-threshold=0.5
+topk=300

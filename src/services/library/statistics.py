@@ -2,9 +2,10 @@
 
 ``run_statistics_job`` (job kind ``library_statistics``, one at a time per library by its exclusive group)
 counts the shown photos and their capture years from the timeline's own tallies (``sum_timeline_now``, so
-there is no second count of them), the videos, the photos with a motion file (live photos) and with a raw file
+there is no second count of them; a video is a photo row, so the shown videos are taken out of the photo count),
+the videos, the photos with a motion file (live photos) and with a raw file
 (raw pairs), the bytes of the originals the product kept and of those read from watched folders (every stored
-photo, the trash included: the bytes are on disk), and the photos added per day of the last 365 days (days
+photo, the trash included: the bytes are on disk; the videos' bytes are counted apart), and the photos added per day of the last 365 days (days
 with none are left out). It writes one ``library_statistics`` row.
 
 ``GET {L}/statistics`` reads that row by its primary key and never counts; before the first run every
@@ -57,13 +58,14 @@ async def compute(
     """The snapshot body of one library, in the caller's project transaction."""
     at = dt.datetime.now(dt.UTC) if now is None else now
     months = await repo.shown_photos_per_month(session, project)
+    shown_videos = await repo.shown_video_count(session, project)
     bytes_of = await repo.photo_bytes(session, project)
     roles = await repo.file_roles(session, project)
     videos = await repo.video_totals(session, project)
     values = await settings.read_values(session, project)
     days = await repo.added_per_day(session, project, at, values.time_zone)
     return {
-        'n_photos': sum(n for _month, n in months),
+        'n_photos': sum(n for _month, n in months) - shown_videos,
         'n_videos': videos.n,
         'n_live_photos': roles.live,
         'n_raw_pairs': roles.raw_pairs,

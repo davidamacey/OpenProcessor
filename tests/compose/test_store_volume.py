@@ -89,7 +89,12 @@ def test_the_state_volume_mounters_are_exactly_the_python_services() -> None:
         and '/var/lib/openprocessor' in mounts(svc)
         and mounts(svc)['/var/lib/openprocessor']['source'] == 'openprocessor-state'
     }
-    assert mounting == set(PYTHON_SERVICES)
+    # The video engines read the videos a project holds in the state volume at the analysis worker's
+    # path, read-only; they are not Python services.
+    engines = {name for name in mounting if name.startswith('video-engine-')}
+    assert engines == {'video-engine-0', 'video-engine-1'}
+    assert all(mounts(_services()[name])['/var/lib/openprocessor']['read_only'] for name in engines)
+    assert mounting - engines == set(PYTHON_SERVICES)
 
 
 @pytest.mark.parametrize('name', ['api', 'frame-engine'])

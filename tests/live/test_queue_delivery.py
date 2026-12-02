@@ -54,6 +54,7 @@ PROVED_LATER = (
     TaskQueues.MEDIA_REMUX,
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
+    TaskQueues.MEDIA_ANALYSE,
 )
 # The interactive queue carries label_op and label_undo, which need items and a class, so the case
 # is a real labeling write (test_a_label_write_and_its_undo_run_on_the_interactive_worker below).

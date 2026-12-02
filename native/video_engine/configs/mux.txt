@@ -1,0 +1,12 @@
+# New nvstreammux (USE_NEW_NVSTREAMMUX=yes), adaptive batching: a batch carries whatever the slots
+# have ready, at most one frame per source, and frames keep their own size (the mux does not scale).
+# Keys: https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvstreammux2.html
+[property]
+algorithm-type=1
+adaptive-batching=1
+max-same-source-frames=1
+overall-min-fps-n=5
+overall-min-fps-d=1
+overall-max-fps-n=1000
+overall-max-fps-d=1
+max-fps-control=0

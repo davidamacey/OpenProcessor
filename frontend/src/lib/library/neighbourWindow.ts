@@ -32,25 +32,48 @@ export function covers(held: Held, reach: number): boolean {
   return held.before >= reach && held.after >= reach;
 }
 
+/** The kind another held window names for `id`, when one lists it as a neighbour. */
+export function kindHeld(id: string, windows: Iterable<Held>): string | null {
+  for (const { n } of windows) {
+    const b = n.before.indexOf(id);
+    if (b >= 0) return n.before_kinds[b] ?? null;
+    const a = n.after.indexOf(id);
+    if (a >= 0) return n.after_kinds[a] ?? null;
+  }
+  return null;
+}
+
 /** The photos of the window in list order, with the photo it was read for at `at`. */
-function ordered(id: string, n: PhotoNeighbours): { ids: string[]; at: number } {
-  return { ids: [...n.before].reverse().concat(id, n.after), at: n.before.length };
+function ordered(
+  id: string,
+  kind: string,
+  n: PhotoNeighbours,
+): { ids: string[]; kinds: string[]; at: number } {
+  return {
+    ids: [...n.before].reverse().concat(id, n.after),
+    kinds: [...n.before_kinds].reverse().concat(kind, n.after_kinds),
+    at: n.before.length,
+  };
 }
 
 /** Every other photo of the window as if it had been read: its own before and after are the slices
  *  of the same list, its place shifts by how far it is from the photo read. */
-export function around(id: string, held: Held): Map<string, Held> {
-  const { ids, at } = ordered(id, held.n);
+export function around(id: string, kind: string, held: Held): Map<string, Held> {
+  const { ids, kinds, at } = ordered(id, kind, held.n);
   const out = new Map<string, Held>();
   ids.forEach((other, j) => {
     if (j === at) return;
     const before = ids.slice(0, j).reverse();
     const after = ids.slice(j + 1);
+    const beforeKinds = kinds.slice(0, j).reverse();
+    const afterKinds = kinds.slice(j + 1);
     out.set(other, {
       n: {
         ...held.n,
         before,
         after,
+        before_kinds: beforeKinds,
+        after_kinds: afterKinds,
         position: held.n.position === null ? null : held.n.position + (j - at),
       },
       before: held.before === Infinity ? Infinity : before.length,

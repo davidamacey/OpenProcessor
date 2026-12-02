@@ -13,6 +13,7 @@ describe('the library sidebar entries', () => {
     const ids = NAV_ENTRIES.map((e) => e.id);
     expect(ids).toEqual([
       'photos',
+      'videos',
       'favourites',
       'places',
       'folders',

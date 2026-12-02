@@ -299,7 +299,8 @@ _OPEN_OF_IMAGES = text(
     SELECT l.photo_key, p.storage_key
     FROM photos p
     JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind AND l.state <> 'done'
-    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
+    WHERE p.project_id = :project AND p.media_kind = 'photo'
+      AND p.image_id = ANY(CAST(:ids AS uuid[]))
     ORDER BY l.photo_key
     """
 )
@@ -345,7 +346,7 @@ _WORK_LIST = text(
     SELECT p.photo_key
     FROM photos p
     LEFT JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = :kind
-    WHERE p.project_id = :project AND p.photo_key > :after
+    WHERE p.project_id = :project AND p.media_kind = 'photo' AND p.photo_key > :after
       AND (l.photo_key IS NULL OR l.analyser_id <> :analyser OR l.state <> 'done')
     ORDER BY p.photo_key
     LIMIT :n
@@ -386,6 +387,7 @@ def newest_waiting_sql(table: str) -> str:
     vec = checked_table(table)
     return (
         'SELECT 1 FROM (SELECT p.photo_key FROM photos p WHERE p.project_id = :project '  # nosec B608  validated name
+        "AND p.media_kind = 'photo' "
         'ORDER BY p.photo_key DESC LIMIT :n) newest '
         f'JOIN {vec} v ON v.subject_key = newest.photo_key AND v.project_id = :project '
         'LEFT JOIN analysis_ledger l ON l.photo_key = newest.photo_key AND l.kind = :kind '
@@ -418,8 +420,8 @@ async def newest_photo_waiting(
 _RUN_WITHOUT_LEDGER = text(
     """
     SELECT p.image_id AS image_id FROM photos p
-    WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[]))
-      AND p.ingest_run_tag = :run
+    WHERE p.project_id = :project AND p.media_kind = 'photo'
+      AND p.image_id = ANY(CAST(:ids AS uuid[])) AND p.ingest_run_tag = :run
       AND NOT EXISTS (SELECT 1 FROM analysis_ledger l
                       WHERE l.photo_key = p.photo_key AND l.kind = :kind)
     ORDER BY p.photo_key

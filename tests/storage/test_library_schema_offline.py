@@ -16,6 +16,7 @@ from pathlib import Path
 import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
+import _video_plan as chapter14
 import pytest
 from _storage_render import create_table_columns, create_tables, statements
 from alembic.migration import MigrationContext
@@ -88,13 +89,18 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *plan.later_columns(table),
             *chapter8.ADDED_COLUMNS.get(table, ()),
             *chapter9.ADDED_COLUMNS.get(table, ()),  # revision 0031 appends to some of these tables
+            *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
         )
-        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
+        expected = [
+            c for c in (*columns, *later) if c not in chapter14.DROPPED_COLUMNS_0037B.get(table, ())
+        ]  # 0037b drops a video's own id and trash
+        assert [c.name for c in Base.metadata.tables[table].columns] == expected, table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name
             for c in Base.metadata.tables[table].columns
-            if c.name not in chapter9.ADDED_COLUMNS.get(table, ())
+            if c.name
+            not in (*chapter9.ADDED_COLUMNS.get(table, ()), *chapter14.ADDED_COLUMNS.get(table, ()))
         ]
         assert names[-len(added) :] == list(added), table
 
@@ -163,7 +169,16 @@ LATER_VALUES = {
         # 0031: the analysers of drawn faces and of face regions read from files
         'face_drawn',
         'face_region_import',
+        # 0037: the analysers of a video's analysis, face tracks, captions and highlight
+        'video_analysis',
+        'video_tracks',
+        'video_captions',
+        'video_highlight',
+        'video_objects',
+        'video_transcript',
     ),
+    # 0037: a library's video-frame space
+    ('embedding_spaces', 'ck_embedding_spaces_target'): ('video_frame',),
 }
 
 
@@ -183,6 +198,12 @@ TABLE_CHECK_MODEL_VALUES = {
 }
 
 
+# 0037: a prepared video version of a hover preview or a saved clip (the render of 0019 keeps the old list)
+LATER_TABLE_VALUES = {
+    ('video_playables', 'ck_video_playables_mode'): ('preview', 'clip', 'analysis')
+}
+
+
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.TABLE_CHECKS))
 def test_each_check_inside_a_table_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.TABLE_CHECKS[table, name]
@@ -191,7 +212,9 @@ def test_each_check_inside_a_table_is_the_plans_and_the_models(table: str, name:
     assert found, (table, name)
     values = re.findall(r"'([^']*)'", found.group(1)) or re.findall(r'\b\d+\b', found.group(1))
     assert tuple(type(expected[0])(v) for v in values) == expected
-    assert TABLE_CHECK_MODEL_VALUES[table, name] == expected
+    assert TABLE_CHECK_MODEL_VALUES[table, name] == expected + LATER_TABLE_VALUES.get(
+        (table, name), ()
+    )
     assert name in plan.NAMED_CHECKS
     # a column that may be empty says so: its check lets a null through
     nullable = not name.endswith(('_mode', '_state'))
@@ -480,6 +503,10 @@ def test_0019f_adds_the_trash_columns_indexes_and_the_tombstone_table_and_models
             f'(project_id, trashed_at DESC, {key} DESC) WHERE trashed_at IS NOT NULL'
         ) in up
         assert f'DROP INDEX CONCURRENTLY IF EXISTS {name};' in rendered['downgrade']
-        modelled = next(i for i in Base.metadata.tables[table].indexes if i.name == name)
+        modelled = next((i for i in Base.metadata.tables[table].indexes if i.name == name), None)
+        if table == 'library_videos':  # 0037b dropped the column and this index with it
+            assert modelled is None
+            continue
+        assert modelled is not None
         assert str(modelled.dialect_options['postgresql']['where']) == 'trashed_at IS NOT NULL'
     assert 'DROP TABLE erased_originals' in rendered['downgrade']

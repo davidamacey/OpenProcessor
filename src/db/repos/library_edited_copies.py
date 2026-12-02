@@ -57,7 +57,7 @@ class Held:
 EDIT_KEYS_SQL = text(
     'SELECT s.photo_key FROM photo_state s JOIN photo_capture c ON c.photo_key = s.photo_key '
     'WHERE s.project_id = :project AND s.photo_key < :after AND s.taken_local IS NOT NULL '
-    'AND s.trashed_at IS NULL AND c.software IS NOT NULL '
+    "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND c.software IS NOT NULL "
     'ORDER BY s.photo_key DESC LIMIT :lim'
 )
 CANDIDATES_SQL = text(
@@ -67,9 +67,10 @@ CANDIDATES_SQL = text(
     'JOIN LATERAL (SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
     'AND s.taken_local >= p.taken_local - make_interval(secs => :window) '
     'AND s.taken_local <= p.taken_local + make_interval(secs => :window) '
-    'AND s.trashed_at IS NULL AND s.photo_key <> p.photo_key) o ON true '
+    "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND s.photo_key <> p.photo_key) o ON true "
     'JOIN photo_capture oc ON oc.photo_key = o.photo_key '
     'WHERE p.photo_key = ANY(:keys) AND p.project_id = :project AND p.trashed_at IS NULL '
+    "AND p.media_kind = 'photo' "
     'AND p.taken_local IS NOT NULL AND pc.camera_make IS NOT NULL AND pc.camera_model IS NOT NULL '
     'AND oc.camera_make = pc.camera_make AND oc.camera_model = pc.camera_model '
     'AND (pc.camera_serial IS NULL OR oc.camera_serial IS NULL OR pc.camera_serial = oc.camera_serial) '

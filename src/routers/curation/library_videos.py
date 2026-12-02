@@ -1,8 +1,8 @@
 """Curation router sub-module: one library video, its file, its GPS track on its own timeline.
 
-- ``GET {L}/videos/{video_id}``          the video's facts, the types the player tests and its track id
-- ``GET {L}/videos/{video_id}/file``     the original, ``206`` for a ``Range`` request (RFC 9110 section 14)
-- ``GET {L}/videos/{video_id}/track``    the GPS positions in seconds from the video's start
+- ``GET {L}/videos/{image_id}``          the video's facts, the types the player tests and its track id
+- ``GET {L}/videos/{image_id}/file``     the original, ``206`` for a ``Range`` request (RFC 9110 section 14)
+- ``GET {L}/videos/{image_id}/track``    the GPS positions in seconds from the video's start
 - ``GET {L}/tracks/{track_id}/videos``   the videos recorded along a track, by start time
 
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
@@ -25,7 +25,6 @@ from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
 from src.routers.curation._library_ids import missing, wire_uuid
-from src.schemas.curation.library_trash import MediaTrashRequest, MediaTrashResponse
 from src.schemas.curation.library_video import (
     TrackVideos,
     TrackVideosQuery,
@@ -33,7 +32,6 @@ from src.schemas.curation.library_video import (
     VideoTrack,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library import media_trash
 from src.services.library.scope import require_library
 from src.services.library.video.detail import read_video_detail
 from src.services.library.video.files import CACHE_CONTROL, find_video_file
@@ -44,12 +42,12 @@ _LIBRARY = [Depends(require_library)]
 
 
 @router.get(
-    '/library/videos/{video_id}',
+    '/library/videos/{image_id}',
     response_model=VideoDetail,
     tags=['Library tracks'],
     dependencies=_LIBRARY,
 )
-async def get_video_route(video_id: str, session: DbSessionDep) -> VideoDetail:
+async def get_video_route(image_id: str, session: DbSessionDep) -> VideoDetail:
     """One video: its size as displayed, codec words, the types the player tests, and the track the map
     uses. 404 for an id this library does not hold."""
     project = current_project_id()
@@ -57,21 +55,21 @@ async def get_video_route(video_id: str, session: DbSessionDep) -> VideoDetail:
         found = await read_video_detail(
             session,
             project,
-            wire_uuid('video', video_id),
+            wire_uuid('video', image_id),
             transcode_on=MediaSettings.from_env().transcode == 'nvenc',
         )
     if found is None:
-        raise missing('video', video_id)
+        raise missing('video', image_id)
     return found
 
 
 @router.get(
-    '/library/videos/{video_id}/file',
+    '/library/videos/{image_id}/file',
     response_class=Response,
     tags=['Library tracks'],
     dependencies=_LIBRARY,
 )
-async def get_video_file_route(video_id: str, request: Request) -> Response:
+async def get_video_file_route(image_id: str, request: Request) -> Response:
     """The original file as stored, with byte ranges: a request with a `Range` header answers `206` with
     that part (`416` past the end; more than one range is answered for the first), so a player can seek
     without downloading the whole file. No database session is open while the file streams. Behind
@@ -79,11 +77,11 @@ async def get_video_file_route(video_id: str, request: Request) -> Response:
     ranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file
     is gone."""
     project = current_project_id()
-    wanted = wire_uuid('video', video_id)
+    wanted = wire_uuid('video', image_id)
     async with async_session_factory()() as session, project_tx(session, project):
         found = await find_video_file(session, project, wanted)
     if found is None:
-        raise missing('video', video_id)
+        raise missing('video', image_id)
     if found.path is None:  # an object of a bucket store: ``present`` already says it is there
         if not found.present:
             raise source_missing(found.key)
@@ -100,20 +98,20 @@ async def get_video_file_route(video_id: str, request: Request) -> Response:
 
 
 @router.get(
-    '/library/videos/{video_id}/track',
+    '/library/videos/{image_id}/track',
     response_model=VideoTrack,
     tags=['Library tracks'],
     dependencies=_LIBRARY,
 )
-async def get_video_track_route(video_id: str, session: DbSessionDep) -> VideoTrack:
+async def get_video_track_route(image_id: str, session: DbSessionDep) -> VideoTrack:
     """Where the video was, on the video's own timeline: the positions in seconds from its start, split
     where the recording has holes and thinned to a bound, with the served sentences for a missing route.
     The track is the video's own, else the GPX track that covers its time the most."""
     project = current_project_id()
     async with project_tx(session, project):
-        found = await read_video_track(session, project, wire_uuid('video', video_id))
+        found = await read_video_track(session, project, wire_uuid('video', image_id))
     if found is None:
-        raise missing('video', video_id)
+        raise missing('video', image_id)
     return found
 
 
@@ -138,37 +136,3 @@ async def get_track_videos_route(
     if found is None:
         raise missing('track', track_id)
     return found
-
-
-async def _move_videos(
-    session: DbSessionDep, request: MediaTrashRequest, *, trash: bool
-) -> MediaTrashResponse:
-    return await media_trash.move_media(
-        session, current_project_id(), 'video', request.ids, trash=trash, dry_run=request.dry_run
-    )
-
-
-@router.post(
-    '/library/videos/trash',
-    response_model=MediaTrashResponse,
-    tags=['Library videos'],
-    dependencies=_LIBRARY,
-)
-async def trash_videos_route(
-    session: DbSessionDep, request: MediaTrashRequest
-) -> MediaTrashResponse:
-    """Move videos to the trash (30 days), as one operation. An unknown id is skipped; a dry run counts."""
-    return await _move_videos(session, request, trash=True)
-
-
-@router.post(
-    '/library/videos/restore',
-    response_model=MediaTrashResponse,
-    tags=['Library videos'],
-    dependencies=_LIBRARY,
-)
-async def restore_videos_route(
-    session: DbSessionDep, request: MediaTrashRequest
-) -> MediaTrashResponse:
-    """Move videos out of the trash, as one operation."""
-    return await _move_videos(session, request, trash=False)

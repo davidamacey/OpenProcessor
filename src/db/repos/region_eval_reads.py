@@ -45,6 +45,7 @@ def frames_statement(
 ) -> Select[int, uuid.UUID, str]:
     return select(Photo.photo_key, Photo.image_id, Photo.storage_key).where(
         Photo.project_id == project_id,
+        Photo.media_kind == 'photo',
         or_(Photo.image_id.in_(list(image_ids)), Photo.storage_key.in_(list(storage_keys))),
     )
 

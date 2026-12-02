@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}``: a video's facts for the player: size as displayed, codec words, the
+"""``GET {L}/videos/{image_id}``: a video's facts for the player: size as displayed, codec words, the
 types the player tests, and the track the map uses.
 
 The codec rules are :mod:`src.domain.video_codec` (one copy); this module maps their dataclasses to the
@@ -65,12 +65,12 @@ def _bitrate_bps(video: Mapping[str, Any]) -> int | None:
 
 
 async def read_video_detail(
-    session: AsyncSession, project_id: uuid.UUID, video_id: uuid.UUID, *, transcode_on: bool
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
     """The detail of a video, or ``None`` for a video this library does not hold. The session is inside
     ``project_tx``. ``transcode_on`` is whether the server offers a GPU transcode
     (``OP_MEDIA_TRANSCODE=nvenc``)."""
-    video = await reads.video_by_id(session, project_id, video_id)
+    video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
     policy = (await library_scope(session, project_id)).location_policy or 'store'
@@ -78,7 +78,7 @@ async def read_video_detail(
     facts = video_facts(video)
     size = display_size(facts)
     return VideoDetail(
-        video_id=str(video_id),
+        image_id=str(image_id),
         file_name=video['path'].rsplit('/', 1)[-1],
         taken_local=video['taken_local'],
         start_utc=None if video['start_utc'] is None else iso_utc(video['start_utc']),
@@ -89,7 +89,7 @@ async def read_video_detail(
         frame_rate=video['frame_rate'],
         bitrate_bps=_bitrate_bps(video),
         codec_label=codec_label(facts),
-        file_path=f'{project_api_base()}/library/videos/{video_id}/file',
+        file_path=f'{project_api_base()}/library/videos/{image_id}/file',
         probe_types=[probe_type(s) for s in probe_specs(facts, transcode_on)],
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,

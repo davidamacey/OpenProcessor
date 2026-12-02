@@ -30,7 +30,6 @@ from src.db.queries.library_filter.exclusions import (
     rules_of,
     subset_sql,
     track_view_clauses,
-    video_view_clauses,
 )
 from src.db.queries.totals import rows_in_budget
 from src.domain.library_visibility import (
@@ -57,9 +56,8 @@ VIEW_PREFIX = 'xv'
 @dataclass(frozen=True)
 class ViewFilter:
     """The view conjuncts of a library's enabled hide-level rules over ``photo_state s``, with their
-    bound values (none while no such rule is enabled), the live persons those rules name, the
-    conjuncts of the date rules over a video (``library_videos v``), and the statement of the keys
-    of the library's photos the view leaves out (empty while no such rule is enabled).
+    bound values (none while no such rule is enabled), the live persons those rules name,
+    and the statement of the keys of the library's photos the view leaves out (empty while no such rule is enabled).
 
     ``left_out`` reads the photos each rule kind may cover through its own index
     (``exclusions.hidden_keys_sql``), then probes ``photo_state`` once per such photo, so a count
@@ -69,11 +67,11 @@ class ViewFilter:
     where: tuple[str, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
     hidden_persons: frozenset[int] = frozenset()
-    videos: tuple[str, ...] = ()
     left_out: str = ''
     tracks: tuple[str, ...] = ()
-    """The conjuncts over ``media_tracks t`` (its video ``library_videos v`` left joined) that drop
-    a track card whole (``exclusions.track_view_clauses``)."""
+    """The conjuncts over ``media_tracks t`` (its video ``library_videos v`` and the video's
+    ``photo_state vs`` left joined) that drop a track card whole (``exclusions.track_view_clauses``).
+    A video itself is a photo: its lists apply :meth:`on` to the video's photo key."""
     hidden_albums: frozenset[str] = frozenset()
     """The wire ids of the live albums a hide-level rule names: the album list leaves them out."""
     hidden_classes: frozenset[str] = frozenset()
@@ -117,14 +115,13 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
     texts = frozenset(
         str(r.subject['text']).strip().casefold() for r in hiding if r.subject_kind == 'text'
     )
-    videos = tuple(video_view_clauses(rules, b))
     tracks = tuple(track_view_clauses(rules, scope, b))
     project = b.bind(scope.project_id, cast='uuid')
     left_out = hidden_photos_sql(
         hidden_keys_sql(rules, scope, b),
         (f's.project_id = {project}', f'NOT ({" AND ".join(where)})'),
     )
-    return ViewFilter(where, b.params, persons, videos, left_out, tracks, albums, classes, texts)
+    return ViewFilter(where, b.params, persons, left_out, tracks, albums, classes, texts)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:

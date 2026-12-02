@@ -281,21 +281,19 @@ def _gallery_row(draft: ClaimDraft, claim_id: int, **extra: Any) -> Row:
     return Row(**draft_row(PROJECT, draft), claim_id=claim_id, at=T0, **extra)
 
 
-def test_a_claim_row_names_the_face_video_and_entity_columns_and_reads_them_back() -> None:
+def test_a_claim_row_names_the_face_and_entity_columns_and_reads_them_back() -> None:
     face = claim_builders_face.face_confirmed(
         FaceRef(CROP, 5), person_key=3, person_entity_id=uuid.uuid4(), op_id=OP
     )
-    assert {'subject_face_id', 'subject_video_key', 'subject_entity_key'} <= set(CLAIM_COLUMNS)
+    assert {'subject_face_id', 'subject_entity_key'} <= set(CLAIM_COLUMNS)
+    assert 'subject_video_key' not in CLAIM_COLUMNS
     row = draft_row(PROJECT, face)
     assert (row['subject_face_id'], row['subject_entity_key']) == (uuid.UUID(hex=CROP), 3)
-    # every item claim stores the three as null, so one VALUES list holds both kinds of row
+    # every item claim stores the two as null, so one VALUES list holds both kinds of row
     item = draft_row(PROJECT, _drafts()[0])
     assert set(item) == set(row)
-    assert (item['subject_face_id'], item['subject_video_key'], item['subject_entity_key']) == (
-        None,
-        None,
-        None,
-    )
+    assert (item['subject_face_id'], item['subject_entity_key']) == (None, None)
+    assert 'subject_video_key' not in item
     assert claim_from_row({**row, 'claim_id': 1, 'at': T0}).subject.face_id == CROP
 
 
@@ -404,7 +402,6 @@ def test_the_undo_walk_row_carries_the_gallery_subject() -> None:
                     subject_crop_id=None,
                     item_key=None,
                     subject_kind='face',
-                    subject_video_key=None,
                     subject_entity_key=3,
                     subject_face_id=uuid.UUID(hex=face_id),
                 )

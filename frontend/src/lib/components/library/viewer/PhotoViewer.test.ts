@@ -12,6 +12,14 @@ import { librarySettings } from '$lib/test/fixtures/libraryWire';
 const settings = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('$lib/api_librarySettings', () => ({ getLibrarySettings: settings.get }));
 
+// The video pane reads its own routes; here it is a recorder of what the viewer hands it.
+const pane = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }));
+vi.mock('$components/library/video/VideoPane.svelte', () => ({
+  default: function VideoPane(_anchor: unknown, props: Record<string, unknown>) {
+    pane.props.push(props);
+  },
+}));
+
 // WebGL does not exist in the test browser: the sphere library is a recorder.
 const made = vi.hoisted(() => ({ handlers: [] as Array<Record<string, () => void>> }));
 vi.mock('@photo-sphere-viewer/core', () => ({
@@ -126,6 +134,56 @@ describe('the viewer toolbar', () => {
     flushSync();
     expect(document.querySelector('[data-testid=viewer-image]')).not.toBeNull();
     expect(toolbarOffered()).toEqual({ zoom: true, faces: true, draw: true, text: true });
+  });
+});
+
+describe('the viewer of a video', () => {
+  beforeEach(() => {
+    pane.props.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  });
+
+  const video = (over: Record<string, unknown> = {}) =>
+    detail({ media_kind: 'video', ...over } as Partial<PhotoDetail>);
+
+  it('shows the video pane in place of the picture, with the item id', () => {
+    mount(video({ image_id: 'v9' }));
+    expect(pane.props.length).toBe(1);
+    expect(pane.props[0]).toMatchObject({ imageId: 'v9' });
+    expect(document.querySelector('[data-testid=viewer-image]')).toBeNull();
+  });
+
+  it('offers no zoom, faces, draw or text act: they act on a flat picture', () => {
+    mount(video());
+    expect(toolbarOffered()).toEqual({
+      zoom: false,
+      faces: false,
+      draw: false,
+      text: false,
+    });
+  });
+
+  it('keeps the favourite act and the information button of the item', () => {
+    mount(video());
+    expect(document.querySelector('[data-testid=viewer-favourite]')).not.toBeNull();
+  });
+
+  it('shows a photo as before', () => {
+    mount(detail());
+    expect(pane.props.length).toBe(0);
+    expect(document.querySelector('[data-testid=viewer-image]')).not.toBeNull();
   });
 });
 

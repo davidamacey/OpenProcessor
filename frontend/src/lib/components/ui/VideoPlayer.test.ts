@@ -195,4 +195,80 @@ describe('VideoPlayer', () => {
       expect((hls as unknown as { src: string }).src).toContain('index.m3u8'),
     );
   });
+
+  describe('poster, storyboard and captions', () => {
+    const caption = (id: string, over: Record<string, unknown> = {}) => ({
+      caption_id: id,
+      source: 'sidecar',
+      language: 'en',
+      label: 'English',
+      source_words: 'Subtitle file beside the video',
+      cue_count: 3,
+      url: `/curation/projects/p/library/videos/v1/captions/${id}.vtt`,
+      ...over,
+    });
+    const STORYBOARD = '/curation/projects/p/library/videos/v1/storyboard.vtt';
+
+    it('gives the served poster to the player, and none while it is not made', async () => {
+      const made = await mountPlayer({
+        poster: '/curation/projects/p/images/v1/thumbnail',
+      });
+      const posterOf = (p: Parts['player']) =>
+        (p as unknown as { poster?: string }).poster ?? p.getAttribute('poster') ?? '';
+      expect(posterOf(made.player)).toContain('/images/v1/thumbnail');
+      const waiting = await mountPlayer({ poster: null });
+      expect(posterOf(waiting.player)).toBe('');
+    });
+
+    it('adds the storyboard as the default metadata track labelled thumbnails', async () => {
+      const { video } = await mountPlayer({ storyboard: STORYBOARD });
+      await vi.waitFor(() => expect(video.querySelector('track')).not.toBeNull());
+      const track = video.querySelector('track')!;
+      expect(track.getAttribute('kind')).toBe('metadata');
+      expect(track.getAttribute('label')).toBe('thumbnails');
+      expect(track.hasAttribute('default')).toBe(true);
+      expect(track.getAttribute('src')).toContain('/videos/v1/storyboard.vtt');
+    });
+
+    it('adds each served caption track with its label and language, none as default', async () => {
+      const { video } = await mountPlayer({
+        captions: [caption('c1'), caption('c2', { language: null, label: 'Commentary' })],
+      });
+      await vi.waitFor(() => expect(video.querySelectorAll('track').length).toBe(2));
+      const [first, second] = [...video.querySelectorAll('track')];
+      expect(first!.getAttribute('kind')).toBe('captions');
+      expect(first!.getAttribute('srclang')).toBe('en');
+      expect(first!.getAttribute('label')).toBe('English');
+      expect(first!.hasAttribute('default')).toBe(false);
+      expect(first!.getAttribute('src')).toContain('/captions/c1.vtt');
+      expect(second!.hasAttribute('srclang')).toBe(false);
+      expect(second!.getAttribute('label')).toBe('Commentary');
+    });
+
+    it('adds no track before the player has attached to the media element', async () => {
+      const root = mountUi(VideoPlayer, {
+        src: null,
+        media: 'video',
+        label: 'Clip',
+        storyboard: STORYBOARD,
+        captions: [caption('c1')],
+      });
+      expect(root.querySelector('track')).toBeNull();
+      const player = root.querySelector('video-player') as Parts['player'];
+      await vi.waitFor(() => expect(player.store.target).toBeTruthy());
+      await vi.waitFor(() => expect(root.querySelectorAll('track').length).toBe(2));
+    });
+
+    it('puts the tracks inside an HLS element too', async () => {
+      const root = mountUi(VideoPlayer, {
+        src: '/hls/index.m3u8',
+        media: 'hls',
+        label: 'Clip',
+        captions: [caption('c1')],
+      });
+      await vi.waitFor(() =>
+        expect(root.querySelector('hlsjs-video > track[kind="captions"]')).not.toBeNull(),
+      );
+    });
+  });
 });

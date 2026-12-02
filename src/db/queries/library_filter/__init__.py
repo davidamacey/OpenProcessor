@@ -32,6 +32,7 @@ from src.db.queries.library_filter import (
     folders,
     location,
     media,
+    media_kind,
     objects,
     people,
     place,
@@ -109,6 +110,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
     'media': LibraryFamily(media.FIELDS, media.clauses, media.condition, media.RULE_FIELDS),
+    'media_kind': LibraryFamily(
+        media_kind.FIELDS, media_kind.clauses, media_kind.condition, media_kind.RULE_FIELDS
+    ),
     'place': LibraryFamily(
         place.FIELDS, place.clauses, place.condition, place.RULE_FIELDS, place.FACETS
     ),

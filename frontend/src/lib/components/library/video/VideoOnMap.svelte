@@ -1,25 +1,24 @@
 <script lang="ts">
   /**
    * A video beside its route: the player on one side and the map with the moving dot on the
-   * other. The page asks the server what to play (`PlaybackController`: direct, a remuxed copy,
-   * or a transcode that plays while it is prepared), reads the route in the video's own time,
-   * and joins the two: the player's time moves the dot, and the dot (dragged, or stepped with the
+   * other. The player pane asks the server what to play (`PlaybackController`: direct, a remuxed
+   * copy, or a transcode that plays while it is prepared); this reads the route in the video's
+   * own time and joins the two: the player's time moves the dot, and the dot (dragged, or stepped with the
    * keyboard) moves the player. Every sentence about preparing, failing, a missing route or a
    * missing map, and the words for where the route comes from, are the server's; this screen only
    * places them.
    */
-  import { onMount, untrack } from 'svelte';
-  import Button from '$components/ui/Button.svelte';
+  import { onMount } from 'svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import VideoPlayer from '$components/ui/VideoPlayer.svelte';
   import type { VideoDetail, VideoTrack } from '$contracts/ts/libraryWire';
   import { getVideoTrack } from '$lib/api_libraryVideo';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { formatUtc } from '$lib/library/trackTime';
-  import { PlaybackController } from './playbackController.svelte';
+  import AnalysisNote from './AnalysisNote.svelte';
+  import VideoPeoplePanel from './VideoPeoplePanel.svelte';
+  import VideoPlayerPane from './VideoPlayerPane.svelte';
   import VideoRouteMap, {
     flatPoints,
     formatClock,
@@ -28,17 +27,15 @@
 
   interface Props {
     video: VideoDetail;
+    /** The item's `image_id`, the id of every video route (the address of the page). */
+    imageId: string;
     /** The served words for where the position comes from, once the route is read (the page shows them as a chip). */
     source?: string | null;
   }
-  let { video, source = $bindable(null) }: Props = $props();
+  let { video, imageId, source = $bindable(null) }: Props = $props();
 
-  let player = $state<VideoPlayer>();
-  let frame: HTMLElement;
-  const controller = new PlaybackController({
-    video: untrack(() => video),
-    player: () => player,
-  });
+  let pane = $state<VideoPlayerPane>();
+  let clampTo = $state<number | null>(null);
   const mapMeta = new MapMetaStore();
 
   let playhead = $state(0);
@@ -53,7 +50,6 @@
 
   const duration = $derived(video.duration_s ?? loadedDuration);
   const portrait = $derived((video.width ?? 0) < (video.height ?? 0));
-  const plan = $derived(controller.plan);
   const track = $derived(route.track);
 
   async function loadRoute(): Promise<void> {
@@ -61,7 +57,7 @@
     const ctrl = (routeCtrl = new AbortController());
     route = { status: 'loading', track: null, error: null };
     try {
-      const got = await getVideoTrack(video.video_id, ctrl.signal);
+      const got = await getVideoTrack(imageId, ctrl.signal);
       if (ctrl.signal.aborted) return;
       route = { status: 'ready', track: got, error: null };
       source = got.source_label;
@@ -73,11 +69,9 @@
   }
 
   onMount(() => {
-    void controller.start();
     void mapMeta.load();
     void loadRoute();
     return () => {
-      controller.destroy();
       mapMeta.dispose();
       routeCtrl.abort();
     };
@@ -85,20 +79,16 @@
 
   let resumeAfterScrub = false;
 
-  function mediaElement(): (HTMLElement & { paused?: boolean }) | null {
-    return frame.querySelector('video, hlsjs-video');
-  }
-
   function scrubStart(): void {
-    resumeAfterScrub = mediaElement()?.paused === false;
-    if (resumeAfterScrub) player?.pause();
+    resumeAfterScrub = pane?.playing() ?? false;
+    if (resumeAfterScrub) pane?.pause();
   }
 
   function scrubEnd(t: number): void {
     const resume = resumeAfterScrub;
     resumeAfterScrub = false;
-    void player?.seek(t).then(() => {
-      if (resume) void player?.play();
+    void pane?.seek(t).then(() => {
+      if (resume) void pane?.play();
     });
   }
 
@@ -115,15 +105,6 @@
   };
   const utc = $derived(clock(moment.t * 1000, video.start_utc));
   const local = $derived(clock(moment.t * 1000, video.taken_local, true));
-
-  const showNote = $derived(
-    plan !== null && (plan.state !== 'ready' || controller.clampTo !== null),
-  );
-  const progress = $derived(
-    plan?.state === 'preparing' && plan.ready_s != null && (duration ?? 0) > 0
-      ? Math.min(1, plan.ready_s / duration!)
-      : null,
-  );
 </script>
 
 <div
@@ -134,79 +115,17 @@
   data-portrait={portrait || undefined}
 >
   <section class="flex min-w-0 flex-col gap-3" aria-label="Video">
-    <div bind:this={frame}>
-      <VideoPlayer
-        bind:this={player}
-        src={controller.src}
-        media={controller.media}
-        width={video.width}
-        height={video.height}
-        label={`Video ${video.file_name}`}
-        clampTo={controller.clampTo}
-        ontime={(t) => (playhead = t)}
-        onmetadata={(m) => {
-          loadedDuration = Number.isFinite(m.duration) ? m.duration : null;
-          controller.onmetadata(m);
-        }}
-        onfailed={() => controller.onfailed()}
-      />
-    </div>
-
-    {#if controller.status === 'failed'}
-      <ErrorState
-        title="This video could not be prepared for playback"
-        error={controller.error}
-        onretry={() => controller.retry()}
-      />
-    {:else if showNote && plan}
-      <div
-        class="flex flex-col gap-2 rounded-card border p-3 {plan.state === 'failed'
-          ? 'border-danger-line bg-danger-soft'
-          : plan.state === 'unavailable'
-            ? 'border-warn-line bg-warn-soft'
-            : 'border-info-line bg-info-soft'}"
-        role="status"
-        data-testid="playback-note"
-        data-state={plan.state}
-      >
-        <p class="flex items-start gap-2 text-body text-fg-1">
-          <Icon
-            name={plan.state === 'preparing' || plan.state === 'not_started'
-              ? 'loader-circle'
-              : 'triangle-alert'}
-            size={16}
-            class="mt-0.5 shrink-0 {plan.state === 'preparing' ? 'animate-spin' : ''}"
-          />
-          <span data-testid="playback-note-text">{plan.note}</span>
-        </p>
-        {#if progress !== null}
-          <div
-            class="h-2 w-full overflow-hidden rounded-chip bg-surface-3"
-            role="progressbar"
-            aria-label="Part of the video that is ready"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={Math.round(progress * 100)}
-            data-testid="playback-progress"
-          >
-            <div class="h-full bg-accent" style:width="{progress * 100}%"></div>
-          </div>
-        {/if}
-        {#if controller.canRetry}
-          <div>
-            <Button
-              size="sm"
-              icon="refresh-cw"
-              class="touch:min-h-11"
-              data-testid="playback-retry"
-              onclick={() => controller.retry()}
-            >
-              Retry
-            </Button>
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <VideoPlayerPane
+      bind:this={pane}
+      {video}
+      {imageId}
+      bind:clampTo
+      ontime={(t) => (playhead = t)}
+      onmetadata={(m) =>
+        (loadedDuration = Number.isFinite(m.duration) ? m.duration : null)}
+    />
+    <AnalysisNote analysis={video.analysis} />
+    <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
   </section>
 
   <section class="flex min-w-0 flex-col gap-3" aria-label="Route">
@@ -237,8 +156,8 @@
           {track}
           t={playhead}
           {duration}
-          readyS={controller.clampTo}
-          onseek={(t) => void player?.seek(t)}
+          readyS={clampTo}
+          onseek={(t) => void pane?.seek(t)}
           onscrubstart={scrubStart}
           onscrubend={scrubEnd}
           onmoment={(m) => (moment = m)}

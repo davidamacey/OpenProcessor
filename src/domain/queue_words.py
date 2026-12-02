@@ -22,6 +22,7 @@ PAUSABLE_QUEUES: Final[tuple[str, ...]] = (
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
     TaskQueues.BACKUP,
+    TaskQueues.MEDIA_ANALYSE,
 )
 
 EXEMPT_KINDS: Final[frozenset[str]] = frozenset(
@@ -35,6 +36,7 @@ QUEUE_LABELS: Final[dict[str, str]] = {
     TaskQueues.MEDIA_TRANSCODE: 'Videos: convert',
     TaskQueues.MEDIA_RENDER: 'Movies and music',
     TaskQueues.BACKUP: 'Backups',
+    TaskQueues.MEDIA_ANALYSE: 'Videos: analysis',
 }
 
 COUNT_LABELS: Final[dict[str, str]] = {

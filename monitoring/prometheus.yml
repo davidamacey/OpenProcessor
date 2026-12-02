@@ -33,6 +33,17 @@ scrape_configs:
       - source_labels: [__meta_dns_name]
         target_label: service
 
+  # The video engines (profiles video and video-second-gpu): op_video_engine_* series. One target per
+  # engine service; a stopped profile is a down target.
+  - job_name: 'video-engine'
+    dns_sd_configs:
+      - names: ['video-engine-0', 'video-engine-1']
+        type: A
+        port: 8002
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        target_label: service
+
   # The Python API (the service api-py, port 4613, not published): http_request_duration_seconds of
   # every request it answers, which is every request the Rust front forwards.
   - job_name: 'api'

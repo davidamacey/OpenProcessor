@@ -269,6 +269,9 @@ COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 # imports.
 COPY --chown=appuser:appuser export/ ./export/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
+# The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
+# derives this from the imports).
+COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_media.py ./scripts/bench/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
@@ -740,6 +743,9 @@ COPY --chown=appuser:appuser alembic.ini ./alembic.ini
 # `./openprocessor backup restore --offline` runs scripts.backup.restore in backup-worker.
 COPY --chown=appuser:appuser scripts/backup/ ./scripts/backup/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
+# The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
+# derives this from the imports).
+COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_media.py ./scripts/bench/
 # `openprocessor places install` (and the installer) fetch and load the GeoNames place data here.
 COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/fetch_geonames.py ./scripts/library/
 # `openprocessor faces purge`, `ocr purge` and `identity-text purge` run these in this image.

@@ -1,8 +1,10 @@
 """The reads behind a library video's detail, file and track routes, and the videos along a track.
 Every function takes a session inside ``project_tx``; the list is paged by a served keyset cursor.
 
-- a video by its wire id: ``uq_library_videos_video_id`` (``project_id``, ``video_id``); a trashed video is
-  not found (the trash's own reads are :mod:`src.db.repos.library_media_trash`);
+- a video by its image id: ``uq_photos_image_id`` (``project_id``, ``image_id``), then ``uq_library_videos_photo``
+  and the photo's state by primary key; a trashed video (its ``photo_state.trashed_at``) is not found. This is the
+  one resolver of every video route: the locked-folder rule of chapter 13 is one more conjunct of
+  :data:`_LIVE`;
 - a video's embedded tracks: ``ix_media_tracks_video``;
 - the GPX tracks covering a video's time, read only when it has no embedded track: ``ix_media_tracks_start``;
 - the points of those tracks: ``ix_media_track_points_time`` (``track_key``, ``t_utc``);
@@ -41,24 +43,30 @@ ALONG_SORT = sort_spec(
 COVERING_MAX = 5
 
 _VIDEO = (
-    'v.video_key, v.video_id, v.path, v.source_state, v.size_bytes, v.duration_s, v.start_utc, '
+    'v.video_key, v.photo_key, ph.image_id, v.path, v.source_state, v.size_bytes, v.duration_s, v.start_utc, '
     'v.end_utc, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
     "v.width, v.height, v.rotation_deg, v.frame_rate, v.capture ->> 'taken_local' AS taken_local"
 )
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'
 
 
-async def video_by_id(
-    session: AsyncSession, project_id: uuid.UUID, video_id: uuid.UUID
+_LIVE = 'ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL'
+"""A video a route may answer: this library's, and not in the trash."""
+
+
+async def video_by_image_id(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
 ) -> dict[str, Any] | None:
     """The video with the columns the detail, file and track routes need, or ``None``."""
     row = (
         await session.execute(
             text(
-                f'SELECT {_VIDEO} FROM library_videos v '  # nosec B608  fixed column list
-                'WHERE v.project_id = :project AND v.video_id = :video_id AND v.trashed_at IS NULL'
+                f'SELECT {_VIDEO} FROM photos ph '  # nosec B608  fixed column list
+                'JOIN photo_state s ON s.photo_key = ph.photo_key '
+                'JOIN library_videos v ON v.photo_key = ph.photo_key '
+                f'WHERE {_LIVE}'
             ),
-            {'project': project_id, 'video_id': video_id},
+            {'project': project_id, 'image_id': image_id},
         )
     ).first()
     return None if row is None else dict(row._mapping)
@@ -138,7 +146,7 @@ async def track_points(
 
 def _along_where(keyset_sql: str) -> str:
     return (
-        'v.project_id = :project AND v.trashed_at IS NULL AND v.start_utc >= :earliest '
+        'v.project_id = :project AND vs.trashed_at IS NULL AND v.start_utc >= :earliest '
         'AND v.start_utc <= :track_end '
         'AND v.end_utc >= :track_start' + (f' AND {keyset_sql}' if keyset_sql else '')
     )
@@ -172,8 +180,10 @@ async def videos_along(
     where = ' AND '.join([_along_where(keyset.sql), *view])
     rows = await session.execute(
         text(
-            f'SELECT v.video_id, v.path, v.start_utc, v.duration_s, {ALONG_SORT.select_list()} '  # nosec B608  fixed column list and the sort's own text
-            f'FROM library_videos v WHERE {where} '
+            f'SELECT vp.image_id, v.path, v.start_utc, v.duration_s, {ALONG_SORT.select_list()} '  # nosec B608  fixed column list and the sort's own text
+            'FROM library_videos v JOIN photos vp ON vp.photo_key = v.photo_key '
+            'JOIN photo_state vs ON vs.photo_key = v.photo_key '
+            f'WHERE {where} '
             f'ORDER BY {order_terms(ALONG_SORT)} LIMIT :limit'
         ),
         {
@@ -199,6 +209,7 @@ async def videos_along_total(
     where = ' AND '.join([_along_where(''), *view])
     statement = text(
         'SELECT count(*) FROM (SELECT 1 FROM library_videos v '  # nosec B608  fixed text
+        'JOIN photo_state vs ON vs.photo_key = v.photo_key '
         f'WHERE {where} LIMIT :cap) c'
     )
     counted = await scalar_in_budget(

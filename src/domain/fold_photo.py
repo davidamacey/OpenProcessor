@@ -9,7 +9,8 @@ the number of the photo's ``photo`` and ``media`` claims plus the withdraws nami
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
 blocked it) folds from ``None``: no time, so the undated bucket. ``utility_by_metadata`` is the rule of the
 file (:mod:`src.domain.utility_metadata`) over the facts the writer loads: it changes only when the file name, the
-size, the camera or the software does.
+size, the camera or the software does. ``media_kind`` is the photo's own (``photos.media_kind``, carried in the
+file facts): no claim changes it, and a rebuild reads it again.
 """
 
 from __future__ import annotations
@@ -68,6 +69,12 @@ def _text(stored: str | None) -> str | None:
     return stored or None
 
 
+def _utility_by_metadata(file: PhotoFileFacts) -> bool:
+    facts = dataclasses.asdict(file)
+    del facts['media_kind']  # the rule reads the file's name, size, camera and software only
+    return utility_by_metadata(**facts) is not None
+
+
 def fold_photo(
     capture: PhotoCaptureView | None,
     claims: Sequence[Claim],
@@ -114,6 +121,6 @@ def fold_photo(
         caption=base.caption if caption is None else _text(caption.caption),
         stack_pick_group=None if stack_pick is None else stack_pick.group_id,
         revision=len(claims),
-        utility_by_metadata=file is not None
-        and utility_by_metadata(**dataclasses.asdict(file)) is not None,
+        utility_by_metadata=file is not None and _utility_by_metadata(file),
+        media_kind='photo' if file is None else file.media_kind,
     )
