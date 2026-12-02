@@ -350,7 +350,7 @@ def _jobs(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(p)s, (ARRAY['library_places','library_render','library_people_assign'])[1 + mod(g, 3)], "
         "(ARRAY['library','media_render','library'])[1 + mod(g, 3)], "
         "CASE WHEN mod(g, 1000) = 0 THEN 'queued' WHEN mod(g, 50) = 0 THEN 'failed' ELSE 'completed' END, "
-        "interval '1 hour', CASE WHEN mod(g, 1000) = 0 THEN now() - interval '2 days' END, "
+        "interval '1 hour', 'test', CASE WHEN mod(g, 1000) = 0 THEN now() - interval '2 days' END, "
         "CASE WHEN mod(g, 1000) <> 0 THEN now() - g * interval '1 minute' END, "
         "now() - g * interval '1 minute' FROM generate_series(1, %(n)s) g",
         {'p': project, 'n': JOB_ROWS},
