@@ -44,6 +44,15 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.file_path.startswith('/curation/projects/')
 
 
+async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words(
+    world: World,
+) -> None:
+    got = await _detail()
+    assert got.analysis is not None
+    assert (got.analysis.state, got.analysis.windows_total) == ('waiting', 10)
+    assert got.analysis.words == 'Waiting to be analysed.'
+
+
 async def test_a_ninety_degree_clip_is_taller_than_wide_and_says_so(world: World) -> None:
     world.video = video_row(rotation_deg=90)
     got = await _detail()

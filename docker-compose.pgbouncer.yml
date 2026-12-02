@@ -88,6 +88,7 @@ services:
   library-worker: *pooled
   media-remux-worker: *pooled
   media-transcode-worker: *pooled
+  media-analyse-worker: *pooled
   library-render: *pooled
   curation-auto-label-worker: *pooled
   curation-assist-loop-worker: *pooled

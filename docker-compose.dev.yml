@@ -133,6 +133,12 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
+  media-analyse-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
   # The render worker's image builds from its own Dockerfile (it pins the Beat This! checkpoint hash);
   # src is mounted for hot reload as in the other workers.
   library-render:

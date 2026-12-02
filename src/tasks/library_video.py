@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
-from src.services.library.video import cache_job, remux, transcode
+from typing import TYPE_CHECKING, Any
+
+from src.services.library.video import analysis_copy, cache_job, remux, transcode
 from src.tasks.runtime.register import register_job
+
+
+if TYPE_CHECKING:
+    from src.tasks.runtime.context import JobContext
+
+
+async def _transcode(ctx: JobContext) -> dict[str, Any]:
+    """The transcode kind makes the HLS version a person plays, or, for ``mode: analysis``, the progressive copy
+    the video engine reads."""
+    if ctx.params.get('mode') == analysis_copy.MODE:
+        return await analysis_copy.run(ctx)
+    return await transcode.run(ctx)
 
 
 register_job('library_video_remux', remux.run)
 register_job('library_video_cache', cache_job.run)
-register_job('library_video_transcode', transcode.run)
+register_job('library_video_transcode', _transcode)

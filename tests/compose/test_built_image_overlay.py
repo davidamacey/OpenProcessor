@@ -98,3 +98,4 @@ def test_the_built_overlay_runs_the_media_workers_from_the_media_image() -> None
     )
     for name in ('media-remux-worker', 'media-transcode-worker'):
         assert cfg[name]['image'] == 'op-local/openprocessor-media:x1', name
+    assert cfg['media-analyse-worker']['image'] == 'op-local/openprocessor-api:x1'

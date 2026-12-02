@@ -322,7 +322,9 @@ def test_a_window_holds_at_most_the_sampled_frames_of_its_media_time() -> None:
     assert n.WINDOW_MAX_S / n.SAMPLE_EVERY_S <= n.WINDOW_MAX_FRAMES
 
 
-def test_the_video_analysis_router_module_is_mounted_and_holds_no_route_yet() -> None:
+def test_the_video_analysis_router_module_is_mounted_and_holds_the_routes_of_the_lanes_that_landed() -> (
+    None
+):
     probe = (
         'import sys, src.routers.curation as p; '
         'from src.routers.curation._common import router; '
@@ -337,4 +339,10 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_no_route_yet() ->
         timeout=120,
         cwd=Path(__file__).resolve().parents[2],
     )
-    assert done.stdout.split('\n')[:2] == ['True', '[]']
+    assert done.stdout.split('\n')[:2] == ['True', "['/library/videos/analyse']"]
+
+
+def test_a_video_the_engine_failed_three_times_is_a_refusal_with_its_own_words() -> None:
+    assert 'video_engine_failed' in get_args(wire.VideoRefusal)
+    assert video_words.REFUSAL_WORDS['video_engine_failed']
+    assert set(get_args(wire.VideoRefusal)) == set(video_words.REFUSAL_WORDS)

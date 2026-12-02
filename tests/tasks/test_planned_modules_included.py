@@ -28,6 +28,7 @@ TASK_FAMILIES = (
     'b4_project',
     'beat_schedule',
     'library_video',
+    'library_video_analyse',
     'library_people',
     'library_scan',
     'library_erasure',

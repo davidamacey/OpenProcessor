@@ -30510,7 +30510,8 @@
                   "video_codec",
                   "video_too_long",
                   "video_too_large",
-                  "video_corrupt"
+                  "video_corrupt",
+                  "video_engine_failed"
                 ],
                 "type": "string"
               },

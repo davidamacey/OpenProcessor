@@ -174,9 +174,9 @@ def drop_scratch_file(store: Store, path: Path) -> None:
         remove_inside(path)
 
 
-def _local_source(store: Store, playable: repo.JobPlayable) -> Path:
+def _local_source(store: Store, path: str) -> Path:
     try:
-        src = store.local_path_for(playable.path)
+        src = store.local_path_for(path)
     except (RootNotConfiguredError, ValueError, OSError):
         raise failure('source_unreadable') from None
     if not src.is_file():
@@ -192,8 +192,8 @@ def _fetch_source(store: Store, key: str, folder: Path) -> Path:
 
 
 @asynccontextmanager
-async def source_file(store: Store, playable: repo.JobPlayable) -> AsyncIterator[Path]:
-    """The local file of the original a job reads.
+async def source_file(store: Store, path: str, source_state: str) -> AsyncIterator[Path]:
+    """The local file of the original a job reads, from its ``path`` and the video row's ``source_state``.
 
     A ``source/...`` original, or a ``store/...`` one on a folder, is read in place. A ``store/...``
     original in a bucket is fetched into a scratch folder this job owns, which is removed on exit
@@ -204,18 +204,18 @@ async def source_file(store: Store, playable: repo.JobPlayable) -> AsyncIterator
             ``out_of_space`` (as ``OSError`` ``ENOSPC``, mapped by :func:`execute`) when the volume
             cannot hold the fetched copy.
     """
-    if playable.source_state != 'present':
+    if source_state != 'present':
         raise failure('source_unreadable')
     try:
-        in_bucket = parse_key(playable.path).root == STORE_ROOT and store.remote(STORE_ROOT)
+        in_bucket = parse_key(path).root == STORE_ROOT and store.remote(STORE_ROOT)
     except ValueError:
         raise failure('source_unreadable') from None
     if not in_bucket:
-        yield await asyncio.to_thread(_local_source, store, playable)
+        yield await asyncio.to_thread(_local_source, store, path)
         return
     async with scratch_folder('video-source') as folder:
         try:
-            src = await asyncio.to_thread(_fetch_source, store, playable.path, folder)
+            src = await asyncio.to_thread(_fetch_source, store, path, folder)
         except FileNotFoundError:
             raise failure('source_unreadable') from None
         yield src

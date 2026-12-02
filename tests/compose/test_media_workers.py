@@ -187,3 +187,44 @@ def test_the_harness_runs_both_workers_on_the_harness_image_with_no_gpu() -> Non
     for name, queue in WORKERS.items():
         assert 'deploy' not in services[name]
         assert services[name]['healthcheck']['test'][-1] == queue
+
+
+ANALYSE = 'media-analyse-worker'
+
+
+def test_the_analysis_worker_receives_every_setting_of_the_worker_that_runs_the_ingest_process_call() -> (
+    None
+):
+    """The analysis job calls the photo engine like ingest does, so it needs the same storage, database,
+    queue, encoder and Triton settings: the jobs worker is the one the ingest kinds route to."""
+    from src.config.job_kinds import KINDS
+
+    ingest_queue = KINDS['bulk_ingest_run'].queue
+    ingest = next(n for n in _consumers(_services(), ingest_queue))
+    services = _services()
+
+    def names(service: dict[str, Any]) -> set[str]:
+        return set(env(service))
+
+    # what only the jobs worker's own work needs: the API loopback of the bulk run, the training-card map and the arbiter
+    own = {
+        'OP_API_LOOPBACK_URL',
+        'OP_TRAIN_GPU_ORDER',
+        'OP_GPU_ARBITER_CONTAINERS',
+        'OP_DB_VECTOR_PASSWORD_FILE',
+    }
+    missing = names(services[ingest]) - own - names(services[ANALYSE])
+    assert missing == set()
+    assert 'env_file' in services[ANALYSE]
+    assert {'OP_CORE_ENCODER', 'OP_STORAGE_URL', 'OP_DB_HOST', 'TRITON_URL'} <= names(
+        services[ANALYSE]
+    )
+
+
+def test_the_analysis_worker_has_no_gpu_no_profile_and_the_store_read_write() -> None:
+    service = _services()[ANALYSE]
+    assert 'profiles' not in service
+    assert 'devices' not in str(service.get('deploy', {}))
+    assert _queues(service) == {TaskQueues.MEDIA_ANALYSE}
+    assert QUEUE_PROFILE[TaskQueues.MEDIA_ANALYSE] == 'core'
+    assert mounts(service)['/data/store']['read_only'] is False

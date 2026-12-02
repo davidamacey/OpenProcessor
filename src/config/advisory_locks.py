@@ -78,3 +78,6 @@ LIBRARY_HEALTH_NIGHTLY = 90
 # lane L-TP; the job itself is one at a time by its exclusive group). 94 to 96 and 110 are taken by the other
 # chapters' lines; 97 is the first free number above them, and 100 is left unused.
 LIBRARY_VIDEO_PREPARE = 97
+# pg_try_advisory_xact_lock(103, 0): the one-minute tick that queues the video analysis jobs the engines can take
+# (chapter 14, lane L-VI2; the jobs themselves are one at a time per video by their exclusive group).
+LIBRARY_VIDEO_DISPATCH = 103

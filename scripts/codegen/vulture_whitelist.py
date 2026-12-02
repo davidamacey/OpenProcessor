@@ -261,10 +261,7 @@ _.STORYBOARD_EVERY_S  # src/domain/video_analysis.py: seconds between storyboard
 _.STORYBOARD_MAX_TILES  # src/domain/video_analysis.py: most storyboard tiles per video: first caller lane L-TP (chapter 14); entry removed by that lane
 _.STORYBOARD_TILE_WIDTH_PX  # src/domain/video_analysis.py: width of a storyboard tile: first caller lane L-TP (chapter 14); entry removed by that lane
 _.STORYBOARD_SHEET_TILES  # src/domain/video_analysis.py: tiles in one storyboard sheet: first caller lane L-TP (chapter 14); entry removed by that lane
-_.WINDOW_MAX_S  # src/domain/video_analysis.py: most media seconds in one analysis window: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: most sampled frames in one analysis window: first caller lane L-VI2 (chapter 14); entry removed by that lane
-_.MAX_DURATION_S  # src/domain/video_analysis.py: longest video analysed: first caller lane L-VI2 (chapter 14); entry removed by that lane
-_.MAX_FRAME_SIDE_PX  # src/domain/video_analysis.py: largest frame side analysed: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: share of damaged frames that refuses a window: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: most face crops kept per sampled frame: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: width of a face crop of a video face: first caller lane L-VI2 (chapter 14); entry removed by that lane

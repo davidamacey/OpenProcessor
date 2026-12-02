@@ -13,6 +13,7 @@ Runs, in order:
 * ``derived_key_cases.py``          -> ``contracts/json/derived_key_cases.json``
 * ``retired_env_contract.py``       -> ``contracts/json/retired_env.json``
 * ``front_routes_contract.py``      -> ``contracts/json/front_routes.json``
+* ``video_engine_stubs.py``         -> ``src/clients/_video_engine_pb/`` (the video engine's gRPC stubs)
 
 Usage:
 
@@ -59,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     derived_rc = _load('derived_key_cases').main(flag)
     retired_rc = _load('retired_env_contract').main(flag)
     front_rc = _load('front_routes_contract').main(flag)
-    return 1 if region_rc or api_rc or derived_rc or retired_rc or front_rc else 0
+    stubs_rc = _load('video_engine_stubs').main(flag)
+    return 1 if region_rc or api_rc or derived_rc or retired_rc or front_rc or stubs_rc else 0
 
 
 if __name__ == '__main__':

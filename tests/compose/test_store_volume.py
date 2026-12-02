@@ -29,6 +29,7 @@ PYTHON_SERVICES = (
     'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'media-analyse-worker',
     'library-render',
     'curation-detection-worker',
     'curation-vlm-worker',
@@ -38,8 +39,15 @@ PYTHON_SERVICES = (
     'curation-trainer',
 )
 # The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
-# and the prepared video versions (kind `video`) of the two media workers.
-STORE_WRITERS = ('api-py', 'curation-trainer', 'media-remux-worker', 'media-transcode-worker')
+# and the prepared video versions (kind `video`) of the two media workers; the analysis worker keeps the stills
+# of a video's faces and poster under the same kind.
+STORE_WRITERS = (
+    'api-py',
+    'curation-trainer',
+    'media-remux-worker',
+    'media-transcode-worker',
+    'media-analyse-worker',
+)
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 

@@ -1,0 +1,206 @@
+"""One still of a video through the photo engine: the library's plan on the still's JPEG (the same models and
+both encoders), the faces, text and quality read the way a photo's are (``ingest_library``).
+
+The video engine decodes and samples; this module only sends each still it was given to the photo engine and
+shapes the answer for the window store. Python opens no picture: the JPEG bytes go to the engine as they came.
+A still whose analysis fails after the engine call's own retries (``frame_engine.process``) is a
+:class:`StillFailure`: the window stores its frame without a vector, faces or text, and the job counts it. An
+engine that is down is not a failed still: it raises :class:`PhotoEngineDownError` so the window is not stored
+empty.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.clients import frame_engine
+from src.core.exceptions import EngineUnavailableError
+from src.core.logging import get_logger
+from src.db.repos.video_frames import FaceWrite, frame_time
+from src.domain import frame_engine_wire as wire
+from src.domain.derived_keys import RENDITIONS, rendition_file_name
+from src.services import engine_inference
+from src.services.curation.ingest_gpu_decode import GRID_RENDITION, EngineFailure, call_engine
+from src.services.curation.ingest_library import (
+    LibraryAnalysers,
+    LibraryPhoto,
+    library_answer,
+    library_rows,
+)
+from src.services.library.people.face_switch import faces_on
+from src.utils.upstream_errors import UpstreamError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.domain.processing_plan import Branch
+    from src.domain.quality_signals import QualityValues
+    from src.domain.video_track_join import Box
+    from src.services.library.settings import LibraryValues
+
+logger = get_logger(__name__)
+
+#: The photo engine's whole budget for one still: a worker's long default (``frame_engine.DEADLINE_SECONDS``).
+STILL_DEADLINE_S = frame_engine.DEADLINE_SECONDS
+
+
+class PhotoEngineDownError(RuntimeError):
+    """Every still of a window failed because the photo engine did not answer: a retry can fix it."""
+
+
+def still_plan(values: LibraryValues) -> wire.EnginePlan:
+    """The library's plan for a still: the whole-frame vector of the deployment's encoder, the faces with their
+    vectors unless the library or the deployment has face recognition off, the text and the quality signals. No
+    object detector: the objects come from the video engine's tracker."""
+    branches: list[Branch] = ['embed_frame', 'ocr', 'signals']
+    if faces_on(values):
+        branches += ['faces', 'face_embed']
+    return engine_inference.engine_plan(branches)
+
+
+def frame_quality(sharpness: float, exposure: float) -> float:
+    """The quality of a still for choosing a poster: its sharpness (Laplacian variance) less the share of
+    its pixels that are too dark or too bright. Larger is better; only comparisons within a video matter."""
+    return sharpness * (1.0 - min(max(exposure, 0.0), 1.0))
+
+
+def frame_image_id(video_image_id: uuid.UUID, t_s: float) -> str:
+    """A 32-hex id for one frame of a video, derived from the video's id and the frame's time, so the face
+    ids built from it (``ingest_library.face_id_of``) are the same on a repeated window and differ per frame."""
+    return uuid.uuid5(video_image_id, f'frame:{round(frame_time(t_s) * 1000)}').hex
+
+
+@dataclass(frozen=True)
+class StillAnalysis:
+    """What the photo engine found in one still."""
+
+    vector: Sequence[float]
+    quality: float | None
+    faces: Sequence[FaceWrite]
+    face_boxes: Sequence[Box]
+    text_lines: Sequence[dict[str, object]]
+
+
+@dataclass(frozen=True)
+class StillFailure:
+    """A still the photo engine could not analyse; its frame is stored with no analysis."""
+
+    reason: str
+
+
+class StillAnalyser:
+    """Analyses the stills of one video with one plan and the analysers of one library."""
+
+    def __init__(
+        self,
+        values: LibraryValues,
+        *,
+        video_image_id: uuid.UUID,
+        photo_key: int,
+        face_analyser: int,
+        text_analyser: int,
+    ) -> None:
+        self._plan = still_plan(values)
+        self._faces_on = faces_on(values)
+        self._video = video_image_id
+        self._photo_key = photo_key
+        self._analysers = LibraryAnalysers(face_analyser, text_analyser, grouping=0, signals=None)
+
+    async def analyse(self, jpeg: bytes, t_s: float) -> StillAnalysis | StillFailure:
+        """The still's analysis, or why it has none.
+
+        Raises:
+            PhotoEngineDownError: never from one still; :func:`raise_if_down` reads the window's failures.
+        """
+        try:
+            eng = await engine_inference.run(jpeg, self._plan, deadline_s=STILL_DEADLINE_S)
+            vector = engine_inference.frame_vector(eng).tolist()
+        except EngineUnavailableError as exc:
+            return StillFailure(f'engine_unavailable: {exc}')
+        except (engine_inference.ImageRejectedError, UpstreamError) as exc:
+            logger.warning('video_still_failed', t_s=t_s, error=type(exc).__name__)
+            return StillFailure(type(exc).__name__)
+        answer = library_answer(eng.answer, eng.width, eng.height, faces_on=self._faces_on)
+        values = answer.signals
+        photo = LibraryPhoto(
+            self._photo_key,
+            frame_image_id(self._video, t_s),
+            eng.width,
+            eng.height,
+            dataclasses.replace(answer, signals=None),
+        )
+        rows = library_rows([photo], self._analysers)
+        boxes = [tuple(box) for box in (answer.faces or {}).get('face_boxes', [])]
+        return StillAnalysis(
+            vector=vector,
+            quality=None if values is None else frame_quality(values.sharpness, values.exposure),
+            faces=[FaceWrite(row, None, rows.vectors[row['face_id']]) for row in rows.faces],
+            face_boxes=boxes,
+            text_lines=rows.text.get(self._photo_key, []),
+        )
+
+
+@dataclass(frozen=True)
+class PosterResult:
+    """What the photo engine made of the poster still: its renditions are written to the store, and this is
+    what the video's own rows keep: the whole-frame vector, the quality signals, the placeholder and the
+    grid thumbnail's name."""
+
+    vector: Sequence[float]
+    signals: QualityValues | None
+    thumbhash: bytes | None
+    aspect: float
+    grid_key: str | None
+
+
+async def poster(
+    jpeg: bytes, *, project_key: int, image_id: uuid.UUID, deadline_s: float = STILL_DEADLINE_S
+) -> PosterResult | None:
+    """The poster still through the photo engine with the three renditions written under the video's id (the
+    miss path of a thumbnail reads them back), its vector and its signals; ``None`` when the engine refused
+    the picture."""
+    from src.app.resources import get_frame_engine_pool
+
+    derived = wire.DerivedSpec(
+        project_key=project_key,
+        image_id=image_id.hex,
+        renditions=tuple(r.name for r in RENDITIONS),
+    )
+    plan = engine_inference.engine_plan(['embed_frame', 'signals'])
+    answer = await call_engine(
+        get_frame_engine_pool(),
+        jpeg,
+        plan,
+        caller='video_poster',
+        derived=derived,
+        tolerate=frozenset({'signals'}),
+        deadline_s=deadline_s,
+    )
+    if isinstance(answer, EngineFailure):
+        logger.warning('video_poster_failed', reason=answer.reason)
+        return None
+    width, height = (int(v) for v in answer.outputs[wire.SIZE])
+    eng = engine_inference.Engine(answer, width, height)
+    names = {bytes(n).decode() for n in answer.outputs.get(wire.DERIVED_NAMES, [])}
+    grid = rendition_file_name(GRID_RENDITION)
+    hashes = answer.outputs.get(wire.THUMBHASH)
+    return PosterResult(
+        vector=engine_inference.frame_vector(eng).tolist(),
+        signals=library_answer(answer, width, height, faces_on=False, text_on=False).signals,
+        thumbhash=bytes(hashes[0]) if hashes is not None and len(hashes) else None,
+        aspect=width / height,
+        grid_key=grid if grid in names else None,
+    )
+
+
+def raise_if_down(results: Sequence[StillAnalysis | StillFailure]) -> None:
+    """Raise :class:`PhotoEngineDownError` when the window had stills and every one failed because the photo
+    engine was unavailable; a window of other failures (a bad JPEG) is stored without analysis."""
+    if results and all(
+        isinstance(r, StillFailure) and r.reason.startswith('engine_unavailable') for r in results
+    ):
+        raise PhotoEngineDownError(results[0].reason)  # type: ignore[union-attr]  # all are failures

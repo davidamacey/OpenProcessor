@@ -40,6 +40,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import Queues, QueueStage, QueueState
 from src.services.jobs.blockers import QUEUE_PAUSED
 from src.services.jobs.service import pause_job, start_job
+from src.services.library.video.dispatch import video_backlog
 from src.services.rejections import rejection
 
 
@@ -107,11 +108,13 @@ async def read_queues(
         waiting = await session.run_sync(
             lambda s: stage_repo.open_counts(s, project, [st.ledger_kind for st in STAGES])
         )
+        backlog = await video_backlog(session, project)
     return Queues(
         queues=_states(controls, counts),
         stages=_stages(waiting),
         count_labels=dict(COUNT_LABELS),
         sentence=sentence,
+        video_backlog=backlog,
     )
 
 

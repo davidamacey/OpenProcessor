@@ -26,6 +26,7 @@
     "LIBRARY_STATISTICS_NIGHTLY": 91,
     "LIBRARY_TODAY_PICK": 80,
     "LIBRARY_TRASH_EXPIRE": 30,
+    "LIBRARY_VIDEO_DISPATCH": 103,
     "LIBRARY_VIDEO_PREPARE": 97,
     "LIBRARY_ZIP_EXPIRE": 93,
     "MIGRATE": 2,
@@ -1191,6 +1192,24 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.library_organise.trash_expire"
+    },
+    {
+      "auto_resume": false,
+      "exclusive_group": "library_video_analyse",
+      "exclusive_scope": "image_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2700,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 21600,
+      "name": "library_video_analyse",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "media_analyse",
+      "runtime": "python",
+      "slice_s": 1800,
+      "soft_limit_s": 2400,
+      "task_name": "op.library_video.analyse"
     },
     {
       "auto_resume": false,

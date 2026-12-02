@@ -10,6 +10,8 @@ pydantic-settings==2.16.3  # Pydantic v2 settings management
 # YOLO and Triton
 ultralytics==8.4.220  # exact, and the same release in every image (API, export, trainer): the export head changed inside 8.4.x (#447), so a range lets builds differ; keep requirements-test.txt, pyproject.toml and docker/trainer/Dockerfile (ULTRALYTICS_VERSION) on it (tests/test_requirements_contract.py)
 tritonclient[all]==2.75.0
+grpcio==1.84.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
+protobuf==6.33.6  # the generated stubs' runtime; onnx, onnxruntime and opensearch-protobufs need protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
 
 # ONNX runtime stack. The engine-build toolchain (TensorRT, ModelOpt, onnxsim, ...) is NOT here:
 # it ships only in the export image (requirements-export.txt).
