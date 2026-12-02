@@ -412,5 +412,12 @@ def test_a_box_on_an_unknown_photo_or_for_an_unknown_person_is_404(
     with pytest.raises(RequestRejectedError) as nobody:
         _draw(world, monkeypatch, n=1, found=True, person_id=str(uuid.uuid4()))
     assert nobody.value.status_code == 404
-    assert world.sql('SELECT count(*) FROM faces')[0][0] == 0
-    assert world.sql("SELECT count(*) FROM label_operations WHERE kind = 'face_draw'")[0][0] == 0
+    # the module's database holds the faces of its earlier tests: count this library's own
+    assert world.sql('SELECT count(*) FROM faces WHERE project_id = %s', world.project)[0][0] == 0
+    assert (
+        world.sql(
+            "SELECT count(*) FROM label_operations WHERE project_id = %s AND kind = 'face_draw'",
+            world.project,
+        )[0][0]
+        == 0
+    )

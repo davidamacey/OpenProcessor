@@ -666,6 +666,8 @@ def test_a_new_data_set_version_replaces_the_points_and_a_policy_change_removes_
 def test_loading_a_data_set_replaces_the_points_and_reopens_the_places_of_every_library(
     w, tmp_path: Path
 ) -> None:
+    # no set loaded yet: the module's earlier tests leave theirs behind
+    w.sql('DELETE FROM geo_points')
     key = _located(w, 1, 48.8610, 2.3380)
     _batch(w, [key], 'store', None)
     assert _ledger(w, key) == 'done'

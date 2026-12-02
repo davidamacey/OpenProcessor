@@ -633,7 +633,9 @@ def test_the_report_serves_open_then_everything_by_keyset_with_the_served_words(
         _set(w, n, f'source/photos/{n}.jpg', b'x' * n)
     front = Front({f'source/photos/{n}.jpg': b'y' for n in range(1, 6)})
     _db_run(w, front)
-    first_key = w.sql('SELECT min(finding_key) FROM library_health_findings')[0][0]
+    first_key = w.sql(
+        'SELECT min(finding_key) FROM library_health_findings WHERE project_id = %s', w.project
+    )[0][0]
 
     async def read(everything: bool, cursor: str | None, limit: int) -> Any:
         with w.bound():
