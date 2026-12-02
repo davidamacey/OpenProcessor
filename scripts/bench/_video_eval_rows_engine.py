@@ -87,6 +87,7 @@ if TYPE_CHECKING:
 ENGINE_POLL_S = 5.0
 TRANSCRIPT_WORD_SLACK_S = 2.0  # "the moment within 2 s"
 TRANSCRIPT_CLIPS = 3
+ENGINE_SERVICES = ('video-engine-0', 'video-engine-1')
 OT_NOT_FOUND = 404
 OT_TOKEN_ENV = 'OP_EVAL_TRANSCRIBE_TOKEN'  # nosec B105  the name of an environment variable
 TERMINAL_ANALYSIS = frozenset({'done', 'refused'})
@@ -142,27 +143,61 @@ def read_all(ctx: Ctx) -> Counters:
 # --- GPU process lists --------------------------------------------------------------------------------------------
 
 
-def parse_gpu_processes(gpus_csv: str, apps_csv: str) -> dict[int, int]:
-    """Compute processes per GPU index from two ``nvidia-smi --format=csv,noheader`` answers.
+def parse_gpu_processes(gpus_csv: str, apps_csv: str) -> dict[int, list[int]]:
+    """Compute process ids per GPU index from two ``nvidia-smi --format=csv,noheader`` answers.
 
     ``gpus_csv`` is ``--query-gpu=index,gpu_bus_id`` and ``apps_csv`` is ``--query-compute-apps=gpu_bus_id,pid``."""
     index_of = {}
     for line in gpus_csv.strip().splitlines():
         index, _, bus = line.partition(',')
         index_of[bus.strip()] = int(index)
-    counts = dict.fromkeys(index_of.values(), 0)
+    pids: dict[int, list[int]] = {i: [] for i in index_of.values()}
     for line in apps_csv.strip().splitlines():
-        bus = line.partition(',')[0].strip()
-        if bus in index_of:
-            counts[index_of[bus]] += 1
-    return counts
+        bus, _, pid = line.partition(',')
+        if bus.strip() in index_of:
+            pids[index_of[bus.strip()]].append(int(pid))
+    return pids
 
 
-def nvidia_smi_processes() -> dict[int, int]:
-    """The compute processes of every GPU, from ``nvidia-smi`` (bounded; the real run's default)."""
+def nvidia_smi_processes() -> dict[int, list[int]]:
+    """The compute process ids of every GPU, from ``nvidia-smi`` (bounded; the real run's default)."""
     gpus = _smi(['--query-gpu=index,gpu_bus_id', '--format=csv,noheader'])
     apps = _smi(['--query-compute-apps=gpu_bus_id,pid', '--format=csv,noheader'])
     return parse_gpu_processes(gpus, apps)
+
+
+def engine_pids_of(project: str) -> set[int]:
+    """Host pids of the video engine containers of compose project ``project`` (``docker top``; bounded).
+
+    GPU 1 belongs to another stack: only these pids count against the "never on GPU 1" bar."""
+    pids: set[int] = set()
+    for service in ENGINE_SERVICES:
+        ids = _docker(['compose', '-p', project, 'ps', '-q', service]).split()
+        for container in ids:
+            top = _docker(['top', container, '-eo', 'pid']).split()[1:]
+            pids.update(int(p) for p in top if p.isdigit())
+    return pids
+
+
+def _docker(args: list[str]) -> str:
+    done = subprocess.run(  # nosec B603 B607  fixed argv, no shell
+        ['docker', *args], capture_output=True, text=True, timeout=60, check=False
+    )
+    if done.returncode:
+        refuse(
+            f'docker {" ".join(args[:3])} failed ({done.returncode}): the engine processes cannot be listed'
+        )
+    return done.stdout
+
+
+def engine_processes_on(ctx: Ctx, gpu: int) -> int:
+    """Processes of this stack's video engine on ``gpu`` (a foreign process there is not counted)."""
+    if ctx.engine_pids is None and not ctx.compose_project:
+        refuse(
+            'the engine row needs --compose-project (the stack under test) to tell its processes from foreign ones'
+        )
+    mine = ctx.engine_pids() if ctx.engine_pids else engine_pids_of(str(ctx.compose_project))
+    return len(set((ctx.gpu_processes or nvidia_smi_processes)().get(gpu, [])) & mine)
 
 
 def _smi(args: list[str]) -> str:
@@ -228,7 +263,7 @@ def _wait_analysed(ctx: Ctx, ids: list[str]) -> int:
     deadline = ctx.clock() + JOB_TIMEOUT_S
     on_gpu1 = 0
     while True:
-        on_gpu1 = max(on_gpu1, (ctx.gpu_processes or nvidia_smi_processes)().get(FORBIDDEN_GPU, 0))
+        on_gpu1 = max(on_gpu1, engine_processes_on(ctx, FORBIDDEN_GPU))
         if _backlog_done(ctx, ids):
             return on_gpu1
         if ctx.clock() > deadline:

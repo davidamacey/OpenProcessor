@@ -301,6 +301,7 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         out=args.out,
         one_card=one_card_rates(args.one_card) if args.one_card else None,
         gpu_processes=nvidia_smi_processes,
+        compose_project=args.compose_project,
         licence_yes=args.licence_yes,
         transcribe_url=args.transcribe_url,
         transcribe_files=json.loads(args.transcribe_files.read_text())

@@ -94,7 +94,9 @@ class Ctx:
     out: Path | None = None
     one_card: dict[str, float] | None = None
     repo_root: Path = Path(__file__).resolve().parents[2]
-    gpu_processes: Callable[[], dict[int, int]] | None = None
+    gpu_processes: Callable[[], dict[int, list[int]]] | None = None
+    engine_pids: Callable[[], set[int]] | None = None
+    compose_project: str | None = None
     licence_yes: bool = False
     transcribe_url: str | None = None
     transcribe: Any = None

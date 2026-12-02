@@ -19,6 +19,7 @@ from tests.bench import _video_eval_fakes as fx
 
 
 REPO = Path(__file__).resolve().parents[2]
+ENGINE_PID = 777
 ENGINES = ('http://e0/metrics', 'http://e1/metrics')
 
 
@@ -94,7 +95,7 @@ def _engine_ctx(tmp_path: Path, wall_s: float, *, classes: tuple[str, ...] = ('h
         fetch.texts[url] = [_metrics(0)] + [_metrics(1000, host, 4)] * 40
     opts: dict[str, Any] = {
         'engine_metrics_urls': ENGINES, 'gpus': (0,), 'clock': lambda: next(ticks), 'load_average': lambda: load,
-        'gpu_processes': lambda: {0: 2, 1: gpu1, 2: 0}, 'sleep': lambda _s: None, 'repo_root': REPO,
+        'gpu_processes': lambda: {0: [11, 12], 1: [900, *([ENGINE_PID] * gpu1)], 2: []}, 'engine_pids': lambda: {11, 12, ENGINE_PID}, 'sleep': lambda _s: None, 'repo_root': REPO,
     }  # fmt: skip
     return fx.make_ctx(api, set_v, tmp_path, fetch=fetch, **(opts | kw))
 
@@ -115,6 +116,13 @@ def test_the_engine_row_reads_the_video_series_of_both_engines_and_passes_zero_h
 def test_a_host_frame_byte_fails_the_zero_copy_bar(tmp_path: Path) -> None:
     rows = {r['bar']: r for r in eng.row_engine(_engine_ctx(tmp_path, 360.0, host=4096.0))}
     assert rows[bars.HOST_FRAME_BYTES.name]['verdict'] == 'fail'
+
+
+def test_a_foreign_process_on_gpu_1_is_not_the_engine_and_passes(tmp_path: Path) -> None:
+    rows = {r['bar']: r for r in eng.row_engine(_engine_ctx(tmp_path, 360.0, gpu1=0))}
+    assert (
+        rows[bars.ENGINE_GPU1_PROCESSES.name]['verdict'] == 'pass'
+    )  # pid 900 is on GPU 1 and is not an engine
 
 
 def test_a_gpu_1_process_fails_the_run(tmp_path: Path) -> None:
@@ -194,7 +202,7 @@ def test_private_values_never_reach_the_printed_rows() -> None:
 def test_nvidia_smi_lists_become_process_counts_per_gpu_index() -> None:
     gpus = '0, 00000000:01:00.0\n1, 00000000:41:00.0\n2, 00000000:81:00.0\n'
     apps = '00000000:01:00.0, 111\n00000000:01:00.0, 112\n00000000:41:00.0, 200\n'
-    assert eng.parse_gpu_processes(gpus, apps) == {0: 2, 1: 1, 2: 0}
+    assert eng.parse_gpu_processes(gpus, apps) == {0: [111, 112], 1: [200], 2: []}
 
 
 def test_the_licence_row_before_the_owner_yes_wants_no_pushed_image_and_no_licence_file(
