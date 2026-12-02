@@ -489,3 +489,53 @@ def test_statement_23_the_duration_of_a_page_of_tiles_is_read_by_the_unique_phot
         'library_videos',
         'uq_library_videos_photo',
     )
+
+
+# --- the statements chapter 14 changes (lane L-VI1b): V13, V15 and V16 -------------------------
+
+
+def _own(statement: Any) -> str:
+    """A repository statement as the driver's ``%(name)s`` style, the text the product sends."""
+    return psycopg_style(statement.text)
+
+
+def test_v13_the_large_videos_list_walks_the_size_index_and_reads_each_trash_by_key(world) -> None:
+    from src.db.repos.library_cleanup import _VIDEOS
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'min_bytes': 0,
+        'cu_cap': 10_001,
+        'cu_up': 'store/%',
+        'cu_fold': 'source/%',
+    }
+    assert_plan(conn, bound, _own(_VIDEOS), 'library_videos', 'ix_library_videos_size')
+    assert_plan(conn, bound, _own(_VIDEOS), 'photo_state', 'pk_photo_state')
+
+
+def test_v15_the_statistics_read_the_videos_through_their_photo_state_index(world) -> None:
+    from src.db.repos.library_statistics import SHOWN_VIDEOS_SQL, VIDEOS_SQL
+
+    conn, params = world
+    bound = {**params, 'project': params['p']}
+    assert_plan(conn, bound, _own(VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos')
+    assert_plan(conn, bound, _own(VIDEOS_SQL), 'library_videos', 'uq_library_videos_photo')
+    assert_plan(conn, bound, _own(SHOWN_VIDEOS_SQL), 'photo_state', 'ix_photo_state_videos')
+
+
+def test_v16_the_trash_counts_of_an_empty_read_the_trashed_photos_and_their_videos_by_index(
+    world,
+) -> None:
+    import datetime as dt
+
+    from src.db.repos.library_media_trash import _COUNTS
+    from src.db.repos.library_trash import _COUNTS as PHOTO_COUNTS, _EXPIRED
+
+    conn, params = world
+    bound = {**params, 'w': dt.datetime.now(dt.UTC), 'watermark': dt.datetime.now(dt.UTC)}
+    bound['cutoff'] = bound['w']
+    assert_plan(conn, bound, _own(_COUNTS), 'photo_state', 'ix_photo_state_trashed')
+    assert_plan(conn, bound, _own(PHOTO_COUNTS), 'photo_state', 'ix_photo_state_trashed')
+    assert_plan(conn, bound, _own(_EXPIRED), 'photo_state', 'ix_photo_state_trashed')

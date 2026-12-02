@@ -4,7 +4,9 @@ the running job, and a request never counts (the offline half; the database half
 from __future__ import annotations
 
 import datetime as dt
+import sys
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,6 +20,10 @@ from src.domain.storage_keys import make_key
 from src.domain.tallies import UNDATED_BUCKET
 from src.services.library import statistics
 from src.services.rejections import rejection
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+from _library_media_trash_seed import trash_photos
 
 
 PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
@@ -197,12 +203,22 @@ def test_the_job_counts_equal_the_counts_written_here(w: PeopleWorld) -> None:
             'VALUES (%s, %s, %s, %s, 1)',
             key, w.project, role, f'x/{role}/{key}',
         )  # fmt: skip
+    # a video is a photo of the video kind: the trash is its photo's, the timeline tally counts it as a photo
     for n, (size, trashed) in enumerate([(1000, False), (2000, False), (4000, True)]):
+        key = w.photo(6 + n)
         w.sql(
-            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, trashed_at) '
-            'VALUES (%s, %s, %s, %s, CASE WHEN %s THEN now() END)',
-            w.project, f'v{n}', f'v{n}.mp4', size, trashed,
+            "UPDATE photos SET media_kind = 'video', storage_key = %s, size_bytes = %s "
+            'WHERE photo_key = %s',
+            f'source/nas/v{n}.mp4', size, key,
         )  # fmt: skip
+        w.sql("UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", key)
+        w.sql(
+            'INSERT INTO library_videos (project_id, photo_key, content_key, path, size_bytes) '
+            'VALUES (%s, %s, %s, %s, %s)',
+            w.project, key, f'v{n}', f'v{n}.mp4', size,
+        )  # fmt: skip
+        if trashed:
+            trash_photos(w.project, [key])
     w.run(lambda s: store_photo_states(s, w.project, keys))
 
     async def count(session: Any) -> dict[str, Any]:

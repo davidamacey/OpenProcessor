@@ -2,7 +2,7 @@
 when the library's place cannot name it.
 
 Every surface of the exclusion view reads a yearly rule through the same days (``subject_days``), so a holiday rule
-that stores ``days`` is hidden in the photo list, the videos, the tracks and the hidden-set read exactly as the date
+that stores ``days`` is hidden in the photo list, the tracks (and so a video, which is a photo) and the hidden-set read exactly as the date
 rule of those days is; the date rule is the one the surfaces' database tests prove (``test_exclusion_surfaces.py``).
 """
 
@@ -49,7 +49,6 @@ def test_the_days_of_a_holiday_rule_are_the_days_it_stored() -> None:
 def test_a_holiday_rule_without_its_days_is_refused_not_guessed(subject: dict[str, Any]) -> None:
     for read in (
         lambda r, b: q.predicate(r, SCOPE, b),
-        lambda r, b: q.video_view_clauses([r], b),
         lambda r, b: q.track_view_clauses([r], SCOPE, b),
         lambda r, b: q.hidden_keys_sql([r], SCOPE, b),
     ):
@@ -64,9 +63,8 @@ def test_a_holiday_rule_is_the_date_rule_of_its_days_in_the_photo_predicate() ->
     assert list(date[1].values()) == [[101]]
 
 
-def test_a_holiday_rule_hides_the_same_videos_tracks_and_hidden_set_as_its_days() -> None:
+def test_a_holiday_rule_hides_the_same_tracks_and_hidden_set_as_its_days() -> None:
     reads = {
-        'videos': lambda r, b: q.video_view_clauses([r], b),
         'tracks': lambda r, b: q.track_view_clauses([r], SCOPE, b),
         'hidden set': lambda r, b: q.hidden_keys_sql([r], SCOPE, b),
     }

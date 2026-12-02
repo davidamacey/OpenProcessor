@@ -1,4 +1,4 @@
-"""A rescan keeps a person's trash decision: no automated writer clears or sets ``trashed_at`` (lane L-V4)."""
+"""A rescan keeps a person's trash decision: no automated writer clears or sets ``trashed_at`` (lane L-V4; a video's is its photo's, lane L-VI1b)."""
 
 from __future__ import annotations
 
@@ -51,13 +51,14 @@ async def test_a_changed_video_is_read_again_and_stays_in_the_trash(
     ctx = _Ctx(project)
     client = _Client(tracks=_read().tracks)
     assert (await _scan(ctx, client, project, 'store', [_entry(tmp_path, 'clip.mp4')])).videos == 1
-    assert _trashed(pg, 'library_videos', project) == [(True,)]
+    assert _trashed(pg, 'photo_state', project) == [(True,)]
     bigger = _entry(tmp_path, 'clip.mp4', size=8192)
     counts = await _scan(ctx, client, project, 'store', [bigger])
     assert counts.videos == 1, 'the changed file was read again'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         assert conn.execute(
-            'SELECT size_bytes, trashed_at IS NOT NULL FROM library_videos WHERE project_id = %s',
+            'SELECT v.size_bytes, s.trashed_at IS NOT NULL FROM library_videos v '
+            'JOIN photo_state s ON s.photo_key = v.photo_key WHERE v.project_id = %s',
             (project,),
         ).fetchall() == [(8192, True)]
 

@@ -2,7 +2,7 @@
 ``project_tx``; a list is paged by a served keyset cursor, never by ``OFFSET``.
 
 - the track list: ``ix_media_tracks_start`` (``project_id``, ``start_utc DESC``, ``track_key DESC``);
-- the tracks of the library map (count and box): the project prefix of ``ix_media_tracks_start`` and the trashed videos in ``ix_library_videos_trashed``;
+- the tracks of the library map (count and box): the project prefix of ``ix_media_tracks_start`` and the trashed videos by their photo state;
 - a track by its wire id: ``uq_media_tracks_track_id``; its video by the primary key of ``library_videos``;
 - a page of points: the primary key ``(track_key, seq)``;
 - the photos along a track: the GiST index ``ix_photo_state_location`` inside the track's box, then the

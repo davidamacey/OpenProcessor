@@ -287,7 +287,7 @@ async def read_track_videos(
             project_id,
             track_start=start,
             track_end=end,
-            view=view.videos,
+            view=view.on('v.photo_key'),
             view_params=view.params,
         )
     )
@@ -298,7 +298,7 @@ async def read_track_videos(
         track_end=end,
         after=None if state is None else state.after,
         limit=query.limit + 1,
-        view=view.videos,
+        view=view.on('v.photo_key'),
         view_params=view.params,
     )
     kept, next_cursor = split_rows(rows, reads.ALONG_SORT, query.limit, total.as_wire())

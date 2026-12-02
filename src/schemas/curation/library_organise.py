@@ -109,8 +109,9 @@ class TrashQuery(PageQuery):
 
     model_config = example(cursor=None, limit=100, kind='photo')
 
-    kind: Literal['photo', 'video', 'track'] = Field(
-        default='photo', description='The kind listed; a photo list is the default.'
+    kind: Literal['photo', 'track'] = Field(
+        default='photo',
+        description='The kind listed: photos (videos are photos) or GPS tracks; photos by default.',
     )
 
 

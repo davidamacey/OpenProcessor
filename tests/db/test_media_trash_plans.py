@@ -1,4 +1,5 @@
-"""Plans of the statements the trash of videos and GPS tracks runs (lane L-V4; pending the wave run: needs
+"""Plans of the statements the trash of GPS tracks runs, and the count of trashed videos an empty reads
+(lane L-V4; lane L-VI1b: a video is a photo, so only its count is here; pending the wave run: needs
 PostgreSQL 18 and the library of ``_library_media_trash_seed``: 100,000 videos and 10,000 tracks of 100
 points, 2 percent in the trash, beside a neighbour of the same size).
 
@@ -31,8 +32,8 @@ from src.db.session import async_session_factory, project_tx
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
-LARGE = {'library_videos', 'media_tracks', 'media_track_points'}
-VIDEO_INDEX, TRACK_INDEX = 'ix_library_videos_trashed', 'ix_media_tracks_trashed'
+LARGE = {'photo_state', 'library_videos', 'media_tracks', 'media_track_points'}
+PHOTO_TRASH_INDEX, TRACK_INDEX = 'ix_photo_state_trashed', 'ix_media_tracks_trashed'
 
 
 @pytest.fixture(scope='module')
@@ -42,8 +43,8 @@ def world(pg):
     ) as conn:
         project, _neighbour = seed.seed_plan_library(conn)
         video = conn.execute(
-            'SELECT video_key, video_id FROM library_videos WHERE project_id = %s '
-            'AND trashed_at IS NOT NULL ORDER BY video_key LIMIT 1',
+            'SELECT photo_key FROM photo_state WHERE project_id = %s '
+            "AND media_kind = 'video' AND trashed_at IS NOT NULL ORDER BY photo_key LIMIT 1",
             (project,),
         ).fetchone()
         track = conn.execute(
@@ -97,23 +98,17 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
     try:
         async with async_session_factory()() as session, project_tx(session, project):
             reads = [
-                ('video list', {VIDEO_INDEX}, repo.trash_page(session, project, repo.VIDEO, after=None, limit=101)),
-                ('video list, next page', {VIDEO_INDEX}, repo.trash_page(session, project, repo.VIDEO, after=after, limit=101)),
-                ('track list', {TRACK_INDEX}, repo.trash_page(session, project, repo.TRACK, after=None, limit=101)),
-                ('track list, next page', {TRACK_INDEX}, repo.trash_page(session, project, repo.TRACK, after=after, limit=101)),
-                ('video count', {VIDEO_INDEX}, repo.trash_total(session, project, repo.VIDEO)),
-                ('track count', {TRACK_INDEX}, repo.trash_total(session, project, repo.TRACK)),
-                ('empty counts', {VIDEO_INDEX, TRACK_INDEX}, repo.media_counts(session, project, watermark)),
-                ('expiry probe', {VIDEO_INDEX, TRACK_INDEX}, repo.has_expired_media(session, project, watermark)),
-                ('video chunk page', {VIDEO_INDEX}, repo.chunk_page(session, project, repo.VIDEO, watermark, 1000)),
-                ('track chunk page', {TRACK_INDEX}, repo.chunk_page(session, project, repo.TRACK, watermark, 1000)),
-                ('lock videos', set(), repo.lock_videos_for_erase(session, project, [video[0]], watermark)),
+                ('track list', {TRACK_INDEX}, repo.trash_page(session, project, after=None, limit=101)),
+                ('track list, next page', {TRACK_INDEX}, repo.trash_page(session, project, after=after, limit=101)),
+                ('track count', {TRACK_INDEX}, repo.trash_total(session, project)),
+                ('empty counts', {PHOTO_TRASH_INDEX, TRACK_INDEX}, repo.media_counts(session, project, watermark)),
+                ('expiry probe', {TRACK_INDEX}, repo.has_expired_media(session, project, watermark)),
+                ('track chunk page', {TRACK_INDEX}, repo.chunk_page(session, project, watermark, 1000)),
                 ('lock tracks', {'pk_media_tracks'}, repo.lock_tracks_for_erase(session, project, [track[0]], watermark)),
-                ('trash videos', {'uq_library_videos_video_id'}, repo.set_trashed(session, project, repo.VIDEO, [video[1]], trash=True)),
-                ('restore tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, repo.TRACK, [track[1]], trash=False)),
+                ('trash tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=True)),
+                ('restore tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=False)),
                 ('embedded probe', {'uq_media_tracks_track_id'}, repo.embedded_track_ids(session, project, [track[1]])),
-                ('embedded points', {'ix_media_tracks_video'}, repo.embedded_points(session, [video[0]])),
-                ('video by image id', {'uq_library_videos_video_id'}, library_video_reads.video_by_image_id(session, project, video[1])),
+                ('videos of a chunk', {'pk_photo_state', 'uq_library_videos_photo'}, repo.videos_among(session, project, [video[0]])),
                 ('track by id', {'uq_media_tracks_track_id'}, library_track_reads.track_by_id(session, project, track[1])),
                 ('track span', {'uq_media_tracks_track_id'}, library_metadata.track_span(session, project, track[1])),
                 ('covering track', {'ix_media_tracks_start'}, library_metadata.covering_track_id(session, project, track[2].replace(tzinfo=None))),

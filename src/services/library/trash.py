@@ -100,7 +100,9 @@ def erasure_params(watermark: dt.datetime) -> dict[str, str]:
 async def empty_trash(
     project: uuid.UUID, *, dry_run: bool, confirm_count: int | None
 ) -> TrashEmptyResponse:
-    """The counts of emptying the trash, and with a confirmed count the job that does it.
+    """The counts of emptying the trash, and with a confirmed count the job that does it. A video is a
+    trashed photo; the answer counts it apart from the photos, and the confirmed count is their sum plus
+    the GPS tracks.
 
     Raises:
         TrashChangedError: ``confirm_count`` is not the number of photos in the trash (409).
@@ -110,9 +112,10 @@ async def empty_trash(
         counts = await trash_counts(session, project, watermark)
         media = await media_counts(session, project, watermark)
         n_quarantine = await quarantine.to_move(session, project, watermark)
-    total = counts.n_photos + media.n_videos + media.n_tracks
+    n_photos = counts.n_photos - media.n_videos
+    total = counts.n_photos + media.n_tracks
     if not dry_run and confirm_count != total:
-        raise TrashChangedError(counts.n_photos, media.n_videos, media.n_tracks)
+        raise TrashChangedError(n_photos, media.n_videos, media.n_tracks)
     kept = await kept_preview(project, TrashedBefore(watermark))
     job_id = None
     if not dry_run:
@@ -127,7 +130,7 @@ async def empty_trash(
         job_id = str(started.job.id)
     return TrashEmptyResponse(
         dry_run=dry_run,
-        n_photos=counts.n_photos,
+        n_photos=n_photos,
         n_items=counts.n_items,
         n_faces=counts.n_faces,
         n_videos=media.n_videos,

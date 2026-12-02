@@ -37,16 +37,13 @@ def _entries(reach: Reach, via: str, column: str, *tables: str) -> tuple[Entry, 
 
 CATALOGUE: tuple[Entry, ...] = (
     Entry('photos', 'photo_key', 'root', 'photos'),
-    # videos and GPX tracks (lane L-V4): two more roots; an embedded track and a video's prepared
-    # playback follow their video, a track's points follow the track (all ON DELETE CASCADE)
-    Entry('library_videos', 'video_key', 'root', 'library_videos'),
+    # GPX tracks (lane L-V4): one more root; an embedded track and a video's prepared playback follow
+    # the video's ``library_videos`` row, which goes with its photo (chapter 14: a video is a photo), and
+    # a track's points follow the track (all ON DELETE CASCADE)
     Entry('media_tracks', 'track_key', 'root', 'media_tracks'),
     Entry('media_tracks', 'video_key', 'cascade', 'library_videos'),
     Entry('video_playables', 'video_key', 'cascade', 'library_videos'),
     Entry('media_track_points', 'track_key', 'cascade', 'media_tracks'),
-    # a claim naming a video: nothing writes one yet, and the column has no index, so the runner
-    # writes no statement for it (the lane that adds the writer adds the index and the delete)
-    Entry('claims', 'subject_video_key', 'explicit', 'library_videos'),
     # chapter 14: a video is a photo, so its stream facts and what its analysis found go with the photo (a
     # frame's faces and text lines follow their frame as well as their photo)
     Entry('library_videos', 'photo_key', 'cascade', 'photos'),
@@ -236,6 +233,16 @@ def cascade_tables() -> frozenset[str]:
     return frozenset(
         e.table for e in CATALOGUE if e.reach in ('root', 'cascade') and e.via in _PHOTO_CHAIN
     )
+
+
+_FRAME_KEYS = '(SELECT video_frame_key FROM video_frames WHERE photo_key = ANY(:keys))'
+
+
+def video_frame_vector_delete_statement(lock_key: int, space_key: str) -> str:
+    """The delete of the vectors of every sampled frame of the videos among the photos in ``:keys``,
+    run before the photo delete: a video has thousands of frames, so the subject keys are read from
+    ``video_frames`` (``uq_video_frames_time``) in the statement and never carried as a list."""
+    return f'DELETE FROM {qualified(lock_key, "video_frame", space_key)} WHERE subject_key IN {_FRAME_KEYS}'  # nosec B608  validated names
 
 
 def vector_delete_statement(lock_key: int, target: str, space_key: str) -> str:

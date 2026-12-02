@@ -1,6 +1,6 @@
 """Tracks under the exclusion rules (audit M2, ruled): a track card, GPX or a video's, is dropped
 whole when its time span overlaps a hidden date (a range or a yearly date) or its box meets a hidden
-place's area, and a video's track goes with the video the video view hides. No point is clipped. The
+place's area, and a video's track goes with the video's date, read from the video's photo row. No point is clipped. The
 library summary counts videos and tracks through the same view.
 
 The offline cases check the conjuncts; the DB cases (``-m db``) are pending the wave run.
@@ -48,7 +48,10 @@ def test_a_date_range_drops_a_track_whose_span_meets_it_in_any_time_zone() -> No
     assert 't.start_utc' in clause
     assert "interval '14 hours'" in clause
     assert {v for v in params.values() if isinstance(v, str)} == {'2019-06-01', '2019-06-02'}
-    assert 'v.capture' in clause  # a video's track goes with the video
+    assert (
+        'vs.taken_local' in clause
+    )  # a video's track goes with the video's date, read from its photo
+    assert 'capture' not in clause
 
 
 def test_a_place_drops_a_track_whose_box_reaches_its_towns() -> None:
@@ -65,7 +68,7 @@ def test_a_place_drops_a_track_whose_box_reaches_its_towns() -> None:
 def test_a_video_track_goes_with_its_hidden_video() -> None:
     rule = ActiveRule(1, 'annual_date', 'hide', {'month': 12, 'day': 24, 'span_days': 1})
     (clause,), _params = _clauses(rule)
-    assert 'v.capture' in clause
+    assert 'vs.taken_local' in clause
     assert 'generate_series' in clause
 
 

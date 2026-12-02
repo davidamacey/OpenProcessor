@@ -76,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == module.revision
+    assert code_head() == '0037b_library_video_cutover', 'the cut-over revision chains after 0037'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -591,3 +591,82 @@ def test_the_exact_search_statement_is_one_text_the_search_and_the_plan_test_sha
     assert 'FROM video_frames s JOIN photo_state ps' in sql
     assert 'JOIN vec.v12_v_enc_a v ON v.subject_key = s.video_frame_key' in sql
     assert 's.photo_key = :video' in sql
+
+
+# --- 0037b_library_video_cutover (lane L-VI1b): what nothing reads any more is dropped ------------
+
+CUTOVER = 'src.db.migrations.versions.0037b_library_video_cutover'
+
+
+@cache
+def cutover_up() -> str:
+    return _render(CUTOVER, 'upgrade')
+
+
+@cache
+def cutover_down() -> str:
+    return _render(CUTOVER, 'downgrade')
+
+
+def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
+    module = importlib.import_module(CUTOVER)
+    assert module.down_revision == '0037_library_video'
+    assert len(module.revision) <= 32
+    assert code_head() == module.revision
+
+
+def test_the_cutover_drops_the_two_columns_the_index_and_the_claims_column() -> None:
+    sql = cutover_up()
+    assert 'ALTER TABLE library_videos DROP COLUMN video_id, DROP COLUMN trashed_at;' in sql
+    assert 'DROP CONSTRAINT uq_library_videos_video_id;' in sql
+    assert 'DROP INDEX ix_library_videos_trashed;' in sql
+    assert 'ALTER TABLE claims DROP COLUMN subject_video_key;' in sql
+    assert not re.search(r'DROP TABLE|DELETE FROM|TRUNCATE', sql), 'the cut-over deletes no row'
+
+
+def test_the_cutover_makes_both_indexes_and_the_check_again_without_the_dropped_columns() -> None:
+    sql = cutover_up()
+    assert (
+        'CREATE INDEX ix_library_videos_size ON library_videos (project_id, size_bytes DESC);'
+        in sql
+    )
+    created = re.search(
+        r'CREATE UNIQUE INDEX uq_claims_op_subject ON claims \(([^)]*)\)([^;]*);', sql
+    )
+    assert created
+    assert [c.strip() for c in created.group(1).split(',')] == [
+        'op_id', 'kind', 'photo_key', 'subject_crop_id', 'subject_box_id', 'subject_face_id',
+        'subject_pair_id', 'subject_entity_key',
+    ]  # fmt: skip
+    assert 'NULLS NOT DISTINCT' in created.group(2)
+    assert "WHERE op_id IS NOT NULL AND kind <> 'withdraw'" in created.group(2)
+    assert (
+        "ADD CONSTRAINT ck_claims_media_subject CHECK (subject_kind <> 'media' OR photo_key IS NOT NULL);"
+        in sql
+    )
+    # the index is dropped by name before the column goes and made again after it
+    assert (
+        sql.index('DROP INDEX uq_claims_op_subject;')
+        < sql.index('DROP COLUMN subject_video_key')
+        < sql.index('CREATE UNIQUE INDEX uq_claims_op_subject')
+    )
+    assert 'subject_video_key' not in sql[sql.index('CREATE UNIQUE INDEX uq_claims_op_subject') :]
+
+
+def test_the_cutover_refuses_while_a_claim_names_a_video_before_it_drops_anything() -> None:
+    sql = cutover_up()
+    preflight = sql.index('subject_video_key IS NOT NULL')
+    assert "ERRCODE = 'check_violation'" in sql[preflight : preflight + 600]
+    assert preflight < sql.index('DROP CONSTRAINT ck_claims_media_subject')
+
+
+def test_the_cutover_downgrade_adds_the_columns_back_and_restores_the_old_indexes(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger='alembic.runtime.migration'):
+        sql = cutover_down()
+    assert 'video_id uuid NOT NULL DEFAULT uuidv7()' in sql
+    assert 'ADD COLUMN trashed_at timestamptz NULL' in sql
+    assert 'ADD COLUMN subject_video_key bigint NULL' in sql
+    assert 'WHERE trashed_at IS NULL' in sql
+    assert 'untrashed' in caplog.text

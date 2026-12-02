@@ -114,17 +114,6 @@ def _photo_files(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
-@seeded('library_videos')
-def _videos(conn: Any, project: uuid.UUID, base: int) -> None:
-    n = 2_000 if base == 0 else 18_000
-    conn.execute(
-        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, trashed_at) '
-        "SELECT %(p)s, %(base)s || '-' || g, 'v' || g || '.mp4', 1000 + g, CASE WHEN g %% 20 = 0 THEN now() END "
-        'FROM generate_series(1, %(n)s) g',
-        {'p': project, 'base': base, 'n': n},
-    )
-
-
 @seeded('library_statistics')
 def _statistics(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
@@ -223,14 +212,6 @@ def test_s1_the_motion_and_raw_counts_use_the_project_index(planner) -> None:
     conn, params = planner
     statement = FILE_ROLES_SQL.text.replace(':project', '%(p)s')
     assert_plan(conn, params, statement, 'photo_files', 'ix_photo_files_project_id')
-
-
-def test_s1_the_video_totals_are_an_index_only_scan_of_the_size_index(planner) -> None:
-    from src.db.repos.library_statistics import VIDEOS_SQL
-
-    conn, params = planner
-    statement = VIDEOS_SQL.text.replace(':project', '%(p)s')
-    assert_plan(conn, params, statement, 'library_videos', 'ix_library_videos_size')
 
 
 def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_planner) -> None:

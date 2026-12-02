@@ -277,11 +277,13 @@ def _annual(subject: Mapping[str, Any], b: Binder) -> str:
     return annual_condition(subject_days(subject), b)
 
 
-def annual_condition(days: Sequence[int], b: Binder) -> str:
+def annual_condition(days: Sequence[int], b: Binder, alias: str = 's') -> str:
     """The photos taken on any of ``days`` (``month * 100 + day``) of any year: the one test of a yearly rule,
-    shared by the exclusion rules and the ``holiday`` field of a smart album."""
-    month_day = "date_part('month', s.taken_local)::integer * 100 + date_part('day', s.taken_local)::integer"
-    return f'(s.taken_local IS NOT NULL AND ({month_day}) = ANY({b.bind(days, cast="integer[]")}))'
+    shared by the exclusion rules and the ``holiday`` field of a smart album. ``alias`` is the ``photo_state``
+    the test reads (``s``; a track's video is ``vs``)."""
+    taken = f'{alias}.taken_local'
+    month_day = f"date_part('month', {taken})::integer * 100 + date_part('day', {taken})::integer"
+    return f'({taken} IS NOT NULL AND ({month_day}) = ANY({b.bind(days, cast="integer[]")}))'
 
 
 def _album(rule: ActiveRule, scope: FilterScope, b: Binder) -> str:
@@ -318,32 +320,21 @@ def predicate(rule: ActiveRule, scope: FilterScope, b: Binder) -> str:
     return build()
 
 
-_VIDEO_TAKEN: Final = "(v.capture ->> 'taken_local')"
-"""A video's local capture time as the source scan stored it (ISO text, ``YYYY-MM-DDTHH:MM:SS``)."""
-
-
-def _video_excluded(rule: ActiveRule, b: Binder) -> str | None:
-    """The test of ``rule`` over a video (``library_videos v``): the date kinds read the video's
-    local capture date; a person, class or text rule has no face, object or text row on a video, and
-    a place or album rule no position or membership, so they never cover one (``None``)."""
+def _video_dates(rule: ActiveRule, b: Binder) -> str | None:
+    """The date test of ``rule`` over the video of a track: the video's photo state (``photo_state vs``, the
+    row a video's capture time lives in, as a photo's) is taken inside the rule's local days. The other kinds
+    have no test here: a video is covered by the photo rules, and the track reads that follow the video's
+    place or person read the video's photo, not the track."""
     subject = rule.subject
     if rule.subject_kind == 'date_range':
         start, end = b.bind(subject['from']), b.bind(subject['to'])
-        return f'left({_VIDEO_TAKEN}, 10) BETWEEN {start} AND {end}'
+        return (
+            f'(vs.taken_local >= CAST({start} AS timestamp) '
+            f"AND vs.taken_local < CAST({end} AS timestamp) + interval '1 day')"
+        )
     if rule.subject_kind == 'annual_date':
-        days = subject_days(subject)
-        month_days = [f'{d // 100:02d}-{d % 100:02d}' for d in days]
-        return f'substr({_VIDEO_TAKEN}, 6, 5) = ANY({b.bind(month_days, cast="text[]")})'
+        return annual_condition(subject_days(subject), b, alias='vs')
     return None
-
-
-def video_view_clauses(rules: Sequence[ActiveRule], b: Binder) -> list[str]:
-    """The conjuncts that keep the videos of hide-level rules out of a video list (over
-    ``library_videos v``; a video with no capture time is never covered)."""
-    tests = [
-        t for r in rules if r.level in VIEW_LEVELS and (t := _video_excluded(r, b)) is not None
-    ]
-    return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
 
 
 _ZONE_MARGIN: Final = "interval '14 hours'"
@@ -413,9 +404,9 @@ def _track_in_dates(rule: ActiveRule, b: Binder) -> str | None:
 
 def track_view_clauses(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> list[str]:
     """The conjuncts that keep a track card out of every track surface under hide-level rules (over
-    ``media_tracks t`` with its video ``library_videos v`` left joined): the track whole, never
-    clipped, when its span meets a hidden date, its box meets a hidden place, or its video is one the
-    video view hides. A person, class, text or album rule has no row on a track and never covers one.
+    ``media_tracks t`` with its video ``library_videos v`` and the video's ``photo_state vs`` left joined): the
+    track whole, never clipped, when its span meets a hidden date, its box meets a hidden place, or its
+    video was taken on a hidden date. A person, class, text or album rule has no row on a track and never covers one.
     Under the location policy ``drop`` no place is stored and no place rule may be enabled."""
     tests: list[str] = []
     for rule in rules:
@@ -426,7 +417,7 @@ def track_view_clauses(rules: Sequence[ActiveRule], scope: FilterScope, b: Binde
                 tests.append(_track_in_place(rule.subject, b))
         elif (dates := _track_in_dates(rule, b)) is not None:
             tests.append(dates)
-            if (video := _video_excluded(rule, b)) is not None:
+            if (video := _video_dates(rule, b)) is not None:
                 tests.append(f'(t.video_key IS NOT NULL AND {video})')
     return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
 

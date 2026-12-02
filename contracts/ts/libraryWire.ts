@@ -3195,9 +3195,7 @@ export interface TrashPage {
   total_capped: boolean;
   total_unknown: boolean;
   photos: TrashTile[];
-  videos: TrashVideoTile[];
   tracks: TrashTrackTile[];
-  n_videos: number;
   n_tracks: number;
   retention_days: number;
 }
@@ -3240,15 +3238,6 @@ export interface TrashTrackTile {
   file_name: string;
   start_utc: string | null;
   n_points: number;
-  trashed_at: string;
-  days_left: number;
-}
-
-export interface TrashVideoTile {
-  video_id: string;
-  file_name: string;
-  start_utc: string | null;
-  duration_s: number | null;
   trashed_at: string;
   days_left: number;
 }
