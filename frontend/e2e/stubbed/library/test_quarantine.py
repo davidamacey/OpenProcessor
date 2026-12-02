@@ -80,7 +80,9 @@ def test_a_read_only_folder_shows_the_served_refusal_and_leaves_the_switch_off(s
     data = serve_tidy(stub, quarantine=False)
     data.quarantine['read_only'] = True
     _open(page, app_url, SETTINGS, ready='setting-quarantine')
-    page.get_by_test_id('setting-quarantine').check()
+    # click, not check(): the switch goes back to off the moment the refusal arrives, and check()
+    # fails when it sees the box not stay on.
+    page.get_by_test_id('setting-quarantine').click()
     expect(page.get_by_test_id('settings-error')).to_contain_text(SENTENCE_READ_ONLY)
     expect(page.get_by_test_id('setting-quarantine')).not_to_be_checked()
 

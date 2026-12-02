@@ -58,11 +58,12 @@ def test_cmd_k_opens_it_too_and_from_inside_a_text_box(stub, page, app_url):
 def test_typing_narrows_the_list_and_enter_goes_to_the_screen(stub, page, app_url):
     _open(stub, page, app_url)
     page.keyboard.press('Control+k')
-    page.keyboard.type('jobs')
+    page.keyboard.type('folders')
     expect(_options(page)).to_have_count(1)
-    expect(_options(page).first).to_contain_text('Jobs')
+    expect(_options(page).first).to_contain_text('Folders')
     page.keyboard.press('Enter')
-    expect(page).to_have_url(re.compile(r'/library/jobs$'))
+    expect(page).to_have_url(re.compile(r'/library/folders$'))
+    expect(page.get_by_test_id('folder-list')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(_palette(page)).to_have_count(0)
 
 
