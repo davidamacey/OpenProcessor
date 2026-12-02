@@ -36,6 +36,9 @@ from typing import Any
 
 import ultralytics_export
 from hub_pins import sha256_file
+from scrfd_constants import DOWNLOAD_PINS, ONNX_FILENAME
+from scrfd_end2end import FACE_CLASS_NAMES, build_end2end
+from scrfd_onnx import download_onnx, make_batch_dynamic
 from yolo_model_config import extract_class_names, save_labels_file
 
 from src.domain.model_families import ONE2ONE
@@ -108,12 +111,33 @@ YOLO_INPUT: dict[str, Any] = {
     'symmetric-padding': 1,
 }
 
+#: SCRFD takes RGB ``(v - 127.5) / 128`` (``UINT8_MEAN`` and ``UINT8_STD``) and the photo engine puts
+#: the frame at the top-left of the input (``passes.rs`` ``whole_pass``), which is the ``nvinfer``
+#: default (``symmetric-padding=0``).
+SCRFD_INPUT: dict[str, Any] = {
+    'infer-dims': [3, 640, 640],
+    'model-color-format': 0,
+    'net-scale-factor': 1 / 128,
+    'offsets': [127.5, 127.5, 127.5],
+    'maintain-aspect-ratio': 1,
+    'symmetric-padding': 0,
+}
+
 MODELS: dict[str, VideoModel] = {
     'yolo26_small': VideoModel(
         name='yolo26_small',
         role='objects',
         input=YOLO_INPUT,
         licence='AGPL-3.0 (Ultralytics YOLO26 weights and export code)',
+    ),
+    'scrfd_10g': VideoModel(
+        name='scrfd_10g',
+        role='faces',
+        input=SCRFD_INPUT,
+        licence=(
+            'MIT (InsightFace code); the pretrained scrfd_10g_bnkps weights: non-commercial '
+            'research use only, as ATTRIBUTION.md records'
+        ),
     ),
 }
 
@@ -235,6 +259,48 @@ def export_yolo26(out: Path, *, model: Any = None) -> list[dict[str, Any]]:
     ]
 
 
+def export_scrfd(out: Path) -> list[dict[str, Any]]:
+    """Export SCRFD 10G as ``<out>/scrfd_10g/model.fp32.onnx`` with its decode and NMS in the graph.
+
+    The pinned download (``scrfd_onnx.download_onnx``, SHA-256 checked) is batch-patched by the
+    photo stack's own ``make_batch_dynamic`` and ``scrfd_end2end`` appends the decode, the score
+    threshold, NMS and the padding to ``[batch, 300, 6]`` (class 0 = ``face``).
+
+    Raises:
+        RuntimeError: The download failed or the graph is not ``[batch, 300, 6]``.
+    """
+    staging = out / '.export'
+    folder = out / 'scrfd_10g'
+    try:
+        raw = staging / ONNX_FILENAME
+        if not download_onnx(raw):
+            raise RuntimeError('the pinned SCRFD download failed')
+        batched = make_batch_dynamic(raw, staging / 'scrfd_batched.onnx')
+        folder.mkdir(parents=True, exist_ok=True)
+        onnx_path = build_end2end(batched, folder / 'model.fp32.onnx')
+        ultralytics_export.inspect_fused_output(onnx_path)
+        source_sha = sha256_file(raw)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    labels = save_labels_file(FACE_CLASS_NAMES, folder)
+    assert labels is not None  # one class name  # nosec B101
+    pin = DOWNLOAD_PINS[0]
+    return [
+        make_entry(
+            MODELS['scrfd_10g'],
+            'fp32',
+            onnx=onnx_path.relative_to(out).as_posix(),
+            labels=labels.relative_to(out).as_posix(),
+            sha256=sha256_file(onnx_path),
+            source=(
+                f'scrfd_10g_bnkps.onnx sha256 {source_sha} ({pin.repo_id}@{pin.revision}), '
+                'batch-patched by scrfd_onnx.make_batch_dynamic, decode and NMS appended by '
+                'scrfd_end2end'
+            ),
+        )
+    ]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='Export the video engine detectors and manifest')
     parser.add_argument(
@@ -262,6 +328,8 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     entries: list[dict[str, Any]] = []
     try:
+        if 'scrfd_10g' in args.models:
+            entries += export_scrfd(args.out)
         if 'yolo26_small' in args.models:
             entries += export_yolo26(args.out)
         write_manifest(args.out, entries)
