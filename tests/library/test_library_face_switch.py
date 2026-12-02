@@ -303,14 +303,15 @@ def test_the_purge_removes_the_faces_of_this_library_only(
         run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
     assert on.value.detail['error'] == 'faces_on'
 
-    _rows(
+    switched = _rows(
         pg,
         'INSERT INTO project_settings (project_id, updated_by, library) VALUES (%s, %s, %s::jsonb) '
-        'ON CONFLICT (project_id) DO UPDATE SET library = EXCLUDED.library',
+        'ON CONFLICT (project_id) DO UPDATE SET library = EXCLUDED.library RETURNING project_id',
         mine.project,
         'test',
         '{"faces_enabled": false}',
     )
+    assert switched == [(mine.project,)]
     before, others = count(mine.project), count(other.project)
     dry = run(face_purge.purge_faces(mine.project, ForgetRequest(dry_run=True)))
     assert dry.n_faces == before[0] > 0
