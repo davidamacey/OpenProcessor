@@ -869,6 +869,8 @@ def row_languages(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 
 def row_event_meanings(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """RQ7's adopted event cuts replayed on the product's events, on the project's own event library (lane L-MF)."""
+    if not events.ADOPTED:
+        return [events.not_applicable()]
     path = ctx.work / events.MANIFEST
     if not path.is_file():
         return [not_measured(bars, events.RECALL, 'run --build-event-groups first')]

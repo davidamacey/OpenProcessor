@@ -115,7 +115,8 @@ def test_a_stale_page_is_refused_in_the_servers_words_and_shows_what_is_saved(st
     serve_calendar(stub)
     _open(page, app_url)
     stub.on('PATCH', r'/library/settings$', (409, {'detail': SENTENCE_STALE_SETTINGS}))
-    page.get_by_test_id('setting-hide-low-quality').check()
+    # a click, not `check()`: the refused write puts the box back so fast that `check()` can see it unchanged
+    page.get_by_test_id('setting-hide-low-quality').click()
     error = page.get_by_test_id('settings-error')
     expect(error).to_contain_text(SENTENCE_STALE_SETTINGS, timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()

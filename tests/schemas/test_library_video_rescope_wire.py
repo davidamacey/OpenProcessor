@@ -10,7 +10,6 @@ from typing import Any, get_args
 import pytest
 from pydantic import ValidationError
 
-from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.library_filter import refuse_pending
 from src.domain import video_words
 from src.domain.library_filter import FILTER_FIELDS, set_fields
@@ -61,15 +60,14 @@ def test_a_tile_says_why_a_video_has_no_poster_or_says_nothing() -> None:
     assert PhotoTile.model_validate({**old, 'analysis_words': 'Analysing'}).analysis_words
 
 
-def test_the_filter_can_ask_for_videos_and_a_list_refuses_until_the_query_serves_it() -> None:
+def test_the_filter_can_ask_for_videos_and_the_query_serves_it() -> None:
     blank = LibraryFilter()
     assert blank.media_kind is None
     f = LibraryFilter(media_kind='video')
     spec = query.spec_of(f)
     assert 'media_kind' in FILTER_FIELDS
     assert spec.media_kind == 'video'
-    with pytest.raises(FilterNotMovedError):
-        refuse_pending(set_fields(spec))
+    refuse_pending(set_fields(spec))  # L-VI1c compiled the term: nothing is pending
     with pytest.raises(ValidationError):
         LibraryFilter(media_kind='audio')
 

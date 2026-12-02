@@ -167,7 +167,7 @@ HDR_LENGTH_S: Final = 60.0
 
 
 @dataclass
-class Job:
+class DeriveJob:
     """One ffmpeg run: its output, inputs (manifest ids), argument list, size estimate and the files around it."""
 
     id: str
@@ -215,43 +215,43 @@ class DerivePlanner:
     def pick(self, ids: list[str], n: int, salt: int) -> list[str]:
         return sorted(seeded_sample(sorted(ids), n, SEED + salt))
 
-    def phone(self) -> list[Job]:
+    def phone(self) -> list[DeriveJob]:
         jobs = [
-            Job(f'd_h264_{c}', 'phone_h264', f'derived/phone_h264/{c}.mp4',
+            DeriveJob(f'd_h264_{c}', 'phone_h264', f'derived/phone_h264/{c}.mp4',
                 phone_h264(self.src(c), self.path(f'derived/phone_h264/{c}.mp4'), self.threads), [c],
                 _est('phone_h264', _clip_seconds(self.by_id[c])))
             for c in self.commons
         ]  # fmt: skip
         for c in self.pick(self.commons, COUNTS['phone_hevc'], 1):
             rel = f'derived/phone_hevc/{c}.mov'
-            jobs.append(Job(f'd_hevc_{c}', 'phone_hevc', rel, phone_hevc(self.src(c), self.path(rel), self.threads), [c],
+            jobs.append(DeriveJob(f'd_hevc_{c}', 'phone_hevc', rel, phone_hevc(self.src(c), self.path(rel), self.threads), [c],
                             _est('phone_hevc', _clip_seconds(self.by_id[c]))))  # fmt: skip
         return jobs
 
-    def tos(self) -> list[Job]:
+    def tos(self) -> list[DeriveJob]:
         tos = 'sintel_1080p'  # the AV1 class needs a 1080p source; the Tears of Steel file is 720p
         jobs = []
         for i in range(COUNTS['av1_1080p']):
             start = 30.0 + i * 55
             rel = f'derived/av1/tos_{i:02d}.mp4'
-            jobs.append(Job(f'd_av1_{i:02d}', 'av1_1080p', rel,
+            jobs.append(DeriveJob(f'd_av1_{i:02d}', 'av1_1080p', rel,
                             av1_1080p(self.src(tos), start, AV1_CLIP_S, self.path(rel), self.encoder, self.threads),
                             [tos], _est('av1_1080p', AV1_CLIP_S), meta={'time_offset_s': start, 'encoder': self.encoder}))  # fmt: skip
         for i in range(COUNTS['uhd4k']):
             start = 60.0 + i * 50
             rel = f'derived/uhd4k/tos_{i:02d}.mp4'
-            jobs.append(Job(f'd_uhd_{i:02d}', 'uhd4k', rel, uhd4k(self.src(tos), start, UHD_CLIP_S, self.path(rel), self.threads),
+            jobs.append(DeriveJob(f'd_uhd_{i:02d}', 'uhd4k', rel, uhd4k(self.src(tos), start, UHD_CLIP_S, self.path(rel), self.threads),
                             [tos], _est('uhd4k', UHD_CLIP_S),
                             meta={'time_offset_s': start, 'note': 'upscaled from 1080p; a decode class, not a detail test'}))  # fmt: skip
         return jobs
 
-    def hdr(self) -> list[Job]:
+    def hdr(self) -> list[DeriveJob]:
         out = []
         for e in sorted(
             (e for e in self.by_id.values() if e['source_id'] == 'netflix'), key=lambda e: e['id']
         ):
             rel = f'derived/hdr10/{e["id"]}.mp4'
-            out.append(Job(f'd_hdr_{e["id"]}', 'hdr10_excerpt', rel,
+            out.append(DeriveJob(f'd_hdr_{e["id"]}', 'hdr10_excerpt', rel,
                            hdr10_excerpt(self.src(e['id']), HDR_START_S, HDR_LENGTH_S, self.path(rel), self.threads),
                            [e['id']], _est('hdr10_excerpt', HDR_LENGTH_S),
                            meta={'time_offset_s': HDR_START_S,
@@ -272,12 +272,12 @@ class DerivePlanner:
             )
         return {'tos': tos, 'sintel': sintel}
 
-    def captions(self) -> list[Job]:
+    def captions(self) -> list[DeriveJob]:
         """Embedded ``mov_text`` and sidecar ``.srt``/``.vtt`` clips: ``COUNTS['mov_text']`` of each in total.
 
         Sintel (sparse French subtitles) gives what it has up to half of the clips and Tears of Steel fills the
         rest. Inside a film the two kinds alternate; the kind counts are balanced across films."""
-        jobs: list[Job] = []
+        jobs: list[DeriveJob] = []
         per_kind = COUNTS['mov_text']
         windows = self._caption_split()
         embedded = {'sintel': (len(windows['sintel']) + 1) // 2}
@@ -296,7 +296,7 @@ class DerivePlanner:
                     seen_emb += 1
                     srt_rel = f'derived/support/{film}_{k:02d}.srt'
                     rel = f'derived/mov_text/{film}_{k:02d}.mp4'
-                    jobs.append(Job(f'd_movtext_{film}_{k:02d}', 'mov_text', rel,
+                    jobs.append(DeriveJob(f'd_movtext_{film}_{k:02d}', 'mov_text', rel,
                                     mov_text(self.src(source_id), start, CAPTION_WINDOW_S, self.path(srt_rel), self.path(rel), self.threads),
                                     [source_id], _est('mov_text', CAPTION_WINDOW_S), support={srt_rel: format_srt(window)},
                                     meta={**meta, 'caption_track': 'embedded'}))  # fmt: skip
@@ -306,14 +306,14 @@ class DerivePlanner:
                     rel = f'derived/sidecar/{film}_{j:02d}.mp4'
                     ext = 'srt' if j % 2 == 0 else 'vtt'
                     text = format_srt(window) if ext == 'srt' else format_vtt(window)
-                    jobs.append(Job(f'd_sidecar_{film}_{j:02d}', 'sidecar_video', rel,
+                    jobs.append(DeriveJob(f'd_sidecar_{film}_{j:02d}', 'sidecar_video', rel,
                                     sidecar_video(self.src(source_id), start, CAPTION_WINDOW_S, self.path(rel), self.threads),
                                     [source_id], _est('sidecar_video', CAPTION_WINDOW_S),
                                     sidecar=(f'derived/sidecar/{film}_{j:02d}.{ext}', text),
                                     meta={**meta, 'caption_track': ext}))  # fmt: skip
         return jobs
 
-    def speech_jobs(self) -> list[Job]:
+    def speech_jobs(self) -> list[DeriveJob]:
         flacs = sorted(
             (
                 e
@@ -326,47 +326,47 @@ class DerivePlanner:
         jobs = []
         for clip, flac in zip(clips, flacs, strict=False):
             rel = f'derived/speech/{clip["id"]}__{flac["id"]}.mp4'
-            jobs.append(Job(f'd_speech_{clip["id"]}', 'speech', rel,
+            jobs.append(DeriveJob(f'd_speech_{clip["id"]}', 'speech', rel,
                             speech(self.src(clip['id']), self.path(flac['path']), self.path(rel), self.threads),
                             [clip['id'], flac['id']], _est('speech', 35.0), meta={'transcript': flac.get('transcript', '')}))  # fmt: skip
         return jobs
 
-    def stage_two(self, phone_ids: list[str]) -> list[Job]:
+    def stage_two(self, phone_ids: list[str]) -> list[DeriveJob]:
         """Jobs that read a phone-like file: rotation, 60 fps and the burned-in strings."""
         by_clip = {j.split('d_h264_', 1)[1]: j for j in phone_ids}
         jobs = []
         for c in self.pick(list(by_clip), COUNTS['rot90'], 2):
             rel = f'derived/rot90/{c}.mp4'
-            jobs.append(Job(f'd_rot90_{c}', 'rot90', rel, rot90(self.path(f'derived/phone_h264/{c}.mp4'), self.path(rel)),
+            jobs.append(DeriveJob(f'd_rot90_{c}', 'rot90', rel, rot90(self.path(f'derived/phone_h264/{c}.mp4'), self.path(rel)),
                             [by_clip[c]], _est('rot90', _clip_seconds(self.by_id[c])), meta={'rotation_deg': 90}))  # fmt: skip
         for c in self.pick(list(by_clip), COUNTS['fps60'], 3):
             rel = f'derived/fps60/{c}.mp4'
-            jobs.append(Job(f'd_fps60_{c}', 'fps60', rel, fps60(self.path(f'derived/phone_h264/{c}.mp4'), self.path(rel), self.threads),
+            jobs.append(DeriveJob(f'd_fps60_{c}', 'fps60', rel, fps60(self.path(f'derived/phone_h264/{c}.mp4'), self.path(rel), self.threads),
                             [by_clip[c]], _est('fps60', _clip_seconds(self.by_id[c]))))  # fmt: skip
         for i, c in enumerate(self.pick(list(by_clip), COUNTS['text_h264'], 4)):
             text = PLANTED_STRINGS[i]
             span = (1.0 + i % 4, 6.0 + i % 4)
             rel, txt = f'derived/text/{c}.mp4', f'derived/support/text_{i:02d}.txt'
-            jobs.append(Job(f'd_text_{c}', 'text_h264', rel,
+            jobs.append(DeriveJob(f'd_text_{c}', 'text_h264', rel,
                             burned_text(self.path(f'derived/phone_h264/{c}.mp4'), self.path(txt), self.font, span, self.path(rel), self.threads),
                             [by_clip[c]], _est('text_h264', _clip_seconds(self.by_id[c])), support={txt: text},
                             meta={'text_spans': [{'text': text, 'start_s': span[0], 'end_s': span[1]}]}))  # fmt: skip
         return jobs
 
-    def media_clips(self) -> list[Job]:
+    def media_clips(self) -> list[DeriveJob]:
         """Three-second clips for the Android motion photos and the Live Photo pairs."""
         jobs = []
         for c in self.pick(self.commons, MOTION_GOOD_TOTAL, 5):
             rel = f'derived/motion_clip/{c}.mp4'
-            jobs.append(Job(f'd_motion_{c}', 'motion_clip', rel, motion_clip(self.src(c), 1.0, self.path(rel), self.threads),
+            jobs.append(DeriveJob(f'd_motion_{c}', 'motion_clip', rel, motion_clip(self.src(c), 1.0, self.path(rel), self.threads),
                             [c], _est('motion_clip', MOTION_CLIP_S), meta={'time_offset_s': 1.0}))  # fmt: skip
         for c in self.pick(self.commons, LIVE_PAIRS + LIVE_COLLISIONS, 6):
             rel = f'derived/live_clip/{c}.mov'
-            jobs.append(Job(f'd_live_{c}', 'live_clip', rel, live_clip(self.src(c), 1.0, self.path(rel), self.threads),
+            jobs.append(DeriveJob(f'd_live_{c}', 'live_clip', rel, live_clip(self.src(c), 1.0, self.path(rel), self.threads),
                             [c], _est('live_clip', MOTION_CLIP_S), meta={'time_offset_s': 1.0}))  # fmt: skip
         return jobs
 
-    def stage_one(self) -> list[Job]:
+    def stage_one(self) -> list[DeriveJob]:
         return [
             *self.phone(),
             *self.tos(),
@@ -391,7 +391,7 @@ def portable(args: list[str], root: Path) -> list[str]:
     return [a.replace(str(root), '$ROOT') for a in args]
 
 
-def check_derive_budget(jobs: list[Job], max_bytes: int) -> int:
+def check_derive_budget(jobs: list[DeriveJob], max_bytes: int) -> int:
     total = sum(j.est_bytes for j in jobs)
     print(
         f'planned derives: {len(jobs)} files, about {total} bytes, budget {max_bytes} bytes',
@@ -404,7 +404,7 @@ def check_derive_budget(jobs: list[Job], max_bytes: int) -> int:
     return total
 
 
-def run_job(job: Job, root: Path, ffmpeg: str) -> None:
+def run_job(job: DeriveJob, root: Path, ffmpeg: str) -> None:
     out = root / job.rel
     if out.is_file() and out.stat().st_size > 0:
         return
@@ -420,7 +420,7 @@ def run_job(job: Job, root: Path, ffmpeg: str) -> None:
 
 
 def derived_entries(
-    job: Job, root: Path, by_id: dict[str, dict[str, Any]], ffmpeg: str
+    job: DeriveJob, root: Path, by_id: dict[str, dict[str, Any]], ffmpeg: str
 ) -> list[dict[str, Any]]:
     """The manifest entries of one finished job: the file and, for a sidecar job, its caption file."""
     parents = [by_id[i] for i in job.inputs]
@@ -446,7 +446,7 @@ def derived_entries(
     return out
 
 
-def run_stage(jobs: list[Job], root: Path, ffmpeg: str, workers: int) -> None:
+def run_stage(jobs: list[DeriveJob], root: Path, ffmpeg: str, workers: int) -> None:
     """Run one stage's jobs on a bounded pool; the first failure stops the stage with its ffmpeg message."""
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for future in [pool.submit(run_job, j, root, ffmpeg) for j in jobs]:

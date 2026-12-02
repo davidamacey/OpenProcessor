@@ -148,10 +148,12 @@
     await load();
   }
 
-  /** The kinds a trash holds, as one phrase: `3 photos and 2 GPS tracks`. */
+  /** The kinds a trash holds, as one phrase: `3 photos, 1 video and 2 GPS tracks`. A video waits
+   *  in the photo tab, but the served counts keep it apart from `n_photos`. */
   function itemsText(c: TrashEmptyResponse): string {
     const parts = [
       c.n_photos > 0 ? plural(c.n_photos, 'photo') : '',
+      c.n_videos > 0 ? plural(c.n_videos, 'video') : '',
       c.n_tracks > 0 ? plural(c.n_tracks, 'GPS track') : '',
     ].filter(Boolean);
     return parts.length > 1
@@ -197,7 +199,7 @@
     try {
       const res = await emptyTrash({
         dry_run: false,
-        confirm_count: emptying.n_photos + emptying.n_tracks,
+        confirm_count: emptying.n_photos + emptying.n_videos + emptying.n_tracks,
       });
       toastStore.success(`Erasing ${itemsText(res)} from the trash`);
       emptying = null;

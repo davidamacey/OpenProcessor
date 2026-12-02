@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from scripts.bench import _eval_event_meanings as em, library_eval_understand as lu
-from scripts.bench._eval_api import EXIT_TOO_FEW
+from scripts.bench._eval_api import EXIT_TOO_FEW, exit_code
 from scripts.bench._eval_run_ch9 import UnregisteredBarError
 
 
@@ -19,6 +19,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 BARS = {b.name: b for b in em.event_meaning_bars()}
+
+
+@pytest.fixture(autouse=True)
+def _a_cut_is_adopted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The row's counting is tested as if fireworks had an adopted cut; no event cut ships today (see the last tests)."""
+    monkeypatch.setattr(em, 'ADOPTED', ('fireworks',))
 
 
 class FakeApi:
@@ -369,3 +375,35 @@ def test_the_build_option_takes_its_own_roots() -> None:
     assert (str(args.events_root), str(args.events_groups), str(args.events_truth)) == (
         '/e', '/g.json', '/t.json',
     )  # fmt: skip
+
+
+# ------------------------------------------------------------------ no adopted event cut
+
+
+class NoCall:
+    def get(self, path: str, **params: Any) -> Any:
+        raise AssertionError(f'the row asked for {path} though there is no cut to replay')
+
+    post = get
+
+
+def test_with_no_adopted_cut_the_row_says_so_and_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(em, 'ADOPTED', ())
+    manifest, _names = _scenario()
+    rows = em.row_event_meanings(NoCall(), BARS, manifest)  # type: ignore[arg-type]
+    (row,) = rows
+    assert row['verdict'] == 'ledger'
+    assert row['reason'] == 'not applicable: no adopted event cut'
+    assert row['bar'] == 'event_meanings'
+    assert exit_code(rows) == 0
+
+
+def test_with_no_adopted_cut_a_run_of_the_event_row_needs_no_manifest_and_exits_0(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(em, 'ADOPTED', ())
+    code = lu.run_rows(_args(tmp_path, ['event_meanings']), NoCall())
+    assert code == 0
+    assert 'not applicable: no adopted event cut' in capsys.readouterr().out

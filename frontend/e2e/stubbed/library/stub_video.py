@@ -35,6 +35,7 @@ DURATION_S = 6.0
 VIDEO = f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}'
 VIDEO_URL = f'/p/holiday/library/videos/{VIDEO_ID}'
 START_UTC = '2019-06-14T08:00:00Z'
+NO_PEOPLE = 'No one has been found in this video.'
 
 
 def probe(key: str = 'original', *, mime: str, decoding_type: str = 'file') -> dict[str, Any]:
@@ -362,13 +363,25 @@ def serve_video(
         return {
             **detail(portrait=portrait, has_track=route == 'ok'),
             'image_id': match.group(1),
+            'storyboard_url': f'{LIBRARY_PREFIX}/library/videos/{match.group(1)}/storyboard.vtt',
         }
+
+    # What the video page reads beside the video itself: its people (backend lane L-VFT, stage 2) and
+    # its storyboard (lane L-TP); the served fixtures are built from the generated types.
+    def people(_request: Any, match: Any) -> dict[str, Any]:
+        return library_model('VideoPeople', image_id=match.group(1), people=[], note=NO_PEOPLE)
+
+    def storyboard(_request: Any, match: Any) -> Any:
+        thumb = f'{LIBRARY_PREFIX}/library/photos/{match.group(1)}/thumbnail'
+        return (200, f'WEBVTT\n\n00:00.000 --> 00:06.000\n{thumb}#xywh=0,0,160,90\n', 'text/vtt')
 
     def its_track(_request: Any, match: Any) -> dict[str, Any]:
         return {**track(route, source=source), 'image_id': match.group(1)}
 
     stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/people$', people)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/storyboard\.vtt$', storyboard)
     stub.on('GET', r'/library/videos/vid-[0-9]+/playback$', get_plan)
     stub.on('POST', r'/library/videos/vid-[0-9]+/playback$', post_plan)
     return serve_media(stub, flaky_segment=flaky_segment, portrait=portrait)

@@ -186,6 +186,84 @@ _put(
     'ADDED_DAYS_SQL',
 )
 
+_VIDEO_OF_PHOTO = (
+    'L-VI1b: a video is its photo row; this read takes its trash and kind from the state row'
+)
+_put(
+    _repo('library_cleanup'),
+    'video_aware',
+    "L-VI1b: the large-video list of the cleanup page reads a video's trash from its photo",
+    '_VIDEOS',
+)
+_put(
+    _repo('library_media_trash'),
+    'video_aware',
+    'L-VI1b: the trash counts and the video choice of a trash action key a video by media_kind on its photo',
+    '_COUNTS',
+    '_VIDEO_KEYS',
+)
+_put(
+    _repo('library_metadata'),
+    'video_aware',
+    "L-VI1b: the covering track of a time and a track's span skip the tracks of a trashed video (its photo state)",
+    '_COVERING_TRACK',
+    '_TRACK_SPAN',
+)
+_put(
+    _repo('library_photo_reads'),
+    'video_aware',
+    'L-VI1b: the photo page counts the videos and tracks it can show beside the photo, by their photo state',
+    'TRACK_SQL',
+    'VIDEO_TRACK_SQL',
+)
+_put(
+    _repo('library_report'),
+    'video_aware',
+    'L-VI1b: the capture report counts the tracks and the video cameras of videos that are not trashed',
+    '_TRACKS',
+    '_VIDEO_COLUMNS',
+)
+_put(
+    _repo('library_statistics'),
+    'video_aware',
+    'L-VI1b: the statistics count the videos and their bytes, and the videos shown, from the photo state (V15)',
+    'SHOWN_VIDEOS_SQL',
+    'VIDEOS_SQL',
+)
+_put(
+    _repo('library_track_reads'),
+    'video_aware',
+    _VIDEO_OF_PHOTO + " (the map's tracks and the videos list)",
+    'LOCATED_TRACKS',
+    '_JOIN_VIDEO',
+    'video_total',
+    'videos_page',
+)
+_put(
+    _repo('library_video_reads'),
+    'video_aware',
+    _VIDEO_OF_PHOTO
+    + ' (the one resolver of a video by its image id, and the videos along a track)',
+    'video_by_image_id',
+    'videos_along',
+    'videos_along_total',
+)
+_put(
+    _repo('photo_reads'),
+    'video_aware',
+    'L-VI1a: the media kind of a pinned set of photos, read by their primary keys',
+    'pin_media_kinds',
+)
+_put(
+    _repo('video_playables'),
+    'video_aware',
+    "L-VI1a: a playable is a video's file in another form; every read of it goes through the video's photo row",
+    '_FOLDER_ROW',
+    '_FOR_JOB',
+    '_VIEW_BY_VIDEO',
+    '_WITHOUT_ROW',
+)
+
 # --- both: the statement serves photos and videos on purpose ------------------------------------------------------
 
 _LIBRARY_LIST = 'a library list over photo_state: a video is a row of it, its tile says media_kind'

@@ -91,7 +91,10 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter9.ADDED_COLUMNS.get(table, ()),  # revision 0031 appends to some of these tables
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
         )
-        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
+        expected = [
+            c for c in (*columns, *later) if c not in chapter14.DROPPED_COLUMNS_0037B.get(table, ())
+        ]  # 0037b drops a video's own id and trash
+        assert [c.name for c in Base.metadata.tables[table].columns] == expected, table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name
@@ -500,6 +503,10 @@ def test_0019f_adds_the_trash_columns_indexes_and_the_tombstone_table_and_models
             f'(project_id, trashed_at DESC, {key} DESC) WHERE trashed_at IS NOT NULL'
         ) in up
         assert f'DROP INDEX CONCURRENTLY IF EXISTS {name};' in rendered['downgrade']
-        modelled = next(i for i in Base.metadata.tables[table].indexes if i.name == name)
+        modelled = next((i for i in Base.metadata.tables[table].indexes if i.name == name), None)
+        if table == 'library_videos':  # 0037b dropped the column and this index with it
+            assert modelled is None
+            continue
+        assert modelled is not None
         assert str(modelled.dialect_options['postgresql']['where']) == 'trashed_at IS NOT NULL'
     assert 'DROP TABLE erased_originals' in rendered['downgrade']

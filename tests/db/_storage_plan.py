@@ -32,7 +32,7 @@ photos: photo_key project_id image_id imohash content_sha256 storage_key size_by
 photo_provenance: provenance_key photo_key project_id kind import_id combine_job_id dataset_split source_stem stratum hard_negative label_state negative_for origin_project_slug origin_image_id created_at
 items: item_key project_id photo_key crop_id box_seq geometry_seq region_seq created_at
 entities: entity_key project_id entity_id kind analyser_id cluster_uid geonames_id created_at
-claims: claim_id project_id at actor_kind actor actor_user_id op_id kind subject_kind photo_key subject_crop_id subject_box_id subject_face_id subject_pair_id subject_entity_key subject_bbox subject_machine_bbox subject_frame subject_key_hint withdraws_claim_id payload
+claims: claim_id project_id at actor_kind actor actor_user_id op_id kind subject_kind photo_key subject_crop_id subject_box_id subject_face_id subject_pair_id subject_video_key subject_entity_key subject_bbox subject_machine_bbox subject_frame subject_key_hint withdraws_claim_id payload
 analysis_ledger: photo_key project_id kind analyser_id state reason updated_at
 photo_capture: photo_key project_id analyser_id taken_local taken_utc offset_minutes time_source offset_source time_precision camera_make camera_model lens_model focal_length_mm focal_length_35mm orientation exif_status has_location lat lon altitude_m location_accuracy_m heading_deg location_precision burst_id
 detections: detection_key project_id photo_key item_key analyser_id bbox class_name class_id confidence proposal_name blur_lap_var blur_lap_ratio blur_full_var prompt mask_polygon import_id created_at
@@ -359,12 +359,16 @@ _COLUMNS_BEFORE_0024 = {
 }
 COLUMNS_NOW = {
     **{
-        t: (
-            *c,
-            *ADDED_COLUMNS_0024.get(t, ()),
-            *ADDED_COLUMNS_0027.get(t, ()),
-            *ADDED_COLUMNS_0031.get(t, ()),
-            *ADDED_COLUMNS_0037.get(t, ()),
+        t: tuple(
+            x
+            for x in (
+                *c,
+                *ADDED_COLUMNS_0024.get(t, ()),
+                *ADDED_COLUMNS_0027.get(t, ()),
+                *ADDED_COLUMNS_0031.get(t, ()),
+                *ADDED_COLUMNS_0037.get(t, ()),
+            )
+            if x not in video14.DROPPED_COLUMNS_0037B.get(t, ())
         )
         for t, c in _COLUMNS_BEFORE_0024.items()
     },

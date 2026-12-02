@@ -1,5 +1,8 @@
 """The ``event_meanings`` row of the understand gate (lane L-MF, chapter 10, RQ7 Part E).
 
+No event cut is adopted today (the vector check withdrew fireworks's), so the row reports "not applicable" and
+replays nothing; the replay below runs for the meanings listed in ``ADOPTED``.
+
 RQ7 measured the cut of each event meaning on public Commons event groups, with its own event
 grouping. This row replays the adopted cuts on the product: ``build_event_groups`` copies each judged
 group's photos under a day of its own (``group_time`` and ``write_exif_time`` of the meanings tool),
@@ -53,8 +56,10 @@ MEASURED_KINDS: Final = (
     'party',
     'swimming',
 )
-ADOPTED: Final = ('fireworks',)
-"""The meanings RQ7's Decision adopted a cut for; a later step of the lane edits this tuple."""
+ADOPTED: Final[tuple[str, ...]] = ()
+"""The meanings an adopted event cut ships for. RQ7's fireworks cut was withdrawn when its vector check failed, so
+none is adopted; the row reports that and replays nothing until a refit cut is adopted and listed here."""
+NOT_APPLICABLE: Final = 'not applicable: no adopted event cut'
 SETTLED: Final = ('confirmed', 'rejected')
 MIN_POSITIVES: Final = 20
 MIN_ONE_EVENT_SHARE: Final = 0.90
@@ -62,6 +67,7 @@ GROUPS_DIR: Final = 'event_groups'
 MANIFEST: Final = 'event_groups_manifest.json'
 STATUS: Final = '/library/meanings/status'
 MEMORIES: Final = '/library/memories'
+ROW: Final = 'event_meanings'
 EVENT_KIND: Final = 'event'
 PRECISION: Final = 'event_meaning_precision'
 RECALL: Final = 'event_meaning_recall'
@@ -266,12 +272,19 @@ def _listing_shift(
     }
 
 
+def not_applicable() -> dict[str, Any]:
+    """The row's one line when no event cut is adopted: a ledger line, neither a pass nor a fail."""
+    return {'bar': ROW, 'verdict': 'ledger', 'reason': NOT_APPLICABLE}
+
+
 def row_event_meanings(
     api: Api, bars: Mapping[str, Bar], manifest: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Score the adopted meanings on the event library; exit 3 when fewer than 90 percent of the groups
+    """Score the adopted meanings on the event library, or say that none is adopted; exit 3 when fewer than 90 percent of the groups
     became one event that holds at least half of their photos (the row would then measure the event
     builder, not the meaning)."""
+    if not ADOPTED:
+        return [not_applicable()]
     if not manifest:
         return [not_measured(bars, RECALL, 'the event library has no groups')]
     encoder = str(api.get(STATUS)['model'])
@@ -296,6 +309,7 @@ __all__ = [
     'MEASURED_KINDS',
     'build_event_groups',
     'event_meaning_bars',
+    'not_applicable',
     'row_event_meanings',
     'selected_groups',
 ]

@@ -59,6 +59,13 @@ ADDED_COLUMNS = {
     'text_lines': ('video_frame_key',),
 }  # fmt: skip
 
+# columns revision 0037b (L-VI1b's cut-over) drops again: a video's own id and trash live on its photo, and a claim
+# names its media subject by ``photo_key`` alone
+DROPPED_COLUMNS_0037B = {
+    'library_videos': ('video_id', 'trashed_at'),
+    'claims': ('subject_video_key',),
+}  # fmt: skip
+
 UNIQUE_CONSTRAINTS = {'uq_video_frames_time', 'uq_library_videos_photo'}
 NULLS_NOT_DISTINCT = {'uq_video_captions_track'}
 

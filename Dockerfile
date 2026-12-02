@@ -222,6 +222,9 @@ COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 # imports.
 COPY --chown=appuser:appuser export/ ./export/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
+# The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
+# derives this from the imports).
+COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_media.py ./scripts/bench/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/host_sizing.sh scripts/lib/uint8_config_heal.sh scripts/lib/trt_settings.sh \
@@ -321,6 +324,8 @@ FROM runtime-base AS media
 COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
 COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --chown=appuser:appuser src/ ./src/
+# src/domain/accepted_formats.py reads the one table of accepted file types at import
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 # The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
 # that the worker imports nothing else from scripts/.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
@@ -363,6 +368,9 @@ COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
+# The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
+# derives this from the imports).
+COPY --chown=appuser:appuser scripts/bench/_eval_sets_ch9.py scripts/bench/_eval_sets_media.py ./scripts/bench/
 # `openprocessor places install` (and the installer) fetch and load the GeoNames place data here.
 COPY --chown=appuser:appuser scripts/library/install_places.py scripts/library/fetch_geonames.py ./scripts/library/
 # `openprocessor faces purge`, `ocr purge` and `identity-text purge` run these in this image.

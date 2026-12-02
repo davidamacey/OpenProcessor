@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.wire import library_model
+from harness.constants import TRANSPARENT_GIF
 from stub_data import LIBRARY_PREFIX, serve_library, tile
 from stub_video import VIDEO_ID, detail as video_detail, serve_video
 from viewer_stub import Viewer, serve_viewer
@@ -124,6 +125,7 @@ def serve_video_viewer(
             note='' if people else 'No one has been found in this video.',
         ),
     )
+    stub.on('GET', r'/library/people/[^/]+/cover$', (200, TRANSPARENT_GIF, 'image/gif'))
     found = [library_model('VideoMoment')] if moments else []
     stub.on(
         'GET',
