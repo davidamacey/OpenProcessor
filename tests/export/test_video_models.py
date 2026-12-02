@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import onnx
 import pytest
-from onnx import TensorProto, helper
+from onnx import TensorProto, helper, numpy_helper
 
 
 EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
@@ -330,3 +330,324 @@ def test_the_padding_side_is_the_photo_engines_for_each_model() -> None:
     assert video_models.MODELS['yolo26_small'].input['symmetric-padding'] == 1
     assert video_models.MODELS['scrfd_10g'].input['symmetric-padding'] == 0
     assert all(m.input['maintain-aspect-ratio'] == 1 for m in video_models.MODELS.values())
+
+
+# ---- INT8 Q/DQ (export/video_quantize.py) -------------------------------------------------
+
+
+video_quantize = importlib.import_module('video_quantize')
+
+
+def _photo(path: Path, size: tuple[int, int], colour: tuple[int, int, int]) -> Path:
+    from PIL import Image
+
+    Image.new('RGB', size, colour).save(path)
+    return path
+
+
+def _yolo_stub(path: Path) -> Path:
+    """A graph named like an Ultralytics export: a backbone node and the ``Detect`` module's."""
+    nodes = [
+        helper.make_node('Identity', ['images'], ['a'], name='/model.0/conv/Conv'),
+        helper.make_node('Identity', ['a'], ['b'], name='/model.1/conv/Conv'),
+        helper.make_node('Identity', ['b'], ['c'], name='/model.2/cv/Conv'),
+        helper.make_node('Identity', ['c'], ['output0'], name='/model.2/TopK'),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        'yolo_stub',
+        [helper.make_tensor_value_info('images', TensorProto.FLOAT, ['batch', 3, 640, 640])],
+        [helper.make_tensor_value_info('output0', TensorProto.FLOAT, ['batch', 300, 6])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
+    onnx.save(model, str(path))
+    return path
+
+
+class FakeQuantize:
+    """``modelopt.onnx.quantization.quantize``: records its call, writes a graph with a Q node."""
+
+    def __init__(self, *, leave_unquantised: bool = False) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.leave_unquantised = leave_unquantised
+
+    def __call__(self, onnx_path: str, **kwargs: Any) -> None:
+        self.calls.append((onnx_path, kwargs))
+        model = onnx.load(onnx_path)
+        if not self.leave_unquantised:
+            model.graph.node.insert(
+                0, helper.make_node('QuantizeLinear', ['images'], ['q'], name='q0')
+            )
+        onnx.save(model, kwargs['output_path'])
+
+
+def test_the_int8_step_excludes_every_yolo_head_node_and_passes_the_calibration_photos(
+    tmp_path: Path,
+) -> None:
+    graph = _yolo_stub(tmp_path / 'model.fp32.onnx')
+    photos = [_photo(tmp_path / f'p{i}.jpg', (80, 40), (255, 0, 0)) for i in range(3)]
+    fake = FakeQuantize()
+    spec = video_models.MODELS['yolo26_small']
+
+    video_quantize.quantize_int8(
+        graph,
+        tmp_path / 'model.int8_qdq.onnx',
+        name='yolo26_small',
+        spec=spec.input,
+        fill=spec.pad_fill,
+        photos=photos,
+        quantize=fake,
+    )
+
+    ((path, kwargs),) = fake.calls
+    assert path == str(graph)
+    assert kwargs['quantize_mode'] == 'int8'
+    assert sorted(kwargs['nodes_to_exclude']) == ['/model.2/TopK', '/model.2/cv/Conv']
+    assert kwargs['high_precision_dtype'] == 'fp32'
+    (data,) = kwargs['calibration_data'].items()
+    assert data[0] == 'images'
+    assert data[1].shape == (3, 3, 640, 640)
+    assert data[1].dtype == np.float32
+
+
+def test_the_int8_step_excludes_every_node_the_scrfd_end_to_end_graph_appended(
+    tmp_path: Path,
+) -> None:
+    stand_in = importlib.import_module('test_scrfd_end2end')
+    scrfd_end2end = importlib.import_module('scrfd_end2end')
+    model = scrfd_end2end.append_end2end(stand_in._source())
+    # the real graph has one input: the stand-in's stride-tensor inputs become constants
+    for tensor in [i for i in model.graph.input if i.name.startswith('raw_')]:
+        dims = [1 if d.dim_param else d.dim_value for d in tensor.type.tensor_type.shape.dim]
+        model.graph.initializer.append(
+            numpy_helper.from_array(np.zeros(dims, np.float32), tensor.name)
+        )
+        model.graph.input.remove(tensor)
+    graph = tmp_path / 'model.fp32.onnx'
+    onnx.save(model, str(graph))
+    appended = {n.name for n in model.graph.node if n.op_type != 'Identity'}
+    photos = [_photo(tmp_path / 'p.jpg', (40, 80), (0, 255, 0))]
+    fake = FakeQuantize()
+    spec = video_models.MODELS['scrfd_10g']
+
+    video_quantize.quantize_int8(
+        graph,
+        tmp_path / 'out.onnx',
+        name='scrfd_10g',
+        spec=spec.input,
+        fill=spec.pad_fill,
+        photos=photos,
+        quantize=fake,
+    )
+
+    ((_, kwargs),) = fake.calls
+    assert set(kwargs['nodes_to_exclude']) == appended
+    assert len(appended) > 20
+
+
+def test_a_graph_that_came_back_unquantised_is_refused(tmp_path: Path) -> None:
+    graph = _yolo_stub(tmp_path / 'model.fp32.onnx')
+    spec = video_models.MODELS['yolo26_small']
+
+    with pytest.raises(RuntimeError, match='nothing was quantised'):
+        video_quantize.quantize_int8(
+            graph,
+            tmp_path / 'out.onnx',
+            name='yolo26_small',
+            spec=spec.input,
+            fill=spec.pad_fill,
+            photos=[_photo(tmp_path / 'p.jpg', (8, 8), (1, 2, 3))],
+            quantize=FakeQuantize(leave_unquantised=True),
+        )
+
+
+def test_a_head_node_whose_weights_were_quantised_is_refused() -> None:
+    nodes = [
+        helper.make_node('QuantizeLinear', ['w', 's'], ['wq'], name='q'),
+        helper.make_node('DequantizeLinear', ['wq', 's'], ['wdq'], name='dq'),
+        helper.make_node('Conv', ['x', 'wdq'], ['y'], name='/model.2/cv/Conv'),
+    ]
+    model = helper.make_model(helper.make_graph(nodes, 'g', [], []))
+
+    with pytest.raises(RuntimeError, match='reads quantised'):
+        video_quantize.check_quantised(model, ['/model.2/cv/Conv'])
+
+
+def test_a_head_node_missing_from_the_quantised_graph_is_refused() -> None:
+    nodes = [helper.make_node('QuantizeLinear', ['x', 's'], ['q'], name='q')]
+    model = helper.make_model(helper.make_graph(nodes, 'g', [], []))
+
+    with pytest.raises(RuntimeError, match='missing'):
+        video_quantize.check_quantised(model, ['/model.2/cv/Conv'])
+
+
+def test_a_yolo_graph_without_a_detect_module_has_no_head_to_protect(tmp_path: Path) -> None:
+    graph = helper.make_graph(
+        [helper.make_node('Identity', ['x'], ['y'], name='plain')], 'g', [], []
+    )
+
+    with pytest.raises(RuntimeError, match='no head node'):
+        video_quantize.head_node_names('yolo26_small', helper.make_model(graph))
+
+
+def test_the_calibration_set_is_the_people_photos_first_then_the_list_in_order() -> None:
+    photos = [Path(f'p{i}') for i in range(6)]
+
+    chosen = video_quantize.calibration_photos(photos, [photos[4], photos[2]], count=4)
+
+    assert chosen == [photos[4], photos[2], photos[0], photos[1]]
+
+
+def test_a_list_shorter_than_the_calibration_count_is_refused() -> None:
+    with pytest.raises(ValueError, match='5 are needed'):
+        video_quantize.calibration_photos([Path('a')], [], count=5)
+
+
+def test_photos_with_a_person_are_found_by_class_id_and_the_scan_stops_at_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    photos = [Path(f'p{i}') for i in range(6)]
+    spec = video_models.MODELS['yolo26_small']
+    answers = iter([1, 0, 1, 0, 0, 0])  # the class id the fake detector answers per photo
+    calls: list[int] = []
+
+    def run(_batch: np.ndarray) -> np.ndarray:
+        rows = np.zeros((1, 300, 6), np.float32)
+        rows[0, 0, 4], rows[0, 0, 5] = 0.9, next(answers)
+        calls.append(1)
+        return rows
+
+    monkeypatch.setattr(
+        video_quantize, 'preprocess', lambda *_a: np.zeros((3, 640, 640), np.float32)
+    )
+
+    found = video_quantize.photos_with_class(run, photos, spec.input, spec.pad_fill, 0, 2)
+
+    assert found == [photos[1], photos[3]]
+    assert len(calls) == 4
+
+
+def test_a_photo_is_letterboxed_centred_for_yolo26_and_top_left_for_scrfd(tmp_path: Path) -> None:
+    photo = _photo(tmp_path / 'wide.png', (100, 50), (255, 0, 0))
+    yolo, scrfd = video_models.MODELS['yolo26_small'], video_models.MODELS['scrfd_10g']
+
+    centred = video_quantize.preprocess(photo, yolo.input, yolo.pad_fill)
+    top_left = video_quantize.preprocess(photo, scrfd.input, scrfd.pad_fill)
+
+    assert centred.shape == top_left.shape == (3, 640, 640)
+    # 100 x 50 fits as 640 x 320: centred puts 160 rows of padding above, top-left none.
+    assert centred[0, 159, 320] == pytest.approx(114 / 255)
+    assert centred[:, 160, 320].tolist() == pytest.approx([1.0, 0.0, 0.0])
+    assert centred[:, 479, 320].tolist() == pytest.approx([1.0, 0.0, 0.0])
+    assert centred[0, 480, 320] == pytest.approx(114 / 255)
+    # SCRFD: (v - 127.5) / 128 on RGB, zero pixels below the 320 rows of photo
+    assert top_left[:, 0, 0].tolist() == pytest.approx([127.5 / 128, -127.5 / 128, -127.5 / 128])
+    assert top_left[0, 319, 639] == pytest.approx(127.5 / 128)
+    assert top_left[0, 320, 0] == pytest.approx(-127.5 / 128)
+
+
+def test_a_tall_photo_keeps_scrfds_truncated_fit(tmp_path: Path) -> None:
+    photo = _photo(tmp_path / 'tall.png', (30, 100), (255, 255, 255))
+    scrfd = video_models.MODELS['scrfd_10g']
+
+    out = video_quantize.preprocess(photo, scrfd.input, scrfd.pad_fill)
+
+    # int(640 / (100 / 30)) = 192 columns of photo, then padding
+    assert out[0, 0, 191] == pytest.approx(127.5 / 128)
+    assert out[0, 0, 192] == pytest.approx(-127.5 / 128)
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [('fp16', ['fp32']), ('fp16,int8', ['fp32', 'int8_qdq']), ('int8', ['fp32', 'int8_qdq'])],
+)
+def test_precision_words_map_to_the_manifests(text: str, expected: list[str]) -> None:
+    assert video_models.parse_precisions(text) == expected
+
+
+def test_an_unknown_precision_word_is_refused() -> None:
+    with pytest.raises(ValueError, match='fp16 and int8'):
+        video_models.parse_precisions('fp16,int4')
+
+
+def test_the_int8_entry_lists_its_calibration_photos_beside_the_manifest(
+    folders: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video_models.export_yolo26(folders.out, model=FakeYolo(folders.work))
+    _yolo_stub(folders.out / 'yolo26_small' / 'model.fp32.onnx')
+    photos = [_photo(folders.work / f'p{i}.png', (20, 10), (9, 9, 9)) for i in range(3)]
+    monkeypatch.setattr(video_models.metadata, 'version', lambda _name: '0.48.0')
+    monkeypatch.setattr(
+        video_models, 'calibration_photos', lambda cands, people, count=2: list(cands)[:count]
+    )
+
+    entry = video_models.export_int8(folders.out, 'yolo26_small', photos, quantize=FakeQuantize())
+
+    assert (
+        folders.out / 'calibration_yolo26_small.txt'
+    ).read_text() == f'{photos[0]}\n{photos[1]}\n'
+    assert entry['precision'] == 'int8_qdq'
+    assert entry['onnx'] == 'yolo26_small/model.int8_qdq.onnx'
+    assert entry['labels'] == 'yolo26_small/labels.txt'
+    assert entry['sha256'] == video_models.sha256_file(folders.out / entry['onnx'])
+    assert 'calibration_yolo26_small.txt' in entry['source']
+    video_models.write_manifest(folders.out, [entry])
+
+
+def test_int8_without_a_calibration_list_is_refused_before_anything_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / 'video'
+    monkeypatch.setattr(
+        sys,
+        'argv',
+        ['video_models.py', '--models', 'yolo26_small', '--precision', 'int8', '--out', str(out)],
+    )
+
+    assert video_models.main() == 1
+    assert not out.exists()
+
+
+def test_the_photo_list_is_read_relative_to_its_root(tmp_path: Path) -> None:
+    listing = tmp_path / 'coco2k.txt'
+    listing.write_text('images/a.jpg\n\nimages/b.jpg\n')
+
+    assert video_models.read_photo_list(listing, Path('/data')) == [
+        Path('/data/images/a.jpg'),
+        Path('/data/images/b.jpg'),
+    ]
+    assert video_models.read_photo_list(listing, None) == [
+        Path('images/a.jpg'),
+        Path('images/b.jpg'),
+    ]
+
+
+def _constant_detector(path: Path, class_id: int) -> Path:
+    """A YOLO26-shaped graph whose answer is always one 0.9 row of ``class_id``."""
+    rows = np.zeros((1, 300, 6), np.float32)
+    rows[0, 0, 4], rows[0, 0, 5] = 0.9, class_id
+    graph = helper.make_graph(
+        [helper.make_node('Constant', [], ['output0'], value=numpy_helper.from_array(rows))],
+        'constant',
+        [helper.make_tensor_value_info('images', TensorProto.FLOAT, ['batch', 3, 640, 640])],
+        [helper.make_tensor_value_info('output0', TensorProto.FLOAT, [1, 300, 6])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 17)])
+    onnx.save(model, str(path))
+    return path
+
+
+@pytest.mark.parametrize(('class_id', 'found'), [(1, 2), (0, 0)])
+def test_people_are_the_labelled_person_class_not_a_fixed_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, class_id: int, found: int
+) -> None:
+    folder = tmp_path / 'out' / 'yolo26_small'
+    folder.mkdir(parents=True)
+    _constant_detector(folder / 'model.fp32.onnx', class_id)
+    (folder / 'labels.txt').write_text('bicycle\nperson\n')
+    photos = [_photo(tmp_path / f'p{i}.png', (16, 16), (5, 5, 5)) for i in range(3)]
+    monkeypatch.setattr(video_models, 'CALIBRATION_COUNT', 2)
+
+    people = video_models.people_photos(tmp_path / 'out', photos)
+
+    assert people == photos[:found]

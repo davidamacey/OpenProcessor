@@ -39,6 +39,7 @@ from hub_pins import sha256_file
 from scrfd_constants import DOWNLOAD_PINS, ONNX_FILENAME
 from scrfd_end2end import FACE_CLASS_NAMES, build_end2end
 from scrfd_onnx import download_onnx, make_batch_dynamic
+from video_quantize import CALIBRATION_COUNT, calibration_photos, photos_with_class, quantize_int8
 from yolo_model_config import extract_class_names, save_labels_file
 
 from src.domain.model_families import ONE2ONE
@@ -98,6 +99,9 @@ class VideoModel:
     role: str
     input: dict[str, Any]
     licence: str
+    #: The pixel the photo engine's letterbox pads this model's input with; the calibration of
+    #: the INT8 graph uses it. Not part of the manifest.
+    pad_fill: int
 
 
 #: YOLO26 takes RGB ``v / 255`` (``add_uint8_input`` without mean and std, the photo engine's
@@ -129,6 +133,7 @@ MODELS: dict[str, VideoModel] = {
         role='objects',
         input=YOLO_INPUT,
         licence='AGPL-3.0 (Ultralytics YOLO26 weights and export code)',
+        pad_fill=114,
     ),
     'scrfd_10g': VideoModel(
         name='scrfd_10g',
@@ -138,6 +143,7 @@ MODELS: dict[str, VideoModel] = {
             'MIT (InsightFace code); the pretrained scrfd_10g_bnkps weights: non-commercial '
             'research use only, as ATTRIBUTION.md records'
         ),
+        pad_fill=0,
     ),
 }
 
@@ -301,6 +307,92 @@ def export_scrfd(out: Path) -> list[dict[str, Any]]:
     ]
 
 
+def parse_precisions(text: str) -> list[str]:
+    """The manifest's precisions for ``--precision``'s words: ``fp16`` is the FP32 graph ``nvinfer``
+    builds as FP16 (always exported, INT8 is quantised from it), ``int8`` the Q/DQ graph.
+
+    Raises:
+        ValueError: A word is neither ``fp16`` nor ``int8``.
+    """
+    words = [w.strip() for w in text.split(',') if w.strip()]
+    unknown = [w for w in words if w not in ('fp16', 'int8')]
+    if unknown or not words:
+        raise ValueError(f'--precision takes fp16 and int8, got {text!r}')
+    return ['fp32'] + (['int8_qdq'] if 'int8' in words else [])
+
+
+def read_photo_list(list_file: Path, root: Path | None) -> list[Path]:
+    """The photos a list file names, one path per line (relative ones under ``root``)."""
+    lines = [line.strip() for line in list_file.read_text().splitlines() if line.strip()]
+    return [root / line if root is not None else Path(line) for line in lines]
+
+
+def people_photos(out: Path, photos: list[Path]) -> list[Path]:
+    """The first ``CALIBRATION_COUNT`` photos in which the FP32 YOLO26 graph finds a person.
+
+    The class id is read from the YOLO26 labels file by name, never assumed.
+    """
+    import onnxruntime as ort
+
+    graph = out / 'yolo26_small' / 'model.fp32.onnx'
+    labels = (out / 'yolo26_small' / 'labels.txt').read_text().splitlines()
+    session = ort.InferenceSession(str(graph), providers=['CPUExecutionProvider'])
+    input_name = session.get_inputs()[0].name
+    spec = MODELS['yolo26_small']
+    return photos_with_class(
+        lambda batch: session.run(None, {input_name: batch})[0],
+        photos,
+        spec.input,
+        spec.pad_fill,
+        labels.index('person'),
+        CALIBRATION_COUNT,
+    )
+
+
+def write_calibration_list(out: Path, name: str, photos: list[Path]) -> str:
+    """``calibration_<name>.txt`` beside the manifest: the photos the INT8 graph was calibrated on."""
+    target = out / f'calibration_{name}.txt'
+    target.write_text(''.join(f'{photo}\n' for photo in photos))
+    return target.name
+
+
+def export_int8(
+    out: Path, name: str, candidates: list[Path], *, quantize: Any = None
+) -> dict[str, Any]:
+    """The INT8 Q/DQ entry of ``name``: its FP32 graph quantised on ``CALIBRATION_COUNT`` photos.
+
+    SCRFD calibrates on the photos that show a person first. The list of photos used is written
+    beside the manifest.
+    """
+    model = MODELS[name]
+    folder = out / name
+    fp32 = folder / 'model.fp32.onnx'
+    people = people_photos(out, candidates) if name == 'scrfd_10g' else []
+    photos = calibration_photos(candidates, people)
+    listing = write_calibration_list(out, name, photos)
+    target = quantize_int8(
+        fp32,
+        folder / 'model.int8_qdq.onnx',
+        name=name,
+        spec=model.input,
+        fill=model.pad_fill,
+        photos=photos,
+        quantize=quantize,
+    )
+    return make_entry(
+        model,
+        'int8_qdq',
+        onnx=target.relative_to(out).as_posix(),
+        labels=(folder / 'labels.txt').relative_to(out).as_posix(),
+        sha256=sha256_file(target),
+        source=(
+            f'ModelOpt {metadata.version("nvidia-modelopt")} int8 PTQ of {fp32.name} sha256 '
+            f'{sha256_file(fp32)}, calibrated on {len(photos)} photos ({listing}), '
+            'decode, NMS and detection head kept FP32'
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='Export the video engine detectors and manifest')
     parser.add_argument(
@@ -308,6 +400,21 @@ def build_parser() -> argparse.ArgumentParser:
         type=lambda text: text.split(','),
         default=list(MODELS),
         help=f'comma-separated: {", ".join(MODELS)} (default: all)',
+    )
+    parser.add_argument(
+        '--precision',
+        type=parse_precisions,
+        default=parse_precisions('fp16'),
+        help='comma-separated: fp16 (the FP32 graph nvinfer builds as FP16, always written) and '
+        'int8 (adds the Q/DQ graph; needs --calibration-list)',
+    )
+    parser.add_argument(
+        '--calibration-list',
+        type=Path,
+        help='file of public photo paths, one per line (op-bench-v1 coco2k.txt)',
+    )
+    parser.add_argument(
+        '--calibration-root', type=Path, help="folder the list file's relative paths are under"
     )
     parser.add_argument(
         '--out', type=Path, default=OUT_DIR, help=f'output folder (default: {OUT_DIR})'
@@ -325,6 +432,9 @@ def main() -> int:
     if unknown:
         logger.error(f'Unknown models {unknown}; available: {", ".join(MODELS)}')
         return 1
+    if 'int8_qdq' in args.precision and args.calibration_list is None:
+        logger.error('--precision int8 needs --calibration-list')
+        return 1
     args.out.mkdir(parents=True, exist_ok=True)
     entries: list[dict[str, Any]] = []
     try:
@@ -332,6 +442,14 @@ def main() -> int:
             entries += export_scrfd(args.out)
         if 'yolo26_small' in args.models:
             entries += export_yolo26(args.out)
+        if 'int8_qdq' in args.precision:
+            candidates = read_photo_list(args.calibration_list, args.calibration_root)
+            # YOLO26 first: SCRFD's calibration reads its FP32 graph to find the people
+            entries += [
+                export_int8(args.out, n, candidates)
+                for n in ('yolo26_small', 'scrfd_10g')
+                if n in args.models
+            ]
         write_manifest(args.out, entries)
     except (RuntimeError, ValueError, OSError):
         logger.exception('Video model export failed')
