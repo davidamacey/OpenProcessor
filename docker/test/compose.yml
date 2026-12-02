@@ -616,6 +616,24 @@ services:
     networks:
       - verify_net
 
+  # The analysis queue's consumer: no GPU, no video engine in the harness (delivery and liveness only; a
+  # video job is claimed and ends with its engine-unavailable reasons).
+  media-analyse-worker:
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
+    volumes: *api-volumes
+    environment: *process-env
+    command: celery -A src.tasks.app worker -Q media_analyse -c 1 --max-tasks-per-child=20 --hostname media_analyse@%h -E
+    depends_on: *worker-deps
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_analyse"]
+      interval: 15s
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+      retries: 3
+    networks:
+      - verify_net
+
   library-render:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     volumes: *api-volumes

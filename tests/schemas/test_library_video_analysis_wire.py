@@ -338,3 +338,9 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_no_route_yet() ->
         cwd=Path(__file__).resolve().parents[2],
     )
     assert done.stdout.split('\n')[:2] == ['True', '[]']
+
+
+def test_a_video_the_engine_failed_three_times_is_a_refusal_with_its_own_words() -> None:
+    assert 'video_engine_failed' in get_args(wire.VideoRefusal)
+    assert video_words.REFUSAL_WORDS['video_engine_failed']
+    assert set(get_args(wire.VideoRefusal)) == set(video_words.REFUSAL_WORDS)

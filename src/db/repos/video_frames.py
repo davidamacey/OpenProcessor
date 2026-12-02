@@ -51,9 +51,11 @@ class VideoJobFacts:
     """A registered video as the analysis job reads it, in one statement."""
 
     photo_key: int
+    video_key: int
     image_id: uuid.UUID
     width: int
     height: int
+    size_bytes: int
     path: str
     source_state: str
     duration_s: float | None
@@ -65,7 +67,7 @@ class VideoJobFacts:
 
 
 _FACTS = text(
-    'SELECT ph.photo_key, ph.image_id, ph.width, ph.height, v.path, v.source_state, v.duration_s, '
+    'SELECT ph.photo_key, v.video_key, ph.image_id, ph.width, ph.height, v.size_bytes, v.path, v.source_state, v.duration_s, '
     'v.frame_rate, COALESCE(v.rotation_deg, 0) AS rotation_deg, v.analysed_to_s, v.analysed_at, '
     '(ps.trashed_at IS NOT NULL) AS trashed '
     'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
@@ -319,3 +321,91 @@ async def store_window(
     )
     await session.execute(_RESUME, {'to_s': window.analysed_to_s, 'photo': photo_key})
     return len(window.frames)
+
+
+@dataclass(frozen=True)
+class PosterWrite:
+    """What the poster still gave the video: its placeholder and thumbnail, its whole-frame vector and its quality
+    signals (the video's own, as a photo's)."""
+
+    t_s: float
+    thumbhash: bytes | None
+    aspect: float
+    grid_key: str | None
+    vector: Sequence[float]
+    sharpness: float | None
+    exposure: float | None
+    colours: Sequence[int] | None
+
+
+_DONE = text(
+    'UPDATE library_videos SET analysed_at = now(), analysis_version = :version, '
+    'poster_t_s = :poster, analysed_to_s = COALESCE(:duration, analysed_to_s) '
+    'WHERE photo_key = :photo'
+)
+_ROUTE = text(
+    'UPDATE photos SET decode_route = :route WHERE photo_key = :photo AND decode_route <> :route'
+)
+
+
+async def finish_video(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    photo_key: int,
+    *,
+    poster: PosterWrite | None,
+    frame_space: SpaceRow | None,
+    analysers: Mapping[str, int],
+    version: str,
+    route: str,
+    duration_s: float | None,
+) -> None:
+    """After the last window: the poster's thumbnail row, signals and whole-frame vector (a video is read by
+    every photo path through them), the analysis facts of the video row and the decode route that was used.
+    ``analysers`` names the ``renditions`` and ``signals`` analysers."""
+    if poster is not None:
+        writes = [
+            ResultWrite(
+                'photo_derivatives',
+                [
+                    {
+                        'photo_key': photo_key,
+                        'analyser_id': analysers['renditions'],
+                        'thumbhash': poster.thumbhash,
+                        'aspect': poster.aspect,
+                        'grid_key': poster.grid_key,
+                    }
+                ],
+            )
+        ]
+        if poster.sharpness is not None:
+            writes.append(
+                ResultWrite(
+                    'photo_signals',
+                    [
+                        {
+                            'photo_key': photo_key,
+                            'analyser_id': analysers['signals'],
+                            'sharpness': poster.sharpness,
+                            'exposure': poster.exposure,
+                            'colours': None if poster.colours is None else list(poster.colours),
+                        }
+                    ],
+                )
+            )
+        await upsert_results(session, project, writes)
+        if frame_space is not None:
+            await replace_vectors(
+                session, project, lock_key, frame_space, [VectorRow(photo_key, poster.vector)]
+            )
+    await session.execute(
+        _DONE,
+        {
+            'version': version,
+            'poster': None if poster is None else frame_time(poster.t_s),
+            'duration': duration_s,
+            'photo': photo_key,
+        },
+    )
+    await session.execute(_ROUTE, {'route': route, 'photo': photo_key})

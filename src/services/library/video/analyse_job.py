@@ -1,0 +1,490 @@
+"""The video analysis job (``library_video_analyse``, chapter 14): one video through the video engine.
+
+The job holds one server-streamed ``Analyse`` call to a video engine per video (``src/clients/video_engine.py``).
+For each still the engine sends, the photo engine runs the library's plan (``analyse_stills``); at each window
+end the stills, the faces joined to the engine's tracks, the ended object tracks and the resume point are
+written in one transaction (``video_frames.store_window``). A pause, a restart or the end of the 30 minute slice
+stops at a window boundary and the next delivery resumes at ``library_videos.analysed_to_s``. After the last
+window the poster is cut from the best still of the first third and the video becomes eligible.
+
+No database session is held across a call to an engine: each write opens its own short transaction through the
+:class:`Ports`. Failures: a refusal of the engine is final (the ledger row is ``failed`` with the code as its
+reason) except ``video_codec``, which asks for the analysis copy and waits for it; an engine that is down or
+draining, or a window that does not arrive in time, is retried with a backoff of 1, 5 and 15 minutes; a video in
+flight when the engine fails twice is sent ``solo`` the next time and refused ``video_engine_failed`` the third.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final, Protocol
+
+from src.clients import video_engine as engine_client
+from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
+from src.core.logging import get_logger
+from src.domain.decode_route import VIDEO_GPU, VIDEO_PREPARED
+from src.domain.job_failure import JobFailedError
+from src.domain.video_analysis import (
+    MAX_DURATION_S,
+    MAX_FRAME_SIDE_PX,
+    MAX_FRAMES_PER_VIDEO,
+    SAMPLE_EVERY_S,
+    window_wait_bound_s,
+)
+from src.domain.video_track_join import TrackedFace
+from src.domain.video_words import REFUSAL_WORDS
+from src.domain.wire_ids import to_wire
+from src.services.library.video.analyse_stills import (
+    PhotoEngineDownError,
+    PosterResult,
+    StillAnalysis,
+    StillFailure,
+    raise_if_down,
+)
+from src.services.library.video.analyse_window import (
+    Assembled,
+    Carry,
+    EndedTrack,
+    EngineStill,
+    Pick,
+    assemble_window,
+)
+from src.tasks.runtime.context import JobResult, Paused, Yield
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
+
+    from src.db.repos.video_frames import VideoJobFacts, WindowWrite
+    from src.tasks.runtime.context import JobContext
+
+logger = get_logger(__name__)
+
+KIND: Final = 'library_video_analyse'
+ENGINE_CLIENT: Final = 'video_engine'
+#: Waits before the 2nd, 3rd and 4th try of a video whose engine is unavailable or too slow (minutes 1, 5, 15).
+BACKOFF_S: Final = (60.0, 300.0, 900.0)
+#: How long a video waits when every engine's waiting line is full; not counted as a failure.
+BUSY_WAIT_S: Final = 30.0
+#: Engine failures with the video in flight before it is sent alone, and before it is refused.
+SOLO_AFTER: Final = 2
+REFUSE_AFTER: Final = 3
+ANALYSIS_COPY: Final = 'analysis_copy'
+ENGINE_FAILED: Final = 'video_engine_failed'
+TICK_S: Final = 1.0
+
+REFUSALS: Final = {
+    pb.VIDEO_UNREADABLE: 'video_unreadable',
+    pb.VIDEO_CODEC: 'video_codec',
+    pb.VIDEO_TOO_LONG: 'video_too_long',
+    pb.VIDEO_TOO_LARGE: 'video_too_large',
+    pb.VIDEO_CORRUPT: 'video_corrupt',
+}
+
+
+class VideoDb(Protocol):
+    """What the job reads and writes in the database; each call is its own short transaction."""
+
+    async def facts(self) -> VideoJobFacts | None: ...
+
+    async def resume(self, photo_key: int) -> tuple[int, int]:
+        """``(track base, next segment)`` of the video."""
+        ...
+
+    async def write_window(self, photo_key: int, write: WindowWrite) -> None: ...
+
+    async def refuse(self, photo_key: int, code: str) -> None: ...
+
+    async def analysis_copy_ready(self) -> bool: ...
+
+    async def request_analysis_copy(self) -> bool:
+        """Ask for the progressive copy (a no-op while it prepares); ``True`` when it is ready to read."""
+        ...
+
+    async def finish_video(
+        self, photo_key: int, poster_t_s: float | None, poster: PosterResult | None, route: str
+    ) -> None: ...
+
+
+class Blobs(Protocol):
+    def write(self, key: str, data: bytes) -> None: ...
+
+    def read(self, key: str) -> bytes: ...
+
+    def delete(self, key: str) -> None: ...
+
+
+@dataclass
+class Ports:
+    """Everything the job touches outside itself: the engines, the database, the store and the photo engine."""
+
+    engine: engine_client.EngineApi
+    db: VideoDb
+    blobs: Blobs
+    analyse_still: Callable[[bytes, float], Awaitable[StillAnalysis | StillFailure]]
+    poster_call: Callable[[bytes], Awaitable[PosterResult | None]]
+    follow_ups: Callable[[], Awaitable[dict[str, list[str]]]]
+    class_names: Callable[[Sequence[str]], Awaitable[Mapping[str, str]]]
+    media_path: Callable[[str], Any]
+    """``media_path(route)``: an async context manager yielding the local file for ``video_gpu`` (the original) or
+    ``video_prepared`` (the analysis copy)."""
+    still_key: Callable[[float], str]
+    face_analysis: bool
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+
+
+@dataclass
+class State:
+    """The job's checkpoint: what a later slice or attempt needs."""
+
+    windows_done: int = 0
+    in_flight_failures: int = 0
+    transient_failures: int = 0
+    route: str = VIDEO_GPU
+    carry: Carry = field(default_factory=Carry)
+    seen_events: int = 0
+    """Events of the current stream (not kept): whether the engine had the video in flight when it failed."""
+
+    def wire(self) -> dict[str, Any]:
+        return {
+            'windows_done': self.windows_done,
+            'in_flight_failures': self.in_flight_failures,
+            'transient_failures': self.transient_failures,
+            'route': self.route,
+            'poster': self.carry.poster.wire(),
+            'fallback': self.carry.fallback.wire(),
+            'failed_stills': self.carry.failed_stills,
+        }
+
+    @classmethod
+    def load(cls, saved: Mapping[str, Any] | None) -> State:
+        saved = saved or {}
+        carry = Carry(
+            poster=Pick.load(saved.get('poster')),
+            fallback=Pick.load(saved.get('fallback')),
+            failed_stills=int(saved.get('failed_stills', 0)),
+        )
+        return cls(
+            int(saved.get('windows_done', 0)),
+            int(saved.get('in_flight_failures', 0)),
+            int(saved.get('transient_failures', 0)),
+            str(saved.get('route', VIDEO_GPU)),
+            carry,
+        )
+
+
+@dataclass(frozen=True)
+class Refused:
+    code: str
+
+
+@dataclass(frozen=True)
+class Finished:
+    windows: int
+
+
+Stop = JobResult | Paused | Yield
+"""How a delivery ends other than by finishing or refusing the video: a result, a pause or the end of the slice."""
+
+
+def pre_check(facts: VideoJobFacts) -> str | None:
+    """The refusal the stored facts already decide (no call to the engine): too long, or a frame too large."""
+    if (facts.duration_s or 0.0) > MAX_DURATION_S:
+        return 'video_too_long'
+    if max(facts.width, facts.height) > MAX_FRAME_SIDE_PX:
+        return 'video_too_large'
+    return None
+
+
+def pick_replica(statuses: Sequence[engine_client.ReplicaStatus]) -> tuple[str, pb.EngineStatus]:
+    """The address and status of the ready engine with the most free slots (then the shortest waiting line).
+
+    Raises:
+        VideoEngineUnavailableError: no engine is ready.
+    """
+    ready = [(s.url, s.status) for s in statuses if s.usable and s.status is not None]
+    if not ready:
+        why = '; '.join(f'{s.url}: {s.reason or "not ready"}' for s in statuses) or 'no engine'
+        raise engine_client.VideoEngineUnavailableError(f'no video engine is ready ({why})')
+    return max(ready, key=lambda r: (r[1].slots_free, -r[1].waiting))
+
+
+def build_request(
+    facts: VideoJobFacts, state: State, *, path: str, priority: str, faces: bool
+) -> pb.AnalyseRequest:
+    """The ``Analyse`` request for the next stream: from the resume point, the registered facts, alone after
+    two engine failures."""
+    return pb.AnalyseRequest(
+        video_ref=to_wire(facts.image_id),
+        path=path,
+        start_s=facts.analysed_to_s or 0.0,
+        rotation_deg=facts.rotation_deg,
+        duration_s=facts.duration_s or 0.0,
+        frame_rate=facts.frame_rate or 0.0,
+        sample_every_s=SAMPLE_EVERY_S,
+        max_stills=MAX_FRAMES_PER_VIDEO,
+        want_faces=faces,
+        priority=pb.PRIORITY_FRESH if priority == 'fresh' else pb.PRIORITY_BACKLOG,
+        solo=state.in_flight_failures >= SOLO_AFTER,
+    )
+
+
+def _event_wait_s(status: pb.EngineStatus) -> float:
+    return window_wait_bound_s(status.slots_total)
+
+
+async def _store(ports: Ports, facts: VideoJobFacts, state: State, assembled: Assembled) -> None:
+    """Write the kept stills, the window's rows in one transaction, then delete the superseded candidates."""
+    for key, jpeg in assembled.to_write.items():
+        await asyncio.to_thread(ports.blobs.write, key, jpeg)
+    await ports.db.write_window(facts.photo_key, assembled.write)
+    for key in assembled.to_delete:
+        with contextlib.suppress(OSError):
+            await asyncio.to_thread(ports.blobs.delete, key)
+    state.windows_done += 1
+
+
+async def _ended(ports: Ports, tracks: Sequence[pb.TrackEnded]) -> list[EndedTrack]:
+    """The window's ended tracks with the registry's spelling of each class name."""
+    names = await ports.class_names(sorted({t.class_name for t in tracks}))
+    return [
+        EndedTrack(
+            t.track_no,
+            names.get(t.class_name, t.class_name),
+            t.start_s,
+            t.end_s,
+            t.best_t_s,
+            [t.best_box.x1, t.best_box.y1, t.best_box.x2, t.best_box.y2],
+            t.score,
+            t.n_frames,
+        )
+        for t in tracks
+    ]
+
+
+def _tracked_faces(still: pb.Still) -> list[TrackedFace]:
+    return [TrackedFace(f.track_no, (f.box.x1, f.box.y1, f.box.x2, f.box.y2)) for f in still.faces]
+
+
+class _Window:
+    """The stills of the window being read, analysed as they arrive."""
+
+    def __init__(self, ports: Ports) -> None:
+        self._ports = ports
+        self.stills: list[EngineStill] = []
+
+    async def add(self, still: pb.Still) -> None:
+        analysis = await self._ports.analyse_still(still.jpeg, still.t_s)
+        self.stills.append(EngineStill(still.t_s, still.jpeg, _tracked_faces(still), analysis))
+
+    def check(self) -> None:
+        raise_if_down([s.analysis for s in self.stills])
+
+
+async def _window_end(
+    ports: Ports, facts: VideoJobFacts, state: State, window: _Window, end: pb.WindowEnd, base: int
+) -> None:
+    window.check()
+    assembled = assemble_window(
+        window.stills,
+        await _ended(ports, end.tracks),
+        base=base,
+        carry=state.carry,
+        duration_s=facts.duration_s or 0.0,
+        end_s=end.end_s,
+        still_key=ports.still_key,
+    )
+    await _store(ports, facts, state, assembled)
+
+
+def _boundary(ctx: JobContext) -> Stop | None:
+    """What a window boundary asks of the job: stop for a cancel, a pause or the end of the slice."""
+    if ctx.cancelled():
+        return JobResult({'cancelled': True})
+    if ctx.paused():
+        return Paused()
+    if ctx.slice_due():
+        return Yield()
+    return None
+
+
+async def _read_stream(
+    ctx: JobContext,
+    ports: Ports,
+    facts: VideoJobFacts,
+    state: State,
+    url: str,
+    request: pb.AnalyseRequest,
+    wait_s: float,
+) -> Stop | Finished | Refused:
+    """Read one ``Analyse`` stream to its end, a refusal or a boundary that stops it."""
+    base, state.carry.segment_no = await ports.db.resume(facts.photo_key)
+    window = _Window(ports)
+    state.seen_events = 0
+    async with contextlib.aclosing(
+        ports.engine.analyse(url, request, event_wait_s=wait_s)
+    ) as events:
+        async for event in events:
+            kind = event.WhichOneof('event')
+            state.seen_events += 1
+            if kind == 'still':
+                await window.add(event.still)
+            elif kind == 'refusal':
+                return Refused(REFUSALS.get(event.refusal.code, 'video_unreadable'))
+            else:
+                end = event.window_end
+                await _window_end(ports, facts, state, window, end, base)
+                window = _Window(ports)
+                await ctx.checkpoint(state.wire())
+                await _progress(ctx, facts, end)
+                if end.done:
+                    return Finished(state.windows_done)
+                stop = _boundary(ctx)
+                if stop is not None:
+                    await ports.engine.cancel(url, request.video_ref)
+                    return stop
+    raise engine_client.VideoEngineUnavailableError(
+        'the engine ended the stream before the last window'
+    )
+
+
+async def _progress(ctx: JobContext, facts: VideoJobFacts, end: pb.WindowEnd) -> None:
+    total = int(facts.duration_s or 0.0)
+    await ctx.progress(int(end.end_s), total or None, 'analysing')
+
+
+async def _wait(ctx: JobContext, ports: Ports, seconds: float) -> Stop | None:
+    """Wait ``seconds`` in one second steps, stopping early for a cancel, a pause or the end of the slice."""
+    waited = 0.0
+    while waited < seconds:
+        stop = _boundary(ctx)
+        if stop is not None:
+            return stop
+        await ports.sleep(min(TICK_S, seconds - waited))
+        waited += TICK_S
+    return None
+
+
+async def _attempt(
+    ctx: JobContext, ports: Ports, facts: VideoJobFacts, state: State, priority: str
+) -> Stop | Finished | Refused:
+    """One stream on the freest engine: its status, the request, the events."""
+    url, status = pick_replica(await ports.engine.statuses())
+    async with ports.media_path(state.route) as path:
+        request = build_request(
+            facts, state, path=str(path), priority=priority, faces=ports.face_analysis
+        )
+        return await _read_stream(ctx, ports, facts, state, url, request, _event_wait_s(status))
+
+
+async def _backoff(
+    ctx: JobContext, ports: Ports, state: State, error: Exception
+) -> Stop | Refused | None:
+    """Count an unavailable engine, a window past its bound or a photo engine that was down; ``None`` to try
+    again after the wait, else the outcome that ends the job."""
+    unavailable = isinstance(error, engine_client.VideoEngineUnavailableError)
+    drain = (
+        isinstance(error, engine_client.VideoEngineUnavailableError)
+        and error.resume_at_s is not None
+    )
+    in_flight = isinstance(error, engine_client.VideoEngineTimeoutError) or (
+        unavailable and not drain and state.seen_events > 0
+    )
+    if in_flight:
+        state.in_flight_failures += 1
+        if state.in_flight_failures >= REFUSE_AFTER:
+            return Refused(ENGINE_FAILED)
+    elif not drain:
+        state.transient_failures += 1
+    spent = state.in_flight_failures + state.transient_failures
+    if spent > len(BACKOFF_S):
+        raise JobFailedError(
+            'video_engine_unavailable', f'the video engine did not answer: {error}'
+        )
+    logger.warning(
+        'video_engine_retry', error=type(error).__name__, spent=spent, in_flight=in_flight
+    )
+    await ctx.checkpoint(state.wire())
+    return await _wait(ctx, ports, BACKOFF_S[max(spent - 1, 0)])
+
+
+async def _finish(ports: Ports, facts: VideoJobFacts, state: State) -> JobResult:
+    """After the last window: the poster through the photo engine, the video's own vector, signals and
+    ledger, then the jobs that follow an analysed video."""
+    pick = state.carry.poster_pick()
+    result: PosterResult | None = None
+    if pick.key is not None:
+        jpeg = await asyncio.to_thread(ports.blobs.read, pick.key)
+        result = await ports.poster_call(jpeg)
+    await ports.db.finish_video(facts.photo_key, pick.t_s, result, state.route)
+    queued = await ports.follow_ups()
+    return JobResult(
+        {
+            'windows': state.windows_done,
+            'failed_stills': state.carry.failed_stills,
+            'poster_t_s': pick.t_s,
+            'follow_ups': queued,
+        },
+        with_errors=state.carry.failed_stills > 0,
+    )
+
+
+async def _refuse(ports: Ports, facts: VideoJobFacts, code: str) -> JobResult:
+    await ports.db.refuse(facts.photo_key, code)
+    return JobResult({'refused': code, 'words': REFUSAL_WORDS.get(code, code)})
+
+
+async def _conclude(
+    ctx: JobContext,
+    ports: Ports,
+    facts: VideoJobFacts,
+    state: State,
+    outcome: Stop | Finished | Refused,
+) -> Stop | None:
+    """What a finished stream means: the end of the video, a refusal (``None``: the analysis copy is ready,
+    read it) or a stop at a boundary."""
+    if isinstance(outcome, Finished):
+        return await _finish(ports, facts, state)
+    if not isinstance(outcome, Refused):
+        return outcome
+    if outcome.code == 'video_codec' and state.route == VIDEO_GPU:
+        if await ports.db.request_analysis_copy():
+            state.route = VIDEO_PREPARED
+            await ctx.checkpoint(state.wire())
+            return None
+        return JobResult({'waiting': ANALYSIS_COPY})
+    return await _refuse(ports, facts, outcome.code)
+
+
+async def analyse(ctx: JobContext, ports: Ports, *, priority: str) -> Stop:
+    """Analyse one video until it is done, refused, paused or the slice ends."""
+    state = State.load(ctx.resume_from)
+    if await ports.db.analysis_copy_ready():
+        state.route = VIDEO_PREPARED
+    while True:
+        facts = await ports.db.facts()
+        if facts is None or facts.trashed:
+            return JobResult({'skipped': 'the video is gone or in the trash'})
+        if (code := pre_check(facts)) is not None:
+            return await _refuse(ports, facts, code)
+        outcome: Stop | Refused | None
+        try:
+            streamed = await _attempt(ctx, ports, facts, state, priority)
+        except engine_client.VideoEngineBusyError:
+            outcome = await _wait(ctx, ports, BUSY_WAIT_S)
+        except engine_client.VideoEngineRejectedError as exc:
+            raise JobFailedError('video_engine_rejected', str(exc)) from None
+        except (
+            engine_client.VideoEngineUnavailableError,
+            engine_client.VideoEngineTimeoutError,
+            PhotoEngineDownError,
+        ) as exc:
+            outcome = await _backoff(ctx, ports, state, exc)
+        else:
+            outcome = await _conclude(ctx, ports, facts, state, streamed)
+        if isinstance(outcome, Refused):
+            outcome = await _refuse(ports, facts, outcome.code)
+        if outcome is not None:
+            return outcome

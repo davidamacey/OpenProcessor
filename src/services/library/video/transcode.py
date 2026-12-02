@@ -304,7 +304,7 @@ async def _convert(
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
     nvdec: bool | None,
 ) -> dict[str, Any]:
-    async with job_common.source_file(store, playable) as src:
+    async with job_common.source_file(store, playable.path, playable.source_state) as src:
         return await _hls(ctx, playable, folder, store, run_ffmpeg, nvdec, src)
 
 

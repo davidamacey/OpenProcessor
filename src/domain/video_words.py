@@ -26,6 +26,7 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'video_too_long': 'This video is too long to analyse.',
     'video_too_large': 'The pictures of this video are too large to analyse.',
     'video_corrupt': 'Too much of this video is damaged to analyse it.',
+    'video_engine_failed': 'The analysis stopped this video three times, so it was set aside.',
 }
 
 MOMENT_WHY_WORDS: Final[dict[str, str]] = {

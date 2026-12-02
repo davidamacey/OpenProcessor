@@ -38,7 +38,12 @@ from src.schemas.curation.library_organise import (
 
 VideoAnalysisState = Literal['off', 'waiting', 'analysing', 'done', 'refused']
 VideoRefusal = Literal[
-    'video_unreadable', 'video_codec', 'video_too_long', 'video_too_large', 'video_corrupt'
+    'video_unreadable',
+    'video_codec',
+    'video_too_long',
+    'video_too_large',
+    'video_corrupt',
+    'video_engine_failed',
 ]
 MomentWhy = Literal['picture', 'text', 'caption', 'object']
 CaptionSource = Literal['embedded', 'sidecar', 'speech']

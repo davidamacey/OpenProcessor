@@ -29,6 +29,7 @@ EXPECTED = {
     TaskQueues.MEDIA_REMUX: 'media-remux-worker',
     TaskQueues.MEDIA_TRANSCODE: 'media-transcode-worker',
     TaskQueues.MEDIA_RENDER: 'library-render',
+    TaskQueues.MEDIA_ANALYSE: 'media-analyse-worker',
     TaskQueues.GPU_TRAIN: 'curation-trainer',
     TaskQueues.GPU_EXPORT: 'model-export-worker',
     TaskQueues.GPU_EVAL: 'curation-evaluator',
