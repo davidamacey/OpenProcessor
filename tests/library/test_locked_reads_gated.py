@@ -126,7 +126,7 @@ def test_the_inline_embed_reads_a_locked_photo_once_the_folder_is_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = _stub_embed(monkeypatch, _crop(locked=True))
-    monkeypatch.setattr(locked_access, 'touch', AsyncMock())
+    monkeypatch.setattr(locked_access, 'extend', AsyncMock())
     with locked_access.bound(_session(open_folder=True)):
         asyncio.run(item_embed_inline.embed_item_inline(uuid.uuid4().hex))
     engine.assert_awaited_once()

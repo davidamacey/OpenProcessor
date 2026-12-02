@@ -41,7 +41,7 @@ async def list_page(
         scope = await query.library_scope(session, project)
         spec = query.ListSpec(LibraryFilterSpec(visibility='locked', text=q or None), 'taken')
         page = await list_pages.counted_tiles(session, scope, spec, cursor=cursor, limit=limit)
-    until = await locked_access.touch()
+    until = await locked_access.extend()
     return LockedPage(
         photos=page.photos,
         next_cursor=page.next_cursor,
