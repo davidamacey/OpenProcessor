@@ -160,3 +160,70 @@ def test_third_party_services_run_as_non_root_or_are_listed_with_a_reason() -> N
         or _is_ours(services[name], image_vars)
     ]
     assert not stale, f'the third-party list names services that no longer need an entry: {stale}'
+
+
+# --- the print program (op-print) in the api image ------------------------------------------
+_OP_PRINT_STAGE = 'op-print-build'
+
+
+def _dockerfile_stage(text: str, name: str) -> str:
+    """The text of the stage called ``name``, joined across line continuations."""
+    joined = text.replace('\\\n', ' ')
+    parts = re.split(r'(?im)^(?=FROM\s)', joined)
+    found = [
+        p
+        for p in parts
+        if re.match(rf'(?i)FROM\s+\S+\s+AS\s+{re.escape(name)}\s*$', p.splitlines()[0])
+    ]
+    assert len(found) == 1, f'stage {name} is not in the Dockerfile exactly once'
+    return found[0]
+
+
+def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
+    """The pinned Rust image and the cargo cache mounts of ``docker/op-server/Dockerfile`` (O1)."""
+    stage = _dockerfile_stage(
+        (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8'), _OP_PRINT_STAGE
+    )
+    server = _dockerfile_stage(
+        (REPO_ROOT / 'docker/op-server/Dockerfile').read_text(encoding='utf-8'), 'build'
+    )
+    assert stage.splitlines()[0].split()[1] == server.splitlines()[0].split()[1], (
+        'the same Rust image'
+    )
+    for mount in ('target=/usr/local/cargo/registry', 'target=/repo/native/target'):
+        assert f'--mount=type=cache,{mount}' in stage
+        assert f'--mount=type=cache,{mount}' in server
+    assert 'cargo build --release --locked --manifest-path native/Cargo.toml -p op_print' in stage
+
+
+def test_the_api_stage_copies_the_print_program_as_root() -> None:
+    """One COPY of the tree built under /out, with no ``--chown``: root owns the binary and the assets,
+    so the app user can run them and cannot replace them."""
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    api = _dockerfile_stage(text, 'api')
+    copies = [line for line in api.splitlines() if f'--from={_OP_PRINT_STAGE}' in line]
+    assert len(copies) == 1, copies
+    assert '--chown' not in copies[0]
+    assert copies[0].split()[-2:] == ['/out/', '/']
+
+
+def test_the_print_program_and_its_assets_are_installed_where_the_client_looks() -> None:
+    """The binary is mode 0755, the fonts, profiles and licence files 0644, under the constants of
+    ``src/clients/print_engine.py``; every file ``install`` names exists in the tree."""
+    from src.clients.print_engine import FONTS_DIR, PRINT_BIN, PROFILES_DIR
+
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    stage = _dockerfile_stage(text, _OP_PRINT_STAGE)
+    assert f'install -D -m 0755 native/target/release/op-print /out{PRINT_BIN}' in stage
+    assert f'install -D -m 0644 -t /out{FONTS_DIR} native/op_print/assets/fonts/*.ttf' in stage
+    assert (
+        f'install -D -m 0644 -t /out{PROFILES_DIR} native/op_print/assets/profiles/*.icc' in stage
+    )
+    assets = REPO_ROOT / 'native/op_print/assets'
+    assert len(list((assets / 'fonts').glob('*.ttf'))) == 3
+    assert {p.name for p in (assets / 'profiles').glob('*.icc')} == {
+        'FOGRA39L_coated.icc',
+        'sRGB-v2-magic.icc',
+    }
+    ignored = (REPO_ROOT / '.dockerignore').read_text(encoding='utf-8')
+    assert 'native/op_print' not in ignored

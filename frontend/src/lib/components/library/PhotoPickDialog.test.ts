@@ -84,4 +84,87 @@ describe('PhotoPickDialog', () => {
       document.querySelector('[data-testid="add-photos-empty"]')!.textContent,
     ).toContain('Nothing is left.');
   });
+
+  it("keeps the add dialogs' own words: the heading and the count on the button", async () => {
+    render(vi.fn().mockResolvedValue({ photos: [candidate('p1')], next_cursor: null }));
+    await settle();
+    expect(document.querySelector('h2')!.textContent).toBe('Add photos');
+    expect(
+      document.querySelector('[data-testid="add-photo-check"]')!.getAttribute('type'),
+    ).toBe('checkbox');
+    document.querySelector<HTMLInputElement>('[data-image-id="p1"]')!.click();
+    flushSync();
+    expect(
+      document.querySelector('[data-testid="add-photos-submit"]')!.textContent!.trim(),
+    ).toBe('Add 1 photo');
+  });
+});
+
+describe('PhotoPickDialog in single-choice mode', () => {
+  function renderSingle(
+    read: ReturnType<typeof vi.fn>,
+    add = vi.fn().mockResolvedValue(undefined),
+  ) {
+    mountUi(PhotoPickDialog, {
+      label: 'Swap this photo',
+      heading: 'Swap photo',
+      lead: "Photos of this book's source.",
+      empty: 'No other photo.',
+      submitLabel: 'Use this photo',
+      single: true,
+      read,
+      add,
+      onclose: vi.fn(),
+    });
+    return { add };
+  }
+
+  it('offers one choice at a time and hands back that one photo', async () => {
+    const read = vi.fn().mockResolvedValue({
+      photos: [candidate('p1'), candidate('p2')],
+      next_cursor: null,
+    });
+    const { add } = renderSingle(read);
+    await settle();
+    expect(document.querySelector('h2')!.textContent).toBe('Swap photo');
+    const checks = [
+      ...document.querySelectorAll<HTMLInputElement>('[data-testid="add-photo-check"]'),
+    ];
+    expect(checks.map((c) => c.type)).toEqual(['radio', 'radio']);
+    const submit = () =>
+      document.querySelector<HTMLButtonElement>('[data-testid="add-photos-submit"]')!;
+    expect(submit().disabled).toBe(true);
+    checks[0]!.click();
+    flushSync();
+    checks[1]!.click();
+    flushSync();
+    expect(submit().textContent!.trim()).toBe('Use this photo');
+    submit().click();
+    await settle();
+    expect(add).toHaveBeenCalledExactlyOnceWith(['p2']);
+  });
+
+  it('shows the served mark in the tone the caller gives it, and the served refusal', async () => {
+    const read = vi.fn().mockResolvedValue({
+      photos: [{ ...candidate('p1', 'Looks sharp at this size'), markTone: 'success' }],
+      next_cursor: null,
+    });
+    const { add } = renderSingle(
+      read,
+      vi.fn().mockRejectedValue(new Error('The crop would cut a face.')),
+    );
+    await settle();
+    const mark = document.querySelector('[data-testid="add-photo-mark"] .chip')!;
+    expect(mark.className).toContain('chip-success');
+    document.querySelector<HTMLInputElement>('[data-image-id="p1"]')!.click();
+    flushSync();
+    document
+      .querySelector<HTMLButtonElement>('[data-testid="add-photos-submit"]')!
+      .click();
+    await settle();
+    expect(add).toHaveBeenCalled();
+    expect(
+      document.querySelector('[data-testid="add-photos-error"]')!.textContent,
+    ).toContain('The crop would cut a face.');
+  });
 });

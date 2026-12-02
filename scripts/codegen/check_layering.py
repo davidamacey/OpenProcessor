@@ -107,6 +107,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_local_file': frozenset(),
     'op_storage': frozenset({'op_config', 'op_local_file'}),
     'op_media': frozenset({'op_config', 'op_local_file'}),
+    # The print PDF writer reads a document and files it is given: no workspace crate.
+    'op_print': frozenset(),
     'op_engine_client': frozenset({'op_config', 'frame_engine', 'op_local_file'}),
     'op_db': frozenset({'op_config'}),
     'op_jobs': frozenset({'op_db', 'op_config'}),

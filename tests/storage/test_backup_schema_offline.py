@@ -101,8 +101,8 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == '0033_probe_queue'
-    assert code_head() == module.revision
-    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [module.revision]
+    assert code_head() == '0035_prints_books'
+    assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
 def test_both_tables_are_created_in_order_with_the_planned_columns() -> None:

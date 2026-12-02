@@ -129,7 +129,7 @@ def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
 
 
 # --- the root Dockerfile: one build graph, published targets -------------------------------
-# Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python image).
+# Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python or rust image).
 _STAGE_PARENTS = {
     'base': 'python',
     'builder': 'python',
@@ -150,6 +150,7 @@ _STAGE_PARENTS = {
     'builder-render': 'builder-ml',
     'weights': 'base',
     'render': 'ml-base',
+    'op-print-build': 'rust',
     'api': 'runtime-base',
 }
 _STAGE_ORDER = list(_STAGE_PARENTS)
@@ -189,7 +190,10 @@ def test_root_dockerfile_stage_graph() -> None:
         name: next(w for w in stage[0][1].split() if not w.startswith('--'))
         for name, stage in _named_stages().items()
     }
-    parents = {n: ('python' if p.startswith('python:') else p) for n, p in parents.items()}
+    parents = {
+        n: p.split(':', 1)[0] if p.startswith(('python:', 'rust:')) else p
+        for n, p in parents.items()
+    }
     assert parents == _STAGE_PARENTS
 
 

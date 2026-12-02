@@ -142,6 +142,7 @@ from src.db.models.library_memories import (
     PhotoExposure,
     SmartAlbumOverride,
 )
+from src.db.models.library_prints import PrintDocument, PrintMember, PrintOutput
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
     NearDupEdge,
@@ -306,6 +307,9 @@ __all__ = [
     'PhotoSearch',
     'PhotoSignal',
     'PhotoState',
+    'PrintDocument',
+    'PrintMember',
+    'PrintOutput',
     'PrivacyPurge',
     'ProbePrediction',
     'Project',

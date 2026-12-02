@@ -15,6 +15,7 @@ import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _near_dup_plan as near_dup
+import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
 import _storage_plan as storage
@@ -267,6 +268,16 @@ NAMED_CHECKS |= library9.NAMED_CHECKS
 POLICIES |= library9.POLICIES
 UNPROTECTED |= library9.UNPROTECTED
 FOREIGN_KEYS |= library9.FOREIGN_KEYS
+# 0035: chapter 12's tables, keys and checks
+TABLES |= prints.TABLES
+UNIQUE_CONSTRAINTS |= prints.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= prints.PARTIAL_INDEXES
+PLAIN_INDEXES |= prints.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= prints.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= prints.NAMED_CHECKS
+POLICIES |= prints.POLICIES
+UNPROTECTED |= prints.UNPROTECTED
+FOREIGN_KEYS |= prints.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

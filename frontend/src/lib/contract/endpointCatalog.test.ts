@@ -94,6 +94,7 @@ const SCANNED_FILES = [
   'lib/api_libraryEncoder.ts',
   'lib/api_libraryCalendar.ts',
   'lib/api_libraryMemories.ts',
+  'lib/api_libraryPrints.ts',
   'lib/api_libraryStacks.ts',
   'lib/api_libraryRanking.ts',
   'lib/api_libraryToday.ts',

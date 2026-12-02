@@ -445,6 +445,51 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 
 ---
 
+## PDF checking packages (test-only evaluation kit of the print outputs)
+
+### Repository Information
+- **Packages (exact pins, `requirements-test.txt` only, never in an image):** `pikepdf` 10.18.3
+  (https://github.com/pikepdf/pikepdf, https://pikepdf.readthedocs.io/en/latest/), `pypdfium2` 5.15.2
+  (https://github.com/pypdfium2-team/pypdfium2, https://pypdfium2.readthedocs.io/en/stable/)
+- **Licenses:** `pikepdf` MPL-2.0 (it wraps qpdf, Apache-2.0); `pypdfium2` Apache-2.0 or BSD-3-Clause (it bundles PDFium,
+  BSD-3-Clause and Apache-2.0). Both are installed as unmodified libraries and imported.
+
+### Usage in This Project
+- `scripts/bench/_print_rules.py` reads a print PDF's dictionaries and stream bytes with `pikepdf` (qpdf's check, the XMP
+  packet, the output intent, the image placements) and extracts each page's text with `pypdfium2`; the evaluation kit
+  `scripts/bench/library_eval_prints.py` renders the pages for the vision check with `pypdfium2`. No open-source tool certifies
+  PDF/X-4, so the kit checks a written rule list and says "identified and checked by rule".
+
+---
+
+## Print PDF writer (`native/op_print`)
+
+The program that writes the printed books, calendars and prints of the photo library. Libraries (exact pins in
+`native/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
+https://github.com/J-F-Liu/lopdf), xmp-writer 0.3.3 (MIT OR Apache-2.0, https://github.com/typst/xmp-writer),
+rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz), img-parts 0.4.2 (MIT OR Apache-2.0,
+https://github.com/paolobarbolini/img-parts; the sRGB profile and the density of a tagged print JPEG).
+
+Files vendored under `native/op_print/assets/` (each with its licence file beside it):
+
+- **Noto Sans** (Regular, Bold) and **Noto Serif** (Regular), version 2.015, Copyright 2022 The Noto Project Authors,
+  **SIL Open Font License 1.1** (`assets/fonts/OFL.txt`), https://github.com/notofonts/latin-greek-cyrillic
+  (the `unhinted/ttf` files of the releases `NotoSans-v2.015` and `NotoSerif-v2.015`, unchanged). The fonts are
+  embedded as subsets in the PDFs; they are not sold on their own.
+- **FOGRA39L Coated ICC profile** (`FOGRA39L_coated.icc`), from the colord project (Richard Hughes, version 1.4.7,
+  https://github.com/hughsie/colord, `data/profiles/`), **CC0 1.0**, built from the FOGRA39L characterisation data
+  published by Fogra (www.fogra.org, December 2006). The output intent "FOGRA39" of the PDF/X-4 files embeds it.
+  Fogra's own terms for that data were not found on any page; the CC0 claim rests on the colord project and on
+  Debian's review of it (`assets/profiles/LICENSE.txt`).
+- **sRGB v2 compact ICC profile** (`sRGB-v2-magic.icc`, 736 bytes), from saucecontrol's Compact-ICC-Profiles
+  (https://github.com/saucecontrol/Compact-ICC-Profiles), **CC0 1.0**, as krilla 0.8.2 ships it. `op-print tag-jpeg`
+  writes it into print JPEGs (`assets/profiles/LICENSE-sRGB-v2-magic.txt`).
+
+Test crops in `native/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
+beside them).
+
+---
+
 ## Datasets used for public sample fetching
 
 ### COCO 2017
@@ -507,6 +552,14 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 - **Used for:** the "Vehicle registration plate" region sample set (`make sample-plates`).
 
 ---
+
+## Unicode CLDR (first weekday and paper size by territory)
+
+- **Source:** Unicode Common Locale Data Repository, release 49, `supplementalData.xml` (`weekData/firstDay` and
+  `measurementData/paperSize`), https://cldr.unicode.org/
+- **License:** Unicode License v3 (https://www.unicode.org/license.txt)
+- **Used in:** `src/domain/print_defaults.py` (two territory lists copied from CLDR 49 for the printed calendar's first
+  weekday and the default paper size; see `docs/research/print_pdf_stack.md`).
 
 ## Reference Architectures
 

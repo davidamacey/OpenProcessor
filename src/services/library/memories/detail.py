@@ -200,9 +200,10 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             )
             for r in shown
         ]
-        await writes.mark_seen(
-            session, project, [r.entity_key for r in shown], dt.datetime.now(dt.UTC)
-        )
+        if q.mark_seen:
+            await writes.mark_seen(
+                session, project, [r.entity_key for r in shown], dt.datetime.now(dt.UTC)
+            )
     last = page[-1] if len(rows) > q.limit and page else None
     return Memories(
         memories=cards,

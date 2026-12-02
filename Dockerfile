@@ -13,13 +13,14 @@
 #              `openprocessor models install` and `export` run in it.
 #   segmenter  the promptable segmentation service (SAM 3): the ML layer plus SAM 3 and its extras
 #
-#   base ------------------------------> runtime-base --+--> api (+ restic-fetch binary)
+#   base ------------------------------> runtime-base --+--> api (+ restic-fetch binary, + op-print)
 #   builder (runtime set, freeze)                        +--> media (+ ffmpeg-fetch binary)
 #     \-> builder-ml (requirements-ml.txt) -> /delta/ml   \--> ml-base (+ /delta/ml, one layer)
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
 #            \-> builder-segmenter -> /delta/segmenter          \--> segmenter (+ builder-segmenter delta)
 #     \-> ffmpeg-fetch, restic-fetch (pinned release binaries, never an image)
+#   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
 #
 # Each extra set installs under its parent's pip freeze (`-c`: a constraint fixes a version and
 # never adds a package, https://pip.pypa.io/en/stable/user_guide/#constraints-files) and ships as
@@ -28,6 +29,9 @@
 # same for every target that shares the stage
 # (https://docs.docker.com/build/building/multi-stage/). OP_BUILD_SHA is declared at the very end
 # of each target: a commit changes only the last metadata layer, never a multi-GB layer's cache key.
+#
+# The api image also carries `op-print` (native/op_print, built in the op-print-build stage), the
+# program that writes print PDFs and tags print JPEGs; the library worker runs that image.
 #
 # VOLUME MOUNTS (for development):
 #   - ./src:/app/src              (hot reload)
@@ -689,6 +693,26 @@ ENV OP_BUILD_SHA=${OP_BUILD_SHA}
 LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 
 # -----------------------------------------------------------------------------
+# op-print-build: the print program (native/op_print): a print PDF writer and a JPEG tagger
+# -----------------------------------------------------------------------------
+# One Rust binary and its assets (the Noto fonts and two ICC profiles with their licence files), built
+# the way docker/op-server/Dockerfile builds op-server: the pinned Rust image and the same cargo cache
+# mounts. The files are laid out under /out with their final owner-by-default (root) and modes, so the
+# api stage copies one tree: the binary and the assets are read-only to the app user.
+FROM rust:1.100.0-slim-trixie@sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2 AS op-print-build
+
+ENV RUSTUP_TOOLCHAIN=1.100.0
+
+WORKDIR /repo
+COPY native /repo/native
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/repo/native/target \
+    cargo build --release --locked --manifest-path native/Cargo.toml -p op_print \
+    && install -D -m 0755 native/target/release/op-print /out/usr/local/bin/op-print \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/fonts native/op_print/assets/fonts/*.ttf native/op_print/assets/fonts/OFL.txt \
+    && install -D -m 0644 -t /out/usr/local/share/op-print/profiles native/op_print/assets/profiles/*.icc native/op_print/assets/profiles/*.txt
+
+# -----------------------------------------------------------------------------
 # api: the FastAPI service and the curation workers (keep this the LAST stage)
 # -----------------------------------------------------------------------------
 # docker-compose.yml overrides CMD with environment-specific worker counts.
@@ -697,6 +721,9 @@ FROM runtime-base AS api
 # restic (BSD-2-Clause), the backup engine; root-owned, mode 0755, started only by src/clients/restic.py.
 COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
 COPY --from=builder --chown=appuser:appuser /build/clip-tokenizer /opt/clip-tokenizer
+# The print program and its fonts and profiles, built above. No --chown: root owns them, so the app user
+# runs them and cannot replace them (tests/compose/test_image_policy.py).
+COPY --from=op-print-build /out/ /
 COPY --chown=appuser:appuser src/ ./src/
 # Only what runs inside the container: the curation workers and the CLIs operators run with
 # `docker compose exec api-py python -m scripts.curation...`, the public COCO sample fetcher, and

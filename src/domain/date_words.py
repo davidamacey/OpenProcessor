@@ -43,4 +43,14 @@ def month_words(year: int, month: int) -> str:
     return f'{_MONTHS[month - 1]} {year}'
 
 
-__all__ = ['annual_words', 'day_words', 'month_words', 'time_words']
+_WEEKDAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
+
+
+def weekday_words(first_weekday: int) -> tuple[str, ...]:
+    """The seven weekday names in the order of a week that starts on ``first_weekday`` (0 Monday to
+    6 Sunday, as Python's ``calendar`` module numbers them): the header of a printed month."""
+    start = first_weekday % 7
+    return _WEEKDAYS[start:] + _WEEKDAYS[:start]
+
+
+__all__ = ['annual_words', 'day_words', 'month_words', 'time_words', 'weekday_words']

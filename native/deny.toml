@@ -48,4 +48,14 @@ allow-git = []
 [advisories]
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+# An unmaintained crate is a maintenance notice, not a vulnerability: no CVE or unsoundness is
+# reported against it. Each entry names its advisory, why it stays and the condition for removing it.
+ignore = [
+    # `rustybuzz` (text shaping) is unmaintained; the advisory names `harfrust` (HarfBuzz project) as
+    # the successor. It is pulled by the print engine's PDF stack: `krilla` 0.8.2, the newest release
+    # (crates.io, 4 Jun 2026), depends on `rustybuzz ^0.20.1`, so moving `op_print` alone to `harfrust`
+    # would not clear it. The print crate shapes only the fonts it ships, in a job that reads no
+    # untrusted font. Remove this entry when a `krilla` release depends on `harfrust`, then switch
+    # `op_print` to it too.
+    { id = "RUSTSEC-2026-0206", reason = "unmaintained, no vulnerability; krilla (latest 0.8.2) still depends on rustybuzz, so the swap to harfrust waits for krilla" },
+]

@@ -1,0 +1,179 @@
+{
+  "comment": [
+    "Page templates (chapter 12, INTERFACE.md section 6 rule 1). A slot or text box is [x0, y0, x1, y1] as fractions of the live area, which is the page's safe area. A slot with 'to_trim' runs on those sides ('left', 'top', 'right', 'bottom') to the trim edge and, with a bleed, into it. A text's 'size_pt' and 'min_size_pt' are for a page 210 mm wide and scale with the page's short side; 'alt_box' is where a caption goes when the first place would cover a face; 'for_slot' is the slot a caption belongs to (the photo's index on the page)."
+  ],
+  "templates": [
+    {
+      "template_id": "book_cover",
+      "kind": "book",
+      "role": "cover",
+      "title": "Cover",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0], "to_trim": ["left", "top", "right", "bottom"]}],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.84, 1.0, 1.0], "alt_box": [0.0, 0.0, 1.0, 0.16], "max_chars": 60, "size_pt": 32, "min_size_pt": 16, "font": "sans_bold", "align": "left", "colour": "#ffffff"}
+      ]
+    },
+    {
+      "template_id": "book_title",
+      "kind": "book",
+      "role": "title",
+      "title": "Title page",
+      "slots": [],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.34, 1.0, 0.52], "max_chars": 80, "size_pt": 30, "min_size_pt": 16, "font": "serif", "align": "centre"},
+        {"role": "subtitle", "box": [0.0, 0.54, 1.0, 0.62], "max_chars": 120, "size_pt": 15, "min_size_pt": 9, "font": "sans", "align": "centre"},
+        {"role": "date", "box": [0.0, 0.68, 1.0, 0.74], "max_chars": 60, "size_pt": 12, "min_size_pt": 8, "font": "sans", "align": "centre", "colour": "#555555"}
+      ]
+    },
+    {
+      "template_id": "book_chapter",
+      "kind": "book",
+      "role": "chapter",
+      "title": "Chapter page",
+      "slots": [],
+      "texts": [
+        {"role": "chapter", "box": [0.0, 0.38, 1.0, 0.52], "max_chars": 80, "size_pt": 26, "min_size_pt": 14, "font": "serif", "align": "centre"},
+        {"role": "caption", "box": [0.0, 0.56, 1.0, 0.7], "max_chars": 200, "size_pt": 13, "min_size_pt": 8, "font": "sans", "align": "centre", "colour": "#555555"}
+      ]
+    },
+    {
+      "template_id": "book_1_full",
+      "kind": "book",
+      "role": "photos",
+      "title": "One photo, full page",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0], "to_trim": ["left", "top", "right", "bottom"]}],
+      "texts": [
+        {"role": "caption", "for_slot": 0, "box": [0.0, 0.9, 1.0, 1.0], "alt_box": [0.0, 0.0, 1.0, 0.1], "max_chars": 80, "size_pt": 11, "min_size_pt": 8, "font": "sans", "align": "left", "colour": "#ffffff"}
+      ]
+    },
+    {
+      "template_id": "book_1_caption",
+      "kind": "book",
+      "role": "photos",
+      "title": "One photo with a caption",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.9]}],
+      "texts": [
+        {"role": "caption", "for_slot": 0, "box": [0.0, 0.93, 1.0, 1.0], "max_chars": 80, "size_pt": 11, "min_size_pt": 8, "font": "sans", "align": "centre", "colour": "#444444"}
+      ]
+    },
+    {
+      "template_id": "book_2_side",
+      "kind": "book",
+      "role": "photos",
+      "title": "Two photos side by side",
+      "slots": [{"box": [0.0, 0.0, 0.49, 1.0]}, {"box": [0.51, 0.0, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "book_2_stacked",
+      "kind": "book",
+      "role": "photos",
+      "title": "Two photos, one above the other",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.49]}, {"box": [0.0, 0.51, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "book_3_one_two",
+      "kind": "book",
+      "role": "photos",
+      "title": "One large photo and two small",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.58]}, {"box": [0.0, 0.6, 0.49, 1.0]}, {"box": [0.51, 0.6, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "book_3_row",
+      "kind": "book",
+      "role": "photos",
+      "title": "Three photos in a row",
+      "slots": [{"box": [0.0, 0.2, 0.32, 0.8]}, {"box": [0.34, 0.2, 0.66, 0.8]}, {"box": [0.68, 0.2, 1.0, 0.8]}],
+      "texts": []
+    },
+    {
+      "template_id": "book_3_stack",
+      "kind": "book",
+      "role": "photos",
+      "title": "Three photos, one above the other",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.32]}, {"box": [0.0, 0.34, 1.0, 0.66]}, {"box": [0.0, 0.68, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "book_4_grid",
+      "kind": "book",
+      "role": "photos",
+      "title": "Four photos in a grid",
+      "slots": [
+        {"box": [0.0, 0.0, 0.49, 0.49]},
+        {"box": [0.51, 0.0, 1.0, 0.49]},
+        {"box": [0.0, 0.51, 0.49, 1.0]},
+        {"box": [0.51, 0.51, 1.0, 1.0]}
+      ],
+      "texts": []
+    },
+    {
+      "template_id": "book_back",
+      "kind": "book",
+      "role": "back",
+      "title": "Back cover",
+      "slots": [],
+      "texts": []
+    },
+    {
+      "template_id": "calendar_cover",
+      "kind": "calendar",
+      "role": "cover",
+      "title": "Calendar cover",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0], "to_trim": ["left", "top", "right", "bottom"]}],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.8, 1.0, 0.92], "alt_box": [0.0, 0.0, 1.0, 0.12], "max_chars": 60, "size_pt": 32, "min_size_pt": 16, "font": "sans_bold", "align": "left", "colour": "#ffffff"},
+        {"role": "subtitle", "box": [0.0, 0.92, 1.0, 1.0], "alt_box": [0.0, 0.12, 1.0, 0.2], "max_chars": 60, "size_pt": 18, "min_size_pt": 10, "font": "sans", "align": "left", "colour": "#ffffff"}
+      ]
+    },
+    {
+      "template_id": "calendar_month_portrait",
+      "kind": "calendar",
+      "role": "month",
+      "title": "Month, photo above the grid (portrait page)",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.5], "to_trim": ["left", "top", "right"]}],
+      "texts": [
+        {"role": "month", "box": [0.0, 0.52, 1.0, 0.6], "max_chars": 40, "size_pt": 22, "min_size_pt": 12, "font": "serif", "align": "centre"}
+      ]
+    },
+    {
+      "template_id": "calendar_month_landscape",
+      "kind": "calendar",
+      "role": "month",
+      "title": "Month, photo above the grid (landscape page)",
+      "slots": [{"box": [0.0, 0.0, 1.0, 0.46], "to_trim": ["left", "top", "right"]}],
+      "texts": [
+        {"role": "month", "box": [0.0, 0.48, 1.0, 0.57], "max_chars": 40, "size_pt": 22, "min_size_pt": 12, "font": "serif", "align": "centre"}
+      ]
+    },
+    {
+      "template_id": "prints_one",
+      "kind": "prints",
+      "role": "photos",
+      "title": "One print",
+      "slots": [{"box": [0.0, 0.0, 1.0, 1.0]}],
+      "texts": []
+    },
+    {
+      "template_id": "collage_page",
+      "kind": "collage",
+      "role": "photos",
+      "title": "Collage",
+      "slots": [],
+      "texts": []
+    },
+    {
+      "template_id": "sheet_page",
+      "kind": "contact_sheet",
+      "role": "sheet",
+      "title": "Contact sheet",
+      "slots": [],
+      "texts": [
+        {"role": "title", "box": [0.0, 0.0, 0.76, 0.04], "max_chars": 60, "size_pt": 14, "min_size_pt": 9, "font": "sans_bold", "align": "left"},
+        {"role": "page_number", "box": [0.76, 0.0, 1.0, 0.04], "max_chars": 20, "size_pt": 9, "min_size_pt": 7, "font": "sans", "align": "right", "colour": "#555555"}
+      ]
+    }
+  ]
+}

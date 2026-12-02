@@ -31,6 +31,7 @@ import export_views
 import identity_text_views
 import memories_views
 import people_settings_views
+import prints_views
 import project_views
 import running_views
 import stacks_views
@@ -1438,6 +1439,7 @@ def all_views() -> list[View]:
         + tidy_views.build()
         + viewer9_views.build()
         + running_views.build()
+        + prints_views.build()
     )
 
 

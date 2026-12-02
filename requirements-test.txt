@@ -176,3 +176,10 @@ schemathesis==4.34.4
 # scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
 # (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
 pgvector==0.5.1
+
+# The PDF rule list of chapter 12 (scripts/bench/_print_rules.py, the evaluation kit and its tests): pikepdf reads
+# the dictionaries and runs qpdf's check (MPL-2.0, https://pikepdf.readthedocs.io/en/latest/); pypdfium2 renders
+# pages and extracts their text (Apache-2.0 or BSD-3-Clause, https://pypdfium2.readthedocs.io/en/stable/).
+# Test only: never in the API image.
+pikepdf==10.18.3
+pypdfium2==5.15.2

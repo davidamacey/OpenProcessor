@@ -87,6 +87,7 @@ import src.routers.curation.library_people
 import src.routers.curation.library_photos
 import src.routers.curation.library_places
 import src.routers.curation.library_points
+import src.routers.curation.library_prints
 import src.routers.curation.library_quarantine
 import src.routers.curation.library_queues
 import src.routers.curation.library_running

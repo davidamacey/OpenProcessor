@@ -34,6 +34,8 @@ from src.config.task_routes import (
     library_people,
     library_places,
     library_points,
+    library_print,
+    library_print_export,
     library_render,
     library_scan,
     library_send,
@@ -87,6 +89,7 @@ _MODULES = (
     library_send,
     library_places,
     library_points,
+    library_print,
     library_events,
     library_calendar,
     library_render,
@@ -101,6 +104,7 @@ _MODULES = (
     library_health,
     library_automation,
     library_understand,
+    library_print_export,
 )
 
 

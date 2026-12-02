@@ -24,6 +24,7 @@ from src.services.periodic import (
     library_memories,
     library_person_assign,
     library_places,
+    library_print,
     library_render,
     library_source_scan,
     library_statistics,
@@ -209,6 +210,12 @@ def library_calendar_tick() -> None:
 def library_render_sweep_tick() -> None:
     """Start the render sweep in every library that has a render with a file."""
     run_periodic('library_render_sweep', library_render.tick())
+
+
+@app.task(name='op.periodic.library_print_sweep', **_TICK)
+def library_print_sweep_tick() -> None:
+    """Start the print sweep in every library that has a print output with a file."""
+    run_periodic('library_print_sweep', library_print.tick())
 
 
 @app.task(name='op.periodic.library_exclusion', **_TICK)

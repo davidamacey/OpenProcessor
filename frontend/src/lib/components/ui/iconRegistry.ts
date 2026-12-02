@@ -81,6 +81,7 @@ import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
+import ImageOff from '@lucide/svelte/icons/image-off';
 import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -111,6 +112,13 @@ import Keyboard from '@lucide/svelte/icons/keyboard';
 import Import from '@lucide/svelte/icons/import';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import Workflow from '@lucide/svelte/icons/workflow';
+import BookOpen from '@lucide/svelte/icons/book-open';
+import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
+import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+import Printer from '@lucide/svelte/icons/printer';
+import Crop from '@lucide/svelte/icons/crop';
+import LayoutTemplate from '@lucide/svelte/icons/layout-template';
+import Replace from '@lucide/svelte/icons/replace';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -202,6 +210,7 @@ export const ICONS = {
   split: Split,
   'forget-person': UserRoundX,
   cover: Image,
+  'no-photo': ImageOff,
   // A video beside its route: play it, the video itself, and keeping the map on the moving dot.
   play: Play,
   video: Video,
@@ -235,6 +244,14 @@ export const ICONS = {
   jobs: ListChecks,
   statistics: ChartColumn,
   outbound: Globe,
+  // Prints and books: the area itself and the kinds of document it makes.
+  prints: Printer,
+  book: BookOpen,
+  collage: LayoutDashboard,
+  'contact-sheet': Grid3x3,
+  crop: Crop,
+  layout: LayoutTemplate,
+  swap: Replace,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

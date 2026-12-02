@@ -81,6 +81,7 @@ def route_params(slug: str) -> dict[str, str]:
                 'event_id',
                 'track_id',
                 'render_id',
+                'print_id',
             )
         },
     }

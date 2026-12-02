@@ -5,6 +5,7 @@ project; a workspace project answers it ``409 project_not_library``. The library
 their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity,
 one smart album, one operation, one memory and one event (``_library_memory_rows.py``), a stack
 (``_library_stack_rows.py``), one music track and one render of the memory (``_library_world_create.py``),
+one print document with its output file (``_library_print_rows.py``),
 so every ``{L}`` path parameter names a real row of it. Route lanes
 add only their rows to the sweep tables, never a second world.
 """
@@ -22,6 +23,7 @@ import psycopg
 from integration.ingest_fakes import jpeg_bytes
 
 from curation.cross_project_leak._library_memory_rows import seed_memory_and_event
+from curation.cross_project_leak._library_print_rows import seed_print_world
 from curation.cross_project_leak._library_stack_rows import seed_library_stack
 from curation.cross_project_leak._library_today_rows import (
     seed_calendar_album,
@@ -58,6 +60,9 @@ class LibraryWorld:
     stack_revision: int = 0
     settings_revision: int = 0
     calendar_album_id: str = ''
+    print_id: str = ''
+    print_page_id: str = ''
+    print_slot_id: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role), and the
@@ -86,6 +91,9 @@ class LibraryWorld:
             'keyword_id': self.keyword_id,
             'track_id': self.track_id,
             'render_id': self.render_id,
+            'print_id': self.print_id,
+            'print_page_id': self.print_page_id,
+            'print_slot_id': self.print_slot_id,
         }
 
 
@@ -215,14 +223,16 @@ def seed_library_world(conninfo: str) -> LibraryWorld:
     project = asyncio.run(_create_library())
     keys = asyncio.run(_photos(project))
     asyncio.run(seed_memories_profile(project))
-    return LibraryWorld(project=project, **_rows(conninfo, project, keys))
+    rows = _rows(conninfo, project, keys)
+    rows.update(seed_print_world(conninfo, project, LIBRARY_SLUG, keys, list(rows['image_ids'])))
+    return LibraryWorld(project=project, **rows)
 
 
 def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
     """The library's witness of a write: its photos and the sum of their revisions, its entities and
     memberships, its smart albums and the sum of their revisions, its operations, claims, timelines, music tracks
     and renders, the hand decisions on calendar albums (each kind of decision on its own, since a pin turns into an add), the albums kept as add-only, the memories opened and the
-    views of its photos."""
+    views of its photos, its print documents, their revisions, those waiting for a layout and their outputs."""
     with psycopg.connect(conninfo, autocommit=True) as conn:
         row = conn.execute(
             'SELECT (SELECT count(*) FROM photo_state WHERE project_id = %(p)s), '
@@ -242,7 +252,11 @@ def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
             "(SELECT count(*) FROM smart_albums WHERE project_id = %(p)s AND mode = 'add_only'), "
             '(SELECT count(*) FROM memory_surfaced WHERE project_id = %(p)s AND opened_at IS NOT NULL), '
             '(SELECT coalesce(sum(shown_count + opened_count), 0) FROM photo_exposure '
-            'WHERE project_id = %(p)s)',
+            'WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM print_documents WHERE project_id = %(p)s), '
+            '(SELECT coalesce(sum(revision), 0) FROM print_documents WHERE project_id = %(p)s), '
+            "(SELECT count(*) FROM print_documents WHERE project_id = %(p)s AND state = 'laying_out'), "
+            '(SELECT count(*) FROM print_outputs WHERE project_id = %(p)s)',
             {'p': project},
         ).fetchone()
     assert row is not None

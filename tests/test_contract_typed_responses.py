@@ -31,6 +31,7 @@ STREAM_OR_FILE = frozenset(
         'GET /library/faces/{face_id}/thumbnail',
         'GET /library/photos/{image_id}/files/{role}',
         'GET /library/photos/{image_id}/preview',
+        'GET /library/prints/{print_id}/output/file',
         'GET /library/renders/{render_id}/file',
         'GET /library/videos/{video_id}/file',
         'GET /pipeline/events',

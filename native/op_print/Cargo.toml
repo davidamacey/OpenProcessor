@@ -1,0 +1,30 @@
+[package]
+name = "op_print"
+description = "The print PDF writer: a print_render/1 document and a folder of crop JPEGs become one PDF (krilla pages, lopdf PDF/X-4 identification)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "op-print"
+path = "src/main.rs"
+
+[dependencies]
+bytes = { workspace = true }
+clap = { workspace = true, features = ["derive", "error-context", "help", "std", "usage"] }
+img-parts = { workspace = true }
+krilla = { workspace = true }
+lopdf = { workspace = true }
+rustybuzz = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+uuid = { workspace = true, features = ["v8"] }
+xmp-writer = { workspace = true }
+
+[lints]
+workspace = true

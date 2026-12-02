@@ -251,6 +251,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'create',
   },
   {
+    id: 'prints',
+    label: 'Prints and books',
+    path: '/library/prints',
+    icon: 'prints',
+    group: 'create',
+  },
+  {
     id: 'library-settings',
     label: 'Library settings',
     path: '/library/settings',

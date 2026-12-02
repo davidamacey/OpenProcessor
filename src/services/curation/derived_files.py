@@ -196,6 +196,17 @@ def _crop_key(photo: DerivedPhoto, cut: CropCut) -> str:
     return crop_key(current_project_key(), photo.image_id, cut.name)
 
 
+async def missing_crop_cuts(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[CropCut]:
+    """The ``cuts`` of ``photo`` whose file is not in the store, in the order of ``cuts``.
+
+    The check :func:`crop_store_keys` makes before it asks the engine; a caller that must know which
+    files a call wrote (a job that forgets them afterwards) reads it first. Blocking store reads run in
+    a worker thread.
+    """
+    missing = await _missing([_crop_key(photo, cut) for cut in cuts])
+    return [cuts[i] for i in missing]
+
+
 async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[str]:
     """The store keys of ``cuts`` of one photo, in the order of ``cuts``.
 
@@ -204,10 +215,9 @@ async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[
     several crops of one photo calls this, never :func:`crop_store_key` in a loop.
     """
     keys = [_crop_key(photo, cut) for cut in cuts]
-    missing = await _missing(keys)
     unique: dict[str, CropCut] = {}
-    for i in missing:
-        unique.setdefault(keys[i], cuts[i])
+    for cut in await missing_crop_cuts(photo, cuts):
+        unique.setdefault(cut.name, cut)
     todo = list(unique.values())
     for start in range(0, len(todo), MAX_CUTS_PER_CALL):
         await _render(photo, cuts=todo[start : start + MAX_CUTS_PER_CALL])

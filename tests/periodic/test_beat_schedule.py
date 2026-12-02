@@ -44,6 +44,7 @@ EXPECTED = {
     'library_meanings',
     'library_meanings_incremental',
     'library_render_sweep',
+    'library_print_sweep',
     'library_exclusion',
     'library_statistics',
     'library_zip_expire',

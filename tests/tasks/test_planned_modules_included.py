@@ -44,6 +44,8 @@ TASK_FAMILIES = (
     'library_automation',
     'library_understand',
     'backup',
+    'library_print',
+    'library_print_export',
     'clustering',
     'embedding_reindex',
     'near_dup',

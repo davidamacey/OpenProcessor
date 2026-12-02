@@ -164,6 +164,54 @@ async def birthdays_on(
     return [BirthdayRow(r.person_key, r.person_id, r.name, r.year) for r in rows]
 
 
+BIRTHDAYS_IN_MONTHS_SQL = text(
+    """SELECT d.entity_key AS person_key, d.birth_month AS month, d.birth_day AS day,
+       d.birth_year AS year, es.name
+FROM person_details d
+JOIN entity_state es ON es.entity_key = d.entity_key
+WHERE d.project_id = :project AND d.birth_month = ANY(:months)
+  AND es.kind = 'person' AND es.merged_into IS NULL AND es.name IS NOT NULL AND NOT es.hidden
+  AND NOT (d.entity_key = ANY(:excluded))
+ORDER BY d.birth_month, d.birth_day, d.entity_key"""
+).bindparams(
+    bindparam('project', type_=UUID(as_uuid=True)),
+    bindparam('months', type_=ARRAY(Integer())),
+    bindparam('excluded', type_=_KEYS),
+)
+"""Statement P7, the birthdays of a set of months: ``ix_person_details_birthday`` (``project_id``,
+``birth_month``), then the primary key of ``entity_state`` for the few people it finds."""
+
+
+@dataclass(frozen=True)
+class MonthBirthdayRow:
+    """A named, shown person born in one of the months asked, with the stored day; ``year`` is ``None``
+    without a year."""
+
+    person_key: int
+    month: int
+    day: int
+    year: int | None
+    name: str
+
+
+async def birthdays_in_months(
+    session: AsyncSession,
+    project: uuid.UUID,
+    months: Sequence[int],
+    excluded: Collection[int],
+) -> list[MonthBirthdayRow]:
+    """The named, shown people born in any of ``months`` (1 to 12), in one statement, except the people
+    in ``excluded``, by month, day and person key. The caller resolves the rules and places a 29
+    February birth date in a common year; this reads no rule."""
+    if not months:
+        return []
+    rows = await session.execute(
+        BIRTHDAYS_IN_MONTHS_SQL,
+        {'project': project, 'months': sorted(set(months)), 'excluded': sorted(excluded)},
+    )
+    return [MonthBirthdayRow(r.person_key, r.month, r.day, r.year, r.name) for r in rows]
+
+
 async def read_birth_dates(
     session: AsyncSession, person_keys: Iterable[int]
 ) -> dict[int, BirthDateRow]:
