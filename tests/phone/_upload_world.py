@@ -13,8 +13,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.phone_upload import UploadDevice
+from src.schemas.curation.phone import AdoptAnswer
 from src.schemas.curation.phone_upload_hooks import HookRequest
-from src.services.phone import upload_admission, upload_hooks
+from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from src.services.phone import upload_admission, upload_finish, upload_hooks
 from src.services.phone.upload_access import UploadPrincipal
 from src.services.phone.upload_refusal import UploadRefusedError
 
@@ -33,6 +35,12 @@ LOCAL_REF = '9d2f6c0a41' + 'ab' * 27
 ORIGINAL = '3fa85f6457174562b3fc2c963f66afa6'
 IMAGE = 'c0ffee00' * 4
 AUTH = 'Bearer op_abc_secret'
+ADOPTED = AdoptAnswer(
+    landing_key='landing/7/0f3a9c1e5b7d.JPG',
+    sha256=SHA,
+    imohash='1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c',
+    size=3_481_920,
+)
 
 
 class FakeAccess:
@@ -67,6 +75,13 @@ class World:
         self.photos: dict[str, int] = {ORIGINAL: 55}
         self.open_sessions = 0
         self.sessions_open_during_calls: list[int] = []
+        self.adopt_error: Exception | None = None
+        self.keep_answer: Any = SimpleNamespace(key='store/projects/7/originals/ab/' + 'ab' * 32)
+        self.ingest: IngestResult | Exception = IngestResult(status='success', image_id=IMAGE)
+        self.adopted: list[tuple[int, str, str]] = []
+        self.kept: list[tuple[int, list[str]]] = []
+        self.ingested: list[Any] = []
+        self.recorded: list[Any] = []
 
 
 def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
@@ -91,10 +106,40 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def photo_keys(_s: Any, _project: Any, ids: list[str]) -> dict[str, int]:
         return {i: w.photos[i] for i in ids if i in w.photos}
 
-    monkeypatch.setattr(upload_admission, 'async_session_factory', lambda: session)
-    monkeypatch.setattr(upload_admission, 'project_tx', project_tx)
+    class Client:
+        async def adopt_upload(self, project_key: int, path: str, sha: str) -> AdoptAnswer:
+            w.sessions_open_during_calls.append(w.open_sessions)
+            w.adopted.append((project_key, path, sha))
+            if w.adopt_error is not None:
+                raise w.adopt_error
+            return ADOPTED
+
+        async def keep(self, project_key: int, keys: list[str]) -> list[Any]:
+            w.sessions_open_during_calls.append(w.open_sessions)
+            w.kept.append((project_key, keys))
+            return [w.keep_answer]
+
+    async def ingest_uploaded(request: Any, *, registry: Any) -> BatchIngestResult:
+        w.sessions_open_during_calls.append(w.open_sessions)
+        w.ingested.append(request)
+        if isinstance(w.ingest, Exception):
+            raise w.ingest
+        return BatchIngestResult(status='success', summary=IngestSummary(), results=[w.ingest])
+
+    async def record_photo_files(
+        _s: Any, project_id: Any, project_key: int, rows: list[Any]
+    ) -> None:
+        w.recorded.append((project_id, project_key, rows))
+
+    for module in (upload_admission, upload_finish):
+        monkeypatch.setattr(module, 'async_session_factory', lambda: session)
+        monkeypatch.setattr(module, 'project_tx', project_tx)
     monkeypatch.setattr(upload_admission, 'device_of', device_of)
     monkeypatch.setattr(upload_admission, 'photo_keys_by_image_id', photo_keys)
+    monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
+    monkeypatch.setattr(upload_finish, 'ingest_uploaded', ingest_uploaded)
+    monkeypatch.setattr(upload_finish, 'record_photo_files', record_photo_files)
+    monkeypatch.setattr(upload_finish, 'get_class_registry', lambda: 'registry')
     return w
 
 

@@ -19,14 +19,21 @@ first, the writes last).
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import TYPE_CHECKING, Final
 
 from src.config.phone import upload_max_bytes
 from src.core.logging import get_logger
-from src.schemas.curation.phone_upload_hooks import HookFileInfoChanges, HookRequest, HookResponse
+from src.schemas.curation.phone_upload_hooks import (
+    HookFileInfoChanges,
+    HookHTTPResponse,
+    HookRequest,
+    HookResponse,
+)
 from src.services.phone import upload_facts
 from src.services.phone.upload_admission import Binder, admit, original_key
+from src.services.phone.upload_finish import finish_upload
 from src.services.phone.upload_refusal import UploadRefusedError, invalid_request
 
 
@@ -35,7 +42,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+FINISH_BUDGET_S: Final = 80
+"""The most ``pre-finish`` may take; below the ``-hooks-http-timeout`` of the compose service (90 s), so
+tusd never gives up on a hook that is still working (a test reads both numbers)."""
+
 PRE_CREATE: Final = 'pre-create'
+PRE_FINISH: Final = 'pre-finish'
 
 
 def _refused(error: UploadRefusedError, *, reject: bool) -> HookResponse:
@@ -80,6 +92,36 @@ async def pre_create(
     )
 
 
+async def pre_finish(
+    hook: HookRequest,
+    authorization: str | None,
+    *,
+    access: UploadAccess,
+    bind: Binder,
+) -> HookResponse:
+    """Take the finished file into the library and answer the phone with the result in its headers."""
+    upload = hook.event.upload
+    try:
+        facts = upload_facts.read_facts({}, upload.metadata)
+        admitted = await admit(authorization, facts, access=access, bind=bind)
+        if upload.storage is None or not upload.storage.path:
+            raise invalid_request('Storage.Path')
+        try:
+            async with asyncio.timeout(FINISH_BUDGET_S):
+                outcome = await finish_upload(admitted, upload.storage.path)
+        except TimeoutError:
+            raise UploadRefusedError('storage_unavailable') from None
+    except UploadRefusedError as error:
+        logger.info('phone_upload_refused', hook=PRE_FINISH, code=error.code)
+        return _refused(error, reject=False)
+    logger.info('phone_upload_finished', role=facts.role, result=outcome.result)
+    return HookResponse(
+        http_response=HookHTTPResponse(
+            header={'OP-Image-Id': outcome.image_id, 'OP-Result': outcome.result}
+        )
+    )
+
+
 async def handle_hook(
     hook: HookRequest,
     authorization: str | None,
@@ -90,5 +132,7 @@ async def handle_hook(
     """Answer one hook; an event the service does not use (it is not enabled in compose) is ignored."""
     if hook.type == PRE_CREATE:
         return await pre_create(hook, authorization, access=access, bind=bind)
+    if hook.type == PRE_FINISH:
+        return await pre_finish(hook, authorization, access=access, bind=bind)
     logger.warning('phone_upload_hook_ignored', hook=hook.type)
     return HookResponse()
