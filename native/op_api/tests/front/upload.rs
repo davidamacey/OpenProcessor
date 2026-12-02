@@ -20,8 +20,8 @@ use crate::fake_python::{
     self, BOUNDARY, Mode, Part, REFUSED_SLUGS, multipart, not_found_body, ok_answer, refusal_body,
 };
 use crate::support::{
-    Answer, Front, bounded, get_path, refusing_address, request, send, shared_folders, start_front,
-    start_front_with,
+    Answer, Front, bounded, get_internal, refusing_address, request, send, shared_folders,
+    start_front, start_front_with,
 };
 
 const ABC: &[u8] = b"abc";
@@ -202,7 +202,7 @@ async fn a_500_from_python_is_a_500_and_nothing_stays_landed() {
 }
 
 async fn metrics(front: &Front) -> String {
-    String::from_utf8(get_path(front, "/metrics/front").await.body.to_vec()).unwrap()
+    String::from_utf8(get_internal(front, "/metrics/front").await.body.to_vec()).unwrap()
 }
 
 async fn wait_until(what: &str, mut done: impl FnMut() -> bool) {

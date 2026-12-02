@@ -12,6 +12,7 @@ use op_storage::local::{LANDING_ROOT_KEY, LocalRoots};
 use tokio::sync::Semaphore;
 
 use crate::forward::Forwarder;
+use crate::forward::trusted::TrustedFronts;
 use crate::metrics::Metrics;
 use crate::photo_path::land::LandState;
 use crate::settings::{ApiSettings, SettingsError};
@@ -20,8 +21,6 @@ use crate::upload::PyCall;
 /// Why the front could not be built. Each message names the setting to change.
 #[derive(Debug)]
 pub enum BuildError {
-    /// The CORS origin pattern does not compile (a test rules this out).
-    Cors(regex::Error),
     /// The durable store cannot be opened.
     Storage(StorageError),
     /// A local store whose landing folder is not inside it: keeping an upload would copy it.
@@ -40,7 +39,6 @@ pub enum BuildError {
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cors(e) => write!(f, "the CORS origin pattern does not compile: {e}"),
             Self::Storage(e) => e.fmt(f),
             Self::LandingOutsideStore { store, landing } => write!(
                 f,
@@ -57,7 +55,6 @@ impl fmt::Display for BuildError {
 impl Error for BuildError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Cors(e) => Some(e),
             Self::Storage(e) => Some(e),
             Self::ExifTool(e) => Some(e),
             Self::PyCall(e) => Some(e),
@@ -75,6 +72,8 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     /// Sends the requests Rust does not own to the Python API.
     pub forwarder: Forwarder,
+    /// The peers whose forwarded address and scheme are believed.
+    pub trusted: TrustedFronts,
     /// The landing and source folders.
     pub roots: Arc<LocalRoots>,
     /// The ExifTool processes of this front process.
@@ -128,14 +127,17 @@ impl AppState {
             .await
             .map_err(BuildError::ExifTool)?;
         let metrics = Arc::new(Metrics::new());
+        let trusted = TrustedFronts::start(&settings.trusted_fronts).await;
         let forwarder = Forwarder::new(
             settings.upstream.clone(),
             settings.upstream_connect_timeout,
             Arc::clone(&metrics),
+            trusted.clone(),
         );
         Ok(Self {
             metrics,
             forwarder,
+            trusted,
             roots: Arc::new(settings.roots.clone()),
             exiftool: Arc::new(exiftool),
             tracks_pool: Arc::new(tracks_pool),

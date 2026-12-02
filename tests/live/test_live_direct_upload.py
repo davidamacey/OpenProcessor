@@ -29,6 +29,7 @@ from scripts.curation.ingest_upload import UploadConfig, UploadRunner
 from ._bucket import OVERLAYS_MISSING, STORE_BUCKET, overlays_named, project_prefix, store_client
 from ._ingest_support import ingest_project, picture
 from ._s3_support import keys_under
+from ._scale import exec_json
 from .conftest import API_URL, live_sign_in_headers
 from .test_live_bucket_store import _original_key
 
@@ -54,9 +55,17 @@ def _big_png() -> bytes:
     return out.getvalue()
 
 
+FRONT_METRICS_FROM_API = (
+    'import json, urllib.request; '
+    "print(json.dumps(urllib.request.urlopen('http://front:8001/metrics/front', timeout=30)"
+    '.read().decode()))'
+)
+
+
 def _front_uploads() -> float:
-    """Uploads the Rust front counted (``/ingest/upload`` bodies it received)."""
-    text = httpx.get(f'{API_URL}/metrics/front', headers=live_sign_in_headers(), timeout=30.0).text
+    """Uploads the Rust front counted (``/ingest/upload`` bodies it received). Its series are on
+    its internal listener, which is never published: the ``api`` container reads them."""
+    text: str = exec_json(FRONT_METRICS_FROM_API)
     return sum(float(match.group(1)) for match in UPLOADS_TOTAL.finditer(text))
 
 

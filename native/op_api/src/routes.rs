@@ -18,21 +18,28 @@ use crate::errors::ApiError;
 use crate::health;
 use crate::state::AppState;
 
-/// `/live` and the front's metrics: answered even when the front is at its concurrency limit.
+/// `/live`: answered even when the front is at its concurrency limit.
 pub fn probes() -> Router<AppState> {
     health::routes()
 }
 
 /// Answer 404, as the Python API does for a path it has no route for, to a public request for
-/// `/internal/...`, and forward nothing: those calls are for our own services on the internal
-/// listener and the Python API's `/internal/` routes are not for the person. The path is
-/// percent-decoded first, because the Python API routes by the decoded path (`/%69nternal/x` and
-/// `/internal%2Fx` are `/internal/x` there).
-pub async fn refuse_internal(request: Request, next: Next) -> Response {
-    if percent_decoded(request.uri().path()).starts_with("/internal/") {
+/// `/internal/...` or `/metrics` (and `/metrics/...`), and forward nothing. The first are calls for
+/// our own services on the internal listener, and the Python API's `/internal/` routes are not for
+/// the person. The second is the Python API's registry (the front's own is on the internal
+/// listener): Prometheus reads it on `api-py` inside the compose network, and a person has no use
+/// for the series, which name projects and models. The path is percent-decoded first, because the
+/// Python API routes by the decoded path (`/%69nternal/x` and `/internal%2Fx` are `/internal/x`
+/// there).
+pub async fn refuse_private_paths(request: Request, next: Next) -> Response {
+    if is_private(&percent_decoded(request.uri().path())) {
         return ApiError::detail(StatusCode::NOT_FOUND, "Not Found").into_response();
     }
     next.run(request).await
+}
+
+fn is_private(path: &str) -> bool {
+    path.starts_with("/internal/") || path == "/metrics" || path.starts_with("/metrics/")
 }
 
 fn percent_decoded(path: &str) -> String {
@@ -90,5 +97,30 @@ mod tests {
         assert_eq!(percent_decoded("/internal%2fx"), "/internal/x");
         assert_eq!(percent_decoded("/a%zzb%4"), "/a%zzb%4");
         assert_eq!(percent_decoded("/caf%C3%A9"), "/café");
+    }
+
+    #[test]
+    fn the_internal_and_metrics_paths_are_private_and_their_look_alikes_are_not() {
+        for private in [
+            "/internal/x",
+            "/metrics",
+            "/metrics/",
+            "/metrics/front",
+            "/metrics/anything/else",
+            &percent_decoded("/%6Detrics"),
+            &percent_decoded("/metrics%2Ffront"),
+        ] {
+            assert!(is_private(private), "{private}");
+        }
+        for public in [
+            "/metricsx",
+            "/metric",
+            "/live",
+            "/curation/metrics",
+            "/internals/x",
+            "/",
+        ] {
+            assert!(!is_private(public), "{public}");
+        }
     }
 }

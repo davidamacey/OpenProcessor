@@ -65,4 +65,6 @@ mod support;
 #[cfg(test)]
 mod upload;
 #[cfg(test)]
+mod upload_auth;
+#[cfg(test)]
 mod upload_sink;

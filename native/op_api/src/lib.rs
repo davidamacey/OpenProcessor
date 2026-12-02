@@ -48,7 +48,7 @@ pub struct Front {
 /// inside a local store (see [`AppState::new`]).
 pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let state = AppState::new(settings).await?;
-    let origins = cors::origin_pattern().map_err(BuildError::Cors)?;
+    let origins = settings.origins.clone();
     let owned = |routes: Router<AppState>| {
         middleware::observe(
             routes.layer(axum::middleware::from_fn_with_state(
@@ -67,7 +67,7 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let limited = middleware::limit(
         Router::new()
             .fallback(forward::handler)
-            .layer(axum::middleware::from_fn(routes::refuse_internal)),
+            .layer(axum::middleware::from_fn(routes::refuse_private_paths)),
         &state,
         settings.concurrency_limit,
     );

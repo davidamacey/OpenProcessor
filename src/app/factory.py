@@ -15,7 +15,7 @@ from src.config import get_settings
 from src.config.accounts import account_settings
 from src.config.faces import FacesDisabledError
 from src.core.auth import AccessRules, authenticate, install_account_access
-from src.core.cors import add_lan_cors
+from src.core.cors import add_cors
 from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
     engine_unavailable_response,
@@ -103,7 +103,7 @@ def create_app() -> FastAPI:
     install_api_docs(application)
 
     application.add_middleware(RequestOriginMiddleware)
-    add_lan_cors(application)
+    add_cors(application)
 
     # Performance Middleware (defined first, runs second in LIFO order)
     @application.middleware('http')

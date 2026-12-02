@@ -174,7 +174,7 @@ async fn a_store_that_cannot_remove_a_key_is_a_503_counted_as_unavailable_not_as
         assert!(answer.headers.contains_key("retry-after"));
         assert_eq!(answer.json()["detail"]["error"], "store_failed");
         let metrics =
-            String::from_utf8(get_path(&public, "/metrics/front").await.body.to_vec()).unwrap();
+            String::from_utf8(get_path(&internal, "/metrics/front").await.body.to_vec()).unwrap();
         let counted = "photo_path_calls_total{call=\"forget_originals\",outcome=\"unavailable\"} 1";
         assert!(metrics.contains(counted), "{metrics}");
         assert!(

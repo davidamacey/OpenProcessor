@@ -172,14 +172,14 @@ def body(*photos: dict[str, Any], **extra: Any) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_the_key_of_a_known_slug(client: httpx.AsyncClient) -> None:
-    answer = await client.get(f'/internal/ingest/v1/projects/{SLUG}')
+    answer = await client.post(f'/internal/ingest/v1/projects/{SLUG}/upload_check')
     assert answer.status_code == 200
     assert answer.json() == {'project_key': PROJECT_KEY, 'bytes_left': None}
 
 
 @pytest.mark.asyncio
 async def test_an_unknown_slug_is_the_usual_404(client: httpx.AsyncClient) -> None:
-    answer = await client.get('/internal/ingest/v1/projects/nope')
+    answer = await client.post('/internal/ingest/v1/projects/nope/upload_check')
     assert answer.status_code == 404
     assert answer.json()['detail']['error'] == 'project_not_found'
 
@@ -189,7 +189,7 @@ async def test_a_deleting_project_is_the_usual_409(
     client: httpx.AsyncClient, fake_world: dict[str, Any]
 ) -> None:
     fake_world['status'] = 'deleting'
-    answer = await client.get(f'/internal/ingest/v1/projects/{SLUG}')
+    answer = await client.post(f'/internal/ingest/v1/projects/{SLUG}/upload_check')
     assert answer.status_code == 409
     assert answer.json()['detail']['error'] == 'project_deleting'
 

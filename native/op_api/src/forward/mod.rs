@@ -5,8 +5,9 @@
 //! see [`headers`]), the request body and the response body, both streamed frame by frame with the
 //! back pressure of the two sockets (nothing is read ahead of the side that is writing, and
 //! nothing is held to count or hash it), and server-sent events, which are just a response body
-//! that does not end. It sets `x-forwarded-for` to the peer's address (a client's own value is
-//! dropped) and adds `x-forwarded-proto` when absent; `host`, `x-forwarded-host` and
+//! that does not end. It sets `x-forwarded-for` to the peer's address and `x-forwarded-proto` to
+//! `http`, except that a peer in the trusted list ([`trusted`]) is believed: Cropwright's nginx
+//! says who its client is and what the client used; `host`, `x-forwarded-host` and
 //! `x-request-id` pass as they are, so `src/core/request_origin.py` and the logs see what they
 //! saw before.
 //!
@@ -20,6 +21,7 @@
 mod connect;
 pub mod headers;
 mod store_file;
+pub mod trusted;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -36,6 +38,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 
 use self::connect::PatientConnector;
+use self::trusted::TrustedFronts;
 use crate::errors::ApiError;
 use crate::metrics::{ForwardFailure, Metrics};
 use crate::middleware::request_id;
@@ -62,18 +65,26 @@ pub struct Forwarder {
     client: Client<PatientConnector, Body>,
     upstream: Upstream,
     metrics: Arc<Metrics>,
+    trusted: TrustedFronts,
 }
 
 impl Forwarder {
-    /// A forwarder to `upstream`, giving up on a connection after `connect_timeout`.
+    /// A forwarder to `upstream`, giving up on a connection after `connect_timeout`, that believes
+    /// the forwarded address and scheme of the peers in `trusted` only.
     #[must_use]
-    pub fn new(upstream: Upstream, connect_timeout: Duration, metrics: Arc<Metrics>) -> Self {
+    pub fn new(
+        upstream: Upstream,
+        connect_timeout: Duration,
+        metrics: Arc<Metrics>,
+        trusted: TrustedFronts,
+    ) -> Self {
         Self::build(
             upstream,
             connect_timeout,
             RESTART_WAIT,
             RESTART_RETRY_EVERY,
             metrics,
+            trusted,
         )
     }
 
@@ -83,6 +94,7 @@ impl Forwarder {
         restart_wait: Duration,
         retry_every: Duration,
         metrics: Arc<Metrics>,
+        trusted: TrustedFronts,
     ) -> Self {
         let mut connector = HttpConnector::new();
         connector.set_connect_timeout(Some(connect_timeout));
@@ -97,6 +109,7 @@ impl Forwarder {
             client,
             upstream,
             metrics,
+            trusted,
         }
     }
 
@@ -121,7 +134,7 @@ impl Forwarder {
             .into_response();
         };
         headers::strip_hop_by_hop(&mut parts.headers);
-        headers::add_forwarded(&mut parts.headers, peer.ip());
+        headers::add_forwarded(&mut parts.headers, peer.ip(), &self.trusted);
         parts.uri = target;
         parts.version = Version::HTTP_11;
         // An error of the request body is the client's (it gave up on its upload); the flag lets
