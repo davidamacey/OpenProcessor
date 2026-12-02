@@ -267,6 +267,8 @@ NAMED_CHECKS |= library9.NAMED_CHECKS
 POLICIES |= library9.POLICIES
 UNPROTECTED |= library9.UNPROTECTED
 FOREIGN_KEYS |= library9.FOREIGN_KEYS
+# 0032: chapter 10's two partial indexes (the camera pairs of a library, the age of a short-lived result)
+PARTIAL_INDEXES |= {'ix_photo_capture_camera', 'ix_jobs_result_age'}
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

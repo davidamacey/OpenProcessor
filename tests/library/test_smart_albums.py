@@ -237,8 +237,13 @@ async def test_not_of_each_condition_keeps_every_other_photo(world: dict[str, An
         'trip': ('in', [str(uuid.uuid4())]),
         'holiday': ('in', [holiday_token('Good Friday', [403, 418])]),
         'calendar_event': ('in', [str(uuid.uuid4())]),
+        'not_in_album': ('is', True),
+        'has_keyword': ('is', True),
+        'utility': ('is', True),
+        'cleanup': ('is', True),
     }
-    assert set(samples) == set(rule_fields())
+    # a semantic field (``meaning``) is a search the search route reads, never a SQL condition
+    assert set(samples) == {name for name, spec in rule_fields().items() if not spec.semantic}
     for field, (op, value) in samples.items():
         cond = {'field': field, 'op': op, 'value': value}
         kept = await _keys(
