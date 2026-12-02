@@ -75,9 +75,13 @@ _PATTERN_DOCUMENTED_PREFIXES = (
     'OP_BAKEOFF_PROFILE_',
 )
 
-# Vars read by code but intentionally not surfaced in env.template: none
-# yet. Keep this real -- if something lands here, document why.
-_CODE_SIDE_ALLOWLIST: dict[str, str] = {}
+# Vars read by code but intentionally not surfaced in env.template. Keep this real -- if
+# something lands here, document why.
+_CODE_SIDE_ALLOWLIST: dict[str, str] = {
+    # A secret the wave's evaluation scripts read from the caller's shell (scripts/bench/library_eval_video.py
+    # --transcribe-url); never a runtime setting and never written to a template.
+    'OP_EVAL_TRANSCRIBE_TOKEN': 'the evaluation scripts read it from the shell, as a secret',
+}
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
 # env.template, not real env vars a user would set verbatim.
@@ -119,6 +123,15 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_MEDIA_IMAGE',
     'OP_MEDIA_REMUX_CONCURRENCY',
     'OP_MEDIA_TRANSCODE_CONCURRENCY',
+    # The video engine and its media-analyse worker (docker-compose.yml's own ${VAR:-default} interpolation
+    # and docker/video-engine/entrypoint.sh in the container read them, not Python code).
+    'OP_MEDIA_ANALYSE_CONCURRENCY',
+    'OP_VIDEO_ENGINE_IMAGE',
+    'OP_VIDEO_ENGINE_SLOTS',
+    'OP_VIDEO_ENGINE_FRESH_SLOTS',
+    'OP_VIDEO_DETECTOR_PRECISION',
+    # The Cropwright https listener: frontend/docker-entrypoint.sh reads it in the container.
+    'OP_TLS_HSTS',
     'OP_EXPORT_IMAGE',
     'OP_SEGMENTER_IMAGE',
     'OP_FRAME_ENGINE_IMAGE',
