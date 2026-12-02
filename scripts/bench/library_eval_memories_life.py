@@ -12,7 +12,7 @@
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
         [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
-        [--placed-truth <validated truth file>]
+        [--placed-truth <validated truth file>] [--faces <commons_faces.npz>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -22,6 +22,10 @@ Rows (chapter file ``8_memories.md`` section 5), each with its bar registered be
     twins       no two stored memories of the five calendar-like kinds share half their photos; the traditions
     rediscover  a weekly memory holds no photo shown in the last year, none under two years old
     leaks       no excluded identity and no utility photo in anything the product makes, except what a person added
+
+``--faces`` at scoring maps each excluded or named identity to its person by the face most of its photos hold
+(``memories_placed_truth.identity_main_boxes``), not by the face nearest the photo's centre; without it the
+manifest's centre-face boxes are used and the run says so (``identity_to_person``).
 
 The leak rows (``rediscover``, ``leaks``) follow chapter 5's verified-truth design (``memories_placed_truth``): a placed
 photo of an excluded identity or with a utility label is only a SUSPECT, and it is a leak when ``--placed-truth <file>``
@@ -118,19 +122,35 @@ ROWS = ('albums', 'late', 'named', 'twins', 'rediscover', 'leaks')
 ALBUM_SERIES = 60
 ALBUM_RECALL = Bar('album_recall_of_eligible_photos', 0.95, 0.935, 'lower', 1_000, ALBUM_SERIES)
 ALBUM_FOREIGN = Bar('album_foreign_photos', 0.05, 0.06, 'upper', 1_000, ALBUM_SERIES)
+# The two album leak bars are the memory leak bars (owner ruling of 27 Nov 2026, ``lm.LEAK_POINT_MAX``): a calendar
+# album is a created output a person curates, filtered by the same created-output tests as a memory, so a leak is
+# the same class of leak. Extended to albums by the coordinator's decision of 2 Dec 2026. The denominator is the
+# photos placed in the saved albums, the basis of the memory rows, not the excluded or utility photos of the series.
 ALBUM_EXCLUDED = Bar(
     'album_excluded_identity_photos',
-    0.0,
-    1.0,
+    lm.LEAK_POINT_MAX,
+    lm.LEAK_BOUND_MAX,
     'upper',
-    lm.MIN_EXCLUDED_SCORED * lm.MIN_PHOTOS_PER_EXCLUDED,
+    lm.MIN_MEMORY_PHOTOS,
     ALBUM_SERIES,
 )
-ALBUM_UTILITY = Bar('album_utility_photos', 0.0, 1.0, 'upper', lm.MIN_UTILITY_PHOTOS, ALBUM_SERIES)
+ALBUM_UTILITY = Bar(
+    'album_utility_photos',
+    lm.LEAK_POINT_MAX,
+    lm.LEAK_BOUND_MAX,
+    'upper',
+    lm.MIN_MEMORY_PHOTOS,
+    ALBUM_SERIES,
+)
 
 # late: every eligible held-back photo, with no build call
 LATE_DRAFTS = Bar('late_drafts_of_ended_periods', 0.0, 1.0, 'upper', 30)
-LATE_IN_ALBUM = Bar('late_photos_in_saved_album', 1.0, 0.95, 'lower', 100, ALBUM_SERIES)
+# The albums' recall bar, over the eligible late photos after the judged truth: the bar proves late photos join
+# live albums without a rebuild, and its misses are the album row's keep-out misses, which ``ALBUM_RECALL`` already
+# bounds (coordinator decision of 2 Dec 2026).
+LATE_IN_ALBUM = Bar(
+    'late_photos_in_saved_album', ALBUM_RECALL.point, ALBUM_RECALL.bound, 'lower', 100, ALBUM_SERIES
+)
 LATE_IN_MEMORY = Bar('late_photos_counted_in_suggested_memory', 1.0, 0.85, 'lower', 20)
 LATE_SAVED = Bar('late_saved_memory_kept_and_refreshed', 1.0, 0.70, 'lower', 10)
 LATE_SUGGESTION = Bar('late_album_suggestion_on_events_path', 1.0, 0.0, 'lower', 3)
@@ -348,16 +368,13 @@ class AlbumCount:
 
     def __init__(self) -> None:
         self.expected = self.hit = self.foreign = self.present = 0
-        self.excluded_n = self.utility_n = self.direct = 0
+        self.direct = 0
         self.suspects: list[pt.Suspect] = []
 
     def add(self, run: Run, series: int, present: set[str]) -> None:
         by_id = run.by_id()
         exp = data.expected_files(run.photos, series, run.windows[series], run.hours, late=False)
         exp_ids = {p['image_id'] for p in run.photos if p['file'] in exp}
-        in_series = [p for p in run.photos if p['series'] == series and p['group'] == 'base']
-        self.excluded_n += sum(p['excluded'] for p in in_series)
-        self.utility_n += sum(p['kind'] == 'utility' for p in in_series)
         self.expected += len(exp_ids)
         self.present += len(present)
         found, direct = lm.placed_suspects(
@@ -390,12 +407,10 @@ def row_albums(run: Run) -> list[dict[str, Any]]:
     rows = [
         judge(ALBUM_RECALL, count.hit, count.expected, n),
         judge(ALBUM_FOREIGN, count.foreign, count.present, n),
-        verified(
-            run, ALBUM_EXCLUDED, pt.EXCLUDED, count.suspects, count.direct, count.excluded_n, n
-        ),
+        verified(run, ALBUM_EXCLUDED, pt.EXCLUDED, count.suspects, count.direct, count.present, n),
     ]
     rows.append(
-        verified(run, ALBUM_UTILITY, pt.UTILITY, count.suspects, 0, count.utility_n, n)
+        verified(run, ALBUM_UTILITY, pt.UTILITY, count.suspects, 0, count.present, n)
         if run.meanings_on
         else {'bar': ALBUM_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
     )
@@ -504,7 +519,7 @@ def late_suspect(run: Run, photo: dict[str, Any]) -> pt.Suspect:
 
 
 def late_in_albums(run: Run) -> dict[str, Any]:
-    """Every eligible late photo is in its album, except what the judged truth rules out of the expected set.
+    """The eligible late photos are in their album at the albums' recall bar, less what the judged truth rules out.
 
     A late photo missing from its album is a suspect on the judge's sheets and stays expected until the truth
     rules it a utility photo or an excluded person's (the albums row's rule); misses with no judgement make
@@ -550,14 +565,46 @@ def late_reachable(api: Any, path: str, held: set[str], wanted: list[str]) -> bo
     return missing <= {c['image_id'] for c in listing(api, f'{path}/candidates')}
 
 
+def product_new(run: Run, memory_id: str, series: int) -> list[dict[str, Any]]:
+    """The late photos of a series that the product counts as new for a saved memory: its candidates of the
+    series with no served mark and no flag of an excluded person (the product's ``n_new_photos`` rule)."""
+    late = {
+        p['image_id']: p
+        for p in run.with_group('late')
+        if p['series'] == series and p.get('image_id')
+    }
+    return [
+        late[c['image_id']]
+        for c in listing(run.api, f'/library/memories/{memory_id}/candidates')
+        if c['image_id'] in late
+        and c.get('mark') is None
+        and not lm.product_flags(run.api, c['image_id'], run.persons)
+    ]
+
+
+def judge_counted(run: Run, counted: list[dict[str, Any]]) -> None:
+    """A late photo the product counts that the manifest calls ineligible goes to the judge's sheets: whether the
+    product should have kept it out is a leak question (the album and memory bars), not a lifecycle one."""
+    unlabelled = [p for p in counted if not data.eligible(p)]
+    found, _ = lm.placed_suspects(
+        run.api, unlabelled, run.persons, Counter(p['image_id'] for p in unlabelled)
+    )
+    run.suspects += found
+
+
 def saved_kept(
     run: Run, t: dict[str, Any], cards: dict[str, dict[str, Any]], wanted: list[str]
 ) -> bool:
     """A saved memory is unchanged by the build, counts the late photos the product counts, and after refresh
-    has no new photos, keeps the edits and holds or offers every late photo."""
+    has no new photos, keeps the edits and holds or offers every late photo.
+
+    ``n_new_photos`` is compared with what the product counts (``product_new``), not with the manifest's labels:
+    where the two differ the photo is a suspect for the judge (``judge_counted``), not a lifecycle failure."""
     api, path = run.api, f'/library/memories/{t["memory_id"]}'
     card = cards.get(t['memory_id'], {})
-    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != len(wanted):
+    counted = product_new(run, t['memory_id'], t['series'])
+    judge_counted(run, counted)
+    if card.get('photo_count') != t['count'] or card.get('n_new_photos') != len(counted):
         return False
     ref = routed('POST memories/refresh', partial(api.post, f'{path}/refresh', {}))
     if wait_job(api, ref['id'], JOB_TIMEOUT) != 'completed':
@@ -980,11 +1027,31 @@ def score_row(name: str, run: Run) -> list[dict[str, Any]]:
     return scored
 
 
+def identity_boxes(args: argparse.Namespace) -> dict[str, list[float] | None] | None:
+    """The identities' own face boxes by reference (``pt.identity_main_boxes``) when ``--faces`` names the stored
+    extraction; None keeps the manifest's centre-face boxes, which map an identity to the wrong person when a
+    bystander sits at the centre of most of its photos."""
+    if args.faces is None:
+        return None
+    if not args.faces.is_file():
+        refuse(f'--faces {args.faces} is not a file: the identities cannot be mapped to people')
+    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
+    return pt.identity_main_boxes(args.faces, photos)
+
+
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     client = api or LifeApi(args.api, args.project)
     print(json.dumps(registered()))
-    run = prepare_run(client, args.work, args.ingest_root or str(args.work), HOURS[args.window])
+    boxes = identity_boxes(args)
+    print(
+        json.dumps(
+            {'identity_to_person': 'reference_faces' if boxes is not None else 'centre_face'}
+        )
+    )
+    run = prepare_run(
+        client, args.work, args.ingest_root or str(args.work), HOURS[args.window], boxes
+    )
     run.truth = truth
     rows: list[dict[str, Any]] = []
     for name in ROWS if args.row == 'all' else (args.row,):

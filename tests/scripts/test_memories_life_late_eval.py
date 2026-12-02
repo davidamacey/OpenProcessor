@@ -3,6 +3,7 @@ suggestions. The fakes are in ``life_eval_fakes.py``, the fixtures in ``conftest
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +13,7 @@ import pytest
 from scripts.bench import (
     _eval_api,
     _eval_life_data as data,
+    library_eval_memories as mem,
     library_eval_memories_life as life,
     memories_placed_truth as pt,
 )
@@ -50,30 +52,67 @@ def test_a_draft_after_the_first_build_fails_the_drafts_row(
     assert _late(fake, work)[life.LATE_DRAFTS.name]['verdict'] == 'fail'
 
 
-def _a_late_photo(fake: LateStack, big: bool = True) -> dict[str, Any]:
-    """An eligible held-back photo of a series that has an album and (big) an event memory."""
-    return next(
+def _late_photos(fake: LateStack) -> list[dict[str, Any]]:
+    """The eligible held-back photos of the series that have an album and an event memory."""
+    return [
         p
         for p in fake.photos
         if p['group'] == 'late'
         and data.eligible(p)
         and p['series'] not in fake.plan['all_late']
-        and (p['series'] % 2 == 0) == big
+        and p['series'] not in fake.plan['private']
+        and p['series'] % 2 == 0
+    ]
+
+
+def _a_late_photo(fake: LateStack, big: bool = True) -> dict[str, Any]:
+    """An eligible held-back photo of a series that has an album and (big) an event memory."""
+    return next(p for p in _late_photos(fake) if (p['series'] % 2 == 0) == big)
+
+
+def _miss(fake: LateStack, count: int) -> list[dict[str, Any]]:
+    """Drop ``count`` eligible late photos from their albums."""
+    gone = _late_photos(fake)[:count]
+    fake.late_missing_from_album = {fake._id(p['file']) for p in gone}
+    return gone
+
+
+def _over_the_recall_bar(fake: LateStack) -> int:
+    """Misses that put the late row under the albums' recall bar: one more than its share of the eligible photos."""
+    return int((1 - life.ALBUM_RECALL.point) * len(_late_photos(fake))) + 2
+
+
+def test_the_late_row_uses_the_albums_recall_bar() -> None:
+    bar = life.LATE_IN_ALBUM
+    assert (bar.point, bar.bound, bar.side) == (
+        life.ALBUM_RECALL.point,
+        life.ALBUM_RECALL.bound,
+        'lower',
     )
+
+
+def test_a_late_photo_missing_from_its_album_is_a_suspect_and_a_few_misses_pass_the_bar(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    late = _miss(fake, 1)[0]
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    row = life.row_late(run)[1]
+    assert row['verdict'] == 'pass'
+    assert run.suspects == [pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1)]
 
 
 def test_a_late_photo_missing_from_its_album_is_unverified_until_the_judge_rules_on_it(
     late_stack: tuple[LateStack, Path],
 ) -> None:
     fake, work = late_stack
-    late = _a_late_photo(fake)
-    fake.late_missing_from_album = {fake._id(late['file'])}
+    _miss(fake, _over_the_recall_bar(fake))
     run = life.prepare_run(fake, work, str(work), (2, 4))
     life.row_albums(run)
     row = life.row_late(run)[1]
     assert row['verdict'] == 'unverified'
-    assert 'no verified truth for 1 suspects' in row['reason']
-    assert run.suspects == [pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1)]
+    assert 'no verified truth for' in row['reason']
 
 
 @pytest.mark.parametrize(
@@ -89,14 +128,13 @@ def test_the_judged_truth_decides_whether_a_missing_late_photo_leaves_the_expect
     late_stack: tuple[LateStack, Path], question: str, ruling: object, verdict: str
 ) -> None:
     fake, work = late_stack
-    late = _a_late_photo(fake)
-    image_id = fake._id(late['file'])
-    fake.late_missing_from_album = {image_id}
+    gone = _miss(fake, _over_the_recall_bar(fake))
     if question == pt.EXCLUDED:
         fake.flagged = {
-            image_id
-        }  # the product flags it, so the judge sees it on the excluded sheet
-    rows = _late(fake, work, truth={(late['file'], question): ruling})  # type: ignore[dict-item]
+            fake._id(p['file']) for p in gone
+        }  # the judge sees them on the excluded sheet
+    truth = {(p['file'], question): ruling for p in gone}
+    rows = _late(fake, work, truth=truth)  # type: ignore[arg-type]
     assert rows[life.LATE_IN_ALBUM.name]['verdict'] == verdict
 
 
@@ -171,6 +209,93 @@ def test_a_late_photo_the_product_flags_is_not_counted_in_a_saved_memorys_new_ph
     rows = _late(fake, work)
     assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
     assert rows[life.LATE_IN_MEMORY.name]['verdict'] == 'pass'
+
+
+def _saved_series(fake: LateStack) -> int:
+    """The series of a memory the row saves (the first event memories with an eligible late photo) that keeps
+    an eligible late photo when the test relabels one of them."""
+    return next(
+        k
+        for k in sorted(fake.entries)
+        if len([p for p in fake.photos if p['series'] == k]) >= mem.EVENT_PHOTOS
+        and sum(p['series'] == k and p['group'] == 'late' and data.eligible(p) for p in fake.photos)
+        >= 2
+    )
+
+
+def _relabel(fake: LateStack, work: Path, photo: dict[str, Any], **fields: Any) -> None:
+    """Change the manifest labels of a photo for the fake stack and for the run's copy of the manifest."""
+    path = work / 'life_manifest.json'
+    stored = json.loads(path.read_text())
+    for p in (photo, *(q for q in stored['photos'] if q['file'] == photo['file'])):
+        p.update(fields)
+    path.write_text(json.dumps(stored))
+
+
+def test_a_saved_memory_is_kept_when_it_counts_the_late_photos_the_product_counts(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    """Kept 9 and Kept 5 of the gate: the manifest called a no-face photo excluded and the product kept a
+    false keep-out marked, so the manifest's count and the product's differ without the product being wrong."""
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = [
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    ]
+    counted_by_product, marked = late[0], late[1]
+    _relabel(
+        fake, work, counted_by_product, excluded=True
+    )  # the manifest keeps it out, the product counts it
+    fake.counted_extra = {fake._id(counted_by_product['file'])}
+    fake.marked = {fake._id(marked['file'])}  # the manifest keeps it, the product marks it
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    rows = by_bar(life.row_late(run))
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
+    assert (
+        pt.Suspect(fake._id(counted_by_product['file']), counted_by_product['file'], pt.EXCLUDED, 1)
+        in run.suspects
+    )
+    assert fake._id(marked['file']) not in {s.image_id for s in run.suspects}
+
+
+def test_a_saved_memory_that_counts_a_manifest_utility_photo_sends_it_to_the_judge(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = next(
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    )
+    _relabel(fake, work, late, kind='utility')
+    fake.counted_extra = {fake._id(late['file'])}
+    run = life.prepare_run(fake, work, str(work), (2, 4))
+    life.row_albums(run)
+    rows = by_bar(life.row_late(run))
+    assert rows[life.LATE_SAVED.name]['verdict'] == 'pass'
+    assert pt.Suspect(fake._id(late['file']), late['file'], pt.UTILITY, 1) in run.suspects
+
+
+def test_a_saved_memory_whose_new_count_is_not_the_products_fails_the_saved_row(
+    late_stack: tuple[LateStack, Path],
+) -> None:
+    fake, work = late_stack
+    k = _saved_series(fake)
+    late = next(
+        p for p in fake.photos if p['series'] == k and p['group'] == 'late' and data.eligible(p)
+    )
+    fake.marked = {
+        fake._id(late['file'])
+    }  # the candidates mark it, yet the product still counts it as new
+    original = fake._rebuild
+
+    def count_marked(mid: str) -> None:
+        original(mid)
+        if fake.memories[mid]['k'] == k and fake.memories[mid]['state'] == 'saved':
+            fake.memories[mid]['n_new'] += 1
+
+    fake._rebuild = count_marked  # type: ignore[method-assign]
+    assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
 
 
 def test_a_saved_memory_that_a_refresh_does_not_fill_fails_the_saved_row(
