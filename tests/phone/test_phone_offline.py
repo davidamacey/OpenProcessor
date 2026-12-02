@@ -556,6 +556,20 @@ async def test_verify_keeps_only_an_equal_sha256_with_the_file_stored(
 
 
 @pytest.mark.asyncio
+async def test_a_photo_in_the_trash_is_never_kept_and_the_front_is_not_asked(
+    held: dict[uuid.UUID, repo.VerifyRow],
+) -> None:
+    # free-up-space deletes the phone's copy on `kept`; a trash that expires would lose the photo everywhere
+    held[uuid.UUID(_wire(6))] = repo.VerifyRow(SHA, 'store/f.jpg', trashed=True)
+    front = _Front({'store/a.jpg': True})
+    answered = await backup.verify(
+        SESSION, PROJECT, 7, _caller(), _verify_body((_wire(6), SHA), (_wire(1), SHA)), front
+    )
+    assert [i.result for i in answered.items] == ['not_stored', 'kept']
+    assert front.asked == [['store/a.jpg']]
+
+
+@pytest.mark.asyncio
 async def test_verify_does_not_ask_the_front_when_nothing_is_equal(
     held: dict[uuid.UUID, repo.VerifyRow],
 ) -> None:

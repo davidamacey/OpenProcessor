@@ -174,3 +174,17 @@ def test_a_photo_with_no_sha256_yet_is_never_kept(pg: Any) -> None:
     answered = _verify(project, [(ids[0], shas[0])], front)
     assert [i.result for i in answered.items] == ['not_stored']
     assert front.asked == []
+
+
+def test_a_photo_in_the_trash_is_never_kept_until_it_is_restored(pg: Any) -> None:
+    project, ids, shas = _library_with(pg, 1)
+    sql(
+        pg,
+        'UPDATE photo_state SET trashed_at = now() WHERE photo_key IN (SELECT photo_key FROM photos WHERE project_id = %s)',
+        project,
+    )
+    front = _Front()
+    assert [i.result for i in _verify(project, [(ids[0], shas[0])], front).items] == ['not_stored']
+    assert front.asked == []
+    sql(pg, 'UPDATE photo_state SET trashed_at = NULL WHERE project_id = %s', project)
+    assert [i.result for i in _verify(project, [(ids[0], shas[0])], front).items] == ['kept']

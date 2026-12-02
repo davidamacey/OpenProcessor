@@ -560,7 +560,7 @@ class VerifyOutcome(LibraryResponse):
     ref: str
     result: VerifyResult = Field(
         description='`kept`: held, the same bytes, the file is stored. `missing`: not in the library. '
-        '`different`: held under this id with other bytes. `not_stored`: held, but its file is not stored.'
+        '`different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, or the photo is in the trash.'
     )
 
 

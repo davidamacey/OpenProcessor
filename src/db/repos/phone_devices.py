@@ -14,7 +14,8 @@ constant so the plan test reads the very text the code sends.
 * ``COUNT_SQL``: the devices of the library, counted up to a cap.
 * ``PRESENT_SQL`` (S7): which of up to 1,000 content ids the library holds, by ``uq_photos_image_id``.
 * ``VERIFY_SQL`` (S9): the same ids with the SHA-256 and the storage key the verify answer compares and asks
-  the front about (up to 500 ids).
+  the front about, and whether the photo is in the server's trash (up to 500 ids; ``photo_state`` by its
+  primary key).
 * ``LAG_SQL``: how long the transaction that holds the feed's horizon has been open.
 """
 
@@ -82,8 +83,9 @@ PRESENT_SQL = text(
 )
 
 VERIFY_SQL = text(
-    'SELECT image_id, content_sha256, storage_key FROM photos '  # nosec B608
-    'WHERE project_id = :project AND image_id = ANY(:ids)'
+    'SELECT p.image_id, p.content_sha256, p.storage_key, (s.trashed_at IS NOT NULL) AS trashed '  # nosec B608
+    'FROM photos p LEFT JOIN photo_state s ON s.photo_key = p.photo_key '
+    'WHERE p.project_id = :project AND p.image_id = ANY(:ids)'
 )
 
 # The horizon of the feed is the oldest transaction id still running (``pg_snapshot_xmin``): the backend that
@@ -122,6 +124,8 @@ class VerifyRow:
 
     content_sha256: bytes | None
     storage_key: str
+    trashed: bool = False
+    """In the server's trash: the trash expires, so the phone must not delete its copy on this photo's word."""
 
 
 def _row(r: Any) -> DeviceRow:

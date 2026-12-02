@@ -149,8 +149,9 @@ def test_s8_the_prune_walks_the_tombstone_index_and_sets_the_floor_by_key(phone_
 # --- lane L-DV: S9, verify's read of the SHA-256 and storage key ------------------------------------------
 
 S9_VERIFY = (
-    'SELECT image_id, content_sha256, storage_key FROM photos WHERE project_id = %(project)s '
-    'AND image_id = ANY(%(ids)s::uuid[])'
+    'SELECT p.image_id, p.content_sha256, p.storage_key, (s.trashed_at IS NOT NULL) AS trashed '
+    'FROM photos p LEFT JOIN photo_state s ON s.photo_key = p.photo_key '
+    'WHERE p.project_id = %(project)s AND p.image_id = ANY(%(ids)s::uuid[])'
 )
 
 
@@ -160,4 +161,5 @@ def test_s9_verify_reads_the_image_id_key_and_no_more_than_the_asked_ids(phone_s
     found = _phone_plan(conn, project, S9_VERIFY, {'ids': ids})
     assert 'uq_photos_image_id' in found, found
     assert 'Seq Scan on photos' not in found, found
+    assert 'Seq Scan on photo_state' not in found, found
     assert 'JIT' not in found, found

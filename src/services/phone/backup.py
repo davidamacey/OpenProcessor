@@ -12,8 +12,10 @@ deletes on a guess:
 - ``missing``: the library holds no photo with that id;
 - ``different``: it holds that id with other bytes (the phone uploads the file again, and the server's
   collision rule keeps both);
-- ``not_stored``: it holds the bytes' record but not a stored original (the file is gone from the store, is
-  read in place from a folder this server does not keep, or the photo has no SHA-256 yet).
+- ``not_stored``: it holds the photo but not a copy the phone may rely on: the file is gone from the store,
+  is read in place from a folder this server does not keep, the photo has no SHA-256 yet, or it is in the
+  server's trash (the phone deletes its own copy on ``kept``, and a trash that expires would lose the photo
+  everywhere).
 """
 
 from __future__ import annotations
@@ -109,7 +111,7 @@ async def verify(
         row = held.get(wanted) if wanted else None
         if row is None:
             continue
-        if row.content_sha256 is None:
+        if row.content_sha256 is None or row.trashed:
             results[n] = 'not_stored'
         elif row.content_sha256 != bytes.fromhex(item.sha256):
             results[n] = 'different'
