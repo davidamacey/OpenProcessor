@@ -1,12 +1,12 @@
 """The colour family: photos with any of the colours named among the (up to three) the engine found.
 
-One ``EXISTS`` probe of ``photo_signals`` by its primary key ``photo_key`` with the array overlap
-``colours && ARRAY[...]`` of the stored colour indexes (:data:`src.domain.colours.PALETTE` order), TRUE or
-FALSE, never NULL: a photo with no colours counted (``colours IS NULL``, photos ingested before colours
-were read) overlaps nothing. The project is in the probe, so the GIN index
-``ix_photo_signals_colours (project_id, colours)`` serves the planner when the colour is selective
-([PostgreSQL 18, GIN built-in operator classes](https://www.postgresql.org/docs/18/gin.html#GIN-BUILTIN-OPCLASSES):
-``array_ops`` answers ``&&``). No rule field: the filter is a way to show a list.
+The photos whose stored colour indexes (:data:`src.domain.colours.PALETTE` order) overlap the wanted ones, asked
+through ``op_photos_with_colours``, the definer function that reads the GIN index
+``ix_photo_signals_colours (project_id, colours)`` for the bound project (``&&`` is not leakproof, so under
+row-level security the index cannot serve it directly: ``schema_0024/definer_reads.py``;
+[PostgreSQL 18, GIN built-in operator classes](https://www.postgresql.org/docs/18/gin.html#GIN-BUILTIN-OPCLASSES):
+``array_ops`` answers ``&&``). TRUE or FALSE, never NULL: a photo with no colours (``colours IS NULL``, photos
+ingested before colours were read) overlaps nothing. No rule field: the filter is a way to show a list.
 """
 
 from __future__ import annotations
@@ -43,12 +43,8 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
     if scope.project_id is None:
         msg = 'colour: a colour filter needs the bound project'
         raise ValueError(msg)
-    project = b.bind(scope.project_id, cast='uuid')
     wanted = b.bind(_indexes(value), cast='smallint[]')
-    return (
-        'EXISTS (SELECT 1 FROM photo_signals g WHERE g.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
-        f'AND g.project_id = {project} AND g.colours && {wanted})'
-    )
+    return f's.photo_key IN (SELECT public.op_photos_with_colours({wanted}))'  # nosec B608  constant fragments; values are bound
 
 
 def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:

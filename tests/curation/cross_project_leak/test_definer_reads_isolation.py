@@ -48,6 +48,10 @@ CASES: dict[str, tuple[str, str]] = {
         "SELECT * FROM public.op_photos_matching(to_tsquery('simple', 'shared'))",
         'SELECT photo_key FROM photo_search WHERE project_id = %s',
     ),
+    'op_photos_with_colours': (
+        'SELECT * FROM public.op_photos_with_colours(ARRAY[2, 7]::smallint[])',
+        'SELECT photo_key FROM photo_signals WHERE project_id = %s',
+    ),
     'op_state_photos_in_box': (
         f'SELECT * FROM public.op_state_photos_in_box({BOX})',
         'SELECT photo_key FROM photo_state WHERE project_id = %s AND lat IS NOT NULL',
@@ -69,11 +73,11 @@ CASES: dict[str, tuple[str, str]] = {
         'SELECT photo_key FROM claims WHERE project_id = %s AND kind = $$exclusion_forced$$',
     ),
 }
-TABLES = ('photo_search', 'photo_state', 'photo_capture', 'media_tracks', 'claims')
+TABLES = ('photo_search', 'photo_signals', 'photo_state', 'photo_capture', 'media_tracks', 'claims')
 
 
 def _seed(conn: Any, project: uuid.UUID, det: int) -> None:
-    """``PHOTOS`` photos of ``project``, every one located in ``BOX``, matching the word ``shared`` and
+    """``PHOTOS`` photos of ``project``, every one located in ``BOX``, matching the word ``shared``, coloured 2 and 3, and
     decided under ``RULE``; two tracks over the same hour."""
     photos_only(conn, project, PHOTOS)
     conn.execute(
@@ -87,6 +91,11 @@ def _seed(conn: Any, project: uuid.UUID, det: int) -> None:
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, has_location, '
         "lat, lon) SELECT photo_key, project_id, %s, 'ok', true, 40.5, 10.5 FROM photos "
         'WHERE project_id = %s',
+        (det, project),
+    )
+    conn.execute(
+        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours) '
+        'SELECT photo_key, project_id, %s, 30, ARRAY[2, 3]::smallint[] FROM photos WHERE project_id = %s',
         (det, project),
     )
     conn.execute(

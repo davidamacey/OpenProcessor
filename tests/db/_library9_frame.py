@@ -14,7 +14,7 @@ from typing import Any
 
 import _library_query_seed as seed
 import psycopg
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 from _library_seed import vacuum
 from _research_seed import make_project
 from sqlalchemy import ARRAY
@@ -115,6 +115,10 @@ def library_planner(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.UUID) -> str:
+    """The plan as the application role bound to ``project``; a statement that calls a definer function
+    (``public.op_...``, whose body reads its index past row security) carries the body's plan too."""
+    if 'public.op_' in statement:
+        return app_plan_with_bodies(conn, statement, params, project=project)
     rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
     return '\n'.join(r[0] for r in rows.fetchall())
 

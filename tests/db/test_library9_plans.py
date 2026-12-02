@@ -1204,13 +1204,11 @@ def _coloured_photos(conn: Any, project: uuid.UUID, base: int) -> None:
 
 
 def test_c1_the_overlap_of_a_rare_colour_under_the_project_uses_the_gin_index(planner) -> None:
-    """Lane L-COL, statement C1: the overlap the colour filter probes by, ``colours && :wanted`` under the
-    project, is answered by ``ix_photo_signals_colours`` (btree_gin gives the uuid its operator class)."""
+    """Lane L-COL, statement C1: the overlap the colour filter asks for, ``colours && :wanted`` under the
+    bound project, is answered by ``ix_photo_signals_colours`` (btree_gin gives the uuid its operator class)
+    inside ``op_photos_with_colours``; the plan read is the function body's."""
     conn, params = planner
-    statement = (
-        'SELECT g.photo_key FROM photo_signals g '
-        'WHERE g.project_id = %(p)s AND g.colours && CAST(%(wanted)s AS smallint[])'
-    )
+    statement = 'SELECT * FROM public.op_photos_with_colours(CAST(%(wanted)s AS smallint[]))'
     assert_plan(
         conn, {**params, 'wanted': [BROWN]}, statement, 'photo_signals', 'ix_photo_signals_colours'
     )

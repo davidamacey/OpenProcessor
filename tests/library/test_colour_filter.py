@@ -41,16 +41,15 @@ def test_the_colour_family_is_served_and_nothing_is_pending() -> None:
     assert 'colour' in FILTER_FIELDS
 
 
-def test_a_colour_filter_is_an_overlap_probe_of_the_signals_under_the_project() -> None:
+def test_a_colour_filter_asks_the_definer_function_for_the_photos_that_overlap() -> None:
     built = build(SCOPE, ListSpec(LibraryFilterSpec(colour=('blue', 'red'))))
     sql = built.where[-1]
-    assert sql.startswith('EXISTS (SELECT 1 FROM photo_signals g WHERE g.photo_key = s.photo_key')
-    assert 'g.project_id = CAST(:' in sql
-    assert 'g.colours && CAST(:' in sql
-    assert ' AS smallint[])' in sql
+    assert sql.startswith('s.photo_key IN (SELECT public.op_photos_with_colours(CAST(:')
+    assert sql.endswith(' AS smallint[])))')
+    assert 'photo_signals' not in sql, 'the function reads the table for the bound project'
+    assert '&&' not in sql
     values = list(built.params.values())
     assert [palette.index_of('red'), palette.index_of('blue')] in values
-    assert SCOPE.project_id in values
 
 
 def test_the_names_are_looked_up_in_the_palette_never_spliced_into_the_statement() -> None:
