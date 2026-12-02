@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 # The shared library stub sits beside this file; the audit loads this module as `library.people_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.wire import library_model
 from stub_data import (
     LIBRARY_PREFIX,
     Library,
@@ -399,6 +400,25 @@ def serve_people(
         }
 
     stub.on('GET', r'/library/people/grouping/status$', status)
+
+    # Nothing waits: no banner. The chapter 9 stub (`viewer9_stub`) serves counts that wait.
+    stub.on(
+        'GET',
+        r'/library/people/review_counts$',
+        library_model(
+            'ReviewCounts',
+            unnamed_people=0,
+            unnamed_people_capped=False,
+            unnamed_people_unknown=False,
+            review_faces=0,
+            review_faces_capped=False,
+            review_faces_unknown=False,
+            review_person_id=None,
+            unassigned_faces=0,
+            unassigned_faces_capped=False,
+            unassigned_faces_unknown=False,
+        ),
+    )
 
     def run(_request: Any, _match: Any) -> Any:
         data.grouping_runs += 1

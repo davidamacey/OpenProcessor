@@ -72,9 +72,14 @@ class StackReader:
 
     name = 'todays_reader'
 
-    def __init__(self, base_url: str, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        client: httpx.Client | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         self._url = base_url.rstrip('/') + '/ocr/predict'
-        self._client = client or httpx.Client(timeout=REQUEST_TIMEOUT_S)
+        self._client = client or httpx.Client(timeout=REQUEST_TIMEOUT_S, headers=headers)
         self._rt = product.region_text()
         self._cfg = product.dominant_config(min_confidence=0.0)
 

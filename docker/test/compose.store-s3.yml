@@ -66,6 +66,8 @@ services:
     <<: *store-bucket
   periodic-worker:
     <<: *store-bucket
+  backup-worker:
+    <<: *store-bucket
   jobs-beat:
     <<: *store-bucket
   assist-loop-worker:
@@ -77,6 +79,8 @@ services:
   media-remux-worker:
     <<: *store-bucket
   media-transcode-worker:
+    <<: *store-bucket
+  media-analyse-worker:
     <<: *store-bucket
   library-render:
     <<: *store-bucket
@@ -91,6 +95,8 @@ services:
   autolabel-worker:
     <<: *store-bucket
   export-worker:
+    <<: *store-bucket
+  probe-worker:
     <<: *store-bucket
   eval-worker:
     <<: *store-bucket

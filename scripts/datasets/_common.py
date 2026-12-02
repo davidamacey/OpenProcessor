@@ -9,34 +9,37 @@ Kept here so neither fetcher duplicates network or hashing code.
 from __future__ import annotations
 
 import csv
-import datetime as dt
-import hashlib
 import json
-import logging
 import random
-import time
-import urllib.error
-import urllib.request
-from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any, Literal
+
+from src.utils.http_download import (
+    USER_AGENT,
+    DownloadTooLargeError,
+    FetchError,
+    MissingUpstreamError,
+    download,
+    sha256_file,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-logger = logging.getLogger('datasets.fetch')
-
-USER_AGENT = 'OpenProcessor-sample-fetcher/1 (+https://github.com/davidamacey/OpenProcessor)'
-
-
-class FetchError(RuntimeError):
-    """Raised for anything that should abort the fetch with a clear message."""
-
-
-class MissingUpstreamError(FetchError):
-    """The server no longer has the file (HTTP 404 or 410, RFC 9110 section 15.5): a retry cannot
-    bring it back, so ``download`` gives up at once and the caller decides what a gap costs."""
+__all__ = [
+    'USER_AGENT',
+    'DownloadTooLargeError',
+    'FetchError',
+    'MissingUpstreamError',
+    'download',
+    'load_pinned_manifest',
+    'require_basename',
+    'seeded_sample',
+    'sha256_file',
+    'write_csv',
+    'write_json',
+]
 
 
 def require_basename(file_name: str) -> str:
@@ -46,86 +49,6 @@ def require_basename(file_name: str) -> str:
         msg = f'refusing the non-basename image file_name {file_name!r}'
         raise FetchError(msg)
     return file_name
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _retry_after(value: str) -> float | None:
-    """``Retry-After`` is delay-seconds or an HTTP-date (RFC 9110 section 10.2.3)."""
-    try:
-        return float(value)
-    except ValueError:
-        pass
-    try:
-        when = parsedate_to_datetime(value)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=dt.UTC)
-    return max(0.0, (when - dt.datetime.now(dt.UTC)).total_seconds())
-
-
-def _retry_delay(exc: Exception, attempt: int) -> float:
-    """Seconds to wait before a retry: the server's ``Retry-After`` on 429/503 (RFC 6585
-    section 4), else backoff."""
-    if isinstance(exc, urllib.error.HTTPError) and exc.code in {429, 503}:
-        asked = _retry_after(exc.headers.get('Retry-After') or '')
-        return min(asked if asked is not None else 15.0 * attempt, 300.0)
-    return float(min(2**attempt, 10))
-
-
-def download(url: str, dest: Path, *, expected_sha256: str | None = None, retries: int = 3) -> Path:
-    """Download ``url`` to ``dest`` (atomically, via a ``.part`` temp file).
-
-    Idempotent: if ``dest`` already exists and (when given) matches
-    ``expected_sha256``, the download is skipped entirely -- repeated runs
-    of the fetchers don't re-pull hundreds of images that are already on
-    disk. A checksum mismatch on an existing file re-downloads once rather
-    than trusting a partial/corrupt local copy.
-    """
-    if dest.is_file() and dest.stat().st_size > 0:
-        if expected_sha256 is None or sha256_file(dest) == expected_sha256:
-            return dest
-        logger.warning('sha256 mismatch for existing %s; re-downloading', dest.name)
-        dest.unlink()
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_suffix(dest.suffix + '.part')
-    last_exc: Exception | None = None
-    for attempt in range(1, retries + 1):
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
-            with urllib.request.urlopen(req, timeout=60) as resp, part.open('wb') as out:  # nosec B310  operator-supplied https dataset URL
-                while True:
-                    chunk = resp.read(1 << 20)
-                    if not chunk:
-                        break
-                    out.write(chunk)
-            if expected_sha256 is not None:
-                got = sha256_file(part)
-                if got != expected_sha256:
-                    raise FetchError(
-                        f'{url}: sha256 mismatch (expected {expected_sha256}, got {got})'
-                    )
-            part.replace(dest)
-            return dest
-        except (urllib.error.URLError, OSError, FetchError) as exc:
-            last_exc = exc
-            part.unlink(missing_ok=True)
-            if isinstance(exc, urllib.error.HTTPError) and exc.code in {404, 410}:
-                raise MissingUpstreamError(
-                    f'{url}: HTTP {exc.code}, the server no longer has it'
-                ) from exc
-            if attempt < retries:
-                logger.warning('download failed (%s/%s) for %s: %s', attempt, retries, url, exc)
-                time.sleep(_retry_delay(exc, attempt))
-    raise FetchError(f'failed to download {url} after {retries} attempts') from last_exc
 
 
 def seeded_sample(pool: Sequence[Any], n: int, seed: int) -> list[Any]:

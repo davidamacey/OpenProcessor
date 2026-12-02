@@ -25,7 +25,7 @@ from src.config.queue import (
     broker_transport_options,
     declared_queues,
 )
-from src.config.task_routes import ROUTES, celery_task_routes
+from src.config.task_routes import NON_JOB_TASKS, ROUTES, celery_task_routes
 
 
 if TYPE_CHECKING:
@@ -83,7 +83,11 @@ def _apply_broker(source: Any, **_: Any) -> None:
 
 def build_app(include: Sequence[str]) -> Celery:
     """A Celery app with the plan's configuration. The configuration loads lazily, on first use."""
-    app = Celery(APP_NAME, set_as_current=False)
+    # Every task body runs as the system (chapter 13); named by path, so importing the app imports no
+    # database code (Celery: ``task_cls`` takes a class or its dotted path).
+    app = Celery(
+        APP_NAME, set_as_current=False, task_cls='src.tasks.runtime.scoped:SystemActorTask'
+    )
     app.config_from_object(static_config(include))
     app.on_after_configure.connect(_apply_broker, sender=app, weak=False)
     return app
@@ -122,7 +126,10 @@ def task_route_problems(app: Celery) -> tuple[list[str], list[str]]:
     kindless = [
         name
         for name in names
-        if name in ROUTES and ROUTES[name] not in NON_JOB_QUEUES and name not in KIND_BY_TASK
+        if name in ROUTES
+        and ROUTES[name] not in NON_JOB_QUEUES
+        and name not in NON_JOB_TASKS
+        and name not in KIND_BY_TASK
     ]
     return unrouted, kindless
 

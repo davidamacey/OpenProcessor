@@ -38,14 +38,8 @@ from src.domain.claim_builders_entity import (
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.list_totals import Total
 from src.domain.wire_ids import to_uuid, to_wire
-from src.schemas.curation.library_organise import (
-    Album,
-    AlbumCreate,
-    AlbumPatch,
-    Albums,
-    AlbumSort,
-    TimelinePhotos,
-)
+from src.schemas.curation.library_browse import Album, AlbumCreate, AlbumPatch, Albums, AlbumSort
+from src.schemas.curation.library_organise import TimelinePhotos
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import album_order, query, summary

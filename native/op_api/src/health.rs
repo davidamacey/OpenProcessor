@@ -1,10 +1,11 @@
-//! `/live`, the front's metrics path and the probe the container's health check runs.
+//! `/live`, the front's metrics handler and the probe the container's health check runs.
 //!
 //! `/live` answers `{"status": "alive"}` as the Python API's route of the same name does: the
-//! process is up, no dependency is asked. [`FRONT_METRICS_PATH`] serves the front's own registry
-//! ([`crate::metrics`]). `/metrics` is not here: it stays the Python API's and is forwarded like
-//! any other path, so every reader of the Python series on the API port (bulk ingest, the bench
-//! scripts) gets them as before.
+//! process is up, no dependency is asked. [`metrics`] serves the front's own registry
+//! ([`crate::metrics`]) at [`FRONT_METRICS_PATH`], on the internal listener only
+//! ([`crate::photo_path::router`]): the public port refuses `/metrics` and everything under it
+//! ([`crate::routes::refuse_private_paths`]), and Prometheus reads both registries inside the
+//! compose network (the Python API on `api-py:4613`, this one on `api:8001`).
 
 use std::error::Error;
 use std::fmt;
@@ -26,21 +27,21 @@ use crate::metrics::CONTENT_TYPE as METRICS_CONTENT_TYPE;
 use crate::routes::get_only;
 use crate::state::AppState;
 
-/// Where the front's own series are served. Prometheus scrapes it as the job `api-front`.
+/// Where the front's own series are served, on the internal listener. Prometheus scrapes it as the
+/// job `api-front`.
 pub const FRONT_METRICS_PATH: &str = "/metrics/front";
 
-/// The routes of this module, for [`crate::routes`].
+/// The public route of this module, for [`crate::routes`].
 pub fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/live", get_only(live))
-        .route(FRONT_METRICS_PATH, get_only(metrics))
+    Router::new().route("/live", get_only(live))
 }
 
 async fn live() -> axum::Json<serde_json::Value> {
     axum::Json(json!({ "status": "alive" }))
 }
 
-async fn metrics(State(state): State<AppState>) -> Response {
+/// The front's own registry in the OpenMetrics text format.
+pub async fn metrics(State(state): State<AppState>) -> Response {
     match state.metrics.render() {
         Ok(text) => ([(CONTENT_TYPE, METRICS_CONTENT_TYPE)], text).into_response(),
         Err(e) => {

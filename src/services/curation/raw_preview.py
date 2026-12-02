@@ -26,7 +26,7 @@ import asyncio
 from pathlib import PurePosixPath
 from typing import TypeGuard
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
@@ -65,7 +65,7 @@ def _read(key: str) -> bytes | None:
         return None
 
 
-def _error(photo: PhotoFile, answer: photo_path.PhotoPathError) -> RawPreviewError:
+def _error(photo: PhotoFile, answer: photo_path_errors.PhotoPathError) -> RawPreviewError:
     text = f'{photo.key}: {answer.detail}'
     if answer.kind in REFUSALS:
         return RawPreviewError(answer.kind, text)
@@ -94,9 +94,12 @@ async def decode_input(photo: bytes | PhotoFile) -> bytes | PhotoFile:
         return kept
     try:
         [answer] = await photo_path.get_photo_path_client().raw_preview(project, [photo.key])
-    except (photo_path.PhotoPathUnavailableError, photo_path.PhotoPathCallError) as exc:
+    except (
+        photo_path_errors.PhotoPathUnavailableError,
+        photo_path_errors.PhotoPathCallError,
+    ) as exc:
         raise RawPreviewError(UNAVAILABLE, f'{photo.key}: the front did not answer: {exc}') from exc
-    if isinstance(answer, photo_path.PhotoPathError):
+    if isinstance(answer, photo_path_errors.PhotoPathError):
         if answer.kind == NOT_A_RAW and PurePosixPath(photo.key).suffix.lower() in TIFF_SUFFIXES:
             return photo  # a TIFF that is no RAW is a picture the engine decodes itself
         raise _error(photo, answer)

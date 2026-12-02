@@ -1,0 +1,1 @@
+tests/compose/test_quarantine_overlay.py::test_the_overlay_without_a_host_folder_is_refused	gone: the overlay host now defaults to OP_SOURCE_ROOT_HOST, so an unset host is the sources folder, not a refusal (tests/compose/test_quarantine_overlay.py::test_by_default_the_front_opens_the_same_host_folder_the_other_services_read)

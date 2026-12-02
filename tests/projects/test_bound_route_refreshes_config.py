@@ -34,7 +34,7 @@ async def test_bind_path_project_refreshes_the_config_snapshot_once(
     store = _CountingStore()
     record: Any = SimpleNamespace(status='active')
 
-    async def _bind(_slug: str) -> Any:
+    async def _bind(_slug: str, **_scope: Any) -> Any:
         return record
 
     monkeypatch.setattr(_project_deps, '_resolve_and_bind', _bind)

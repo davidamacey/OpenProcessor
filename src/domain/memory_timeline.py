@@ -1,6 +1,6 @@
 """The slideshow timeline of a memory (``memory_timeline/1``): its document and the pure builder.
 
-The document is the wire model ``TimelineDocument`` of ``src/schemas/curation/library_create.py``;
+The document is the wire model ``TimelineDocument`` of ``src/schemas/curation/library_timeline.py``;
 this module builds the same keys from a list of shots, a preset and a beat grid, with no picture and
 no clock. ``src/domain/framing.py`` gives each shot its pan and zoom.
 
@@ -65,6 +65,16 @@ class Motion:
 
 
 @dataclass(frozen=True)
+class ShotClip:
+    """A span of a video a shot plays instead of a still (``TimelineClip``); ``image_id`` is the video."""
+
+    image_id: str
+    start_s: float
+    end_s: float
+    with_sound: bool
+
+
+@dataclass(frozen=True)
 class Shot:
     image_id: str
     start_s: float
@@ -74,6 +84,7 @@ class Shot:
     motion: Motion
     chapter_title: str | None
     caption: str | None
+    clip: ShotClip | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +150,14 @@ class Timeline:
                     'motion': {'from': list(s.motion.from_), 'to': list(s.motion.to)},
                     'chapter_title': s.chapter_title,
                     'caption': s.caption,
+                    'clip': None
+                    if s.clip is None
+                    else {
+                        'image_id': s.clip.image_id,
+                        'start_s': s.clip.start_s,
+                        'end_s': s.clip.end_s,
+                        'with_sound': s.clip.with_sound,
+                    },
                 }
                 for s in self.items
             ],
@@ -158,8 +177,9 @@ class Timeline:
             title_card=None if title is None else TitleCard(**title),
             items=tuple(
                 Shot(
-                    **{k: v for k, v in item.items() if k != 'motion'},
+                    **{k: v for k, v in item.items() if k not in ('motion', 'clip')},
                     motion=Motion(_rect(item['motion']['from']), _rect(item['motion']['to'])),
+                    clip=None if item.get('clip') is None else ShotClip(**item['clip']),
                 )
                 for item in doc['items']
             ),

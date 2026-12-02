@@ -26,12 +26,19 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
+from src.domain.capture_regions import parse_regions
 from src.domain.quicktime_time_rules import rule_for
 
 
-PARSER_VERSION: Final = 'capture@2'
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+PARSER_VERSION: Final = 'capture@4'
+
+#: The GPano tag of a 360 photo (https://exiftool.org/TagNames/XMP.html#GPano).
+PROJECTION_TAG: Final = 'XMP-GPano:ProjectionType'
 
 #: The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 #: specification calls BodySerialNumber; ExifTool names it ``SerialNumber``), then the maker-note
@@ -66,6 +73,11 @@ XMP_SUBJECT_TAG: Final = 'XMP-dc:Subject'
 XMP_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
 XMP_CREATOR_TOOL_TAG: Final = 'XMP-xmp:CreatorTool'
 XMP_IDENTIFIER_TAG: Final = 'XMP-xmp:Identifier'
+#: The structured face-region tags (Metadata Working Group, Microsoft); the sidecar writer writes the first.
+XMP_REGION_INFO_TAG: Final = 'XMP-mwg-rs:RegionInfo'
+XMP_REGION_INFO_MP_TAG: Final = 'XMP-MP:RegionInfoMP'
+#: Flattened tags the first read asks for only to learn that the file has regions.
+REGION_FLAG_TAGS: Final = ('XMP-mwg-rs:RegionType', 'XMP-MP:RegionPersonDisplayName')
 #: What the exporter writes in ``CreatorTool`` (the XMP Basic property for the tool that made the
 #: resource) and the prefix of its ``Identifier``, which names the exporting library: the two tell a
 #: sidecar OpenProcessor wrote from one another tool wrote, and its library from every other.
@@ -107,6 +119,7 @@ SIDECAR_TAGS: Final[tuple[str, ...]] = (
     XMP_LONGITUDE_TAG,
     'Composite:GPSAltitude',
     XMP_IDENTIFIER_TAG,
+    *REGION_FLAG_TAGS,
 )
 
 #: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
@@ -143,6 +156,8 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     *_FLAT_KEYWORD_TAGS,
     XMP_HIERARCHY_TAG,
     *_CONTAINER_TAGS,
+    *REGION_FLAG_TAGS,
+    PROJECTION_TAG,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
@@ -252,6 +267,19 @@ class CaptureMetadata:
     """What an OpenProcessor sidecar beside the file carried (the library it came from, the time, the
     position, the title, the caption and the keyword paths), apart from the file's own values above:
     they are a person's edits, which a library imports as claims. ``None`` for every other file."""
+    face_regions: Sequence[dict[str, Any]] = ()
+    """The named face regions the file (or its sidecar) carried, as it states them against the
+    stored image, before the EXIF orientation (:mod:`src.domain.capture_regions`)."""
+    projection: Literal['equirectangular'] | None = None
+    """``equirectangular`` when the file says it is a 360 photo (Google's GPano XMP ``ProjectionType``),
+    else ``None``."""
+
+
+def _projection(value: Any) -> Literal['equirectangular'] | None:
+    """The one projection the viewer shows; any other value (``cylindrical``, ``cubemap``) is not served."""
+    return (
+        'equirectangular' if isinstance(value, str) and value.strip() == 'equirectangular' else None
+    )
 
 
 _READABLE_SERIAL: Final = re.compile(r'[A-Za-z0-9._-]+')
@@ -651,6 +679,11 @@ def _with_sidecar(base: CaptureMetadata, sidecar_tags: dict[str, Any]) -> Captur
     A sidecar OpenProcessor exported (its ``CreatorTool``) is not merged: it holds a person's edits,
     which are returned in ``exported_edits`` and leave the file's own values as they are."""
     wanted = {key: sidecar_tags[key] for key in SIDECAR_TAGS if key in sidecar_tags}
+    regions = parse_regions(
+        sidecar_tags.get(XMP_REGION_INFO_TAG), sidecar_tags.get(XMP_REGION_INFO_MP_TAG)
+    )
+    if regions:
+        base = replace(base, face_regions=regions)
     if _text(wanted.get(XMP_CREATOR_TOOL_TAG)) == EXPORT_CREATOR:
         return replace(base, exported_edits=_exported_edits(wanted))
     when = _sidecar_time(wanted)
@@ -723,6 +756,8 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         title=_first_text(wanted, _TITLE_TAGS, _TITLE_MAX),
         caption=_first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
         keywords_read=_keywords(wanted),
+        face_regions=parse_regions(tags.get(XMP_REGION_INFO_TAG), tags.get(XMP_REGION_INFO_MP_TAG)),
+        projection=_projection(tags.get(PROJECTION_TAG)),
     )
 
 
@@ -731,6 +766,7 @@ __all__ = [
     'FILE_ERROR_KEY',
     'OFFSET_SOURCE_LABELS',
     'PARSER_VERSION',
+    'PROJECTION_TAG',
     'SERIAL_TAGS',
     'SIDECAR_TAGS',
     'TIME_SOURCE_LABELS',

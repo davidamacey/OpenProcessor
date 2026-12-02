@@ -94,6 +94,7 @@ _.RANK_NEUTRAL_TABLES  # src/db/repos/results.py; read by tests/storage/test_app
 _._on_worker_init  # src/tasks/app.py; connected to Celery's worker_init signal by decorator
 _._on_beat_init  # src/tasks/app.py; connected to Celery's beat_init signal by decorator
 _._on_worker_process_shutdown  # src/tasks/app.py; connected to Celery's worker_process_shutdown signal by decorator
+_.SystemActorTask  # src/tasks/runtime/scoped.py; Celery's task_cls, named by its dotted path in build_app (src/tasks/runtime/gpu_app.py)
 _.basic_auth  # scripts/flower/flowerconfig.py; an option Flower reads by name from its --conf file
 _._send_wakes  # src/services/events/publish.py; a SQLAlchemy after_commit listener registered by decorator
 _._drop_wakes  # src/services/events/publish.py; a SQLAlchemy after_rollback listener registered by decorator
@@ -162,8 +163,8 @@ _.CalendarMatchResult  # wire model of src/schemas/curation/library_calendar.py:
 _.CaldavRequest  # wire model of src/schemas/curation/library_calendar.py: first caller lane L-C6 (chapter 5); entry removed by that lane
 _.MemoryFromPromptRequest  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3c (chapter 5); entry removed by that lane
 _.Featured  # wire model of src/schemas/curation/library_create.py: first caller lane L-C3c (chapter 5); entry removed by that lane
-_.MemoryTimeline  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4a (chapter 5); entry removed by that lane
-_.MemoryTimelineWrite  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.MemoryTimeline  # wire model of src/schemas/curation/library_timeline.py: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.MemoryTimelineWrite  # wire model of src/schemas/curation/library_timeline.py: first caller lane L-C4a (chapter 5); entry removed by that lane
 _.MusicSuggested  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4b (chapter 5); entry removed by that lane
 _.MusicTrackUpload  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4b (chapter 5); entry removed by that lane
 _.MusicTracks  # wire model of src/schemas/curation/library_create.py: first caller lane L-C4b (chapter 5); entry removed by that lane
@@ -215,3 +216,231 @@ _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.remove_inside  # src/clients/storage/scratch.py: removes a scratch file or folder, refuses a path outside the scratch root: first caller lane BK6a (chapter 6); entry removed by that lane
+_.Cleanup  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.DuplicateFiles  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.CleanupMergeRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-CU (chapter 9); entry removed by that lane
+_.Quarantine  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-QR (chapter 9); entry removed by that lane
+_.QuarantineRestoreRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-QR (chapter 9); entry removed by that lane
+_.ZipExport  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ZX (chapter 9); entry removed by that lane
+_.ZipExportRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ZX (chapter 9); entry removed by that lane
+_.StorageTree  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-ST (chapter 9); entry removed by that lane
+_.ImportBatchRequest  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.ImportBatchResult  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.Imports  # src/schemas/curation/library_tidy.py: wire model of a chapter 9 route: first caller lane L-IM (chapter 9); entry removed by that lane
+_.HealthReport  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-HR (chapter 9); entry removed by that lane
+_.Queues  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
+_.StageRunRequest  # src/schemas/curation/library_running.py: wire model of a chapter 9 route: first caller lane L-JB (chapter 9); entry removed by that lane
+_.PhotoTextLines  # src/schemas/curation/library_organise.py: wire model of a chapter 9 route: first caller lane L-CT (chapter 9); entry removed by that lane
+_.PhotoFaceDrawRequest  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
+_.PhotoFaceDrawn  # src/schemas/curation/library_people.py: wire model of a chapter 9 route: first caller lane L-DF (chapter 9); entry removed by that lane
+_.ColourChoices  # src/schemas/curation/library_search.py: wire model of a chapter 9 route: first caller lane L-COL (chapter 9); entry removed by that lane
+_.named_modules  # src/domain/outbound.py: the registry's module list, read by tests/domain/test_outbound_registry.py (vulture scans without tests)
+_.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test looks for, read by tests/domain/test_outbound_registry.py
+_.AskRequest  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
+_.AskAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-Q2 (chapter 10); entry removed by that lane
+_.LookUpAnswer  # src/schemas/curation/library_understand.py: wire model of a chapter 10 route: first caller lane L-J2 (chapter 10); entry removed by that lane
+_.ADMIN_CHECK_ROUTE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.PUBLIC_ROUTES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.CLASS_SCOPES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.ROUTE_CLASSES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_ABSOLUTE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_COOKIE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_IDLE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_REVOKED_REASONS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_STATES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SETUP_LINK_TTL  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.STEP_UP_WINDOW  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.LAST_SEEN_WRITE_EVERY  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.FLOW_TTL  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.HASH_CONCURRENCY  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.HASH_WAIT_SECONDS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.RATE_LIMITS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.RATE_LIMIT_KEY_PREFIX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.AUDIT_KINDS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.AUDIT_OUTCOMES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.AUDIT_RETENTION  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.AUTH_METHODS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SIGN_IN_METHODS  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.USER_STATES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-AU (chapter 13); entry removed by that lane
+_.ADMIN_SCOPE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.API_KEY_PREFIX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.API_KEY_PREFIX_LENGTH  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.PERSON_KEY_SCOPES  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.JOB_KEY_MAX_TTL  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ELEVATION_MAX  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-LK (chapter 13); entry removed by that lane
+_.DELETE_GRACE  # src/domain/access.py: the chapter 13 catalogue: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuthStatus  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.LoginRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SessionInfo  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.ReauthRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.LogoutAnswer  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SetupInfo  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SetupPasswordRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-AU (chapter 13); entry removed by that lane
+_.PasskeyOptions  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyPatch  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.PasskeyVerifyRequest  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-PK (chapter 13); entry removed by that lane
+_.AccountPatch  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AccountView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.PasswordChange  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SessionPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuditPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AuditQuery  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.ApiKeyCreate  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ApiKeyCreated  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ApiKeyPage  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.ElevationView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.PinSet  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.PinUnlock  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.UsageView  # src/schemas/curation/accounts.py: wire model of a chapter 13 route: first caller lane L-QT (chapter 13); entry removed by that lane
+_.AdminUserCreate  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserCreated  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserPage  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUserPatch  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.AdminUsersQuery  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SetupLinkAnswer  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.SourceRootGrant  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-MEM (chapter 13); entry removed by that lane
+_.SourceRootOptions  # src/schemas/curation/admin_accounts.py: wire model of a chapter 13 route: first caller lane L-MEM (chapter 13); entry removed by that lane
+_.LockedMoveAnswer  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.LockedMoveRequest  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.LockedPage  # src/schemas/curation/library_locked.py: wire model of a chapter 13 route: first caller lane L-LK (chapter 13); entry removed by that lane
+_.AUTH_METHOD_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
+_.SESSION_REVOKED_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.ROLE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-AU (chapter 13); entry removed by that lane
+_.KEY_STATE_LABELS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-KEY (chapter 13); entry removed by that lane
+_.PIN_WORDS  # src/domain/account_words.py: served words of chapter 13: first caller lane L-LK (chapter 13); entry removed by that lane
+_.allowed_origins  # src/config/accounts.py: the origin rule of CORS and CSRF: first caller lane L-AU (chapter 13); entry removed by that lane
+_.oidc_client_secret  # src/config/accounts.py: the provider secret from its file: first caller lane L-OIDC (chapter 13); entry removed by that lane
+_.oidc_enabled  # src/config/accounts.py: single sign-on switch: first caller lane L-AU (chapter 13); entry removed by that lane
+_.require_admin  # src/core/auth.py: dependency of admin routes: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.require_scope  # src/core/auth.py: dependency of scoped routes: first caller lane L-ADM (chapter 13); entry removed by that lane
+_.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name
+_.RESTORE_JOBS  # src/domain/backup_policy.py: pg_restore -j: first caller lane L-VF (chapter 11); entry removed by that lane
+_.DRAIN_S  # src/domain/backup_policy.py: the swap's wait for requests in flight: first caller lane L-RS (chapter 11); entry removed by that lane
+_.QUIESCE_S  # src/domain/backup_policy.py: the swap's wait for running jobs: first caller lane L-RS (chapter 11); entry removed by that lane
+_.EXECUTOR_STALL_S  # src/domain/backup_policy.py: the stall before the executor is sent again: first caller lane L-RS (chapter 11); entry removed by that lane
+_.TARGET_NAME_PATTERN  # src/domain/backup_policy.py: the backup_targets name check: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_INCLUDE_SOURCES  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_CHECK_NEXT_GROUP  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.DEFAULT_CHECK_GROUPS  # src/domain/backup_policy.py: the backup_targets default: first caller lane B11 (chapter 11); entry removed by that lane
+_.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
+_.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.Reconciled  # src/services/backup/reconcile.py: the answer of reconcile: first caller lane L-SC (chapter 11); entry removed by that lane
+_.drop_database  # src/db/repos/backup_databases.py: drops a scratch database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.list_databases  # src/db/repos/backup_databases.py: scratch databases a killed verify left: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.originals_after  # src/db/repos/backup_databases.py: pages the originals' keys of the copy: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.read_spec  # src/db/repos/backup_databases.py: the live database's owner and collation: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.count_tables  # src/services/backup/dump_restore.py: exact counts of a restored copy: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.dump_to_scratch  # src/services/backup/dump_restore.py: the dump out of the repository: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.restore_into  # src/services/backup/dump_restore.py: loads a dump into a new database: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.scratch_server  # src/services/backup/dump_restore.py: the scratch server's settings: first caller lane L-VF's verify commit (chapter 11); entry removed by that commit
+_.RestoreRequest  # src/schemas/curation/backup.py: wire model of a chapter 11 route: first caller lane L-RS (chapter 11); entry removed by that lane
+_.RepositoryDamagedError  # src/clients/restic.py: raised by check: first caller lane L-VF (chapter 11); entry removed by that lane
+_.SourceUnreadableError  # src/clients/restic.py: raised by forget: first caller lane L-SC (chapter 11); entry removed by that lane
+_.enter  # src/services/backup/maintenance_writer.py: starts maintenance for a restore: first caller lane L-RS (chapter 11); entry removed by that lane
+_.advance  # src/services/backup/maintenance_writer.py: moves the restore's step and level: first caller lane L-RS (chapter 11); entry removed by that lane
+_.leave  # src/services/backup/maintenance_writer.py: ends maintenance after a restore: first caller lane L-RS (chapter 11); entry removed by that lane
+_.PrintSourceKind  # src/schemas/curation/library_prints.py: wire model of a chapter 12 route: first caller lane L-PD (chapter 12); entry removed by that lane
+_.to_mm  # src/domain/print_geometry.py: inches to millimetres: first caller lane L-LO2 (chapter 12); entry removed by that lane
+_.bleed_box  # src/domain/print_geometry.py: the bleed box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
+_.trim_box  # src/domain/print_geometry.py: the trim box of a page: first caller lane L-PX (chapter 12); entry removed by that lane
+_.documents_holding  # src/db/repos/print_documents.py: the documents that hold a set of photos (P4): first caller lane L-PX (chapter 12); entry removed by that lane
+_.format_duration  # src/domain/video_words.py: a length as clock words: first caller lane L-VI1a (chapter 14); entry removed by that lane
+_.ANALYSIS_STATE_WORDS  # src/domain/video_words.py: the sentence of each analysis state: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.REFUSAL_WORDS  # src/domain/video_words.py: the sentence of each analysis refusal: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.MOMENT_WHY_WORDS  # src/domain/video_words.py: the sentence of each moment reason: first caller lane L-VSR (chapter 14); entry removed by that lane
+_.CAPTION_SOURCE_WORDS  # src/domain/video_words.py: the words of each caption source: first caller lane L-VCAP (chapter 14); entry removed by that lane
+_.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.CLIP_STATE_WORDS  # src/domain/video_words.py: the sentence of each clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind: first caller lane L-VI1a (chapter 14); entry removed by that lane
+_.STORAGE_KIND_WORDS  # src/domain/video_words.py: the label of each storage bar kind: first caller lane L-ST (chapter 14); entry removed by that lane
+_.STORAGE_ROOT_WORDS  # src/domain/video_words.py: the words of each storage root kind: first caller lane L-ST (chapter 14); entry removed by that lane
+_.VideoMoments  # src/schemas/curation/library_video_analysis.py: wire model of the moments route: first caller lane L-VSR (chapter 14); entry removed by that lane
+_.VideoPeople  # src/schemas/curation/library_video_analysis.py: wire model of the people route: first caller lane L-VFT (chapter 14); entry removed by that lane
+_.VideoTrimEdit  # src/schemas/curation/library_video_analysis.py: wire model of the trim request: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoClipRequest  # src/schemas/curation/library_video_analysis.py: wire model of the clip request: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.VideoClipState  # src/schemas/curation/library_video_analysis.py: wire model of the clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
+_.StorageUse  # src/schemas/curation/library_storage.py: wire model of the storage route: first caller lane L-ST (chapter 14); entry removed by that lane
+_.MotionPlayback  # src/schemas/curation/library_video.py: wire model of the Live Photo clip plan route: first caller lane L-MO (chapter 14); entry removed by that lane
+_.SAMPLE_EVERY_S  # src/domain/video_analysis.py: sampling interval of the engine request: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.MAX_FRAMES_PER_VIDEO  # src/domain/video_analysis.py: most sampled frames per video: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.STORYBOARD_EVERY_S  # src/domain/video_analysis.py: seconds between storyboard tiles: first caller lane L-TP (chapter 14); entry removed by that lane
+_.STORYBOARD_MAX_TILES  # src/domain/video_analysis.py: most storyboard tiles per video: first caller lane L-TP (chapter 14); entry removed by that lane
+_.STORYBOARD_TILE_WIDTH_PX  # src/domain/video_analysis.py: width of a storyboard tile: first caller lane L-TP (chapter 14); entry removed by that lane
+_.STORYBOARD_SHEET_TILES  # src/domain/video_analysis.py: tiles in one storyboard sheet: first caller lane L-TP (chapter 14); entry removed by that lane
+_.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: most sampled frames in one analysis window: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: share of damaged frames that refuses a window: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: most face crops kept per sampled frame: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: width of a face crop of a video face: first caller lane L-VI2 (chapter 14); entry removed by that lane
+_.LIBRARY_VIDEO_PREPARE  # src/config/advisory_locks.py: lock number of the prepare-ahead tick: first caller lane L-TP (chapter 14); entry removed by that lane
+_.AlbumShare  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.GrantCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.GrantEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.ShareChoices  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedWithMe  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedAlbumEdit  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedOrder  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedRemove  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedPhotoDetail  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.SharedPhotos  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
+_.CommentCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
+_.LikeCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
+_.ShareActivity  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
+_.GroupCreate  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
+_.GroupEdit  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
+_.GroupMembers  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
+_.UserGroups  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
+_.UserPicks  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
+_.GuestName  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkGate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkOpen  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkPassword  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkView  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.ShareLinkCreated  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.ShareLinks  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.ShareZip  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
+_.LinkUploads  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-GU (chapter 15); entry removed by that lane
+_.NotificationPrefs  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EM (chapter 15); entry removed by that lane
+_.NotificationPrefsPut  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EM (chapter 15); entry removed by that lane
+_.UnsubscribeView  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EM (chapter 15); entry removed by that lane
+_.PartnerCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
+_.PartnerEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
+_.PartnerShares  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
+_.SharedPartners  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
+_.PersonLinks  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
+_.ShareOptout  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
+_.RemoteAccess  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EX (chapter 15); entry removed by that lane
+_.SharedCopy  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-CP (chapter 15); entry removed by that lane
+_.DETAILS_WORDS  # src/domain/share_words.py: the details choices' words: first caller lane L-AL (chapter 15); entry removed by that lane
+_.ROLE_WORDS  # src/domain/share_words.py: the roles' words: first caller lane L-AL (chapter 15); entry removed by that lane
+_.EXPIRY_DAYS  # src/domain/share_words.py: the expiry choices: first caller lane L-SL (chapter 15); entry removed by that lane
+_.expiry_label  # src/domain/share_words.py: the expiry choices' words: first caller lane L-SL (chapter 15); entry removed by that lane
+_.DEFAULT_EXPIRY_DAYS  # src/domain/share_words.py: the link form's default expiry: first caller lane L-SL (chapter 15); entry removed by that lane
+_.UPLOAD_FILES_DEFAULT  # src/domain/share_words.py: the link's upload default: first caller lane L-GU (chapter 15); entry removed by that lane
+_.UPLOAD_BYTES_DEFAULT  # src/domain/share_words.py: the link's upload default: first caller lane L-GU (chapter 15); entry removed by that lane
+_.SHARE_ZIP_KEEP_HOURS  # src/domain/share_words.py: how long a share zip is kept: first caller lane L-SL (chapter 15); entry removed by that lane
+_.SESSION_DAYS  # src/domain/share_words.py: the longest a link session lasts: first caller lane L-SG (chapter 15); entry removed by that lane
+_.SyncStreamRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncAckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.SyncResetRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-SF (chapter 16); entry removed by that lane
+_.PhoneConfig  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneConnect  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceReport  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.PhoneDevices  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.BackupCheckAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.VerifyAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DV (chapter 16); entry removed by that lane
+_.DeviceConnectRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceConnectAnswer  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.DeviceTokenRequest  # src/schemas/curation/phone.py: wire model of a chapter 16 route: first caller lane L-DC (chapter 16); entry removed by that lane
+_.not_seen_words  # src/domain/phone_words.py: the served words of a phone not seen for days: first caller lane L-DV (chapter 16); entry removed by that lane
+_.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard test tests/phone/test_marks_cover_view_tables.py (vulture scans without tests)
+_.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
+_.HintBatch  # src/schemas/curation/phone.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane

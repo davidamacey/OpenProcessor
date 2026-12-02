@@ -42,9 +42,14 @@ def test_an_undo_runs_with_the_project_bound(
         assert current_project().record is job_registry
         return SimpleNamespace(withdrawn=4, cancelled=False)
 
+    async def operation(_project: uuid.UUID, _op: str) -> Any:
+        assert current_project().record is job_registry
+        return SimpleNamespace(kind='trash')
+
+    monkeypatch.setattr(operations, '_operation', operation)
     monkeypatch.setattr(operations, 'undo_gallery_operation', undo)
     result = asyncio.run(operations.run_bulk_job(_ctx('undo')))
-    assert result == {'n_photos': 4, 'complete': True}
+    assert result == {'n_photos': 4, 'complete': True, 'sentence': None}
 
 
 def test_a_continued_act_runs_with_the_project_bound(

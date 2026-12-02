@@ -207,6 +207,17 @@ photo already and are not stacked. There is no burst stack. A library gets its f
 photo run ends: that run starts the first near-duplicate build by itself, and the stacks show as soon as
 the build finishes, not at the weekly build. New photos join stacks
 through the rescore that follows ingest.
+
+An edit made in another app is stacked with its original (`reason` `edited_copy`; a near-copy stack has
+`near_copy`, and both answers serve `reason_label`). A photo is the edit of another when the two were taken
+within two seconds with the same camera, the edit carries an editing program's software tag (EXIF
+`Software` or XMP `CreatorTool`; a camera's own firmware or OS version does not count) and the other none or
+the camera's own, and their image vectors have a cosine at or above the edited-copy cut of the library's
+encoder. Only the edit looks for an original and it joins the one it matches best, so the edit of burst frame k
+never stacks with frame k + 1, and frames of one burst (one software tag) are never an edited copy. The
+original is the top of such a stack until a person picks another. A photo already in a near-copy stack joins
+it and the stack stays a near-copy stack. The pass runs after every image-level run; an encoder whose cut has
+not been measured is skipped (the stacks of the run stand without edited copies).
 The near-duplicate cut is seeded per image encoder: 0.98 on PE-Core and 0.96 on MobileCLIP2-S2, whose cosines sit lower for the same re-save (measured on three samples: at 0.96 MobileCLIP stacks 0.97-0.99 of JPEG q60 re-saves, against 0.61 at 0.98, with no mixed stack in 447 groups; see `docs/research/near_duplicate_detection.md` sections 10 and 11).
 
 The photo that stands for a stack (the top) is the one a person picked, else the best by the **tiers**, which
@@ -246,9 +257,101 @@ JSON Schema that describes each key, `expected_revision` 0 creates the document 
 ranks the stored tops of all stacks again in the background (job `library_stack_rank`); until it ends the
 stack routes serve the tops stored before. Nothing is refitted: the numbers are the ones a person saved.
 
+## Accepted file types
+
+One table, `examples/formats/accepted.tsv`, lists every extension the product takes, with its media
+type, kind (`photo`, `video`, `track`, `member`, `raw`) and the library that decodes it. Python and the
+Rust engine both read it, so the folder walk, the upload dialog (`upload.accepted_extensions` of the
+ingest configuration) and the engine accept the same photo types, and an upload also takes the video types of the
+table (`.mov`, `.mp4`, `.m4v`, `.3gp`; a video is kept and registered as a library item, never decoded as a
+picture; the per-file size cap stays `MAX_FILE_SIZE_MB`, 50 by default, so raise it to upload videos of a few
+hundred megabytes): JPEG (also `.jfif`, `.jpe`, `.mpo`
+and Insta360 `.insp`, read as the JPEG they are), PNG, HEIC and HEIF, AVIF, JPEG XL, JPEG 2000
+(`.jp2`, `.j2k`), GIF, BMP, WebP, TIFF, Photoshop (`.psd`) and SVG. A file is decoded by its content, never
+by its name. Limits, each refused by name as an undecodable picture: a Photoshop file is read as its
+merged image only, 8-bit RGB or grey (CMYK, 16-bit and PSB files are refused, and so is a file saved
+without the merged image); an SVG is drawn once at 1600 pixels on white with no script, no external
+reference and no text; an animated JPEG XL, GIF or AVIF shows its first frame.
+`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table of photo and video types: naming an extension it lacks stops the start.
+
+## Folders
+
+A library can be browsed as the folders its originals sit in. `GET {L}/folders` lists one level: the top
+level (empty `path`) has one node for each folder source, named as the source is, and one node `Uploads`
+for the photos uploaded into the library; a node's `path` opens the next level, and the same `path` passed
+as the filter field `folder` is the timeline of that folder and everything below it. There is no folder
+table: a folder is the start of the stored key, compared in byte order (`COLLATE "C"` over the index
+`ix_photos_storage_key_c`), because the database's own language-aware order would put `a-b/` between the
+files of `a/`. A `folder` filter is a plain start of the key, so the paths the route serves end in `/`;
+`Trips/2019` without it also holds `Trips/2019-b/`.
+
+Each node says how many stored photos it holds, in it and below, stopped at 10,000 (`count_capped`), and
+whether it has folders of its own. Photos lying directly in a folder are counted in it and are not listed;
+videos are not counted (the answer's `sentence` says they are on the videos page). A folder you open also
+serves `count_in_timeline`, the number the timeline shows for it with the view rules (trashed, archived and
+hidden photos, the repeats of a stack and what your views hide are left out), and a `timeline_note` that
+says why the two numbers differ. A page holds at most 500 folders and is paged by name; a path under no
+folder source and not the uploads is a 404. Uploads have no folders of their own (they are stored under
+their content).
+
+## Quarantine
+
+When you empty a library's trash, the photos you threw away leave the library, and the files they were read
+from stay in your folders: the server never writes to a folder you mounted. Quarantine is the opt-in that
+changes this for the folders you choose. Instead of leaving the file, emptying the trash **moves** it to a
+hidden folder `.op-quarantine/<project slug>/<path>` at the top of the same source folder. Nothing is ever
+deleted by the product; after `quarantine_days` (default 30) the page says the file is "ready for you to
+delete", and deleting it is yours to do, from your own file manager.
+
+Two things must both be on. The library setting `quarantine` (default off, `PATCH {L}/settings`) says what
+emptying the trash does. And the front (`api`, the one service that moves files) must be able to write to the
+source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
+is refused (`422 read_only`, with a sentence that names the overlay) while any folder source of the library is
+read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), add the overlay
+`docker-compose.quarantine.yml`; nothing else needs setting:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.quarantine.yml up -d
+```
+
+For a folder added through `OP_SOURCE_PATH_ALIASES`, name it and its container path in `.env`:
+
+```bash
+OP_QUARANTINE_SOURCE_HOST=/srv/nas/archive     # the host folder to open
+OP_QUARANTINE_SOURCE_TARGET=/data/keys/archive # where the front reads it
+```
+
+Never set `OP_QUARANTINE_SOURCE_HOST` to another folder while the target is the default
+`/data/keys/source_root`: the front would then read a different folder than every worker under the same keys.
+
+The overlay removes `:ro` from that one mount in `api` and nothing else: every other service and every other
+folder stays read-only, and `api` keeps its read-only root file system. Read the header of the file for the
+trade-off (a bug in the front could then change files in that folder) and for adding a second source. The front
+runs as user 1000, so the folder must be writable by that user.
+
+How a move works: one `rename` inside the source folder, never a copy and a delete, so it frees no space on that
+disk (the clean-up page says so) and a folder on another mount is refused. The front reads the file's SHA-256
+before and after, and a changed file, an existing target or a read-only mount refuses that file alone: it stays
+where it was and the quarantine page lists it under `refusals`. The walkers, the source scans and the health
+report skip `.op-quarantine/`. Only files read in place from a folder are quarantined; an uploaded original is
+erased as before. The preview of emptying the trash (`n_quarantine`) says how many files will be moved.
+
+`GET {L}/quarantine` lists the files newest first, each with its source, path, size, date and a state, and the
+page's `enabled`, `days` and `refusals`. `POST {L}/quarantine/restore` (up to 500 `item_ids`, each the file's
+SHA-256) moves the bytes back to the same path (the same SHA-256 is proved before and after), clears the
+tombstone as a re-add does, queues each file in its source's ingest queue and starts the source's run, so the
+photo returns without a walk of the folder. A file that cannot move back stays in quarantine and is counted in
+`changes.refused`. A restore is recorded as the operation `quarantine_restore`; to take the photos out again,
+trash them.
+
 ## Videos on the map
 
-A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
+Every video the folder scan finds or a person uploads is a library item: one photo of kind `video` (its `image_id`
+is its id in every route) with its stream facts. The clip of a Live Photo is never an item: it is a member of its
+still whichever of the two the scan meets first, and a clip registered before its still arrived is removed as an
+item (its derived files go, no tombstone, the file stays). A video whose facts give no size is refused
+`video_unreadable` and counted in the scan's summary, with the sentence; a second file with the same bytes is
+counted as a duplicate. A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
 never downloads the whole file) beside the map of its GPS route, and the marker on the route moves with the
 video. The route is on the video's own timeline (seconds from its start): the positions the camera wrote
 into the file, else the GPX track that covers the video's time the most. A GPX track is looked for among
@@ -266,6 +369,26 @@ side, six-second segments. The version is made once for everyone and kept in the
 (`OP_MEDIA_CACHE_MAX_GB`) removes the least recently played. The video starts when its first part is ready and
 the page says how much is ready; a seek beyond what is ready waits for the converter to get there. A video
 longer than 4 hours is not converted, and a server with no working video encoder says so.
+
+## Video analysis
+
+Every registered video is analysed once by the video engine, newest additions first and across both cards, with no
+one watching. A one-minute tick queues as many analysis jobs as the engines have room for: the videos registered in
+the last 24 hours first, then the backlog by capture time, newest first, one library at a time in turn. Each job
+holds one stream to an engine, sends each still the engine keeps to the photo engine (the same models and the
+library's encoder as a photo) and stores a window of stills at a time: the frames, their vectors, their faces
+joined to the engine's tracks, the text on them and the objects the engine followed. A pause, a restart or the
+end of a 30 minute slice resumes where the last window ended. When the last window is stored the poster (the
+sharpest still of the first third) becomes the video's thumbnail, and the video is searched like a photo.
+
+A video the engine refuses is final and says why in words: it cannot be read, it is too long (6 hours) or too
+large (8,192 pixels a side), too much of it is damaged, or the engine stopped three times with it in flight.
+A video in a codec the graphics card cannot decode is first copied to a form it can (an analysis copy kept
+beside the prepared versions, never played) and then analysed. An engine that is down is waited for (1, 5 and 15
+minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
+videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
+you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
+lists the engines.
 
 ## Settings and the config store
 
@@ -335,6 +458,19 @@ How regions are found inside an item. Data, stored per project, no built-in defa
 Every item holds its regions as one list, `region_boxes`. Edit routes, states, and
 box-level browse and clustering:
 [Multi-box regions](../docs-site/docs/guides/multi-box-regions.mdx).
+
+## Motion photos and 360 photos
+
+A Pixel or Samsung motion photo (an Android Motion Photo: a JPEG with a short video inside it) behaves like an iPhone Live
+Photo: its tile plays the clip when the pointer rests on it. After each photo run the library takes the video out of the file, but
+only once its place in the file has been checked (it must end the file, start after the picture, and begin like a video). A file
+that fails the check is shown as a still, and its info panel says why in one sentence (`motion_note`). Samsung's own motion
+form and HEIC motion photos are not taken out yet.
+
+A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer
+opens it as a sphere: drag or use the arrow buttons to look around, scroll or the plus and minus to zoom, the full-screen button
+to fill the screen. If the picture cannot be shown as a sphere it is shown flat. Photos already in a library get their 360 flag
+the next time their metadata is read again (the capture reader is now `capture@4`).
 
 ## Text on objects
 
@@ -743,6 +879,36 @@ percent of the bound; a version played in the last hour is kept, and a version t
 removed. A version that alone would take more than half of the bound is not started. The gauge `op_media_cache_bytes`
 reports the bytes in use.
 
+### Places of interest
+
+A photo's place can name a landmark: "Near Louvre Museum, Paris, France". The names come from the Overture Maps places
+theme, filtered to landmark classes (parks, beaches, museums, stations, places of worship, historic sites and the
+like) with a confidence of at least 0.5: about 4.4 million places for the world in release 2026-11-18.0, about 730 MB
+once loaded (the download is a CSV of up to about 375 MB). The data set is never part of an image: it is a download you
+choose, and until you start it a photo names its town only. `GET /curation/projects/{project}/library/points` serves the
+sentence for the state, the offer with its sizes, what is loaded, the last install with its phase and progress, and the
+licence and credit sentences. `POST /curation/projects/{project}/library/points/install` starts the download and load
+as the job `library_points` (one at a time for the whole deployment, because the table is shared by every library: a second start answers 409 with a sentence; `countries` keeps only those two-letter country codes, omitted
+keeps the world). The job downloads with a SHA-256 check, refuses a file whose licences are not CDLA-Permissive-2.0,
+Apache-2.0 or CC0-1.0, loads the rows in one transaction (a failed or cancelled install leaves the set as it was) and
+reopens every library's place work. The same two steps run by hand: `scripts/library/fetch_points.py --out DIR` (the command line of `src/services/points_fetch.py`) then
+`python -m src.services.library.points_load DIR`.
+
+Maintainers build the published files once per Overture release with `scripts/datasets/build_points.py --release R --out DIR
+--licence-dir DIR` (DuckDB, installed for that run only, outside the app, the image and the venv). It queries the public
+Overture bucket as the [Overture DuckDB guide](https://docs.overturemaps.org/getting-data/duckdb/) shows (about 12 GB over
+the network), keeps the landmark classes and the confidence floor of `src/domain/points_of_interest.py`, and writes
+`points-<release>.csv.gz`, its manifest with the SHA-256 of each file, and `NOTICE.txt` (Foursquare's notice with the
+Apache-2.0 and CDLA-Permissive-2.0 texts, which the maintainer saves into `--licence-dir` first). It stops if a row
+carries a licence outside the three permissive ones. Publishing the three files as the assets of the GitHub release
+`points-<release>` is the owner's decision; until it is done, an install job fails with the sentence that the file is not published (the same for a file that does not match its checksum) and the loaded set stays as it was.
+
+The place job names the nearest landmark within 100 metres, only under the location policy `store` (`store_coarse` and
+`drop` keep none), as `point` in the photo's place and as the level `point` of `GET .../library/places`; the `place`
+filter takes `point:<id>`, where `<id>` is the landmark's stable Overture id (a GERS id, a UUID: [Overture GERS](https://docs.overturemaps.org/gers/)), never a row number, so a saved search or a smart album that names a landmark keeps meaning that landmark after the data set is installed again or replaced by a newer release. A filter that names a landmark the loaded data set lacks is refused with a sentence. Treat the key as opaque. The line is "near", never the subject of the photo: in a hand check of 50 seeded names the
+landmark was right for 14, wrong for 8 and not verifiable from the picture for 28. House numbers are not part of this
+data. Credit: Overture Maps Foundation, with Meta, Microsoft, Foursquare and other sources (see `ATTRIBUTION.md`).
+
 ### Test data for the map
 
 COCO images carry no GPS, so a COCO project has an empty map. For a map worth judging, fetch real
@@ -937,6 +1103,35 @@ birth date" and never the date, nothing reads it for a title, a sidecar or a mod
 erases it. A birth date also gives the birthday memory without a calendar entry; where a person has both, the birth
 date wins.
 
+**Grouped filters.** Every list of the library takes a `rule` term next to the flat filter terms: a saved-rule document
+(`GET {L}/rules/schema` lists the fields) written as JSON, so the filter can say "all of", "any of" or "none of" these,
+with groups inside groups up to three levels and 50 conditions. The list keeps the photos that match the flat terms and the
+rule. A rule that breaks the limits or names a field the library does not serve is refused with the place of the fault.
+A list can also be narrowed by file size, with a smallest and a largest size in bytes (both ends included).
+
+**Saved searches.** `POST {L}/search/save` keeps a search: its filter terms and either its typed words or the example photo it
+looked for. The album list shows it with its title and no count; opening it is `GET {L}/search?smart_album=<its id>`, which
+searches the words (or finds photos like the example) again on the library's current encoder, so a change of encoder is
+followed. If the example photo was erased the search says so and runs without it. A filter term the saved rule cannot say
+(a map box, an album, stacks or low quality, a folder, a file size, a colour, the trash and hidden lists) is refused by name
+rather than dropped.
+
+**Ready-made rules.** `GET {L}/rules/presets` lists rules a person can start an album from, each with a title, a help line
+and the rule itself: photos with no place, photos in no album, photos taken on this day, screenshots, documents and
+receipts, and favourites without a keyword. Saving one is the ordinary smart album save, and its list is the same as the
+rule written by hand. A ready-made rule that needs a field the library does not serve is not offered. Three fields were
+added to the rule grammar for them: `not_in_album` (the photo is in no album), `has_keyword` (the photo has, or lacks,
+a keyword) and `utility` (the photo is a member of an active utility meaning, so it needs the meanings of chapter 5).
+Videos are not a ready-made rule: a photo list holds no videos, they have their own list.
+
+**Colours.** The engine reads the colours of every photo it ingests from the same picture it measures sharpness on, with no
+extra decode and no model: each pixel takes the nearest of eleven basic colours (black, white, grey, red, orange, yellow,
+green, blue, purple, pink, brown; the terms of Berlin and Kay) in CIELAB, and the photo keeps up to three that cover at
+least 8 in 100 of its pixels (black, white and grey need 40 in 100). `GET {L}/colours` serves the colours with their
+labels and swatches and how many photos have none read yet, with a sentence; every list takes `colour`, any of those names,
+and an unknown name is refused with the list. No job reads colours of a photo already stored (the engine's steps have no
+job to run again), so a photo ingested before colours were read has none until it is ingested again.
+
 **Calendar rule fields.** A smart album or saved search can use two calendar fields (`GET {L}/rules/schema`
 lists them). `holiday` (`in`) takes holiday names of the library's holiday country: when the rule is saved each name
 is worked out to the days it falls on (29 years back to 30 ahead) and stored as `Name|days` (`Good Friday|403,418`),
@@ -1021,7 +1216,7 @@ makes the memory from its photos) rebuilds it once, keeping what you changed. A 
 
 `GET {L}/memories` lists the memories, newest period first, filtered by `state` (`suggested`, `saved`,
 `dismissed`), `kind` and `stage` (left out means `ready`); each card carries the count and the cover of the photos it may show now, `kinds` counts the memories of each kind the list would show for the same `state` and `stage` (with the kind's label), and the list
-marks the cards it serves as seen (`is_new` is what they were before). `GET {L}/memories/{memory_id}` adds the
+marks the cards it serves as seen (`is_new` is what they were before) unless the query says `mark_seen=false`, which a screen that only fills a chooser sends. `GET {L}/memories/{memory_id}` adds the
 chapters with their photos and the reasons each was chosen; `meanings` lists the things its first photos
 match (`[]` while things are off). `PATCH {L}/memories/{memory_id}` renames a memory, changes its subtitle, saves it or dismisses it, as one
 operation `memory_edit`; `POST {L}/memories/{memory_id}/photos/remove` takes photos out (`memory_photos_remove`).
@@ -1320,6 +1515,28 @@ the end card and the caption bands on an empty canvas.
   `stale_at` and `file_deleted_at`; a tick starts it every ten minutes in each library that has a render with
   a file.
 
+## Pausing work
+
+The running page shows the queues of work on this server: library work, the two kinds of video preparation, and movies and
+music. For each it counts this library's jobs that wait, run, are paused or failed. `GET .../library/queues` serves the
+queues, the word for each count and the stages that can run again.
+
+- A pause holds a queue for every library on the server, because the server is one machine. `POST .../library/queues/{queue}/pause`
+  and `.../resume` change it and answer the same view; both are safe to repeat.
+- Work that has started and can pause is asked to pause at its next step (the reaper puts it back in the queue when you resume; a job you paused yourself stays paused); other running work finishes. Work that has not started waits in the job table with its place kept and no attempt spent:
+  a job sent to the broker before the pause is acknowledged without running, and the reaper neither sends it again nor fails it
+  for waiting. Resuming starts the waiting time again and the reaper sends the jobs within one tick.
+- Erasing photos is never held: the trash, an expiry and a person's erase request run while the queue is paused.
+- The beat's own ticks and the work a person waits for are not queues you can hold.
+- A failed job is tried again with `POST /curation/projects/{project}/jobs/{job_id}/retry`: it starts a new job with the
+  same kind and parameters, and the failed row keeps its history. Only a failed job can be tried again.
+- `POST .../library/queues/{queue}/clear_failed` removes this library's failed jobs of the queue. Send the count the page
+  showed as `confirm_count`; if the count changed, nothing is removed and the answer names the new count.
+- A stage that has a job (places, meanings, people) can be run again for the photos that miss it with
+  `POST .../library/stages/{stage}/run` and `{"scope": "missing"}`. The queues view says how many photos wait. These jobs
+  work from the analysis ledger and none takes a scope that means every photo, so `all` is not offered. It is refused
+  while the stage's queue is paused. The engine's own steps (signals, text, faces) have no job to run again.
+
 ## Library settings
 
 A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
@@ -1334,6 +1551,93 @@ answers `409 revision_conflict`. `home_place` is set by the person only, as a `p
 (`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
 project's settings row, so its revision is the settings' revision; this route is separate from
 `GET,PUT /curation/projects/{project}/settings` (the strategy defaults).
+
+## People: pin the ones you care about
+
+`PATCH .../library/people/{person_id}` takes `pinned` (with `expected_revision`, like the other fields of the
+person). The people list starts with the pinned people the filter keeps (`named`, `include_hidden`, a hide rule),
+in the order they were pinned, whatever the sort; the rest follow in the chosen sort and a pinned person is not
+listed twice. A library pins at most 50 people (`422` past that, with the sentence). `PersonCard.pinned` and
+`Person.pinned` say which. A pin is an operation of kind `person_edit` that Undo takes back; merging people keeps
+the survivor's pin and a person merged away is not listed.
+
+## People: what waits for you
+
+`GET .../library/people/review_counts` gives the three numbers the people screen shows as "25 faces to
+review": `unnamed_people` (the people list with `named=false`), `review_faces` (faces in the review band of
+the listed people, the sum of their `suggested_count`) and `unassigned_faces` (the number the grouping status
+serves), and `review_person_id`, the first person of the people list with faces in the review band (where the banner link opens; `null` when none). Each count equals the total of the list it opens and stops at the same cap (`*_capped`); a count that ran
+over its time budget says `*_unknown` and is never zero.
+
+## People: draw a face the detector missed
+
+`POST .../library/photos/{image_id}/faces` takes `box` (normalised `x1, y1, x2, y2` of the displayed photo) and
+either `person_id` (an existing person) or `name` (a new person). The engine looks for a face in the box with one
+pass of the face branch over the whole photo at a score floor of 0.05; the detection that overlaps the box most
+(intersection over union of at least 0.3) is the face. The answer says whether it was found (`has_vector`): a
+found face is stored with the detector's box, landmarks, score and its face vector, so it helps find more of the
+person; a face the engine finds nothing in is stored with the drawn box, no landmarks and no score (a face with no
+detection score is a person's own box) and no vector, and `sentence` says it is not used to find more of the
+person. (`sentence` is always served and shown as it is; for a found face it names the person.) A box that overlaps a
+face the photo already holds (intersection over union of at least 0.5) is refused, `409 face_exists`, with a
+sentence naming that face's person. The undo answer carries the sentence `Face removed.` Either way the face is the person's own (a `face_confirmed` claim): no regrouping run moves it. The act is
+one operation of kind `face_draw` (`op_id`); its Undo withdraws the claims and deletes the face and its vector,
+and a person made by that act goes with it. `409 faces_off` while face recognition is off, `404` for an unknown
+photo or person, `409 in_use` for a person being forgotten, `422` for a box outside the photo.
+
+## Face recognition per library
+
+The library setting `faces_enabled` (default on) turns face detection and recognition off for one library;
+it is effective only while the deployment's `OP_FACES_ENABLED` is on, and the deployment's switch off wins.
+While it is off the library's ingest stores each photo with no face branch (the face ledger rows are
+`skipped`), no grouping or assignment job starts for it, and the people routes answer `409 faces_off` with a
+served sentence that says which switch is off (the grouping status, the forget of a person and a face crop
+keep answering). `GET {L}/settings` serves `faces_available` (read only: whether the deployment runs face
+recognition at all), so the people screens can say why faces are off before any call. Nothing already found is
+removed by the switch alone. The purge (`POST {L}/people/purge`, only while the switch is off) stops cleanly
+if the switch is turned back on while it runs, and the settings write refuses to turn it on (`409 in_use`) while
+the library's purge is running.
+
+`POST .../library/people/purge` removes what recognition found, for this library only (another library's faces
+stay). It takes the body of the person forget (`dry_run`, `confirm_count`) and answers its shape
+(`ForgetResponse`): a dry run serves `n_faces` and `n_photos`; with `confirm_count` equal to `n_faces` it starts
+one `library_erasure` job of subject `faces_all` and answers its `job_id`; the runner writes the counts-only
+audit row. It is refused with `409 faces_on` while recognition is on, and with `409 confirm_mismatch` when the
+count is not the number of faces now.
+
+## People: names from photo files
+
+Lightroom, digiKam and Picasa write the name of a person and the area of the face into the photo, or into the
+`.xmp` sidecar beside it, as a Metadata Working Group region list
+([ExifTool MWG tags](https://exiftool.org/TagNames/MWG.html): `RegionInfo`, `AppliedToDimensions`, and per region
+`Area` (centre and size, normalised), `Name`, `Type`); Windows Photo Gallery writes Microsoft's
+`RegionInfoMP`, which is read only from a file that has no MWG list. The library setting `face_regions_import`
+(off by default) brings those names in:
+
+- Only regions of `Type` `Face` with a name and a valid area are read. ExifTool is asked for the structure
+  (`-struct`, [ExifTool structures](https://exiftool.org/struct.html)): printed flat, an unnamed region drops out
+  of the list of names and every later name would sit on the wrong area.
+- MWG states the area against the stored image, before the EXIF orientation. The library compares
+  `AppliedToDimensions` with the photo's stored size: equal, the spec; transposed on a photo turned by
+  orientation 5 to 8 (a writer that used the displayed size, as Lightroom does), the area is taken as displayed;
+  any other size, or no size on a photo that needs an orientation, imports **no** region of that file and is
+  counted ("region size does not match the photo"). A face in the wrong place is worse than a face not imported.
+- A region goes to the detected face it overlaps best (at least 0.3 intersection over union); a region over no
+  face becomes a face of its own (analyser `face_region_import`, no landmarks and no score, so it is never
+  grouped). The person is the live person with that name (compared by name key), else a new named person. The
+  face is confirmed with a claim of the `import` actor, so grouping never moves it and a person's own decision
+  (a rejection, a move, a rename) outranks it; a face the library already confirmed is left alone.
+- The job `library_face_regions` (one at a time per library) starts after each photo run of a library that has the
+  setting on and walks the photos above its mark, stopping before a photo the face detector has not answered for.
+  `POST .../library/people/import_regions` reads every photo again (409 `validation_failed`, saying the
+  setting is off, while it is off; 409 `job_busy` while a read runs) and answers the job. Each page is one
+  operation of kind `face_confirm` that Undo takes back; a second run over the same files writes nothing.
+
+The setting `face_regions_export` (off by default) writes the other way: the sidecar export (`POST
+.../library/sidecars/export`) adds the photo's confirmed, named faces as one MWG region list (areas against the
+stored image, `AppliedToDimensions` the original's stored size), and a photo with a named face is exported even when
+nothing else about it was edited. Sidecars are made by ExifTool and kept under the library, for photos read from a
+source folder; an original is never written.
 
 ## Events and trips
 
@@ -1397,6 +1701,110 @@ erasure of the collection erases it.
 - The note is kept in the record only. An operation row holds the collection's id and whether the note was set or
   cleared, never the text; the text is in no model request, log line, job row, event payload, sidecar or export.
 
+## Search in a sentence
+
+A person types what they remember ("pizza in Italy 2019", "Anna at the beach last summer") and the search
+understands it by rules, without a model. `GET /curation/projects/{project}/library/search/understand` takes `q`
+(1 to 500 characters), `drop` and `pick` (each repeatable, at most 20) and answers `Understood`: the chips a person
+can see and remove, the `words` no chip took, the merged `filter` and, when nothing matched, `unsure` with a
+served `note`. The photos are the ordinary `GET .../library/search` with that `filter` and those `words`, so a
+sentence and the same filter set by hand give the same list.
+
+- **What a chip can be.** A person (a named, visible person with a photo), a place the library holds (a country,
+  a first-level region or a town), a date, a camera (a make such as "Canon" or "my Fuji", or a model such as
+  "iPhone 14"), an album, a keyword, an object class, a meaning of the library (it adds its words and no filter),
+  or one advanced rule. A person a hide rule names, and a place, album or keyword no photo in view holds, is never a
+  chip; a camera is a chip only while a photo of it is in view (not trashed, hidden or archived).
+- **Dates.** A year (1900 to the year of the library's day), a month (with or without a year), a season
+  (meteorological; in the southern hemisphere when the library's home place is south of the equator: a town by its latitude, a region or a country by its country's capital, from `src/domain/country_hemisphere.py`), "yesterday",
+  "last week", "last weekend", "last month", "last year", "3 weeks ago". Days are the library's own day (its time
+  zone), never the clock of the host. Other phrases ("dec 25", "last tuesday") are read by `dateparser` and taken only
+  when it is confident (a digit, a month or a relative word, no time of day, a span that does not start after the
+  library's day).
+- **Claims and ties.** Every run of one to four words is tried, longest first, over the first 60 words. A word is
+  taken once. When one run has several readings (a person and a town both called Paris) the first in the order date,
+  person, place, camera, album, keyword, class, meaning is the chip and the others are its `alternatives`; `pick=<chip_id>`
+  chooses one. A second date or album chip is an alternative of the first.
+- **Or, not, without.** "Anna or Ben" is one chip with `person_any`. "Italy or France" is two place chips. Any other
+  "or" ("cats or dogs"), and "not" or "without" before a chip, is one chip of kind `rule` whose filter is a
+  `library_rule/1` in `filter.rule`. A part with no rule field (an album, a meaning) is not joined: its words
+  stay words.
+- **Removing a chip.** `drop=<chip_id>` takes it out; its words go back into `words` and nothing else takes its place.
+- **Little words** ("in", "at", "photos of") stay with the chip they introduce and are never searched; the lists are
+  the language file `examples/understand/<language>.json`.
+- The parse is CPU work: it runs in a worker thread, and the API warms `dateparser` once at start.
+
+## Search in other languages
+
+A person can type a search in Spanish, French, German, Portuguese or Chinese and the chips, the words and the
+meanings answer as they do in English. English search is unchanged and no photo is embedded again. The languages
+are the library settings `search_languages` (default all five; `search_language_options` lists what this build
+ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `local`).
+
+- **What is understood.** The sentence's language is detected (a text of Chinese characters is Chinese; any other
+  text by a language detector, Lingua, over English and the shipped languages). The parser then reads it with that
+  language's words file (`examples/understand/<language>.json`): little words, months, seasons, "last", "this",
+  "yesterday", "N weeks ago" and the rest, in the language. "Anna en la playa el verano pasado" is a person chip, a
+  date chip and the word "playa". Meanings are named by their label in the language (`examples/meanings/labels.json`,
+  read at match time, so a library made before this change has them too; a label you edited wins).
+- **Chinese.** Each ideograph is a word of its own and adjacent ideographs join, so a name such as 安娜 or 北京 is
+  matched against the library's names as a run of one to four ideographs. A name of five or more ideographs, and
+  words after the sixtieth ideograph, are not matched.
+- **What goes to a model.** The words a search leaves after its chips are translated to English by the library's
+  active vision model, asked text only, so the English can be encoded by the same text tower as before. A person,
+  place, album, keyword, camera or date the search recognised is not sent; words it did not recognise are sent as
+  you typed them (an unknown nickname, a misspelt name, a person you hide, a place no photo in view holds). With
+  `local` they go only to a model on this computer; with `hosted_text_only` also to a model elsewhere, as text, never
+  a picture. At most 200 characters are sent. Translations are not counted in the model usage table and nothing
+  typed or translated is logged.
+- **What the page says.** The `query_echo` of the answer carries one sentence when the words were not translated, and
+  why: the language is not turned on, translation is off, no model is set up, the model cannot answer in JSON mode,
+  the model is not on this computer under `local`, or the translation did not arrive in time (2 seconds for the
+  gate and the call together; one attempt; at most 8 at once per API process). A translated search says what it was
+  searched as. A saved search's own note comes first. The search still answers in every case, with the words as typed.
+- **Limits.** A one- or two-word search in another language is recognised less often than a sentence ("mi perro"
+  can read as English). The detector (Lingua 2.2.0) first uses a high minimum relative distance, which keeps every
+  English word English but leaves most short foreign words unsure; those are read again from Lingua's confidence
+  values and counted foreign when the best language is not English and English holds under 0.08 of the probability
+  (picked on a tune half and confirmed on a held-out half, `docs/research/multilingual_search_eval.md`; Lingua README, "Minimum relative distance" and "Confidence values"). Measured 1 Dec 2026 on
+  `tests/domain/data/query_language_cases.json`: 0 of 317 English words of one or two words are called foreign, and
+  of the foreign words 37 of 57 Spanish, 38 of 55 French, 35 of 55 German, 38 of 56 Portuguese and 20 of 20 Chinese
+  are sent on to the translator (before: 21, 30, 35, 21 and 20), 148 of the 223 Latin-script words, in the right
+  language in 131 cases; a miss is searched untranslated. 78 of 80 three- to six-word phrases are found. The test
+  floors are these rates rounded down to 0.05. A
+  running labelling batch shares the model, so it can make a translation time out; the search then answers untranslated.
+  Translation was measured on Gemma 4 E4B (`docs/research/multilingual_search_eval.md`); other catalogue models were
+  not measured for it. The language detector adds about 290 MB to the API image.
+
+## What is this?
+
+A person presses "What is this?" on a photo and, a few seconds later, reads what the vision model on their own
+server says the main plant, animal or landmark is, with the model's name and a caveat. The answer is shown once and
+never kept: it is in no claim, no search copy, no sidecar, no export and no log line, and the job's result is
+cleared within the hour.
+
+- **Only on this computer.** `POST /curation/projects/{project}/library/photos/{image_id}/lookup` sends one picture (the
+  preview the viewer shows) and one fixed question, and only to an active vision model that runs on this host: a
+  service of this stack, a model on the Docker host (`host.docker.internal`) or a loopback address. A model on
+  another machine of the network (a LAN address, a Tailscale node) or a hosted one gets no picture: the route answers
+  `409` with a served sentence (`vlm_external_not_acknowledged`; `vlm_not_configured` with no active model) and the settings
+  answer's `lookup_available` is false, so the button is not shown. The locality is worked out again at each press.
+- **The job.** The start answers a job reference (`library_lookup`, on the `interactive` queue so it never waits behind a
+  memories build). A second press on the same photo answers `409 job_busy` with the running look-up's `active_job_id`.
+  If both slots of the interactive worker stay busy for 60 seconds the job fails and the read says "Busy, try again".
+  `GET .../library/photos/{image_id}/lookup/{job_id}` answers `LookUpAnswer`: a `state` (`running`, `done`, `failed`,
+  `unavailable`), the `answer` (at most 400 characters: "name (scientific name)" or "not sure"), the served `caveat` and
+  the `model_label` (the catalogue name of the model the endpoint runs). A photo that is trashed or under a hide rule is
+  `404`.
+- **No model is recommended.** The look-up uses whatever model the active endpoint runs. On the 300 held-out photos of
+  the evaluation (`docs/research/lookup_eval.md`) no catalogue model was right on 7 of 10 photos or wrong and sure on at
+  most 1 of 10 (the larger Qwen model was right on 45 of 100 and wrong and sure on 45 of 100), so the caveat says the
+  answer is often wrong and not saved.
+- **Kept an hour.** The answer lives in the job's `result` and the reaper clears it after an hour
+  (`retention.SHORT_RESULT_MAX_AGE`); the job row itself follows the 90-day job retention.
+- **Compose.** `interactive-worker` has the `host.docker.internal:host-gateway` line `api-py` has, so a model on the Docker
+  host is reachable. The `vlm` service never runs with `--enable-log-requests`, so a picture is not written to its log.
+
 ## Things in a photo library
 
 A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The
@@ -1449,9 +1857,11 @@ out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); 
 186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
 2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
 label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
-screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame). The set is copied into the
+screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame).
+On MobileCLIP2-S2 receipts are listed at 0.3144, documents at 0.2888 and whiteboards at 0.2991, the lowest cosine reaching precision 0.90 on the tuning half of the labelled photos on the library's stored vectors (held out 9 of 9, 23 of 23 and 19 of 21 listed photos right); screenshots stay at 0.25 because their refit reached 0.884. Event things stay at the encoder's general limit: the one cut the event-meaning research fitted (Fireworks) is withdrawn until it is refitted on the vectors the product stores, and four kinds (picnic, sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
-with it; after that the library edits its own copy.
+with it. An unedited copy is saved again from the shipped set when a release changes it; the library then
+finds its things again once (a full pass over its photos). A copy a person edited is left alone.
 
 `POST {L}/meanings/build` queues the job `library_meanings_build` (all photos the build has not seen under
 the current document revision, or up to 1,000 `photo_ids` again) and answers the job; a build also starts by
@@ -1638,7 +2048,399 @@ environment-variable prefixes are rejected at startup by
 
   Single-photo meanings pass on both encoders. Tuning these events for MobileCLIP is open work.
 
+## Library statistics
+
+`GET /curation/projects/{project}/library/statistics` serves the last snapshot of how big a library is: the shown photos,
+videos, live photos (photos with a motion file) and raw pairs, the bytes of the originals the product kept and of those read
+from watched folders (every stored photo, the trash included), the bytes of the videos, the photos per capture year (the
+timeline's own tallies, the no-date bucket left out) and the photos added per day of the last 365 days (a day is the library's own, by its
+`time_zone` setting; days with none are left out). A job computes it nightly after local 04:00 and `POST /curation/projects/{project}/library/statistics/refresh`
+starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
+0 and `computed_at` is null.
+
+## Readable folder tree
+
+An uploaded original is stored under a name made of its content hash, so no other tool can browse it. With the library setting
+`storage_tree` on, the product also keeps a tree of hard links to the uploaded originals, in folders named by the setting
+`storage_tree_template`, under `readable/<project slug>/` beside the store's `projects/` folder. The layout is a relative path
+of literal text and the tokens `{yyyy}`, `{MM}`, `{dd}`, `{filename}`, `{camera}` and `{album}`; its last part holds `{filename}`,
+and it has no `..` and no leading `/`. A photo with no capture date goes to `undated/`. Two photos that would share a path get
+` (2)`, ` (3)` by photo key. The tree is off by default, is never made for photos read from a watched folder, and never renames or
+moves an original.
+
+`GET /curation/projects/{project}/library/storage_tree` serves the setting, the layout, the links made, the photos still waiting,
+the time of the last build and `refusal`: why the tree cannot be kept (a bucket store has no folders to link, or the layout is
+refused). `POST /curation/projects/{project}/library/storage_tree/build` starts the job that makes or repairs the links, or
+answers the job already running; it is refused (409 `invalid_request`) while the tree is off or refused. A build first removes the
+links of an earlier layout, then links each uploaded photo; a second build with nothing new writes nothing. Emptying the trash
+removes a photo's link before its original.
+
+A link shares the original's inode, so the links are read-only (mode 0444): an editor that saves through the tree fails instead of
+changing the original. Share the tree read-only. The tree is also on one file system with the originals, which is the store's own
+volume; other tools can reach it only when the store is a folder on this host (`OP_DATA_DIR`), shared read-only.
+
+## Library health report
+
+`GET /curation/projects/{project}/library/health_report` serves what the nightly check found: files in a watched folder that
+no photo holds (`unknown_file`; a file that repeats a stored photo, one the ingest failed on or skipped, and anything in the
+hidden `.op-quarantine` folder are not unknown), originals the record names that are gone (`missing_original`), originals
+whose bytes no longer match the SHA-256 they were stored with (`checksum_mismatch`), stored thumbnails or crops of a photo
+the library does not have (`orphan_derived`) and a watched folder that is not connected (`root_unmounted`, one finding for the
+folder, never one per file). Each finding carries its `kind_label` (the section title), a `sentence`, the photo's `image_id`
+when there is one, and a `state`: `open`, `dismissed` (a person hid it) or `resolved` (a later run saw it fixed). Open
+findings are the default; `closed=true` lists every finding, newest first by `cursor`. The report also carries the last run's
+time, whether it stopped at its time limit and the share of the library checked in the last 30 days. A request reads stored
+findings and never scans or hashes.
+
+The check only reports: it never repairs, moves or deletes a file. The unknown, missing-in-folder and unmounted findings come
+from the source scan, which already holds the listing; the job `library_health` adds the kept originals the store lost, the
+leftover derived files and the checksums of the next `health_check_share` of the photos (the ones checked longest ago first,
+never-checked first), stopping at `health_check_minutes` and carrying on the next night. An hourly beat starts it once a day
+from the library's local 02:00 (after the source scan has read the folders). A second run adds no duplicate.
+`POST /curation/projects/{project}/library/health_report/run` starts the check now (one at a time per library; while one runs the
+answer is that job), and `POST /curation/projects/{project}/library/health_report/{finding_id}/dismiss` with `{"dismissed":
+true}` hides a finding, or with `false` shows it again; either answers the open list.
+
+## Clean up
+
+`GET /curation/projects/{project}/library/cleanup` shows what takes space and what you may not need, in five categories:
+files on your folders that repeat a photo the library holds, near copies that are not the best of their stack, screenshots,
+receipts and documents (by what the picture is or by what its file says), blurry photos, and videos over 500 MB. Each
+category gives a count (stopped at 10,000, like a list), the bytes it holds, what emptying the trash frees (originals the
+product kept) and what quarantine only moves (originals on your folders, when the library's `quarantine` setting is on;
+they keep their space until you delete the quarantine folder), a sentence that says both, and the filter that opens its
+list. A photo category's count is the count of the list its filter opens. A stack of an edit and its original is never a
+near copy. `GET /curation/projects/{project}/library/cleanup/duplicate_files` lists the files that repeat a stored photo,
+by source; the product never removes a file on your folders.
+
+`POST /curation/projects/{project}/library/cleanup/merge` keeps the best photo of each stack of near copies: it takes the
+others' albums, keywords (also those read from the files), favourite, captions and agreed place, and the others go to the
+trash, as one operation one Undo takes back. A dry run says what it would do. A stack is left whole, with its reason, when
+a trained model used one of its photos, when one is in the test holdout, when you marked another photo of it as a pick,
+or when another change holds it.
+
+## Bring in a library
+
+Imports run as scripts, outside the product, because the formats they read change. A script puts each photo in through the
+product's own upload route (`POST /curation/projects/{project}/ingest/upload`, the bytes in calls sized by the limits
+`GET .../ingest/config` serves, so an import also runs from another machine; a file with equal bytes is read and sent once),
+then sends what the other service knows about it in batches of at most 500 to `POST /curation/projects/{project}/library/imports/{kind}/batch` (`kind` is `takeout`, `immich` or `apple_photos`).
+`GET /curation/projects/{project}/library/imports` lists what earlier imports brought in, newest first.
+
+```bash
+.venv/bin/python -m scripts.library.import_takeout --project holiday --folder /data/takeout --dry-run   # pair and report only
+.venv/bin/python -m scripts.library.import_takeout --project holiday --folder /data/takeout --report takeout-report.json
+.venv/bin/python -m scripts.library.import_takeout --project holiday --zips /data/zips --unpack-to /data/unpacked
+```
+
+Every script that calls the API (these importers, `bulk_ingest.py`, `ingest_upload.py`, `import_labeled_dataset.py`, the
+validation loaders and the evaluation kits) sends your API key as `Authorization: Bearer`. Give it with `--api-key` or, better,
+the `OP_API_KEY` variable (a flag shows in the process list); a script that finds neither stops and says so. The key is never
+stored, printed or put in a URL, and a plain `http://` address that is not this machine is refused unless you pass
+`--allow-insecure-http`.
+
+A Takeout comes in several archives; `--zips` refuses to start when one is missing, when an archive holds a path that would
+leave the folder or is no zip, and when the export would unpack to more than `--max-unpacked-gb` (default 2,000) or more than
+the free disk; every archive is checked before the first is unpacked. The script reads only the capture time
+(`photoTakenTime`, never the upload time), the position (`geoDataExif`, else `geoData`, marked as a guess), the description,
+and the favourite and archived marks (when the file states them, true or false; a mark it does not state says nothing), and takes albums from the folders (a folder named like `Photos from 2019` is a year,
+`Trash` is skipped). It prints what it could not pair with a metadata file; those photos are still ingested and keep their own
+dates, they just get no details.
+
+An Immich library comes in the same way, through its API (the release line 3.4; `--any-version` tries another):
+
+```bash
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --landing /data/immich-landing --dry-run
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --landing /data/immich-landing --report immich-report.json
+.venv/bin/python -m scripts.library.import_immich --project holiday --url http://immich:2283 \
+    --key-file ~/.immich-key --external-path /mnt/photos=/data/photos      # an external library, read where this machine mounts it
+```
+
+Make an Immich API key with the permissions `server.about`, `asset.read`, `asset.download` and `album.read`, and put it alone
+in a file; the script sends it only in the `x-api-key` header and never prints it. Nothing is written to Immich. Photos of an
+external library that `--external-path IMMICH_PREFIX=LOCAL_PREFIX` maps are read where this machine sees them; every other original is downloaded
+into `--landing` (a cache: a second run does not download again) and checked against Immich's checksum. Either way the file
+is uploaded to the product. The script reads the local capture time, the position and description Immich holds, the favourite mark and the archive mark (both always stated, so taking one off in Immich takes it off here on the next run),
+and the albums (with their descriptions). A time carries a zone only when Immich holds one for the photo;
+otherwise it is a floating wall clock and the batch answer counts it. Videos, Live Photo motion halves, trashed, offline,
+hidden and locked assets, ratings, tags, stacks and Immich's own place names and people are not imported.
+
+An iCloud Photos data copy comes in the same way (the script never logs in to Apple; you request the copy yourself at
+privacy.apple.com and download it). The format is not published by Apple, so the script reads only what the research note
+[`docs/research/import_apple_photos.md`](research/import_apple_photos.md) lists and reports everything else:
+
+```bash
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-zips --unpack-to /data/icloud-unpacked
+.venv/bin/python -m scripts.library.import_apple --project holiday --icloud /data/icloud-parts --include-hidden --report apple-report.json
+```
+
+`--icloud` is a folder of ZIP parts (`iCloud Photos Part 1 of 12.zip`; they need `--unpack-to`, a new folder, and a
+re-downloaded `(1)` copy with the same bytes counts once), a folder of unpacked parts, or one part. Each part is read alone:
+a row of its `Photo Details` CSV pairs only with the file of the same part that has the same name, because the same name
+repeats across parts for different photos. A row that matches two files, or two rows that disagree about one file, pair with
+nothing and are listed; the photo is still brought in and keeps its own dates. The script reads the capture time (the one
+form the note has seen, `Thursday August 29,2013 7:08 AM GMT`; any other zone or form is listed, never guessed), the favourite
+mark (`yes` only; a `no` says nothing) and, from an `Albums` folder, albums named by a CSV with an `imgName` column.
+Hidden photos are skipped and counted; `--include-hidden` brings them in as archived. Photos in Recently Deleted are always
+skipped and counted. Memories, videos and the video half of a Live Photo are not imported. A copy made with Advanced Data
+Protection on holds no photos at all.
+
+A Mac library comes in from an export you make on your own Mac with
+[osxphotos](https://rhettbull.github.io/osxphotos/) (the script never opens a Photos library and reads no database):
+
+```bash
+osxphotos export /data/photos-export --sidecar xmp --favorite-rating --directory "{folder_album}"
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --dry-run
+.venv/bin/python -m scripts.library.import_apple --project holiday --osxphotos /data/photos-export --report apple-report.json
+```
+
+It reads each photo's XMP sidecar (`<name>.jpg.xmp`, or `<name>.xmp`): the description, the capture time (ISO 8601; with a
+zone it is an instant, without one a floating wall clock the answer counts), the position, and the favourite mark (a rating
+of 5, which `--favorite-rating` writes; any other rating says nothing). Each album folder is an album (the last folder name is
+its title; `_`, what osxphotos writes for a photo in no album, is none), and a photo exported into two albums is uploaded
+once. Keywords and named people are counted but not imported: the import has no field for keywords, and a named person comes
+in through face regions only. A sidecar that is not valid XML, has a DOCTYPE, or is over 1 MB is listed and its photo still
+comes in. `--icloud` and `--osxphotos` may be given together: the sources add up where they agree, and a field on which
+they disagree is left out and listed, never chosen. The note lists what each export does not carry (edited versions, shared
+albums, memories).
+
+Running an import again changes nothing: each item remembers a hash of every value the last run sent. A field is written
+again only when the source's value changed since and nobody else decided that field in the meantime. A caption, a date, a
+place or a favourite you set in the product stays; the batch answer counts it as "kept your change". A Takeout gives times in
+UTC and no time zone: the library turns them into the photo's own clock by the offset its file holds, and a photo with none
+shows the UTC clock as a floating time (the answer counts those). A position follows the project's location policy, and an
+estimated one never replaces a position the library has. People are not imported by name; a named person comes in through face
+regions. One batch is one operation (`library_import`) you can undo from the operations list; undoing it also forgets what it
+remembered, so a new run brings the details in again.
+
+## What leaves this host
+
+`GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its
+state now (`on`, `off` or `not_configured`, with the words for the state and the scope): the picture-labelling model endpoint
+of the library (on only when its address is outside this host and your network), memory titles from a hosted model (the
+library setting `vlm_titles`; text only), Google, CalDAV and web-address calendars (on while an account is connected), the map
+tile server (`OP_MAP_TILE_URL`, fetched by your browser), a bucket for photo storage (`OP_STORAGE_URL`), the starter music
+download and model downloads (`HF_HUB_OFFLINE`). The list comes from one registry in `src/domain/outbound.py`; a test parses
+the source and fails for any module that builds an HTTP, S3, Google or CalDAV client and is not named there or in its short
+list of calls that stay inside the compose network. A destination that cannot be resolved counts as outside the host.
+
 ## Resource links
 
 `GET /curation/projects/{project}/settings` includes `resource_links`. See
 [Monitoring](../docs-site/docs/operations/monitoring.mdx).
+
+## Download a selection as a zip
+
+`POST /curation/projects/{project}/library/exports/zip/estimate` takes the parts of a selection and serves the four
+location choices (keep, blur or remove the place, or "Only the picture") with whether the library's location policy allows each, how many photos
+and bytes the zip would hold (decimal sizes) and, when it is over the limits, a refusal that names the counts.
+`POST /curation/projects/{project}/library/exports/zip` starts the job and answers its reference; the job's id is the export
+id. One zip holds at most 20,000 photos or 100 GB, and one is made at a time per library. A choice the policy does not allow
+(a library that stores blurred positions allows blurring or removing; one that stores none allows only removing) is refused.
+The zip stores each original as it is (no recompression), in capture order, with its sidecar beside it when asked, and ends
+with `manifest.json`, which lists what it holds and what was left out. For blur and remove the entry is a copy rewritten by
+ExifTool: remove deletes the GPS tags and every place name (EXIF GPS, XMP-exif GPS, XMP-iptcCore, XMP-iptcExt, XMP-photoshop
+and IPTC), blur rounds the position to two decimals and removes the sublocation and location names; the original in the
+library is never changed, and a photo whose copy could not be made is left out and named in the manifest.
+"Only the picture" (`strip`) is always allowed, because it removes more than any other choice: ExifTool deletes every tag
+(`-all=`) and copies back only the colour profile and the orientation, the copy is read back with every tag listed, and a
+photo whose copy still holds anything else (a format whose details ExifTool cannot remove) is left out and named in the
+manifest, never packed as it was.
+`GET /curation/projects/{project}/library/exports/{export_id}` serves the state, size and expiry and
+`GET /curation/projects/{project}/library/exports/{export_id}/file` the zip. The file is kept for 72 hours; after that the
+state is `expired` and the file route answers 410.
+
+## Printed books, calendars and prints
+
+A person makes a photo book, a printed calendar, a set of prints, a collage or a contact sheet from a memory, an album, a
+range of dates or a selection. `GET {L}/prints/profiles` serves what a print shop (or an office printer) asks of the file
+(bleed, safe margin, gutter, page range, the standard, a `summary` sentence naming the standard and the bleed), every page
+size and print size, the five kinds with their words, and this library's defaults: the office profile and the paper size of
+its holiday country (Letter in the 14 countries whose CLDR paper size is Letter, A4 elsewhere). `GET {L}/prints/templates`
+serves the page templates, of one `kind` when it is given: each photo place and text box as fractions of the live area;
+a place that runs to the trim edge names its sides in `to_trim`; a caption names its place (`for_slot`) and where it goes
+when its first place would cover a face (`alt_box`).
+
+`POST {L}/prints` makes a document: a `kind`, one source (`memory_id`, `album_id`, a `range` of two days or a `selection`), a
+`profile_id`, a `page_size_id`, an optional `title` (left out, the source's own title) and the kind's `options`. It answers 202 with
+the `print_id` and the job; the document is `laying_out` until the job `library_print_layout` (on the `interactive` queue, one per
+document, at most 60 s in the queue and 120 s to run) stores its pages, and then `draft`. A book of a memory keeps the memory's own
+photos, chapters and captions; of an album, a range or a selection it picks the best photos the way a memory does, at the profile's
+capacity; a calendar takes each month's best photo of the source, the holidays of the library's country and, if asked, the
+birthdays of the people it shows; prints, a collage and a contact sheet print the photos the person chose, in their order. A
+layout the profile cannot hold ends `failed` with the reason as a served warning (`print_too_few_photos`, `print_too_many_photos`,
+`print_page_count_unreachable`, `print_source_empty`). The start refuses with 422 `print_choice_unknown` (a profile, page size or
+print size the library does not have), `print_kind_not_in_profile`, `print_source_empty` and `print_source_too_large` (more than
+5,000 photos), and with 404 for a memory or album the library does not hold.
+
+`GET {L}/prints` lists the documents newest first, 50 a page, by a cursor (`after`, the `next_cursor` of the page before); a card
+carries its page count, its state, the state of its newest export and a cover only while that photo may still be printed. `GET
+{L}/prints/{print_id}` serves the document: its pages in millimetres from the top-left of the trim box, each photo's crop, resolution
+level and the sentence for it, the texts, the warnings and the newest output. The created-output rule is applied at every read, by the
+shorter rule of a photo a person chose (a blurry photo or a screenshot they put in stays; an excluded, hidden, trashed or undated one
+goes): a photo that was erased or may no longer be printed is served `stale` (`image_id` and `thumb_url` null, no resolution) with a
+warning `print_slot_stale`, and the texts that came from it (caption, file name, date, place) are served empty. `DELETE
+{L}/prints/{print_id}` removes the document, its members, its outputs and the files of the outputs (404 for one the library does
+not hold); a delete that stopped half way can be repeated.
+
+`PUT {L}/prints/{print_id}` edits a draft against the `revision` on screen (`expected_revision`; a revision that is behind answers 409
+`print_revision_conflict` and changes nothing, a document still being laid out 409 `print_laying_out`). It can swap the photo of a
+slot (`image_id`: any photo of the library that the shorter rule lets be printed, a blurry photo or a screenshot included; the texts
+that came from the old photo take the new one's words), set its `crop` (the shape of its place to 0.5 percent; no grown face may be
+cut by the edge of the place, the margin or the trimmed part of the page, or by a text: 422 `print_cut_face`, `print_crop_aspect`),
+lock it or hand it back to the layout (`reset`), change a text within its `max_chars` (422 `print_text_too_long`), and, in a book,
+change a page's template (the same number of photos), add a page (it takes the next photos of the source that are not in the book),
+remove a page (not a cover), move pages (`page_order`) and rename it. A page moved to the other side of a book with a binding
+margin is laid out again; the page count must stay inside the profile's range (422 `print_page_range`). The answer is the document
+at its new revision; the member rows are rewritten by set in the same transaction.
+
+`POST {L}/prints/{print_id}/relayout` (`keep_edited`, default true) lays the document out again from its source: the document is
+`laying_out` and the job answers 202 with its reference. With `keep_edited` a locked slot keeps its photo (put back in time order if
+the choice left it out, dropped if it may no longer be printed) and its crop when its new place is the same box, and an edited text
+keeps its words; the rest is the new layout. A `failed` document is retried the same way; 409 `print_laying_out` while a layout runs.
+`GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=&limit=` lists the photos that could fill a slot: those of the source that
+the shorter rule lets be printed and that are not on that page, newest first, paged by a keyset on the time taken and the photo (never
+an offset; a ranking by quality is not a keyset order and is not offered), each with the resolution it would print at in that place.
+
+## Make the file of a print
+
+`POST /curation/projects/{project}/library/prints/{print_id}/export` makes the file of a print document: one PDF for a book,
+a printed calendar, a collage or a contact sheet, and for a set of prints a zip of one tagged JPEG per photo and size with a
+`manifest.json`. It answers 202 with the output and its job, and one export runs at a time per library (a second start answers
+409 `job_busy`). A document with a photo that can no longer be printed (erased, trashed, hidden, or a person you excluded) is
+refused with 422 `print_stale_slots` and the pages that hold it, never printed without it; one with more than 1,000 pages or
+4,000 photos is refused with 422 `print_too_large`. The engine cuts each picture once at the size its slot needs, the print
+program embeds it as it is, and the file is stored under the exports folder of the library; the pictures the export cut are
+forgotten again afterwards. `GET .../prints/{print_id}/output` serves the newest output with its progress, size, page count,
+the warnings (each slot below 300 ppi, texts set smaller or cut, characters the fonts cannot print) and `layout_revision`, the
+revision of the document it was made from. `GET .../prints/{print_id}/output/file` sends the file named from the print's title:
+404 before it is done, 410 `print_output_swept` once the sweep removed it, and 410 `print_output_stale` (nothing is sent, the
+sweep is queued) when a photo of the document was erased or may no longer be printed; the output then reads `stale` too. A sweep
+runs every ten minutes and after each export: it removes the file of a stale output and of every output older than the print's
+newest done one.
+
+## Rules
+
+A rule makes the library do something by itself when a photo reaches a state: "receipts go to my Receipts album",
+"photos with Invoice in them get the keyword Paperwork". A rule is a revisioned document of the library
+(`library_automation`): a trigger, a filter in the same rule builder as smart albums, and actions from a closed list.
+There is no webhook and no code, and nothing happens that the rule does not say.
+
+- Triggers: `ingested` (a photo was added), `text_read` (its text was read), `meanings_done` (the things in it were found)
+  and `person_confirmed` (a person was confirmed in it).
+- Actions: `add_to_album` (an album), `add_keyword` (a keyword path), `set_favourite` and `archive`. Each action gets an
+  `action_id` when the rule is saved and keeps it across revisions; an action whose album or keyword changed is a new action.
+- `GET /curation/projects/{project}/library/automations` lists the rules and, with every page, the triggers and actions with
+  their words; `PUT .../automations/{rule_id}` saves a rule as its next revision (an id the library does not hold creates
+  it); `DELETE` removes it; `POST .../automations/{rule_id}/preview` counts the photos the rule in the body would act on now
+  and writes nothing; `GET .../automations/{rule_id}/runs` lists what it did; `POST .../automations/{rule_id}/run` runs
+  the rule now (one run at a time per library: while one goes on the answer is 409 and says so).
+- A library holds at most 200 rules. A filter may not hold a search by meaning, and an action may not name the Favourites album.
+
+A job (`library_automation`, one at a time per library) starts every five minutes for a library with an enabled rule. For
+each rule it reads at most 10,000 photos after the rule's cursor: the photos in the order they were stored, only those
+whose storing has finished before every transaction still running (so a photo whose ingest commits late is not
+passed), up to the first whose trigger stage is still open, so a settled prefix is never read again; for `person_confirmed`, the confirmed faces
+after the cursor. A rule acts once on a photo, and never on a photo that is trashed, excluded from what the library
+makes, in the frozen test holdout, or one a person already decided the same thing for (a mark a person set, an album or
+keyword a person took the photo out of). The actions are written by the same code a person's own act uses, as one
+operation per action per run (`automation_run`), so Undo in the library operations list takes the run back. A photo a
+person takes back is not acted on again: the rule remembers what it did. A new revision of a rule reads from the start and
+acts only on what it has not acted on.
+
+## Maintenance mode
+
+While a restore runs, the whole install asks everyone to wait. The truth is one file on the state volume
+(`maintenance/state.json`), read by the front, the API, every worker and every scheduled tick, so it holds through the restart of
+any service and through the database being swapped. A missing file means normal running.
+
+- `read_only`: reads are served; every other request is answered 503 with `Retry-After: 5` and the body
+  `{"detail": <sentence>, "error": "maintenance", "maintenance": <state>}`. Workers claim no job except the backup queue's own,
+  and no scheduled tick runs except the one that nudges a stalled restore.
+- `offline`: every request is answered the same 503 except the health routes (`/`, `/live`, `/ready`, `/health`, `/metrics`),
+  `GET /curation/maintenance` and a browser's CORS preflight (it changes nothing, and the browser must be able to read the 503).
+- `GET /curation/maintenance` answers the state (level, why, the step and how many steps there are, a title, a sentence and
+  since when) from the file, never from the database, so a screen can follow the restore while the database is swapped.
+- A file that cannot be read, or whose folder is missing (a broken mount), counts as `offline` with the reason
+  `maintenance_unreadable`: the install refuses requests rather than guess. `/ready` answers 503 naming `maintenance` while the
+  level is not `off`; `/` stays 200 so no container is restarted.
+
+Each process looks at the file at most once a second, so a change is seen within about a second on one host. Keep the state
+volume on a local disk of the host that runs the restore: a network file system may show a stale directory entry for longer.
+
+## Backup targets
+
+A backup copies the library (the database, the files only this install holds and, when chosen, the settings) to a
+target: a folder, a bucket or a restic REST server. Targets belong to the install, not to a project, so their routes sit
+outside `/curation/projects/{project}`. A target is made, and its password and credentials set, only on the server
+(`./openprocessor backup target add`): the API has no login and takes no secret.
+
+- `GET /curation/backup` lists every target with its state (`ok`, `never_run`, `failing`, `target_missing`, `target_full`,
+  `wrong_password`, `overdue`, `not_verified`), the sentence and colour (`tone`: `ok`, `warn`, `bad`, `neutral`) the screen shows
+  for it, what it copies and leaves out and why, its last run, last good backup and size, the library kept from before a
+  restore, and the maintenance state. The words and colours are served; the screen decides none of them.
+- `PATCH /curation/backup/targets/{target_id}` changes the fields sent: the schedule (`time_zone`, `schedule_hour`,
+  `every_hours`), the retention (`keep_daily`, `keep_weekly`, `keep_monthly`), what is copied (`include_originals`,
+  `include_state_files`, `include_promoted_models`, `include_install_files`, `include_sources`), `verify_every_days` and
+  `enabled`. A time zone this build does not know or a source that does not exist is a 422; originals on a bucket store
+  is a 409 with the reason (a bucket's own versioning and replication protect them); a retention that keeps nothing is a 422.
+- `GET /curation/backup/targets/{target_id}/runs` lists what a target did (backups, checks, clean-ups and restore steps), newest
+  first, by `cursor` and `limit`, each with its served sentence and colour. `GET .../restore_points` lists the copies a restore
+  can go back to: for each, the phrase a person types to confirm (its date and time in the target's time zone, in words), the
+  minutes a restore is expected to take (from the last measured restore, scaled by size; empty before one), and what changed
+  in the library since ("about 120 photos and 40 decisions more than then", from the copy's exact counts against the
+  catalogue's estimates now).
+- `POST /curation/backup/targets/{target_id}/run` backs up now and answers the job (`backup_run`); while a backup job is
+  already running anywhere in the install, it answers that job. A run copies the database and the files the target includes
+  as one consistent copy: the files, then the database read under one snapshot, then the files again, so a photo
+  uploaded while it ran is in the copy or named as left out. A run that cannot reach its place fails with a served reason
+  (`target_missing`: the place is not mounted, and nothing is created in its stead; `wrong_password`; `target_full`) and a
+  run that copied everything but photos erased while it ran is `partial`.
+- `POST /curation/backup/targets/{target_id}/verify` (body `{"run_id": <backup id or null>}`, `null` is the newest) checks a
+  backup by restoring it, as a job (`backup_verify`), and answers the job; while another backup job runs it answers `409
+  job_busy`. A copy that only exists is not a good copy: the check restores the backup's database dump on a separate scratch
+  PostgreSQL server (never the live one), brings it to this version's schema, counts every table against the counts recorded
+  when the backup was made, and, when the place copies photos, restores a sample of 200 of them from the backup's files and
+  compares each with its recorded hash (for photos kept in a bucket, it asks the bucket whether every one is there). A pass
+  sets the backup's `verified_at`, which is what "last good backup" means; a failure clears it and is served as
+  `verify_mismatch` with the table or photo named, `schema_too_new` (the copy is from a newer version) or
+  `not_enough_space`. The scratch database and files are removed afterwards, on a failure too. After every backup the
+  install's schedule starts the same job for it: it reads one rotating share of the repository
+  (`restic check --read-data-subset=n/t`, the target's `check_groups` shares in turn, so all of it is read in turn), and
+  restores the copy only when no restore test has passed in the target's `verify_every_days`. Reading a share finds damaged
+  data but does not make a backup good, and a damaged share stops the job before the restore.
+- `POST /curation/backup/restore` (body: `target_id`, `run_id`, and `confirm`, the point's served `confirm_phrase` typed
+  exactly) starts the job `backup_restore` and answers it (422 when the phrase differs). The job refuses before anything
+  is made while a restore is under way (`restore_running`), while a library is kept from the last restore
+  (`kept_database_exists`), while the backup queue is paused (`backup_queue_paused`) or when a pooler sits in front of the
+  database (`pooler_in_path`). Otherwise the app turns read-only, the point's database is restored beside the live one as
+  `<name>_restore_<stamp>` (with the live database's collation, access list and role settings, migrated, its row counts
+  checked against the point's manifest), the backup places of today are copied into it, and the switch of databases is
+  handed to the restore executor. A dump made by a newer build is `schema_too_new`; too little room on the database
+  disk is `not_enough_space`; any failure removes the copy and leaves the app as it was.
+  After the switch the executor, still read-only, puts back the files the restored library names and this server
+  lacks: every uploaded original it names is asked of the store, and the missing ones, the state folders and the
+  folders of the live promoted models come back from the restore point's file copies, newest first, never overwriting
+  a file that is there. An original in no copy (a bucket store, a place that does not copy photos) is counted and
+  named in the restore's row. Then the app opens again and every library gets a health report.
+- `POST /curation/backup/restore/undo` puts the library back as it was before the last restore, and
+  `POST /curation/backup/restore/discard_previous` frees the library kept from before it; each starts the job
+  `backup_restore_finish` and answers it (404 when no library is kept, `409 job_busy` while a backup job runs; a
+  restore under way fails the job with `restore_running`). An undo is the same switch with the names the other way:
+  the kept library comes back under the live name and the restored one is removed. A discard closes the kept library
+  and drops it; the restore can no longer be undone. The app never removes the kept library on its own.
+
+## Backup from the server's terminal (`./openprocessor backup`)
+
+What the Backup page cannot do (it never takes a password) is done on the server: `backup init` makes the default
+place and prints the recovery sheet; `backup target add NAME --repository URL [--create]` adds a folder below
+`OP_BACKUP_DIR`, an `s3:` bucket or a `rest:` server, asking for its password and keys on the terminal;
+`backup now`, `verify`, `list` and `restore <run id|latest>` work through the API, or with `--offline` on a stopped
+stack (refused while the API answers); `backup restore --offline --fresh` rebuilds an empty new machine from a place
+(the `secrets/` and `.env` you kept come first); `backup maintenance status|resume` shows or carries on a restore that
+stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
+and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
+(back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).

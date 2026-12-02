@@ -1,10 +1,11 @@
-"""The erasure runner's video and GPS-track chunks (lane L-V4, chapter 4; database tier).
+"""The erasure runner's GPS-track chunks and what it does with a video (lane L-V4, chapter 4; lane L-VI1b, chapter 14;
+database tier).
 
-A library holds videos (one with embedded tracks and a prepared-playback row, one an upload copy) and GPX
-tracks, some in the trash. Emptying the trash through the runner leaves no row of them in the five tables,
-keeps what was restored or trashed after the watermark, resumes a killed job with the same counts, starts
-the library video cache job once, tombstones the original of a source-folder file (owner ruling M13) and
-leaves the position a geotag gave a photo (owner ruling M14).
+A library holds videos (each a photo of the video kind: one with embedded tracks and a prepared-playback row,
+one an upload copy) and GPX tracks, some in the trash. Emptying the trash through the runner leaves no row of
+them in the five tables, keeps what was restored or trashed after the watermark, resumes a killed job with the
+same counts, starts the library video cache job once, tombstones the original of a source-folder file (owner
+ruling M13) and leaves the position a geotag gave a photo (owner ruling M14).
 """
 
 from __future__ import annotations
@@ -14,14 +15,13 @@ import datetime as dt
 import sys
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import psycopg
 import pytest
 
-from src.db.repos import library_media_trash as repo
+from src.db.repos import erasure as erasure_repo
 from src.schemas.curation.library_metadata import GeotagRequest
 from src.services.erasure import files, kept, media, runner
 from src.services.library import media_trash
@@ -29,7 +29,7 @@ from src.services.library import media_trash
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'library'))
-from _library_media_trash_seed import MediaWorld, add_track, media_world, sha
+from _library_media_trash_seed import MediaWorld, add_track, media_world, sha, trash_photos
 
 
 pytestmark = [pytest.mark.db]
@@ -43,17 +43,11 @@ def world(pg: Any, bound_async_engine: Any) -> MediaWorld:
 
 @pytest.fixture
 def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """The Rust front: forgetting files, and the SHA-256 of a source-folder video (by its path)."""
+    """The Rust front: forgetting files."""
     client = MagicMock()
     client.forget_derived = AsyncMock(return_value=1)
     client.forget_originals = AsyncMock(return_value=1)
-
-    async def fingerprint(keys: list[str]) -> list[Any]:
-        return [SimpleNamespace(sha256=sha(k).hex()) for k in keys]
-
-    client.fingerprint = fingerprint
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
-    monkeypatch.setattr(media, 'get_photo_path_client', lambda: client)
     store = MagicMock()
     monkeypatch.setattr(files, 'build_rooted_store', lambda _roots: store)
     monkeypatch.setattr(files, 'storage_root_paths', list)
@@ -87,21 +81,20 @@ def _job(world: MediaWorld) -> uuid.UUID:
 
 
 def _trash(world: MediaWorld, videos: list[int] = (), tracks: list[int] = ()) -> None:  # type: ignore[assignment]
+    if videos:
+        trash_photos(world.project, [world.photo_keys[i] for i in videos])
+
     async def go() -> None:
         from src.db.session import async_session_factory
 
         async with async_session_factory()() as session:
-            for kind, idx, ids in (
-                ('video', videos, world.video_ids),
-                ('track', tracks, world.track_ids),
-            ):
-                if idx:
-                    await media_trash.move_media(
-                        session, world.project, kind, [str(ids[i]) for i in idx],
-                        trash=True, dry_run=False,
-                    )  # fmt: skip
+            await media_trash.move_tracks(
+                session, world.project, [str(world.track_ids[i]) for i in tracks],
+                trash=True, dry_run=False,
+            )  # fmt: skip
 
-    asyncio.run(go())
+    if tracks:
+        asyncio.run(go())
 
 
 def _erase(world: MediaWorld, job: uuid.UUID, watermark: dt.datetime | None = None) -> Any:
@@ -129,6 +122,10 @@ def test_an_erase_leaves_no_row_of_a_video_or_a_track_and_the_rest_stays(world: 
         world.project,
     )
     assert left == [(world.video_keys[1],)]
+    assert (
+        _count(world, 'photos', 'photo_key = ANY(%s)', [world.photo_keys[0], world.photo_keys[2]])
+        == 0
+    )
     assert world.rows(
         'SELECT track_key FROM media_tracks WHERE project_id = %s', world.project
     ) == [(world.track_keys[1],)]
@@ -141,6 +138,47 @@ def test_an_erase_leaves_no_row_of_a_video_or_a_track_and_the_rest_stays(world: 
         0
     ][0]
     assert (audit['videos'], audit['tracks'], audit['track_points']) == (2, 1, 13)
+    assert audit['photos'] == 2, 'a video is a photo row; `videos` counts the videos among them'
+
+
+@pytest.mark.usefixtures('front')
+def test_the_frames_faces_captions_and_highlight_of_a_video_go_with_its_photo(
+    world: MediaWorld, cache_job: list[Any]
+) -> None:
+    key = world.photo_keys[0]
+    ((frame,),) = world.rows(
+        'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no) VALUES (%s, %s, 1.0, 0) '
+        'RETURNING video_frame_key',
+        world.project,
+        key,
+    )
+    world.rows(
+        'INSERT INTO video_highlights (project_id, photo_key, start_s, end_s, score, reasons, method) '
+        "VALUES (%s, %s, 0, 5, 0.5, '{faces}', 'test')",
+        world.project,
+        key,
+    )
+    world.rows(
+        'INSERT INTO video_captions (project_id, photo_key, source, label, vtt_key, cue_count) '
+        "VALUES (%s, %s, 'sidecar', 'English', 'derived/video/x.vtt', 1)",
+        world.project,
+        key,
+    )
+    _trash(world, videos=[0])
+    job = _job(world)
+    _erase(world, job)
+    assert frame
+    for table in ('video_frames', 'video_highlights', 'video_captions', 'library_videos'):
+        assert _count(world, table, 'photo_key = %s', key) == 0, table
+    assert cache_job == [job], 'the prepared folder of an erased video is reaped'
+
+
+def test_a_photo_only_erase_does_not_start_the_cache_job(
+    world: MediaWorld, front: MagicMock, cache_job: list[Any]
+) -> None:
+    _trash(world, tracks=[0])
+    _erase(world, _job(world))
+    assert cache_job == []
 
 
 def test_the_job_starts_the_library_video_cache_once_at_the_end(
@@ -189,18 +227,17 @@ def test_a_video_restored_after_the_person_looked_is_kept_and_one_trashed_later_
     world: MediaWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _trash(world, videos=[0, 1])
-    real = repo.chunk_page
+    real = erasure_repo.trashed_page
 
     async def restored_between(*args: Any, **kwargs: Any) -> Any:
         page = await real(*args, **kwargs)
-        if args[2] == repo.VIDEO and page:
+        if page:
             world.rows(
-                'UPDATE library_videos SET trashed_at = NULL WHERE video_key = %s',
-                world.video_keys[0],
+                'UPDATE photo_state SET trashed_at = NULL WHERE photo_key = %s', world.photo_keys[0]
             )
         return page
 
-    monkeypatch.setattr(media.media, 'chunk_page', restored_between)
+    monkeypatch.setattr(runner.repo, 'trashed_page', restored_between)
     watermark = dt.datetime.now(dt.UTC)
     _trash(world, videos=[2])  # trashed after the watermark
     result = _erase(world, _job(world), watermark)
@@ -217,12 +254,12 @@ def test_a_video_restored_after_the_person_looked_is_kept_and_one_trashed_later_
 
 
 @pytest.mark.usefixtures('front', 'cache_job')
-def test_a_killed_media_erase_resumes_and_ends_with_the_same_counts(
+def test_a_killed_erase_resumes_and_ends_with_the_same_counts(
     world: MediaWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _trash(world, videos=[0, 1], tracks=[0, 1])
-    monkeypatch.setattr(media, 'CHUNK', 1)
-    real = media._video_chunk
+    monkeypatch.setattr(runner, 'CHUNK', 1)
+    real = runner._photo_chunk
     calls = 0
 
     async def killed(*args: Any) -> Any:
@@ -234,13 +271,13 @@ def test_a_killed_media_erase_resumes_and_ends_with_the_same_counts(
 
     job = _job(world)
     watermark = dt.datetime.now(dt.UTC)
-    monkeypatch.setattr(media, '_video_chunk', killed)
+    monkeypatch.setattr(runner, '_photo_chunk', killed)
     with pytest.raises(RuntimeError, match='killed'):
         _erase(world, job, watermark)
     assert _count(world, 'library_videos', 'project_id = %s', world.project) == 2, (
         'one chunk landed'
     )
-    monkeypatch.setattr(media, '_video_chunk', real)
+    monkeypatch.setattr(runner, '_photo_chunk', real)
     result = _erase(world, job, watermark)
     assert _erase(world, job, watermark) == result
     assert (result.n_videos, result.n_tracks, result.n_track_points) == (2, 2, 19)
@@ -250,6 +287,9 @@ def test_a_killed_media_erase_resumes_and_ends_with_the_same_counts(
 def test_a_source_folder_original_is_tombstoned_and_an_owned_upload_is_removed(
     world: MediaWorld, front: MagicMock, cache_job: list[Any]
 ) -> None:
+    ((sha_a, size_a),) = world.rows(
+        'SELECT content_sha256, size_bytes FROM photos WHERE photo_key = %s', world.photo_keys[0]
+    )
     _trash(world, videos=[0, 2], tracks=[0, 1])
     _erase(world, _job(world))
     rows = world.rows(
@@ -258,7 +298,7 @@ def test_a_source_folder_original_is_tombstoned_and_an_owned_upload_is_removed(
     )
     # the source video (with its size), and both GPX files (no size); the upload copy leaves none
     assert {bytes(r[0]): r[1] for r in rows} == {
-        sha('source/clips/a.mov'): 1000,
+        bytes(sha_a): size_a,
         sha('walk.gpx'): None,
         sha('run.gpx'): None,
     }
@@ -307,9 +347,7 @@ def test_a_photo_keeps_the_position_a_track_gave_it_and_the_geotag_still_undoes(
 
     async def trash_and_erase() -> Any:
         async with async_session_factory()() as session:
-            await media_trash.move_media(
-                session, w.project, 'track', [track_id], trash=True, dry_run=False
-            )
+            await media_trash.move_tracks(session, w.project, [track_id], trash=True, dry_run=False)
         job = uuid.uuid4()
         _sql(
             pg,
@@ -354,6 +392,6 @@ def _sql(pg: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
 def test_the_kept_for_models_answer_is_empty_for_media() -> None:
     assert runner.job_result(
         runner.ErasureResult(
-            0, 0, 0, 0, kept.kept_answer({}), n_videos=2, n_tracks=1, n_track_points=13
+            2, 0, 0, 0, kept.kept_answer({}), n_videos=2, n_tracks=1, n_track_points=13
         )
     )['kept_for_models'] == {'n_photos': 0, 'projects': [], 'sentence': ''}

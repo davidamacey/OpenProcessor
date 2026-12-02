@@ -62,23 +62,30 @@ jobs:
             file: Dockerfile
             context: .
             target: export
-          - image: evaluator
+          - image: ml
             file: Dockerfile
             context: .
-            target: evaluator
+            target: ml
+          - image: media
+            file: Dockerfile
+            context: .
+            target: media
+          - image: server
+            file: docker/op-server/Dockerfile
+            context: .
+            target: ''
           - image: trainer
-            file: docker/trainer/Dockerfile
+            file: Dockerfile
             context: .
-            target: ''
-          # The build refuses to run until the Dockerfile's BEAT_THIS_CHECKPOINT_SHA256 default is set.
+            target: trainer
           - image: library_render
-            file: docker/library-render/Dockerfile
+            file: Dockerfile
             context: .
-            target: ''
+            target: render
           - image: segmenter
-            file: docker/segmenter/Dockerfile
-            context: docker/segmenter
-            target: ''
+            file: Dockerfile
+            context: .
+            target: segmenter
           - image: frame_engine
             file: docker/frame-engine/Dockerfile
             context: .
@@ -87,7 +94,7 @@ jobs:
             file: frontend/Dockerfile
             context: frontend
             target: ''
-          # ~32 GB: the Triton NGC base plus the TensorRT pin layer. Needs the free-disk step.
+          # The built image is about 7 GB, but the build pulls the 21 GB NGC full image as its copy source. Needs the free-disk step.
           - image: triton
             file: Dockerfile.triton
             context: .
@@ -107,20 +114,29 @@ jobs:
               - 'Dockerfile'
               - 'requirements.txt'
               - 'requirements-export.txt'
+              - 'requirements-ml.txt'
               - 'scripts/curation/bakeoff/requirements.txt'
             api: *root
             export: *root
-            evaluator: *root
+            ml: *root
+            media: *root
+            server:
+              - 'docker/op-server/Dockerfile'
             trainer:
-              - 'docker/trainer/Dockerfile'
-              - 'docker/trainer/requirements.txt'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/trainer/**'
             library_render:
-              - 'docker/library-render/Dockerfile'
+              - 'Dockerfile'
               - 'docker/library-render/requirements.txt'
               - 'requirements.txt'
+              - 'requirements-ml.txt'
             segmenter:
-              - 'docker/segmenter/Dockerfile'
-              - 'docker/segmenter/requirements.txt'
+              - 'Dockerfile'
+              - 'requirements.txt'
+              - 'requirements-ml.txt'
+              - 'docker/segmenter/**'
             frame_engine:
               - 'docker/frame-engine/Dockerfile'
               - 'docker/frame-engine/cuda-pins.txt'
@@ -132,7 +148,6 @@ jobs:
               - 'contracts/ts/**'
             triton:
               - 'Dockerfile.triton'
-              - 'docker/triton/**'
 
       - name: Decide whether this image needs a scan
         id: gate
@@ -161,6 +176,7 @@ jobs:
         run: >
           docker build ${TARGET:+--target "$TARGET"}
           ${{ matrix.image == 'cropwright' && '--build-context contracts=contracts' || '' }}
+          ${{ contains(fromJSON('["server", "frame_engine"]'), matrix.image) && '--build-context contracts_json=contracts/json' || '' }}
           -t openprocessor-scan:${{ matrix.image }}
           -f ${{ matrix.file }} ${{ matrix.context }}
 

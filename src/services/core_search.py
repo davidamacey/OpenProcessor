@@ -30,6 +30,7 @@ from src.domain.object_classes import (
     names_of_category,
     names_of_indexes,
 )
+from src.domain.person_identity import shown_confidence
 from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.search import (
     FaceSearchResponse,
@@ -75,9 +76,10 @@ def frame_filter(view: ViewFilter) -> FilterSql:
 
 
 def face_filter(view: ViewFilter) -> FilterSql:
-    """The faces a face search may answer: those on a photo the exclusion rules keep (the face
-    space's photo is ``fc.photo_key``)."""
-    return FilterSql(' AND '.join(view.on('fc.photo_key')), view.params)
+    """The faces a face search may answer: those on a photo that is not hidden (a locked photo is hidden
+    too: ``ps`` is the face's ``photo_state``) and that the exclusion rules keep (the face space's photo is
+    ``fc.photo_key``)."""
+    return FilterSql(' AND '.join(['NOT ps.hidden', *view.on('fc.photo_key')]), view.params)
 
 
 def _metadata(photo: reads.PhotoRow) -> dict[str, Any] | None:
@@ -193,7 +195,7 @@ def _face_result(hit: Hit, face: reads.FaceRow, photo: reads.PhotoRow) -> FaceSe
         **_result_fields(photo, hit.score),
         face_id=to_wire(face.face_id),
         box=list(face.bbox),
-        confidence=_clamp(face.det_score),
+        confidence=shown_confidence(face.det_score),
         person_id=None if face.person_id is None else str(face.person_id),
         person_name=face.person_name,
     )

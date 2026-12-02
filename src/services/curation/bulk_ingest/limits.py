@@ -9,10 +9,13 @@ without holding more decoded images than the process admission gate allows.
 from __future__ import annotations
 
 from src.config.env import env_str
+from src.domain.accepted_formats import extensions_of_kind, photo_extensions
 from src.domain.raw_formats import RAW_SUFFIXES
 
 
 DEFAULT_LOOPBACK_URL = 'http://api:8000'
+# The Python app's own metrics endpoint (the front refuses /metrics on the public port).
+DEFAULT_METRICS_URL = 'http://api-py:4613/metrics'
 
 DEFAULT_BATCH_SIZE = 16
 DEFAULT_CONCURRENCY = 16
@@ -20,13 +23,14 @@ MAX_BATCH_SIZE = 64
 MAX_CONCURRENCY = 32
 # Files one claim takes from the queue (``FOR UPDATE SKIP LOCKED``).
 CLAIM_BATCH = 500
-DEFAULT_EXTENSIONS: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
+# Every list below is made from the table of accepted types (``examples/formats/accepted.tsv``).
+DEFAULT_EXTENSIONS: tuple[str, ...] = photo_extensions()
 # What a library's media pass lists (``scan_library_media``): never a photo, so the photo queue and
 # the S3 listing, which read ``DEFAULT_EXTENSIONS`` and a source's own list, never see them.
-VIDEO_EXTENSIONS: tuple[str, ...] = ('.mov', '.mp4', '.m4v', '.3gp')
-TRACK_EXTENSIONS: tuple[str, ...] = ('.gpx',)
+VIDEO_EXTENSIONS: tuple[str, ...] = extensions_of_kind('video')
+TRACK_EXTENSIONS: tuple[str, ...] = extensions_of_kind('track')
 RAW_EXTENSIONS: tuple[str, ...] = RAW_SUFFIXES
-MEMBER_EXTENSIONS: tuple[str, ...] = ('.aae', '.xmp', *RAW_EXTENSIONS)
+MEMBER_EXTENSIONS: tuple[str, ...] = (*extensions_of_kind('member'), *RAW_EXTENSIONS)
 LIBRARY_MEDIA_EXTENSIONS: tuple[str, ...] = (
     *VIDEO_EXTENSIONS,
     *TRACK_EXTENSIONS,
@@ -50,3 +54,9 @@ def loopback_url() -> str:
     """Where a run sends its batches: the product's API, the front (``OP_API_LOOPBACK_URL``; the
     ``api`` service name on the compose network)."""
     return env_str('OP_API_LOOPBACK_URL') or DEFAULT_LOOPBACK_URL
+
+
+def metrics_url() -> str:
+    """Where a run reads the pipeline stage timers: the Python app's own ``/metrics`` inside the
+    stack (``OP_API_METRICS_URL``), never the front's public port."""
+    return env_str('OP_API_METRICS_URL') or DEFAULT_METRICS_URL

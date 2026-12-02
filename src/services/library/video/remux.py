@@ -88,7 +88,7 @@ async def _convert(
 ) -> dict[str, Any]:
     final_key = video_keys.remux_file(folder)
     part_key = video_keys.remux_part_file(folder)
-    async with job_common.source_file(store, playable) as src:
+    async with job_common.source_file(store, playable.path, playable.source_state) as src:
         part = store.reserve_path(part_key)
         try:
             argv = remux_argv(playable.facts, src, part)

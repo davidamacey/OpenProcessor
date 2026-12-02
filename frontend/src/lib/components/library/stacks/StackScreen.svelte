@@ -73,7 +73,7 @@
   <PageHeader
     title={store.stack ? `Stack of ${plural(members.length, 'photo')}` : 'Stack'}
     description={store.stack
-      ? `${TOP_SOURCE_LABEL[store.stack.top_source] ?? store.stack.top_source}. Photos are listed best first.`
+      ? `${store.stack.reason_label}. ${TOP_SOURCE_LABEL[store.stack.top_source] ?? store.stack.top_source}. Photos are listed best first.`
       : undefined}
     describing={store.status === 'loading'}
   >

@@ -101,6 +101,12 @@ types-requests==2.33.0.20261030
 types-tabulate==0.10.0.20261006
 types-tqdm==4.70.0.20261122
 
+# scripts/codegen/video_engine_stubs.py: the generator of src/clients/_video_engine_pb/. grpcio-tools 1.82 is
+# yanked and 1.83+ need protobuf 7 (onnx, onnxruntime and opensearch-protobufs need 6): 1.81.0 is the newest that resolves.
+grpcio-tools==1.81.0
+mypy-protobuf==5.1.0
+types-protobuf==7.35.1.20261122
+
 # tests/curation/test_seed_class_registry.py (reads ONNX metadata)
 onnx==1.21.0
 # tests/test_trt_utils.py runs the real FP16 graph rewrite (skipped without it)
@@ -129,6 +135,25 @@ billiard==4.3.2  # 4.3.0 acks a task interrupted by a cold shutdown instead of r
 redis==8.2.0  # inside kombu 5.7.0's redis<9,>=6.4.0; the client for the Valkey server
 asgi-correlation-id==5.0.1
 
+# Accounts (chapter 13): passwords are Argon2id, and sign-in attempts are counted across every API process on the
+# Valkey server above (the async+redis:// storage through redis-py; never the limits[redis] extra, which caps redis<8).
+argon2-cffi==25.1.0  # src/services/accounts/passwords.py
+anyio==4.15.1  # src/core/client_ip.py, src/services/accounts/hash_limiter.py and passkeys.py import it directly; also starlette's own floor
+limits==5.8.0  # src/services/accounts/rate_limits.py
+ua-parser==1.0.2  # src/services/accounts/devices.py: the served "Firefox on Linux" label of a session
+ua-parser-builtins==202610  # the precompiled rules ua-parser needs
+webauthn==3.0.1  # src/services/accounts/passkeys.py (py_webauthn: registration and authentication ceremonies)
+
+# Single sign-on (chapter 13, OpenID Connect): Authlib 1.9.10's httpx client makes the authorization URL (PKCE S256)
+# and the token call; joserfc 1.8.0 checks the ID token. Authlib's client imports httpx2 (not httpx), which needs
+# httpcore2, truststore and idna (RN13, docs/research/accounts_libraries.md section 4).
+authlib==1.9.10  # src/services/accounts/oidc_provider.py
+joserfc==1.8.0  # src/services/accounts/oidc_provider.py
+httpx2==2.13.1  # the client Authlib 1.9.10 builds on
+httpcore2==2.13.1  # httpx2's transport
+truststore==0.10.4  # httpx2 reads the system certificate store through it
+idna==3.20  # httpx2
+
 # Calendar connection (src/services/library/calendar/): the refresh token is sealed with Fernet
 # (cryptography), sign-in is the Google OAuth 2.0 flow with PKCE (google-auth-oauthlib), calls to the
 # Calendar API run on google-auth's AuthorizedSession; Google lists the occurrences of recurring entries.
@@ -145,6 +170,19 @@ icalendar==7.3.2
 recurring-ical-events==3.8.2
 tzdata==2026.6
 x-wr-timezone==2.0.1
+
+# One typed sentence into chips (src/domain/query_sentence.py): dateparser reads the date phrases the own
+# rules do not cover (BSD-3-Clause, https://dateparser.readthedocs.io/en/latest/, search_dates and its
+# RELATIVE_BASE and PREFER_DATES_FROM settings). Its regex and tzdata pins are above; python-dateutil comes
+# with the other packages that need it.
+dateparser==1.5.1
+
+# Which language a typed search is in (src/domain/query_language.py): Lingua, the most accurate detector on short
+# text, thread-safe (Apache-2.0, https://github.com/pemistahl/lingua-py, 2.2.0). About 170 MB wheel and 290 MB
+# installed in the shared image; the image-slimming chapter's first candidate (py3langid 0.4.0 under the same tests).
+lingua-language-detector==2.2.0
+pytz==2026.6
+tzlocal==5.4.5
 
 # CalDAV accounts: the niquests-free alpha of caldav 3.7.0 and its requirements; the reason is in requirements.txt.
 caldav==3.7.0a0
@@ -163,3 +201,21 @@ schemathesis==4.34.4
 # scripts/bench/vectordb/adapters/pgvector.py registers the vector types on its psycopg connection
 # (the vector benchmarks in scripts/bench/final/); the PyPI package pgvector, not the server extension.
 pgvector==0.5.1
+
+# The PDF rule list of chapter 12 (scripts/bench/_print_rules.py, the evaluation kit and its tests): pikepdf reads
+# the dictionaries and runs qpdf's check (MPL-2.0, https://pikepdf.readthedocs.io/en/latest/); pypdfium2 renders
+# pages and extracts their text (Apache-2.0 or BSD-3-Clause, https://pypdfium2.readthedocs.io/en/stable/).
+# Test only: never in the API image.
+pikepdf==10.18.3
+pypdfium2==5.15.2
+# scripts/bench/library_eval_video.py reads the WebVTT the API serves with webvtt-py (the video kit's captions row;
+# 0.8.0 times are `Caption.start_in_milliseconds`, the `*_in_seconds` ones are whole seconds).
+webvtt-py==0.8.0
+# scripts/bench/_phone_upload.py (the chapter 16 kit): the tus 1.0 client of the scripted phone. It needs
+# requests and aiohttp, which the app pins in requirements.txt, and tinydb for its URL store. Imported late:
+# the offline suite does not need it, the live kit run does.
+tuspy==1.1.0
+tinydb==4.9.0
+# scripts/bench/accounts_eval.py (the accounts gate's single sign-on overlay): Dex reads its static users'
+# passwords as bcrypt hashes, which the kit makes from random passwords at run time.
+bcrypt==5.0.0

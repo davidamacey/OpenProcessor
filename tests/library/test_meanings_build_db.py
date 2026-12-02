@@ -31,7 +31,15 @@ from src.domain.meanings import resolve_limits
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.config_store import research_kinds
 from src.services.jobs.service import start_job
-from src.services.library.meanings import answers, build, document, entities, group, status
+from src.services.library.meanings import (
+    answers,
+    build,
+    document,
+    entities,
+    group,
+    status,
+    template,
+)
 from src.services.projects.store import run_repo
 from src.services.record import human
 
@@ -39,6 +47,7 @@ from src.services.record import human
 pytestmark = pytest.mark.db
 
 MODEL = 'test_encoder@1'
+SHIPPED_MODEL = 'pe_core_l14_336@1'  # the shipped set holds numbers for it
 PHOTO_LIMIT = 0.5
 GROUP_LIMIT = 0.3
 KEEP_OUT_LIMIT = 0.3
@@ -593,3 +602,94 @@ def test_a_keep_out_row_of_a_meaning_the_document_dropped_keeps_nothing_out(lab:
     lab.build(_body(_entry('beach', 1), _entry('snow', 2)), 2, [photos[1]])
     assert lab.kept_out() == {('screenshot', photos[0])}  # the photo was not rebuilt
     assert lab.eligible() == {photos[0], photos[1]}  # its meaning is no longer active
+
+
+def _earlier_copy() -> dict[str, Any]:
+    """The shipped set as an earlier release saved it: snow has no numbers of its own."""
+    body = template.shipped().model_dump(mode='json')
+    next(m for m in body['meanings'] if m['name'] == 'snow')['thresholds'] = {}
+    return body
+
+
+def _in_project(lab: Lab, work: Any) -> Any:
+    async def go() -> Any:
+        with lab.w.bound():
+            return await work()
+
+    return asyncio.run(go())
+
+
+def test_an_unedited_copy_without_the_new_rows_is_refreshed_once_and_its_digest_holds(
+    lab: Lab,
+) -> None:
+    async def work() -> tuple[bool, bool, Any]:
+        await research_kinds.save_document(
+            document.KIND,
+            document.DOCUMENT,
+            _earlier_copy(),
+            expected_revision=None,
+            description=template.COPY_DESCRIPTION,
+        )
+        first = await template.refresh_unedited(SHIPPED_MODEL)
+        second = await template.refresh_unedited(SHIPPED_MODEL)
+        return first, second, await research_kinds.get_document(document.KIND, document.DOCUMENT)
+
+    first, second, doc = _in_project(lab, work)
+    assert (first, second) == (True, False)
+    assert doc.revision == 2
+    snow = next(m for m in doc.body['meanings'] if m['name'] == 'snow')
+    assert set(snow['thresholds']) == {SHIPPED_MODEL, 'mobileclip2_s2@2'}
+    # the digest of the body as the database returns it is the one the description names
+    assert doc.description == template.copy_description(doc.body)
+
+
+def test_a_person_s_edit_that_keeps_the_stamped_description_is_never_refreshed(lab: Lab) -> None:
+    earlier = _earlier_copy()
+    edited = _earlier_copy()
+    edited['meanings'][0]['phrases'][0] = 'a photo a person wrote'
+
+    async def work() -> tuple[bool, Any]:
+        await research_kinds.save_document(
+            document.KIND,
+            document.DOCUMENT,
+            earlier,
+            expected_revision=None,
+            description=template.copy_description(earlier),
+        )
+        await research_kinds.save_document(
+            document.KIND,
+            document.DOCUMENT,
+            edited,
+            expected_revision=1,
+            description=template.copy_description(earlier),
+        )
+        refreshed = await template.refresh_unedited(SHIPPED_MODEL)
+        return refreshed, await research_kinds.get_document(document.KIND, document.DOCUMENT)
+
+    refreshed, doc = _in_project(lab, work)
+    assert refreshed is False
+    assert doc.revision == 2
+    assert doc.body['meanings'][0]['phrases'][0] == 'a photo a person wrote'
+
+
+def test_a_new_revision_moves_the_analyser_and_every_photo_is_closed_again_once(lab: Lab) -> None:
+    photos = _library(lab)
+    keys = sorted(photos.values())
+    older = _two_meanings()
+    newer = _body(_entry('beach', 0), _entry('snow', 1), _entry('rain', 2))
+    lab.build(older, 1, keys)
+    (first,) = {r[0] for r in lab.sql(*_LEDGER_ANALYSERS, lab.project)}
+    lab.build(newer, 2, keys)
+    (second,) = {r[0] for r in lab.sql(*_LEDGER_ANALYSERS, lab.project)}
+    assert second != first  # one analyser, so every photo with a vector was scored again
+    again = lab.build(newer, 2, keys)
+    assert (again.inserted, again.updated, again.removed) == (
+        0,
+        0,
+        0,
+    )  # the second build saves nothing
+
+
+_LEDGER_ANALYSERS = (
+    "SELECT DISTINCT analyser_id FROM analysis_ledger WHERE kind = 'meanings' AND project_id = %s",
+)

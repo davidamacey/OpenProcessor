@@ -9,14 +9,21 @@
    *
    * The source is applied only after the player has attached to the media element, so an error
    * is never raised before the player listens (playback-errors guide); the element's own error
-   * is read once after attach. Until a source is loaded the frame shows a skeleton: videos have
-   * no thumbnails. `clampTo` holds playback and seeks at the part a transcode has prepared.
+   * is read once after attach. Until a source is loaded the frame shows a skeleton, under the
+   * served poster when there is one. The skin shows the poster before playback
+   * (https://videojs.org/docs/framework/html/guides/poster) and the storyboard frame under the
+   * pointer while scrubbing (guides/thumbnails: a `metadata` track labelled `thumbnails`, the
+   * default one); caption tracks become the skin's captions button and menu (guides/captions).
+   * The tracks are added once the player has attached, as the source is. `clampTo` holds
+   * playback and seeks at the part a transcode has prepared.
    */
   import '@videojs/html/video/player';
   import '@videojs/html/video/skin';
   import '@videojs/html/media/hlsjs-video';
   import type { VideoPlayerElement } from '@videojs/html/video';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { CaptionTrack } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
 
   /** What both media elements give: `<hlsjs-video>` is not an `HTMLMediaElement` but offers these. */
   type MediaEl = HTMLElement & {
@@ -40,6 +47,12 @@
     height?: number | null;
     /** Seconds the player may reach, while a transcode is still being prepared. */
     clampTo?: number | null;
+    /** The served poster frame; null until the analysis has made it. */
+    poster?: string | null;
+    /** The served WebVTT track of the scrubbing previews; null until it is made. */
+    storyboard?: string | null;
+    /** The served caption tracks (at most 20). */
+    captions?: CaptionTrack[];
     /** The playhead, each animation frame while playing and on every seek. */
     ontime?: (t: number) => void;
     onmetadata?: (meta: { duration: number; videoWidth: number }) => void;
@@ -53,6 +66,9 @@
     width = null,
     height = null,
     clampTo = null,
+    poster = null,
+    storyboard = null,
+    captions = [],
     ontime,
     onmetadata,
     onfailed,
@@ -178,6 +194,22 @@
   const showSkeleton = $derived(!loaded && !failed);
 </script>
 
+{#snippet tracks()}
+  {#if attached}
+    {#if storyboard}
+      <track kind="metadata" label="thumbnails" src={resolveApiUrl(storyboard)} default />
+    {/if}
+    {#each captions as caption (caption.caption_id)}
+      <track
+        kind="captions"
+        label={caption.label}
+        srclang={caption.language ?? undefined}
+        src={resolveApiUrl(caption.url)}
+      />
+    {/each}
+  {/if}
+{/snippet}
+
 <!-- The frame is as tall as the viewport leaves room for (page header and padding) and no wider
      than that height allows at this shape, so a portrait clip fills a portrait frame. -->
 <div
@@ -187,7 +219,7 @@
     : `max(16rem, calc((100dvh - 12rem) * ${ratio}))`}
   data-testid="video-player"
 >
-  <video-player bind:this={player}>
+  <video-player bind:this={player} poster={poster ? resolveApiUrl(poster) : undefined}>
     <video-skin
       bind:this={skin}
       class="block w-full overflow-hidden rounded-card {ratio === null
@@ -201,9 +233,13 @@
       style:--media-scale-unit="1rem"
     >
       {#if media === 'hls'}
-        <hlsjs-video bind:this={hlsEl} stream-type="on-demand" playsinline></hlsjs-video>
+        <hlsjs-video bind:this={hlsEl} stream-type="on-demand" playsinline>
+          {@render tracks()}
+        </hlsjs-video>
       {:else}
-        <video bind:this={videoEl} playsinline preload="metadata"></video>
+        <video bind:this={videoEl} playsinline preload="metadata">
+          {@render tracks()}
+        </video>
       {/if}
     </video-skin>
   </video-player>

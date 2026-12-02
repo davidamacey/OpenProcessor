@@ -1,7 +1,7 @@
 """What a person decided about a photo's own marks, as the claims to append.
 
 Pure, one function per claim kind (15a section 3.2, INTERFACE 3.1): the favourite, hidden and
-archived flags, the pick mark, and the trash. The subject is the photo's key. The undo of any of
+archived and locked flags, the pick mark, and the trash. The subject is the photo's key. The undo of any of
 them is :func:`src.domain.claim_builders.withdraw_claim`.
 """
 
@@ -34,6 +34,11 @@ def hidden_set(photo_key: int, *, value: bool, op_id: str | None) -> ClaimDraft:
 
 def archived_set(photo_key: int, *, value: bool, op_id: str | None) -> ClaimDraft:
     return _draft(ClaimKind.ARCHIVED_SET, photo_key, FlagSet(value=value), op_id)
+
+
+def locked_set(photo_key: int, *, value: bool, op_id: str | None) -> ClaimDraft:
+    """A person moved the photo into (``True``) or out of (``False``) their locked folder."""
+    return _draft(ClaimKind.LOCKED_SET, photo_key, FlagSet(value=value), op_id)
 
 
 def pick_set(

@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fixtures.contract import cluster_card, cluster_facets, embedding_spaces, fill, image_detail
@@ -15,10 +15,12 @@ from fixtures.wire import (
     REGION_PROFILE,
     REGION_TAB_LABEL,
     identity_text_words,
+    library_model,
     make_item,
     projects_response,
     review_tab,
     review_tabs,
+    session_info,
 )
 from harness.assets import serve_app_through_harness
 from harness.constants import API_PREFIX, TRANSPARENT_GIF
@@ -73,6 +75,9 @@ DOCS_RESOURCE_LINKS = [
 ]
 
 
+UNDERSTOOD_NOTHING_NOTE = (
+    'Nothing here matched a person, place or date, so the words were searched as typed.'
+)
 ADEQUACY_WORDS = {'block': 'Too few', 'warn': 'Borderline', 'ok': 'Enough'}
 
 
@@ -144,6 +149,10 @@ class Stub:
             rf'^{re.escape(api_prefix)}/projects$',
             projects_response(api_prefix),
         )
+        # The root layout asks who is signed in before anything else, on every route but the
+        # sign-in and setup pages: the default is the install owner, so every existing test runs
+        # signed in. `test_signin_account.py` overrides it (a 401 `not_signed_in` for no session).
+        self.on('GET', rf'^{re.escape(api_prefix)}/auth/session$', session_info())
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
         # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares
@@ -184,6 +193,13 @@ class Stub:
         self.on('GET', r'(/events|/stream)(/|$|\?)', (204, '', 'text/plain'))
         # The photo viewer's beacon posts on every opened photo; no page may fail closed on it.
         self.on('POST', r'/library/photos/viewed$', (204, '', 'text/plain'))
+        # Every person page reads the shared-people panel; a library that nobody shares with has
+        # nothing to propose. A test that checks the panel registers its own.
+        self.on(
+            'GET',
+            r'/library/people/[^/]+/links$',
+            library_model('PersonLinks', links=[], sentence=None),
+        )
         self.on('GET', r'/methods(\?|$)', {'strategies': [], 'flags': {}})
         # /clusters/[id] lists the assist runs for the viewed cluster on every visit.
         self.on('GET', r'/assist/runs(\?|$)', {'runs': []})
@@ -443,11 +459,37 @@ class Stub:
         # The project layout reads `GET {prefix}/map` on every page to show the
         # Map link; a failed read hides it. test_map_page.py overrides it.
         self.on('GET', r'/map(\?|$)', (404, {'detail': 'Not Found'}))
+        # Library settings read the quarantine and the readable folder tree for their help lines
+        # (lane F9b); both are off by default. A test that checks them overrides these.
+        self.on(
+            'GET',
+            r'/library/quarantine(\?|$)',
+            library_model('Quarantine', enabled=False, items=[], total=0, refusals=[]),
+        )
+        self.on('GET', r'/library/storage_tree$', library_model('StorageTree', enabled=False))
+
+        # The search page reads what a sentence means on every search. By default nothing in it is
+        # understood, as the route answers a sentence that names nothing of the library: `unsure`, the
+        # sentence as typed and the served note. A test that checks chips registers its own.
+        self.on('GET', r'/library/search/understand$', self._plain_sentence)
 
         page.route(f'**{api_prefix}/**', self._dispatch)
 
     def on(self, method: str, path_regex: str, handler_or_body: Handler | HandlerResult) -> None:
         self._handlers.append((method.upper(), re.compile(path_regex), handler_or_body))
+
+    @staticmethod
+    def _plain_sentence(request: Any, _match: re.Match[str]) -> HandlerResult:
+        q = parse_qs(urlparse(request.url).query).get('q', [''])[0]
+        return library_model(
+            'Understood',
+            sentence=q,
+            chips=[],
+            words=q.strip() or None,
+            filter={},
+            unsure=True,
+            note=UNDERSTOOD_NOTHING_NOTE,
+        )
 
     @staticmethod
     def _pause_state(request: Any, _match: re.Match[str]) -> HandlerResult:

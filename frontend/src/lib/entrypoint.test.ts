@@ -1,44 +1,21 @@
 /**
  * docker-entrypoint.sh validates every value it substitutes into sed and JS
- * string literals. The script is run against a temp tree (its two absolute
+ * string literals. The script is run against a temp tree (its absolute
  * target paths rewritten), so no container is needed.
  */
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const script = readFileSync(path.resolve(process.cwd(), 'docker-entrypoint.sh'), 'utf-8');
+import { render } from '$lib/test/nginxRender';
 
 function run(env: Record<string, string>) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'entrypoint-'));
-  const html = path.join(dir, 'html');
-  mkdirSync(html);
-  writeFileSync(
-    path.join(html, 'a.js'),
-    'const B="__RUNTIME__";const P="__API_PREFIX__";',
-  );
-  const conf = path.join(dir, 'default.conf');
-  writeFileSync(
-    conf,
-    'location ~ ^__API_PREFIX__/ { proxy_pass __API_UPSTREAM__; } set $d __DOCS_UPSTREAM__;',
-  );
-  const patched = script
-    .replaceAll('/usr/share/nginx/html', html)
-    .replaceAll('/etc/nginx/conf.d/default.conf', conf)
-    .replaceAll('/etc/nginx/gateway.d', path.join(dir, 'gateway.d'))
-    .replaceAll('/etc/nginx/auth.d', path.join(dir, 'auth.d'));
-  const r = spawnSync('sh', ['-c', patched], {
-    env: { PATH: process.env.PATH ?? '', ...env },
-    encoding: 'utf-8',
+  const r = render(env, {
+    htmlFiles: { 'a.js': 'const B="__RUNTIME__";const P="__API_PREFIX__";' },
+    confText:
+      'location ~ ^__API_PREFIX__/ { proxy_pass __API_UPSTREAM__; } set $d __DOCS_UPSTREAM__;',
   });
-  return {
-    status: r.status,
-    stderr: r.stderr,
-    js: readFileSync(path.join(html, 'a.js'), 'utf-8'),
-    conf: readFileSync(conf, 'utf-8'),
-  };
+  return { status: r.status, stderr: r.stderr, js: r.html('a.js'), conf: r.conf };
 }
 
 describe('docker-entrypoint.sh input validation', () => {
@@ -97,16 +74,16 @@ describe('docker-entrypoint.sh input validation', () => {
     const headers = [
       'proxy_set_header Host $http_host;',
       'proxy_set_header X-Forwarded-Host $http_host;',
-      'proxy_set_header X-Forwarded-Proto $scheme;',
+      'proxy_set_header X-Forwarded-Proto $forwarded_proto;',
       'proxy_set_header X-Real-IP $remote_addr;',
-      'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+      'proxy_set_header X-Forwarded-For $remote_addr;',
     ];
     const blocks = [...conf.matchAll(/location ([^{]+)\{([^}]*)\}/g)].filter((m) =>
       m[2]!.includes('proxy_pass $api_upstream'),
     );
     // ingest, label ops, dataset uploads, video bytes, the video fallback stream, general API,
-    // five docs paths
-    expect(blocks.length).toBe(11);
+    // five docs paths, and chapter 15's three share API locations (a link visitor's and a recipient's)
+    expect(blocks.length).toBe(14);
     for (const [, loc, body] of blocks) {
       for (const h of headers) expect(body, `${loc} lacks ${h}`).toContain(h);
     }
@@ -132,7 +109,7 @@ describe('docker-entrypoint.sh input validation', () => {
     expect(video![1]).toContain('proxy_read_timeout 300s;');
     expect(video![1]).toContain('proxy_connect_timeout 10s;');
     expect(video![1]).toContain('proxy_set_header Host $http_host;');
-    expect(video![1]).toContain('proxy_set_header X-Forwarded-Proto $scheme;');
+    expect(video![1]).toContain('proxy_set_header X-Forwarded-Proto $forwarded_proto;');
     expect(video![1]).not.toContain('add_header');
   });
 

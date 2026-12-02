@@ -146,6 +146,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
             _api_never_opens_the_vector_role,
         ),
         ('src.app.lifespan', 'TritonClientFactory', FakeTritonFactory),
+        ('src.app.lifespan', 'warm_dates', _sync_step(w, 'dates_warm')),
+        ('src.app.lifespan', 'warm_detector', _sync_step(w, 'detector_warm')),
         ('src.app.lifespan', 'shutdown_cpu_executor', _sync_step(w, 'cpu_executor_shutdown')),
     ]
     for module, name, value in patches:
@@ -180,6 +182,8 @@ EXPECTED_STARTUP = [
     'event_listener_start',
     'pe_encoder_created',
     'pe_encoder_warm',
+    'dates_warm',
+    'detector_warm',
 ]
 EXPECTED_SHUTDOWN = [
     'project_registry_shutdown',

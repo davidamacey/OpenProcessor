@@ -44,7 +44,7 @@ def _expected(trashed_at: dt.datetime | None, hidden: bool, archived: bool) -> i
 
 
 def test_the_values_are_the_ones_the_timeline_summary_stores() -> None:
-    assert (SHOWN, ARCHIVED, HIDDEN, TRASHED) == (0, 1, 2, 3)
+    assert (SHOWN, ARCHIVED, HIDDEN, TRASHED) == (0, 1, 2, 3)  # locked (4) is in test_locked_folder
 
 
 @pytest.mark.parametrize(('trashed_at', 'hidden', 'archived'), COMBINATIONS)
@@ -64,6 +64,7 @@ def test_trashed_beats_hidden_beats_archived_beats_shown() -> None:
 def _case_value(trashed_at: dt.datetime | None, hidden: bool, archived: bool) -> int:
     """Evaluate ``VISIBILITY_SQL`` for one row: its ``WHEN`` arms in order, each a known flag."""
     flags = {
+        'locked': False,  # the locked arm is first; its own cases are in tests/library/test_locked_folder.py
         'trashed_at IS NOT NULL': trashed_at is not None,
         'hidden': hidden,
         'archived': archived,

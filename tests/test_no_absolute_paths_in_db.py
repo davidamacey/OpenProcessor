@@ -51,6 +51,9 @@ NOT_STORAGE_KEYS = frozenset(
         # integer keys of a calendar account and of the person entity a birthday entry links to
         'account_key',
         'person_entity_key',
+        # integer keys of a print document and of the person or event entity it is made from
+        'print_key',
+        'source_entity_key',
     }
 )
 

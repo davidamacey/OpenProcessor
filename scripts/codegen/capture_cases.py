@@ -598,6 +598,20 @@ def _sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
         ('sidecar_software_number', embedded, {'XMP-xmp:CreatorTool': 12}),
         ('sidecar_video_container_base', {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}, {sd: '2024:06:01 09:30:00+02:00'}),
     ]  # fmt: skip
+    regions = {MWG: {'RegionList': [_item('Eve', 'Face', 0.5)]}}
+    cases += [
+        (
+            'sidecar_regions_over_embedded_regions',
+            {REGION_FLAG: ['Face'], MWG: {'RegionList': [_item('Old', 'Face', 0.1)]}},
+            regions,
+        ),
+        (
+            'sidecar_regions_keep_embedded_when_sidecar_has_none',
+            {REGION_FLAG: ['Face'], MWG: {'RegionList': [_item('Old', 'Face', 0.1)]}},
+            {'XMP-dc:Title': 'T'},
+        ),
+        ('sidecar_regions_only_changes_nothing_else', embedded, regions),
+    ]
     return [*cases, *_exported_sidecar_cases(embedded)]
 
 
@@ -622,8 +636,63 @@ def _exported_sidecar_cases(
         ('sidecar_exported_foreign_origin_prefix', embedded, {**maker, 'XMP-xmp:Identifier': ['x', 'urn:y'], 'XMP-dc:Title': 'T'}),
         ('sidecar_exported_creator_is_case_sensitive', embedded, {'XMP-xmp:CreatorTool': 'openprocessor', 'XMP-dc:Title': 'T'}),
         ('sidecar_exported_keywords_dedupe_and_sort', {}, {**maker, 'XMP-dc:Subject': ['B', 'pier', 'a'], 'XMP-lr:HierarchicalSubject': ['Z|Pier', 'A|B|c', 'Z|Pier']}),
+        ('sidecar_exported_regions_are_read_too', embedded, {**maker, **origin, MWG: {'RegionList': [_item('Eve', 'Face', 0.5)]}}),
         ('sidecar_exported_date_without_offset', embedded, {**maker, 'XMP-exif:DateTimeOriginal': '2020:01:02 03:04:05.5'}),
     ]  # fmt: skip
+
+
+MWG = 'XMP-mwg-rs:RegionInfo'
+MP = 'XMP-MP:RegionInfoMP'
+REGION_FLAG = 'XMP-mwg-rs:RegionType'
+
+
+def _area(x: float | str, w: float = 0.1, **extra: Any) -> dict[str, Any]:
+    return {'X': x, 'Y': 0.3, 'W': w, 'H': 0.2, 'Unit': 'normalized', **extra}
+
+
+def _item(name: str | None, kind: str, x: float | str, **area: Any) -> dict[str, Any]:
+    item: dict[str, Any] = {'Area': _area(x, **area), 'Type': kind}
+    if name is not None:
+        item['Name'] = name
+    return item
+
+
+def _region_cases() -> list[tuple[str, dict[str, Any]]]:
+    """Named face regions: the structured tags (``-struct``) the reader merges into the tag map."""
+    dims = {'W': 4000, 'H': 3000, 'Unit': 'pixel'}
+    flag = {REGION_FLAG: ['Face']}
+    return [
+        ('regions_mwg_unnamed_neighbour_keeps_pairing', {**flag, MWG: {'AppliedToDimensions': dims, 'RegionList': [
+            _item('Alice', 'Face', 0.25), _item(None, 'Pet', 0.5), _item('Bob', 'Face', 0.75)]}}),
+        ('regions_mwg_single_item_is_an_object', {**flag, MWG: {'RegionList': _item('Solo', 'Face', 0.4)}}),
+        ('regions_mwg_without_dimensions', {**flag, MWG: {'RegionList': [_item('A', 'face', 0.4)]}}),
+        ('regions_mwg_invalid_ones_dropped', {**flag, MWG: {'AppliedToDimensions': dims, 'RegionList': [
+            _item('Bad unit', 'Face', 0.5, Unit='pixel'), _item('Outside', 'Face', 1.5), _item('Empty', 'Face', 0.5, w=0),
+            _item('  ', 'Face', 0.5), _item('Dog', 'Pet', 0.5), _item('Text numbers', 'Face', '0.5'),
+            {'Type': 'Face', 'Name': 'No area'}, 'not an item', _item('Long ' + 'n' * 200, 'Face', 0.6)]}}),
+        ('regions_mwg_bad_dimensions_are_none', {**flag, MWG: {'AppliedToDimensions': {'W': 0, 'H': 3000},
+            'RegionList': [_item('A', 'Face', 0.5)]}}),
+        ('regions_mp_only', {'XMP-MP:RegionPersonDisplayName': ['Carol'], MP: {'Regions': [
+            {'PersonDisplayName': 'Carol', 'Rectangle': '0.1, 0.2, 0.3, 0.4'}, {'Rectangle': '0.1, 0.2, 0.3, 0.4'},
+            {'PersonDisplayName': 'Bad', 'Rectangle': '0.1, 0.2, 0.3'}]}}),
+        ('regions_mwg_beats_mp', {**flag, MWG: {'RegionList': [_item('Dan', 'Face', 0.5)]},
+            MP: {'Regions': [{'PersonDisplayName': 'Carol', 'Rectangle': '0.1, 0.2, 0.3, 0.4'}]}}),
+        ('regions_flag_without_structure', dict(flag)),
+        ('regions_too_many', {**flag, MWG: {'RegionList': [_item(f'P{i}', 'Face', 0.5) for i in range(250)]}}),
+    ]  # fmt: skip
+
+
+def _projection_cases() -> list[tuple[str, dict[str, Any]]]:
+    """The GPano projection of a 360 photo: only ``equirectangular`` is a finding."""
+    tag = 'XMP-GPano:ProjectionType'
+    return [
+        ('projection_equirectangular', {MAKE: 'Acme', tag: 'equirectangular'}),
+        ('projection_padded', {MAKE: 'Acme', tag: ' equirectangular '}),
+        ('projection_cylindrical', {MAKE: 'Acme', tag: 'cylindrical'}),
+        ('projection_wrong_case', {MAKE: 'Acme', tag: 'Equirectangular'}),
+        ('projection_number', {MAKE: 'Acme', tag: 360}),
+        ('projection_alone', {tag: 'equirectangular'}),
+    ]
 
 
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
@@ -640,6 +709,8 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_text_cases(),
         *_keyword_cases(),
         *_container_cases(),
+        *_region_cases(),
+        *_projection_cases(),
         *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]

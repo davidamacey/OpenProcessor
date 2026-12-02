@@ -19,8 +19,7 @@ is built and served here. `OUT_DIR` gets `controls.json` and `<view>/<state>-<wi
 Destructive controls are never pressed here; this script only looks.
 
 `--live` audits a running deployment instead of the stub: `--app-url` (or `E2E_APP_URL`) is then
-required and is the deployment's Cropwright, the login is `OP_CROPWRIGHT_LIVE_USER` plus
-`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`, and the views are every route of the app with ids read from the
+required and is the deployment's Cropwright, the owner signs in as `fixtures/live_auth.py` says, and the views are every route of the app with ids read from the
 deployment (see `live_views.py`). A route that needs an id the deployment cannot give is a failure.
 """
 
@@ -894,7 +893,7 @@ def audit_context(browser: Any, width: int) -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
     or tablet width (up to `TOUCH_MAX`) it emulates touch (`hover: none`, `pointer: coarse`), so a
     control shown only on hover is shown as it is on a phone. The app is dark only, so the colour scheme is never varied. The
-    deployment's login is not a context option: `live_views.guard_live_page` answers it."""
+    owner's session is not a context option: `live_views.guard_live_page` sets its cookie."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],

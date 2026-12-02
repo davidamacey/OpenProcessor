@@ -536,6 +536,17 @@ async def map_grid(
     return [MapCell(r.x, r.y, r.n, r.clat, r.clon, r.pin) for r in result]
 
 
+async def pin_media_kinds(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, str]:
+    """The media kind (``photo`` or ``video``) of the photos ``photo_keys`` (one statement, the primary key)."""
+    if not photo_keys:
+        return {}
+    result = await session.execute(
+        text('SELECT photo_key, media_kind FROM photos WHERE photo_key = ANY(:keys)'),
+        {'keys': sorted(set(photo_keys))},
+    )
+    return {r.photo_key: r.media_kind for r in result}
+
+
 async def pin_image_ids(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, str]:
     """The wire ids of the photos ``photo_keys`` (one statement, the primary key)."""
     if not photo_keys:
@@ -616,6 +627,10 @@ class PhotoSource:
     content_sha256: str | None
     width: int
     height: int
+    media_kind: str = 'photo'
+    """``video`` for a registered video: its thumbnails are cut from its poster, never from the file."""
+    locked: bool = False
+    """The photo is in the person's locked folder: a file route sends it to an unlocked session only."""
 
 
 @dataclass(frozen=True)
@@ -636,7 +651,8 @@ class CropSource:
 
 _PHOTO_COLUMNS = (
     'p.photo_key, p.image_id, p.storage_key, p.size_bytes, p.imohash, p.content_sha256, '
-    'p.width, p.height'
+    'p.width, p.height, p.media_kind, '
+    'COALESCE((SELECT ps.locked FROM photo_state ps WHERE ps.photo_key = p.photo_key), false) AS locked'
 )
 
 
@@ -651,6 +667,8 @@ def _photo_source(row: Any) -> PhotoSource:
         content_sha256=None if sha is None else bytes(sha).hex(),
         width=row['width'],
         height=row['height'],
+        media_kind=row['media_kind'],
+        locked=bool(row['locked']),
     )
 
 

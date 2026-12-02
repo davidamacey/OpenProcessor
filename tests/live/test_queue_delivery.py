@@ -38,6 +38,7 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
     TaskQueues.AUTOLABEL: ('autolabel-worker', 'autolabel', {}),
     TaskQueues.GPU_EXPORT: ('export-worker', 'model_export', {'triton_name': 'delivery_probe'}),
     TaskQueues.GPU_EVAL: ('eval-worker', 'bakeoff', {}),
+    TaskQueues.GPU_PROBE: ('probe-worker', 'probe', {}),
 }
 # These three need real inputs (a cluster run, a training set, an assist-loop project); a job on
 # each is claimed and finished by its consumer in test_live_clusters.py, test_live_train.py and
@@ -45,7 +46,7 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
 PROVED_ELSEWHERE = (TaskQueues.ASSIST_LOOP, TaskQueues.CLUSTER, TaskQueues.GPU_TRAIN)
 # The library queue has no job kind of its own yet: each library lane that routes a task module to
 # TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.
-# The three media queues are consumed by media-remux-worker, media-transcode-worker and
+# The media queues are consumed by media-remux-worker, media-transcode-worker, media-analyse-worker and
 # library-render-worker; their jobs arrive with the video and render lanes, which prove them in
 # their own live tests.
 PROVED_LATER = (
@@ -53,6 +54,7 @@ PROVED_LATER = (
     TaskQueues.MEDIA_REMUX,
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
+    TaskQueues.MEDIA_ANALYSE,
 )
 # The interactive queue carries label_op and label_undo, which need items and a class, so the case
 # is a real labeling write (test_a_label_write_and_its_undo_run_on_the_interactive_worker below).

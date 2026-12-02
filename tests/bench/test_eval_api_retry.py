@@ -11,6 +11,7 @@ import pytest
 
 from scripts.bench import _eval_api
 from scripts.bench._eval_api import HttpApi, ingest, ingest_failure_lines
+from tests.scripts.identity_reference_fakes import stamped
 
 
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ def _manifest(work: Path) -> None:
         {'file': f, 'identity': 'x', 'excluded': True, 'main_box': [0.1, 0.1, 0.4, 0.5]}
         for f in ('a.jpg', 'b.jpg')
     ]
-    (work / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (work / 'manifest.json').write_text(json.dumps(stamped(photos)))
     (work / 'truth.jsonl').write_text(
         '\n'.join(json.dumps({'file': f, 'status': 'absent'}) for f in ('a.jpg', 'b.jpg'))
     )
@@ -204,7 +205,8 @@ def test_a_scoring_run_with_failed_photos_reports_them_and_does_not_score(
 ) -> None:
     main = importlib.import_module(f'scripts.bench.{module}').main
     _manifest(tmp_path)
-    truth = ['--truth', str(tmp_path / 'truth.jsonl')] if module == 'library_eval_exclusion' else []
+    option = {'library_eval_exclusion': '--truth', 'library_eval_memories': '--truth-jsonl'}
+    truth = [option[module], str(tmp_path / 'truth.jsonl')] if module in option else []
     code = main(
         ['--project', 'p', '--work', str(tmp_path), '--ingest-root', '/data', *truth],
         api=_Refusing(),

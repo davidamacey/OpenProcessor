@@ -9,14 +9,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import _accounts_plan as accounts
+import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _near_dup_plan as near_dup
+import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
 import _storage_plan as storage
+import _video_plan as video14
 import psycopg
 import pytest
 
@@ -256,6 +260,38 @@ FOREIGN_KEYS |= memories8.FOREIGN_KEYS
 # 0029: the event reference of a memory
 PARTIAL_INDEXES |= memory_event.PARTIAL_INDEXES
 FOREIGN_KEYS |= memory_event.FOREIGN_KEYS
+# 0031: chapter 9's tables, indexes and checks
+TABLES |= library9.TABLES
+UNIQUE_CONSTRAINTS |= library9.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= library9.PARTIAL_INDEXES
+PLAIN_INDEXES |= library9.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= library9.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= library9.NAMED_CHECKS
+POLICIES |= library9.POLICIES
+UNPROTECTED |= library9.UNPROTECTED
+FOREIGN_KEYS |= library9.FOREIGN_KEYS
+# 0032: chapter 10's two partial indexes (the camera pairs of a library, the age of a short-lived result)
+PARTIAL_INDEXES |= {'ix_photo_capture_camera', 'ix_jobs_result_age'}
+# 0035: chapter 12's tables, keys and checks
+TABLES |= prints.TABLES
+UNIQUE_CONSTRAINTS |= prints.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= prints.PARTIAL_INDEXES
+PLAIN_INDEXES |= prints.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= prints.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= prints.NAMED_CHECKS
+POLICIES |= prints.POLICIES
+UNPROTECTED |= prints.UNPROTECTED
+FOREIGN_KEYS |= prints.FOREIGN_KEYS
+# 0037: chapter 14's tables, indexes and checks
+TABLES |= video14.TABLES
+UNIQUE_CONSTRAINTS |= video14.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= video14.PARTIAL_INDEXES
+PLAIN_INDEXES |= video14.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= video14.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= video14.NAMED_CHECKS
+POLICIES |= video14.POLICIES
+UNPROTECTED |= video14.UNPROTECTED
+FOREIGN_KEYS |= video14.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}
@@ -270,6 +306,18 @@ TABLES |= {'geo_country_shapes'}
 PLAIN_INDEXES |= {'ix_geo_country_shapes_box'}
 UNPROTECTED |= {'geo_country_shapes'}
 FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
+
+# 0036: chapter 13's account tables, policies, functions and checks
+TABLES |= accounts.TABLES
+UNIQUE_CONSTRAINTS |= accounts.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= accounts.PARTIAL_INDEXES
+PLAIN_INDEXES |= accounts.PLAIN_INDEXES
+NAMED_CHECKS |= accounts.NAMED_CHECKS
+FUNCTIONS |= accounts.FUNCTIONS
+TRIGGERS |= accounts.TRIGGERS
+POLICIES |= accounts.POLICIES
+UNPROTECTED |= accounts.UNPROTECTED
+FOREIGN_KEYS |= accounts.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

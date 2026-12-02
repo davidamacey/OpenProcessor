@@ -48,8 +48,8 @@ def test_place_and_text_are_served_families_not_pending() -> None:
     assert 'place' not in PENDING
     assert 'text' not in PENDING
     assert 'people' in FAMILIES
-    # chapter 5's stack and quality families have landed: nothing is pending
-    assert set(PENDING) == set()
+    # every family has landed, chapter 9's included
+    assert dict(PENDING) == {}
 
 
 def test_a_place_filter_is_an_exists_on_the_photo_places_row_with_bound_values() -> None:
@@ -287,6 +287,7 @@ def test_a_position_with_no_town_in_reach_takes_the_country_of_its_outline_and_n
         'admin1': None,
         'admin2': None,
         'locality': None,
+        'point_gers_id': None,
     }
 
 

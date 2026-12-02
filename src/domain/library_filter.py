@@ -12,7 +12,7 @@ from dataclasses import dataclass, fields
 from typing import Literal
 
 
-Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
+Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash', 'locked']
 Quality = Literal['low', 'ok']
 
 
@@ -43,9 +43,14 @@ class LibraryFilterSpec:
     quality: Quality | None = None
     event: tuple[str, ...] | None = None
     trip: tuple[str, ...] | None = None
-    # terms of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
+    folder: str | None = None
+    rule: str | None = None
+    size_min_bytes: int | None = None
+    size_max_bytes: int | None = None
+    colour: tuple[str, ...] | None = None
+    media_kind: str | None = None
+    # a term of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
-    folder_prefix: str | None = None
 
 
 FILTER_FIELDS: frozenset[str] = frozenset(f.name for f in fields(LibraryFilterSpec))

@@ -20,7 +20,7 @@ KEY_PE_FRAME = 'pe_core_l14_336_v1'
 KEY_PE_CROP = 'pe_core_l14_crop224_v1'
 KEY_CLIP = 'mobileclip2_s2_v2'
 TARGETS = switch.TARGETS
-SUBJECTS = {Target.FRAME: 12_400, Target.ITEM: 51_000, Target.BOX: 51_000}
+SUBJECTS = {Target.FRAME: 12_400, Target.ITEM: 51_000, Target.BOX: 51_000, Target.VIDEO_FRAME: 0}
 
 
 def space(
@@ -48,7 +48,12 @@ def space(
 
 
 def pe_primaries() -> list[repo.SpaceRow]:
-    keys = {Target.FRAME: KEY_PE_FRAME, Target.ITEM: KEY_PE_CROP, Target.BOX: KEY_PE_CROP}
+    keys = {
+        Target.FRAME: KEY_PE_FRAME,
+        Target.VIDEO_FRAME: KEY_PE_FRAME,
+        Target.ITEM: KEY_PE_CROP,
+        Target.BOX: KEY_PE_CROP,
+    }
     return [space(t, keys[t], role=Role.PRIMARY) for t in TARGETS]
 
 

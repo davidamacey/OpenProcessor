@@ -12,7 +12,9 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
+from src.domain.video_words import TRANSCRIPT_STATE_WORDS
 from src.schemas.curation.library_organise import (
+    IMAGE_ID,
     CountedPage,
     LibraryResponse,
     LibraryWire,
@@ -21,6 +23,16 @@ from src.schemas.curation.library_organise import (
     example,
     page_example,
     sample,
+)
+from src.schemas.curation.library_video_analysis import (
+    MAX_CAPTION_TRACKS,
+    MAX_OBJECTS_PER_VIDEO,
+    CaptionTrack,
+    VideoAnalysis,
+    VideoHighlight,
+    VideoObject,
+    VideoTranscript,
+    VideoTrim,
 )
 
 
@@ -34,9 +46,9 @@ TransferFunction = Literal['srgb', 'pq', 'hlg']
 
 MAX_PROBE_KEYS = 3
 
-VIDEO_ID = '8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33'
+VIDEO_IMAGE_ID = '8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33'
 TRACK_ID = '6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10'
-VIDEO_PATH = f'/curation/projects/demo/library/videos/{VIDEO_ID}/file'
+VIDEO_PATH = f'/curation/projects/demo/library/videos/{VIDEO_IMAGE_ID}/file'
 HEVC_VIDEO = 'video/mp4; codecs="hvc1.2.4.L153.B0"'
 HEVC_AND_AAC = 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"'
 
@@ -107,7 +119,7 @@ class ProbeType(LibraryResponse):
 
 class VideoDetail(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         file_name='drone-flight.mp4',
         taken_local='2026-06-14T10:12:00',
         start_utc='2026-06-14T08:12:00Z',
@@ -122,9 +134,17 @@ class VideoDetail(LibraryResponse):
         probe_types=[sample(ProbeType)],
         has_track=True,
         track_id=TRACK_ID,
+        analysis=sample(VideoAnalysis),
+        poster_url=f'/curation/projects/demo/images/{IMAGE_ID}/thumbnail',
+        storyboard_url=f'/curation/projects/demo/library/videos/{IMAGE_ID}/storyboard.vtt',
+        captions=[sample(CaptionTrack)],
+        objects=[sample(VideoObject)],
+        transcript=sample(VideoTranscript),
+        trim=sample(VideoTrim),
+        highlight=sample(VideoHighlight),
     )
 
-    video_id: str
+    image_id: str
     file_name: str
     taken_local: str | None
     start_utc: str | None = Field(
@@ -146,6 +166,34 @@ class VideoDetail(LibraryResponse):
     has_track: bool
     track_id: str | None = Field(
         description='The track the map uses: the embedded one, else the covering GPX track.'
+    )
+    analysis: VideoAnalysis | None = Field(
+        default=None, description='Where the analysis stands; null until the video is queued.'
+    )
+    poster_url: str | None = Field(
+        default=None, description='The poster frame; null until the analysis made it.'
+    )
+    storyboard_url: str | None = Field(
+        default=None,
+        description='The WebVTT metadata track of the scrubbing previews; null until made.',
+    )
+    captions: list[CaptionTrack] = Field(
+        default_factory=list, max_length=MAX_CAPTION_TRACKS, description='Caption tracks, if any.'
+    )
+    objects: list[VideoObject] = Field(
+        default_factory=list,
+        max_length=MAX_OBJECTS_PER_VIDEO,
+        description='The object classes found in the video, most seen first; at most 50.',
+    )
+    transcript: VideoTranscript = Field(
+        default_factory=lambda: VideoTranscript(state='off', words=TRANSCRIPT_STATE_WORDS['off']),
+        description='Where the speech transcript stands; its cues are the `speech` caption track.',
+    )
+    trim: VideoTrim | None = Field(
+        default=None, description='The span the person kept; null when never trimmed.'
+    )
+    highlight: VideoHighlight | None = Field(
+        default=None, description='The best span of the video; null until chosen.'
     )
 
 
@@ -180,7 +228,7 @@ class VideoTrackSegment(LibraryResponse):
 
 class VideoTrack(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         track_id=TRACK_ID,
         source_kind='video',
         state='ok',
@@ -200,7 +248,7 @@ class VideoTrack(LibraryResponse):
         thinned=False,
     )
 
-    video_id: str
+    image_id: str
     track_id: str | None
     source_kind: str | None = Field(description='`video` or `gpx`, as the track card says.')
     state: VideoTrackState
@@ -233,14 +281,14 @@ class VideoTrack(LibraryResponse):
 
 class VideoAlong(LibraryResponse):
     model_config = example(
-        video_id=VIDEO_ID,
+        image_id=VIDEO_IMAGE_ID,
         file_name='drone-flight.mp4',
         start_utc='2026-06-14T08:12:00Z',
         duration_s=245.3,
         offset_s=312.0,
     )
 
-    video_id: str
+    image_id: str
     file_name: str
     start_utc: str
     duration_s: float | None
@@ -295,7 +343,7 @@ class PlaybackPlan(LibraryResponse):
         mode='remux',
         state='preparing',
         media='video',
-        url=f'/curation/projects/demo/library/videos/{VIDEO_ID}/remux',
+        url=f'/curation/projects/demo/library/videos/{VIDEO_IMAGE_ID}/remux',
         mime='video/mp4',
         ready_s=None,
         duration_s=245.3,
@@ -316,6 +364,15 @@ class PlaybackPlan(LibraryResponse):
     retry_after_s: int | None = Field(description='Poll interval while preparing.')
     can_retry: bool = Field(description='A failed preparation may be asked again now.')
     note: str = Field(description='The served sentence for the state.')
+
+
+class MotionPlayback(PlaybackPlan):
+    """``GET {L}/photos/{image_id}/motion/playback``: how to play a Live Photo's clip. The plan is
+    the one a video gets (same decision, same sentences); `image_id` is the still it belongs to."""
+
+    model_config = example(**sample(PlaybackPlan), image_id=IMAGE_ID)
+
+    image_id: str
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

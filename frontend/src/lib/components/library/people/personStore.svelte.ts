@@ -8,9 +8,9 @@ import { apiErrorText } from '$lib/api_errors';
 import { getPerson, patchPerson } from '$lib/api_libraryPeople';
 import { toastStore } from '$stores/toast.svelte';
 
-/** What a write may change: a name, hidden or not, the cover face. */
+/** What a write may change: a name, hidden or not, the cover face, pinned or not. */
 export type PersonChange = Partial<
-  Pick<PersonPatch, 'name' | 'hidden' | 'cover_face_id'>
+  Pick<PersonPatch, 'name' | 'hidden' | 'cover_face_id' | 'pinned'>
 >;
 
 export class PersonStore {

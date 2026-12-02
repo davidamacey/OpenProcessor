@@ -8,9 +8,14 @@ is decided at the file step, under the lock) and ``upload:<key>`` a dataset-impo
 under the project's uploads folder (``source/project_state/<slug>/uploads/...``).
 ``face:<image id>/<box id>`` names every cached crop of one erased face of a person (chapter 1
 section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays).
+``link:<path under the tree>`` names the hard link of an uploaded original in the readable tree
+(``readable/<project slug>/<path>``; it is removed before the original, so no name outlives its photo).
 ``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
-(``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder). A file read
-in place from a source folder has no entry: it is never touched.
+(``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder).
+``quarantine:<sha256>:<key>`` names a folder original (``source/<root>/<path>``) that the library's
+``quarantine`` setting moves aside instead of leaving it: the file step moves it into its source's
+``.op-quarantine`` folder (``services.library.quarantine``), never deleting it. A file read in place
+from a source folder has no other entry: with quarantine off it is never touched.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathError
 from src.clients.storage.roots import build_rooted_store
 from src.config.storage import storage_root_paths
 from src.db.repos import erasure as repo
@@ -29,7 +35,8 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.derived_keys import SHA256, box_id, raw_preview_path
 from src.domain.raw_formats import is_raw_candidate
 from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
-from src.domain.storage_keys import original_sha
+from src.domain.storage_keys import is_quarantinable, original_sha
+from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
@@ -45,6 +52,8 @@ ORIGINAL = 'original'
 UPLOAD = 'upload'
 FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
+LINK = 'link'
+QUARANTINE = 'quarantine'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -62,12 +71,6 @@ def _owned(key: str, project_key: int, project_slug: str) -> list[str]:
     return []
 
 
-def owned_entries(keys: Iterable[str], project_key: int, project_slug: str) -> list[str]:
-    """The ``original:`` and ``upload:`` entries of the files among ``keys`` that the project owns (a
-    video's file, for one): each once, in a stable order. A file read in place has none."""
-    return list(dict.fromkeys(e for key in keys for e in _owned(key, project_key, project_slug)))
-
-
 def _sidecar(key: str) -> list[str]:
     """The exported sidecar of a photo under a root (one key rule, :func:`sidecar_relative`); a photo
     that is not under a root has none."""
@@ -83,6 +86,11 @@ def _raw_preview(key: str, sha256: str | None) -> list[str]:
     return [f'{RAW_PREVIEW}:{sha256}'] if sha256 and is_raw_candidate(key) else []
 
 
+def _quarantine(key: str, sha256: str | None) -> list[str]:
+    """The move of a folder original into quarantine (the content's hash is the proof it moves whole)."""
+    return [f'{QUARANTINE}:{sha256}:{key}'] if sha256 and is_quarantinable(key) else []
+
+
 def chunk_entries(
     image_ids: Iterable[uuid.UUID],
     photo_keys: Iterable[str],
@@ -91,16 +99,24 @@ def chunk_entries(
     project_key: int,
     project_slug: str,
     photo_sha256s: Sequence[str | None] = (),
+    quarantine: bool = False,
+    held_elsewhere: frozenset[str] = frozenset(),
 ) -> list[str]:
     """The pending entries of a chunk: each photo's derived files, its original or upload copy, its
     sidecar and, for a camera RAW, the picture kept under its content (``photo_sha256s`` holds the
     content hash of each of ``photo_keys``, in the same order), and each member file's original or
-    upload copy; each entry once, in a stable order."""
+    upload copy; each entry once, in a stable order. With ``quarantine`` a photo whose original sits in a
+    source folder also gets its ``quarantine:`` entry, unless its key is in ``held_elsewhere``: another
+    photo row of the deployment still names that file (a kept combine copy, a second library on the
+    same root), so it stays in place."""
     entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
         entries += _owned(key, project_key, project_slug) + _sidecar(key)
-        entries += _raw_preview(key, next(shas, None))
+        sha = next(shas, None)
+        entries += _raw_preview(key, sha)
+        if quarantine and key not in held_elsewhere:
+            entries += _quarantine(key, sha)
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)
     return list(dict.fromkeys(entries))
@@ -131,6 +147,16 @@ class Pending:
     """entry -> (image id, box id)"""
     raw_previews: dict[str, str] = field(default_factory=dict)
     """entry -> path under the derived folder"""
+    links: dict[str, str] = field(default_factory=dict)
+    """entry -> path under the project's readable tree"""
+    quarantines: dict[str, tuple[str, str]] = field(default_factory=dict)
+    """entry -> (source key, SHA-256 hex)"""
+
+
+def _quarantine_entry(value: str) -> tuple[str, str] | None:
+    """``(key, sha256)`` of a ``quarantine:<sha256>:<key>`` value, or ``None`` when it is not one."""
+    sha, _, key = value.partition(':')
+    return (key, sha) if SHA256.fullmatch(sha) and is_quarantinable(key) else None
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -144,6 +170,10 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.sidecars[entry] = value
         elif kind == RAW_PREVIEW and SHA256.fullmatch(value):
             pending.raw_previews[entry] = raw_preview_path(value)
+        elif kind == LINK and value:
+            pending.links[entry] = value
+        elif kind == QUARANTINE and (found := _quarantine_entry(value)) is not None:
+            pending.quarantines[entry] = found
         elif kind == UPLOAD:
             pending.uploads[entry] = value
         elif kind == FACE and '/' in value:
@@ -189,6 +219,30 @@ async def _remove_originals(
     return row
 
 
+def link_entries(link_paths: Iterable[str]) -> list[str]:
+    """The pending entries of the readable-tree links of erased photos (read from the rows before they go)."""
+    return list(dict.fromkeys(f'{LINK}:{path}' for path in link_paths))
+
+
+async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str]) -> JobRow:
+    """Remove the links, :data:`GROUP` paths per call of the front, then clear them. A link already gone
+    counts as done; a link the front could not remove stays pending, so the originals are not removed
+    under a name that still shows them (the entries of the originals are cleared by their own step)."""
+    client = get_photo_path_client()
+    entries = sorted(links)
+    for start in range(0, len(entries), GROUP):
+        group = entries[start : start + GROUP]
+        results = await client.remove_links(
+            project.lock_key, project.slug, [links[e] for e in group]
+        )
+        failed = [e for e, r in zip(group, results, strict=True) if isinstance(r, PhotoPathError)]
+        if failed:
+            msg = f'{len(failed)} links of an erased photo could not be removed'
+            raise RuntimeError(msg)
+        row = await _clear(project, row, group, 0)
+    return row
+
+
 async def remove_pending(
     project: ProjectRow, row: JobRow, *, store: RootedStore | None = None
 ) -> JobRow:
@@ -215,11 +269,16 @@ async def remove_pending(
         paths = sorted(set(pending.raw_previews.values()))
         await client.forget_derived(project.lock_key, paths=paths)
         row = await _clear(project, row, pending.raw_previews, len(pending.raw_previews))
+    if pending.quarantines:
+        await quarantine.move_pending(project, pending.quarantines)
+        row = await _clear(project, row, pending.quarantines, 0)
     if pending.uploads:
         rooted = store if store is not None else build_rooted_store(storage_root_paths())
         for key in sorted(pending.uploads.values()):
             await asyncio.to_thread(rooted.delete_upload, key, project.slug)
         row = await _clear(project, row, pending.uploads, len(pending.uploads))
+    if pending.links:
+        row = await _remove_links(project, row, pending.links)
     if pending.originals:
         row = await _remove_originals(project, row, pending.originals)
     return row

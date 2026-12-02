@@ -33,6 +33,11 @@ def test_the_render_queue_is_gated_without_stating_a_capability() -> None:
     assert TaskQueues.MEDIA_RENDER not in queue_liveness.CAPABILITY_PROVIDERS
 
 
+def test_the_analysis_queue_is_gated_without_stating_a_capability() -> None:
+    assert queue_liveness.consumed(worker('media_analyse', 'jobs')) == ('media_analyse',)
+    assert TaskQueues.MEDIA_ANALYSE not in queue_liveness.CAPABILITY_PROVIDERS
+
+
 def test_only_the_transcode_queue_states_a_capability() -> None:
     assert set(queue_liveness.CAPABILITY_PROVIDERS) == {TaskQueues.MEDIA_TRANSCODE}
 

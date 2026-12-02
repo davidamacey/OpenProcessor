@@ -12,30 +12,35 @@ import httpx
 import pytest
 from tenacity import wait_none
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_answers
 from src.clients.photo_path import (
-    Fingerprint,
     KeptFile,
-    PhotoPathCallError,
+    MotionAnswer,
+    MotionItem,
     PhotoPathClient,
-    PhotoPathError,
-    PhotoPathUnavailableError,
-    RawPreview,
     SidecarItem,
     SidecarWritten,
+    get_photo_path_client,
+)
+from src.clients.photo_path_answers import Fingerprint, RawPreview, tracks_read_timeout
+from src.clients.photo_path_errors import (
+    PhotoPathCallError,
+    PhotoPathError,
+    PhotoPathRefusedError,
+    PhotoPathUnavailableError,
+)
+from src.clients.photo_path_keys import (
     UnservablePathError,
     file_key,
-    get_photo_path_client,
     kept_location,
     key_path,
     originals_dir,
-    tracks_read_timeout,
 )
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config import curation_accessors
 from src.config.curation import CurationConfig
 from src.config.env import EnvError
-from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.capture_metadata import PARSER_VERSION, CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.gps_track import (
     TRACKS_READER_VERSION,
@@ -379,11 +384,17 @@ async def test_a_long_list_is_sent_in_calls_of_at_most_512() -> None:
     assert len(got) == 1030
 
 
+REGION = {
+    'name': 'Ann', 'source': 'mwg', 'x': 0.25, 'y': 0.3, 'w': 0.1, 'h': 0.2,
+    'applied_w': 4000, 'applied_h': 3000,
+}  # fmt: skip
+
+
 @pytest.mark.asyncio
 async def test_capture_builds_the_stored_document() -> None:
     document = {
         'exif_status': 'ok',
-        'parser': 'capture@2',
+        'parser': PARSER_VERSION,
         'taken_local': '2024-07-14T18:03:27',
         'taken_utc': None,
         'offset_minutes': None,
@@ -413,6 +424,7 @@ async def test_capture_builds_the_stored_document() -> None:
         'title': 'A title',
         'caption': 'A caption',
         'keywords_read': ['cat', 'dog'],
+        'face_regions': [REGION],
     }
     got = await _client(
         _echo(lambda b: [{'key': k, 'capture': document} for k in b['keys']])
@@ -435,6 +447,7 @@ async def test_capture_builds_the_stored_document() -> None:
             title='A title',
             caption='A caption',
             keywords_read=('cat', 'dog'),
+            face_regions=[REGION],
         )
     ]
 
@@ -745,7 +758,7 @@ async def test_a_front_that_reads_tracks_another_way_than_this_code_expects_is_a
 def test_the_tracks_read_timeout_follows_the_size(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S', raising=False)
     monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S', raising=False)
-    margin = photo_path.TRACKS_READ_MARGIN_SECONDS
+    margin = photo_path_answers.TRACKS_READ_MARGIN_SECONDS
     assert tracks_read_timeout(0) == 30 + margin
     assert tracks_read_timeout(2 * 1024**3) == 150 + margin
     assert tracks_read_timeout(10**15) == 4 * 3600 + margin
@@ -823,3 +836,117 @@ async def test_sidecar_sends_items_in_batches_and_turns_item_errors_into_values(
     bodies.clear()
     assert len(await _client(handler).sidecar(12, many)) == 600
     assert [len(b['items']) for _p, b in bodies] == [512, 88]
+
+
+@pytest.mark.asyncio
+async def test_motion_photos_sends_rust_keys_and_maps_a_clip_a_refusal_and_an_error() -> None:
+    bodies: list[Any] = []
+    image = 'a' * 32
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append((request.url.path, body))
+        clip = f'projects/12/derived/thumbs/{image}/motion.mp4'
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': 'source/p/a.jpg', 'destination': clip, 'size': 900},
+                    {'key': 'source/p/b.jpg', 'reason': 'no_ftyp'},
+                    {'error': {'kind': 'not_readable', 'detail': 'x'}},
+                ]
+            },
+        )
+
+    items = [
+        MotionItem('source/p/a.jpg', image),
+        MotionItem('source/p/b.jpg', 'b' * 32),
+        MotionItem('source/p/c.jpg', 'c' * 32),
+    ]
+    got = await _client(handler).motion_photos(12, items, max_bytes=1000)
+    assert bodies[0] == (
+        '/internal/photo-path/v1/motion_photo',
+        {
+            'project_key': 12,
+            'max_bytes': 1000,
+            'items': [{'key': i.key, 'image_id': i.image_id} for i in items],
+        },
+    )
+    assert got == [
+        MotionAnswer(
+            'source/p/a.jpg', f'store/projects/12/derived/thumbs/{image}/motion.mp4', 900, None
+        ),
+        MotionAnswer('source/p/b.jpg', None, None, 'no_ftyp'),
+        PhotoPathError(key='source/p/c.jpg', kind='not_readable', detail='x'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_link_originals_sends_rust_keys_in_batches_and_maps_each_entry() -> None:
+    bodies: list[Any] = []
+    first, second = (
+        f'store/projects/12/originals/ab/{SHA}',
+        f'store/projects/12/originals/cd/{SHA_B}',
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        entries: list[dict[str, Any]] = [
+            {'key': item['key'], 'linked': True} for item in body['links']
+        ]
+        if len(body['links']) == 2:
+            entries[1] = {
+                'key': body['links'][1]['key'],
+                'error': {'kind': 'conflict', 'detail': 'x'},
+            }
+        return httpx.Response(200, json={'results': entries})
+
+    got = await _client(handler).link_originals(
+        12, 'lib', [(first, 'a/1.jpg'), (second, 'a/2.jpg')]
+    )
+
+    assert bodies == [
+        {
+            'project_key': 12,
+            'slug': 'lib',
+            'links': [
+                {'key': f'projects/12/originals/ab/{SHA}', 'path': 'a/1.jpg'},
+                {'key': f'projects/12/originals/cd/{SHA_B}', 'path': 'a/2.jpg'},
+            ],
+        }
+    ]
+    assert got == [True, PhotoPathError(key=second, kind='conflict', detail='x')]
+
+
+@pytest.mark.asyncio
+async def test_remove_links_sends_paths_and_a_whole_call_refusal_carries_its_code() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body['slug'] == 'bucket':
+            return httpx.Response(
+                409, json={'detail': {'error': 'store_not_local', 'message': 'not a folder'}}
+            )
+        return httpx.Response(
+            200, json={'results': [{'path': p, 'removed': p == 'a.jpg'} for p in body['remove']]}
+        )
+
+    client = _client(handler)
+    assert await client.remove_links(12, 'lib', ['a.jpg', 'b.jpg']) == [True, False]
+    with pytest.raises(PhotoPathRefusedError) as refused:
+        await client.remove_links(12, 'bucket', ['a.jpg'])
+    assert refused.value.code == 'store_not_local'
+
+
+@pytest.mark.asyncio
+async def test_remove_tree_sends_the_whole_tree_form_and_a_missing_tree_is_false() -> None:
+    sent: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'results': [{'removed': len(sent) == 1}]})
+
+    client = _client(handler)
+    assert await client.remove_tree(12, 'lib') is True
+    assert await client.remove_tree(12, 'lib') is False
+    assert sent[0] == {'project_key': 12, 'slug': 'lib', 'remove_tree': True}

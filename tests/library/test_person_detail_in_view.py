@@ -12,6 +12,7 @@ import asyncio
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -65,9 +66,10 @@ def _install(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]:
     )  # the page reads it since 9685fedff
     monkeypatch.setattr(listing, 'project_tx', no_tx)
     monkeypatch.setattr(listing, 'require_person', person)
-    monkeypatch.setattr(listing, 'view_filter', the_view)
+    monkeypatch.setattr(listing, 'people_filter', the_view)
     monkeypatch.setattr(listing, 'viewed_rows', rows)
     monkeypatch.setattr(reads, 'face_counts', counts)
+    monkeypatch.setattr(reads, 'only_in_locked_photos', AsyncMock(return_value=False))
     return asked
 
 

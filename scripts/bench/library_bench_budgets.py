@@ -35,11 +35,14 @@ from sqlalchemy import text
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from src.db.repos.library_vocabulary_reads import COUNT_CAP, HELD_TOWN_CAP, NAME_LIMIT, places_sql
+
 
 SCALES: Final = ('500k', '5m')
 GROUPS: Final = ('all', 'people')
@@ -59,6 +62,11 @@ class Budget:
     group: str = 'all'
     needs: tuple[str, ...] = ()
     """Probe values the statement takes; a row whose probe finds nothing is skipped and says so."""
+    binds_of: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
+    """The binds of a statement the service builds, from the project and the probe values."""
+
+    def binds(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        return {**params, **(self.binds_of(params) if self.binds_of else {})}
 
     def budget(self, scale: str) -> float:
         return self.ms_500k if scale == '500k' else self.ms_5m
@@ -87,6 +95,15 @@ BUDGETS: Final = (
         'AND NOT st.hidden AND NOT st.archived AND st.trashed_at IS NULL '
         'ORDER BY st.taken_local DESC NULLS LAST, st.photo_key DESC LIMIT 100',
         needs=('word', 'since'),
+    ),
+    Budget(
+        'understand', '{L}/search/understand (the towns the sentence names: its widest read)', 100, 250,
+        places_sql(()),
+        needs=('word',),
+        binds_of=lambda v: {
+            'project': v['p'], 'names': [v['word']], 'n': NAME_LIMIT, 'cap': HELD_TOWN_CAP,
+            'count_cap': COUNT_CAP,
+        },
     ),
     Budget(
         'smart_album_preview', '{L}/smart_albums/preview', 300, 800,
@@ -131,6 +148,32 @@ BUDGETS: Final = (
         needs=('person',),
     ),
     Budget(
+        'folder_tree', '{L}/folders (one level: names by loose index scan, each count capped at 10,000)', 500, 1500,
+        'WITH RECURSIVE kids(n, seg) AS ('
+        "(SELECT 1, split_part(substr(p.storage_key, :cut), '/', 1) FROM photos p WHERE p.project_id = :p "
+        'AND p.storage_key COLLATE "C" >= CAST(:base AS text) AND p.storage_key COLLATE "C" < CAST(:high AS text) '
+        "AND strpos(substr(p.storage_key, :cut), '/') > 0 ORDER BY p.storage_key COLLATE \"C\" LIMIT 1) "
+        "UNION ALL SELECT kids.n + 1, split_part(substr(nx.storage_key, :cut), '/', 1) FROM kids "
+        'CROSS JOIN LATERAL (SELECT p.storage_key FROM photos p WHERE p.project_id = :p '
+        "AND p.storage_key COLLATE \"C\" >= CAST(:base AS text) || kids.seg || '0' "
+        'AND p.storage_key COLLATE "C" < CAST(:high AS text) '
+        "AND strpos(substr(p.storage_key, :cut), '/') > 0 ORDER BY p.storage_key COLLATE \"C\" LIMIT 1) nx "
+        'WHERE kids.n < 501) '
+        'SELECT k.seg, c.n FROM kids k CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM photos p '
+        'WHERE p.project_id = :p AND p.storage_key COLLATE "C" >= CAST(:base AS text) || k.seg || \'/\' '
+        "AND p.storage_key COLLATE \"C\" < CAST(:base AS text) || k.seg || '0' LIMIT 10001) q) c ORDER BY k.n",
+        needs=('base', 'high', 'cut'),
+    ),
+    Budget(
+        'folder_list', '{L}/timeline/photos of one folder (folder set), page 100', 150, 300,
+        'SELECT s.photo_key, s.taken_local FROM photo_state s WHERE s.project_id = :p '
+        'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived '
+        'AND s.photo_key IN (SELECT p.photo_key FROM photos p WHERE p.project_id = :p '
+        'AND p.storage_key COLLATE "C" >= CAST(:leaf AS text) AND p.storage_key COLLATE "C" < CAST(:leaf_high AS text)) '
+        'ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT 100',
+        needs=('leaf', 'leaf_high'),
+    ),
+    Budget(
         'today', '{L}/today (the picks of the day and the day before)', 60, 120,
         'SELECT s.surfaced_on, s.entity_key, s.slot, s.reason, s.years FROM memory_surfaced s '
         'WHERE s.project_id = :p AND s.surfaced_on = ANY(ARRAY[CURRENT_DATE, CURRENT_DATE - 1]) '
@@ -146,6 +189,17 @@ BUDGETS: Final = (
         'AND NOT s.hidden AND NOT s.archived AND s.trashed_at IS NULL LIMIT 1) shown ON true '
         "WHERE d.project_id = :p AND d.stage = 'ready' AND es.state <> 'dismissed' "
         'ORDER BY d.period_start DESC, d.entity_key DESC LIMIT 500',
+    ),
+    Budget(
+        'cleanup', '{L}/cleanup (near copies not the best of their stack: count and bytes, capped at 10,001)', 200, 500,
+        'SELECT count(*) AS n, COALESCE(sum(p.size_bytes), 0)::bigint AS bytes FROM ('
+        'SELECT s.photo_key FROM near_dup_members nm JOIN near_dup_groups g ON g.id = nm.group_id '
+        "AND g.reason = 'near_copy' JOIN photo_state s ON s.photo_key = nm.member_id "
+        "WHERE nm.purpose = 'dedup' AND nm.run_id = (SELECT r.id FROM near_dup_runs r WHERE r.project_id = :p "
+        "AND r.level = 'image' AND r.status = 'current' LIMIT 1) AND s.project_id = :p "
+        'AND s.photo_key <> COALESCE(g.auto_top_key, g.representative_id) '
+        'AND NOT s.hidden AND NOT s.archived AND s.trashed_at IS NULL LIMIT 10001) t '
+        'JOIN photos p ON p.photo_key = t.photo_key',
     ),
 )  # fmt: skip
 
@@ -170,6 +224,12 @@ PROBES: Final = {
         'percentile_cont(0.75) WITHIN GROUP (ORDER BY lat) AS north '
         'FROM (SELECT lat, lon FROM photo_state WHERE project_id = :p AND lat IS NOT NULL LIMIT 20000) g'
     ),
+    'folder': (
+        "SELECT b AS base, left(b, -1) || '0' AS high, length(b) + 1 AS cut, "
+        "regexp_replace(k, '[^/]*$', '') AS leaf, left(regexp_replace(k, '[^/]*$', ''), -1) || '0' AS leaf_high "
+        "FROM (SELECT storage_key AS k, split_part(storage_key, '/', 1) || '/' AS b FROM photos "
+        'WHERE project_id = :p ORDER BY photo_key DESC LIMIT 1) t'
+    ),
     'track': 'SELECT track_key AS track FROM media_tracks WHERE project_id = :p ORDER BY track_key LIMIT 1',
     'person': (
         "SELECT entity_key AS person FROM entity_state WHERE project_id = :p AND kind = 'person' "
@@ -179,6 +239,7 @@ PROBES: Final = {
 PROBE_OF: Final = {
     'month': 'month', 'next_month': 'month', 'since': 'since', 'word': 'word',
     'west': 'box', 'south': 'box', 'east': 'box', 'north': 'box', 'track': 'track', 'person': 'person',
+    'base': 'folder', 'high': 'folder', 'cut': 'folder', 'leaf': 'folder', 'leaf_high': 'folder',
 }  # fmt: skip
 
 
@@ -280,8 +341,8 @@ async def run(a: argparse.Namespace, project: uuid.UUID) -> dict[str, Any]:
         report['header'] = await host_header(session, project)
         values = await find_probes(session, project, probes_needed(rows))
         for budget in rows:
-            params = {'p': str(project), **{n: values.get(n) for n in budget.needs}}
-            if any(params[n] is None for n in budget.needs):
+            probed = {'p': str(project), **{n: values.get(n) for n in budget.needs}}
+            if any(probed[n] is None for n in budget.needs):
                 report['rows'].append(
                     {
                         'row': budget.name,
@@ -290,6 +351,7 @@ async def run(a: argparse.Namespace, project: uuid.UUID) -> dict[str, Any]:
                     }
                 )
                 continue
+            params = budget.binds(probed)
             repetitions = [
                 await time_row(session, budget, params, a.runs) for _ in range(a.repetitions)
             ]
@@ -323,8 +385,10 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     from scripts.validation.ch2_seed_rows import connect_super, project_id_of, raw_of
     from src.db.engine import run_with_engine
+    from src.services.projects.script_binding import bind_script_actor
 
     a = parse(argv)
+    bind_script_actor('library bench budgets')
     with connect_super() as sa:
         project = project_id_of(raw_of(sa), a.project)
     report = asyncio.run(run_with_engine(run(a, project), 'op-library-bench'))

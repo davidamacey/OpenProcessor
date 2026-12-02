@@ -39,12 +39,13 @@ if TYPE_CHECKING:
 def served_build_for(target: Target, *, library: bool) -> EncoderBuild:
     """The image encoder build whose vectors fill a space of ``target`` in a project of that kind.
 
-    A library's frame, item and box vectors come from the deployment's library encoder; a
+    A library's frame, video-frame, item and box vectors come from the deployment's library encoder; a
     workspace's from PE; the face space is ArcFace for both.
     """
     if not library or target is Target.FACE:
         return served_encoder_for(target)
-    use = core_encoder().frame if target is Target.FRAME else core_encoder().crop
+    frame_use = target in (Target.FRAME, Target.VIDEO_FRAME)
+    use = core_encoder().frame if frame_use else core_encoder().crop
     return EncoderBuild(use.model, use.size)
 
 

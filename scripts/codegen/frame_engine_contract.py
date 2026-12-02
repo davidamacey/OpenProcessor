@@ -94,6 +94,7 @@ SHAPES: dict[str, list[int]] = {
     'derived_names': [-1],
     'thumbhash': [-1],
     'quality_sums': [1, 5],
+    'colour_counts': [1, 11],
 }
 
 #: ``ModelInfer`` checks in the order the engine's front (``native/frame_engine/src/front/mod.rs``) runs them; the first that fails

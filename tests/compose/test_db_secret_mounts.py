@@ -5,8 +5,8 @@ and no other service does (least privilege).
 a role to the source files that read it. The second is checked against the code, so a new reader
 of a role forces both maps (and the compose files) to be revisited. Why each service needs its
 roles: the vector DDL (``project_create``, the re-index build, the new target of a ``library_send``)
-runs only in the ``jobs`` and ``library`` queue consumers; ``db_backup`` (owner) runs only in the
-``periodic`` consumer; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
+runs only in the ``jobs`` and ``library`` queue consumers; the library backup (``backup-worker``) holds ``owner`` for the dump and ``super`` for the
+restore; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ APP_ONLY_PROD = (
     'cluster-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'media-analyse-worker',
     'library-render',
     'jobs-beat',
     'model-export-worker',
@@ -39,6 +40,7 @@ APP_ONLY_PROD = (
     'curation-assist-loop-worker',
     'curation-evaluator',
     'curation-trainer',
+    'curation-probe-worker',
 )
 APP_ONLY_HARNESS = (
     'api',
@@ -48,11 +50,13 @@ APP_ONLY_HARNESS = (
     'cluster-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'media-analyse-worker',
     'library-render',
     'trainer',
     'open-vocab-worker',
     'autolabel-worker',
     'export-worker',
+    'probe-worker',
     'detection-worker',
     'eval-worker',
     'arbiter-worker',
@@ -63,14 +67,16 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
         **{name: {'app'} for name in APP_ONLY_PROD},
         'jobs-worker': {'app', 'vector'},
         'library-worker': {'app', 'vector'},
-        'periodic-worker': {'app', 'owner'},
+        'periodic-worker': {'app'},
+        'backup-worker': {'app', 'owner', 'super'},
         'db-migrate': set(ALL_ROLES),
     },
     'docker/test/compose.yml': {
         **{name: {'app'} for name in APP_ONLY_HARNESS},
         'jobs-worker': {'app', 'vector'},
         'library-worker': {'app', 'vector'},
-        'periodic-worker': {'app', 'owner'},
+        'periodic-worker': {'app'},
+        'backup-worker': {'app', 'owner', 'super'},
         'db-migrate': set(ALL_ROLES),
     },
 }
@@ -81,8 +87,16 @@ OTHER_HOLDERS = {'postgres'}
 
 READERS: dict[str, set[str]] = {
     'vector': {'src/db/engine.py'},
-    'owner': {'scripts/db/migrate.py', 'src/db/roles.py', 'src/services/periodic/db_backup.py'},
-    'super': {'scripts/db/migrate.py'},
+    'owner': {
+        'src/db/roles.py',
+        'src/db/schema_upgrade.py',
+        'src/services/backup/runs.py',
+    },
+    'super': {
+        'src/db/schema_upgrade.py',
+        'src/services/backup/dump_restore.py',
+        'src/services/backup/swap.py',
+    },
 }
 
 
@@ -211,4 +225,92 @@ def test_merged_overlay_keeps_each_services_roles(name: str) -> None:
                 )
         elif mounted - {'app'} or variables - {'app'}:
             problems.append(f'{svc_name}: unmapped service holds {sorted(mounted | variables)}')
+    assert not problems, f'{name}:\n' + '\n'.join(problems)
+
+
+# --- the service keys of the services that call the API (chapter 13, INTERFACE section 12) ---------------
+
+SERVICE_KEY_TARGET = '/run/secrets/op_service_key'
+SERVICE_KEY_HOLDERS: dict[str, dict[str, str]] = {
+    'docker-compose.yml': {
+        'curation-detection-worker': 'detection-worker',
+        'curation-vlm-worker': 'vlm-worker',
+    },
+    'docker/test/compose.yml': {'detection-worker': 'detection-worker'},
+}
+"""Per compose file: the service that holds a key and the name of the key file it mounts. A service not
+listed mounts none; one listed mounts exactly its own, read-only, at ``SERVICE_KEY_TARGET``."""
+SERVICE_KEY_READERS = {'scripts/curation/vlm_worker.py', 'scripts/curation/worker/bulk_writer.py'}
+
+
+def _service_key_mounts(service: dict[str, Any]) -> list[str]:
+    """The volume entries that put a service-key file or folder into the container, as written."""
+    return [
+        volume
+        for volume in service.get('volumes') or []
+        if isinstance(volume, str) and ('service_keys' in volume or SERVICE_KEY_TARGET in volume)
+    ]
+
+
+@pytest.mark.parametrize('path', sorted(SERVICE_KEY_HOLDERS))
+def test_each_service_mounts_its_own_key_read_only_and_no_other(path: str) -> None:
+    from src.services.accounts.service_keys import SERVICE_KEY_SCOPES
+
+    services = _load_yaml(REPO_ROOT / path)['services']
+    holders = SERVICE_KEY_HOLDERS[path]
+    problems = []
+    for name, service in services.items():
+        mounts = _service_key_mounts(service)
+        if name not in holders:
+            if mounts:
+                problems.append(f'{name}: mounts {mounts}, holds no service key')
+            continue
+        key_name = holders[name]
+        assert key_name in SERVICE_KEY_SCOPES
+        found = (
+            re.fullmatch(r'.*/service_keys/([\w-]+):(/[^:]+):ro', mounts[0])
+            if len(mounts) == 1
+            else None
+        )
+        if found is None or found.groups() != (key_name, SERVICE_KEY_TARGET):
+            problems.append(f'{name}: mounts {mounts}, wants service_keys/{key_name} read-only')
+    missing = sorted(set(holders) - set(services))
+    assert not missing, f'{path}: mapped services that do not exist: {missing}'
+    assert not problems, f'{path}:\n' + '\n'.join(problems)
+
+
+def test_every_service_key_has_a_holder_and_a_reader_in_the_code() -> None:
+    from src.services.accounts.service_keys import SERVICE_KEY_SCOPES
+
+    held = {key for holders in SERVICE_KEY_HOLDERS.values() for key in holders.values()}
+    assert held == set(SERVICE_KEY_SCOPES)
+    found = set()
+    for root in ('src', 'scripts', 'docker', 'export'):
+        for source in (REPO_ROOT / root).rglob('*.py'):
+            text = source.read_text(encoding='utf-8')
+            if 'service_keys.authorization_header' in text:
+                found.add(source.relative_to(REPO_ROOT).as_posix())
+    assert found == SERVICE_KEY_READERS
+
+
+@pytest.mark.parametrize('name', sorted(MERGED_COMBINATIONS))
+def test_merged_overlay_keeps_the_service_key_mounts(name: str) -> None:
+    if not shutil.which('docker'):
+        pytest.skip('docker CLI not installed')
+    base, overlays = MERGED_COMBINATIONS[name]
+    env = {'OP_TEST_IMAGE_TAG': 'x1', 'VERIFY_COMPOSE_PROJECT': 'op-merged-check'}
+    services = render(env, base, *overlays)
+    holders = SERVICE_KEY_HOLDERS[base]
+    problems = []
+    for svc_name, service in services.items():
+        targets = [v for v in service.get('volumes') or [] if v.get('target') == SERVICE_KEY_TARGET]
+        if svc_name not in holders:
+            if targets:
+                problems.append(f'{svc_name}: mounts a service key and holds none')
+        elif (
+            len(targets) != 1
+            or not targets[0].get('read_only')
+            or not str(targets[0].get('source', '')).endswith(f'service_keys/{holders[svc_name]}')
+        ):
+            problems.append(f'{svc_name}: {targets}')
     assert not problems, f'{name}:\n' + '\n'.join(problems)

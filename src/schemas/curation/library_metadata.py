@@ -200,7 +200,7 @@ class MetadataOpResponse(LibraryResponse):
     """The answer of an edit: what a dry run would change, or the recorded operation."""
 
     model_config = example(
-        dry_run=True, n_media=40, samples=[sample(OpSample)], op_id=None, job_id=None
+        dry_run=True, n_media=40, samples=[sample(OpSample)], op_id=None, job_id=None, sentence=None
     )
 
     dry_run: bool
@@ -210,6 +210,10 @@ class MetadataOpResponse(LibraryResponse):
         description='The recorded operation (undo it by id); null on a dry run.'
     )
     job_id: str | None = Field(description='The job that finishes a large edit; null when inline.')
+    sentence: str | None = Field(
+        default=None,
+        description='Served, shown as it is, for an undo that has a sentence of its own (a drawn face removed); else null.',
+    )
 
 
 class CaptureTimeRequest(LibraryWire):
@@ -356,7 +360,7 @@ class TrackCard(LibraryResponse):
         end_utc='2019-06-14T17:30:00Z',
         n_points=2400,
         bbox=[-9.2, 38.7, -9.1, 38.8],
-        video_id=None,
+        image_id=None,
     )
 
     track_id: str
@@ -373,7 +377,7 @@ class TrackCard(LibraryResponse):
     end_utc: str
     n_points: int
     bbox: list[float] = Field(min_length=4, max_length=4, description='West, south, east, north.')
-    video_id: str | None = Field(
+    image_id: str | None = Field(
         description='The video this track was read from; null for a GPX track.'
     )
 
@@ -462,7 +466,7 @@ class GeotagRequest(LibraryWire):
 
 class VideoRow(LibraryResponse):
     model_config = example(
-        video_id=MEDIA_ID,
+        image_id=MEDIA_ID,
         file_name='IMG_0100.MOV',
         taken_local='2019-06-14T18:30:00',
         duration_s=12.4,
@@ -470,7 +474,7 @@ class VideoRow(LibraryResponse):
         has_track=False,
     )
 
-    video_id: str
+    image_id: str
     file_name: str
     taken_local: str | None
     duration_s: float | None

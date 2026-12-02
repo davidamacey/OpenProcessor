@@ -18,4 +18,14 @@ export default {
   // Poll _app/version.json so the `updated` store flips after a deploy;
   // SvelteKit then does a full-page load on the next failed navigation.
   version: { pollInterval: 60_000 },
+  // The script policy of the app's document. SvelteKit hashes the inline script it writes into the
+  // page (adapter-static serves one prerendered fallback, so the hashes go in a meta tag) and lists
+  // each hash in script-src, so no inline script runs without one. Everything else (styles, images,
+  // frames, HSTS) is sent by nginx, because the map's tile server is a deployment setting that does
+  // not exist at build (frontend/nginx-csp.conf, nginx-security-headers.conf).
+  // https://svelte.dev/docs/kit/configuration#csp
+  csp: {
+    mode: 'hash',
+    directives: { 'script-src': ['self'] },
+  },
 };

@@ -1,0 +1,594 @@
+"""Book layout: framing to any aspect, templates, the page programme (chapter 12, L-LO)."""
+
+from __future__ import annotations
+
+import dataclasses
+import random
+import typing
+
+import pytest
+
+from src.domain import print_layout as pl
+from src.domain.framing import FACE_MARGIN, PhotoSubject, frame_to_aspect, grow_face
+from src.domain.memory_timeline import FULL_FRAME, Rect
+from src.domain.print_geometry import LADDER, Slot, load_catalogue
+from src.schemas.curation import library_prints as wire
+
+
+_EPS = 1e-6
+
+
+def _random_subject(rng: random.Random) -> PhotoSubject:
+    width = rng.choice((6000, 4000, 3000, 2000))
+    height = rng.choice((4000, 6000, 3000, 2500, 2000))
+    faces = []
+    for _ in range(rng.choice((0, 0, 1, 1, 2, 3))):
+        side = rng.uniform(0.04, 0.35)
+        x0, y0 = rng.uniform(0.0, 1 - side), rng.uniform(0.0, 1 - side)
+        faces.append((x0, y0, x0 + side, y0 + side))
+    return PhotoSubject(width, height, faces=tuple(faces))
+
+
+def _inside(inner: Rect, outer: Rect, tol: float) -> bool:
+    return (
+        outer[0] - tol <= inner[0]
+        and outer[1] - tol <= inner[1]
+        and inner[2] <= outer[2] + tol
+        and inner[3] <= outer[3] + tol
+    )
+
+
+def _grown_union(subject: PhotoSubject) -> Rect | None:
+    if not subject.faces:
+        return None
+    grown = [grow_face(f) for f in subject.faces]
+    return (
+        min(g[0] for g in grown),
+        min(g[1] for g in grown),
+        max(g[2] for g in grown),
+        max(g[3] for g in grown),
+    )
+
+
+def _can_hold(subject: PhotoSubject, aspect: float, keep: Rect) -> bool:
+    """Brute force: try every origin that an inequality of the problem can make extreme."""
+    face = _grown_union(subject)
+    pa = subject.aspect
+    cw, ch = (1.0, pa / aspect) if aspect >= pa else (aspect / pa, 1.0)
+    if face is None:
+        return True
+
+    def axis(size: float, f0: float, f1: float, k0: float, k1: float) -> bool:
+        room = FACE_MARGIN * size
+        need0, need1 = max(f0 - room, 0.0), min(f1 + room, 1.0)
+        candidates = (0.0, 1.0 - size, need0 - k0 * size, need1 - k1 * size)
+        for o in candidates:
+            if o < -_EPS or o + size > 1.0 + _EPS:
+                continue
+            if o + k0 * size <= need0 + _EPS and need1 <= o + k1 * size + _EPS:
+                return True
+        return False
+
+    return axis(cw, face[0], face[2], keep[0], keep[2]) and axis(
+        ch, face[1], face[3], keep[1], keep[3]
+    )
+
+
+def test_frame_to_aspect_has_the_crop_of_the_aspect_and_holds_every_grown_face() -> None:
+    rng = random.Random(12)
+    for _ in range(1000):
+        subject = _random_subject(rng)
+        aspect = rng.uniform(0.5, 2.0)
+        crop = frame_to_aspect(subject, aspect)
+        if crop is None:
+            assert not _can_hold(subject, aspect, FULL_FRAME)
+            continue
+        w, h = crop[2] - crop[0], crop[3] - crop[1]
+        assert w / h * subject.aspect == pytest.approx(aspect, rel=1e-4)
+        assert _inside(crop, FULL_FRAME, _EPS)
+        face = _grown_union(subject)
+        if face is not None:
+            assert crop[0] <= face[0] + _EPS
+            assert crop[1] <= face[1] + _EPS
+            assert face[2] <= crop[2] + _EPS
+            assert face[3] <= crop[3] + _EPS
+
+
+def test_frame_to_aspect_answers_none_exactly_when_no_origin_can_hold_the_faces() -> None:
+    rng = random.Random(7)
+    nones = 0
+    for _ in range(1500):
+        subject = _random_subject(rng)
+        aspect = rng.uniform(0.5, 2.0)
+        keep = (
+            rng.uniform(0, 0.15),
+            rng.uniform(0, 0.15),
+            rng.uniform(0.85, 1),
+            rng.uniform(0.85, 1),
+        )
+        crop = frame_to_aspect(subject, aspect, keep=keep)
+        assert (crop is not None) == _can_hold(subject, aspect, keep)
+        nones += crop is None
+    assert nones > 50
+
+
+def test_frame_to_aspect_keeps_faces_inside_the_keep_part_of_the_crop() -> None:
+    rng = random.Random(3)
+    checked = 0
+    for _ in range(1000):
+        subject = _random_subject(rng)
+        aspect = rng.uniform(0.5, 2.0)
+        keep = (0.04, 0.04, 0.96, 0.96)
+        crop = frame_to_aspect(subject, aspect, keep=keep)
+        face = _grown_union(subject)
+        if crop is None or face is None:
+            continue
+        checked += 1
+        w, h = crop[2] - crop[0], crop[3] - crop[1]
+        assert crop[0] + keep[0] * w <= face[0] + _EPS
+        assert face[2] <= crop[0] + keep[2] * w + _EPS
+        assert crop[1] + keep[1] * h <= face[1] + _EPS
+        assert face[3] <= crop[1] + keep[3] * h + _EPS
+    assert checked > 100
+
+
+def test_a_face_on_the_photos_edge_cannot_sit_inside_a_keep_that_is_inside_the_crop() -> None:
+    subject = PhotoSubject(4000, 3000, faces=((0.0, 0.4, 0.1, 0.6),))
+    assert frame_to_aspect(subject, 4 / 3) is not None
+    assert frame_to_aspect(subject, 4 / 3, keep=(0.05, 0.0, 1.0, 1.0)) is None
+
+
+# --- templates, the page programme and the pages of a book --------------------------------
+
+
+CAT = load_catalogue()
+A4 = CAT.page_size('a4_portrait')
+
+
+def _photos(
+    n: int, seed: int = 1, *, chapters: tuple[int, ...] = (), captions: bool = True
+) -> list[pl.BookPhoto]:
+    """``n`` photos of mixed shapes; ``chapters`` are the sizes of consecutive chapters."""
+    rng = random.Random(seed)
+    cut = {}
+    first = 0
+    for idx, size in enumerate(chapters):
+        cut[first] = pl.Chapter(idx, f'Chapter {idx}', f'About {idx}')
+        first += size
+    chapter = None
+    out = []
+    for i in range(n):
+        if i in cut:
+            chapter = cut[i]
+        subject = _random_subject(rng)
+        out.append(
+            pl.BookPhoto(
+                i + 1,
+                subject,
+                chapter if chapters else None,
+                f'Place {i}, June {i % 28 + 1}' if captions else None,
+            )
+        )
+    return out
+
+
+def _opts(**kw: typing.Any) -> pl.BookOptions:
+    return pl.BookOptions(title='Summer', subtitle='By the lake', period='June 2026', **kw)
+
+
+def _book(
+    n: int, profile_id: str = 'prodigi_book', size_id: str = 'a4_portrait', **kw: typing.Any
+) -> pl.BookLayout:
+    return pl.layout_book(
+        _photos(n, **kw), CAT.profile(profile_id), CAT.page_size(size_id), _opts()
+    )
+
+
+def test_the_templates_file_parses_and_has_every_book_page() -> None:
+    templates = pl.load_templates()
+    ids = {t.template_id for t in templates}
+    assert {
+        'book_1_full',
+        'book_1_caption',
+        'book_2_side',
+        'book_2_stacked',
+        'book_3_one_two',
+    } <= ids
+    assert {
+        'book_3_row',
+        'book_4_grid',
+        'book_title',
+        'book_chapter',
+        'book_cover',
+        'book_back',
+    } <= ids
+    counts = {t.n_photos for t in templates if t.kind == 'book' and t.role == 'photos'}
+    assert counts == {1, 2, 3, 4}
+
+
+def test_template_literals_are_the_wire_literals() -> None:
+    assert set(pl.PAGE_ROLES) == set(typing.get_args(wire.PageRole))
+    assert set(pl.TEXT_ROLES) == set(typing.get_args(wire.TextRole))
+    assert set(pl.FONTS) == set(typing.get_args(wire.TextFont))
+    assert set(pl.ALIGNS) == set(typing.get_args(wire.TextAlign))
+
+
+def _raw_templates() -> dict[str, typing.Any]:
+    import json
+    from pathlib import Path
+
+    return json.loads(Path('examples/print/templates.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize(
+    ('edit', 'message'),
+    [
+        (lambda r: r.update(surprise=1), 'surprise'),
+        (lambda r: r['templates'][0].update(surprise=1), 'surprise'),
+        (lambda r: r['templates'][0].pop('role'), 'role'),
+        (lambda r: r['templates'][0]['slots'][0].update(surprise=1), 'surprise'),
+        (lambda r: r['templates'][0]['slots'][0].update(box=[0, 0, 2, 1]), 'box'),
+        (lambda r: r['templates'][0]['slots'][0].update(to_trim=['middle']), 'to_trim'),
+        (lambda r: r['templates'][0]['texts'][0].update(font='comic'), 'font'),
+        (lambda r: r['templates'][0]['texts'][0].update(min_size_pt=99), 'min_size_pt'),
+        (lambda r: r['templates'][3]['texts'][0].update(for_slot=4), 'for_slot'),
+        (lambda r: r['templates'][1].update(template_id='book_cover'), 'book_cover'),
+    ],
+)
+def test_a_templates_file_with_a_bad_key_or_value_is_refused(
+    edit: typing.Callable[[dict[str, typing.Any]], object], message: str
+) -> None:
+    raw = _raw_templates()
+    edit(raw)
+    with pytest.raises(pl.PrintTemplateError, match=message):
+        pl.parse_templates(raw)
+
+
+def test_prodigi_book_has_cover_first_back_last_no_bleed_and_pages_in_twos() -> None:
+    book = _book(60)
+    pages = book.pages
+    assert pages[0].role == 'cover'
+    assert pages[-1].role == 'back'
+    assert pages[1].role == 'title'
+    assert len(pages) % 2 == 0
+    assert 24 <= len(pages) <= 300
+    assert {p.frame.bleed_mm for p in pages} == {0.0}
+    assert [p.frame.side for p in pages[:4]] == ['single', 'right', 'left', 'right']
+    assert pages[-1].frame.side == 'single'
+
+
+def test_lulu_has_the_bleed_page_one_on_the_right_and_slots_grown_into_it() -> None:
+    book = _book(80, 'lulu_interior')
+    assert book.pages[0].role == 'title'
+    assert book.pages[0].frame.side == 'right'
+    assert book.pages[1].frame.side == 'left'
+    assert {p.frame.bleed_mm for p in book.pages} == {3.175}
+    lulu = dataclasses.replace(CAT.profile('lulu_interior'), min_pages=1)
+    templates = [t for t in pl.load_templates() if t.template_id in {'book_1_full', 'book_title'}]
+    plain = [pl.BookPhoto(i, PhotoSubject(4000, 3000)) for i in range(1, 9)]
+    full = pl.layout_book(plain, lulu, A4, _opts(), templates=templates)
+    for page in full.pages[1:]:
+        x0, y0, x1, y1 = page.slots[0].box_mm
+        assert (x0, y0) == pytest.approx((-3.175, -3.175), abs=0.01)
+        assert x1 == pytest.approx(210.0 + 3.175, abs=0.01)
+        assert y1 == pytest.approx(297.0 + 3.175, abs=0.01)
+
+
+def _only(*ids: str) -> list[pl.Template]:
+    return [t for t in pl.load_templates() if t.template_id in set(ids)]
+
+
+def _body_keys(book: pl.BookLayout) -> list[int]:
+    return [s.photo_key for p in book.pages if p.role == 'photos' for s in p.slots]
+
+
+def test_the_photos_keep_their_order() -> None:
+    for profile in ('office', 'lulu_interior', 'prodigi_book'):
+        photos = _photos(70, seed=4, chapters=(30, 25, 15))
+        book = pl.layout_book(photos, CAT.profile(profile), A4, _opts())
+        assert _body_keys(book) == [p.photo_key for p in photos]
+
+
+def test_every_chapter_starts_on_a_new_page_after_its_chapter_page() -> None:
+    photos = _photos(70, seed=5, chapters=(30, 25, 15))
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    chapter_of = {p.photo_key: p.chapter for p in photos}
+    pages = book.pages
+    chapter_pages = [i for i, p in enumerate(pages) if p.role == 'chapter']
+    assert len(chapter_pages) == 3
+    for i in chapter_pages:
+        titles = [t.text for t in pages[i].texts if t.role == 'chapter']
+        assert titles
+        following = pages[i + 1]
+        assert following.role == 'photos'
+        chapter = chapter_of[following.slots[0].photo_key]
+        assert chapter is not None
+        assert chapter.title == titles[0]
+    for page in pages:
+        assert len({chapter_of[s.photo_key] for s in page.slots}) <= 1
+
+
+def test_the_page_count_meets_the_range_and_step_or_is_refused_for_20_to_900_photos() -> None:
+    for profile_id in ('office', 'shop_bleed', 'prodigi_book', 'lulu_interior'):
+        profile = CAT.profile(profile_id)
+        fixed = 1 + (2 if profile.cover_pages == 'first_last' else 0)
+        for n in (20, 21, 23, 24, 40, 100, 333, 900):
+            photos = _photos(n, seed=n)
+            if fixed + n < profile.min_pages:
+                with pytest.raises(pl.PrintLayoutError) as caught:
+                    pl.layout_book(photos, profile, A4, _opts())
+                assert caught.value.code == 'print_too_few_photos'
+                assert caught.value.sentence
+                continue
+            book = pl.layout_book(photos, profile, A4, _opts())
+            assert profile.page_count_ok(len(book.pages)), (profile_id, n, len(book.pages))
+            assert _body_keys(book) == [p.photo_key for p in photos]
+
+
+def test_too_few_photos_is_refused_with_its_sentence() -> None:
+    with pytest.raises(pl.PrintLayoutError) as caught:
+        _book(20)
+    assert caught.value.code == 'print_too_few_photos'
+    assert '24' in caught.value.sentence
+    with pytest.raises(pl.PrintLayoutError) as empty:
+        pl.layout_book([], CAT.profile('office'), A4, _opts())
+    assert empty.value.code == 'print_too_few_photos'
+
+
+def test_too_many_photos_for_the_page_limit_is_refused() -> None:
+    small = dataclasses.replace(CAT.profile('office'), max_pages=10)
+    with pytest.raises(pl.PrintLayoutError) as caught:
+        pl.layout_book(_photos(200), small, A4, _opts())
+    assert caught.value.code == 'print_too_many_photos'
+
+
+def _greedy_cost(planner: pl.BookPlanner) -> float:
+    """Fill every page with as many photos as the biggest template takes, the cheapest template each."""
+    total, i, prev = 0.0, 0, None
+    n = len(planner.photos)
+    while i < n:
+        count = min(max(planner.by_count), planner.run_left[i])
+        options = [
+            (
+                planner.page_cost(i, t)
+                + (pl.REPEAT_COST if t.template_id == prev and not planner.run_start[i] else 0),
+                t,
+            )
+            for t in planner.by_count[count]
+        ]
+        cost, best = min(options, key=lambda o: (o[0], o[1].template_id))
+        total, prev, i = total + cost, best.template_id, i + count
+    return total
+
+
+def test_the_programme_is_never_worse_than_a_greedy_fill() -> None:
+    for seed in range(6):
+        photos = _photos(60 + seed * 7, seed=seed, chapters=(20, 25 + seed, 15 + seed * 2))
+        planner = pl.BookPlanner(photos, CAT.profile('office'), A4, pl.load_templates())
+        cost, plan = planner.solve(None)  # type: ignore[misc]
+        assert cost <= _greedy_cost(planner) + 1e-9
+        assert [i for i, _ in plan] == sorted(i for i, _ in plan)
+
+
+def _brute(planner: pl.BookPlanner, target: int | None) -> float:
+    n = len(planner.photos)
+    best = float('inf')
+
+    def walk(i: int, pages: int, prev: str | None, cost: float) -> None:
+        nonlocal best
+        if cost >= best:
+            return
+        if i == n:
+            if target is None or pages == target:
+                best = cost
+            return
+        for count, templates in planner.by_count.items():
+            if count > planner.run_left[i]:
+                continue
+            for t in templates:
+                repeat = (
+                    pl.REPEAT_COST if t.template_id == prev and not planner.run_start[i] else 0.0
+                )
+                walk(i + count, pages + 1, t.template_id, cost + planner.page_cost(i, t) + repeat)
+
+    walk(0, 0, None, 0.0)
+    return best
+
+
+def test_the_programme_finds_the_cheapest_sequence_by_brute_force() -> None:
+    for seed in range(4):
+        photos = _photos(7, seed=seed + 40, chapters=(4, 3) if seed % 2 else ())
+        planner = pl.BookPlanner(photos, CAT.profile('office'), A4, pl.load_templates())
+        free = planner.solve(None)
+        assert free is not None
+        assert free[0] == pytest.approx(_brute(planner, None))
+        for target in range(planner.min_from[0], 8):
+            fixed = planner.solve(target)
+            assert fixed is not None
+            assert len(fixed[1]) == target
+            assert fixed[0] == pytest.approx(_brute(planner, target))
+
+
+def test_a_count_outside_the_step_is_met_by_the_nearest_valid_count() -> None:
+    profile = dataclasses.replace(CAT.profile('office'), min_pages=30, max_pages=60, page_step=4)
+    photos = _photos(40, seed=9)
+    book = pl.layout_book(photos, profile, A4, _opts())
+    assert len(book.pages) in range(30, 61, 4)
+    assert _body_keys(book) == [p.photo_key for p in photos]
+
+
+def test_every_text_lies_inside_the_safe_area() -> None:
+    texts = 0
+    only = _only(
+        'book_1_caption', 'book_1_full', 'book_title', 'book_chapter', 'book_cover', 'book_back'
+    )
+    for profile_id in ('office', 'shop_bleed', 'prodigi_book', 'lulu_interior'):
+        size = 'a5_portrait' if profile_id != 'office' else 'a4_portrait'
+        profile = dataclasses.replace(CAT.profile(profile_id), min_pages=2, page_step=1)
+        photos = _photos(30, seed=3, chapters=(10, 20))
+        book = pl.layout_book(photos, profile, CAT.page_size(size), _opts(), templates=only)
+        for page in book.pages:
+            for t in page.texts:
+                texts += 1
+                assert _inside(t.box_mm, page.frame.safe_box, 0.011), (profile_id, t.text_id)
+        assert any(t.role == 'caption' for p in book.pages for t in p.texts)
+    assert texts > 100
+
+
+def test_no_slot_puts_a_grown_face_outside_the_safe_area_or_a_slot_outside_the_bleed() -> None:
+    seen_bleed_slot = False
+    for profile_id in ('prodigi_book', 'lulu_interior', 'shop_bleed'):
+        for seed in range(3):
+            book = _book(60, profile_id, 'a4_portrait', seed=seed + 10)
+            photos = {p.photo_key: p for p in _photos(60, seed=seed + 10)}
+            for page in book.pages:
+                sx0, sy0, sx1, sy1 = page.frame.safe_box
+                bx0, by0, bx1, by1 = page.frame.bleed_box
+                for slot in page.slots:
+                    assert _inside(slot.box_mm, (bx0, by0, bx1, by1), 0.011)
+                    seen_bleed_slot |= slot.box_mm[0] < 0
+                    placed = pl.Placed(slot.box_mm, slot.crop, slot.fit, 0.0)
+                    for f in pl.faces_in_mm(photos[slot.photo_key], placed):
+                        assert _inside(f, (sx0, sy0, sx1, sy1), 0.02), (profile_id, slot.slot_id)
+    assert seen_bleed_slot
+
+
+def test_a_filled_slots_crop_has_the_slots_aspect_within_half_a_percent() -> None:
+    book = _book(70, 'lulu_interior', seed=21)
+    photos = {p.photo_key: p for p in _photos(70, seed=21)}
+    fills = 0
+    for page in book.pages:
+        for slot in page.slots:
+            if slot.fit != 'fill':
+                continue
+            fills += 1
+            s = photos[slot.photo_key].subject
+            crop_aspect = (slot.crop[2] - slot.crop[0]) / (slot.crop[3] - slot.crop[1]) * s.aspect
+            box_aspect = (slot.box_mm[2] - slot.box_mm[0]) / (slot.box_mm[3] - slot.box_mm[1])
+            assert crop_aspect == pytest.approx(box_aspect, rel=0.005)
+    assert fills > 40
+
+
+def test_a_whole_photo_is_the_full_frame_in_the_safe_part_of_its_slot() -> None:
+    wide_faces = PhotoSubject(4000, 3000, faces=((0.0, 0.3, 0.12, 0.5), (0.88, 0.3, 1.0, 0.5)))
+    photos = [pl.BookPhoto(1, wide_faces)] * 30
+    templates = [t for t in pl.load_templates() if t.template_id in {'book_1_full', 'book_title'}]
+    profile = dataclasses.replace(CAT.profile('office'), bleed_mm=3.0, min_pages=1)
+    book = pl.layout_book(photos, profile, A4, _opts(), templates=templates)
+    whole = [s for p in book.pages for s in p.slots if s.fit == 'whole']
+    assert whole
+    for slot in whole:
+        assert slot.crop == FULL_FRAME
+    assert any(w.code == 'photo_shown_whole' for w in book.warnings)
+
+
+def test_a_caption_that_would_cover_a_face_moves_to_the_other_place_or_is_dropped() -> None:
+    profile = dataclasses.replace(CAT.profile('office'), min_pages=1)
+    low_face = PhotoSubject(2100, 3000, faces=((0.4, 0.78, 0.55, 0.93),))
+    both = PhotoSubject(2100, 3000, faces=((0.4, 0.78, 0.55, 0.93), (0.4, 0.1, 0.55, 0.25)))
+    clear = PhotoSubject(2100, 3000)
+    photos = [
+        pl.BookPhoto(1, low_face, caption='low'),
+        pl.BookPhoto(2, both, caption='both'),
+        pl.BookPhoto(3, clear, caption='clear'),
+    ]
+    templates = _only('book_1_full', 'book_title')
+    book = pl.layout_book(photos, profile, A4, _opts(), templates=templates)
+    by_text = {t.text: (p, t) for p in book.pages for t in p.texts if t.role == 'caption'}
+    codes = {(w.code, w.page_id) for w in book.warnings}
+    page_low, text_low = by_text['low']
+    assert ('caption_moved', page_low.page_id) in codes
+    assert text_low.box_mm[1] < page_low.frame.safe_box[1] + 40
+    page_clear, text_clear = by_text['clear']
+    assert text_clear.box_mm[1] > page_clear.frame.safe_box[3] - 40
+    assert 'both' not in by_text
+    assert any(c == 'caption_dropped' for c, _ in codes)
+    for page in book.pages:
+        photo = {p.photo_key: p for p in photos}
+        faces = [
+            f
+            for s in page.slots
+            for f in pl.faces_in_mm(photo[s.photo_key], pl.Placed(s.box_mm, s.crop, s.fit, 0.0))
+        ]
+        for t in page.texts:
+            assert not any(pl._overlaps(t.box_mm, f) for f in faces)
+
+
+def test_captions_off_and_a_photo_without_words_put_no_caption_on_the_page() -> None:
+    photos = _photos(30, seed=2, captions=False)
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    assert not [t for p in book.pages for t in p.texts if t.role == 'caption']
+    photos = _photos(30, seed=2)
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts(captions=False))
+    assert not [t for p in book.pages for t in p.texts if t.role == 'caption']
+
+
+def test_a_caption_longer_than_its_box_is_shortened_with_a_warning() -> None:
+    long = pl.BookPhoto(1, PhotoSubject(4000, 3000), caption='x' * 300)
+    templates = _only('book_1_caption', 'book_title')
+    profile = dataclasses.replace(CAT.profile('office'), min_pages=1)
+    book = pl.layout_book([long], profile, A4, _opts(), templates=templates)
+    caption = next(t for p in book.pages for t in p.texts if t.role == 'caption')
+    assert len(caption.text) == caption.max_chars
+    assert caption.text.endswith('…')
+    assert any(w.code == 'text_shortened' for w in book.warnings)
+
+
+def test_the_title_and_chapter_pages_carry_their_words() -> None:
+    photos = _photos(40, seed=6, chapters=(20, 20))
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    title = book.pages[0]
+    assert title.role == 'title'
+    got = {t.role: t.text for t in title.texts}
+    assert got == {'title': 'Summer', 'subtitle': 'By the lake', 'date': 'June 2026'}
+    chapter = [p for p in book.pages if p.role == 'chapter'][1]
+    assert {t.role: t.text for t in chapter.texts} == {'chapter': 'Chapter 1', 'caption': 'About 1'}
+    cover = _book(60).pages[0]
+    assert [t.text for t in cover.texts] == ['Summer']
+    assert cover.slots[0].photo_key == 1
+
+
+def test_the_ladder_side_and_level_of_every_slot_follow_its_pixels_and_inches() -> None:
+    book = _book(70, 'lulu_interior', seed=31)
+    levels = set()
+    for page in book.pages:
+        for slot in page.slots:
+            assert slot.ladder_px in LADDER
+            levels.add(slot.ppi_level)
+            assert slot.ppi_level == (
+                'ok' if slot.ppi >= 299.95 else 'soft' if slot.ppi >= 149.95 else 'low'
+            )
+    assert 'ok' in levels
+
+    def tiny_page(subject: PhotoSubject) -> Slot:
+        book = pl.layout_book(
+            [pl.BookPhoto(1, subject)] * 6,
+            dataclasses.replace(CAT.profile('office'), min_pages=1),
+            A4,
+            _opts(),
+            templates=_only('book_1_full', 'book_title'),
+        )
+        return book.pages[1].slots[0]
+
+    slot = tiny_page(PhotoSubject(900, 600))
+    assert slot.ppi_level == 'low'
+    assert slot.ladder_px == 600  # the crop holds 600 pixels: the lowest rung serves them all
+    assert slot.ppi == pytest.approx(600 / (297 / 25.4), abs=0.1)
+    big = tiny_page(PhotoSubject(4000, 3000))
+    assert big.ladder_px == 3000  # a crop of 3000 pixels; the slot would take 3508 at 300 ppi
+    assert big.ppi_level == 'soft'
+    huge = tiny_page(PhotoSubject(9000, 6000))
+    assert huge.ladder_px == 3600  # 3508 pixels needed: the next rung
+    assert huge.ppi_level == 'ok'
+
+
+def test_nine_hundred_photos_lay_out_in_one_call_inside_the_page_limit() -> None:
+    book = _book(900, 'prodigi_book', seed=77)
+    assert len(book.pages) <= 300
+    assert _body_keys(book) == [p.photo_key for p in _photos(900, seed=77)]
+
+
+def test_fitted_is_the_largest_size_of_the_photos_shape_inside_a_box() -> None:
+    assert pl.fitted(2.0, (0.0, 0.0, 100.0, 100.0)) == (100.0, 50.0)
+    assert pl.fitted(0.5, (10.0, 10.0, 110.0, 60.0)) == (25.0, 50.0)
+    assert pl.fitted(1.0, (0.0, 0.0, 40.0, 40.0)) == (40.0, 40.0)

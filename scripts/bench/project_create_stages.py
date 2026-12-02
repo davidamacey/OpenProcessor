@@ -30,6 +30,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.curation._project_worker_utils import curation_api_prefix
+from scripts.lib import api_auth
 
 
 POLL_S = 0.25
@@ -84,12 +85,15 @@ def one_create(http: httpx.Client, base: str, slug: str) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--api', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--runs', type=int, default=10)
     args = parser.parse_args(argv)
     base = f'{args.api}{curation_api_prefix()}'
     prefix = f'stage-{uuid.uuid4().hex[:6]}'
     runs: list[dict[str, Any]] = []
-    with httpx.Client() as http:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api, args),
+    ) as http:
         for i in range(args.runs):
             slug = f'{prefix}-{i}'
             try:

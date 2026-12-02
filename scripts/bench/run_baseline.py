@@ -53,6 +53,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.baseline_report import (
     SCHEMA,
     BatchOutcome,
+    add_api_metrics_argument,
     compare_reports,
     failed_photos,
     frame_engine_stages,
@@ -65,6 +66,7 @@ from scripts.bench.baseline_report import (
     to_markdown,
 )
 from scripts.bench.select_baseline_set import read_manifest
+from scripts.lib import api_auth, api_auth_httpx
 
 
 STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
@@ -337,6 +339,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('manifest', type=Path)
     p.add_argument('--api-url', required=True)
+    add_api_metrics_argument(p)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     p.add_argument('--slug-prefix', required=True)
     p.add_argument('--policy', choices=('all', 'selected', 'lazy'), required=True)
@@ -414,7 +418,10 @@ def run(
     wait = {'poll': args.poll_s, 'timeout': args.timeout_s, 'sleep': sleep, 'clock': clock}
 
     with httpx.Client(
-        timeout=httpx.Timeout(3600.0), transport=transport, base_url=api_base
+        auth=api_auth_httpx.api_only(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        transport=transport,
+        base_url=api_base,
     ) as client:
         client.post('/projects', json={'slug': slug, 'display_name': slug}).raise_for_status()
         _set_policy(client, slug, args.policy, args.selected_classes)
@@ -425,7 +432,7 @@ def run(
             for start in range(0, warm, args.batch_size)
         ]
         sources = {
-            'api': (f'{args.api_url}/metrics', API_METRIC_PREFIXES),
+            'api': (args.api_metrics_url, API_METRIC_PREFIXES),
             'worker': (args.worker_metrics_url, API_METRIC_PREFIXES),
             'triton': (args.triton_metrics_url, TRITON_METRIC_PREFIXES),
             'frame_engine': (args.frame_engine_metrics_url, FRAME_ENGINE_METRIC_PREFIXES),

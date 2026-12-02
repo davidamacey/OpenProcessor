@@ -92,7 +92,7 @@ def test_the_remux_kind_is_on_its_own_media_queue_with_its_own_exclusive_group()
     kind = KINDS['library_video_remux']
     assert kind.queue == TaskQueues.MEDIA_REMUX
     assert kind.gpu_affinity == 'none'
-    assert (kind.exclusive_group, kind.exclusive_scope) == ('library_video_remux', 'video_id')
+    assert (kind.exclusive_group, kind.exclusive_scope) == ('library_video_remux', 'image_id')
     assert kind.project_scope == 'project'
     assert kind.soft_limit_s == 1800
     assert kind.hard_limit_s == 2100
@@ -133,14 +133,14 @@ def world(pg_env, bound_async_engine):
     pg = pg_env
     project = make_project(pg)
     job_id = uuid.uuid4()
-    video_key, video_id = seed_video(pg, project)
+    video_key, image_id = seed_video(pg, project)
     playable = seed_playable(pg, project, video_key, job_id=job_id)
-    ctx = FakeJobContext(project, job_id, {'video_id': str(video_id), 'mode': 'remux'})
-    return pg, project, video_key, video_id, playable, ctx
+    ctx = FakeJobContext(project, job_id, {'image_id': str(image_id), 'mode': 'remux'})
+    return pg, project, video_key, image_id, playable, ctx
 
 
-def folder_path(store: RootedStore, video_id: uuid.UUID, playable: int) -> Path:
-    key = video_keys.playable_folder(PROJECT_KEY, video_id, 'remux', playable)
+def folder_path(store: RootedStore, image_id: uuid.UUID, playable: int) -> Path:
+    key = video_keys.playable_folder(PROJECT_KEY, image_id, 'remux', playable)
     return store.local_path_for(key)
 
 
@@ -151,10 +151,10 @@ def execute(world: Any, store: RootedStore, runner: Runner) -> Any:
 
 @pytest.mark.db
 def test_a_remux_is_written_to_a_part_file_renamed_and_the_row_is_ready(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     runner = Runner()
     outcome = execute(world, store, runner)
-    folder = folder_path(store, video_id, playable)
+    folder = folder_path(store, image_id, playable)
     assert sorted(p.name for p in folder.iterdir()) == ['remux.mp4']
     assert outcome == {'bytes': 10, 'ready_s': 60.0}
     assert playable_row(pg, playable) | {} == {
@@ -169,14 +169,14 @@ def test_a_remux_is_written_to_a_part_file_renamed_and_the_row_is_ready(world, s
 def test_a_failed_run_removes_the_folder_stores_a_closed_reason_and_fails_the_job(
     world, store
 ) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     stderr = 'x.mov: Invalid data found when processing input /data/store/projects/7/secret'
     runner = Runner(ffmpeg.RunResult(1, stderr, False, False))
     with pytest.raises(JobFailedError) as failed:
         execute(world, store, runner)
     assert failed.value.code == 'unsupported_input'
     assert '/' not in str(failed.value)
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     row = playable_row(pg, playable)
     assert (row['state'], row['failure'], row['bytes']) == ('failed', 'unsupported_input', 0)
 
@@ -187,9 +187,9 @@ def test_a_null_container_fails_the_row_before_ffmpeg_starts(
 ) -> None:
     project = make_project(pg_env)
     job_id = uuid.uuid4()
-    video_key, video_id = seed_video(pg_env, project, container=None)
+    video_key, image_id = seed_video(pg_env, project, container=None)
     playable = seed_playable(pg_env, project, video_key, job_id=job_id)
-    ctx = FakeJobContext(project, job_id, {'video_id': str(video_id)})
+    ctx = FakeJobContext(project, job_id, {'image_id': str(image_id)})
     runner = Runner()
     with pytest.raises(JobFailedError):
         asyncio.run(remux.execute(ctx, project_key=PROJECT_KEY, store=store, run_ffmpeg=runner))
@@ -212,10 +212,10 @@ def test_a_missing_original_fails_the_row_as_unreadable_without_a_run(
 
 @pytest.mark.db
 def test_a_cancelled_run_ends_the_job_quietly_and_removes_the_folder(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     runner = Runner(ffmpeg.RunResult(-15, '', False, True))
     assert execute(world, store, runner) == {'cancelled': True}
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable)['failure'] == 'cancelled'
 
 
@@ -228,7 +228,7 @@ def test_a_timeout_is_stored_as_timeout(world, store) -> None:
 
 @pytest.mark.db
 def test_a_row_replaced_while_the_job_waited_is_left_alone(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
     sql(
         pg, 'UPDATE video_playables SET job_id = %s WHERE playable_key = %s', uuid.uuid4(), playable
     )
@@ -236,7 +236,7 @@ def test_a_row_replaced_while_the_job_waited_is_left_alone(world, store) -> None
     assert 'skipped' in execute(world, store, runner)
     assert runner.calls == []
     assert playable_row(pg, playable)['state'] == 'preparing'
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
 
 
 @pytest.mark.db
@@ -248,7 +248,7 @@ def test_the_runner_is_given_the_jobs_cancel_flag(world, store) -> None:
 
 @pytest.mark.db
 def test_a_remux_whose_row_was_replaced_while_it_ran_removes_its_own_folder(world, store) -> None:
-    pg, _project, _vk, video_id, playable, _ctx = world
+    pg, _project, _vk, image_id, playable, _ctx = world
 
     class Replacing(Runner):
         def __call__(self, argv: list[str], **kwargs: Any) -> ffmpeg.RunResult:
@@ -257,5 +257,5 @@ def test_a_remux_whose_row_was_replaced_while_it_ran_removes_its_own_folder(worl
             return result
 
     execute(world, store, Replacing())
-    assert not folder_path(store, video_id, playable).exists()
+    assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable) is None

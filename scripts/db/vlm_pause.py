@@ -24,6 +24,7 @@ from src.db.engine import get_sync_engine
 from src.db.repos import gpu_arbiter as arbiter_repo
 from src.db.session import sync_deployment_tx
 from src.domain import gpu_arbiter_state as state
+from src.services.projects.script_binding import bind_script_actor
 
 
 def run(action: str) -> int:
@@ -46,4 +47,5 @@ def run(action: str) -> int:
 
 
 if __name__ == '__main__':
+    bind_script_actor('vlm pause switch')
     raise SystemExit(run(sys.argv[1]) if len(sys.argv) == 2 else 2)

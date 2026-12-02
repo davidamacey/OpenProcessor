@@ -50,7 +50,12 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 #: Which encoder use makes the vectors of each space target of ``core``.
-_TARGET_USE = {Target.FRAME: 'frame', Target.ITEM: 'crop', Target.BOX: 'crop'}
+_TARGET_USE = {
+    Target.FRAME: 'frame',
+    Target.ITEM: 'crop',
+    Target.BOX: 'crop',
+    Target.VIDEO_FRAME: 'frame',
+}
 _CREATED_BY = 'core_library'
 
 
@@ -125,7 +130,11 @@ async def _swap_space(
         await spaces_repo.move_status(session, old.id, expected=Status.READY, to=Status.RETIRED)
     use = _TARGET_USE[target]
     wanted = embedding_spaces.default_space_rows(
-        record.id, frame=versions['frame'], crop=versions['crop'], created_by=_CREATED_BY
+        record.id,
+        frame=versions['frame'],
+        crop=versions['crop'],
+        created_by=_CREATED_BY,
+        video_frames=True,
     )
     new = next(row for row in wanted if row.target is target)
     again = await spaces_repo.get_space(session, record.id, target, new.space_key)
@@ -181,8 +190,10 @@ async def _align_spaces(
     encoder: CoreEncoder,
     versions: dict[str, spaces_repo.ModelVersionRow],
 ) -> None:
-    """``core``'s frame, item and box spaces are the chosen encoder's. An empty ``core`` follows
-    the setting; one with photos of the other encoder refuses the start."""
+    """``core``'s frame, item, box and video-frame spaces are the chosen encoder's. An empty ``core``
+    follows the setting; one with photos of the other encoder refuses the start. A ``core`` made before
+    the video-frame space existed has no primary one: it is added even when ``core`` holds photos, because
+    no vector of it exists that could disagree with the encoder."""
     assert record.id is not None  # a stored record
     uses = {'frame': encoder.frame, 'crop': encoder.crop}
     stale: list[tuple[Target, spaces_repo.SpaceRow | None]] = []
@@ -190,7 +201,14 @@ async def _align_spaces(
         primary = await spaces_repo.get_primary_space(session, record.id, target)
         if primary is None or primary.space_key != uses[name].space:
             stale.append((target, primary))
+    late = [(t, p) for t, p in stale if t is Target.VIDEO_FRAME and p is None]
+    stale = [s for s in stale if s not in late]
+    for target, old in late:
+        await _swap_space(session, record, target, versions, old)
+        logger.info('core_space_added', target=target.value, encoder=encoder.key)
     if not stale:
+        if late:
+            await spaces_repo.bump_config_epoch(session, record.id)
         return
     if await core_repo.project_has_photos(session, record.id):
         target, registered = stale[0]

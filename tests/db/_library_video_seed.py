@@ -1,4 +1,4 @@
-"""The library of the video plan tests (lane L-V1, chapter 4): G0a's library (2,000 videos, 500 tracks of which
+"""The library of the video plan tests (lane L-V1, chapter 4): G0a's library (2,000 videos, each a photo of the library, 500 tracks of which
 100 are embedded in a video, 200,000 points, a neighbour project that holds more of every table) and the
 rows each video read is aimed at, found in the data and not made up."""
 
@@ -44,8 +44,9 @@ def seed_video_library(conn: Any) -> VideoWorld:
     """:func:`seed_library`, then the video, track and video-along-a-track rows to aim the reads at."""
     project = seed_library(conn)
     embedded = conn.execute(
-        'SELECT v.video_key, v.video_id FROM media_tracks t JOIN library_videos v '
-        'ON v.video_key = t.video_key WHERE t.project_id = %s ORDER BY t.track_key LIMIT 1',
+        'SELECT v.video_key, ph.image_id FROM media_tracks t JOIN library_videos v '
+        'ON v.video_key = t.video_key JOIN photos ph ON ph.photo_key = v.photo_key '
+        'WHERE t.project_id = %s ORDER BY t.track_key LIMIT 1',
         (project,),
     ).fetchone()
     keys = [
@@ -56,16 +57,17 @@ def seed_video_library(conn: Any) -> VideoWorld:
         )
     ]
     covered = conn.execute(
-        'SELECT v.video_key, v.video_id, v.start_utc, v.end_utc, t.track_key '
-        'FROM library_videos v JOIN media_tracks t ON t.project_id = v.project_id '
+        'SELECT v.video_key, ph.image_id, v.start_utc, v.end_utc, t.track_key '
+        'FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key JOIN media_tracks t ON t.project_id = v.project_id '
         "AND t.source_kind = 'gpx_file' AND v.start_utc BETWEEN t.start_utc AND t.end_utc "
         'WHERE v.project_id = %s AND NOT EXISTS (SELECT 1 FROM media_tracks e WHERE e.video_key = v.video_key) '
         'ORDER BY v.video_key LIMIT 1',
         (project,),
     ).fetchone()
     lonely = conn.execute(
-        'SELECT video_id, start_utc, end_utc FROM library_videos v WHERE project_id = %s '
-        'AND start_utc IS NOT NULL AND start_utc > TIMESTAMPTZ %s ORDER BY video_key LIMIT 1',
+        'SELECT ph.image_id, v.start_utc, v.end_utc FROM library_videos v '
+        'JOIN photos ph ON ph.photo_key = v.photo_key WHERE v.project_id = %s '
+        'AND v.start_utc IS NOT NULL AND v.start_utc > TIMESTAMPTZ %s ORDER BY v.video_key LIMIT 1',
         (project, '2023-01-01'),
     ).fetchone()
     along = conn.execute(

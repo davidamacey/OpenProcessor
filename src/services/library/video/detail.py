@@ -1,4 +1,4 @@
-"""``GET {L}/videos/{video_id}``: a video's facts for the player: size as displayed, codec words, the
+"""``GET {L}/videos/{image_id}``: a video's facts for the player: size as displayed, codec words, the
 types the player tests, and the track the map uses.
 
 The codec rules are :mod:`src.domain.video_codec` (one copy); this module maps their dataclasses to the
@@ -11,10 +11,14 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import project_api_base
-from src.db.repos import library_video_reads as reads
+from src.config.video_engine import analysis_enabled
+from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
+from src.domain import video_words
+from src.domain.video_analysis import WINDOW_MAX_S, analysis_state, windows_of
 from src.domain.video_codec import ProbeSpec, VideoFacts, codec_label, display_size, probe_specs
 from src.domain.video_track_time import iso_utc
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
+from src.schemas.curation.library_video_analysis import VideoAnalysis
 from src.services.library.query import library_scope
 from src.services.library.video.track import choose_track
 
@@ -64,21 +68,49 @@ def _bitrate_bps(video: Mapping[str, Any]) -> int | None:
     return bitrate
 
 
+def build_analysis(row: dispatch_reads.AnalysisRow, *, on: bool) -> VideoAnalysis:
+    """Where a video's analysis stands, in the served words (the tile and the jobs page say the same)."""
+    started = bool(row.analysed_to_s and row.analysed_to_s > 0)
+    state = analysis_state(
+        on=on, analysed=row.analysed_at is not None, started=started, ledger_state=row.state
+    )
+    total = windows_of(row.duration_s)
+    reached = row.analysed_to_s or 0.0
+    done = total if state == 'done' else min(int(reached // WINDOW_MAX_S), total)
+    refusal = row.reason if state == 'refused' and row.reason in video_words.REFUSAL_WORDS else None
+    progress = None
+    if row.duration_s:
+        progress = 1.0 if state == 'done' else min(reached / row.duration_s, 1.0)
+    return VideoAnalysis(
+        state=state,
+        words=video_words.REFUSAL_WORDS[refusal]
+        if refusal
+        else video_words.ANALYSIS_STATE_WORDS[state],
+        progress=progress,
+        windows_done=done,
+        windows_total=total or None,
+        refusal=refusal,
+        analysed_at=None if row.analysed_at is None else row.analysed_at.isoformat(),
+        eta_words=None,
+    )
+
+
 async def read_video_detail(
-    session: AsyncSession, project_id: uuid.UUID, video_id: uuid.UUID, *, transcode_on: bool
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
     """The detail of a video, or ``None`` for a video this library does not hold. The session is inside
     ``project_tx``. ``transcode_on`` is whether the server offers a GPU transcode
     (``OP_MEDIA_TRANSCODE=nvenc``)."""
-    video = await reads.video_by_id(session, project_id, video_id)
+    video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
     policy = (await library_scope(session, project_id)).location_policy or 'store'
     choice = await choose_track(session, project_id, video, policy)
     facts = video_facts(video)
     size = display_size(facts)
+    analysis = await dispatch_reads.analysis_row(session, project_id, image_id)
     return VideoDetail(
-        video_id=str(video_id),
+        image_id=str(image_id),
         file_name=video['path'].rsplit('/', 1)[-1],
         taken_local=video['taken_local'],
         start_utc=None if video['start_utc'] is None else iso_utc(video['start_utc']),
@@ -89,8 +121,9 @@ async def read_video_detail(
         frame_rate=video['frame_rate'],
         bitrate_bps=_bitrate_bps(video),
         codec_label=codec_label(facts),
-        file_path=f'{project_api_base()}/library/videos/{video_id}/file',
+        file_path=f'{project_api_base()}/library/videos/{image_id}/file',
         probe_types=[probe_type(s) for s in probe_specs(facts, transcode_on)],
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,
+        analysis=None if analysis is None else build_analysis(analysis, on=analysis_enabled()),
     )

@@ -393,5 +393,6 @@ def test_the_row_size_is_the_logical_size_of_the_stored_values(world: World) -> 
         "SELECT sum(bytes) FROM project_data_sizes WHERE kind = 'text_lines' AND project_id = %s",
         world.a,
     ).fetchone()[0]
-    # 8+16+8+8+4+2 fixed, 3000 bytes of text, no raw text, a 4-element box, no polygon, 3 reals, no language
-    assert kept == 8 + 16 + 8 + 8 + 4 + 2 + 3000 + 16 + 12
+    # 8+16+8+8+4+2 fixed, 3000 bytes of text, no raw text, a 4-element box, no polygon, 3 reals, no language,
+    # and the 8 bytes of the video frame key (a bigint, counted whether or not it is null)
+    assert kept == 8 + 16 + 8 + 8 + 4 + 2 + 3000 + 16 + 12 + 8

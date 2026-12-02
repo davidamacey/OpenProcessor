@@ -1,0 +1,70 @@
+# Shared by test.sh and screens.sh (sourced, never run): the environment, the Gradle call, and the counts.
+# On the Mac build host tools/mac_build.sh sets OP_BUILD_ROOT, OP_RESULTS_DIR, TMPDIR and CARGO_TARGET_DIR; the
+# Gradle home and the emulator's home go inside OP_BUILD_ROOT, so the build host's cleanup removes them.
+# shellcheck shell=bash
+
+ANDROID_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+OP_RESULTS_DIR=${OP_RESULTS_DIR:-$ANDROID_DIR/.results}
+mkdir -p "$OP_RESULTS_DIR"
+export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
+export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}
+if [[ -n ${OP_BUILD_ROOT:-} ]]; then
+  export GRADLE_USER_HOME=${GRADLE_USER_HOME:-$OP_BUILD_ROOT/.gradle}
+  export ANDROID_USER_HOME=${ANDROID_USER_HOME:-$OP_BUILD_ROOT/.android}
+fi
+# Gradle needs a JDK with a compiler (javac); a JRE alone is refused. Take JAVA_HOME if it has one, else the Mac's
+# JDK 21, else one Gradle's toolchain download left in ~/.gradle/jdks.
+find_jdk() {
+  local candidate
+  for candidate in "${JAVA_HOME:-}" "$( /usr/libexec/java_home -v 21 2>/dev/null || true)" "$HOME"/.gradle/jdks/*; do
+    if [[ -n $candidate && -x $candidate/bin/javac ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+JAVA_HOME=$(find_jdk) || {
+  echo "error: no JDK with javac (set JAVA_HOME, or unpack a JDK 21 under ~/.gradle/jdks)" >&2
+  exit 3
+}
+export JAVA_HOME
+export PATH="$JAVA_HOME/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+say() { echo "== $*"; }
+die() {
+  echo "error: $*" >&2
+  exit "${2:-1}"
+}
+
+# gradle <args...>: the wrapper, under nice, with a ceiling on the run (OP_GRADLE_TIMEOUT_S, default 1500).
+gradle() {
+  (cd "$ANDROID_DIR" && nice -n 19 timeout "${OP_GRADLE_TIMEOUT_S:-1500}" ./gradlew --console=plain --no-daemon --max-workers=4 "$@")
+}
+
+# The native core and its Kotlin bindings (scripts/build_core.sh, lane PC17) must exist before anything compiles.
+ensure_core() {
+  if [[ ! -d $ANDROID_DIR/core/generated/kotlin ]]; then
+    say "core"
+    "$ANDROID_DIR/scripts/build_core.sh"
+  fi
+}
+
+# summarise <label> <results dir>: counts from the JUnit XML files; fails unless something ran, nothing failed
+# and nothing was skipped (a skipped test is a test that did not prove anything).
+summarise() {
+  local label=$1 dir=$2 total=0 failed=0 skipped=0 t f s file
+  [[ -d $dir ]] || die "no test results in $dir" 6
+  for file in "$dir"/*.xml; do
+    [[ -e $file ]] || continue
+    t=$(grep -o 'tests="[0-9]*"' "$file" | head -1 | tr -dc 0-9)
+    f=$(grep -o 'failures="[0-9]*"' "$file" | head -1 | tr -dc 0-9)
+    f=$((${f:-0} + $(grep -o 'errors="[0-9]*"' "$file" | head -1 | tr -dc 0-9)))
+    s=$(grep -o 'skipped="[0-9]*"' "$file" | head -1 | tr -dc 0-9)
+    total=$((total + ${t:-0}))
+    failed=$((failed + f))
+    skipped=$((skipped + ${s:-0}))
+  done
+  echo "$label: total $total, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
+  [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
+}

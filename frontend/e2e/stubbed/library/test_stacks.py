@@ -103,6 +103,16 @@ def test_stacks_are_listed_with_the_served_size_and_say_only_when_you_chose_the_
     expect(cards.nth(1)).not_to_contain_text('Top photo chosen')
 
 
+def test_each_stack_card_says_the_served_reason(stub, page, app_url):
+    data = serve_stacks(stub)
+    edited = data.first()
+    edited.reason, edited.reason_label = 'edited_copy', 'Edited copy'
+    _open(page, app_url, STACKS_URL, 'stack-card')
+    cards = page.get_by_test_id('stack-card')
+    expect(cards.first.get_by_test_id('stack-reason')).to_have_text('Edited copy')
+    expect(cards.nth(1).get_by_test_id('stack-reason')).to_have_text('Near copies')
+
+
 def test_more_stacks_are_read_by_cursor(stub, page, app_url):
     serve_stacks(stub, n_stacks=75)
     _open(page, app_url, STACKS_URL, 'stack-card')
@@ -156,6 +166,13 @@ def test_a_stack_shows_its_members_best_first_with_the_served_reasons(stub, page
     expect(members.nth(1).get_by_test_id('make-top')).to_have_attribute(
         'aria-label', 'Make this the top, photo 2 of 3'
     )
+
+
+def test_a_stack_says_the_served_reason_it_was_made(stub, page, app_url):
+    data = serve_stacks(stub)
+    data.first().reason, data.first().reason_label = 'edited_copy', 'Edited copy'
+    _open(page, app_url, f'{STACKS_URL}/{data.first().group_id}', 'stack-member')
+    expect(page.get_by_test_id('stack-screen')).to_contain_text('Edited copy.')
 
 
 def test_making_another_photo_the_top_is_written_against_the_revision(stub, page, app_url):

@@ -257,9 +257,11 @@ def without_vector_sql(level: str, vector_table: str) -> str:
     source, subject = (
         ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
     )
+    # a video joins no stack or burst: its poster vector is for search and meanings (fact 15)
+    stills = " AND s.media_kind = 'photo'" if level == 'image' else ''
     vec = checked_table(vector_table)
     return (
-        f'SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
+        f'SELECT 1 FROM {source} WHERE s.project_id = :project{stills} '  # nosec B608 - validated table name, bound values
         f'AND (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject} LIMIT 1) IS NULL LIMIT :cap'
     )
 
@@ -473,6 +475,8 @@ class GroupToWrite:
     min_cosine_to_rep: float
     auto_top_key: int | None = None
     """The stored automatic top of a group carried unchanged into a new run; ``None``: not ranked."""
+    reason: str = 'near_copy'
+    """Why the group is a stack (``STACK_REASONS``): carried unchanged with an untouched group."""
 
 
 async def write_groups(
@@ -500,6 +504,7 @@ async def write_groups(
                         'min_edge_cosine': g.min_edge_cosine,
                         'min_cosine_to_rep': g.min_cosine_to_rep,
                         'auto_top_key': g.auto_top_key,
+                        'reason': g.reason,
                     }
                     for gid, g in chunk
                 ]
@@ -530,6 +535,7 @@ class StoredGroup:
     min_edge_cosine: float
     min_cosine_to_rep: float
     auto_top_key: int | None = None
+    reason: str = 'near_copy'
 
 
 async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) -> list[StoredGroup]:
@@ -552,7 +558,7 @@ async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) ->
     return [
         StoredGroup(
             g.lineage_id, g.representative_id, tuple(sorted(members[gid])), members[gid],
-            float(g.min_edge_cosine), float(g.min_cosine_to_rep), g.auto_top_key,
+            float(g.min_edge_cosine), float(g.min_cosine_to_rep), g.auto_top_key, g.reason,
         )
         for gid, g in by_id.items()
     ]  # fmt: skip

@@ -43,7 +43,7 @@ const env = (over: Partial<ProbeEnv> = {}): ProbeEnv => ({
 });
 
 const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
-  video_id: 'v1',
+  image_id: 'v1',
   file_name: 'walk.mp4',
   taken_local: null,
   start_utc: null,
@@ -58,6 +58,14 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   probe_types: [probe({ key: 'original' })],
   has_track: true,
   track_id: 't1',
+  analysis: null,
+  poster_url: null,
+  storyboard_url: null,
+  captions: [],
+  trim: null,
+  highlight: null,
+  objects: [],
+  transcript: { state: 'none', words: '' },
   ...over,
 });
 
@@ -96,6 +104,7 @@ function make(
 ): PlaybackController {
   return new PlaybackController({
     video,
+    imageId: 'v1',
     api: { get: r.get, post: r.post },
     env: probeEnv,
     player: () => ({ reload: r.reload }),

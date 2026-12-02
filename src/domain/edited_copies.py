@@ -1,0 +1,87 @@
+"""The edited-copy rule: an edit made in another app stacked with its unedited original.
+
+A photo is the edit of another when the two were taken within :data:`WINDOW_SECONDS` seconds with the
+same camera, the edit carries the tag of an editing program (``photo_capture.software``, the EXIF
+``Software`` tag or XMP ``CreatorTool``), the other carries none or the camera's own, and the two
+image vectors have a cosine at or above the cut of the library's encoder. A burst (same time, same camera,
+same software) is never a pair: only the edit looks for an original, and it joins the one candidate it
+matches best, so the edit of burst frame k never stacks with frame k + 1.
+
+The cut is measured per encoder (``scripts/bench/library_eval_completeness.py --row edited``, then
+``--cosines <file>`` on one encoder's pair, own-frame and unrelated cosines gives the cut and refuses when
+no cut keeps 0.95 of the pairs above every unrelated pair). A library whose encoder has no entry in
+:data:`EDITED_COPY_CUT_BY_ENCODER` is not scanned: the pass refuses instead of guessing a cut.
+Nothing here reads the database.
+"""
+
+from __future__ import annotations
+
+import re
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+NEAR_COPY: Final = 'near_copy'
+EDITED_COPY: Final = 'edited_copy'
+WINDOW_SECONDS: Final = 2
+
+EDITED_COPY_CUT_BY_ENCODER: Final[Mapping[str, float]] = MappingProxyType({})
+"""The image-vector cosine at or above which an edit and its original are one stack, per encoder name
+(``pe``, ``mobileclip``; ``src/services/core_encoder.py``). Filled from the measurement of the
+``edited`` row on each encoder; empty until then, so every pass refuses."""
+
+_VERSION_ONLY: Final = re.compile(r'^\d+(\.\d+)*$')
+_VERSION_WORD: Final = re.compile(r'^(ver(sion)?\.?\s*|v)\s*\d', re.IGNORECASE)
+_FIRMWARE_CODE: Final = re.compile(r'^(?=[A-Z0-9]*\d)[A-Z0-9]{5,}$')
+
+
+class EditedCopyCutMissingError(LookupError):
+    """The encoder has no measured edited-copy cut, so the pass does not run."""
+
+
+def edited_copy_cut(encoder: str, table: Mapping[str, float] | None = None) -> float:
+    """The cut of ``encoder``.
+
+    Raises:
+        EditedCopyCutMissingError: ``encoder`` has no entry (fail closed).
+    """
+    cuts = EDITED_COPY_CUT_BY_ENCODER if table is None else table
+    try:
+        return cuts[encoder]
+    except KeyError:
+        msg = f'no edited-copy cut is measured for the encoder {encoder!r}'
+        raise EditedCopyCutMissingError(msg) from None
+
+
+def is_unedited(software: str | None, model: str | None) -> bool:
+    """``True`` when ``software`` is no tag or the camera's own: an OS version (``17.1.2``), a firmware
+    version (``Ver.1.10``, ``v1.0.3``), a firmware code (``G991BXXU5CVL1``) or a text holding the camera
+    model or the word firmware. Any other text is the name of a program that edited the file."""
+    text = (software or '').strip()
+    if not text:
+        return True
+    if _VERSION_ONLY.match(text) or _VERSION_WORD.match(text) or _FIRMWARE_CODE.match(text):
+        return True
+    lowered = text.lower()
+    own = (model or '').strip().lower()
+    return 'firmware' in lowered or (len(own) >= 3 and own in lowered)
+
+
+def is_edit_of(edit_software: str | None, original_software: str | None, model: str | None) -> bool:
+    """``True`` when the first tag is an editing program's and the second is no tag or the camera's own.
+    Two edited tags, two unedited ones or equal tags are not a pair: neither side is then the original."""
+    if edit_software == original_software:
+        return False
+    return not is_unedited(edit_software, model) and is_unedited(original_software, model)
+
+
+def best_original(candidates: Iterable[tuple[int, float]], cut: float) -> tuple[int, float] | None:
+    """The candidate ``(photo_key, cosine)`` with the highest cosine at or above ``cut``, the lowest key
+    on a tie; ``None`` when none reaches the cut."""
+    reaching = [c for c in candidates if c[1] >= cut]
+    if not reaching:
+        return None
+    return min(reaching, key=lambda c: (-c[1], c[0]))

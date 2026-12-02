@@ -18,11 +18,19 @@ import argparse
 import json
 import os
 import statistics
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
@@ -103,6 +111,7 @@ def bands(pages: list[dict[str, Any]], band: int) -> list[dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--project', required=True)
     parser.add_argument('--depth', type=int, default=10_000)
     parser.add_argument('--limit', type=int, default=100)
@@ -113,7 +122,7 @@ def main() -> None:
     args = parser.parse_args()
     extra = dict(p.split('=', 1) for p in args.param)
     report: dict[str, Any] = {'api': args.api, 'project': args.project, 'depth': args.depth}
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=300) as client:
         for name in args.route or ['crops']:
             path, rows_key, fixed = ROUTES[name]
             url = f'{args.api}{PREFIX}/projects/{args.project}/{path}'

@@ -9,21 +9,24 @@ and :data:`MAX_CONDITIONS` conditions in all.
 
 A ``person`` condition whose value is exactly ``['forgotten']`` (what the erasure runner writes when
 the person it named is forgotten) is accepted whether or not the people family is served, and
-matches nothing. A field marked ``semantic`` (a meaning search) is refused in a ``smart_album``: its
-result is not a stable set; a ``saved_search`` may hold it.
+matches nothing. A field marked ``semantic`` (a meaning search) is refused in every kind but a
+``saved_search``: its result is not a stable set. A saved search holds at most one, directly in a rule
+that matches ``all``, and it is read by the search route only (:func:`split_meaning`), never compiled.
 """
 
 from __future__ import annotations
 
+import json
 import math
 from typing import TYPE_CHECKING, Any
 
-from src.domain.library_filter import parse_local
+from src.domain.library_filter import parse_local, set_fields
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
+    from src.domain.library_filter import LibraryFilterSpec
     from src.domain.library_rules_schema import RuleFieldSpecRow
 
 RULE_VERSION = 'library_rule/1'
@@ -33,6 +36,12 @@ MATCHES = ('all', 'any', 'none')
 FORGOTTEN = 'forgotten'
 """The value word of a person condition whose person was forgotten: it matches no photo."""
 PERSON_FIELD = 'person'
+
+MEANING_FIELD = 'meaning'
+MEANING_MATCHES = 'matches'
+MEANING_LIKE = 'like_photo'
+SAVED_SEARCH_SENTENCE = 'open this saved search from search'
+"""What a list says when it is asked to run a saved search as a smart album."""
 
 _CONDITION_KEYS = frozenset({'field', 'op', 'value'})
 
@@ -113,7 +122,7 @@ def _check_condition(
     if row is None:
         msg = f'unknown field {field!r}'
         raise RuleError(msg, _at(path, 'field'))
-    if row.semantic and kind == 'smart_album':
+    if row.semantic and kind != 'saved_search':
         msg = f'{field} is a meaning search: only a saved search may hold it'
         raise RuleError(msg, _at(path, 'field'))
     if op not in row.operators:
@@ -161,14 +170,39 @@ def _walk(
         _check_condition(item, fields, kind, at)
 
 
+def _check_meaning(rule: Mapping[str, Any], fields: Mapping[str, RuleFieldSpecRow]) -> None:
+    """A saved search's meaning search is one condition of the top of an ``all`` rule: the search route
+    ranks by it and filters by the rest, which only an AND can mean."""
+
+    def semantic(item: Mapping[str, Any]) -> bool:
+        row = fields.get(item['field'])
+        return row is not None and row.semantic
+
+    total = sum(1 for c in conditions(rule) if semantic(c))
+    top = [i for i, c in enumerate(rule['rules']) if 'group' not in c and semantic(c)]
+    if total == 0:
+        return
+    if total > 1:
+        msg = 'a saved search holds one meaning search'
+        raise RuleError(msg, 'rules')
+    if not top:
+        msg = 'the meaning search sits directly in the rule, not in a group'
+        raise RuleError(msg, 'rules')
+    if rule['match'] != 'all':
+        msg = 'a rule with a meaning search matches all of its conditions'
+        raise RuleError(msg, 'match')
+
+
 def validate_rule(rule: Any, fields: Mapping[str, RuleFieldSpecRow], *, kind: str) -> None:
     """Check ``rule`` against the served ``fields`` (by name) for a row of ``kind``
-    (``smart_album`` or ``saved_search``).
+    (``smart_album``, ``saved_search`` or ``calendar_album``).
 
     Raises:
         RuleError: the first fault, with its JSON path (``rules[1].group.rules[0].value``).
     """
     _walk(rule, fields, kind, '', 1, [0])
+    if kind == 'saved_search':
+        _check_meaning(rule, fields)
 
 
 def conditions(rule: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
@@ -190,15 +224,96 @@ def values_of(rule: Mapping[str, Any], field: str) -> list[str]:
     return out
 
 
+def holds_meaning(rule: Mapping[str, Any]) -> bool:
+    """Whether a valid ``rule`` holds a meaning search (then it is a search, not a set of photos SQL can name)."""
+    return any(c['field'] == MEANING_FIELD for c in conditions(rule))
+
+
+def split_meaning(rule: Mapping[str, Any]) -> tuple[Mapping[str, Any], dict[str, Any] | None]:
+    """The meaning condition of a valid saved-search ``rule`` and the rest of the rule (``None`` when
+    nothing else is left).
+
+    Raises:
+        ValueError: ``rule`` holds no meaning search.
+    """
+    kept = [c for c in rule['rules'] if 'group' in c or c['field'] != MEANING_FIELD]
+    found = [c for c in rule['rules'] if 'group' not in c and c['field'] == MEANING_FIELD]
+    if not found:
+        msg = 'the rule holds no meaning search'
+        raise ValueError(msg)
+    return found[0], ({'match': rule['match'], 'rules': kept} if kept else None)
+
+
+# a filter term -> (rule field, operator): what a saved search keeps of the search's filter; the
+# operator is the one the family's clause runs, so the rule lists what the filter listed
+_FILTER_CONDITIONS: tuple[tuple[str, str, str], ...] = (
+    ('on_this_day', 'on_this_day', 'is'),
+    ('class_name', 'class_name', 'contains_all'),
+    ('place', 'place', 'contains_any'),
+    ('camera_model', 'camera_model', 'in'),
+    ('lens_model', 'lens_model', 'in'),
+    ('keyword', 'keyword', 'contains_all'),
+    ('favourite', 'favourite', 'is'),
+    ('has_location', 'has_location', 'is'),
+    ('text', 'text', 'matches'),
+    ('person', 'person', 'contains_all'),
+    ('person_any', 'person', 'contains_any'),
+    ('event', 'event', 'in'),
+    ('trip', 'trip', 'in'),
+)
+_FILTER_KEPT = frozenset(
+    {'taken_from', 'taken_to', 'pick', 'rule', *(term for term, _f, _o in _FILTER_CONDITIONS)}
+)
+
+
+def conditions_of_filter(f: LibraryFilterSpec) -> list[dict[str, Any]]:
+    """The rule conditions that list what the filter ``f`` lists, in a fixed order; a ``rule`` term is kept as
+    one group.
+
+    Raises:
+        ValueError: a term the grammar cannot say (named), so a saved search never keeps less than was searched.
+    """
+    refused = sorted(set_fields(f) - _FILTER_KEPT - {'visibility'})
+    if f.visibility != 'default':
+        refused = sorted({*refused, 'visibility'})
+    if refused:
+        msg = f'these filter terms cannot be kept in a saved search: {", ".join(refused)}'
+        raise ValueError(msg)
+    out: list[dict[str, Any]] = []
+    if f.taken_from is not None or f.taken_to is not None:
+        out.append(
+            {'field': 'taken_at', 'op': 'between', 'value': [f.taken_from or '', f.taken_to or '']}
+        )
+    for term, field, op in _FILTER_CONDITIONS:
+        value = getattr(f, term)
+        if value is None or value == () or (term == 'text' and not value.strip()):
+            continue
+        out.append(
+            {'field': field, 'op': op, 'value': list(value) if isinstance(value, tuple) else value}
+        )
+    if f.pick is not None:
+        out.append({'field': 'pick', 'op': 'in', 'value': [f.pick]})
+    if f.rule is not None:
+        out.append({'group': json.loads(f.rule)})
+    return out
+
+
 __all__ = [
     'FORGOTTEN',
     'MATCHES',
     'MAX_CONDITIONS',
     'MAX_DEPTH',
+    'MEANING_FIELD',
+    'MEANING_LIKE',
+    'MEANING_MATCHES',
     'RULE_VERSION',
+    'SAVED_SEARCH_SENTENCE',
     'RuleError',
     'conditions',
+    'conditions_of_filter',
+    'holds_meaning',
     'is_forgotten',
+    'split_meaning',
     'validate_rule',
     'values_of',
 ]

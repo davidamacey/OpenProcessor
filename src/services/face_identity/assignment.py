@@ -42,6 +42,7 @@ from src.services.face_identity.grouping import (
 )
 from src.services.jobs.bound import bound_job_project
 from src.services.library.exclusion_sweep import inherit_candidates
+from src.services.library.people import face_switch
 
 
 if TYPE_CHECKING:
@@ -171,6 +172,8 @@ async def run_assign_job(ctx: JobContext) -> dict[str, int]:
     totals = {'photos': 0, 'faces': 0, 'accepted': 0, 'questioned': 0, 'skipped': 0}
     after = 0
     async with bound_job_project(ctx) as project:
+        if not face_switch.faces_on(await face_switch.library_values(project)):
+            return totals  # recognition is off for this library: no face is placed, whoever started the job
         while not ctx.cancelled():
             async with ctx.session() as session:
                 keys = await repo.pending_photos(

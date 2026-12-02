@@ -142,7 +142,7 @@ impl PartSink for UploadSink {
             photos: staged.iter().map(|s| s.photo.clone()).collect(),
         };
         let started = Instant::now();
-        let outcome = self.py.uploaded(&request).await;
+        let outcome = self.py.uploaded(&request, &end.grant.forward).await;
         self.metrics.observe_uploaded_call(started.elapsed());
         self.metrics.upload_finished(match &outcome {
             Ok(_) => "ok",

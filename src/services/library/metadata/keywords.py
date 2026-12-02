@@ -21,6 +21,8 @@ from src.db.repos.entities import (
     entity_keys_by_id,
     keyword_key_by_name,
     keyword_subtree,
+    lock_entities,
+    lock_keyword_name,
 )
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.search_copy import CHUNK
@@ -219,39 +221,89 @@ async def ensure_path(project: uuid.UUID, path: str) -> repo.KeywordRow:
     return row
 
 
-async def patch_keyword(
-    project: uuid.UUID, keyword_id: str, *, name: str | None, parent_id: str | None, move: bool
-) -> Keyword:
-    """Rename and/or move (``move``: ``parent_id`` is given, ``None`` meaning the top level). The
-    keyword and its subtree are locked together (their paths follow); a move under itself or a
-    descendant is refused."""
-    async with async_session_factory()() as session, project_tx(session, project):
+LOCK_ROUNDS = 3
+"""Times a rename takes its lock set again when the subtree grew while it waited for the locks."""
+
+
+async def _locked_subtree(
+    session: AsyncSession, row: repo.KeywordRow, new_parent: repo.KeywordRow | None
+) -> list[int]:
+    """The keyword and everything below it, locked with the new parent in one ascending call
+    (rank 4, the order every writer takes), then read again under the locks: a child a concurrent
+    writer added or moved in while this one waited is locked in the next round, so the subtree this
+    returns is the one the claim will refold."""
+    for _ in range(LOCK_ROUNDS):
+        subtree = await keyword_subtree(session, [row.entity_key])
+        wanted = set(subtree) | ({new_parent.entity_key} if new_parent is not None else set())
+        held = set(await lock_entities(session, wanted))
+        again = await keyword_subtree(session, [row.entity_key])
+        if set(again) <= held:
+            return again
+    raise rejection(
+        409, 'revision_conflict', f'keyword {row.path} is being changed, repeat the call'
+    )
+
+
+def _patch_builder_for(
+    project: uuid.UUID, keyword_id: str, name: str | None, parent_id: str | None, *, move: bool
+) -> human.GalleryBuilderFor:
+    """The rename or move, decided inside the writing transaction: the keyword is read, its subtree
+    locked, and the cycle and the name checked under those locks, so two renames to one name cannot
+    both pass (the loser is ``KeywordExistsError``, naming the keyword that holds the name)."""
+
+    async def make(session: AsyncSession, op_id: str) -> human.GalleryBuilder:
         row = await _row(session, project, keyword_id)
         new_parent = None
         if move and parent_id is not None:
             new_parent = await _row(session, project, parent_id)
-        subtree = await keyword_subtree(session, [row.entity_key])
-    if new_parent is not None and new_parent.entity_key in subtree:
-        raise rejection(422, 'validation_failed', 'a keyword cannot move under itself')
-    new_name = row.name if name is None else _name(name)
-    target = row.parent_id if not move else (None if new_parent is None else new_parent.entity_id)
-
-    async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
-        parent_uuid = None if target is None else uuid.UUID(target)
+        subtree = await _locked_subtree(session, row, new_parent)
+        if new_parent is not None and new_parent.entity_key in subtree:
+            raise rejection(422, 'validation_failed', 'a keyword cannot move under itself')
+        new_name = (row.name or '') if name is None else _name(name)
+        if move:
+            target_key = None if new_parent is None else new_parent.entity_key
+            target_id = None if new_parent is None else new_parent.entity_id
+        else:
+            target_key, target_id = row.parent_key, row.parent_id
+        name_key = entity_name_key(new_name)
+        await lock_keyword_name(session, project, name_key, target_key)
+        holder = await keyword_key_by_name(session, project, name_key, target_key)
+        if holder is not None and holder != row.entity_key:
+            found = (await repo.keyword_rows(session, [holder])).get(holder)
+            raise human.KeywordExistsError(None if found is None else found.entity_id)
+        parent_uuid = None if target_id is None else uuid.UUID(target_id)
         return lambda _seen: [
-            entity_named(
-                row.entity_key, name=new_name or '', parent_entity_id=parent_uuid, op_id=op_id
-            )
+            entity_named(row.entity_key, name=new_name, parent_entity_id=parent_uuid, op_id=op_id)
         ]
 
-    await human.run_gallery_one(
+    return make
+
+
+async def patch_keyword(
+    project: uuid.UUID, keyword_id: str, *, name: str | None, parent_id: str | None, move: bool
+) -> Keyword:
+    """Rename and/or move (``move``: ``parent_id`` is given, ``None`` meaning the top level), in one
+    transaction: the keyword and its subtree are locked together (their paths follow), a move under
+    itself or a descendant is refused (422), and a name taken under the target parent is
+    ``KeywordExistsError``. One claim and the refold of the subtree's rows are written; no photo's
+    membership is touched (the search copy of the tagged photos follows, in the same transaction)."""
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            key = (await entity_keys_by_id(session, project, [keyword_id])).get(keyword_id)
+    except ValueError:
+        key = None
+    if key is None:
+        raise rejection(404, 'not_found', f'no keyword {keyword_id}')
+    done = await human.run_gallery_one(
         project,
         kind='keyword_edit',
-        params={'keyword': keyword_id, 'name': name, 'parent_id': target},
-        subjects=human.GallerySubjects(entity_keys=tuple(subtree)),
-        build_for=make,
+        params={'keyword': keyword_id, 'name': name, 'parent_id': parent_id, 'move': move},
+        subjects=human.GallerySubjects(entity_keys=(key,)),
+        build_for=_patch_builder_for(project, keyword_id, name, parent_id, move=move),
     )
-    return await read_keyword(project, row.entity_key)
+    if done.status == 'missing':
+        raise rejection(404, 'not_found', f'no keyword {keyword_id}')
+    return await read_keyword(project, key)
 
 
 async def _all_photos(session: AsyncSession, keys: Sequence[int]) -> list[int]:
@@ -304,6 +356,29 @@ async def delete_keyword(project: uuid.UUID, keyword_id: str) -> Keyword:
 # --- tagging ----------------------------------------------------------------------------------
 
 
+def tag_builder_for(
+    keys: Sequence[int], added: Sequence[int], removed: Sequence[int]
+) -> human.GalleryBuilderFor:
+    """The builder of a tag act: each chunk of ``keys`` gets a ``member_added`` claim for every keyword (entity key) of
+    ``added`` and a ``member_removed`` for every one of ``removed``. ``tag_photos`` writes it as its own operation; a
+    caller that writes it inside an operation of its own (a rule's run) passes it to ``write_gallery_chunk``."""
+
+    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
+        drafts: list[ClaimDraft] = []
+        for key in page:
+            drafts += [
+                member_added(entity, photo_key=key, photo_id=ids[key], op_id=op_id)
+                for entity in added
+            ]
+            drafts += [
+                member_removed(entity, photo_key=key, photo_id=ids[key], op_id=op_id)
+                for entity in removed
+            ]
+        return drafts
+
+    return paged_builder_for(sorted(set(keys)), _image_ids, claims)
+
+
 @dataclass(frozen=True)
 class TagOutcome:
     op_id: str
@@ -324,27 +399,16 @@ async def tag_photos(
     added = [await ensure_path(project, path) for path in add]
     removed = []
     for path in remove:
-        found = await _find_path(project, path)
+        found = await find_path(project, path)
         if found is not None:
             removed.append(found)
     entity_keys = sorted({r.entity_key for r in (*added, *removed)})
 
-    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
-        drafts: list[ClaimDraft] = []
-        for key in page:
-            drafts += [
-                member_added(r.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
-                for r in added
-            ]
-            drafts += [
-                member_removed(r.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
-                for r in removed
-            ]
-        return drafts
-
     keys = sorted(set(photo_keys))
     params = {'add': list(add), 'remove': list(remove)}
-    build_for = paged_builder_for(keys, _image_ids, claims)
+    build_for = tag_builder_for(
+        keys, [r.entity_key for r in added], [r.entity_key for r in removed]
+    )
     if op_id is None:
         act = await human.run_gallery_act(
             project,
@@ -366,7 +430,8 @@ async def tag_photos(
     return TagOutcome(str(act.op_id), act.written, len(act.missing.photo_keys))
 
 
-async def _find_path(project: uuid.UUID, path: str) -> repo.KeywordRow | None:
+async def find_path(project: uuid.UUID, path: str) -> repo.KeywordRow | None:
+    """The visible keyword at ``path``, or ``None`` (nothing is created)."""
     parent_id: str | None = None
     row = None
     for raw in split_path(path):

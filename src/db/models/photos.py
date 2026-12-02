@@ -29,10 +29,14 @@ from sqlalchemy.types import REAL
 
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
-from src.db.types import EMPTY_ARRAY, NOW, check, in_list
+from src.db.types import EMPTY_ARRAY, NOW, Xid8, check, in_list
 
 
 SOURCE_STATES = ('present', 'moved', 'missing')
+PHOTO_PROJECTIONS = ('equirectangular',)
+"""The projections a file's metadata names for a 360 photo (the ``GPano`` ``ProjectionType`` value)."""
+MEDIA_KINDS = ('photo', 'video')
+"""What a ``photos`` row holds: a picture, or a video registered as a library item (chapter 14)."""
 PROVENANCE_KINDS = ('import', 'combine')
 LABEL_STATES = ('labeled', 'negative', 'unlabeled')
 
@@ -58,6 +62,7 @@ class Photo(Base):
         check('height', 'height > 0'),
         check('frame', 'frame BETWEEN 1 AND 8'),
         check('source_state', in_list('source_state', SOURCE_STATES)),
+        check('media_kind', in_list('media_kind', MEDIA_KINDS)),
     )
 
     photo_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -81,6 +86,13 @@ class Photo(Base):
     ingest_request_id: Mapped[str | None]
     client_metadata: Mapped[Any | None] = mapped_column(JSONB)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    checked_at: Mapped[dt.datetime | None]
+    """The last checksum check of the original (the nightly health job); ``NULL``: never checked."""
+    added_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
+    """The transaction that stored the photo: the rules walk photos by ``(added_xid, photo_key)``."""
+    media_kind: Mapped[str] = mapped_column(server_default='photo')
+    """``video`` for a video registered as a library item; its stream facts are in ``library_videos`` by
+    ``photo_key``. Written once at registration; ``photo_state.media_kind`` is folded from it."""
 
 
 Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
@@ -92,6 +104,22 @@ Index(
     postgresql_where=text('source_identifier IS NOT NULL'),
 )
 Index('ix_photos_storage_key', Photo.project_id, Photo.storage_key, Photo.photo_key)
+# F1 to F3 (chapter 9, lane L-FT): the folder tree. A folder is a prefix of ``storage_key`` and the database
+# collation is linguistic, so every folder read compares ``storage_key COLLATE "C"`` over this index. The
+# migration (``schema_0031.indexes``) builds ``storage_key COLLATE "C"`` as a collated column, not an
+# expression, so a count is an index-only scan. The model lists the plain column because Alembic's
+# reflection returns a collated column as its plain name and would report the collation as a difference;
+# ``tests/db/test_library9_schema.py`` reads ``pg_index.indcollation`` instead.
+Index('ix_photos_storage_key_c', Photo.project_id, Photo.storage_key, Photo.photo_key)
+# A3 (lane L-RU): the pipeline triggers' cursor walk, photos after an ``(added_xid, photo_key)`` cursor
+Index('ix_photos_added_xid', Photo.project_id, Photo.added_xid, Photo.photo_key)
+# H1 (lane L-HR): the next photos to check, never-checked first
+Index(
+    'ix_photos_checked',
+    Photo.project_id,
+    Photo.checked_at.asc().nulls_first(),
+    Photo.photo_key,
+)
 Index(
     'ix_photos_run_tag',
     Photo.project_id,
@@ -164,6 +192,7 @@ class PhotoCapture(Base):
     __table_args__ = (
         fk_index('photo_capture', 'project_id'),
         check('position_pair', '(lat IS NULL) = (lon IS NULL)'),
+        check('projection', 'projection IS NULL OR ' + in_list('projection', PHOTO_PROJECTIONS)),
     )
 
     photo_key: Mapped[int] = mapped_column(
@@ -200,6 +229,10 @@ class PhotoCapture(Base):
     gps_speed_mps: Mapped[float | None] = mapped_column(REAL)
     gps_direction_ref: Mapped[str | None]
     gps_datum: Mapped[str | None]
+    projection: Mapped[str | None]
+    """``equirectangular`` for a 360 photo (``GPano`` ``ProjectionType``); ``NULL`` for any other."""
+    content_identifier: Mapped[str | None]
+    """Apple's ``ContentIdentifier`` of a still: the key that pairs a Live Photo's still with its clip."""
 
 
 Index(
@@ -220,4 +253,12 @@ Index(
     PhotoCapture.project_id,
     PhotoCapture.camera_serial,
     postgresql_where=text('camera_serial IS NOT NULL'),
+)
+# L-Q1 statement U4: the distinct (make, model) pairs of a library, a loose index scan (revision 0032)
+Index(
+    'ix_photo_capture_camera',
+    PhotoCapture.project_id,
+    PhotoCapture.camera_make,
+    PhotoCapture.camera_model,
+    postgresql_where=text('camera_model IS NOT NULL'),
 )

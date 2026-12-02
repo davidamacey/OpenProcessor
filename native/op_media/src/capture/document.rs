@@ -6,12 +6,28 @@
 use serde_json::{Value, json};
 
 use super::{
-    CaptureLocation, CaptureMetadata, DirectionRef, ExifStatus, LocationPrecision, OffsetSource,
-    TimePrecision, TimeSource,
+    CaptureLocation, CaptureMetadata, DirectionRef, ExifStatus, FaceRegion, LocationPrecision,
+    OffsetSource, RegionSource, TimePrecision, TimeSource,
 };
 
 fn float(value: Option<f64>) -> Value {
     value.map_or(Value::Null, |v| json!(v))
+}
+
+fn region(r: &FaceRegion) -> Value {
+    json!({
+        "name": r.name,
+        "source": match r.source {
+            RegionSource::Mwg => "mwg",
+            RegionSource::Mp => "mp",
+        },
+        "x": r.x,
+        "y": r.y,
+        "w": r.w,
+        "h": r.h,
+        "applied_w": r.applied.map(|(w, _)| w),
+        "applied_h": r.applied.map(|(_, h)| h),
+    })
 }
 
 fn location(fix: &CaptureLocation) -> Value {
@@ -82,5 +98,7 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
         "caption": meta.caption,
         "keywords_read": meta.keywords_read,
         "exported_edits": meta.exported_edits,
+        "face_regions": meta.face_regions.iter().map(region).collect::<Vec<_>>(),
+        "projection": meta.projection,
     })
 }

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from botocore.exceptions import BotoCoreError
 from sqlalchemy import text
 
-from src.clients.photo_path import PhotoPathCallError, PhotoPathUnavailableError
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailableError
 from src.clients.s3_client import ObjectStoreError
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectHasNoKeyError

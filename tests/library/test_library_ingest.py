@@ -80,6 +80,26 @@ QUALITY_SUMS = np.array(
     [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
     np.int64,
 )
+# the same picture's colours: 55 in 100 pixels blue, 30 red, 10 black (neutral, under its 0.4 bar), 5 pink
+COLOUR_COUNTS = np.array(
+    [
+        [
+            _QUALITY_PIXELS // 10,
+            0,
+            0,
+            _QUALITY_PIXELS * 30 // 100,
+            0,
+            0,
+            0,
+            _QUALITY_PIXELS * 55 // 100,
+            0,
+            0,
+            0,
+        ]
+    ],
+    np.int64,
+)
+COLOUR_COUNTS[0, 9] = _QUALITY_PIXELS - COLOUR_COUNTS[0].sum()
 
 
 def _answer(
@@ -125,6 +145,7 @@ def _answer(
         )
     if plan.runs('signals') and failed != 'signals':
         out[wire.QUALITY_SUMS] = QUALITY_SUMS
+        out[wire.COLOUR_COUNTS] = COLOUR_COUNTS
     return frame_engine.EngineAnswer(wire.STATUS_OK, base.decode_route, base.branches, out)
 
 
@@ -561,6 +582,31 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
 
 
 @pytest.mark.asyncio
+async def test_every_new_library_photo_gets_its_text_reader_row(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    """Audit B1: the ``text_read`` trigger of a rule waits for this row, and the meanings' keep-out band reads
+    it to tell "no text found" from "text not read". Text read (with or without a line) is ``done``, a failed
+    ``ocr`` branch is ``failed`` with the engine's reason, text reading off is ``skipped``."""
+    lines = _photo('lines', _library_answer())
+    blank = _photo('blank', _library_answer(faces=0, lines=0))
+    broken = _photo('broken', _library_answer(failed='ocr'))
+    off = _photo('off', replace(_library_answer(), text=None))
+    await commit_group(_service(), [lines, blank, broken, off])
+    k = {n: record_rows.photo_keys[p.ctx.image_id] for n, p in (('l', lines), ('b', blank), ('x', broken), ('o', off))}  # fmt: skip
+    assert _ledger(record_rows, 'text_reader') == {
+        k['l']: ('done', None),
+        k['b']: ('done', None),
+        k['x']: ('failed', wire.MODEL_ERROR),
+        k['o']: ('skipped', 'text_disabled'),
+    }
+    reader = record_rows.analysers[
+        ('text_reader', 'frame_engine_photo_text', str(wire.PROTOCOL_VERSION))
+    ]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'text_reader'} == {reader}
+
+
+@pytest.mark.asyncio
 async def test_a_new_library_photo_with_no_library_answer_has_both_face_rows_pending(
     record_rows: Any, writes: LibraryWrites, bound_library
 ) -> None:
@@ -621,6 +667,32 @@ async def test_a_failed_text_branch_writes_no_text_row(
     await commit_group(_service(), [_photo('notext', _library_answer(failed='ocr'))])
     assert writes.text == {}
     assert not [c for c in record_rows.calls if c[0] == 'put_photo_text']
+
+
+def _rows_of(answer: LibraryAnswer) -> Any:
+    from src.services.curation.ingest_library import LibraryAnalysers, LibraryPhoto, library_rows
+
+    return library_rows([LibraryPhoto(7, 'ab' * 16, W, H, answer)], LibraryAnalysers(1, 2, 3, 4))
+
+
+def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_counted() -> None:
+    """A photo with no ``photo_signals`` row at all is invisible to the partial index of the photos without
+    colours (``ix_photo_signals_no_colours``), so a failed branch leaves a row with NULL values."""
+    answer = _library_answer(failed='signals')
+    assert (answer.signals, answer.signals_failed) == (None, True)
+    [row] = _rows_of(answer).signals
+    assert (row['analyser_id'], row['sharpness'], row['exposure'], row['colours']) == (
+        4, None, None, None,
+    )  # fmt: skip
+
+
+def test_a_signals_branch_that_ran_or_was_not_asked_for_writes_no_failure_row() -> None:
+    ran = _library_answer()
+    assert ran.signals is not None
+    assert not ran.signals_failed
+    assert [r['photo_key'] for r in _rows_of(ran).signals] == [7]
+    not_asked = LibraryAnswer(None, None, 'skipped')
+    assert _rows_of(not_asked).signals == []
 
 
 def test_face_ids_are_stable_for_the_same_photo_and_place() -> None:
@@ -766,27 +838,3 @@ async def test_a_photo_with_sidecar_edits_is_marked_pending_in_its_group_before_
     assert seen == [{key: ('pending', None)}]  # marked when the import starts; no other photo
     analyser = record_rows.analysers[('import', 'sidecar_import', '1')]
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'sidecar_import'} == {analyser}
-
-
-@pytest.mark.asyncio
-async def test_a_photo_whose_text_was_read_gets_a_done_text_reader_row_even_with_no_line(
-    record_rows: Any, writes: LibraryWrites, bound_library
-) -> None:
-    """The row is the only way to tell "no text found" from "text not read"; a failed text branch has none."""
-    lines = _photo('lines', _library_answer())
-    empty = _photo('empty', _library_answer(lines=0))
-    broken = _photo('broken', _library_answer(failed='ocr'))
-    await commit_group(_service(), [lines, empty, broken])
-    k = {
-        n: record_rows.photo_keys[p.ctx.image_id]
-        for n, p in (('l', lines), ('e', empty), ('b', broken))
-    }
-
-    assert _ledger(record_rows, 'text_reader') == {
-        k['l']: ('done', None),
-        k['e']: ('done', None),
-    }
-    text_analyser = next(
-        a for (kind, _n, _v), a in record_rows.analysers.items() if kind == 'text_reader'
-    )
-    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'text_reader'} == {text_analyser}

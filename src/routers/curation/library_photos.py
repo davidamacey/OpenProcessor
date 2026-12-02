@@ -3,6 +3,7 @@
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
 - ``GET {L}/photos/by_content/{image_id}``  whether this library holds the photo with that content id
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
+- ``GET {L}/photos/{image_id}/text``    the photo's lines of text with their boxes
 - ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
 - ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
 
@@ -21,21 +22,24 @@ from fastapi.responses import FileResponse
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.store_response import content_disposition, store_response
+from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
-from src.routers.curation._derived_send import send_derived, source_missing
+from src.routers.curation._derived_send import protected, send_derived, source_missing
 from src.schemas.curation.library_organise import (
     ByContentResponse,
     FileRole,
     LibrarySummary,
     PhotoDetail,
+    PhotoTextLines,
 )
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library import query
 from src.services.library.member_files import find_member_file, member_present
 from src.services.library.photo_detail import library_holds, read_photo_detail
+from src.services.library.photo_text import photo_text_lines
 from src.services.library.query import library_scope
 from src.services.library.scope import require_library
 from src.services.library.summary import library_summary
@@ -97,6 +101,22 @@ async def get_photo_detail(image_id: str, session: DbSessionDep) -> PhotoDetail:
 
 
 @router.get(
+    '/library/photos/{image_id}/text',
+    response_model=PhotoTextLines,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_text_lines(image_id: str, session: DbSessionDep) -> PhotoTextLines:
+    """The lines of text read in the photo, in reading order, each with its box in the displayed
+    photo, so a person can pick one and copy it. Empty when no text was read. 404 for an id this
+    library does not hold."""
+    project = current_project_id()
+    found = await find_photo(session, project, image_id)
+    async with project_tx(session, project):
+        return await photo_text_lines(session, project, image_id, found.photo_key)
+
+
+@router.get(
     '/library/photos/{image_id}/preview',
     response_class=Response,
     dependencies=_LIBRARY,
@@ -114,6 +134,7 @@ async def get_photo_preview(image_id: str) -> Response:
         photo.image_path,
         _PREVIEW_HEADERS,
         'preview render failed',
+        locked=photo.locked,
     )
 
 
@@ -144,7 +165,10 @@ async def get_member_file(
             StoredFile(
                 member.key,
                 member.media_type,
-                {'Content-Disposition': content_disposition(member.display_name, 'inline')},
+                {
+                    'Content-Disposition': content_disposition(member.display_name, 'inline'),
+                    **protected(UNTRUSTED_FILE_HEADERS, locked=found.locked),
+                },
             )
         )
     return FileResponse(
@@ -152,4 +176,5 @@ async def get_member_file(
         media_type=member.media_type,
         filename=member.display_name,
         content_disposition_type='inline',
+        headers=protected(UNTRUSTED_FILE_HEADERS, locked=found.locked),
     )

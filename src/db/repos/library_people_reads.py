@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.config.advisory_locks import LIBRARY_PEOPLE_PINS
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
+from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
 
@@ -40,7 +42,11 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MERGE_CHAIN_MAX = 64
+PINNED_MAX = 50
+"""The most people a library pins: the pinned block of the list is one read of at most this many."""
 SUGGESTED = ('suggested',)
+_REVIEW_FACE = f"fs.person_state = '{IN_REVIEW}'"
+"""The faces in review, as the literal the partial index ``ix_face_state_review`` is written with."""
 PEOPLE_SORTS: dict[str, SortSpec] = {
     'photos': sort_spec(
         'people_photos',
@@ -106,7 +112,9 @@ _PERSON_KEYS = text(
     "AND en.entity_id = ANY(:ids) AND en.kind = 'person'"
 ).bindparams(bindparam('ids', type_=ARRAY(UUID(as_uuid=True))))
 _PERSONS = text(
-    f"""SELECT {_CARD} FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key {_COVER}
+    f"""SELECT {_CARD}, (pd.pinned_at IS NOT NULL) AS pinned FROM entity_state e
+JOIN entities en ON en.entity_key = e.entity_key
+LEFT JOIN person_details pd ON pd.entity_key = e.entity_key {_COVER}
 WHERE e.entity_key = ANY(:ks) AND e.project_id = :p AND e.kind = 'person'"""  # nosec B608  constant fragments; values are bound
 ).bindparams(_STATES, bindparam('ks', type_=ARRAY(BigInteger())))
 _OWNED_FACE = text(
@@ -131,6 +139,14 @@ _FACES_UNASSIGNED = text(
     'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
     'LIMIT :cap) AS bounded'
 ).bindparams(_STATES)
+# The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the project's
+# photos, each probed on ix_faces_photo_key): the numbers a purge of every face confirms. Exact, not capped:
+# the person types the count back.
+_FACES_HELD = text(
+    'SELECT (SELECT count(*) FROM faces WHERE project_id = :p) AS faces, '
+    '(SELECT count(*) FROM photos ph WHERE ph.project_id = :p AND EXISTS ('
+    'SELECT 1 FROM faces f WHERE f.photo_key = ph.photo_key)) AS photos'
+)
 _LAST_RUN = text(
     """SELECT max(finished_at) FROM (
   (SELECT finished_at FROM jobs WHERE project_id = :p AND kind = :group_kind AND status = 'completed'
@@ -158,6 +174,13 @@ class PersonRow:
     revision: int
     state: str
     cover_face_id: uuid.UUID | None
+    pinned: bool = False
+
+
+@dataclass(frozen=True)
+class FacesHeld:
+    faces: int
+    photos: int
 
 
 @dataclass(frozen=True)
@@ -173,7 +196,7 @@ def person_row(m: Mapping[Any, Any]) -> PersonRow:
     """The :class:`PersonRow` of a row that selected the card columns."""
     return PersonRow(
         m['entity_key'], m['entity_id'], m['name'], m['hidden'], m['member_count'], m['revision'],
-        m['state'], m['cover_face_id'],
+        m['state'], m['cover_face_id'], bool(m['pinned']),
     )  # fmt: skip
 
 
@@ -273,6 +296,16 @@ def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView 
     return ' AND '.join(parts)
 
 
+def people_total_statement(
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+) -> Any:
+    """The capped count of the listed persons ``view`` leaves in (``ix_entity_state_list``)."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    return text(
+        f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
+    )
+
+
 async def people_total(
     session: AsyncSession,
     project: uuid.UUID,
@@ -282,10 +315,7 @@ async def people_total(
     view: PeopleView = NO_VIEW,
 ) -> Total:
     """The listed persons ``view`` leaves in, counted to the cap inside the budget."""
-    where = _people_where(include_hidden=include_hidden, named=named, view=view)
-    statement = text(
-        f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
-    )
+    statement = people_total_statement(include_hidden=include_hidden, named=named, view=view)
     counted = await scalar_in_budget(
         session,
         statement,
@@ -307,11 +337,56 @@ def people_page_statement(
     ``view`` takes out what an exclusion rule hides."""
     where = _people_where(include_hidden=include_hidden, named=named, view=view)
     return text(
-        f'SELECT {_CARD}, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
+        f'SELECT {_CARD}, FALSE AS pinned, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
         f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
         f'WHERE {where}{" AND " + keyset_sql if keyset_sql else ""} '
         f'ORDER BY {order_terms(sort)} LIMIT :limit'
     ).bindparams(_STATES)
+
+
+_LOCK_PINS = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_PEOPLE_PINS}, hashtext(CAST(:p AS text)))'  # nosec B608  an int constant
+)
+
+
+async def lock_pins(session: AsyncSession, project: uuid.UUID) -> None:
+    """Hold the project's pin lock to the end of the transaction: the count of pinned people and the
+    pin's claim that follows are one step (a short write section, as the calendar albums' cap)."""
+    await session.execute(_LOCK_PINS, {'p': project})
+
+
+def pinned_people_statement(
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+) -> Any:
+    """PP1: the pinned people the list shows, in the order they were pinned (``pinned_at``, then the
+    key), at most :data:`PINNED_MAX`. The where-clause is the page's own, so a person the filter or a
+    hide rule leaves out is not shown because it is pinned. ``ix_person_details_pinned`` (the project's
+    pinned people in order), then each person by ``pk_entity_state``."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    return text(
+        f'SELECT {_CARD}, TRUE AS pinned FROM person_details pd '  # nosec B608  constant fragments; values are bound
+        'JOIN entity_state e ON e.entity_key = pd.entity_key '
+        f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
+        f'WHERE pd.project_id = :p AND pd.pinned_at IS NOT NULL AND {where} '
+        'ORDER BY pd.pinned_at, e.entity_key LIMIT :pinned_max'
+    ).bindparams(_STATES)
+
+
+async def pinned_people(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    include_hidden: bool,
+    named: bool | None,
+    view: PeopleView = NO_VIEW,
+) -> list[dict[str, Any]]:
+    """The pinned people (see :func:`pinned_people_statement`) as person cards."""
+    statement = pinned_people_statement(include_hidden=include_hidden, named=named, view=view)
+    rows = await session.execute(
+        statement,
+        {**view.binds(), 'p': project, 'states': list(OWNING), 'pinned_max': PINNED_MAX},
+    )
+    return [dict(r._mapping) for r in rows]
 
 
 async def people_page(
@@ -362,6 +437,24 @@ async def visible_photo_counts(
         statement, {**params, 'persons': sorted(set(person_keys)), 'states': list(OWNING)}
     )
     return {int(r.k): int(r.n) for r in rows}
+
+
+ONLY_IN_LOCKED_SQL = text(
+    'SELECT EXISTS (SELECT 1 FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = :k AND fs.person_state = ANY(:states) AND s.locked) '
+    'AND NOT EXISTS (SELECT 1 FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = :k AND fs.person_state = ANY(:states) AND NOT s.locked)'
+).bindparams(_STATES)
+
+
+async def only_in_locked_photos(session: AsyncSession, person_key: int) -> bool:
+    """Whether the person holds a face in the locked folder and on no photo outside it: such a person is
+    not found by id outside an open folder (``ix_face_state_person_entity_key``, each face's photo by its
+    primary key)."""
+    found = await session.execute(ONLY_IN_LOCKED_SQL, {'k': person_key, 'states': list(OWNING)})
+    return bool(found.scalar_one())
 
 
 def face_counts_statement(view: Sequence[str] = ()) -> Any:
@@ -482,23 +575,90 @@ async def face_for_crop(
     return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
 
 
-async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total, Total]:
-    """``(faces, faces no person holds)`` of the project, each counted to :data:`TOTAL_CAP` (``capped``
-    says more). A face is held when ``assigned`` or ``confirmed``. The unassigned count is read inside
-    :data:`COUNT_BUDGET_MS` and is ``unknown`` when it ran over (a library whose faces almost all have
-    a person has few to find among many)."""
-    cap = TOTAL_CAP + 1
-    total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': cap})).scalar_one()
+async def unassigned_faces(session: AsyncSession, project: uuid.UUID) -> Total:
+    """The faces no person holds (a face is held when ``assigned`` or ``confirmed``), counted to
+    :data:`TOTAL_CAP` inside :data:`COUNT_BUDGET_MS`; ``unknown`` when it ran over (a library whose
+    faces almost all have a person has few to find among many)."""
     unassigned = await scalar_in_budget(
         session,
         _FACES_UNASSIGNED,
-        {'p': project, 'states': list(OWNING), 'cap': cap},
+        {'p': project, 'states': list(OWNING), 'cap': TOTAL_CAP + 1},
         COUNT_BUDGET_MS,
     )
-    return (
-        Total.of_count(int(total), TOTAL_CAP),
-        Total.not_counted() if unassigned is None else Total.of_count(int(unassigned), TOTAL_CAP),
+    return Total.not_counted() if unassigned is None else Total.of_count(int(unassigned), TOTAL_CAP)
+
+
+async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total, Total]:
+    """``(faces, faces no person holds)`` of the project, each counted to :data:`TOTAL_CAP` (``capped``
+    says more); see :func:`unassigned_faces` for the second."""
+    total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': TOTAL_CAP + 1})).scalar_one()
+    return Total.of_count(int(total), TOTAL_CAP), await unassigned_faces(session, project)
+
+
+async def faces_held(session: AsyncSession, project: uuid.UUID) -> FacesHeld:
+    """How many faces the library holds and how many photos hold them (see ``_FACES_HELD``)."""
+    row = (await session.execute(_FACES_HELD, {'p': project})).one()
+    return FacesHeld(int(row.faces), int(row.photos))
+
+
+def review_faces_statement(view: PeopleView = NO_VIEW) -> Any:
+    """The faces in the review band (``suggested``) of the people the list shows: a face counts when
+    its person passes the people list's own where-clause (listed, not hidden, not left out by a
+    rule) and its photo passes ``view``'s photo conjuncts. ``ix_face_state_project_id``, then the
+    person by ``pk_entity_state`` and the photo by its primary key."""
+    listed = _people_where(include_hidden=False, named=None, view=view)
+    return text(
+        'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
+        f'AND {_REVIEW_FACE} AND EXISTS (SELECT 1 FROM entity_state e '
+        f'WHERE e.entity_key = fs.person_entity_key AND {listed}){on_kept_photo(view.where)} '
+        'LIMIT :cap) c'
     )
+
+
+def review_person_statement(view: PeopleView = NO_VIEW) -> Any:
+    """The wire id of the first listed person that holds a face in the review band, in the order of
+    the people list (``ix_entity_state_list`` walked in order, one ``ix_face_state_person_entity_key``
+    probe per person until one matches); ``NULL`` when none does."""
+    listed = _people_where(include_hidden=False, named=None, view=view)
+    return text(
+        'SELECT (SELECT en.entity_id FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key '  # nosec B608  constant fragments; values are bound
+        f'WHERE {listed} AND EXISTS (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '
+        f'AND fs.person_entity_key = e.entity_key AND {_REVIEW_FACE}'
+        f'{on_kept_photo(view.where)}) ORDER BY e.member_count DESC, e.entity_key LIMIT 1)'
+    )
+
+
+async def review_person(
+    session: AsyncSession, project: uuid.UUID, view: PeopleView = NO_VIEW
+) -> uuid.UUID | None:
+    """The first person of the people list with faces to review (see :func:`review_person_statement`),
+    inside :data:`COUNT_BUDGET_MS`; ``None`` when there is none or the read ran over."""
+    found: uuid.UUID | None = await scalar_in_budget(
+        session,
+        review_person_statement(view),
+        {**view.binds(), 'p': project, 'states': list(OWNING)},
+        COUNT_BUDGET_MS,
+    )
+    return found
+
+
+async def review_faces(
+    session: AsyncSession, project: uuid.UUID, view: PeopleView = NO_VIEW
+) -> Total:
+    """The faces waiting for a yes or a no, counted to :data:`TOTAL_CAP` inside
+    :data:`COUNT_BUDGET_MS` (the sum of the ``suggested_count`` of the listed people)."""
+    counted = await scalar_in_budget(
+        session,
+        review_faces_statement(view),
+        {
+            **view.binds(),
+            'p': project,
+            'states': list(OWNING),
+            'cap': TOTAL_CAP + 1,
+        },
+        COUNT_BUDGET_MS,
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
 
 
 async def last_grouping_finish(

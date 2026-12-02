@@ -1,0 +1,8 @@
+# Run RQ9 (not part of the product). Install into a venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/ch10-rq9
+#   $SCRATCH/venvs/ch10-rq9/bin/pip install torch==2.15.0 torchvision==0.29.2   # only for the product imports of `read`
+#   $SCRATCH/venvs/ch10-rq9/bin/pip install -r requirements-test.txt -r scripts/research/text_area/requirements.txt
+# `dry-run` and `score` need only numpy, scipy and scikit-learn (they import the repo's bench helpers).
+numpy==2.5.5
+scipy==1.18.1
+scikit-learn==1.9.1

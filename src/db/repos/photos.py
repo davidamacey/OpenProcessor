@@ -33,6 +33,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
+from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
@@ -101,6 +102,8 @@ class NewPhoto(PhotoIdentity):
     ingest_request_id: str | None = None
     source_state: str = 'present'
     client_metadata: Any | None = None
+    media_kind: str = 'photo'
+    """``video`` for a video registered as a library item (``register_videos``); written once, here."""
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,7 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'ingest_job_id': photo.ingest_job_id,
         'ingest_request_id': photo.ingest_request_id,
         'source_state': photo.source_state,
+        'media_kind': photo.media_kind,
         # SQL NULL, not the JSON value null a bare None would store in a JSONB column
         'client_metadata': null() if photo.client_metadata is None else photo.client_metadata,
     }
@@ -162,17 +166,30 @@ async def insert_photos(
 
 
 async def photo_keys_by_image_id(
-    session: AsyncSession, project_id: uuid.UUID, image_ids: Iterable[str]
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_ids: Iterable[str],
+    *,
+    with_locked: bool = False,
 ) -> dict[str, int]:
-    """The photos of the project among ``image_ids``, by wire id (one query, key order)."""
+    """The photos of the project among ``image_ids``, by wire id (one query, key order).
+
+    A photo in the locked folder is not among them unless ``with_locked``: its id names nothing to every
+    surface that does not belong to the folder (chapter 13, INTERFACE section 10), so a copied id opens nothing
+    (``photo_state``'s primary key, one probe per photo)."""
     wanted = sorted({to_uuid(i) for i in image_ids})
     if not wanted:
         return {}
-    rows = await session.execute(
+    statement = (
         select(Photo.image_id, Photo.photo_key)
         .where(Photo.project_id == project_id, any_of(Photo.image_id, wanted))
         .order_by(Photo.photo_key)
     )
+    if not with_locked:
+        statement = statement.where(
+            ~exists().where(PhotoState.photo_key == Photo.photo_key, PhotoState.locked)
+        )
+    rows = await session.execute(statement)
     return {to_wire(r.image_id): r.photo_key for r in rows}
 
 

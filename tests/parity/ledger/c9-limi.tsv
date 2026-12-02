@@ -1,0 +1,3 @@
+# Lane L-IMI (chapter 9): the import scripts upload bytes instead of sending paths the API had to see; two Immich tests were renamed to say so.
+tests/scripts/test_import_immich.py::test_an_asset_of_an_external_library_is_ingested_from_where_the_api_sees_it_and_not_downloaded	python: tests/scripts/test_import_immich.py::test_an_asset_of_an_external_library_is_read_where_this_machine_sees_it_and_not_downloaded
+tests/scripts/test_import_immich.py::test_the_api_reads_the_landing_folder_where_it_is_mounted	python: tests/scripts/test_import_immich.py::test_the_landing_folder_holds_each_download_under_its_id

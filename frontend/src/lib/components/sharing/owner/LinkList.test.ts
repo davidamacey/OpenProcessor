@@ -1,0 +1,95 @@
+import { flushSync } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('$lib/api_sharing', () => ({
+  revokeLink: vi.fn(),
+  rotateLink: vi.fn(),
+  removeLinkUploads: vi.fn(),
+}));
+import { removeLinkUploads, revokeLink, rotateLink } from '$lib/api_sharing';
+import LinkList from '$lib/components/sharing/owner/LinkList.svelte';
+import { linkCreated, shareLink } from '$lib/test/fixtures/sharing';
+import { mountUi } from '$lib/test/mountUi';
+
+afterEach(() => {
+  vi.mocked(revokeLink).mockReset();
+  vi.mocked(rotateLink).mockReset();
+  vi.mocked(removeLinkUploads).mockReset();
+  document.body.textContent = '';
+});
+
+function open(
+  links = [shareLink({ title: 'Grandma link', uploaded_files: 3, allow_upload: true })],
+) {
+  const onchanged = vi.fn();
+  mountUi(LinkList, { links, onchanged, label: 'Links' });
+  return onchanged;
+}
+async function choose(item: string) {
+  document.querySelector<HTMLButtonElement>('[data-testid=link-menu]')!.click();
+  flushSync();
+  [...document.querySelectorAll<HTMLElement>('[role=menuitem]')]
+    .find((e) => e.textContent?.includes(item))!
+    .click();
+  flushSync();
+}
+const confirmButton = (name: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
+    (b) => b.textContent?.trim() === name,
+  )!;
+
+describe('LinkList', () => {
+  it('shows each link with its name, state, expiry and what guests added', () => {
+    open();
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Grandma link');
+    expect(text).toContain('Active');
+    expect(text).toContain('Never opened');
+    expect(text).toContain('3 photos');
+  });
+
+  it('asks once before it revokes, then revokes and reads the list again', async () => {
+    vi.mocked(revokeLink).mockResolvedValue(undefined);
+    const onchanged = open();
+    await choose('Stop this link');
+    expect(revokeLink).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('stops working at once');
+    confirmButton('Stop the link').click();
+    await vi.waitFor(() => expect(revokeLink).toHaveBeenCalledWith('l1'));
+    await vi.waitFor(() => expect(onchanged).toHaveBeenCalled());
+  });
+
+  it('shows the new address once after a rotation', async () => {
+    vi.mocked(rotateLink).mockResolvedValue(
+      linkCreated({ url: 'https://x.example/s/#new' }),
+    );
+    open();
+    await choose('Make a new address');
+    confirmButton('Make a new address').click();
+    await vi.waitFor(() =>
+      expect(
+        (document.querySelector('[data-testid=link-created-url]') as HTMLInputElement)
+          .value,
+      ).toBe('https://x.example/s/#new'),
+    );
+  });
+
+  it("removes a link's uploads only when guests added some", async () => {
+    vi.mocked(removeLinkUploads).mockResolvedValue({} as never);
+    open();
+    await choose("Remove this link's uploads");
+    expect(document.body.textContent).toContain('3 photos added through');
+    confirmButton('Remove the photos').click();
+    await vi.waitFor(() => expect(removeLinkUploads).toHaveBeenCalledWith('l1'));
+  });
+
+  it('turns a revoked link into one that cannot be stopped again', async () => {
+    open([shareLink({ state: 'revoked' })]);
+    document.querySelector<HTMLButtonElement>('[data-testid=link-menu]')!.click();
+    flushSync();
+    const stop = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]'),
+    ].find((e) => e.textContent?.includes('Stop this link'))!;
+    expect(stop.getAttribute('aria-disabled') === 'true' || stop.disabled).toBe(true);
+  });
+});

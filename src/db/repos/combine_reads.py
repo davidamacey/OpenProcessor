@@ -122,7 +122,7 @@ def source_photos_statement(
     """R1, the next page of a project's photos by ``photo_key``: ``ix_photos_project_photo``."""
     return (
         select(*(getattr(Photo, c) for c in PHOTO_COLUMNS))
-        .where(Photo.project_id == project_id, Photo.photo_key > after)
+        .where(Photo.project_id == project_id, Photo.media_kind == 'photo', Photo.photo_key > after)
         .order_by(Photo.photo_key)
         .limit(limit)
     )
@@ -134,7 +134,11 @@ def source_photos_of_keys_statement(
     """R1 for a send: the named photos of a project, in ``photo_key`` order (the primary key)."""
     return (
         select(*(getattr(Photo, c) for c in PHOTO_COLUMNS))
-        .where(Photo.project_id == project_id, any_of(Photo.photo_key, sorted(set(photo_keys))))
+        .where(
+            Photo.project_id == project_id,
+            Photo.media_kind == 'photo',
+            any_of(Photo.photo_key, sorted(set(photo_keys))),
+        )
         .order_by(Photo.photo_key)
     )
 

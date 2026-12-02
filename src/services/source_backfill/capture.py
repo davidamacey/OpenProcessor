@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.clients import photo_path
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
@@ -102,6 +102,7 @@ def capture_row(
         'gps_speed_mps': None if place is None else place.speed_mps,
         'gps_direction_ref': None if place is None else place.direction_ref,
         'gps_datum': None if place is None else place.datum,
+        'projection': kept.projection,
     }
 
 

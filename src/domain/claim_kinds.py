@@ -93,6 +93,9 @@ class ClaimKind(StrEnum):
     ENTITY_NOTE_SET = 'entity_note_set'
     PERSON_BIRTH_DATE_SET = 'person_birth_date_set'
     MEMORY_READY_SET = 'memory_ready_set'
+    PERSON_PINNED_SET = 'person_pinned_set'
+    VIDEO_TRIM = 'video_trim'
+    LOCKED_SET = 'locked_set'
 
 
 class Layer(StrEnum):
@@ -146,6 +149,7 @@ _PHOTO_FLAGS = (
     ClaimKind.EXCLUSION_FORCED,
     ClaimKind.EXCLUSION_RELEASED,
     ClaimKind.STACK_PICK_SET,
+    ClaimKind.LOCKED_SET,
 )
 _ENTITY_KINDS = (
     ClaimKind.ENTITY_CREATED,
@@ -162,6 +166,7 @@ _ENTITY_KINDS = (
     ClaimKind.ENTITY_NOTE_SET,
     ClaimKind.PERSON_BIRTH_DATE_SET,
     ClaimKind.MEMORY_READY_SET,
+    ClaimKind.PERSON_PINNED_SET,
 )
 KINDS: dict[ClaimKind, KindInfo] = dict(
     (
@@ -189,6 +194,7 @@ KINDS: dict[ClaimKind, KindInfo] = dict(
         _k(ClaimKind.DUPLICATE_VERDICT, SubjectKind.PAIR, Layer.PAIR),
         _k(ClaimKind.WITHDRAW, SubjectKind.CLAIM, Layer.WITHDRAW),
         *(_k(k, SubjectKind.PHOTO, Layer.PHOTO) for k in _PHOTO_FLAGS),
+        _k(ClaimKind.VIDEO_TRIM, SubjectKind.PHOTO, Layer.PHOTO),
         _k(ClaimKind.CAPTURE_CORRECTED, SubjectKind.MEDIA, Layer.PHOTO),
         _k(ClaimKind.TEXT_SET, SubjectKind.MEDIA, Layer.PHOTO),
         *(_k(k, SubjectKind.ENTITY, Layer.ENTITY) for k in _ENTITY_KINDS),
@@ -266,6 +272,9 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.ENTITY_NOTE_SET: False,
     ClaimKind.PERSON_BIRTH_DATE_SET: False,
     ClaimKind.MEMORY_READY_SET: False,
+    ClaimKind.PERSON_PINNED_SET: False,
+    ClaimKind.VIDEO_TRIM: False,
+    ClaimKind.LOCKED_SET: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

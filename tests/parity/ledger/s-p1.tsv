@@ -1,0 +1,3 @@
+# Lane P1 (chapter S): the trainer is a target of the root Dockerfile, so its pip strip lives in the base stage and its requirements file holds only extras.
+tests/test_dockerfile_hygiene.py::test_runtime_stage_strips_the_base_images_pip	python: tests/test_dockerfile_hygiene.py::test_trainer_gets_the_stripped_pip_and_the_python_of_the_root_graph
+tests/test_trainer_requirements_runtime.py::test_trainer_installs_runtime_imports_at_the_api_pin	python: tests/test_trainer_requirements_runtime.py::test_trainer_runtime_imports_come_from_the_runtime_set

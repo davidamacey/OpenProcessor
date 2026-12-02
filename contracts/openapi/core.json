@@ -3546,11 +3546,18 @@
             "type": "array"
           },
           "confidence": {
-            "description": "Original detection confidence",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original detection confidence; null for a box a person drew (no detector score)",
+            "title": "Confidence"
           },
           "face_id": {
             "description": "Unique face identifier",
@@ -5249,7 +5256,7 @@
                 "type": "null"
               }
             ],
-            "description": "Detection confidence",
+            "description": "Detection confidence; null for a box a person drew (no detector score)",
             "title": "Confidence"
           },
           "face_id": {
@@ -7592,7 +7599,7 @@
     },
     "/models/upload": {
       "post": {
-        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. File is validated as a valid YOLO detection model\n2. Saved to pytorch_models/ directory\n3. A model_export job is started for the model-export worker\n4. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
+        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO\n   detection model fails the job (the earlier weights of that name stay)\n5. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
         "operationId": "upload_model_models_upload_post",
         "requestBody": {
           "content": {
@@ -10638,7 +10645,7 @@
     },
     "/v1/models/upload": {
       "post": {
-        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. File is validated as a valid YOLO detection model\n2. Saved to pytorch_models/ directory\n3. A model_export job is started for the model-export worker\n4. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
+        "description": "Upload a YOLO11 model and start export to TensorRT.\n\nThe export runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being built.\n\n**File Requirements:**\n- Must be a .pt file (PyTorch checkpoint)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads it in the restricted mode as its first step, and a file that is not a YOLO\n   detection model fails the job (the earlier weights of that name stay)\n5. The worker loads the model into Triton (if auto_load=True)\n\nReturns task_id for status polling.",
         "operationId": "upload_model_v1_models_upload_post",
         "requestBody": {
           "content": {

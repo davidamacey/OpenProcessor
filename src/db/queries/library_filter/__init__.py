@@ -15,6 +15,7 @@ the keyset of the page (:mod:`src.db.queries.keyset`).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -26,23 +27,37 @@ from src.db.queries.library_filter import (
     calendar,
     capture,
     collections,
+    colour,
     events,
+    folders,
     location,
     media,
+    media_kind,
     objects,
     people,
     place,
     quality,
+    size,
     stacks,
     text,
     time,
+    utility,
     visibility,
 )
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
 from src.domain.library_filter import set_fields
-from src.domain.library_rules import is_forgotten
+from src.domain.library_rules import (
+    MEANING_FIELD,
+    MEANING_LIKE,
+    MEANING_MATCHES,
+    SAVED_SEARCH_SENTENCE,
+    holds_meaning,
+    is_forgotten,
+    validate_rule,
+)
+from src.domain.library_rules_schema import RuleFieldSpecRow
 from src.domain.library_visibility import created_clauses
 
 
@@ -51,7 +66,7 @@ if TYPE_CHECKING:
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.library_filter import LibraryFilterSpec
-    from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
+    from src.domain.library_rules_schema import FacetSpec
 
 
 class _Clauses(Protocol):
@@ -95,6 +110,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
     'media': LibraryFamily(media.FIELDS, media.clauses, media.condition, media.RULE_FIELDS),
+    'media_kind': LibraryFamily(
+        media_kind.FIELDS, media_kind.clauses, media_kind.condition, media_kind.RULE_FIELDS
+    ),
     'place': LibraryFamily(
         place.FIELDS, place.clauses, place.condition, place.RULE_FIELDS, place.FACETS
     ),
@@ -110,14 +128,31 @@ FAMILIES: dict[str, LibraryFamily] = {
     'calendar': LibraryFamily(
         calendar.FIELDS, calendar.clauses, calendar.condition, calendar.RULE_FIELDS
     ),
+    'folders': LibraryFamily(
+        folders.FIELDS, folders.clauses, folders.condition, folders.RULE_FIELDS
+    ),
+    'size': LibraryFamily(size.FIELDS, size.clauses, size.condition, size.RULE_FIELDS),
+    'colour': LibraryFamily(colour.FIELDS, colour.clauses, colour.condition, colour.RULE_FIELDS),
+    'utility': LibraryFamily(
+        utility.FIELDS, utility.clauses, utility.condition, utility.RULE_FIELDS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
-# through every family (one level: no rule field names a smart album)
-REGISTRY_FIELDS = frozenset({'smart_album'})
+# through every family (one level: no rule field names a smart album), and ``rule`` is a rule
+# the request carries as JSON
+REGISTRY_FIELDS = frozenset({'smart_album', 'rule'})
 
-# family -> the filter fields it will answer; the lane named beside each fills it. Every family has
-# landed, so the table is empty (a read-only table: a family never changes at run time).
+# the one rule field no family answers: a saved search's meaning search is ranked by the search route
+# and never compiled (a stored rule that holds one is refused by every reader that would compile it)
+REGISTRY_RULE_FIELDS = (
+    RuleFieldSpecRow(
+        MEANING_FIELD, 'Looks like', 'text', (MEANING_MATCHES, MEANING_LIKE), semantic=True
+    ),
+)
+
+# family -> the filter fields it will answer; the lane named beside each fills it and deletes its
+# entry in the commit that compiles the field (a read-only table: a family never changes at run time).
 PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
@@ -249,7 +284,13 @@ def family_of_rule_field(field: str) -> LibraryFamily | None:
 def rule_fields() -> dict[str, RuleFieldSpecRow]:
     """Every served rule field by name, in the families' order: the schema the rule validator and
     ``GET {L}/rules/schema`` read."""
-    return {row.field: row for fam in FAMILIES.values() for row in fam.rule_fields}
+    return {
+        row.field: row
+        for row in (
+            *(r for fam in FAMILIES.values() for r in fam.rule_fields),
+            *REGISTRY_RULE_FIELDS,
+        )
+    }
 
 
 def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
@@ -258,6 +299,9 @@ def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     field, op, value = item['field'], item['op'], item['value']
     if is_forgotten(field, value):
         return 'FALSE'
+    if field == MEANING_FIELD:
+        msg = f'{field}: a meaning search is read by the search route only'
+        raise ValueError(msg)
     family = family_of_rule_field(field)
     if family is None:
         msg = f'{field}: no family serves this rule field'
@@ -282,6 +326,23 @@ def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     return joined if rule['match'] == 'any' else f'NOT {joined}'
 
 
+def filter_rule(text: str) -> dict[str, Any]:
+    """The rule a ``rule`` filter term holds: parsed and checked against the served fields with a smart
+    album's limits and refusals (depth, size, no meaning search).
+
+    Raises:
+        RuleError: the first fault of the rule, with its JSON path (a ``ValueError``).
+        ValueError: ``text`` is not a JSON object.
+    """
+    try:
+        rule: dict[str, Any] = json.loads(text)
+    except ValueError as exc:
+        msg = f'rule: not JSON ({exc})'
+        raise ValueError(msg) from exc
+    validate_rule(rule, rule_fields(), kind='smart_album')
+    return rule
+
+
 def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     """The project, the visibility list and the families' conjuncts of ``f`` over ``photo_state s``.
 
@@ -301,6 +362,8 @@ def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> lis
         parts.extend(family.clauses(f, scope, b))
     if f.smart_album is not None:
         parts.append(smart_album_clause(f.smart_album, scope, b))
+    if f.rule is not None:
+        parts.append(compile_rule(filter_rule(f.rule), scope, b))
     return parts
 
 
@@ -319,6 +382,8 @@ def smart_album_clause(smart_album_id: str, scope: FilterScope, b: Binder) -> st
     rule = rules[smart_album_id]
     if rule is None:
         return 'FALSE'
+    if holds_meaning(rule):
+        raise ValueError(SAVED_SEARCH_SENTENCE)
     album = scope.calendar_albums.get(smart_album_id) if isinstance(scope, LibraryScope) else None
     if album is None:
         return compile_rule(rule, scope, b)
@@ -572,6 +637,7 @@ __all__ = [
     'ORDERS',
     'PENDING',
     'REGISTRY_FIELDS',
+    'REGISTRY_RULE_FIELDS',
     'FilterNotMovedError',
     'LibraryFamily',
     'LibraryScope',
@@ -583,6 +649,7 @@ __all__ = [
     'facet_sql',
     'family_of_rule_field',
     'filter_conjuncts',
+    'filter_rule',
     'index_order',
     'known_fields',
     'page_sql',

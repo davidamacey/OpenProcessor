@@ -1,5 +1,5 @@
 """The place job's statements and the loader's: nearest town, country outline, positions,
-``photo_places``, ``geo_places``, ``geo_country_shapes``.
+``photo_places``, ``geo_places``, ``geo_country_shapes``, and PL1, the nearest landmark of ``geo_points``.
 
 The work list is the open ``geocoder`` ledger rows (``ix_analysis_ledger_open``: ``state <> 'done'``
 rows only, ordered by ``photo_key`` inside a project). The nearest town is one statement for a whole
@@ -73,6 +73,39 @@ NEAREST = text(
     bindparam('lats', type_=ARRAY(Float(53))),
     bindparam('lons', type_=ARRAY(Float(53))),
 )
+NEAREST_POINT = text(
+    f"""
+    SELECT t.photo_key, g.gers_id, g.name, g.kind, g.metres
+    FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
+    JOIN LATERAL (
+      SELECT x.gers_id, x.name, x.kind, x.metres
+      FROM (
+        SELECT c.gers_id, c.name, c.kind, {EARTH_RADIUS_KM * 1000} * 2 * asin(sqrt(least(1.0,
+            power(sin(radians(c.lat - t.lat) / 2), 2)
+            + cos(radians(t.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - t.lon) / 2), 2)
+          ))) AS metres
+        FROM (
+          SELECT p.gers_id, p.name, p.kind, p.lat, p.lon
+          FROM geo_points p
+          ORDER BY point(p.lon, p.lat) <-> point(t.lon, t.lat)
+          LIMIT {CANDIDATES}
+        ) c
+      ) x
+      WHERE x.metres <= :max_m
+      ORDER BY x.metres
+      LIMIT 1
+    ) g ON TRUE
+    """  # nosec B608  constants only; the positions are bound
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('lats', type_=ARRAY(Float(53))),
+    bindparam('lons', type_=ARRAY(Float(53))),
+    bindparam('max_m', type_=Float(53)),
+)
+"""PL1: the nearest landmark of each position within ``:max_m`` metres, one statement per batch. The index
+``ix_geo_points_point`` serves ``point(lon, lat) <-> point(...)`` as a nearest-neighbour scan like the towns'
+(https://www.postgresql.org/docs/18/gist.html); the eight nearest by that planar order are re-ordered by the
+great-circle distance. Positions with no landmark in reach have no row."""
 COUNTRY_OF = text(
     """
     SELECT t.photo_key, c.country_code
@@ -142,6 +175,14 @@ _DELETE_OTHER_VERSIONS = text('DELETE FROM geo_places WHERE dataset_version <> :
 
 
 @dataclass(frozen=True)
+class NearestPoint:
+    gers_id: uuid.UUID
+    name: str
+    kind: str
+    metres: float
+
+
+@dataclass(frozen=True)
 class NearestPlace:
     geonames_id: int
     name: str
@@ -194,6 +235,26 @@ async def nearest_places(
             )
         )
     return out
+
+
+async def nearest_points(
+    session: AsyncSession, located: Mapping[int, tuple[float, float]], *, max_m: float
+) -> dict[int, NearestPoint]:
+    """The nearest landmark within ``max_m`` metres of each position (PL1, one statement); a position with
+    none is absent."""
+    if not located:
+        return {}
+    keys = sorted(located)
+    rows = await session.execute(
+        NEAREST_POINT,
+        {
+            'keys': keys,
+            'lats': [located[k][0] for k in keys],
+            'lons': [located[k][1] for k in keys],
+            'max_m': max_m,
+        },
+    )
+    return {r.photo_key: NearestPoint(r.gers_id, r.name, r.kind, r.metres) for r in rows}
 
 
 async def countries_at(

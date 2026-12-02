@@ -18,16 +18,17 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
-from src.db.models.photos import SOURCE_STATES
+from src.db.models.photos import MEDIA_KINDS, SOURCE_STATES
 from src.db.models.storage_common import fk_index, project_column
 from src.db.search_config import SEARCH_CONFIG
 from src.db.types import NOW, UUIDV7, check, in_list
@@ -39,7 +40,7 @@ EDGE_SUBJECT_KINDS = ('photo', 'face', 'item')
 ALBUM_SORTS = ('position', 'taken_asc', 'taken_desc')
 MEMBERSHIP_SOURCES = ('machine', 'human')
 PERSON_STATES = ('unassigned', 'suggested', 'assigned', 'confirmed')
-FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar')
+FILE_ROLES = ('motion', 'edited', 'recipe', 'raw', 'sidecar', 'subtitle')
 COLLECTION_KINDS = ('event', 'trip', 'album', 'memory')
 # the entity kinds a typed-words search finds as collections (statement N1)
 COLLECTION_WORDS = (
@@ -213,6 +214,14 @@ class FaceState(Base):
     __table_args__ = (
         fk_index('face_state', 'project_id'),
         fk_index('face_state', 'person_entity_key', partial=True),
+        # the review counts of the people screens (chapter 9): the faces in review, by project and person
+        Index(
+            'ix_face_state_review',
+            'project_id',
+            'person_entity_key',
+            'face_key',
+            postgresql_where=text("person_state = 'suggested'"),
+        ),
         check('person_state', in_list('person_state', PERSON_STATES)),
     )
 
@@ -232,6 +241,10 @@ class PhotoState(Base):
     """Fold of photo and media claims over the capture data: what the timeline and map read."""
 
     __tablename__ = 'photo_state'
+    __table_args__ = (
+        check('media_kind', in_list('media_kind', MEDIA_KINDS)),
+        check('locked_hidden', 'NOT locked OR hidden'),
+    )
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()
@@ -252,6 +265,14 @@ class PhotoState(Base):
     revision: Mapped[int] = mapped_column(BigInteger)
     updated_at: Mapped[dt.datetime]
     utility_by_metadata: Mapped[bool] = mapped_column(server_default=text('false'))
+    media_kind: Mapped[str] = mapped_column(server_default='photo')
+    """Folded from ``photos.media_kind``, which a claim never changes: ``video`` for a registered video."""
+    trim: Mapped[Any | None] = mapped_column(JSONB)
+    """The span a person kept of a video (``start_s``, ``end_s``), folded from the newest live ``video_trim``
+    claim; ``NULL``: no trim. The fold is lane L-VTR's."""
+    # a locked photo is hidden too (D13); the fold of ``locked_set`` claims, with the time of the newest lock
+    locked: Mapped[bool] = mapped_column(server_default=text('false'))
+    locked_at: Mapped[dt.datetime | None]
 
 
 _TAKEN = (
@@ -265,6 +286,8 @@ Index('ix_photo_state_taken', *_TAKEN)
 Index('ix_photo_state_favourite', *_TAKEN, postgresql_where=text('favourite'))
 # L-A3, L-F2: the Hidden and Archived lists
 Index('ix_photo_state_hidden_archived', *_TAKEN, postgresql_where=text('hidden OR archived'))
+# A13 (chapter 13): the locked folder of a library, on the timeline order
+Index('ix_photo_state_locked', *_TAKEN, postgresql_where=text('locked'))
 # L-A1: the trash list, newest trashed first, and the daily expiry
 Index(
     'ix_photo_state_trashed',
@@ -275,6 +298,8 @@ Index(
 )
 # L-A3: the order "added"
 Index('ix_photo_state_added', PhotoState.project_id, PhotoState.photo_key.desc())
+# V1 (chapter 14): the Videos view and the media-type filter, the timeline order over the videos only
+Index('ix_photo_state_videos', *_TAKEN, postgresql_where=text("media_kind = 'video'"))
 # L-A6: the library map cells and the photos along a track
 Index(
     'ix_photo_state_location',
@@ -335,6 +360,15 @@ class PhotoSignal(Base):
             'sharpness',
             postgresql_where=text('sharpness IS NOT NULL'),
         ),
+        # C1 (chapter 9, lane L-COL): the photos of a colour, ``colours && :wanted`` under the project
+        Index('ix_photo_signals_colours', 'project_id', 'colours', postgresql_using='gin'),
+        # C2 (audit F1): the rare set of photos whose colours are not read yet, what ``GET colours`` counts
+        Index(
+            'ix_photo_signals_no_colours',
+            'project_id',
+            'photo_key',
+            postgresql_where=text('colours IS NULL'),
+        ),
     )
 
     photo_key: Mapped[int] = _photo_key()
@@ -342,6 +376,8 @@ class PhotoSignal(Base):
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
     sharpness: Mapped[float | None] = mapped_column(REAL)
     exposure: Mapped[float | None] = mapped_column(REAL)
+    colours: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger()))
+    """Indexes into the served colour table, at most three per photo; ``NULL``: not counted."""
 
 
 class PhotoPlace(Base):
@@ -352,6 +388,13 @@ class PhotoPlace(Base):
         fk_index('photo_places', 'project_id'),
         # L-A6: the place filter and the place lists with counts
         Index('ix_photo_places_filter', 'project_id', 'country_code', 'admin1', 'geonames_id'),
+        # PL1 (chapter 9, lane L-PL): the ``point`` place filter and the landmark list
+        Index(
+            'ix_photo_places_point',
+            'project_id',
+            'point_gers_id',
+            postgresql_where=text('point_gers_id IS NOT NULL'),
+        ),
     )
 
     photo_key: Mapped[int] = _photo_key()
@@ -362,3 +405,7 @@ class PhotoPlace(Base):
     admin1: Mapped[str | None]
     admin2: Mapped[str | None]
     locality: Mapped[str | None]
+    point_gers_id: Mapped[uuid.UUID | None]
+    """The stable id (Overture's GERS id) of the nearest ``geo_points`` landmark within 100 m. No foreign key:
+    the table is replaced whole, and an id a later release drops names nothing until the place job runs again;
+    the row ordinal of ``geo_points`` is never kept, it is renumbered by every load."""

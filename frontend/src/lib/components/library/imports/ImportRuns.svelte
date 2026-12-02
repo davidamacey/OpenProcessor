@@ -1,0 +1,90 @@
+<script lang="ts">
+  /**
+   * Imports: the photos, albums and people that an import brought in from another service, newest
+   * first, with the server's own line about running the import again. Imports are made by the
+   * import scripts; this page shows what they brought in and when.
+   */
+  import { onMount } from 'svelte';
+  import Badge from '$components/ui/Badge.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import ShowMore from '$components/library/ShowMore.svelte';
+  import type { ImportedItem } from '$contracts/ts/libraryWire';
+  import { getImports } from '$lib/api_libraryTidy';
+  import { CursorList } from '$lib/components/library/people/cursorList.svelte';
+  import { pluralTotal } from '$lib/format/count';
+  import { formatInstant } from '$lib/format/date';
+
+  let sentence = $state('');
+  const list = new CursorList<ImportedItem>((cursor, signal) =>
+    getImports(cursor, signal).then((res) => {
+      sentence = res.sentence;
+      return { ...res, items: res.imports };
+    }),
+  );
+  onMount(() => {
+    void list.load();
+    return () => list.dispose();
+  });
+</script>
+
+<PageShell width="full" data-testid="imports-page">
+  <PageHeader
+    title="Imports"
+    description={list.status === 'ready' && list.items.length > 0
+      ? `${pluralTotal(list.total, list.totalCapped, 'item')} brought in from other services.`
+      : undefined}
+    describing={list.status === 'loading'}
+  />
+
+  {#if list.status === 'loading'}
+    <div data-testid="imports-loading"><Skeleton lines={6} /></div>
+  {:else if list.status === 'failed'}
+    <ErrorState
+      title="Your imports did not load"
+      error={list.error}
+      onretry={() => void list.load()}
+    />
+  {:else if list.items.length === 0}
+    <EmptyState
+      icon="imports"
+      title="Nothing has been imported yet"
+      description={sentence}
+    />
+  {:else}
+    <p class="mb-3 text-meta text-fg-2" data-testid="imports-sentence">{sentence}</p>
+    <ul class="divide-y divide-line rounded-card border border-line bg-surface-1">
+      {#each list.items as item (`${item.source_kind}/${item.subject_kind}/${item.source_ref}`)}
+        <li
+          class="flex flex-wrap items-center justify-between gap-3 px-3 py-2"
+          data-testid="import-row"
+        >
+          <span class="min-w-0 grow basis-60">
+            <span class="block truncate text-body text-fg-1" title={item.source_ref}>
+              {item.source_ref}
+            </span>
+            <span class="block text-meta text-fg-3">
+              {item.source_label}, {formatInstant(item.imported_at)}
+            </span>
+          </span>
+          <Badge>{item.subject_label}</Badge>
+        </li>
+      {/each}
+    </ul>
+    {#if list.nextCursor !== null}
+      <ShowMore
+        shown={list.items.length}
+        total={list.total}
+        capped={list.totalCapped}
+        unknown={list.totalUnknown}
+        noun="items"
+        loading={list.moreBusy}
+        testid="imports-more"
+        onmore={() => void list.more()}
+      />
+    {/if}
+  {/if}
+</PageShell>

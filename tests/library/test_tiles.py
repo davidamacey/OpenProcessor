@@ -30,6 +30,12 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'live': False,
         'raw': False,
         'stack_size': None,
+        'projection': None,
+        'media_kind': 'photo',
+        'duration_s': None,
+        'analysed': False,
+        'analysis_started': False,
+        'analysis_state': None,
     }
     row.update(over)
     return row
@@ -107,3 +113,14 @@ async def test_alt_url_thumbhash_and_time(bound_library) -> None:
     )
     assert undated.alt == 'Photo with no date'
     assert undated.taken_local is None
+
+
+@pytest.mark.asyncio
+async def test_a_video_tile_has_its_kind_and_its_duration_in_seconds_and_words(
+    bound_library,
+) -> None:
+    session = _Session([_row(1, media_kind='video', duration_s=62.4), _row(2)])
+    video, photo = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+
+    assert (video.media_kind, video.duration_s, video.duration_words) == ('video', 62.4, '1:02')
+    assert (photo.media_kind, photo.duration_s, photo.duration_words) == ('photo', None, None)

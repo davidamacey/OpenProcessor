@@ -18,6 +18,10 @@ function serve(id: string, reach: number): PhotoNeighbours {
   return {
     before: LIST.slice(Math.max(0, at - reach), at).reverse(),
     after: LIST.slice(at + 1, at + 1 + reach),
+    before_kinds: LIST.slice(Math.max(0, at - reach), at)
+      .reverse()
+      .map(() => 'photo'),
+    after_kinds: LIST.slice(at + 1, at + 1 + reach).map(() => 'photo'),
     position: at,
     total: LIST.length,
     total_capped: false,
@@ -69,19 +73,30 @@ describe('heldFromRead', () => {
 describe('around', () => {
   it('answers a step inside the window as a read of that photo would, as far as it knows', () => {
     const read = heldFromRead(serve('p10', 3), 3);
-    const next = around('p10', read).get('p11')!;
+    const next = around('p10', 'photo', read).get('p11')!;
     expect(next.n).toEqual({
       ...serve('p11', 2),
       before: ['p10', 'p9', 'p8', 'p7'],
       after: ['p12', 'p13'],
+      before_kinds: ['photo', 'photo', 'photo', 'photo'],
+      after_kinds: ['photo', 'photo'],
     });
     expect(next).toMatchObject({ before: 4, after: 2 });
     expect(next.n.position).toBe(11);
-    expect(around('p10', read).get('p8')!.n.position).toBe(8);
+    expect(around('p10', 'photo', read).get('p8')!.n.position).toBe(8);
+  });
+
+  it('slices the kinds with the ids and gives the photo read the kind it was given', () => {
+    const read = heldFromRead(serve('p10', 2), 2);
+    read.n.after_kinds = ['video', 'photo'];
+    const next = around('p10', 'video', read).get('p11')!;
+    expect(next.n.before).toEqual(['p10', 'p9', 'p8']);
+    expect(next.n.before_kinds).toEqual(['video', 'photo', 'photo']);
+    expect(next.n.after_kinds).toEqual(['photo']);
   });
 
   it('carries the totals and leaves the photo read out', () => {
-    const got = around('p10', heldFromRead(serve('p10', 2), 2));
+    const got = around('p10', 'photo', heldFromRead(serve('p10', 2), 2));
     expect([...got.keys()].sort()).toEqual(['p11', 'p12', 'p8', 'p9']);
     expect(got.get('p9')!.n).toMatchObject({
       total: 20,
@@ -92,19 +107,19 @@ describe('around', () => {
 
   it('keeps a position it did not know unknown', () => {
     const read = heldFromRead({ ...serve('p10', 2), position: null }, 2);
-    expect(around('p10', read).get('p11')!.n.position).toBeNull();
+    expect(around('p10', 'photo', read).get('p11')!.n.position).toBeNull();
   });
 
   it('keeps the edge of the list as an edge: a side the list ended on stays complete', () => {
     const read = heldFromRead(serve('p1', 3), 3);
-    const stepped = around('p1', read).get('p2')!;
+    const stepped = around('p1', 'photo', read).get('p2')!;
     expect(stepped.before).toBe(Infinity);
     expect(stepped.n.before).toEqual(['p1', 'p0']);
   });
 
   it('has nothing for a photo outside every context', () => {
     const outside = { ...serve('p10', 3), before: [], after: [], position: null };
-    expect(around('p99', heldFromRead(outside, 3)).size).toBe(0);
+    expect(around('p99', 'photo', heldFromRead(outside, 3)).size).toBe(0);
   });
 
   it('fills a strip no better than its thinner side', () => {

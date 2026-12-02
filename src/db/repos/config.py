@@ -203,8 +203,11 @@ async def save_config(
     cloned_from_id: uuid.UUID | None = None,
     cloned_from_revision: int | None = None,
     by: str = DEFAULT_ACTOR,
+    config_id: uuid.UUID | None = None,
 ) -> ConfigDoc:
-    """Create (``expected_revision`` ``None``) or save a new revision of a document.
+    """Create (``expected_revision`` ``None``) or save a new revision of a document. ``config_id`` is the id
+    a create takes when the caller names the document (a rule the person's client numbered); the database
+    gives one otherwise, and an id that is taken is an ``IntegrityError``.
 
     Raises :class:`RevisionConflictError` when the name exists on a create or the revision is
     not the current one on a save. Bumps the epoch the readers poll.
@@ -214,6 +217,7 @@ async def save_config(
         created = await session.execute(
             pg_insert(ConfigDocument)
             .values(
+                **({} if config_id is None else {'id': config_id}),
                 project_id=project_id,
                 kind=kind,
                 name=name,

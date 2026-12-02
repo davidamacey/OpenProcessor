@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.automation_words import operation_sentence as automation_sentence
+from src.domain.claim_builders_library_import import ACTOR_PREFIX as IMPORT_ACTOR_PREFIX
+from src.domain.cleanup_words import operation_sentence
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -25,6 +29,7 @@ LIBRARY_OPERATION_KINDS = (
     'annotate',
     'trash',
     'restore',
+    'locked_move',
     'album_edit',
     'album_add',
     'album_remove',
@@ -43,15 +48,40 @@ LIBRARY_OPERATION_KINDS = (
     'memory_photos_add',
     'entity_note',
     'smart_album_take_out',
+    'quarantine_restore',
+    'cleanup_merge',
+    'face_draw',
+    'library_import',
+    'automation_run',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+LOCKED_MOVE = 'locked_move'
+"""A move of photos into or out of the locked folder. It is recorded so the toast right after it can undo it,
+and it is never listed: the Activity screen must not say, to anyone looking at it, that the folder holds
+photos (chapter 13, INTERFACE section 10)."""
+
+LISTED_OPERATION_KINDS = tuple(k for k in LIBRARY_OPERATION_KINDS if k != LOCKED_MOVE)
+"""The kinds the Activity list and its count serve."""
+
+LIBRARY_IMPORT = 'library_import'
+"""One batch of an import (``POST {L}/imports/{kind}/batch``): the claims of the import actor, written in
+one transaction, undone by the gallery's claim walk and then by forgetting what the batch remembered
+(:func:`src.services.library.imports.forget_batch`), so a run of the same source brings the details in again.
+``params`` hold ``source`` (``takeout`` or ``immich``), ``n_photos`` and ``n_albums``."""
 
 SMART_ALBUM_TAKE_OUT = 'smart_album_take_out'
 """A person's take-out of photos from the album of a calendar entry (``POST {L}/smart_albums/{id}/photos/remove``):
 undone by putting the overrides back as they were, never by a claim walk (an override is not a claim). ``params``
 hold ``smart_album`` (its wire id), ``n_photos``, ``added`` (the photo keys that were added by hand before) and
 ``cleared`` (the photo keys that had no override before)."""
+
+QUARANTINE_RESTORE = 'quarantine_restore'
+"""Files put back from quarantine (``POST {L}/quarantine/restore``): moved back to their folder, their
+tombstone cleared and the photos queued for ingest again. ``params`` hold ``n_photos`` (the files put
+back). It is a record, not an undoable act: the undo answers 0 and changes nothing (to take the photos
+out again, trash them)."""
 
 MEMORY_TIMELINE_EDIT = 'memory_timeline_edit'
 """A person's edit of a memory's slideshow timeline (``PUT {L}/memories/{memory_id}/timeline``): one
@@ -69,6 +99,18 @@ EXCLUSION_DECIDE = 'exclusion_decide'
 ``face_rejected`` claim on each candidate face, undone by withdrawing them. ``params`` hold ``rule``,
 ``decision`` (``forced`` or ``released``), ``n_photos`` and ``n_faces``."""
 
+FACE_DRAW = 'face_draw'
+"""A person's drawing of a face the detector missed (``POST {L}/photos/{image_id}/faces``): the face row, its
+vector when there is one, the person when new and a ``face_confirmed`` claim, whole in one transaction. Undone
+by withdrawing the claims and deleting the face with its vector, never by the claim walk alone (a face row is
+not a claim). ``params`` hold ``face`` and ``person`` (wire ids), ``n_photos`` and ``has_vector``."""
+
+AUTOMATION_RUN = 'automation_run'
+"""One action of one rule on a batch of photos (``library_automation``): its claims (album members, keywords,
+favourite and archive marks) carry the operation's id, so the gallery's claim walk undoes the run. ``params`` hold
+``rule_id``, ``rule_title``, ``action_id``, ``action``, ``target`` (the album title or the keyword path) and
+``n_photos``. The rows of ``automation_runs`` stay after an undo: the rule does not act on those photos again."""
+
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
 (a video and a track have no claims). ``params`` hold ``media`` (``video`` or ``track``), ``ids`` (their wire
@@ -80,6 +122,7 @@ PERSON_OPERATION_KINDS = (
     'person_split',
     'face_confirm',
     'exclusion_decide',
+    'face_draw',
 )
 """The operations that write people: they hold the people lock, and the erasure of a person removes them."""
 
@@ -89,6 +132,23 @@ LIBRARY_SINGLE_OPS_KEEP = 5_000
 LIBRARY_BULK_OPS_KEEP = 1_000
 """Multi-photo library operations kept per project. Both caps are the library's own: labelling
 batches never evict a 50,000-photo archive, and hearts never evict a bulk act."""
+
+RULE_WRITER_PREFIX = 'rule:'
+"""``created_by`` of a rule's run: ``rule:<rule id>`` (:func:`rule_writer`)."""
+
+IMPORT_WRITER_PREFIX = IMPORT_ACTOR_PREFIX
+"""``created_by`` of an import batch: the import actor of its claims, ``import:<source>``."""
+
+MACHINE_WRITER_CAPS: Mapping[str, int] = {RULE_WRITER_PREFIX: 1_000, IMPORT_WRITER_PREFIX: 2_000}
+"""The library operations a machine writes, kept per project by the ``created_by`` prefix of their writer, each
+family by its own count. A rule's runs and an import's batches never evict a person's bulk act, nor each other;
+2,000 import batches of 500 items hold the undo of a 1,000,000-item import."""
+
+
+def rule_writer(rule_id: str) -> str:
+    """The ``created_by`` of the operations a rule's runs open."""
+    return f'{RULE_WRITER_PREFIX}{rule_id}'
+
 
 type Sentence = Callable[[Mapping[str, Any]], str]
 
@@ -188,6 +248,11 @@ def _media(template: str) -> Sentence:
     return sentence
 
 
+def _cleanup_merge(params: Mapping[str, Any]) -> str:
+    """Keep the best, merge the rest: the stacks merged and the photos trashed (``cleanup_words``)."""
+    return operation_sentence(int(params.get('n_stacks', 0)), int(params.get('n_trashed', 0)))
+
+
 OPERATION_SENTENCES: dict[str, Sentence] = {
     'capture_edit': _fixed('Corrected the date of {photos}'),
     'location_edit': _fixed('Changed the place of {photos}'),
@@ -206,6 +271,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'person_merge': _fixed('Merged people'),
     'person_split': _fixed('Split a person'),
     'face_confirm': _fixed('Confirmed faces on {photos}'),
+    FACE_DRAW: _fixed('Added a face by hand to {photos}'),
     'media_trash': _media('Moved {media} to the trash'),
     'media_restore': _media('Restored {media} from the trash'),
     EXCLUSION_RULE_DELETE: _fixed('Deleted an exclusion rule'),
@@ -217,6 +283,10 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'memory_photos_add': _fixed('Added {photos} to a memory'),
     'entity_note': _entity_note,
     SMART_ALBUM_TAKE_OUT: _fixed('Took {photos} out of a calendar album'),
+    QUARANTINE_RESTORE: _fixed('Put {photos} back from quarantine'),
+    LIBRARY_IMPORT: _fixed('Brought in the details of {photos} from another library'),
+    'cleanup_merge': _cleanup_merge,
+    AUTOMATION_RUN: automation_sentence,
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

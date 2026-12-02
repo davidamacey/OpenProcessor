@@ -58,7 +58,9 @@ def test_the_migration_spells_the_four_target_codes_as_vector_ddl_does() -> None
     source = Path('src/db/migrations/versions/0014_vector_cutover.py').read_text()
     case = dict(re.findall(r"WHEN '(\w+)' THEN '(\w)'", source))
     case['item_text'] = re.search(r"ELSE '(\w)'", source).group(1)  # type: ignore[union-attr]
-    # 0019 adds the face target (code x) after this revision: it makes no vector table
-    known = {t: c for t, c in vector_ddl.TARGET_CODES.items() if t is not Target.FACE}
+    # 0019 adds the face target (code x) and chapter 14 the video-frame target (code v) after this revision:
+    # neither makes a vector table in a migration
+    later = (Target.FACE, Target.VIDEO_FRAME)
+    known = {t: c for t, c in vector_ddl.TARGET_CODES.items() if t not in later}
     assert case == {t.value: c for t, c in known.items()}
-    assert set(case) == {t.value for t in Target} - {Target.FACE.value}
+    assert set(case) == {t.value for t in Target} - {t.value for t in later}

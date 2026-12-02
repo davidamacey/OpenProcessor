@@ -197,7 +197,10 @@ def _seed_text_read(pg: Any, world: World) -> None:
             )
 
 
-def test_text_all_also_drops_the_text_read_row_so_the_keep_out_band_fails_closed(pg: Any) -> None:
+def test_text_all_marks_the_text_read_row_skipped_so_the_keep_out_band_fails_closed(
+    pg: Any,
+) -> None:
+    """The row stays (``skipped``, ``text_erased``): a missing row would hold a ``text_read`` rule."""
     world: World = _world(pg, 'purge-text-read')
     other: World = _world(pg, 'purge-text-read-other')
     for w in (world, other):
@@ -205,7 +208,9 @@ def test_text_all_also_drops_the_text_read_row_so_the_keep_out_band_fails_closed
         _seed_text_read(pg, w)
     _run(purges.erase_all_text(_job(pg, world.project), world.project))
 
-    count = "SELECT count(*) FROM analysis_ledger WHERE project_id = %s AND kind = 'text_reader'"
-    ((gone,),) = _rows(pg, count, world.project)
-    ((kept,),) = _rows(pg, count, other.project)
-    assert (gone, kept) == (0, len(other.photos))
+    states = (
+        'SELECT state, reason, count(*) FROM analysis_ledger WHERE project_id = %s '
+        "AND kind = 'text_reader' GROUP BY state, reason"
+    )
+    assert _rows(pg, states, world.project) == [('skipped', 'text_erased', len(world.photos))]
+    assert _rows(pg, states, other.project) == [('done', None, len(other.photos))]

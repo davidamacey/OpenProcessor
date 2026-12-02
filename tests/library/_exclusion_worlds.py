@@ -143,7 +143,7 @@ async def add_june_photo(world: dict[str, Any], day: int) -> int:
     ((slug,),) = _sql(pg, 'SELECT slug FROM projects WHERE id = %s', project)
     record = record_from_row(await get_row(slug))
     image_id = uuid.uuid4().hex
-    photo = NewPhoto(image_id, os.urandom(16), os.urandom(32), f'p/june-{day}.jpg', 10, 4, 3, 1, 'gpu', 'upload')  # fmt: skip
+    photo = NewPhoto(image_id, os.urandom(16), os.urandom(32), f'source/p/june-{day}.jpg', 10, 4, 3, 1, 'gpu', 'upload')  # fmt: skip
     with bind_project(record):
         async with async_session_factory()() as session, project_tx(session, project):
             answer = await store_new_photos(session, project, record.lock_key or 0, [photo])

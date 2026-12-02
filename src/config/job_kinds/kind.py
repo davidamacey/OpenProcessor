@@ -28,6 +28,11 @@ class JobKind:
     ``maintenance``: a job the system starts on its own to keep derived data tidy (a summary
     compaction). It never changes an item, a class or a box, so it does not block an archive, a
     delete or a combine source; a delete still cancels it and waits for it to stop.
+
+    ``api_scopes``: the scopes of the API key the job runtime makes for a run of this kind (empty: the
+    kind never calls the API over HTTP). The key acts as the person who started the job, is limited to
+    the job's project and is revoked when the run ends (``src.tasks.runtime.job_keys``). Only a
+    project kind may have one.
     """
 
     name: str
@@ -45,6 +50,7 @@ class JobKind:
     slice_s: int | None = None
     gpu_affinity: GpuAffinity = 'none'
     maintenance: bool = False
+    api_scopes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.queue not in TaskQueues.ALL:
@@ -53,6 +59,8 @@ class JobKind:
             raise ValueError(f'job kind {self.name}: need 0 < soft limit < hard limit')
         if self.gpu_affinity not in GPU_AFFINITIES:
             raise ValueError(f'job kind {self.name}: unknown gpu_affinity {self.gpu_affinity!r}')
+        if self.api_scopes and self.project_scope != 'project':
+            raise ValueError(f'job kind {self.name}: api_scopes need project_scope="project"')
         if self.slice_s is not None:
             if not self.pausable:
                 raise ValueError(f'job kind {self.name}: slice_s needs pausable=True')

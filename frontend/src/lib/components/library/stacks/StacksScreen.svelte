@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * Stacks: the near copies of the duplicate run, each shown by its top photo and its size, most
-   * photos first as the server orders them. A card opens the stack with every member and the
+   * photos first as the server orders them, each with the served words for why it is a stack
+   * ("Near copies", "Edited copy"). A card opens the stack with every member and the
    * reasons for the order. The stacks come from the duplicate run, so "Find near copies again"
    * is where they are made again.
    */
@@ -117,6 +118,9 @@
               <span class="flex items-center gap-1 text-body text-fg-1 tabular-nums">
                 <Icon name="layers-2" size={14} />
                 {plural(s.size, 'photo')}
+              </span>
+              <span class="text-meta text-fg-2" data-testid="stack-reason">
+                {s.reason_label}
               </span>
               {#if s.top_source === 'human'}
                 <span class="text-meta text-fg-2">{TOP_SOURCE_LABEL.human}</span>

@@ -10,4 +10,6 @@ ROUTES: dict[str, str] = {
     'op.library_metadata.gpx_geotag': TaskQueues.LIBRARY,
     'op.library_metadata.keyword_import': TaskQueues.LIBRARY,
     'op.library_metadata.report': TaskQueues.LIBRARY,
+    'op.library_metadata.face_regions': TaskQueues.LIBRARY,
+    'op.library_metadata.motion_photos': TaskQueues.LIBRARY,
 }

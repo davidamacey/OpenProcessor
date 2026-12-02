@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 MAX_CUTS_PER_CALL = 512
 #: The engine plan of a render on a miss: no branch, only the ``derived`` work.
 _NO_BRANCH_PLAN = wire.EnginePlan(branches=())
-_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
+WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 #: What a client is told to wait when the engine could not take the render (seconds).
 RETRY_AFTER_SECONDS = 5
 #: The engine's ``status`` for an original that is gone, or whose size or hash no longer matches.
@@ -89,6 +89,10 @@ class DerivedPhoto:
     image_path: str
     storage_key: str | None = None
     content: ContentRef | None = None
+    media_kind: str = 'photo'
+    """``video`` for a registered video: the engine cuts its files from the poster, never from the video."""
+    locked: bool = False
+    """The photo is in the locked folder: every answer that carries its bytes is ``no-store``."""
 
 
 @dataclass(frozen=True)
@@ -119,19 +123,60 @@ async def _missing(keys: Sequence[str]) -> list[int]:
     return [i for i, here in enumerate(present) if not here]
 
 
+def _rendition_key(photo: DerivedPhoto, name: str) -> str:
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(current_project_key()).split('/'),
+        derived_keys.THUMBS,
+        derived_keys.check_image_id(photo.image_id),
+        derived_keys.rendition_file_name(name),
+    )
+
+
+async def _poster_file(photo: DerivedPhoto) -> PhotoFile:
+    """The source of a video row's files: its largest stored rendition (the poster the analysis wrote).
+    The photo engine decodes pictures, so the video file is never handed to it; when no rendition is left
+    there is no source (``FileNotFoundError``, the typed source-missing answer) until the video is analysed
+    again.
+
+    Raises:
+        FileNotFoundError: no rendition of the video is in the store.
+    """
+    keys = [_rendition_key(photo, entry.name) for entry in reversed(derived_keys.RENDITIONS)]
+    absent = set(await _missing(keys))
+    for position, key in enumerate(keys):
+        if position not in absent:
+            return await _fingerprinted(photo, key)
+    raise FileNotFoundError(photo.image_path)
+
+
+async def _fingerprinted(photo: DerivedPhoto, key: str) -> PhotoFile:
+    try:
+        [answer] = await photo_path.get_photo_path_client().fingerprint([key])
+    except photo_path_errors.PhotoPathUnavailableError as exc:
+        raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
+    if isinstance(answer, photo_path_errors.PhotoPathError):
+        if answer.kind == 'not_found':
+            raise FileNotFoundError(photo.image_path)
+        raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
+    return PhotoFile(key, answer)
+
+
 async def _source_file(photo: DerivedPhoto) -> PhotoFile:
     """The photo as the engine reads it: its key and its content, from the stored row when it has
-    them, else as the front reports it."""
+    them, else as the front reports it. A video row is read through its poster (:func:`_poster_file`)."""
+    if photo.media_kind == 'video':
+        return await _poster_file(photo)
     try:
-        key = photo.storage_key or photo_path.file_key(photo.image_path)
+        key = photo.storage_key or photo_path_keys.file_key(photo.image_path)
         if photo.content is not None:
             return PhotoFile(key, photo.content)
         [answer] = await photo_path.get_photo_path_client().fingerprint([key])
-    except photo_path.PhotoPathUnavailableError as exc:
+    except photo_path_errors.PhotoPathUnavailableError as exc:
         raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
-    except photo_path.UnservablePathError as exc:
+    except photo_path_keys.UnservablePathError as exc:
         raise FileNotFoundError(photo.image_path) from exc
-    if isinstance(answer, photo_path.PhotoPathError):
+    if isinstance(answer, photo_path_errors.PhotoPathError):
         if answer.kind == 'not_found':
             raise FileNotFoundError(photo.image_path)
         raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
@@ -196,6 +241,17 @@ def _crop_key(photo: DerivedPhoto, cut: CropCut) -> str:
     return crop_key(current_project_key(), photo.image_id, cut.name)
 
 
+async def missing_crop_cuts(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[CropCut]:
+    """The ``cuts`` of ``photo`` whose file is not in the store, in the order of ``cuts``.
+
+    The check :func:`crop_store_keys` makes before it asks the engine; a caller that must know which
+    files a call wrote (a job that forgets them afterwards) reads it first. Blocking store reads run in
+    a worker thread.
+    """
+    missing = await _missing([_crop_key(photo, cut) for cut in cuts])
+    return [cuts[i] for i in missing]
+
+
 async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[str]:
     """The store keys of ``cuts`` of one photo, in the order of ``cuts``.
 
@@ -204,10 +260,9 @@ async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[
     several crops of one photo calls this, never :func:`crop_store_key` in a loop.
     """
     keys = [_crop_key(photo, cut) for cut in cuts]
-    missing = await _missing(keys)
     unique: dict[str, CropCut] = {}
-    for i in missing:
-        unique.setdefault(keys[i], cuts[i])
+    for cut in await missing_crop_cuts(photo, cuts):
+        unique.setdefault(cut.name, cut)
     todo = list(unique.values())
     for start in range(0, len(todo), MAX_CUTS_PER_CALL):
         await _render(photo, cuts=todo[start : start + MAX_CUTS_PER_CALL])
@@ -262,13 +317,7 @@ async def rendition_store_key(photo: DerivedPhoto, size: int) -> str:
     """The store key of the thumbnail of ``photo`` that serves ``size`` (see :func:`rendition_for`);
     the engine writes it when it is missing."""
     entry = rendition_for(size)
-    key = make_key(
-        STORE_ROOT,
-        *derived_keys.derived_dir(current_project_key()).split('/'),
-        derived_keys.THUMBS,
-        derived_keys.check_image_id(photo.image_id),
-        derived_keys.rendition_file_name(entry.name),
-    )
+    key = _rendition_key(photo, entry.name)
     if await _missing([key]):
         await _render(photo, renditions=[entry.name])
     return key
@@ -295,7 +344,7 @@ async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
     largest = derived_keys.RENDITIONS[-1]
     if max_dim <= largest.long_side:
         return await rendition_store_key(photo, max_dim)
-    return await crop_store_key(photo, _WHOLE_FRAME, max_side=whole_frame_side(max_dim))
+    return await crop_store_key(photo, WHOLE_FRAME, max_side=whole_frame_side(max_dim))
 
 
 def derived_bytes(key: str) -> bytes:
@@ -338,6 +387,7 @@ def _check_derived_key(key: str) -> None:
 
 __all__ = [
     'MAX_CUTS_PER_CALL',
+    'WHOLE_FRAME',
     'CropCut',
     'DerivedBusyError',
     'DerivedPhoto',

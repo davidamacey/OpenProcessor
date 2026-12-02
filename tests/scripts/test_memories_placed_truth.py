@@ -13,6 +13,7 @@ from scripts.bench import (
     exclusion_truth as et,
     exclusion_truth_sheets as sheets,
     identity_references as refs,
+    library_eval_exclusion as ex,
     library_eval_memories as mem,
     memories_placed_truth as pt,
 )
@@ -354,9 +355,9 @@ def test_an_identity_whose_centre_face_is_a_bystander_maps_to_its_own_person_by_
         }
         for i, (path, _, _) in enumerate(images)
     ]
-    assert mem.main_face_person(_ServedFaces(), photos)[0] == 'P-bystander'  # the centre-face map
+    assert ex.main_face_person(_ServedFaces(), photos)[0] == 'P-bystander'  # the centre-face map
     curated = {'X': refs.Reference('X', 'X/X 0.jpg', OWN_TUPLE, 'me', '2026-12-02')}
     boxes, refused = refs.boxes_by_references(npz, photos, curated)
     assert refused == {}
     own = [{**p, 'main_box': boxes[p['file']]} for p in photos]
-    assert mem.main_face_person(_ServedFaces(), own)[0] == 'P-identity'
+    assert ex.main_face_person(_ServedFaces(), own)[0] == 'P-identity'

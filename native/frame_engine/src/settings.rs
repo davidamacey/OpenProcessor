@@ -13,6 +13,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use op_config::formats;
 use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
 
 use crate::cores;
@@ -34,6 +35,9 @@ impl fmt::Display for SettingsError {
 }
 
 impl std::error::Error for SettingsError {}
+
+/// The setting the upload receiver reads its extensions from; the engine reads the same one.
+const UPLOAD_EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 
 fn refuse<T>(text: String) -> Result<T, SettingsError> {
     Err(SettingsError(text))
@@ -114,6 +118,11 @@ pub struct Settings {
     pub min_megapixels: f64,
     /// Images above this many megapixels are refused as `huge`, `OP_FRAME_ENGINE_MAX_MEGAPIXELS`.
     pub max_megapixels: f64,
+    /// The decoder libraries the photo types of `OP_UPLOAD_ACCEPTED_EXTENSIONS` name (the
+    /// `decoder` column of the table of accepted formats). The engine picks a decoder by content,
+    /// so the content of any other decoder is refused: narrowing the upload extensions switches
+    /// the decoders of the types left out off, whatever a file is named.
+    pub decoders: Vec<String>,
     /// JPEG quality, 1 to 100, of the encoded crops, `OP_FRAME_ENGINE_JPEG_QUALITY`.
     pub jpeg_quality: u32,
     /// Long-side cap of the crop JPEGs in pixels (0: the crop's own size).
@@ -175,6 +184,7 @@ impl Settings {
             colour_tables: 2,
             min_megapixels: 0.0,
             max_megapixels: 100.0,
+            decoders: formats::decoders_of_setting(None).unwrap_or_default(),
             jpeg_quality: 90,
             crop_max_side: 0,
             stage_sync: false,
@@ -279,6 +289,8 @@ impl Settings {
                 0.0,
                 10_000.0,
             )?,
+            decoders: formats::decoders_of_setting(env.raw(UPLOAD_EXTENSIONS_KEY).as_deref())
+                .or_else(|why| refuse(format!("{UPLOAD_EXTENSIONS_KEY}: {why}")))?,
             jpeg_quality: env.int("OP_FRAME_ENGINE_JPEG_QUALITY", d.jpeg_quality, 1, 100)?,
             crop_max_side: env.int("OP_FRAME_ENGINE_CROP_MAX_SIDE", d.crop_max_side, 0, 65_535)?,
             stage_sync: env.boolean("OP_FRAME_ENGINE_STAGE_SYNC", d.stage_sync)?,
@@ -498,6 +510,22 @@ mod tests {
 
     fn refusal(vars: &[(&str, &str)]) -> String {
         read(vars).expect_err("the start is refused").to_string()
+    }
+
+    #[test]
+    fn narrowing_the_upload_extensions_narrows_the_decoders_and_a_widening_is_refused() {
+        let narrowed = read(&[("OP_UPLOAD_ACCEPTED_EXTENSIONS", " .JPG, .png ")]).expect("reads");
+        assert_eq!(narrowed.decoders, ["jpeg", "png"]);
+        assert!(
+            read(&[])
+                .expect("defaults")
+                .decoders
+                .contains(&"resvg".to_owned())
+        );
+        assert!(
+            refusal(&[("OP_UPLOAD_ACCEPTED_EXTENSIONS", ".exe")])
+                .contains("OP_UPLOAD_ACCEPTED_EXTENSIONS")
+        );
     }
 
     #[test]

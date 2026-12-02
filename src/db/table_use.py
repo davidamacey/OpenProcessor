@@ -45,6 +45,16 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the loop routes (status, metrics), the budget gate',
         'W2.3a',
     ),
+    'backup_runs': (
+        'the backup, verify, prune and restore jobs and the reconcile (lanes L-BK, L-VF, L-SC, L-RS)',
+        'the backup routes, the schedule tick and the verify (lanes L-BK, L-SC, L-VF)',
+        'chapter 11',
+    ),
+    'backup_targets': (
+        'the backup target settings route and the CLI target commands (lanes L-BK, L-CLI)',
+        'the backup routes, the schedule tick and every backup job (lanes L-BK, L-SC)',
+        'chapter 11',
+    ),
     'cluster_activation_events': (
         '4F activation transaction',
         'the cluster serving routes, cluster_fill, the assist loop',
@@ -295,6 +305,36 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the nearest-place query of the place job (lane L-A6)',
         'chapter 4',
     ),
+    'video_frames': (
+        'the video analysis job (lane L-VI2)',
+        'the moment reads, the face tracks job and the highlight job (lanes L-VSR, L-VFT, L-VTR)',
+        'chapter 14',
+    ),
+    'video_object_tracks': (
+        'the video analysis job (lane L-VI2)',
+        'the objects of a video, the videos-with-a-class filter and the moment search (lanes L-VOB, L-VSR)',
+        'chapter 14',
+    ),
+    'video_face_tracks': (
+        'the face tracks job (lane L-VFT)',
+        "a person's videos and the video's people (lanes L-VFT, L-VSR)",
+        'chapter 14',
+    ),
+    'video_captions': (
+        'the captions job (lane L-VCAP)',
+        'the caption routes and the player (lane L-VCAP)',
+        'chapter 14',
+    ),
+    'video_caption_text': (
+        'the captions job (lane L-VCAP)',
+        'the moment search over words said or shown in captions (lane L-VSR)',
+        'chapter 14',
+    ),
+    'video_highlights': (
+        'the highlight job (lane L-VTR)',
+        'the video detail, the highlight clip and the memories (lanes L-VTR, L-MV)',
+        'chapter 14',
+    ),
     'library_videos': (
         'the source scan (lane L-M1b)',
         'GET {L}/videos and the track reader (lane L-M1b)',
@@ -460,9 +500,129 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the rediscover candidates (lane L-M3)',
         'chapter 8',
     ),
+    'automation_cursors': (
+        'the automation run (lane L-RU)',
+        'the next run of the same rule (lane L-RU)',
+        'chapter 9',
+    ),
+    'automation_runs': (
+        'the automation run (lane L-RU)',
+        'the "acted once" insert and the rule\'s run list (lane L-RU)',
+        'chapter 9',
+    ),
+    'geo_points': (
+        'the points loader (lane L-PL)',
+        "the nearest landmark of a photo's place (lane L-PL)",
+        'chapter 9',
+    ),
+    'library_health_findings': (
+        "the nightly health job and the source scan's findings step (lane L-HR)",
+        'the health report routes (lane L-HR)',
+        'chapter 9',
+    ),
+    'library_import_items': (
+        'the import batch route (lane L-IM)',
+        'the re-run comparison and the import list (lane L-IM)',
+        'chapter 9',
+    ),
+    'library_statistics': (
+        'the statistics job (lane L-OP)',
+        'the statistics route (lane L-OP)',
+        'chapter 9',
+    ),
+    'queue_controls': (
+        'the queue pause and resume routes (lane L-JB)',
+        'the worker claim, the reaper and the queues route (lane L-JB)',
+        'chapter 9',
+    ),
+    'storage_tree_links': (
+        'the readable tree build and the erasure file step (lane L-ST)',
+        'the tree route and the rebuild (lane L-ST)',
+        'chapter 9',
+    ),
     'smart_album_overrides': (
         'the calendar album add and remove routes (lane L-K1)',
         'the calendar album list statement (lane L-K1)',
         'chapter 8',
+    ),
+    'print_documents': (
+        'the document create, edit and layout routes and the layout job (lane L-PD)',
+        'the document list, read and candidate routes and the export job (lanes L-PD, L-PX); a project delete cascades it',
+        'chapter 12',
+    ),
+    'print_members': (
+        "the layout job writes a document's photos (lane L-PD)",
+        'the staleness check at every read and at export, and the erasure of a photo (lanes L-PD, L-PX); a project delete cascades it',
+        'chapter 12',
+    ),
+    'print_outputs': (
+        'the print export job (lane L-PX)',
+        'the output routes and the file route; the sweep of superseded and stale files removes the stored file and sets file_deleted_at (lane L-PX); a project delete cascades the row',
+        'chapter 12',
+    ),
+    'phone_devices': (
+        'the device connect and the device report (lanes L-DC, L-DV)',
+        'the Phones list, the phone config and the feed (lanes L-DV, L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_checkpoints': (
+        'the feed acks (lane L-SF)',
+        'the feed, which resumes after them (lane L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_marks': (
+        'the marking triggers (lane B16), the rule-change job and the prune (lane L-SF)',
+        'the feed (lane L-SF)',
+        'chapter 16',
+    ),
+    'phone_connect_codes': (
+        'the device connect route (lane L-DC)',
+        'the device token route and the expiry sweep (lanes L-DC, L-SF)',
+        'chapter 16',
+    ),
+    'phone_sync_floors': (
+        'the prune and the restore settle (lane L-SF)',
+        'the feed, which resets a checkpoint below the floor (lane L-SF)',
+        'chapter 16',
+    ),
+    'users': (
+        'the setup, sign-in and admin routes (lanes L-AU, L-ADM); the upgrade makes the owner row',
+        'every sign-in, the admin list and the binding of a transaction (lanes L-AU, L-ADM, B13)',
+        'chapter 13',
+    ),
+    'user_sessions': (
+        'sign-in, setup and step-up (lane L-AU)',
+        'the authentication dependency and the account sessions list (lanes L-AU, L-ADM)',
+        'chapter 13',
+    ),
+    'api_keys': (
+        'the key routes, the job runtime and the service-key script (lane L-KEY)',
+        'the authentication dependency and the key list (lanes L-AU, L-KEY)',
+        'chapter 13',
+    ),
+    'passkeys': (
+        'passkey registration and sign-in (lane L-PK)',
+        'passkey sign-in and the account passkey list (lane L-PK)',
+        'chapter 13',
+    ),
+    'auth_flows': (
+        'setup links, passkey ceremonies and provider round trips (lanes L-AU, L-PK, L-OIDC)',
+        'the same routes, then the periodic prune (lanes L-AU, L-PK, L-OIDC)',
+        'chapter 13',
+    ),
+    'project_members': (
+        'project create and the upgrade (lane L-MEM, B13)',
+        'the binding of a transaction and the project list (lanes B13, L-MEM)',
+        'chapter 13',
+    ),
+    'user_source_roots': (
+        'the admin source-root routes (lane L-MEM)',
+        'the source-folder checks of an import (lane L-MEM)',
+        'chapter 13',
+    ),
+    'audit_events': (
+        'every sign-in, credential, lock and admin act (lane L-AU and the lane of each act)',
+        "the admin audit log and a person's own activity list (lane L-ADM)",
+        'chapter 13',
     ),
 }

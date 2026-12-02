@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fixtures.contract import fill
+from fixtures.wire import library_model
 from harness.constants import TRANSPARENT_GIF
 from stub_data import LIBRARY_PREFIX, serve_library, tile
 
@@ -114,6 +115,15 @@ TOWNS = {
         ('locality:2267094', 'Cascais', 100),
     ),
 }
+# Landmarks sit beside the towns: a list of `point` is asked with a country or a region as its
+# parent, or with none. Their keys are opaque, as the server serves them.
+BELEM = ('point:08f2a1c9-4d3b-4e7a-9c11-5b6e0d3f7a01', 'Belem Tower', 40)
+JERONIMOS = ('point:08f2a1c9-4d3b-4e7a-9c11-5b6e0d3f7a02', 'Jeronimos Monastery', 25)
+LANDMARKS = {
+    None: (BELEM, JERONIMOS),
+    'country:PT': (BELEM, JERONIMOS),
+    'admin1:PT.14': (BELEM, JERONIMOS),
+}
 
 
 def place(key: str, name: str, count: int, cover: bool = True) -> dict[str, Any]:
@@ -141,7 +151,7 @@ def cover_picture(url_path: str) -> bytes:
 
 
 def serve_places(stub: Any, *, page_size: int | None = None, countries: int | None = None) -> list:
-    """`GET {L}/places` for the three levels. `page_size` forces small pages; `countries`
+    """`GET {L}/places` for the three levels and the landmarks. `page_size` forces small pages; `countries`
     serves that many countries instead of the three (a long list)."""
     seen: list[dict[str, list[str]]] = []
     top = list(COUNTRIES)
@@ -157,6 +167,7 @@ def serve_places(stub: Any, *, page_size: int | None = None, countries: int | No
             'country': top,
             'admin1': REGIONS.get(parent, ()),
             'locality': TOWNS.get(parent, ()),
+            'point': LANDMARKS.get(parent, ()),
         }[level]
         # The first town has no cover, as a place whose photos have none does not.
         items, nxt = _page(
@@ -203,7 +214,7 @@ def track_card(track_id: str, name: str, device: str | None, n_points: int = 6) 
         'end_utc': END,
         'n_points': n_points,
         'bbox': [-9.14, 38.70, -9.09, 38.75],
-        'video_id': None,
+        'image_id': None,
     }
 
 
@@ -215,7 +226,7 @@ TRACK_CARDS = [
         'title': 'Track from a video of June 14, 2019',
         'source_kind': 'video',
         'source_label': 'Video',
-        'video_id': 'vid-1',
+        'image_id': 'vid-1',
     },
 ]
 
@@ -442,6 +453,8 @@ def serve_search(
     stub.on('GET', r'/library/search$', search)
     stub.on('GET', r'/library/search/suggest$', suggest)
     stub.on('GET', r'/library/facets$', facets)
+    # The search screen also reads the colours of its colour filter.
+    stub.on('GET', r'/library/colours$', library_model('ColourChoices'))
     return seen
 
 

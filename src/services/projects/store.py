@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from src.clients import pe_encoder
 from src.config.crop_encoder import CROP_ENCODERS
 from src.config.faces import FACE_SPACE_ENCODER
-from src.db.repos import embedding_spaces as spaces_repo, projects as repo
+from src.db.repos import embedding_spaces as spaces_repo, project_members, projects as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, space_key
 from src.services.core_encoder import core_encoder
@@ -155,15 +155,17 @@ async def create_with_default_spaces(
 ) -> repo.ProjectRow:
     """The create transaction: every project row, its three primary, ready default spaces (item and
     box from the crop encoder, frame from the frame encoder, and for a library a fourth, the face
-    space from the face encoder) and the default near-duplicate profile, active.
+    space from the face encoder, and a fifth, the video-frame space from the frame encoder) and the default near-duplicate profile, active.
 
     A workspace takes the curation PE defaults. A library given neither ``frame`` nor ``crop``
     takes the versions of ``OP_CORE_ENCODER`` (:func:`core_encoder`), the encoder of the library
     side; the built-in ``core`` library passes its own.
 
-    One transaction, so a failure in either leaves nothing behind.
+    The acting person owns the project (the install owner, when the system makes it), in this same
+    transaction. One transaction, so a failure in either leaves nothing behind.
     """
     row = await repo.create_project(session, new)
+    await project_members.add_owner(session, row.id)
     if new.kind == 'library' and frame is None and crop is None:
         versions = await versions_of_encoder(session, core_encoder())
         frame, crop = versions['frame'], versions['crop']
@@ -181,7 +183,12 @@ async def create_with_default_spaces(
     await spaces_repo.add_spaces(
         session,
         embedding_spaces.default_space_rows(
-            row.id, frame=frame, crop=crop, created_by=new.created_by, face=face
+            row.id,
+            frame=frame,
+            crop=crop,
+            created_by=new.created_by,
+            face=face,
+            video_frames=new.kind == 'library',
         ),
     )
     await seed_default_profile(session, row.id, frame.model_key)

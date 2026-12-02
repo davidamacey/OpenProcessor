@@ -29,15 +29,19 @@ EXPECTED = {
     TaskQueues.MEDIA_REMUX: 'media-remux-worker',
     TaskQueues.MEDIA_TRANSCODE: 'media-transcode-worker',
     TaskQueues.MEDIA_RENDER: 'library-render',
+    TaskQueues.BACKUP: 'backup-worker',
+    TaskQueues.MEDIA_ANALYSE: 'media-analyse-worker',
     TaskQueues.GPU_TRAIN: 'curation-trainer',
     TaskQueues.GPU_EXPORT: 'model-export-worker',
     TaskQueues.GPU_EVAL: 'curation-evaluator',
+    TaskQueues.GPU_PROBE: 'curation-probe-worker',
 }
 # Images whose Celery worker starts from the image ENTRYPOINT instead of a compose command.
 ENTRYPOINT_FILES = {
-    'curation-trainer': 'docker/trainer/Dockerfile',
-    'curation-evaluator': 'Dockerfile',
+    'curation-trainer': 'Dockerfile',
 }
+# The stage of the file whose ENTRYPOINT a service starts from (the root Dockerfile has several).
+ENTRYPOINT_STAGES = {'curation-trainer': 'trainer'}
 
 
 def _queues(name: str, service: dict[str, Any]) -> set[str]:
@@ -45,6 +49,12 @@ def _queues(name: str, service: dict[str, Any]) -> set[str]:
     text = command if isinstance(command, str) else ' '.join(str(c) for c in command)
     if 'celery' not in text and name in ENTRYPOINT_FILES:
         dockerfile = (REPO_ROOT / ENTRYPOINT_FILES[name]).read_text()
+        if name in ENTRYPOINT_STAGES:
+            dockerfile = next(
+                b
+                for b in re.split(r'^FROM ', dockerfile, flags=re.M)
+                if re.match(rf'\S+ AS {ENTRYPOINT_STAGES[name]}\n', b)
+            )
         text = ' '.join(
             re.findall(r'ENTRYPOINT \[(.*?)\]', dockerfile)[-1].replace('"', '').split(',')
         )

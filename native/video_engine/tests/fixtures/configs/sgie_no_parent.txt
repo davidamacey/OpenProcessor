@@ -1,0 +1,9 @@
+[property]
+onnx-file=faces.onnx
+batch-size=16
+num-detected-classes=1
+gie-unique-id=2
+process-mode=2
+cluster-mode=4
+parse-bbox-func-name=NvDsInferParseOpEnd2End
+custom-lib-path=/opt/openprocessor/video-engine/lib/libop_video_parsers.so

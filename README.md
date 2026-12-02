@@ -245,9 +245,12 @@ OP_INGEST_PRIMARY_DETECTOR_MODEL=yolov11_small_trt_end2end
 OP_SOURCE_ROOT_HOST=./data/samples
 EOF
 make up && make curation-up
-# 3. --folder is a container path under the /data/source mount:
-docker compose -p openprocessor exec api-py python scripts/curation/bulk_ingest.py \
-  --folder /data/source/coco_va_readme/images --project cars
+# 3. --folder is a container path under the /data/source mount. Every call needs
+#    a person's API key (Cropwright, Account, API keys): export it as OP_API_KEY,
+#    and `-e OP_API_KEY` hands it to the container. The walker talks to the API
+#    over the compose network (plain http), which it allows with the flag:
+docker compose -p openprocessor exec -e OP_API_KEY api-py python scripts/curation/bulk_ingest.py \
+  --folder /data/source/coco_va_readme/images --project cars --allow-insecure-http
 ```
 
 An installed directory already has `OP_SOURCE_ROOT_HOST=./data`, so skip step 2
@@ -262,6 +265,7 @@ detector finds cars, then the region stage finds the wheels on each car.
 
 ```bash
 make sample-coco-cars      # 60 CC BY car images into data/samples/coco_car
+export OP_API_KEY=...      # your API key (Cropwright, Account, API keys); the script sends it as a bearer token
 .venv/bin/python scripts/examples/wheel_example_live.py \
   --api http://localhost:4603 --project wheels \
   --container-dir /data/source/coco_car/images

@@ -1,0 +1,165 @@
+<script lang="ts">
+  /**
+   * The Backup page: whether the library is safe. A card per target with its served state,
+   * the last good backup and the restore points; Back up now and Check now follow their job;
+   * the library kept from before a restore can be undone or freed; and with no target the page
+   * says how to add one on the server. The words come from the server; the page lays them out.
+   */
+  import { onMount } from 'svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type {
+    BackupOverview,
+    BackupTargetPatch,
+    JobRefWire,
+  } from '$contracts/ts/libraryWire';
+  import {
+    discardPreviousDatabase,
+    getBackupOverview,
+    patchBackupTarget,
+    startBackupRun,
+    startBackupVerify,
+    undoRestore,
+  } from '$lib/api_backup';
+  import { apiErrorText } from '$lib/api_errors';
+  import { getDeploymentJob } from '$lib/api_jobs';
+  import { followJob } from '$lib/jobs/followJob';
+  import { JOB_DONE_STATUSES } from '$lib/types_jobs';
+  import { maintenance } from '$stores/maintenance.svelte';
+  import { toastStore } from '$stores/toast.svelte';
+  import KeptDatabaseBanner from './KeptDatabaseBanner.svelte';
+  import TargetCard from './TargetCard.svelte';
+
+  let overview = $state<BackupOverview | null>(null);
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let error = $state<unknown>(null);
+  let busy = $state<Record<string, 'run' | 'check' | null>>({});
+  let version = $state(0);
+  const ctrl = new AbortController();
+
+  async function load(quiet = false): Promise<void> {
+    if (!quiet) status = 'loading';
+    try {
+      const next = await getBackupOverview(ctrl.signal);
+      maintenance.accept(next.maintenance);
+      overview = next;
+      status = 'ready';
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      if (quiet) toastStore.error(apiErrorText(e));
+      else {
+        error = e;
+        status = 'failed';
+      }
+    }
+  }
+
+  /** Follows a started job to its end and says how it ended in the server's words. */
+  async function finish(started: JobRefWire): Promise<void> {
+    const done = await followJob(started.id, {
+      read: getDeploymentJob,
+      signal: ctrl.signal,
+    });
+    if (JOB_DONE_STATUSES.includes(done.status)) {
+      toastStore.success(`${started.label} finished`);
+    } else {
+      toastStore.error(done.error_message ?? `${started.label} did not finish`);
+    }
+    version += 1;
+    await load(true);
+  }
+
+  async function act(
+    targetId: string,
+    kind: 'run' | 'check',
+    start: () => Promise<JobRefWire>,
+  ): Promise<void> {
+    if (busy[targetId]) return;
+    busy[targetId] = kind;
+    try {
+      const started = await start();
+      toastStore.success(`${started.label} started`);
+      await finish(started);
+    } catch (e) {
+      if (!ctrl.signal.aborted) toastStore.error(apiErrorText(e));
+    } finally {
+      busy[targetId] = null;
+    }
+  }
+
+  async function save(
+    targetId: string,
+    patch: Partial<BackupTargetPatch>,
+  ): Promise<void> {
+    const updated = await patchBackupTarget(targetId, patch);
+    if (overview) {
+      overview = {
+        ...overview,
+        targets: overview.targets.map((t) => (t.target_id === targetId ? updated : t)),
+      };
+    }
+    toastStore.success(`Settings of ${updated.name} saved`);
+  }
+
+  async function undo(): Promise<void> {
+    const started = await undoRestore();
+    maintenance.expectRestore(started.id);
+  }
+
+  async function free(): Promise<void> {
+    const started = await discardPreviousDatabase();
+    void finish(started).catch((e: unknown) => {
+      if (!ctrl.signal.aborted) toastStore.error(apiErrorText(e));
+    });
+  }
+
+  onMount(() => {
+    void load();
+    return () => ctrl.abort();
+  });
+</script>
+
+<PageShell width="full" data-testid="backup-page">
+  <PageHeader
+    title="Backup"
+    description="Copies of your library, and how to get one back."
+  />
+
+  {#if status === 'loading'}
+    <div data-testid="backup-loading"><Skeleton lines={8} /></div>
+  {:else if status === 'failed'}
+    <ErrorState
+      title="The backup page did not load"
+      {error}
+      onretry={() => void load()}
+    />
+  {:else if overview}
+    {#if overview.kept_database}
+      <KeptDatabaseBanner kept={overview.kept_database} onundo={undo} ondiscard={free} />
+    {/if}
+    {#if overview.targets.length === 0}
+      <EmptyState
+        icon="archived"
+        title="There is no place to back up to yet"
+        description={overview.add_target_hint}
+      />
+    {:else}
+      <div class="flex flex-col gap-6">
+        {#each overview.targets as target (target.target_id)}
+          <TargetCard
+            {target}
+            timeZones={overview.time_zones}
+            busy={busy[target.target_id] ?? null}
+            {version}
+            onrun={(id) => void act(id, 'run', () => startBackupRun(id))}
+            oncheck={(id) => void act(id, 'check', () => startBackupVerify(id, null))}
+            onsave={save}
+          />
+        {/each}
+      </div>
+    {/if}
+  {/if}
+</PageShell>

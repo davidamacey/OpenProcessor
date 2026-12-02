@@ -28,8 +28,6 @@ _USER_FROM_BASE = {'docs-site/Dockerfile': 'nginx-unprivileged sets USER 101'}
 _ROOT_CONTEXT = (
     'Dockerfile',
     'Dockerfile.triton',
-    'docker/trainer/Dockerfile',
-    'docker/library-render/Dockerfile',
 )
 
 
@@ -108,8 +106,6 @@ def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
         'Dockerfile.triton',
         'docker/frame-engine/Dockerfile',
         'docker/op-server/Dockerfile',
-        'docker/segmenter/Dockerfile',
-        'docker/trainer/Dockerfile',
         'frontend/Dockerfile',
     } <= set(_upgrading_dockerfiles())
 
@@ -132,41 +128,47 @@ def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
                 )
 
 
-@pytest.mark.parametrize('rel', ['docker/segmenter/Dockerfile'])
-def test_image_builds_dependencies_in_a_separate_stage(rel: str) -> None:
-    stages = _stages(rel)
-    assert len(stages) >= 3
-    installs = [rest for kind, rest in stages[-1] if kind == 'RUN' and 'pip install' in rest]
-    assert installs == [], f'{rel}: the runtime stage runs pip install'
-
-
-def test_segmenter_image_ships_the_sam_license_text() -> None:
-    # SAM License 1(b)(i): distributing SAM Materials requires a copy of the licence with them.
-    copies = [
-        rest
-        for kind, rest in _stages('docker/segmenter/Dockerfile')[-1]
-        if kind == 'COPY' and '--from=sam3-src' in rest
-    ]
-    assert any(
-        '/src/sam3/LICENSE' in c and '/usr/share/licenses/sam3/LICENSE' in c for c in copies
-    ), 'the final stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
-
-
-# --- the root Dockerfile: one build graph, four published targets --------------------------
-_STAGE_ORDER = [
+# --- the root Dockerfile: one build graph, published targets -------------------------------
+# Chapter S, INTERFACE.md section 3: stage -> parent stage (or the pinned python or rust image).
+_STAGE_PARENTS = {
+    'base': 'python',
+    'builder': 'python',
+    'builder-ml': 'builder',
+    'builder-export': 'builder-ml',
+    'builder-eval': 'builder-ml',
+    'runtime-base': 'base',
+    'ml-base': 'runtime-base',
+    'export': 'ml-base',
+    'ml': 'ml-base',
+    'ffmpeg-fetch': 'builder',
+    'restic-fetch': 'builder',
+    'media': 'runtime-base',
+    'builder-segmenter': 'builder-ml',
+    'segmenter': 'ml-base',
+    'builder-trainer': 'builder-ml',
+    'trainer': 'ml-base',
+    'builder-render': 'builder-ml',
+    'weights': 'base',
+    'render': 'ml-base',
+    'op-print-build': 'rust',
+    'api': 'runtime-base',
+}
+_STAGE_ORDER = list(_STAGE_PARENTS)
+_TARGETS = ['api', 'export', 'ml', 'media', 'trainer', 'render']
+# Every published target of the root Dockerfile: the segmenter runs its own service files, not src/.
+_PUBLISHED_TARGETS = [*_TARGETS, 'segmenter']
+_RUNTIME_STAGES = [
     'base',
-    'builder',
-    'builder-export',
-    'builder-eval',
     'runtime-base',
+    'ml-base',
     'export',
-    'evaluator',
-    'ffmpeg-fetch',
+    'ml',
     'media',
+    'segmenter',
+    'trainer',
+    'render',
     'api',
 ]
-_TARGETS = ['api', 'export', 'evaluator', 'media']
-_RUNTIME_STAGES = ['base', 'runtime-base', 'export', 'evaluator', 'media', 'api']
 
 
 def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
@@ -184,9 +186,49 @@ def _named_stages(rel: str = 'Dockerfile') -> dict[str, list[tuple[str, str]]]:
 
 def test_root_dockerfile_stage_graph() -> None:
     assert list(_named_stages()) == _STAGE_ORDER, 'api must stay the last stage (untargeted builds)'
+    parents = {
+        name: next(w for w in stage[0][1].split() if not w.startswith('--'))
+        for name, stage in _named_stages().items()
+    }
+    parents = {
+        n: p.split(':', 1)[0] if p.startswith(('python:', 'rust:')) else p
+        for n, p in parents.items()
+    }
+    assert parents == _STAGE_PARENTS
 
 
-@pytest.mark.parametrize('target', _TARGETS)
+def test_ml_and_export_descend_from_ml_base_and_api_and_media_do_not() -> None:
+    for target in ('ml', 'export', 'trainer', 'render'):
+        assert 'ml-base' in _stage_chain(target)
+    for target in ('api', 'media'):
+        assert not {'ml-base', 'builder-ml'} & set(_stage_chain(target)), target
+
+
+def test_render_target_copies_the_one_ffmpeg_of_the_media_target_and_the_checked_checkpoint() -> (
+    None
+):
+    copies = {
+        tuple(w for w in r.split() if not w.startswith('--chown'))[:1] + tuple(r.split()[-2:])
+        for k, r in _named_stages()['render']
+        if k == 'COPY' and '--from=' in r
+    }
+    assert ('--from=ffmpeg-fetch', '/out/ffmpeg', '/opt/ffmpeg/ffmpeg') in copies
+    assert ('--from=weights', '/out/final0.ckpt', '/opt/beat_this/final0.ckpt') in copies
+
+
+def test_ml_set_is_one_copy_into_ml_base_and_nothing_else_copies_it() -> None:
+    stages = _named_stages()
+    copies = [
+        (name, rest)
+        for name, stage in stages.items()
+        for kind, rest in stage
+        if kind == 'COPY' and '--from=builder-ml' in rest
+    ]
+    assert [name for name, _ in copies] == ['ml-base'], copies
+    assert copies[0][1].split()[-2:] == ['/delta/ml/', '/home/appuser/.local/']
+
+
+@pytest.mark.parametrize('target', _PUBLISHED_TARGETS)
 def test_every_published_target_ends_as_a_non_root_user(target: str) -> None:
     users = [rest.split()[0] for kind, rest in _named_stages()[target] if kind == 'USER']
     assert users, f'target {target} never sets USER'
@@ -199,7 +241,7 @@ def test_no_runtime_stage_installs_packages_with_pip(stage: str) -> None:
     assert installs == [], f'stage {stage} runs pip install; installs belong in builder stages'
 
 
-@pytest.mark.parametrize('target', _TARGETS)
+@pytest.mark.parametrize('target', _PUBLISHED_TARGETS)
 def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     """OP_BUILD_SHA changes every commit; declared early it would invalidate the cache of every
     layer below it (the multi-GB dependency copies) on each build."""
@@ -213,7 +255,7 @@ def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     assert not [1 for k, r in runtime_base if k == 'ARG' and r.startswith('OP_BUILD_SHA')]
 
 
-@pytest.mark.parametrize('stage', ['api', 'export', 'evaluator', 'media'])
+@pytest.mark.parametrize('stage', ['api', 'export', 'ml', 'media', 'trainer'])
 def test_stage_puts_the_app_dir_on_the_import_path(stage: str) -> None:
     # Celery imports the app with the working directory on sys.path only for that import; a job
     # importing `scripts.` later needs /app on PYTHONPATH.
@@ -227,6 +269,7 @@ def test_api_target_carries_no_export_toolchain_models_or_venv() -> None:
             continue
         assert '--from=builder-export' not in rest, rest
         assert '--from=builder-eval' not in rest, rest
+        assert '--from=builder-ml' not in rest, rest
         sources = [w for w in rest.split() if not w.startswith('--')][:-1]
         assert not [s for s in sources if s.startswith(('export/', 'models/'))], rest
     assert not [1 for k, r in _named_stages()['api'] if '/opt/venv' in r]
@@ -262,17 +305,47 @@ def test_the_second_environment_requirements_file_is_gone() -> None:
     assert not (REPO_ROOT / 'requirements-export-y11.txt').exists()
 
 
-def test_evaluator_target_takes_only_the_evaluator_delta() -> None:
-    stage = ' '.join(r for _, r in _named_stages()['evaluator'])
-    assert '--from=builder-eval' in stage
-    assert '--from=builder-export' not in stage
+def test_ml_target_takes_only_the_bakeoff_delta_and_starts_nothing_itself() -> None:
+    """The ml image runs two workers (bake-off, probe): each compose service gives its command, so
+    the image has no ENTRYPOINT, CMD or health check of its own."""
+    stage = _named_stages()['ml']
+    text = ' '.join(r for _, r in stage)
+    assert '--from=builder-eval' in text
+    assert '--from=builder-export' not in text
+    assert '--from=builder-ml' not in text
+    assert not [k for k, _ in stage if k in {'ENTRYPOINT', 'CMD', 'HEALTHCHECK'}]
 
 
-def test_extra_dependency_stages_install_under_the_runtime_freeze() -> None:
-    for name in ('builder-export', 'builder-eval'):
-        installs = [r for k, r in _named_stages()[name] if k == 'RUN' and 'pip install --user' in r]
-        assert installs, name
-        assert all('-c /tmp/runtime.freeze' in r for r in installs), name
+# Each extra set installs under the freeze of its parent stage (pip constraints: they fix a
+# version, they never add a package).
+_FREEZE_OF_PARENT = {
+    'builder-ml': 'runtime.freeze',
+    'builder-export': 'ml.freeze',
+    'builder-eval': 'ml.freeze',
+    'builder-segmenter': 'ml.freeze',
+    'builder-trainer': 'ml.freeze',
+    'builder-render': 'ml.freeze',
+}
+
+
+@pytest.mark.parametrize('name', list(_FREEZE_OF_PARENT))
+def test_extra_dependency_stages_install_under_their_parents_freeze(name: str) -> None:
+    installs = [r for k, r in _named_stages()[name] if k == 'RUN' and 'pip install --user' in r]
+    assert installs, name
+    assert all(f'-c /tmp/{_FREEZE_OF_PARENT[name]}' in r for r in installs), name
+    run = ' '.join(installs)
+    assert f'comm -23 /tmp/{_FREEZE_OF_PARENT[name]}' in run, 'no superset check'
+    assert 'site_delta.sh delta' in run
+
+
+def test_perception_models_installs_in_the_export_builder_only() -> None:
+    """Only the export scripts import `core`; the API tokenizes the PE text tower without it."""
+    holders = [
+        name
+        for name, stage in _named_stages().items()
+        if any('perception_models' in r for k, r in stage if k == 'RUN')
+    ]
+    assert holders == ['builder-export']
 
 
 def test_evaluator_dockerfile_is_gone() -> None:
@@ -321,7 +394,11 @@ def _covered(path: str, dirs: set[str], files: set[str]) -> bool:
 def _scripts_modules_imported(roots: list[str]) -> set[str]:
     """Repo-relative files under scripts/ reachable by import from the given trees."""
     seen: set[Path] = set()
-    todo = [p for r in roots for p in (REPO_ROOT / r).rglob('*.py')] if roots else []
+    todo = [
+        p
+        for r in roots
+        for p in ([REPO_ROOT / r] if r.endswith('.py') else (REPO_ROOT / r).rglob('*.py'))
+    ]
     needed: set[str] = set()
     while todo:
         path = todo.pop()
@@ -346,6 +423,8 @@ def _scripts_modules_imported(roots: list[str]) -> set[str]:
 
 
 _SHELL_LIBS = {'scripts/lib/config.sh', 'scripts/lib/download.sh'}
+# `./openprocessor backup restore --offline` runs it in backup-worker (this image) with `python -m`.
+_OFFLINE_RESTORE = {'scripts/backup/restore.py'}
 _COCO_SAMPLE = {
     'scripts/datasets/fetch_coco_subset.py',
     'scripts/datasets/manifests/coco_va_200.json',
@@ -369,14 +448,17 @@ def test_api_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     needed = _scripts_modules_imported(['src', 'config_templates', 'scripts/curation'])
     needed |= _scripts_modules_imported(
         [
+            'scripts/backup',
             'scripts/datasets',
+            'scripts/admin',
             'scripts/db',
             'scripts/healthcheck',
             'scripts/flower',
-            'scripts/library',
+            'scripts/library/install_places.py',
+            'scripts/library/fetch_geonames.py',
         ]
     )
-    needed |= _COCO_SAMPLE | _SHELL_LIBS
+    needed |= _COCO_SAMPLE | _SHELL_LIBS | _OFFLINE_RESTORE
     missing = sorted(n for n in _with_sourced_libs(needed) if not _covered(n, dirs, files))
     assert missing == [], f'api target does not COPY: {missing}'
 
@@ -389,8 +471,8 @@ def _flat_strings(value: Any) -> list[str]:
     return [s for item in value for s in _flat_strings(item)]
 
 
-def _api_services_runtime_paths() -> dict[str, set[str]]:
-    """``path under /app -> services`` for what each api-image service runs in compose.
+def _services_runtime_paths(image_prefix: str) -> dict[str, set[str]]:
+    """``path under /app -> services`` for what each service of one image runs in compose.
 
     docker-compose.yml bind-mounts no source, so a path its command, entrypoint or healthcheck
     names under /app, or the file of a ``python -m`` module, must be baked into the image. A
@@ -399,7 +481,7 @@ def _api_services_runtime_paths() -> dict[str, set[str]]:
     compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
     found: dict[str, set[str]] = {}
     for name, svc in compose.items():
-        if not str(svc.get('image', '')).startswith('${OP_API_IMAGE'):
+        if not str(svc.get('image', '')).startswith(image_prefix):
             continue
         text = ' '.join(
             _flat_strings(svc.get('command'))
@@ -419,17 +501,23 @@ def _api_services_runtime_paths() -> dict[str, set[str]]:
     return found
 
 
-def test_api_image_copies_every_path_its_compose_services_run() -> None:
-    needed = _api_services_runtime_paths()
-    assert 'scripts/flower/flowerconfig.py' in needed, 'the scan found nothing: not vacuous'
+def _copied_sources(target: str) -> tuple[set[str], set[str]]:
+    """(directories, files) a target COPYs from the build context (not from another stage)."""
     copied = [
         w
-        for kind, rest in _named_stages()['api']
+        for kind, rest in _named_stages()[target]
         if kind == 'COPY' and '--from=' not in rest
         for w in [x for x in rest.split() if not x.startswith('--')][:-1]
     ]
-    dirs = {c.rstrip('/') for c in copied if c.endswith('/')}
-    files = {c for c in copied if not c.endswith('/')}
+    return {c.rstrip('/') for c in copied if c.endswith('/')}, {
+        c for c in copied if not c.endswith('/')
+    }
+
+
+def test_api_image_copies_every_path_its_compose_services_run() -> None:
+    needed = _services_runtime_paths('${OP_API_IMAGE')
+    assert 'scripts/flower/flowerconfig.py' in needed, 'the scan found nothing: not vacuous'
+    dirs, files = _copied_sources('api')
     missing = {
         p: sorted(users) for p, users in sorted(needed.items()) if not _covered(p, dirs, files)
     }
@@ -521,12 +609,27 @@ def test_export_image_copies_every_scripts_file_it_imports_or_sources() -> None:
     assert missing == [], f'export target does not COPY: {missing}'
 
 
-def test_evaluator_image_copies_every_scripts_file_it_imports() -> None:
-    dirs, files = _copied_scripts('Dockerfile', 'evaluator')
+def test_ml_image_copies_every_scripts_file_it_imports() -> None:
+    dirs, files = _copied_scripts('Dockerfile', 'ml')
     assert 'scripts' not in dirs
     needed = _scripts_modules_imported(['src', 'scripts/curation/bakeoff'])
     missing = sorted(n for n in needed if not _covered(n, dirs, files))
-    assert missing == [], f'evaluator target does not COPY: {missing}'
+    assert missing == [], f'ml target does not COPY: {missing}'
+
+
+def test_ml_image_copies_every_path_its_compose_services_run() -> None:
+    needed = _services_runtime_paths('${OP_ML_IMAGE')
+    assert 'scripts/healthcheck/celery_pool_healthcheck.py' in needed, 'not vacuous'
+    dirs, files = _copied_sources('ml')
+    missing = {
+        p: sorted(users) for p, users in sorted(needed.items()) if not _covered(p, dirs, files)
+    }
+    assert missing == {}, f'ml target does not COPY paths its services run: {missing}'
+
+
+def test_ml_image_carries_the_version_file_settings_reads() -> None:
+    _, files = _copied_sources('ml')
+    assert 'VERSION' in files
 
 
 def _src_closure(roots: list[str]) -> tuple[set[str], set[str]]:
@@ -580,7 +683,6 @@ def _distribution_names(import_name: str) -> set[str]:
 
 
 _STORE_IMAGES = [
-    ('docker/trainer/Dockerfile', None, 'docker/trainer/requirements.txt'),
     *[('Dockerfile', t, 'requirements.txt') for t in _TARGETS],
 ]
 
@@ -617,7 +719,7 @@ def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence
     assert stages['media'][0][1].split()[:3] == ['runtime-base', 'AS', 'media']
     assert stages['ffmpeg-fetch'][0][1].split()[:3] == ['builder', 'AS', 'ffmpeg-fetch']
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 2
+    assert len(re.findall(r'ADD --checksum=sha256:[0-9a-f]{64}\s+https://\S+', text)) == 3
     copies = [r for k, r in stages['media'] if k == 'COPY' and '--from=ffmpeg-fetch' in r]
     assert any(r.endswith('/out/ffmpeg /opt/ffmpeg/ffmpeg') for r in copies)
     assert any(r.endswith('/usr/share/doc/media/COPYING.GPLv3') for r in copies)
@@ -631,6 +733,27 @@ def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence
     )
     assert 'jellyfin-ffmpeg 8.1.3-2' in media_text
     assert 'tree/v8.1.3-2' in media_text
+
+
+def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
+    """restic is a separate program run as a child process by src/clients/restic.py: the release
+    asset is fetched with ADD --checksum (a differing byte fails the build; the SHA256SUMS line of
+    the pinned version), and only the api image copies the one binary."""
+    stages = _named_stages()
+    assert stages['restic-fetch'][0][1].split()[:3] == ['builder', 'AS', 'restic-fetch']
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
+    fetch = text.split('AS restic-fetch', 1)[1].split('AS media', 1)[0]
+    assert 'ARG RESTIC_VERSION=0.20.0' in fetch
+    assert re.search(
+        r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/releases/download/'
+        r'v\$\{RESTIC_VERSION\}/restic_\$\{RESTIC_VERSION\}_linux_amd64\.bz2',
+        fetch,
+    )
+    copies = {
+        t: [r for k, r in stages[t] if k == 'COPY' and '--from=restic-fetch' in r] for t in _TARGETS
+    }
+    assert [r for r in copies['api'] if r.endswith('/out/restic /usr/local/bin/restic')]
+    assert not [r for t in _TARGETS if t != 'api' for r in copies[t]]
 
 
 def test_media_target_copies_what_the_worker_imports() -> None:
@@ -658,7 +781,7 @@ def test_media_target_copies_what_the_worker_imports() -> None:
 
 
 def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:
-    stage = _stages('docker/trainer/Dockerfile')[-1]
+    stage = _named_stages()['trainer']
     sha_at = next(
         i for i, (k, r) in enumerate(stage) if k == 'ARG' and r.startswith('OP_BUILD_SHA')
     )
@@ -670,21 +793,87 @@ def test_trainer_sets_its_build_identity_after_the_big_layers() -> None:
     assert sha_pin > last_copy
 
 
-@pytest.mark.parametrize(
-    ('rel', 'python_minor'),
-    [('docker/trainer/Dockerfile', '3.14'), ('docker/segmenter/Dockerfile', '3.12')],
-)
-def test_runtime_stage_strips_the_base_images_pip(rel: str, python_minor: str) -> None:
-    runs = ' '.join(r for k, r in _stages(rel)[-1] if k == 'RUN')
-    pattern = rf'rm -rf /usr/local/lib/python{re.escape(python_minor)}/(site|dist)-packages/pip\b'
-    assert re.search(pattern, runs)
+def test_trainer_gets_the_stripped_pip_and_the_python_of_the_root_graph() -> None:
+    """The trainer runs on the root graph's Python 3.13 (note RS answer 9) and inherits the
+    stripped base, so its own stage runs no pip removal."""
+    assert {'base', 'ml-base'} <= set(_stage_chain('trainer'))
+    base = ' '.join(r for k, r in _named_stages()['base'] if k == 'RUN')
+    assert re.search(r'rm -rf /usr/local/lib/python3\.13/site-packages/pip\b', base)
+    assert not [1 for k, r in _named_stages()['trainer'] if k == 'RUN' and 'pip' in r]
+    assert 'YOLO_AUTOINSTALL=False' in ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
+
+
+def test_the_api_image_silences_the_transformers_no_torch_advisory() -> None:
+    """The API image has no PyTorch on purpose (transformers is only the CLIP tokenizer), and each of
+    its ~30 workers printed transformers' "PyTorch was not found" advisory at start. It is logged with
+    ``logger.warning_advice``, which ``TRANSFORMERS_NO_ADVISORY_WARNINGS`` turns off and
+    ``TRANSFORMERS_VERBOSITY`` would not without hiding real warnings (Transformers docs, "Logging":
+    https://huggingface.co/docs/transformers/main_classes/logging)."""
+    assert 'base' in _stage_chain('api')
+    env = ' '.join(r for k, r in _named_stages()['base'] if k == 'ENV')
+    assert 'TRANSFORMERS_NO_ADVISORY_WARNINGS=1' in env
+
+
+def test_trainer_dockerfile_is_gone_and_nothing_names_it() -> None:
+    assert not (REPO_ROOT / 'docker' / 'trainer' / 'Dockerfile').exists()
+    tracked = subprocess.run(  # nosec B603 B607 - fixed git invocation
+        ['git', 'ls-files'], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.split()
+    # .test_durations is pytest-split's timing cache: it keeps the ids of tests that no longer exist.
+    skip = (
+        'docs/',
+        'docs-site/',
+        'artifacts_local/',
+        'CHANGELOG.md',
+        '.test_durations',
+        Path(__file__).name,
+    )
+    naming = [
+        rel
+        for rel in tracked
+        if not rel.startswith(skip)
+        and not rel.endswith(skip)
+        and (REPO_ROOT / rel).is_file()
+        and 'docker/trainer/Dockerfile' in (REPO_ROOT / rel).read_text(errors='ignore')
+    ]
+    assert naming == [], naming
+
+
+def _stage_text(name: str) -> str:
+    """The raw text of one stage of the root Dockerfile (ENTRYPOINT, HEALTHCHECK and LABEL
+    included, which ``_instructions`` does not parse), continuations joined, comments dropped."""
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    blocks = re.split(r'^FROM ', text, flags=re.M)
+    (mine,) = [b for b in blocks if re.match(rf'\S+(?: --\S+)* AS {re.escape(name)}\n', b)]
+    lines = [ln for ln in mine.splitlines(keepends=True) if not ln.lstrip().startswith('#')]
+    return ''.join(lines).replace('\\\n', ' ')
+
+
+def test_trainer_stage_keeps_what_the_old_image_ran() -> None:
+    """The keep-list of the standalone trainer Dockerfile: queue, one pool child per run, health
+    check, run folders, environment, the flat module copy and the recipe commit."""
+    text = _stage_text('trainer')
+    entry = re.search(r'^ENTRYPOINT (\[.*\])$', text, re.M)
+    assert entry, 'the trainer stage has no ENTRYPOINT'
+    assert '"celery_tasks:app"' in entry.group(1)
+    assert '"gpu_train"' in entry.group(1)
+    assert '"--concurrency=1"' in entry.group(1)
+    assert '"--max-tasks-per-child=1"' in entry.group(1)
+    assert re.search(r'^HEALTHCHECK .*inspect ping', text, re.M)
+    assert 'mkdir -p /var/lib/openprocessor/training_runs' in text
+    assert 'OP_TRAIN_RUNS_ROOT=/var/lib/openprocessor/training_runs' in text
+    assert 'YOLO_CONFIG_DIR=/home/appuser/.config/Ultralytics' in text
+    assert 'docker/trainer/*.py' in text
+    assert 'ENV ULTRALYTICS_SHA=${ULTRALYTICS_SHA}' in text
+    assert 'org.opencontainers.image.title="OpenProcessor Curation Trainer"' in text
+    assert '--from=builder-trainer' in text
+    assert '--from=builder-ml' not in text, 'the ML set arrives once, through ml-base'
 
 
 def test_segmenter_has_no_wget_probe_or_package() -> None:
     """The probe is Python (urllib), in the Dockerfile and in the compose override alike."""
-    assert 'wget' not in (REPO_ROOT / 'docker' / 'segmenter' / 'Dockerfile').read_text().replace(
-        '`wget`', ''
-    ).replace('# wget', '')
+    stage = ' '.join(rest for _, rest in _named_stages()['segmenter'])
+    assert 'wget' not in stage.replace('`wget`', '').replace('# wget', '')
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     segmenter = compose[compose.index('\n  segmenter:') :].split('\n  curation-trainer:')[0]
     assert 'wget' not in segmenter
@@ -706,7 +895,7 @@ def _apt_packages(stage: str) -> set[str]:
     return set(re.findall(r'[a-z][a-z0-9+.-]+', text))
 
 
-@pytest.mark.parametrize('target', ['export', 'evaluator'])
+@pytest.mark.parametrize('target', ['export', 'ml'])
 def test_psycopg_c_has_a_compiler_and_libpq_in_the_image_chain(target: str) -> None:
     """psycopg[c] compiles in the builder and links libpq5 at run time (R-27)."""
     text = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8')
@@ -775,17 +964,11 @@ def test_no_recursive_chown_over_a_tree_an_earlier_copy_wrote(rel: str) -> None:
                     assert not clash, f'{rel}: recursive chown/chmod over copied {clash}'
 
 
-# The runtime-stage final image of hardened/triton keeps --no-cache-dir inside one RUN that
-# also deletes every cache; the others take BuildKit cache mounts (RUN --mount=type=cache).
-_NO_CACHE_MOUNT = {'docker/hardened/triton/Dockerfile'}
-
-
+# Package installs take BuildKit cache mounts (RUN --mount=type=cache).
 @pytest.mark.parametrize('rel', _stage_dockerfiles())
 def test_package_installs_use_a_cache_mount_not_no_cache_dir(rel: str) -> None:
     for kind, rest in _instructions(rel):
         if kind != 'RUN' or not re.search(r'\b(pip install|npm ci)\b', rest):
-            continue
-        if rel in _NO_CACHE_MOUNT:
             continue
         assert '--mount=type=cache' in rest, (
             f'{rel}: install RUN without a cache mount: {rest[:60]}'
@@ -801,4 +984,95 @@ def test_root_dockerignore_excludes_runtime_data_and_unread_trees() -> None:
     }
     for entry in ('data', 'secrets', 'contracts', 'monitoring', 'docker/bench', 'docker/test'):
         assert entry in ignored, f'.dockerignore does not exclude {entry}/'
-    assert 'docker/hardened' not in ignored, 'docker/hardened builds from the root context'
+
+
+# --- the segmenter: SAM 3 on the shared ML layer ------------------------------------------
+# Note RS question 4: SAM 3 declares numpy<2 and ftfy==6.1.1, which the ML layer's numpy 2.5.5 and
+# ftfy 6.3.1 refuse, so the SAM 3 source installs with --no-deps and its remaining requirements are
+# pinned in docker/segmenter/requirements.txt.
+
+
+def test_segmenter_descends_from_ml_base_and_takes_its_delta_in_one_copy() -> None:
+    assert 'ml-base' in _stage_chain('segmenter')
+    copies = [
+        rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY' and '/delta/' in rest
+    ]
+    assert len(copies) == 1, copies
+    assert copies[0].split()[-2:] == ['/delta/segmenter/', '/home/appuser/.local/']
+    assert '--from=builder-segmenter' in copies[0]
+
+
+def test_segmenter_requirements_repeat_no_pin_of_a_parent_set() -> None:
+    parents = _requirement_names('requirements.txt') | _requirement_names('requirements-ml.txt')
+    extras = _requirement_names('docker/segmenter/requirements.txt')
+    assert extras, 'the segmenter has no extras of its own'
+    assert not extras & parents, sorted(extras & parents)
+
+
+def test_sam3_is_pinned_by_commit_and_installed_without_its_own_numpy_pin() -> None:
+    stage = _named_stages()['builder-segmenter']
+    sha = [r for k, r in stage if k == 'ARG' and r.startswith('SAM3_SHA=')]
+    assert len(sha) == 1, sha
+    assert re.fullmatch(r'SAM3_SHA=[0-9a-f]{40}', sha[0]), sha
+    runs = [r for k, r in stage if k == 'RUN']
+    assert any('checkout "$SAM3_SHA"' in r for r in runs)
+    sam3_installs = [r for r in runs if '/opt/sam3' in r and 'pip install' in r]
+    assert sam3_installs
+    assert all('--no-deps' in r for r in sam3_installs), sam3_installs
+
+
+def test_segmenter_ships_the_sam_license_text() -> None:
+    # SAM License 1(b)(i): distributing SAM Materials requires a copy of the licence with them.
+    copies = [rest for kind, rest in _named_stages()['segmenter'] if kind == 'COPY']
+    assert any(
+        '--from=builder-segmenter' in c
+        and '/opt/sam3/LICENSE' in c
+        and '/usr/share/licenses/sam3/LICENSE' in c
+        for c in copies
+    ), 'the segmenter stage must copy the sam3 LICENSE to /usr/share/licenses/sam3/LICENSE'
+
+
+def test_segmenter_keeps_a_c_compiler_for_torch_compile() -> None:
+    # SEGMENTER_COMPILE=1: inductor builds C extensions on the first call.
+    assert {'gcc', 'g++'} <= _apt_packages('segmenter')
+
+
+def test_segmenter_chain_has_no_pip_at_run_time() -> None:
+    runs = ' '.join(
+        r for name in _stage_chain('segmenter') for k, r in _named_stages()[name] if k == 'RUN'
+    )
+    assert re.search(r'rm -rf /usr/local/lib/python3\.13/site-packages/pip\b', runs)
+
+
+def test_segmenter_has_no_dockerfile_of_its_own() -> None:
+    assert 'docker/segmenter/Dockerfile' not in _dockerfiles()
+
+
+def test_segmenter_service_files_are_copied_from_the_root_context() -> None:
+    copied = ' '.join(r for k, r in _named_stages()['segmenter'] if k == 'COPY')
+    assert 'docker/segmenter/main.py' in copied
+    assert 'docker/segmenter/sam3_backend.py' in copied
+
+
+_FORMATS_TABLE_SOURCES = ('src/', 'src/config/', 'src/domain/')
+
+
+def _copy_sources(stage: list[tuple[str, str]]) -> list[str]:
+    return [
+        next(w for w in rest.split() if not w.startswith('--'))
+        for kind, rest in stage
+        if kind == 'COPY' and '--from' not in rest
+    ]
+
+
+def test_every_stage_that_copies_src_config_or_domain_copies_the_accepted_formats_table() -> None:
+    # src/domain/accepted_formats.py reads examples/formats/accepted.tsv at import, and
+    # src.config imports it, so a stage with src but no table fails its first import.
+    missing = []
+    for name, stage in _named_stages().items():
+        sources = {s.rstrip('/') + '/' for s in _copy_sources(stage)}
+        if not sources & set(_FORMATS_TABLE_SOURCES):
+            continue
+        if not sources & {'examples/', 'examples/formats/'}:
+            missing.append(name)
+    assert not missing, f'stages import src but do not copy examples/formats/: {missing}'

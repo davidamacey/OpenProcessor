@@ -11,8 +11,8 @@ script and the installer share. After `make release` there are 19 lines:
 
 - Eight images built from this repository and pushed by step 4
   (`davidamacey/...:0.6.0`, plus `latest`): `api` (`openprocessor`), `export`
-  (`openprocessor-export`), `triton` (`openprocessor-triton`), `evaluator`
-  (`openprocessor-evaluator`), `segmenter` (`openprocessor-segmenter`), `frame_engine`
+  (`openprocessor-export`), `triton` (`openprocessor-triton`), `ml`
+  (`openprocessor-ml`), `segmenter` (`openprocessor-segmenter`), `frame_engine`
   (`openprocessor-frame-engine`), `trainer` (`openprocessor-trainer`) and `cropwright`
   (`cropwright`, built from `frontend/Dockerfile` with `frontend/` as its build context plus the named context `contracts`=`contracts/`).
 - Eleven third-party images, resolved from upstream tags by step 4: the two `vlm_*` keys,
@@ -35,8 +35,9 @@ profile of the main project and takes its image from `images.lock`.
 
 Every `FROM` in a tracked Dockerfile is `image:tag@sha256:<index digest>`: the tag says what
 was meant, the digest is what Docker pulls, so a rebuild never silently changes the base.
-`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest. `docker/hardened/triton`
-pins through the `TRITON_TAG` and `TRITON_DIGEST` build args, which are bumped together.
+`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest. `Dockerfile.triton` names two
+(the NGC full image and the CUDA DL min image); they move together with the release tag
+(its header says how).
 
 To bump a base (a Dependabot docker PR does the same edit):
 
@@ -154,7 +155,7 @@ ingest preview, and note the results in the verification summary of `docs/releas
    Findings with no upstream fix do not gate; `--report-dir DIR` writes them per image.
 4. Push images and pin them: `docker login`, pull the 11 third-party images, then
    `make release`. It pushes
-   `davidamacey/{openprocessor,openprocessor-export,openprocessor-triton,openprocessor-evaluator,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,cropwright}:0.6.0`
+   `davidamacey/{openprocessor,openprocessor-export,openprocessor-triton,openprocessor-ml,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,cropwright}:0.6.0`
    (plus `latest`), resolves the third-party digests, and writes `images.lock` (19 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing and that
    `rg -c . images.lock` is 19 with a `cropwright=` line.

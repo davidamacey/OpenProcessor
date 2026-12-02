@@ -1,9 +1,10 @@
 """``person_details``: the writer the entity fold calls and the read by keys.
 
 :func:`store_person_details` is called only by :func:`src.db.repos.gallery_state.store_entity_states` with the
-claims it loaded, so a birth date is written in the transaction of its claim and an undo or a withdraw (routed
-by subject kind to that writer) reaches it. A person with no ``person_birth_date_set`` claim has no row to
-write or delete, so the writer costs nothing for it. PostgreSQL 18 INSERT, "ON CONFLICT Clause", for the upsert
+claims it loaded, so a birth date and a pin are written in the transaction of their claim and an undo or a
+withdraw (routed by subject kind to that writer) reaches them. A person with neither a
+``person_birth_date_set`` nor a ``person_pinned_set`` claim has no row to write or delete, so the writer costs
+nothing for it. One row holds both: a person pinned with no birth date has a row whose date columns are null. PostgreSQL 18 INSERT, "ON CONFLICT Clause", for the upsert
 (https://www.postgresql.org/docs/18/sql-insert.html).
 """
 
@@ -18,7 +19,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from src.db.models.library_memories import PersonDetail
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.domain.claim_kinds import ClaimKind
-from src.domain.fold_entity import fold_birth_date
+from src.domain.fold_entity import fold_birth_date, fold_pinned_at
 from src.domain.fold_gallery_state import BirthDateRow
 
 
@@ -43,6 +44,9 @@ WHERE project_id = :p AND entity_key = ANY(:persons) AND entity_key <> ALL(:keep
 )
 
 
+_FIELD_KINDS = frozenset({ClaimKind.PERSON_BIRTH_DATE_SET, ClaimKind.PERSON_PINNED_SET})
+
+
 async def store_person_details(
     session: AsyncSession,
     project: uuid.UUID,
@@ -50,32 +54,38 @@ async def store_person_details(
     claims: Mapping[int, Sequence[Claim]],
     merged: Collection[int],
 ) -> int:
-    """Refold the birth dates of the persons in ``views`` (their field claims, withdraws included, as
-    :func:`src.db.repos.claims.load_entity_claims` loads them) and make ``person_details`` match: the newest
-    live date is written where it differs, and the row of a person whose date claims are all withdrawn or
-    cleared is deleted. A person in ``merged`` (given to another person) keeps no row: the survivor's own
-    newest claim decides and nothing is copied. Only persons holding a ``person_birth_date_set`` claim can
-    have a row, so the others are skipped. The rows written and deleted."""
+    """Refold the birth dates and pins of the persons in ``views`` (their field claims, withdraws included,
+    as :func:`src.db.repos.claims.load_entity_claims` loads them) and make ``person_details`` match: the
+    newest live date and the time of the newest live pin are written where they differ, and the row of a
+    person that holds neither any more (all its claims withdrawn, cleared or let go) is deleted. A person
+    in ``merged`` (given to another person) keeps no row: the survivor's own newest claims decide and
+    nothing is copied. Only persons holding one of the two claim kinds can have a row, so the others are
+    skipped. The rows written and deleted."""
     touched = sorted(
         k
         for k, v in views.items()
-        if v.kind == 'person'
-        and any(c.kind is ClaimKind.PERSON_BIRTH_DATE_SET for c in claims.get(k, ()))
+        if v.kind == 'person' and any(c.kind in _FIELD_KINDS for c in claims.get(k, ()))
     )
     if not touched:
         return 0
-    folded = {k: None if k in merged else fold_birth_date(views[k], claims[k]) for k in touched}
-    rows = [
-        {
-            'entity_key': k,
-            'project_id': project,
-            'birth_month': d.month,
-            'birth_day': d.day,
-            'birth_year': d.year,
-        }
-        for k, d in folded.items()
-        if d is not None
-    ]
+    rows = []
+    for k in touched:
+        if k in merged:
+            continue
+        date = fold_birth_date(views[k], claims[k])
+        pinned_at = fold_pinned_at(views[k], claims[k])
+        if date is None and pinned_at is None:
+            continue
+        rows.append(
+            {
+                'entity_key': k,
+                'project_id': project,
+                'birth_month': None if date is None else date.month,
+                'birth_day': None if date is None else date.day,
+                'birth_year': None if date is None else date.year,
+                'pinned_at': pinned_at,
+            }
+        )
     deleted = await session.execute(
         _DELETE_STALE, {'p': project, 'persons': touched, 'keep': [r['entity_key'] for r in rows]}
     )
@@ -152,6 +162,54 @@ async def birthdays_on(
         },
     )
     return [BirthdayRow(r.person_key, r.person_id, r.name, r.year) for r in rows]
+
+
+BIRTHDAYS_IN_MONTHS_SQL = text(
+    """SELECT d.entity_key AS person_key, d.birth_month AS month, d.birth_day AS day,
+       d.birth_year AS year, es.name
+FROM person_details d
+JOIN entity_state es ON es.entity_key = d.entity_key
+WHERE d.project_id = :project AND d.birth_month = ANY(:months)
+  AND es.kind = 'person' AND es.merged_into IS NULL AND es.name IS NOT NULL AND NOT es.hidden
+  AND NOT (d.entity_key = ANY(:excluded))
+ORDER BY d.birth_month, d.birth_day, d.entity_key"""
+).bindparams(
+    bindparam('project', type_=UUID(as_uuid=True)),
+    bindparam('months', type_=ARRAY(Integer())),
+    bindparam('excluded', type_=_KEYS),
+)
+"""Statement P7, the birthdays of a set of months: ``ix_person_details_birthday`` (``project_id``,
+``birth_month``), then the primary key of ``entity_state`` for the few people it finds."""
+
+
+@dataclass(frozen=True)
+class MonthBirthdayRow:
+    """A named, shown person born in one of the months asked, with the stored day; ``year`` is ``None``
+    without a year."""
+
+    person_key: int
+    month: int
+    day: int
+    year: int | None
+    name: str
+
+
+async def birthdays_in_months(
+    session: AsyncSession,
+    project: uuid.UUID,
+    months: Sequence[int],
+    excluded: Collection[int],
+) -> list[MonthBirthdayRow]:
+    """The named, shown people born in any of ``months`` (1 to 12), in one statement, except the people
+    in ``excluded``, by month, day and person key. The caller resolves the rules and places a 29
+    February birth date in a common year; this reads no rule."""
+    if not months:
+        return []
+    rows = await session.execute(
+        BIRTHDAYS_IN_MONTHS_SQL,
+        {'project': project, 'months': sorted(set(months)), 'excluded': sorted(excluded)},
+    )
+    return [MonthBirthdayRow(r.person_key, r.month, r.day, r.year, r.name) for r in rows]
 
 
 async def read_birth_dates(

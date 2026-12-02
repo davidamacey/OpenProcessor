@@ -117,9 +117,10 @@ async def test_an_erased_video_stays_gone_after_a_rescan_until_it_is_added_again
         return await _scan(ctx, _FrontClient(tracks=_read().tracks), project, 'store', [entry])
 
     assert (await scan_it()).videos == 1
-    _trashed(pg, 'library_videos', project)
+    _trashed(pg, 'photo_state', project)
     await asyncio.to_thread(_erase_trash, pg, project)
     assert _sql(pg, 'SELECT count(*) FROM library_videos WHERE project_id = %s', project) == [(0,)]
+    assert _sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', project) == [(0,)]
     again = await scan_it()
     assert (again.videos, again.erased) == (0, 1)
     assert _sql(pg, 'SELECT count(*) FROM library_videos WHERE project_id = %s', project) == [(0,)]

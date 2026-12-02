@@ -83,6 +83,7 @@ METRICS_MAX_PROJECT_LABELS=50
 POLL_S="${ACC_POLL_S:-5}"
 GONE_TIMEOUT="${ACC_GONE_S:-120}"   # seconds a deleted project may keep resolving (async delete)
 FRAME_ENGINE_METRICS_URL="${OP_FRAME_ENGINE_METRICS_URL:-}"
+API_METRICS_URL="${OP_API_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
 LABEL_OPS_CROPS=10
 LOOP_BUDGET_CROPS=100
@@ -94,6 +95,8 @@ usage() {
 
 Options:
   --base-url URL         API origin (default $OP_BASE_URL or http://127.0.0.1:4603)
+  --api-key KEY          the person's API key (default $OP_API_KEY; prefer the variable, a flag shows in the process list)
+  --allow-insecure-http  send the key to a plain http:// address that is not this machine
   --project-name NAME    compose project of the stack under test (log/lifecycle phases)
   --install-dir DIR      installer-managed directory (enables installer_* phases)
   --models-dir DIR       host models dir (promote/delete verify the model dir appears/vanishes)
@@ -129,6 +132,9 @@ Options:
   --vlm-switch-force     add --force to vlm use
   --upgrade-version vX   enable installer_upgrade (same-version upgrade and the 0.6.0 refusal; the value
                          is ignored, any non-empty text enables the checks)
+  --api-metrics-url U    the Python app's metrics endpoint inside the stack (default $OP_API_METRICS_URL, e.g.
+                         http://api-py:4613/metrics); the metrics phase asserts 404 on the public /metrics and
+                         reads the op_* series here; without it that part is skipped
   --frame-engine-metrics-url U  frame engine metrics endpoint (default $OP_FRAME_ENGINE_METRICS_URL, e.g.
                          http://127.0.0.1:4613/metrics); enables the op_frame_engine_stage_* check when the
                          GPU decode route is active
@@ -155,6 +161,8 @@ die_usage() { echo "acceptance_run.sh: $*" >&2; exit 2; }
 while (($#)); do
     case "$1" in
         --base-url) BASE_URL="${2:?}"; shift 2 ;;
+        --api-key) OP_API_KEY="${2:?}"; shift 2 ;;
+        --allow-insecure-http) ALLOW_INSECURE_HTTP=1; shift ;;
         --project-name) PROJECT_NAME="${2:?}"; shift 2 ;;
         --install-dir) INSTALL_DIR="${2:?}"; shift 2 ;;
         --models-dir) MODELS_DIR="${2:?}"; shift 2 ;;
@@ -176,6 +184,7 @@ while (($#)); do
         --vlm-switch-id) VLM_SWITCH_ID="${2:?}"; shift 2 ;;
         --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
         --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
+        --api-metrics-url) API_METRICS_URL="${2:?}"; shift 2 ;;
         --frame-engine-metrics-url) FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2 ;;
         --metrics-max-project-labels) METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2 ;;
         --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;
@@ -199,6 +208,14 @@ command -v jq >/dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
+[[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
+if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then
+    _host="${BASE_URL#http://}"; _host="${_host%%[/:]*}"
+    case "$_host" in
+        localhost|127.*|\[::1\]) ;;
+        *) die_usage "refusing to send the API key over plain http to ${_host}: use https, or pass --allow-insecure-http" ;;
+    esac
+fi
 for list in "$ONLY" "$SKIP"; do
     IFS=',' read -ra _names <<< "$list"
     for n in "${_names[@]}"; do
@@ -210,6 +227,11 @@ for list in "$ONLY" "$SKIP"; do
 done
 
 if [[ -z "$WORKDIR" ]]; then WORKDIR="$(mktemp -d)"; fi
+# curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
+# file is removed by the exit handler of acceptance_lib.sh.
+AUTH_HEADER_FILE="$(mktemp)"
+printf 'Authorization: Bearer %s\n' "$OP_API_KEY" > "$AUTH_HEADER_FILE"
+export AUTH_HEADER_FILE
 mkdir -p "$WORKDIR/state" || die_usage "cannot create $WORKDIR"
 PHASES_JSONL="$WORKDIR/phases.jsonl"
 : > "$PHASES_JSONL"

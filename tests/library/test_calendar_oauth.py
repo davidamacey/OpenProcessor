@@ -513,7 +513,7 @@ def test_when_the_lookup_cannot_answer_no_revoke_is_sent(
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
-    async def lookup_fails(*_args: object) -> bool:
+    async def lookup_fails(*_args: object, **_scope: object) -> bool:
         raise OperationalError('select', {}, OSError('connection lost'))
 
     monkeypatch.setattr(world.repo, 'subject_is_held', lookup_fails)

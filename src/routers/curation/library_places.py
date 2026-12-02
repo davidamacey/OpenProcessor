@@ -20,7 +20,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.domain.geo_box import parse_geo_box
 from src.routers.curation._common import router
-from src.schemas.curation.library_organise import Places, PlacesQuery
+from src.schemas.curation.library_browse import Places, PlacesQuery
 from src.schemas.curation.map import LibraryMapCellsQuery, MapCellCollection, MapMeta
 from src.services.curation.list_cursor import CursorError
 from src.services.library import map as library_map, place_list, timeline

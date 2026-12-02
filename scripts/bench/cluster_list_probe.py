@@ -18,11 +18,19 @@ import argparse
 import json
 import os
 import statistics
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
@@ -122,11 +130,17 @@ def _pct(values: list[float], q: float) -> float:
 
 
 def probe(
-    api: str, project: str, reps: int, calls: int, params: dict[str, str], endpoint: str
+    api: str,
+    project: str,
+    reps: int,
+    calls: int,
+    params: dict[str, str],
+    endpoint: str,
+    headers: dict[str, str],
 ) -> dict[str, Any]:
     url = f'{api}{PREFIX}/projects/{project}/{endpoint}'
     runs: list[dict[str, Any]] = []
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=headers, timeout=300) as client:
         client.get(url, params=params).raise_for_status()  # warm caches
         for _ in range(reps):
             load_start = _load1()
@@ -167,6 +181,7 @@ def main() -> None:
     for name in ('probe', 'delete'):
         p = sub.add_parser(name)
         p.add_argument('--api', required=True)
+        api_auth.add_api_key_argument(p)
         p.add_argument('--project', required=True)
         if name == 'probe':
             p.add_argument('--reps', type=int, default=3)
@@ -186,7 +201,15 @@ def main() -> None:
             else {}
         )
         params.update(dict(kv.split('=', 1) for kv in args.param))
-        result = probe(args.api, args.project, args.reps, args.calls, params, args.endpoint)
+        result = probe(
+            args.api,
+            args.project,
+            args.reps,
+            args.calls,
+            params,
+            args.endpoint,
+            api_auth.headers_for(args.api, args),
+        )
         text = json.dumps(result, indent=2)
         if args.out:
             Path(args.out).write_text(text)

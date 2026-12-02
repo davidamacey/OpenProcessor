@@ -1,0 +1,310 @@
+"""One typed sentence into the chips a person can see and the words left for the meaning search.
+
+Rules and database reads only: no model, no job. The sentence is folded and cut into every run of one to
+four words (:mod:`src.domain.query_sentence`); one statement per vocabulary kind reads, by set and under
+the same view rule as the suggestions, which of those runs name a person, a place, an album, a keyword,
+a class or a camera of the library (:mod:`src.db.repos.library_vocabulary_reads`); a camera the sentence
+named is kept only while a photo of it is in view. The parse itself (including ``dateparser``, which is
+CPU work) runs on the process's CPU pool (:func:`src.utils.cpu_pool.run_cpu`), never on the event
+loop, and after the database transaction has closed. The photos of a sentence are the existing
+search over the served filter and words.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_search_reads as search_reads, library_vocabulary_reads as reads
+from src.db.session import project_tx
+from src.domain import query_sentence as qs
+from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
+from src.domain.country_names import COUNTRY_NAMES, country_name
+from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
+from src.domain.query_language import ENGLISH, query_language
+from src.domain.understand_words import WORDS
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_organise import LibraryFilter
+from src.schemas.curation.library_understand import (
+    ChipAlternative,
+    QueryChip,
+    UnderstandQuery,
+    Understood,
+)
+from src.services.library import settings
+from src.services.library.exclusion_filters import view_filter
+from src.services.library.meanings import document
+from src.services.library.people.listing import person_wire
+from src.utils.cpu_pool import run_cpu
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+FIRST_YEAR = 1900
+
+
+def _served(language: str) -> dict[str, Any]:
+    return WORDS.get(language) or WORDS['en']
+
+
+async def _by_key(session: AsyncSession, names: Sequence[str]) -> dict[str, list[str]]:
+    """The candidates of the sentence by the key the database folds them to (``unaccent`` is the only
+    fold, so a name with o-with-stroke, l-with-stroke or ae meets its candidate)."""
+    by_key: dict[str, list[str]] = {}
+    for candidate, key in (await reads.candidate_keys(session, names)).items():
+        by_key.setdefault(key, []).append(candidate)
+    return by_key
+
+
+def _keyed(
+    items: Iterable[tuple[Iterable[str], qs.Reading]], by_key: Mapping[str, Sequence[str]]
+) -> dict[str, list[qs.Reading]]:
+    """Each reading under every candidate of the sentence that folds to one of its row's keys."""
+    out: dict[str, list[qs.Reading]] = {}
+    for keys, reading in items:
+        for candidate in {c for key in keys for c in by_key.get(key, ())}:
+            out.setdefault(candidate, []).append(reading)
+    return out
+
+
+async def _hemisphere(session: AsyncSession, home_place: str | None) -> bool:
+    """Whether the library's home is south of the equator: a town by its latitude, a region or a
+    country by the country's capital."""
+    if home_place is None:
+        return False
+    key = parse_place_key(home_place)
+    if key.level == 'locality':
+        latitude = await reads.home_latitude(session, key.geonames_id or 0)
+        return latitude is not None and latitude < 0
+    return (key.country or '') in SOUTHERN_COUNTRIES
+
+
+async def _places(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    by_key: Mapping[str, Sequence[str]],
+    view: search_reads.SuggestView,
+) -> dict[str, list[qs.Reading]]:
+    """Countries (by name, kept to those the library holds), first-level regions and towns."""
+    wanted = {c for candidates in by_key.values() for c in candidates}
+    codes = {code: qs.folded(name) for code, name in COUNTRY_NAMES.items()}
+    asked = [code for code, name in codes.items() if name in wanted]
+    held = await search_reads.countries_held(session, project_id, asked, view)
+    out: dict[str, list[qs.Reading]] = {}
+    for code in sorted(held):
+        key = country_key(code)
+        reading = qs.Reading('place', key, country_name(code), 0, {'place': [key]})
+        out.setdefault(codes[code], []).append(reading)
+    found: list[tuple[Iterable[str], qs.Reading]] = []
+    towns, regions = await reads.places(session, project_id, list(by_key), view)
+    for r in regions:
+        key = admin1_key(r.country, r.admin1_code)
+        label = f'{r.name}, {country_name(r.country)}'
+        found.append((r.keys, qs.Reading('place', key, label, r.photos, {'place': [key]})))
+    for t in towns:
+        key = locality_key(t.geonames_id)
+        found.append((t.keys, qs.Reading('place', key, t.name, t.photos, {'place': [key]})))
+    for candidate, readings in _keyed(found, by_key).items():
+        out.setdefault(candidate, []).extend(readings)
+    return out
+
+
+async def _vocabulary(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    by_key: Mapping[str, Sequence[str]],
+    view: search_reads.SuggestView,
+    hidden_classes: Sequence[str],
+) -> dict[str, dict[str, list[qs.Reading]]]:
+    """The people, places, albums, keywords and classes of the library the candidates ``by_key`` hit."""
+    names = list(by_key)
+    people = [
+        (
+            p.keys,
+            qs.Reading(
+                'person', person_wire(p.ident), p.name, p.photos, {'person': [person_wire(p.ident)]}
+            ),
+        )
+        for p in await reads.people(session, project_id, names, view)
+    ]
+    albums = [
+        (
+            a.keys,
+            qs.Reading('album', to_wire(a.ident), a.name, a.photos, {'album': to_wire(a.ident)}),
+        )
+        for a in await reads.albums(session, project_id, names, view)
+    ]
+    keywords = [
+        (k.keys, qs.Reading('keyword', k.name, k.name, k.photos, {'keyword': [k.name]}))
+        for k in await reads.keywords(session, project_id, names, view)
+    ]
+    classes = [
+        (c.keys, qs.Reading('class', c.name, c.name, 0, {'class_name': [c.name]}))
+        for c in await reads.classes(session, project_id, names, hidden_classes)
+    ]
+    return {
+        'person': _keyed(people, by_key),
+        'place': await _places(session, project_id, by_key, view),
+        'album': _keyed(albums, by_key),
+        'keyword': _keyed(keywords, by_key),
+        'class': _keyed(classes, by_key),
+    }
+
+
+def _meaning_reader(
+    loaded: document.LoadedSet | None, language: str, label_language: str
+) -> Callable[[str], qs.Reading | None]:
+    """The meaning a folded text names (name, label or phrase) in the language of the sentence; its chip
+    is labelled in the library's language."""
+
+    def named(text: str) -> qs.Reading | None:
+        if loaded is None:
+            return None
+        name = document.named_by(loaded.body, text, language)
+        if name is None:
+            return None
+        return qs.Reading(
+            'meaning', name, document.label_of(loaded.entry(name), name, label_language)
+        )
+
+    return named
+
+
+def _date_label(a: dt.date, b: dt.date, served: Mapping[str, Any]) -> str:
+    """The span as words: ``2019``, ``Jun 2018``, ``Jun to Aug 2025``, ``6 to 12 Jul 2026``."""
+    month, to = served['months'], served['to']
+    whole_months = a.day == 1 and (b + dt.timedelta(days=1)).day == 1
+    if a == b:
+        return f'{a.day} {month[a.month - 1]} {a.year}'
+    if (a.month, a.day, b.month, b.day) == (1, 1, 12, 31) and a.year == b.year:
+        return str(a.year)
+    if whole_months:
+        first = f'{month[a.month - 1]} {a.year}'
+        last = f'{month[b.month - 1]} {b.year}'
+        if first == last:
+            return first
+        return f'{month[a.month - 1]}{to}{last}' if a.year == b.year else f'{first}{to}{last}'
+    if (a.year, a.month) == (b.year, b.month):
+        return f'{a.day}{to}{b.day} {month[b.month - 1]} {b.year}'
+    start = f'{a.day} {month[a.month - 1]}'
+    start = start if a.year == b.year else f'{start} {a.year}'
+    return f'{start}{to}{b.day} {month[b.month - 1]} {b.year}'
+
+
+def _label_of(reading: qs.Reading, served: Mapping[str, Any]) -> str:
+    if reading.kind == 'date':
+        a, b = qs.date_of(reading)
+        return _date_label(a, b, served)
+    return reading.label
+
+
+def _chip_label(chip: qs.ParsedChip, served: Mapping[str, Any]) -> str:
+    labels = [_label_of(r, served) for r in chip.readings]
+    if chip.shape == 'any_people':
+        return str(served['or']).join(labels)
+    if chip.shape == 'rule_any':
+        return str(served['rule_any']).format(parts=str(served['or']).join(labels))
+    if chip.shape == 'rule_none':
+        return str(served['rule_none']).format(parts=str(served['or']).join(labels))
+    return labels[0]
+
+
+def _wire_chip(chip: qs.ParsedChip, served: Mapping[str, Any]) -> QueryChip:
+    kinds = served['kinds']
+    return QueryChip(
+        chip_id=chip.chip_id,
+        kind=chip.kind,
+        label=_chip_label(chip, served),
+        typed=chip.typed,
+        filter=LibraryFilter(**chip.terms),
+        source='parser',
+        alternatives=[
+            ChipAlternative(
+                chip_id=a.chip_id,
+                label=served['alternative'].format(
+                    label=_label_of(a, served), kind=kinds[a.chip_kind]
+                ),
+            )
+            for a in chip.alternatives
+        ],
+    )
+
+
+def _answer(
+    sentence: str, parsed: qs.Parsed, served: Mapping[str, Any], *, dropped: bool
+) -> Understood:
+    chips = [_wire_chip(c, served) for c in parsed.chips]
+    unsure = not chips and not dropped
+    words = sentence.strip() if unsure else qs.join_words(parsed.words)
+    return Understood(
+        sentence=sentence,
+        chips=chips,
+        words=words or None,
+        filter=LibraryFilter(**qs.merge_terms(parsed.chips)),
+        unsure=unsure,
+        note=served['unsure_note'] if unsure else None,
+    )
+
+
+async def understand(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery
+) -> Understood:
+    """The sentence ``q.q`` as chips, leftover words and the merged filter. ``q.drop`` takes chips
+    away (their words return), ``q.pick`` chooses alternatives. The sentence is read in its own language
+    when it is one of the library's ``search_languages``, else in English."""
+    return await _understand(session, project_id, q, None)
+
+
+async def understand_in(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str
+) -> Understood:
+    """:func:`understand` for a sentence already known to be in ``language`` (a words-file code)."""
+    return await _understand(session, project_id, q, language)
+
+
+def _sentence_language(values: settings.LibraryValues, sentence: str) -> str:
+    found = query_language(sentence, values.search_languages)
+    return found.code if found.chosen else ENGLISH
+
+
+async def _understand(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str | None
+) -> Understood:
+    loaded = await document.load_set()
+    async with project_tx(session, project_id):
+        values = await settings.read_values(session, project_id)
+        language = language or _sentence_language(values, q.q)
+        words = qs.load_words(language)
+        served = _served(values.language)
+        by_key = await _by_key(session, qs.candidate_names(q.q, words))
+        view_rows = await view_filter(session, project_id)
+        view = search_reads.SuggestView(
+            sorted(view_rows.hidden_persons), view_rows.where, view_rows.params
+        )
+        names_by_kind = await _vocabulary(
+            session, project_id, by_key, view, sorted(view_rows.hidden_classes)
+        )
+        pairs = await reads.camera_pairs(session, project_id)
+        ctx = qs.Context(
+            settings.day_of(values),
+            words,
+            southern=await _hemisphere(session, values.home_place),
+            first_year=FIRST_YEAR,
+        )
+        vocab = qs.Vocabulary(
+            names_by_kind, pairs, _meaning_reader(loaded, language, values.language)
+        )
+        named = qs.matched_cameras(q.q, vocab, ctx)
+        seen = await reads.cameras_in_view(
+            session, project_id, named[: reads.CAMERA_CHECK_LIMIT], view
+        )
+    # a camera the sentence names stays only when a photo of it was seen in view (fail closed)
+    unseen = set(named) - seen
+    kept = [p for p in pairs if p not in unseen]
+    vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named)
+    parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
+    return _answer(q.q, parsed, served, dropped=bool(q.drop))

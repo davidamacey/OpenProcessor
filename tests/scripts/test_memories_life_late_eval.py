@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 def _late(stack: LateStack, work: Path, truth: pt.Truth | None = None) -> dict[str, dict[str, Any]]:
-    run = life.prepare_run(stack, work, str(work), (2, 4))
+    run = life.prepare_run(stack, work, str(work), (2, 4), {})
     run.truth = truth
     life.row_albums(run)
     return by_bar(life.row_late(run))
@@ -96,7 +96,7 @@ def test_a_late_photo_missing_from_its_album_is_a_suspect_and_a_few_misses_pass_
 ) -> None:
     fake, work = late_stack
     late = _miss(fake, 1)[0]
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     row = life.row_late(run)[1]
     assert row['verdict'] == 'pass'
@@ -108,7 +108,7 @@ def test_a_late_photo_missing_from_its_album_is_unverified_until_the_judge_rules
 ) -> None:
     fake, work = late_stack
     _miss(fake, _over_the_recall_bar(fake))
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     row = life.row_late(run)[1]
     assert row['verdict'] == 'unverified'
@@ -181,7 +181,7 @@ def test_the_photos_added_to_the_saved_memories_are_unflagged_and_differ_from_on
         for k in (0, 1)
     }
     fake.flagged = set(first)
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     tracked = life.track_memories(run, life.listing(fake, '/library/memories'))
     added = [t['added'] for t in tracked['saved']]
@@ -195,7 +195,7 @@ def test_an_add_the_product_filters_stops_the_row_with_a_message(
 ) -> None:
     fake, work = late_stack
     fake.add_ignored = True
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     with pytest.raises(SystemExit, match='did not register'):
         life.row_late(run)
@@ -248,7 +248,7 @@ def test_a_saved_memory_is_kept_when_it_counts_the_late_photos_the_product_count
     )  # the manifest keeps it out, the product counts it
     fake.counted_extra = {fake._id(counted_by_product['file'])}
     fake.marked = {fake._id(marked['file'])}  # the manifest keeps it, the product marks it
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     rows = by_bar(life.row_late(run))
     assert rows[life.LATE_SAVED.name]['verdict'] == 'pass', rows[life.LATE_SAVED.name]
@@ -269,7 +269,7 @@ def test_a_saved_memory_that_counts_a_manifest_utility_photo_sends_it_to_the_jud
     )
     _relabel(fake, work, late, kind='utility')
     fake.counted_extra = {fake._id(late['file'])}
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     rows = by_bar(life.row_late(run))
     assert rows[life.LATE_SAVED.name]['verdict'] == 'pass'
@@ -310,7 +310,7 @@ def test_late_photos_already_ingested_refuse_the_row_with_exit_8(
     late_stack: tuple[LateStack, Path],
 ) -> None:
     fake, work = late_stack
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     next(p for p in run.photos if p['group'] == 'late')['image_id'] = 'x'
     with pytest.raises(SystemExit) as exit_info:
@@ -465,7 +465,7 @@ def test_a_late_row_whose_events_job_stays_busy_refuses_naming_the_route(
     monkeypatch.setattr(_eval_api.time, 'sleep', lambda _s: None)
     work = stack[1]
     fake = BusyLateStack(work, busy_answers=0)
-    run = life.prepare_run(fake, work, str(work), (2, 4))
+    run = life.prepare_run(fake, work, str(work), (2, 4), {})
     life.row_albums(run)
     fake.busy_left = 10**6
     monkeypatch.setattr(

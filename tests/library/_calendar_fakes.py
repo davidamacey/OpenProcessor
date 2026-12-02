@@ -427,8 +427,10 @@ class FakeRepo:
     def _shown(self, row: AccountRow) -> AccountRow:
         return dataclasses.replace(row, sources_enabled=0)
 
-    async def subject_is_held(self, session: Any, subject: str, account_key: int | None) -> bool:
-        """The deployment-wide lookup: another account with this subject still holds a live grant."""
+    async def subject_is_held(
+        self, session: Any, subject: str, account_key: int | None, *, in_projects: Any
+    ) -> bool:
+        """The lookup over one owner's projects: another account with this subject still holds a live grant."""
         return any(
             r.provider == 'google'
             and r.provider_subject == subject

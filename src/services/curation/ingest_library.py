@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
 
 #: The engine branches a library photo tolerates failing: the photo is still stored, the face
-#: ledger row says ``failed``, no text rows are written and no ``photo_signals`` row is made.
+#: ledger row says ``failed``, no text rows are written and the ``photo_signals`` row holds NULL values.
 LIBRARY_BRANCHES = frozenset({'faces', 'face_embed', 'ocr', 'signals'})
 
 FaceStatus = Literal['done', 'failed', 'skipped']
@@ -75,6 +75,12 @@ class LibraryAnswer:
     signals: QualityValues | None = None
     """The photo's sharpness and exposure; ``None`` when the plan did not ask for the ``signals``
     branch or it failed."""
+    text_reason: str | None = None
+    """The engine's reason when the ``ocr`` branch was asked for and failed; ``None`` otherwise (``text``
+    is then the lines, or ``None`` because no text branch was asked for)."""
+    signals_failed: bool = False
+    """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
+    every value NULL, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
 
 
 def is_library() -> bool:
@@ -105,19 +111,35 @@ def library_answer(
         status = 'failed' if reason else 'done'
         if not reason:
             faces = face_result(eng, embedded=True)
+    text_reason = eng.branch_error('ocr') if text_on else None
     text = (
         None
-        if not text_on or eng.branch_error('ocr')
+        if not text_on or text_reason
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
-    return LibraryAnswer(faces, text, status, reason, _signals(eng))
+    return LibraryAnswer(
+        faces,
+        text,
+        status,
+        reason,
+        _signals(eng),
+        text_reason=text_reason or None,
+        signals_failed=eng.branch_error('signals') is not None,
+    )
 
 
 def _signals(eng: Engine) -> QualityValues | None:
-    """The values of the ``signals`` branch's ``quality_sums``, ``None`` when it did not run."""
+    """The values of the ``signals`` branch's ``quality_sums`` and ``colour_counts``, ``None`` when
+    it did not run."""
     if eng.branch_error('signals') or wire.QUALITY_SUMS not in eng.outputs:
         return None
-    return photo_quality(eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(), eng.width, eng.height)
+    counts = eng.outputs.get(wire.COLOUR_COUNTS)
+    return photo_quality(
+        eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(),
+        eng.width,
+        eng.height,
+        None if counts is None else counts.reshape(-1).tolist(),
+    )
 
 
 def encoder_targets() -> tuple[Target, ...]:
@@ -156,7 +178,7 @@ class LibraryRows:
     text: dict[int, list[dict[str, Any]]]
     """Photo key to its whole-photo lines; absent when the text branch did not run."""
     signals: list[dict[str, Any]]
-    """One ``photo_signals`` row per photo whose answer carries the signals."""
+    """One ``photo_signals`` row per photo whose answer carries the signals, or whose signals branch failed (NULLs)."""
     ledger: list[LedgerEntry]
 
 
@@ -224,13 +246,25 @@ def _text_rows(text: dict[str, Any], width: int, height: int) -> list[dict[str, 
     ]
 
 
+def _text_entry(photo: LibraryPhoto, analyser: int) -> LedgerEntry:
+    """The ``text_reader`` row of a photo: what became of its whole-photo text in this ingest."""
+    if photo.answer.text is not None:
+        return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'done')
+    if photo.answer.text_reason:
+        return LedgerEntry(
+            photo.photo_key, 'text_reader', analyser, 'failed', photo.answer.text_reason
+        )
+    return LedgerEntry(photo.photo_key, 'text_reader', analyser, 'skipped', 'text_disabled')
+
+
 def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) -> LibraryRows:
     """The rows of the new photos of a library group: one face row and vector per face, the
-    whole-photo text lines, and the ledger entries of each photo: ``face_detector`` (``done``,
+    whole-photo text lines, and three ledger entries per photo: ``face_detector`` (``done``,
     ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``),
-    ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` ``done``
-    when the text branch ran (a photo with no line is ``done`` too: that row is what tells "no text
-    found" from "text not read" to the meanings' keep-out band)."""
+    ``face_grouping`` ``pending``, the work list of the people service, and ``text_reader`` (``done``
+    when the text was read, no line included; ``failed`` with the engine's reason; ``skipped`` with
+    text reading off): the state the ``text_read`` trigger of a rule waits for, and what tells "no
+    text found" from "text not read" to the meanings' keep-out band."""
     faces: list[dict[str, Any]] = []
     vectors: dict[uuid.UUID, list[float]] = {}
     text: dict[int, list[dict[str, Any]]] = {}
@@ -242,17 +276,19 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
         if photo.answer.text is not None:
             text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
-            ledger.append(LedgerEntry(photo.photo_key, 'text_reader', analysers.text, 'done'))
         values = photo.answer.signals
-        if values is not None:
+        if values is not None or photo.answer.signals_failed:
             if analysers.signals is None:
                 raise ValueError('a photo carries signals but the group has no signals analyser')
             signals.append(
                 {
                     'photo_key': photo.photo_key,
                     'analyser_id': analysers.signals,
-                    'sharpness': values.sharpness,
-                    'exposure': values.exposure,
+                    'sharpness': None if values is None else values.sharpness,
+                    'exposure': None if values is None else values.exposure,
+                    'colours': None
+                    if values is None or values.colours is None
+                    else list(values.colours),
                 }
             )
         status = photo.answer.faces_status
@@ -261,6 +297,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
             reason = 'faces_disabled'
         ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
         ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
+        ledger.append(_text_entry(photo, analysers.text))
     return LibraryRows(faces, vectors, text, signals, ledger)
 
 
@@ -303,7 +340,9 @@ async def store_library(
         await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
         await photo_text_analyser(session, ocr_spec()),
         await face_grouping_analyser(session),
-        await signals_analyser(session) if any(p.answer.signals for p in photos) else None,
+        await signals_analyser(session)
+        if any(p.answer.signals or p.answer.signals_failed for p in photos)
+        else None,
     )
     rows = library_rows(photos, analysers)
     await upsert_results(

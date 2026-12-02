@@ -18,13 +18,8 @@ from src.db.queries.keyset import SortKey, sort_spec
 from src.db.queries.library_filter import LibraryScope
 from src.db.session import async_session_factory
 from src.domain.library_filter import LibraryFilterSpec
-from src.schemas.curation.library_organise import (
-    AlbumCreate,
-    AlbumPatch,
-    AnnotationSet,
-    LibrarySelection,
-    TrashRequest,
-)
+from src.schemas.curation.library_browse import AlbumCreate, AlbumPatch
+from src.schemas.curation.library_organise import AnnotationSet, LibrarySelection, TrashRequest
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, encode_cursor
 from src.services.library import album_members, albums, operations, query, tiles
 from src.services.library.annotations import annotate_act, run_photo_act

@@ -570,3 +570,268 @@ def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str,
         'IdentityTextGroups',
         **{'groups': groups, 'total': len(groups), 'next_cursor': None, **over},
     )
+
+
+# -- accounts (`src/schemas/curation/accounts.py`) -----------------
+# Built through the contract like `library_model`: a renamed or missing field fails here first.
+
+USER_ID = '0197a000-0000-7000-8000-0000000000a1'
+SESSION_ID = '0197a000-0000-7000-8000-000000000001'
+
+
+def auth_method_offer(method: str, label: str, **over: Any) -> dict[str, Any]:
+    """One served way to sign in; the failure words are those a browser step shows."""
+    return library_model(
+        'AuthMethodOffer',
+        **{
+            'method': method,
+            'label': label,
+            'offered': True,
+            'reason_code': None,
+            'reason': None,
+            'button_text': None,
+            'failure_message': 'That did not work. Try again, or use another way to sign in.',
+            **over,
+        },
+    )
+
+
+def auth_methods(**offers: dict[str, Any]) -> list[dict[str, Any]]:
+    """The three ways, password and passkey on, a provider off, each overridable by name."""
+    base = {
+        'password': auth_method_offer('password', 'Sign in', failure_message=None),
+        'passkey': auth_method_offer('passkey', 'Sign in with a passkey'),
+        'oidc': auth_method_offer(
+            'oidc',
+            'Sign in with the household provider',
+            offered=False,
+            reason_code='oidc_not_configured',
+            reason='A sign-in provider has not been set up on this server.',
+        ),
+    }
+    return [{**base[k], **offers.get(k, {})} for k in ('password', 'passkey', 'oidc')]
+
+
+def auth_status(**over: Any) -> dict[str, Any]:
+    """``GET /auth/status``: set up, password and passkey offered."""
+    return library_model(
+        'AuthStatus',
+        **{
+            'setup_required': False,
+            'setup_message': None,
+            'methods': auth_methods(),
+            'messages': {},
+            **over,
+        },
+    )
+
+
+def session_view(**over: Any) -> dict[str, Any]:
+    return library_model(
+        'SessionView',
+        **{
+            'session_id': SESSION_ID,
+            'device': 'Firefox on Linux',
+            'address': '192.168.1.20',
+            'current': True,
+            **over,
+        },
+    )
+
+
+def user_self(**over: Any) -> dict[str, Any]:
+    return library_model(
+        'UserSelf',
+        **{
+            'user_id': USER_ID,
+            'display_name': 'Sam Owner',
+            'email': 'sam@example.test',
+            'role_label': 'Owner',
+            'is_owner': True,
+            **over,
+        },
+    )
+
+
+def session_info(**over: Any) -> dict[str, Any]:
+    """``GET /auth/session``: the install owner, signed in with a password."""
+    return library_model(
+        'SessionInfo',
+        **{'user': user_self(), 'session_id': SESSION_ID, 'reauth_methods': auth_methods(), **over},
+    )
+
+
+# -- the administrator's people, the audit log, the locked folder and usage --
+
+
+def admin_user(**over: Any) -> dict[str, Any]:
+    """One person as an administrator sees them (an active member with a quota)."""
+    return library_model('AdminUserView', **over)
+
+
+def admin_owner(**over: Any) -> dict[str, Any]:
+    """The install owner: the served row marks every protected act as absent."""
+    return admin_user(
+        **{
+            'user_id': USER_ID,
+            'email': 'sam@example.test',
+            'display_name': 'Sam Owner',
+            'role': 'admin',
+            'role_label': 'Administrator',
+            'is_owner': True,
+            'owner_protected': True,
+            'setup_link_allowed': False,
+            'quota_bytes': None,
+            'source_roots': [],
+            **over,
+        }
+    )
+
+
+def admin_users_page(users: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AdminUserPage', **{'users': users, 'next_cursor': None, **over})
+
+
+def audit_event(event_id: str, **over: Any) -> dict[str, Any]:
+    return library_model('AuditEventView', **{'event_id': event_id, **over})
+
+
+def audit_page(events: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return library_model('AuditPage', **{'events': events, 'next_cursor': None, **over})
+
+
+def elevation(**over: Any) -> dict[str, Any]:
+    """``POST /account/locked/unlock``: open for 15 minutes."""
+    return library_model('ElevationView', **{'seconds_left': 900, **over})
+
+
+def usage_view(**over: Any) -> dict[str, Any]:
+    return library_model('UsageView', **over)
+
+
+# -- backup and maintenance (`src/schemas/curation/backup.py`) --
+
+
+def backup_target(**over: Any) -> dict[str, Any]:
+    """One ``BackupTarget`` of ``GET /backup``; an override key the contract lacks raises."""
+    return library_model('BackupTarget', **over)
+
+
+def restore_point(**over: Any) -> dict[str, Any]:
+    """One ``RestorePoint`` of ``GET /backup/targets/{id}/restore_points``."""
+    return library_model('RestorePoint', **over)
+
+
+def backup_run(**over: Any) -> dict[str, Any]:
+    """One ``BackupRun`` of ``GET /backup/targets/{id}/runs``."""
+    return library_model('BackupRun', **over)
+
+
+def maintenance_state(level: str = 'off', **over: Any) -> dict[str, Any]:
+    """The served ``MaintenanceState``: open (``off``) with empty words, or at ``level``."""
+    if level == 'off':
+        quiet = {
+            'reason': None,
+            'run_id': None,
+            'step': 0,
+            'steps_total': 0,
+            'label': '',
+            'message': '',
+            'since': None,
+        }
+        return library_model('MaintenanceState', **{'level': 'off', **quiet, **over})
+    return library_model('MaintenanceState', **{'level': level, **over})
+
+
+def kept_database(**over: Any) -> dict[str, Any]:
+    """The ``KeptDatabase`` of ``GET /backup`` after a restore."""
+    return library_model('KeptDatabase', **over)
+
+
+def maintenance_refusal(state: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """What every refused request answers while the server is in maintenance: a 503 whose body
+    carries the served state (the pattern of ``src/core/maintenance.py``)."""
+    return 503, {'detail': state['message'], 'error': 'maintenance', 'maintenance': state}
+
+
+def video_analysis(**over: Any) -> dict[str, Any]:
+    """The `analysis` field of a video: analysing, 2 of 5 windows done."""
+    return library_model('VideoAnalysis', **over)
+
+
+def video_moments(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/moments``: one picture moment at 0:41."""
+    return library_model('VideoMoments', **over)
+
+
+def video_people(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/people``: one named person with one span."""
+    return library_model('VideoPeople', **over)
+
+
+def caption_track(**over: Any) -> dict[str, Any]:
+    """One caption track (a sidecar file, English)."""
+    return library_model('CaptionTrack', **over)
+
+
+def video_trim(**over: Any) -> dict[str, Any]:
+    """The kept span of a video (3.0 to 18.5 s, revision 2)."""
+    return library_model('VideoTrim', **over)
+
+
+def video_highlight(**over: Any) -> dict[str, Any]:
+    """The highlight of a video (8 s from 1:11)."""
+    return library_model('VideoHighlight', **over)
+
+
+def video_clip_state(**over: Any) -> dict[str, Any]:
+    """``GET {L}/videos/{image_id}/clip``: a saved highlight copy."""
+    return library_model('VideoClipState', **over)
+
+
+def storage_use(**over: Any) -> dict[str, Any]:
+    """``GET {L}/storage``: one local root with one bar."""
+    return library_model('StorageUse', **over)
+
+
+# ------------------------------------------------------------------------ sharing (chapter 15)
+
+
+def share_choices(**over: Any) -> dict[str, Any]:
+    """``GET {L}/shares/choices``: one role, one details choice, one expiry, the served limits."""
+    return library_model('ShareChoices', **over)
+
+
+def album_share(**over: Any) -> dict[str, Any]:
+    """``GET {L}/albums/{album_id}/share``: a shared album with one grant and a not-shared count."""
+    return library_model('AlbumShare', **over)
+
+
+def share_link(**over: Any) -> dict[str, Any]:
+    """One link as the owner sees it (never a key)."""
+    return library_model('ShareLink', **over)
+
+
+def share_link_created(**over: Any) -> dict[str, Any]:
+    """The answer to create and rotate: the one place a link address is served."""
+    return library_model('ShareLinkCreated', **over)
+
+
+def link_view(**over: Any) -> dict[str, Any]:
+    """``GET {V}/{link_id}``: what the visitor's page needs."""
+    return library_model('LinkView', **over)
+
+
+def shared_with_me(**over: Any) -> dict[str, Any]:
+    """``GET {R}``: one album shared with the signed-in person."""
+    return library_model('SharedWithMe', **over)
+
+
+def shared_photos(**over: Any) -> dict[str, Any]:
+    """``GET {R}/albums/{share_id}/photos``, ``GET {V}/{link_id}/photos``: one page of one tile."""
+    return library_model('SharedPhotos', **over)
+
+
+def shared_photo_detail(**over: Any) -> dict[str, Any]:
+    """One photo with the details its share's choice serves."""
+    return library_model('SharedPhotoDetail', **over)

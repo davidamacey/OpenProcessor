@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.library_people_reads import PersonRow
 from src.db.repos.person_details import BirthDateRow
 from src.schemas.curation.library_people import PersonPatch
 from src.schemas.curation.library_today import BirthDate
@@ -46,8 +47,15 @@ def test_an_age_turns_on_the_libraries_new_year(monkeypatch: pytest.MonkeyPatch)
 
     async def viewed(session: Any, project: Any, view: Any, rows: Any) -> Any:
         return [
-            SimpleNamespace(
-                person_id=uuid.uuid4(), name='A', hidden=False, photo_count=0, cover_face_id=None
+            PersonRow(
+                entity_key=1,
+                person_id=uuid.uuid4(),
+                name='A',
+                hidden=False,
+                photo_count=0,
+                revision=1,
+                state='named',
+                cover_face_id=None,
             )
         ]
 

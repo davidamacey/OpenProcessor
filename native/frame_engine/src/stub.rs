@@ -206,6 +206,18 @@ fn quality_tensor(frame: (u32, u32)) -> Tensor {
     }
 }
 
+/// The `colour_counts` of the stub's photo: half of its pixels red and the rest blue.
+fn colour_tensor(frame: (u32, u32)) -> Tensor {
+    let pixels = i64::from(frame.0) * i64::from(frame.1);
+    let mut data = vec![0; 11];
+    data[3] = pixels / 2;
+    data[7] = pixels - pixels / 2;
+    Tensor::Int64 {
+        shape: vec![1, 11],
+        data,
+    }
+}
+
 /// The two faces, in frame pixels inside the frame, five landmarks inside each box, and the
 /// `[pixels, sum, squares]` rows of their rectangles.
 fn face_tensor(name: &str) -> Option<Tensor> {
@@ -329,6 +341,7 @@ fn tensor(
         "ocr_char_min" => fp32(&[d], 0.8),
         "ocr_det_scores" => fp32(&[d], 0.7),
         "quality_sums" => quality_tensor(frame),
+        "colour_counts" => colour_tensor(frame),
         "derivative_jpegs" => Tensor::Bytes(
             plan.derivatives
                 .iter()

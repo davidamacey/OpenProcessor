@@ -5,14 +5,24 @@
    * pick, reject, trash, faces, zoom). The arrows and `[` `]` step through the context; Escape
    * closes. The pictures are the served preview; the placeholder is the grey of the box until
    * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
-   * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture.
+   * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture. A video opens
+   * in its pane (the player, its analysis, moments and people) in place of the picture; the zoom,
+   * face and text acts belong to a flat picture and are not offered for it.
    */
-  import type { Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { page } from '$app/state';
   import { displayPath } from '$components/library/bundles/bundleView';
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
+  import DrawFace from '$components/library/viewer/DrawFace.svelte';
+  import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
+  import type { Box } from '$components/library/viewer/drawBox';
+  import VideoPane from '$components/library/video/VideoPane.svelte';
+  import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
+  import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
+  import TextLayer from '$components/library/viewer/TextLayer.svelte';
   import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
@@ -22,9 +32,11 @@
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
+  import { getLibrarySettings } from '$lib/api_librarySettings';
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
+  import { isVideoDetail } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
@@ -37,7 +49,7 @@
     /** Opens the photo with this id (the neighbours, a filmstrip tile). */
     onstep: (imageId: string) => void;
     /** An act of the photo: its id is the library act's (`favourite`, `trash`, ...). */
-    onact: (id: 'favourite' | 'pick' | 'reject' | 'unflag' | 'trash') => void;
+    onact: (id: 'favourite' | 'pick' | 'reject' | 'unflag' | 'lock' | 'trash') => void;
     /** An act is running: the buttons wait. */
     busy: string | null;
     onretry: () => void;
@@ -51,21 +63,72 @@
   const STEP = 0.5;
   let zoom = $state(1);
   let showFaces = $state(false);
+  let showText = $state(false);
+  // Drawing a face: the layer while the box is drawn, then the box waiting for a person.
+  let drawing = $state(false);
+  let drawn = $state<Box | null>(null);
   const narrow = new MediaQuery('max-width: 767px');
   // A 384 px information column beside the photo leaves a tablet window half a photo, so it
   // sits beside the photo only from 1024 px; below that it opens as a drawer over it.
   const infoBeside = new MediaQuery('min-width: 1024px');
+
+  /** Ends the drawing (cancelled, or the face saved). The layer and its "Name this face" button
+   *  are gone, so focus goes to what began the drawing: the toolbar's "Add a face", or the More
+   *  menu that holds it on a phone. */
+  async function stopDrawing(): Promise<void> {
+    drawing = false;
+    drawn = null;
+    await tick();
+    const opener = narrow.current ? 'viewer-more' : 'viewer-draw-face';
+    document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
+  }
+  // The look-up button is the library's to offer: it is absent until the settings say so.
+  let lookupAvailable = $state(false);
+  let lookingUp = $state(false);
+  onMount(() => {
+    const ctrl = new AbortController();
+    getLibrarySettings(ctrl.signal).then(
+      (s) => (lookupAvailable = s.lookup_available),
+      () => {},
+    );
+    return () => ctrl.abort();
+  });
+
+  /** Closes the look-up panel; focus goes back to what opened it: the toolbar's button, or the
+   *  More menu that holds it on a phone. */
+  async function stopLookUp(): Promise<void> {
+    lookingUp = false;
+    await tick();
+    const opener = narrow.current ? 'viewer-more' : 'viewer-lookup';
+    document.querySelector<HTMLElement>(`[data-testid="${opener}"]`)?.focus();
+  }
   let infoOpen = $state<boolean | null>(null);
   const infoShown = $derived(infoOpen ?? infoBeside.current);
 
   let stageW = $state(0);
   let stageH = $state(0);
   let loaded = $state(false);
+  // A 360 photo opens as a sphere; one the viewer cannot load as a sphere is shown flat.
+  let panoramaFailed = $state(false);
   const picture = new PictureLoad();
   // The edited version shows first; the choice is this photo's and is not stored.
   let showOriginal = $state(false);
 
   const detail = $derived(viewer.detail);
+  // The photo is drawn as a sphere: it turns by dragging, so the zoom, the faces and the text
+  // layers have nothing to act on. The flat fallback (the sphere failed) shows them again.
+  const sphere = $derived(
+    viewer.status === 'ready' && !!detail?.panorama && !panoramaFailed,
+  );
+  // A video is shown by its pane; what the zoom, the faces and the text act on is a flat picture.
+  const video = $derived(viewer.status === 'ready' && !!detail && isVideoDetail(detail));
+  const flat = $derived(!sphere && !video);
+  // The words of the search the video was opened from: its moments are listed and opened at.
+  const searchWords = $derived(
+    page.url.searchParams.get('context') === 'search'
+      ? page.url.searchParams.get('q')
+      : null,
+  );
   const pictureUrl = $derived(
     detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
   );
@@ -83,8 +146,13 @@
     if (opened) viewBeacon.note(opened);
     zoom = 1;
     showFaces = false;
+    showText = false;
+    drawing = false;
+    drawn = null;
+    lookingUp = false;
     showOriginal = false;
     loaded = false;
+    panoramaFailed = false;
     picture.reset();
   });
   // The other version of the photo is another picture: a failure of the first is not its.
@@ -104,6 +172,7 @@
   );
   const annotations = $derived(detail?.annotations);
   const faceCount = $derived(detail?.faces.length ?? 0);
+  const hasText = $derived(detail?.has_text_lines ?? false);
   const glyph = (id: string) => keymapStore.glyph(id);
 
   const more = $derived<MenuItem[]>([
@@ -128,8 +197,39 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    // The zoom buttons of the toolbar are hidden below md (pinch zooms too): the menu holds them.
-    ...(narrow.current
+    // The look-up, text, face and zoom buttons of the toolbar are hidden below md: the menu holds
+    // them. The look-up asks about the whole picture, so a sphere has it; the rest act on a flat one.
+    ...(narrow.current && lookupAvailable && !video
+      ? [
+          {
+            id: 'look-up',
+            label: 'What is this?',
+            icon: 'look-up' as const,
+            onselect: () => (lookingUp = true),
+          },
+        ]
+      : []),
+    ...(narrow.current && flat
+      ? [
+          {
+            id: 'draw-face',
+            label: 'Add a face',
+            icon: 'square-dashed' as const,
+            onselect: () => (drawing = true),
+          },
+        ]
+      : []),
+    ...(narrow.current && flat && hasText
+      ? [
+          {
+            id: 'select-text',
+            label: showText ? 'Stop selecting text' : 'Select text',
+            icon: 'type' as const,
+            onselect: () => (showText = !showText),
+          },
+        ]
+      : []),
+    ...(narrow.current && flat
       ? [
           {
             id: 'zoom-in',
@@ -154,6 +254,14 @@
           },
         ]
       : []),
+    {
+      id: 'lock',
+      label: ACT_LABELS.lock,
+      icon: 'lock',
+      disabled: busy !== null,
+      testid: 'viewer-lock',
+      onselect: () => onact('lock'),
+    },
     {
       id: 'trash',
       label: ACT_LABELS.trash,
@@ -191,6 +299,7 @@
     const t = e.target;
     if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (document.querySelector('[role=dialog][data-dialog=edit]')) return;
+    if (!flat) return;
     if (e.key === '+' || e.key === '=') zoomBy(STEP);
     else if (e.key === '-') zoomBy(-STEP);
     else if (e.key === '0') zoom = 1;
@@ -245,34 +354,36 @@
         </p>
       {/if}
     </div>
-    <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="zoom-out"
-        aria-label="Zoom out"
-        title={noPhoto ?? 'Zoom out'}
-        disabled={!detail || zoom <= MIN}
-        disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
-        onclick={() => zoomBy(-STEP)}
-      />
-      <span
-        class="w-12 text-center text-meta text-fg-2 tabular-nums"
-        data-testid="viewer-zoom"
-      >
-        {Math.round(zoom * 100)}%
-      </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="zoom-in"
-        aria-label="Zoom in"
-        title={noPhoto ?? 'Zoom in'}
-        disabled={!detail || zoom >= MAX}
-        disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
-        onclick={() => zoomBy(STEP)}
-      />
-    </div>
+    {#if flat}
+      <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="zoom-out"
+          aria-label="Zoom out"
+          title={noPhoto ?? 'Zoom out'}
+          disabled={!detail || zoom <= MIN}
+          disabledReason={noPhoto ?? 'The photo is already at its smallest size.'}
+          onclick={() => zoomBy(-STEP)}
+        />
+        <span
+          class="w-12 text-center text-meta text-fg-2 tabular-nums"
+          data-testid="viewer-zoom"
+        >
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="zoom-in"
+          aria-label="Zoom in"
+          title={noPhoto ?? 'Zoom in'}
+          disabled={!detail || zoom >= MAX}
+          disabledReason={noPhoto ?? 'The photo is already at its largest size.'}
+          onclick={() => zoomBy(STEP)}
+        />
+      </div>
+    {/if}
     <Button
       variant="ghost"
       icon="favourite"
@@ -286,23 +397,61 @@
       data-testid="viewer-favourite"
       onclick={() => onact('favourite')}
     />
-    <Button
-      variant="ghost"
-      icon="faces"
-      aria-label={showFaces ? 'Hide faces' : 'Show faces'}
-      aria-pressed={showFaces}
-      title={!detail
-        ? noPhoto
-        : faceCount === 0
-          ? 'No faces were found in this photo'
-          : showFaces
-            ? 'Hide faces'
-            : `Show faces (${plural(faceCount, 'face')})`}
-      class="{BAR} {showFaces ? 'text-info-text' : ''}"
-      disabled={!detail || faceCount === 0}
-      data-testid="viewer-faces"
-      onclick={() => (showFaces = !showFaces)}
-    />
+    {#if flat}
+      <Button
+        variant="ghost"
+        icon="faces"
+        aria-label={showFaces ? 'Hide faces' : 'Show faces'}
+        aria-pressed={showFaces}
+        title={!detail
+          ? noPhoto
+          : faceCount === 0
+            ? 'No faces were found in this photo'
+            : showFaces
+              ? 'Hide faces'
+              : `Show faces (${plural(faceCount, 'face')})`}
+        class="{BAR} {showFaces ? 'text-info-text' : ''}"
+        disabled={!detail || faceCount === 0}
+        data-testid="viewer-faces"
+        onclick={() => (showFaces = !showFaces)}
+      />
+      <Button
+        variant="ghost"
+        icon="square-dashed"
+        aria-label="Add a face"
+        aria-pressed={drawing}
+        title={noPhoto ?? 'Draw a box round a face the detector missed'}
+        class="max-md:hidden {BAR} {drawing ? 'text-info-text' : ''}"
+        disabled={!detail}
+        data-testid="viewer-draw-face"
+        onclick={() => (drawing = !drawing)}
+      />
+    {/if}
+    {#if hasText && flat}
+      <Button
+        variant="ghost"
+        icon="type"
+        aria-label={showText ? 'Stop selecting text' : 'Select text'}
+        aria-pressed={showText}
+        title={showText ? 'Stop selecting text' : 'Select the text in this photo'}
+        class="max-md:hidden {BAR} {showText ? 'text-info-text' : ''}"
+        data-testid="viewer-text"
+        onclick={() => (showText = !showText)}
+      />
+    {/if}
+    {#if lookupAvailable && !video}
+      <Button
+        variant="ghost"
+        icon="look-up"
+        aria-label="What is this?"
+        aria-pressed={lookingUp}
+        title={noPhoto ?? 'Ask what this photo shows'}
+        class="max-md:hidden {BAR} {lookingUp ? 'text-info-text' : ''}"
+        disabled={!detail}
+        data-testid="viewer-lookup"
+        onclick={() => (lookingUp = true)}
+      />
+    {/if}
     {#if info}
       <Button
         variant="ghost"
@@ -362,6 +511,19 @@
           >
             <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
           </div>
+        {:else if video}
+          {#key detail.image_id}
+            <VideoPane imageId={detail.image_id} q={searchWords} />
+          {/key}
+        {:else if detail.panorama && !panoramaFailed}
+          {#key detail.image_id}
+            <div
+              class="absolute inset-0 bg-surface-2"
+              data-testid="viewer-panorama-stage"
+            >
+              <PanoramaView url={pictureUrl} onerror={() => (panoramaFailed = true)} />
+            </div>
+          {/key}
         {:else}
           <div class="flex min-h-full min-w-full">
             <div
@@ -401,6 +563,15 @@
                 {showOriginal}
                 ontoggle={() => (showOriginal = !showOriginal)}
               />
+              {#if showText}
+                <TextLayer imageId={detail.image_id} width={boxW} height={boxH} />
+              {/if}
+              {#if drawing}
+                <DrawFace
+                  onconfirm={(box) => (drawn = box)}
+                  oncancel={() => void stopDrawing()}
+                />
+              {/if}
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
               {/if}
@@ -478,6 +649,29 @@
     {/if}
   </div>
 </Modal>
+
+{#if drawn && detail}
+  <DrawFaceDialog
+    imageId={detail.image_id}
+    box={drawn}
+    onclose={() => {
+      drawn = null;
+      // Closed without saving: back to the box, whose "Name this face" button the dialog's
+      // own focus return finds. After a save the drawing is over.
+      if (!drawing) void stopDrawing();
+    }}
+    onsaved={async () => {
+      drawing = false;
+      // Reading the detail again resets the view; the faces are shown once it has the new one.
+      await viewer.refresh();
+      showFaces = true;
+    }}
+  />
+{/if}
+
+{#if lookingUp && detail}
+  <LookUpPanel imageId={detail.image_id} onclose={() => void stopLookUp()} />
+{/if}
 
 {#if info && infoShown && !infoBeside.current}
   <Drawer

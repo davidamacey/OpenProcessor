@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { drillInto, placesQueryOf, trailOf, trailSearch } from '$lib/library/placesTrail';
+import {
+  drillInto,
+  landmarksOf,
+  placesQueryOf,
+  trailOf,
+  trailSearch,
+} from '$lib/library/placesTrail';
 
 const PT = { key: 'country:PT', name: 'Portugal' };
 const LISBON = { key: 'admin1:PT.14', name: 'Lisbon' };
@@ -43,5 +49,39 @@ describe('the place trail in the address', () => {
   it('cannot drill below a locality', () => {
     const locality = { key: 'locality:1', name: 'Belem' };
     expect(drillInto([PT, LISBON], locality)).toBeNull();
+  });
+});
+
+describe('the landmark list in the address', () => {
+  // A landmark key is the server's opaque string: nothing here reads inside it.
+  const BELEM = {
+    key: 'point:08f2a1c9-0000-4000-8000-00000000b3e1',
+    name: 'Belem Tower',
+  };
+
+  it('is on only when the address asks for it', () => {
+    expect(landmarksOf(new URLSearchParams('in=country:PT~Portugal'))).toBe(false);
+    expect(landmarksOf(new URLSearchParams('list=landmarks'))).toBe(true);
+    expect(landmarksOf(new URLSearchParams('list=anything'))).toBe(false);
+  });
+
+  it('asks for the landmarks inside the last step, or all of them with no step', () => {
+    expect(placesQueryOf([], true)).toEqual({ level: 'point', parent: null });
+    expect(placesQueryOf([PT], true)).toEqual({ level: 'point', parent: 'country:PT' });
+    expect(placesQueryOf([PT, LISBON], true)).toEqual({
+      level: 'point',
+      parent: 'admin1:PT.14',
+    });
+  });
+
+  it('writes the choice back after the trail', () => {
+    expect(trailSearch([PT], true)).toBe('in=country%3APT~Portugal&list=landmarks');
+    expect(trailSearch([], true)).toBe('list=landmarks');
+    expect(trailSearch([PT])).toBe('in=country%3APT~Portugal');
+  });
+
+  it('never drills into a landmark', () => {
+    expect(drillInto([PT], BELEM, true)).toBeNull();
+    expect(drillInto([], BELEM, true)).toBeNull();
   });
 });

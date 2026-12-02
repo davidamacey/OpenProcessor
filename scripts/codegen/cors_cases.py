@@ -2,10 +2,14 @@
 """Cases for the Rust front's CORS (plan 18a, crate ``op_api``, module ``cors``).
 
 Writes ``contracts/json/cors_cases.json``: a request (method plus the four CORS request headers)
-sent through the middleware ``src/core/cors.py`` installs (``add_lan_cors``, Starlette's
+sent through the middleware ``src/core/cors.py`` installs (``add_cors``, Starlette's
 ``CORSMiddleware``) around a tiny app, and what came back: the status, the body text and every
 ``access-control-*`` and ``vary`` header. Nothing is typed as an expectation; Starlette is the
 definition and ``native/op_api`` is held to it case by case.
+
+The allowed origins come from the settings of ``src/config/accounts.py``, so the generator pins the
+three variables that decide them (``ENV`` below) and writes them into the file as ``env``: the
+Rust front reads the same variables through its own settings and is held to the same answers.
 
 The tiny app answers 200 ``app`` to every method on ``/probe`` in two variants, one that sets its
 own ``Vary: Accept-Encoding`` (as GZip does in the real app) and one that sets none, because the
@@ -24,6 +28,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,24 +42,55 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'cors_cases.json'
 
 METHODS = ('GET', 'POST', 'OPTIONS')
+ENV = {
+    'OP_PUBLIC_URL': 'https://photos.example.test:5184',
+    'OP_EXTRA_ORIGINS': 'http://localhost:5173',
+    'OP_LOOPBACK_PORTS': '',
+    'OP_BIND_ADDRESS': '',
+}
+"""The settings the cases are generated under. ``OP_LOOPBACK_PORTS`` empty is the default ports
+(4603 and 5184)."""
 ALLOWED_ORIGINS = (
-    'http://localhost',
-    'https://localhost',
+    'https://photos.example.test:5184',
+    'http://localhost:4603',
     'http://localhost:5184',
-    'https://localhost:443',
-    'http://127.0.0.1',
     'http://127.0.0.1:4603',
-    'http://host.docker.internal',
-    'http://host.docker.internal:8080',
+    'http://127.0.0.1:5184',
+    'http://[::1]:4603',
+    'http://[::1]:5184',
+    'http://localhost:5173',
+)
+REFUSED_ORIGINS = (
+    # a private address that is not the configured origin: the LAN is not a trusted network
     'http://192.168.1.20',
+    'http://192.168.1.20:5184',
     'https://192.168.0.1:5184',
     'http://10.0.0.5',
     'http://10.255.255.255:9',
     'http://172.16.0.1',
     'http://172.20.3.4:3000',
     'http://172.31.255.255',
-)
-REFUSED_ORIGINS = (
+    'http://host.docker.internal',
+    'http://host.docker.internal:5184',
+    # the loopback names on a port the product does not publish
+    'http://localhost',
+    'https://localhost',
+    'http://localhost:9999',
+    'http://127.0.0.1',
+    'http://127.0.0.1:9999',
+    'http://[::1]:9999',
+    'https://localhost:5184',
+    'https://127.0.0.1:4603',
+    # the configured origin, but not the same scheme, host or port
+    'https://photos.example.test',
+    'https://photos.example.test:443',
+    'http://photos.example.test:5184',
+    'HTTPS://photos.example.test:5184',
+    'https://photos.example.test:5184/',
+    'https://photos.example.test:5185',
+    'https://evil.photos.example.test:5184',
+    'https://photos.example.test.evil.example:5184',
+    # strangers and malformed values
     'http://172.15.0.1',
     'http://172.32.0.1',
     'https://example.com',
@@ -78,7 +114,14 @@ REFUSED_ORIGINS = (
     '',
 )
 # Preflight origins crossed with every other preflight header; the rest get one request method.
-PREFLIGHT_ORIGINS = ('http://localhost:5184', 'http://172.20.3.4:3000', 'https://example.com', '')
+PREFLIGHT_ORIGINS = (
+    'http://localhost:5184',
+    'https://photos.example.test:5184',
+    'http://localhost:9999',
+    'http://192.168.1.20:5184',
+    'https://example.com',
+    '',
+)
 REQUEST_METHODS = (
     None,
     'GET',
@@ -102,14 +145,14 @@ def _app(own_vary: bool) -> Any:
     from starlette.responses import PlainTextResponse
     from starlette.routing import Route
 
-    from src.core.cors import add_lan_cors
+    from src.core.cors import add_cors
 
     async def probe(_request: Request) -> PlainTextResponse:
         headers = {'vary': 'Accept-Encoding'} if own_vary else None
         return PlainTextResponse('app', headers=headers)
 
     app = FastAPI(routes=[Route('/probe', probe, methods=[*METHODS, 'PUT', 'DELETE'])])
-    add_lan_cors(app)
+    add_cors(app)
     return app
 
 
@@ -188,17 +231,36 @@ def _requests() -> list[dict[str, Any]]:
     return out
 
 
+def _apps_under_env() -> dict[bool, Any]:
+    """Both probe apps, built while ``ENV`` is the environment (and the settings cache is clear)."""
+    from src.config.accounts import account_settings
+
+    before = {name: os.environ.get(name) for name in ENV}
+    os.environ.update(ENV)
+    account_settings.cache_clear()
+    try:
+        return {True: _app(True), False: _app(False)}
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        account_settings.cache_clear()
+
+
 def render() -> str:
     import starlette
 
-    apps = {True: _app(True), False: _app(False)}
+    apps = _apps_under_env()
     cases = []
     for own_vary in (False, True):
         for request in _requests():
             answer = _call(apps[own_vary], request['method'], request['headers'])
             cases.append({'app_sets_vary': own_vary, 'request': request, 'answer': answer})
     lines = ',\n'.join(json.dumps(case, sort_keys=True) for case in cases)
-    return f'{{"starlette": {json.dumps(starlette.__version__)}, "cases": [\n{lines}\n]}}\n'
+    head = f'"starlette": {json.dumps(starlette.__version__)}, "env": {json.dumps(ENV, sort_keys=True)}'
+    return f'{{{head}, "cases": [\n{lines}\n]}}\n'
 
 
 def main() -> int:

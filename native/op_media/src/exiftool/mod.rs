@@ -184,6 +184,35 @@ impl ExifToolPool {
             .await
     }
 
+    /// Every tag of the file at `path`, for a check that nothing is left in it: `-a` lists a tag
+    /// that occurs more than once, `-u` the tags ExifTool cannot name, and `-fast` is not given, so
+    /// a trailer after the picture is read too (<https://exiftool.org/exiftool_pod.html>, `-a`,
+    /// `-u`, `-fast`). Keys are `Group1:Tag`.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_everything(&self, path: &Path) -> Result<Tags, ExifToolError> {
+        let request = request_lines_everything(path)?;
+        self.run(&request, self.settings.read_timeout, MAX_OUTPUT)
+            .await
+    }
+
+    /// [`ExifToolPool::read`] with ExifTool's `-struct` option: a structure tag is returned as one
+    /// nested JSON object (<https://exiftool.org/struct.html#Read>). Flattened (the default) the
+    /// fields of a list of structures are separate lists, and a field a list item lacks drops out
+    /// of its list, so the items can no longer be told apart (a region list with an unnamed region
+    /// pairs a name with the wrong area).
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolPool::read`].
+    pub async fn read_structured(&self, path: &Path, tags: &[&str]) -> Result<Tags, ExifToolError> {
+        let request = request_lines_structured(path, tags)?;
+        self.run(&request, self.settings.read_timeout, MAX_OUTPUT)
+            .await
+    }
+
     /// Create a new XMP file at `out` from the tag assignments `assignments` alone (each
     /// `<tag>=<value>` or `<tag><=<file>`), with no source file: ExifTool's `-o` creates "certain
     /// types of files from scratch" when no file is given and the output name has an XMP
@@ -207,6 +236,38 @@ impl ExifToolPool {
             self.settings.read_timeout,
             MAX_OUTPUT,
             1,
+            !writes_structure(assignments),
+            parse_created,
+        )
+        .await
+    }
+
+    /// Write a copy of the file at `source` to `out` with the tag assignments `assignments` applied
+    /// (each `-<tag>=<value>`, `-<tag>=` to delete a tag, or `-<group>:all=` to delete a group):
+    /// ExifTool's `-o` writes the changed file to a new name and leaves the source untouched
+    /// (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>). ExifTool never overwrites an existing
+    /// output file, so `out` must not exist. The write is tried once, as for
+    /// [`ExifToolPool::write_new_xmp`].
+    ///
+    /// # Errors
+    ///
+    /// [`ExifToolError::InvalidPath`] or [`ExifToolError::InvalidArgument`] for what cannot be
+    /// sent, [`ExifToolError::NotCreated`] when ExifTool did not report the file created (a format
+    /// it cannot write, an existing `out`), else as [`ExifToolPool::read`].
+    pub async fn write_copy(
+        &self,
+        source: &Path,
+        out: &Path,
+        assignments: &[String],
+    ) -> Result<(), ExifToolError> {
+        let mut request = request_lines_write(out, assignments)?;
+        request.push(path_argument(source)?.to_vec());
+        self.run_with(
+            &request,
+            self.settings.read_timeout,
+            MAX_OUTPUT,
+            1,
+            !writes_structure(assignments),
             parse_created,
         )
         .await
@@ -276,18 +337,20 @@ impl ExifToolPool {
         bound: Duration,
         max_output: usize,
     ) -> Result<Tags, ExifToolError> {
-        self.run_with(request, bound, max_output, 2, parse_answer)
+        self.run_with(request, bound, max_output, 2, true, parse_answer)
             .await
     }
 
     /// One request on a process, tried up to `attempts` times on fresh processes, its answer
-    /// turned into a value by `parse`.
+    /// turned into a value by `parse`. The process goes back to the pool when `reuse` is true, else
+    /// it is stopped after the request.
     async fn run_with<T>(
         &self,
         request: &[Vec<u8>],
         bound: Duration,
         max_output: usize,
         attempts: usize,
+        reuse: bool,
         parse: fn(&[u8]) -> Result<T, ExifToolError>,
     ) -> Result<T, ExifToolError> {
         let lines: Vec<&[u8]> = request.iter().map(Vec::as_slice).collect();
@@ -306,11 +369,11 @@ impl ExifToolPool {
             match child.execute(&lines, bound, max_output).await {
                 Ok(answer) => match parse(&answer) {
                     Ok(parsed) => {
-                        self.give_back(child).await;
+                        self.release(child, reuse).await;
                         return Ok(parsed);
                     }
                     Err(clean @ (ExifToolError::EmptyOutput | ExifToolError::NotCreated)) => {
-                        self.give_back(child).await;
+                        self.release(child, reuse).await;
                         return Err(clean);
                     }
                     Err(error) => last = error,
@@ -345,6 +408,14 @@ impl ExifToolPool {
             } else {
                 return Ok(child);
             }
+        }
+    }
+
+    async fn release(&self, child: Child, reuse: bool) {
+        if reuse {
+            self.give_back(child).await;
+        } else {
+            child.quit().await;
         }
     }
 
@@ -403,12 +474,29 @@ fn request(path: &Path, options: &[&str], tags: &[&str]) -> Result<Vec<Vec<u8>>,
     Ok(lines)
 }
 
+/// The lines of [`ExifToolPool::read_everything`]: every tag of every group, unknown and repeated
+/// ones included, and no `-fast`, which would stop before a trailer.
+fn request_lines_everything(path: &Path) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    request(path, &["-j", "-G1", "-a", "-u"], &["all"])
+}
+
 /// The lines of one read.
 fn request_lines(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
     let options: &[&str] = if is_quicktime(path) {
         &["-j", "-G1"]
     } else {
         &["-j", "-G1", "-fast"]
+    };
+    request(path, options, tags)
+}
+
+/// The lines of [`ExifToolPool::read_structured`]: a read with `-struct`, so a structure tag such
+/// as `XMP-mwg-rs:RegionInfo` comes back as one nested object instead of one list per field.
+fn request_lines_structured(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    let options: &[&str] = if is_quicktime(path) {
+        &["-j", "-G1", "-struct"]
+    } else {
+        &["-j", "-G1", "-struct", "-fast"]
     };
     request(path, options, tags)
 }
@@ -429,14 +517,29 @@ fn request_lines_embedded(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, Ex
 fn request_lines_write(out: &Path, assignments: &[String]) -> Result<Vec<Vec<u8>>, ExifToolError> {
     let out = path_argument(out)?;
     let mut lines = vec![b"-o".to_vec(), out.to_vec()];
+    let mut previous = "";
     for assignment in assignments {
         let bytes = assignment.as_bytes();
-        if bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) || !assignment.starts_with('-') {
+        let source_of_tags = assignment == "@" && previous.eq_ignore_ascii_case("-tagsFromFile");
+        if bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0))
+            || !(assignment.starts_with('-') || source_of_tags)
+        {
             return Err(ExifToolError::InvalidArgument);
         }
         lines.push(bytes.to_vec());
+        previous = assignment;
     }
     Ok(lines)
+}
+
+/// Whether a write assigns a structure (`Tag={...}` or `Tag=[...]`). A process that wrote one no
+/// longer prints the flattened fields of structure tags (`XMP-mwg-rs:RegionType` and the like,
+/// measured with ExifTool 12.76 in `-stay_open` mode, and `-struct0` does not undo it), so a pool
+/// process that did is stopped after the write instead of being reused by a read.
+fn writes_structure(assignments: &[String]) -> bool {
+    assignments
+        .iter()
+        .any(|a| a.contains("={") || a.contains("=["))
 }
 
 /// ExifTool prints `    1 image files created` when it made the one file.
@@ -503,6 +606,128 @@ mod tests {
             request_lines_write(Path::new("-o.xmp"), &[]),
             Err(ExifToolError::InvalidPath)
         );
+    }
+
+    #[test]
+    fn a_tags_from_file_source_is_the_one_bare_argument_a_write_may_carry() {
+        let lines = request_lines_write(
+            Path::new("/scratch/out.jpg"),
+            &[
+                "-all=".to_owned(),
+                "-tagsFromFile".to_owned(),
+                "@".to_owned(),
+                "-Orientation".to_owned(),
+            ],
+        )
+        .unwrap();
+        let text: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            text,
+            [
+                &b"-o"[..],
+                b"/scratch/out.jpg",
+                b"-all=",
+                b"-tagsFromFile",
+                b"@",
+                b"-Orientation"
+            ]
+        );
+        for bad in [
+            vec!["@".to_owned()],
+            vec!["-all=".to_owned(), "@".to_owned()],
+            vec!["-tagsFromFile".to_owned(), "@x".to_owned()],
+            vec!["-tagsFromFile".to_owned(), "x".to_owned()],
+        ] {
+            assert_eq!(
+                request_lines_write(Path::new("/s/o.jpg"), &bad),
+                Err(ExifToolError::InvalidArgument),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_full_read_back_scans_the_whole_file_and_lists_unknown_and_duplicate_tags() {
+        let lines = |path: &str| -> Vec<String> {
+            request_lines_everything(Path::new(path))
+                .unwrap()
+                .into_iter()
+                .map(|l| String::from_utf8(l).unwrap())
+                .collect()
+        };
+        assert_eq!(
+            lines("/s/a.jpg"),
+            ["-j", "-G1", "-a", "-u", "-all", "/s/a.jpg"]
+        );
+        assert_eq!(
+            request_lines_everything(Path::new("-x.jpg")),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn a_copy_request_is_the_output_the_assignments_and_last_the_source() {
+        let mut lines =
+            request_lines_write(Path::new("/scratch/out.jpg"), &["-GPS:all=".to_owned()]).unwrap();
+        lines.push(path_argument(Path::new("/photos/a.jpg")).unwrap().to_vec());
+        let text: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            text,
+            [
+                &b"-o"[..],
+                b"/scratch/out.jpg",
+                b"-GPS:all=",
+                b"/photos/a.jpg"
+            ]
+        );
+        assert_eq!(
+            path_argument(Path::new("-a.jpg")),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn a_structured_read_adds_struct_and_keeps_the_rest_of_a_read() {
+        let lines = |path: &str| -> Vec<String> {
+            request_lines_structured(Path::new(path), &["XMP-mwg-rs:RegionInfo"])
+                .unwrap()
+                .into_iter()
+                .map(|l| String::from_utf8(l).unwrap())
+                .collect()
+        };
+        assert_eq!(
+            lines("/s/a.jpg"),
+            [
+                "-j",
+                "-G1",
+                "-struct",
+                "-fast",
+                "-XMP-mwg-rs:RegionInfo",
+                "/s/a.jpg"
+            ]
+        );
+        assert_eq!(
+            lines("/s/a.mov"),
+            ["-j", "-G1", "-struct", "-XMP-mwg-rs:RegionInfo", "/s/a.mov"]
+        );
+        assert_eq!(
+            request_lines_structured(Path::new("-x.jpg"), &[]),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn a_write_that_assigns_a_structure_retires_its_process() {
+        let plain = ["-XMP-dc:Title={braces in a title}".to_owned()];
+        assert!(
+            writes_structure(&plain),
+            "a value that opens with a brace is read as a structure"
+        );
+        assert!(writes_structure(&[
+            "-XMP-mwg-rs:RegionInfo={RegionList=[]}".to_owned()
+        ]));
+        assert!(!writes_structure(&["-XMP-dc:Title=Sunset {x}".to_owned()]));
+        assert!(!writes_structure(&["-XMP-dc:Subject=a".to_owned()]));
     }
 
     #[test]

@@ -18,7 +18,6 @@ from dataclasses import asdict
 from typing import Any
 
 import psutil
-import torch
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
@@ -41,6 +40,8 @@ from src.services.models.model_readiness import (
     required_model_names,
 )
 from src.services.models.triton_control import TritonControlService
+from src.tasks.runtime.gpu_app import visible_devices
+from src.utils.maintenance_state import read_state
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -214,6 +215,18 @@ async def _disk_entry() -> dict[str, Any]:
     }
 
 
+def _maintenance_entry() -> dict[str, Any]:
+    """The ``services.maintenance`` report: not ready while a restore (or an unreadable maintenance
+    file) holds the install, so a load balancer drains it. ``/`` stays 200, so no container restarts."""
+    state = read_state().state
+    return {
+        'ok': state.level == 'off',
+        'level': state.level,
+        'reason': state.reason,
+        'detail': state.label or 'off',
+    }
+
+
 async def _face_data_counts() -> FaceDataCounts:
     return await asyncio.wait_for(stored_face_counts(), timeout=_READY_PROBE_TIMEOUT_S)
 
@@ -274,6 +287,8 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     services['faces'] = await _faces_entry()
     services['disk'] = await _disk_entry()
     all_ok = all_ok and services['disk']['ok']
+    services['maintenance'] = _maintenance_entry()
+    all_ok = all_ok and services['maintenance']['ok']
     payload: dict[str, Any] = {
         'status': 'ready' if all_ok else 'not_ready',
         'version': settings.api_version,
@@ -327,7 +342,7 @@ def root() -> dict[str, Any]:
         },
         'backend': {
             'triton_url': f'grpc://{settings.triton_url}',
-            'gpu_available': torch.cuda.is_available(),
+            'gpu_available': len(visible_devices()) > 0,
         },
     }
 
@@ -366,16 +381,6 @@ async def ready() -> JSONResponse:
         'memory_mb': round(memory_info.rss / 1024 / 1024, 2),
         'cpu_percent': process.cpu_percent(),
     }
-    if torch.cuda.is_available():
-        # What THIS API process holds in its own CUDA context (0 for an API
-        # that runs inference on Triton), not the GPU's memory use: for the
-        # GPU, read Triton or DCGM metrics.
-        payload['resources']['process_cuda_allocated_mb'] = round(
-            torch.cuda.memory_allocated() / 1024 / 1024, 2
-        )
-        payload['resources']['process_cuda_reserved_mb'] = round(
-            torch.cuda.memory_reserved() / 1024 / 1024, 2
-        )
     payload.setdefault('version', settings.api_version)
     return JSONResponse(status_code=status_code, content=payload)
 

@@ -2,7 +2,7 @@
 
 GPU workers write their ``worker_capabilities`` row from the card inventory
 (``src/tasks/runtime/inventory.py``). A consumer of a queue with no card behind it (``cluster``,
-``arbiter``, ``media_remux``, ``media_transcode``, ``media_render``) has none, yet the beat's ``cluster_refresh`` tick must know a consumer is there before
+``arbiter``, ``media_remux``, ``media_transcode``, ``media_render``, ``media_analyse``) has none, yet the beat's ``cluster_refresh`` tick must know a consumer is there before
 it queues a run (review RR-21: a fresh row, never a broadcast ``inspect()``), and the training
 preflight must know the GPU arbiter worker is there before it promises a stop. When such a worker is ready, a
 daemon thread upserts the row every ``worker_liveness.INTERVAL_S`` seconds; the reader accepts a
@@ -32,6 +32,8 @@ LIVENESS_QUEUES = (
     TaskQueues.MEDIA_REMUX,
     TaskQueues.MEDIA_TRANSCODE,
     TaskQueues.MEDIA_RENDER,
+    TaskQueues.BACKUP,
+    TaskQueues.MEDIA_ANALYSE,
 )
 _stop = threading.Event()
 
@@ -54,9 +56,11 @@ def touch(queue: str, capabilities: dict[str, Any] | None = None) -> None:
 
     from src.db.engine import one_off_connection
     from src.db.repos import worker_liveness
-    from src.db.session import sync_deployment_tx
+    from src.db.session import sync_deployment_tx, system_actor
 
+    # Called from the liveness thread a worker signal starts: no task, so the system binds here.
     with (
+        system_actor('queue liveness'),
         one_off_connection('app', f'op-liveness-{queue}', direct=False) as conn,
         Session(bind=conn) as session,
         sync_deployment_tx(session, 'queue liveness'),

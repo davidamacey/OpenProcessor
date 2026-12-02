@@ -9,7 +9,6 @@
   import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -18,14 +17,20 @@
   import { apiErrorText } from '$lib/api_errors';
   import { plural } from '$lib/format/plural';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
+  import { facesOffMessage } from '$lib/components/library/people/facesOff';
   import GroupingStatusLine from '$lib/components/library/people/GroupingStatusLine.svelte';
   import MergePeopleDialog from '$lib/components/library/people/MergePeopleDialog.svelte';
+  import PeopleErrorState from '$lib/components/library/people/PeopleErrorState.svelte';
   import PeopleFilters from '$lib/components/library/people/PeopleFilters.svelte';
   import SelectionBar, {
     type BarAct,
   } from '$lib/components/library/people/SelectionBar.svelte';
   import PersonTile from '$lib/components/library/people/PersonTile.svelte';
-  import { setPeopleHidden } from '$lib/components/library/people/peopleActs';
+  import ReviewCountsBanner from '$lib/components/library/people/ReviewCountsBanner.svelte';
+  import {
+    setPeopleHidden,
+    setPeoplePinned,
+  } from '$lib/components/library/people/peopleActs';
   import {
     DEFAULT_PEOPLE_FILTER,
     isNarrowed,
@@ -61,11 +66,22 @@
   let selecting = $state(false);
   const chosen = new SvelteSet<string>();
   let merging = $state(false);
-  let busy = $state(false);
+  let busy = $state<'hide' | 'pin' | null>(null);
   let grouping = $state(false);
+  // Changes whenever the people change under the banner, which then counts again.
+  let changes = $state(0);
 
   const hasUnnamed = $derived(list.items.some((p) => p.name === null));
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  // The counts are read once the list has been, never beside a list the server refused.
+  let listed = $state(false);
+  $effect(() => {
+    if (list.status === 'ready') listed = true;
+  });
+  // Face recognition is off: only the served sentence and its next steps are shown.
+  const facesOff = $derived(
+    list.status === 'failed' && facesOffMessage(list.error) !== null,
+  );
   // The empty state carries the one grouping act itself, so the status line beside the title
   // is not shown then.
   const noPeopleYet = $derived(
@@ -73,6 +89,7 @@
   );
   const total = $derived(formatTotal(list.total, list.totalCapped, list.totalUnknown));
   const hideLabel = $derived(chosenPeople.every((p) => p.hidden) ? 'Show' : 'Hide');
+  const pinLabel = $derived(chosenPeople.every((p) => p.pinned) ? 'Unpin' : 'Pin');
 
   const barActs = $derived<BarAct[]>([
     {
@@ -92,6 +109,16 @@
           ? 'Hide the selected people from people'
           : 'Show the selected people in people again',
     },
+    {
+      id: 'pin',
+      label: pinLabel,
+      icon: 'pin',
+      disabledReason: chosen.size === 0 ? 'Select people first' : undefined,
+      title:
+        pinLabel === 'Pin'
+          ? 'Pin the selected people to the top'
+          : 'Unpin the selected people',
+    },
   ]);
 
   function toggle(id: string): void {
@@ -99,20 +126,39 @@
     else chosen.add(id);
   }
 
-  function finish(): void {
-    chosen.clear();
-    selecting = false;
+  function reload(): void {
+    changes++;
     void list.load(true);
   }
 
+  function finish(): void {
+    chosen.clear();
+    selecting = false;
+    reload();
+  }
+
   async function hideOrShow(): Promise<void> {
-    busy = true;
+    busy = 'hide';
     const ok = await setPeopleHidden(
       chosenPeople.map((p) => p.person_id),
       hideLabel === 'Hide',
-      () => void list.load(true),
+      reload,
     );
-    busy = false;
+    busy = null;
+    if (ok) {
+      chosen.clear();
+      selecting = false;
+    }
+  }
+
+  async function pinOrUnpin(): Promise<void> {
+    busy = 'pin';
+    const ok = await setPeoplePinned(
+      chosenPeople.map((p) => p.person_id),
+      pinLabel === 'Pin',
+      reload,
+    );
+    busy = null;
     if (ok) {
       chosen.clear();
       selecting = false;
@@ -154,10 +200,17 @@
     {/snippet}
   </PageHeader>
 
-  {#if !noPeopleYet}
-    <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {#if !noPeopleYet && !facesOff}
+    <GroupingStatusLine onstarted={reload} />
+    <!-- Read once the list is: while recognition is off the list says so and the counts would be refused too. -->
+    {#if listed}
+      <ReviewCountsBanner
+        version={changes}
+        onshowunnamed={() => (filter = { ...filter, named: false })}
+      />
+    {/if}
   {/if}
-  {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
+  {#if !facesOff && (list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter))}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
 
@@ -168,8 +221,13 @@
       testid="people-bulk"
       onclear={() => chosen.clear()}
       acts={barActs}
-      busy={busy ? 'hide' : null}
-      onact={(id) => (id === 'merge' ? (merging = true) : void hideOrShow())}
+      {busy}
+      onact={(id) =>
+        id === 'merge'
+          ? (merging = true)
+          : id === 'pin'
+            ? void pinOrUnpin()
+            : void hideOrShow()}
     />
   {/if}
 
@@ -186,7 +244,7 @@
       {/each}
     </div>
   {:else if list.status === 'failed'}
-    <ErrorState
+    <PeopleErrorState
       title="Your people did not load"
       error={list.error}
       onretry={() => void list.load()}

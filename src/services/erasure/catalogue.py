@@ -37,16 +37,30 @@ def _entries(reach: Reach, via: str, column: str, *tables: str) -> tuple[Entry, 
 
 CATALOGUE: tuple[Entry, ...] = (
     Entry('photos', 'photo_key', 'root', 'photos'),
-    # videos and GPX tracks (lane L-V4): two more roots; an embedded track and a video's prepared
-    # playback follow their video, a track's points follow the track (all ON DELETE CASCADE)
-    Entry('library_videos', 'video_key', 'root', 'library_videos'),
+    # GPX tracks (lane L-V4): one more root; an embedded track and a video's prepared playback follow
+    # the video's ``library_videos`` row, which goes with its photo (chapter 14: a video is a photo), and
+    # a track's points follow the track (all ON DELETE CASCADE)
     Entry('media_tracks', 'track_key', 'root', 'media_tracks'),
     Entry('media_tracks', 'video_key', 'cascade', 'library_videos'),
     Entry('video_playables', 'video_key', 'cascade', 'library_videos'),
     Entry('media_track_points', 'track_key', 'cascade', 'media_tracks'),
-    # a claim naming a video: nothing writes one yet, and the column has no index, so the runner
-    # writes no statement for it (the lane that adds the writer adds the index and the delete)
-    Entry('claims', 'subject_video_key', 'explicit', 'library_videos'),
+    # chapter 14: a video is a photo, so its stream facts and what its analysis found go with the photo (a
+    # frame's faces and text lines follow their frame as well as their photo)
+    Entry('library_videos', 'photo_key', 'cascade', 'photos'),
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'video_frames',
+        'video_object_tracks',
+        'video_face_tracks',
+        'video_captions',
+        'video_highlights',
+    ),
+    Entry('video_caption_text', 'caption_key', 'cascade', 'video_captions'),
+    Entry('faces', 'video_frame_key', 'cascade', 'video_frames'),
+    Entry('text_lines', 'video_frame_key', 'cascade', 'video_frames'),
+    Entry('video_face_tracks', 'exemplar_face_key', 'cascade', 'faces'),
     # photo_key, ON DELETE CASCADE
     *_entries(
         'cascade',
@@ -125,6 +139,24 @@ CATALOGUE: tuple[Entry, ...] = (
     *_entries('cascade', 'entities', 'entity_key', 'person_details', 'memory_surfaced'),
     # chapter 8: a photo's views and a calendar album's overrides naming it
     *_entries('cascade', 'photos', 'photo_key', 'photo_exposure', 'smart_album_overrides'),
+    # chapter 9: a photo's health findings, imported items, rule runs and tree link (the link's file is
+    # removed by lane L-ST's erasure file step first; the row follows by this cascade); a person's imported
+    # items follow their entity. Cursors and statistics hold no subject key (a cursor goes with its rule's
+    # document), the photos stay.
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'library_health_findings',
+        'library_import_items',
+        'automation_runs',
+        'storage_tree_links',
+    ),
+    Entry('library_import_items', 'entity_key', 'cascade', 'entities'),
+    # chapter 12: a photo's rows in the print documents that hold it (a document with fewer rows than its
+    # n_photos is stale); the documents and their outputs hold no photo key, and the outputs' files are
+    # removed by lane L-PX's sweep
+    Entry('print_members', 'photo_key', 'cascade', 'photos'),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes
@@ -149,6 +181,10 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('job_items', 'item_id', 'explicit'),
     # a claim that names a photo only through a wire id (a duplicate verdict's second member)
     Entry('claims', 'subject_pair_id', 'explicit'),
+    # chapter 16: a phone's tombstone of an erased photo (kind 1, key1 = photo_key) holds only wire ids and
+    # is pruned by retention (OP_PHONE_TOMBSTONE_DAYS); the runner writes no statement on it, so the phone
+    # hears of the erasure
+    Entry('phone_sync_marks', 'key1', 'explicit'),
 )
 
 # Files a subject owns that are not rows (15a section 8). The runner removes the first two after
@@ -186,7 +222,18 @@ def tables() -> frozenset[str]:
 
 
 # A cascade reached from a photo goes through the photo, its items, its faces or its region boxes.
-_PHOTO_CHAIN = frozenset({'photos', 'items', 'faces', 'region_boxes'})
+_PHOTO_CHAIN = frozenset(
+    {
+        'photos',
+        'items',
+        'faces',
+        'region_boxes',
+        'library_videos',
+        'media_tracks',
+        'video_frames',
+        'video_captions',
+    }
+)
 
 
 def cascade_tables() -> frozenset[str]:
@@ -194,6 +241,16 @@ def cascade_tables() -> frozenset[str]:
     return frozenset(
         e.table for e in CATALOGUE if e.reach in ('root', 'cascade') and e.via in _PHOTO_CHAIN
     )
+
+
+_FRAME_KEYS = '(SELECT video_frame_key FROM video_frames WHERE photo_key = ANY(:keys))'
+
+
+def video_frame_vector_delete_statement(lock_key: int, space_key: str) -> str:
+    """The delete of the vectors of every sampled frame of the videos among the photos in ``:keys``,
+    run before the photo delete: a video has thousands of frames, so the subject keys are read from
+    ``video_frames`` (``uq_video_frames_time``) in the statement and never carried as a list."""
+    return f'DELETE FROM {qualified(lock_key, "video_frame", space_key)} WHERE subject_key IN {_FRAME_KEYS}'  # nosec B608  validated names
 
 
 def vector_delete_statement(lock_key: int, target: str, space_key: str) -> str:

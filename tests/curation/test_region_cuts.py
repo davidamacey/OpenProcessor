@@ -9,7 +9,7 @@ import pytest
 from curation.derived_fakes import IMAGE_ID, JPEG, FakeDerivedEngine
 from scripts.curation.worker import state as worker_state
 from scripts.curation.worker.region_cuts import cuts_of
-from src.clients.photo_path import file_key
+from src.clients.photo_path_keys import file_key
 from src.config import DetectionProfile
 from src.domain import derived_keys
 from src.services.curation.derived_files import DerivedBusyError

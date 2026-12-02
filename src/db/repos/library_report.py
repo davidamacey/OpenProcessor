@@ -36,10 +36,12 @@ _PHOTO_GROUP_BY = (
 _VIDEO_COLUMNS = """SELECT v.capture->>'camera_make' AS camera_make,
        v.capture->>'camera_model' AS camera_model,
        v.capture->>'camera_serial' AS camera_serial, count(*) AS n
-FROM library_videos v WHERE v.project_id = :p AND v.trashed_at IS NULL"""
+FROM library_videos v JOIN photo_state vs ON vs.photo_key = v.photo_key
+WHERE v.project_id = :p AND vs.trashed_at IS NULL"""
 _TRACKS = text(
     'SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    'WHERE t.project_id = :p AND t.trashed_at IS NULL AND v.trashed_at IS NULL'
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE t.project_id = :p AND t.trashed_at IS NULL AND vs.trashed_at IS NULL'
 )
 # ix_jobs_project_recent (project_id, kind, created_at DESC): the newest finished job of a kind
 _NEWEST_DONE = text(
@@ -126,7 +128,9 @@ async def video_groups(
     view_params: Mapping[str, Any] | None = None,
 ) -> list[VideoGroup]:
     """The project's videos grouped by camera (the capture the scan stored as JSON), one pass over
-    them, only those ``view`` keeps (the exclusion conjuncts over ``library_videos v``)."""
+    them, only those ``view`` keeps (the photo rules over the video's photo key, ``ViewFilter.on``: a video is
+    covered by the photo rules). A video in the trash is not counted (its photo's
+    ``trashed_at``)."""
     statement = text(_VIDEO_COLUMNS + _anded(view) + ' GROUP BY 1, 2, 3')  # nosec B608  constant fragments; values are bound
     rows = await session.execute(statement, {**(view_params or {}), 'p': project})
     return [VideoGroup(r.camera_make, r.camera_model, r.camera_serial, r.n) for r in rows]

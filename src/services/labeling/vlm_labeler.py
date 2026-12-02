@@ -14,7 +14,8 @@ This module composes :class:`VlmLabeler` from the operation families, one
 module each: ``vlm_labeler_core.py`` (transport), ``vlm_labeler_classify.py``,
 ``vlm_labeler_assist.py`` (assist and attributes calls),
 ``vlm_labeler_verify.py``, ``vlm_labeler_visibility.py``,
-``vlm_labeler_combined.py`` and ``vlm_labeler_text.py`` (text-only questions). Models and errors live in ``vlm_models.py``,
+``vlm_labeler_combined.py``, ``vlm_labeler_text.py`` (text-only questions) and ``vlm_labeler_lookup.py`` (one
+picture, one fixed question). Models and errors live in ``vlm_models.py``,
 reply parsing in ``vlm_reply_parse.py``, class-name helpers in
 ``vlm_class_names.py``, transport in ``vlm_client.py`` and prompt data in
 ``vlm_prompts.py``.
@@ -48,12 +49,16 @@ from __future__ import annotations
 
 from src.services.labeling.vlm_labeler_assist import AssistOps
 from src.services.labeling.vlm_labeler_combined import CombinedOps
+from src.services.labeling.vlm_labeler_lookup import LookUpOps
 from src.services.labeling.vlm_labeler_text import TextOps
+from src.services.labeling.vlm_labeler_translate import TranslateOps
 from src.services.labeling.vlm_labeler_verify import VerifyOps
 from src.services.labeling.vlm_labeler_visibility import VisibilityOps
 
 
-class VlmLabeler(AssistOps, VerifyOps, VisibilityOps, CombinedOps, TextOps):
+class VlmLabeler(
+    AssistOps, VerifyOps, VisibilityOps, CombinedOps, TextOps, LookUpOps, TranslateOps
+):
     """Async client for an OpenAI-compatible vision-chat VLM endpoint."""
 
 

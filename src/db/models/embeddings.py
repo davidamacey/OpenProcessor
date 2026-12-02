@@ -16,7 +16,7 @@ from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 DISTANCES = ('cosine',)
 ENCODER_PRECISIONS = ('fp32', 'bf16', 'fp16', 'int8')
 MODEL_VERSION_STATUSES = ('available', 'deprecated', 'retired')
-SPACE_TARGETS = ('item', 'box', 'frame', 'item_text', 'face')
+SPACE_TARGETS = ('item', 'box', 'frame', 'item_text', 'face', 'video_frame')
 SPACE_ROLES = ('primary', 'optional', 'candidate')
 SPACE_STATUSES = ('pending', 'building', 'ready', 'retiring', 'retired', 'failed')
 REINDEX_MODES = ('build', 'backfill', 'clear')

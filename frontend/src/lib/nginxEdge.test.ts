@@ -1,0 +1,345 @@
+/**
+ * The edge of Cropwright's nginx: HTTPS, HSTS, the content security policy, the client address and
+ * the gateway's admin check. Runs the real docker-entrypoint.sh against the real nginx files
+ * (src/lib/test/nginxRender.ts), so no container is needed.
+ *
+ * nginx docs: ngx_http_ssl_module, ngx_http_realip_module, ngx_http_headers_module (add_header is
+ * inherited only by a location that sets none of its own), ngx_http_auth_request_module.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  gatewayConf,
+  headersConf,
+  locations,
+  nginxConf,
+  render,
+  tlsConf,
+} from '$lib/test/nginxRender';
+
+const frontend = (name: string) =>
+  readFileSync(path.resolve(process.cwd(), name), 'utf-8');
+const TLS = { certificate: 'both' } as const;
+const listens = (text: string) =>
+  [...text.matchAll(/^\s*listen\s+[^;]+;/gm)].map((m) => m[0].trim());
+
+describe('the listener', () => {
+  it('is plain http on 8080 without a certificate, with no TLS directive anywhere', () => {
+    const r = render({});
+    expect(r.status).toBe(0);
+    expect(listens(r.edge.listen!)).toEqual(['listen 8080;']);
+    for (const text of [
+      r.conf,
+      r.edge.listen!,
+      r.edge['real-ip']!,
+      r.edge.hsts!,
+      r.edge.csp!,
+    ])
+      expect(text).not.toMatch(/\bssl_|\blisten[^;]*\bssl\b|error_page 497/);
+  });
+
+  it('is a TLS listener only, with Mozilla intermediate settings, when both files are mounted', () => {
+    const r = render({}, TLS);
+    expect(r.status).toBe(0);
+    expect(listens(r.edge.listen!)).toEqual(['listen 8080 ssl;']);
+    const conf = r.edge.listen!;
+    expect(conf).toContain('ssl_certificate     /run/secrets/op_tls/fullchain.pem;');
+    expect(conf).toContain('ssl_certificate_key /run/secrets/op_tls/privkey.pem;');
+    expect(conf).toContain('ssl_protocols TLSv1.2 TLSv1.3;');
+    expect(conf).toContain('ssl_session_tickets off;');
+    expect(conf).not.toMatch(/\bTLSv1(\.0|\.1)?\s*;|SSLv/);
+    expect(conf).not.toMatch(/\b(RC4|3DES|CBC|MD5|NULL|aNULL|eNULL)\b/);
+  });
+
+  it('turns a plain request to the TLS port into a redirect to the same host and port', () => {
+    expect(tlsConf).toContain('error_page 497 =301 https://$http_host$request_uri;');
+    // nginx listens on 8080 in the container: $server_port would name a port the browser cannot reach
+    expect(tlsConf).not.toContain('$server_port');
+  });
+
+  it('keeps every TLS directive in the TLS snippet, and the main file free of a listen of its own', () => {
+    expect(listens(nginxConf)).toEqual([]);
+    expect(nginxConf).toContain('include /etc/nginx/edge.d/listen.conf;');
+    expect(nginxConf).not.toMatch(/\bssl_|error_page 497/);
+    expect(gatewayConf).not.toMatch(/\bssl_|error_page 497/);
+  });
+
+  for (const half of ['cert-only', 'key-only'] as const) {
+    it(`refuses to start with only ${half === 'cert-only' ? 'the certificate' : 'the key'} mounted`, () => {
+      const r = render({}, { certificate: half });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('fullchain.pem and privkey.pem');
+    });
+  }
+});
+
+describe('HSTS', () => {
+  it('is absent without TLS, and with TLS unless OP_TLS_HSTS is on', () => {
+    expect(render({}).edge.hsts).toBe('');
+    expect(render({}, TLS).edge.hsts).toBe('');
+    expect(render({ OP_TLS_HSTS: 'false' }, TLS).edge.hsts).toBe('');
+  });
+
+  it('is max-age one year, with no includeSubDomains and no preload, when on with a certificate', () => {
+    const hsts = render({ OP_TLS_HSTS: 'true' }, TLS).edge.hsts!;
+    expect(hsts).toContain(
+      'add_header Strict-Transport-Security "max-age=31536000" always;',
+    );
+    expect(hsts).not.toMatch(/includeSubDomains|preload/i);
+  });
+
+  it('refuses to start when on without a certificate, and on an unreadable value', () => {
+    const noCert = render({ OP_TLS_HSTS: 'true' });
+    expect(noCert.status).not.toBe(0);
+    expect(noCert.stderr).toContain('OP_TLS_HSTS');
+    const bad = render({ OP_TLS_HSTS: 'maybe' }, TLS);
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain('OP_TLS_HSTS');
+  });
+
+  it('reaches every response through the shared header snippet', () => {
+    expect(headersConf).toContain('include /etc/nginx/edge.d/hsts.conf;');
+  });
+});
+
+describe('headers inheritance', () => {
+  // add_header is inherited only into a location that has none of its own, so every location that
+  // sets one must include the shared snippet (or, for the docs, restate the set).
+  it('every location that sets a header includes the shared snippet or is the docs location', () => {
+    for (const [name, body] of locations(nginxConf)) {
+      if (!body.includes('add_header')) continue;
+      if (name === '^~ /OpenProcessor/') continue;
+      expect(body, name).toContain('include /etc/nginx/snippets/security-headers.conf;');
+    }
+  });
+
+  it('the docs location restates the set, frames only itself and carries HSTS', () => {
+    const docs = locations(nginxConf).get('^~ /OpenProcessor/')!;
+    expect(docs).toContain("add_header Content-Security-Policy \"frame-ancestors 'self'");
+    expect(docs).toContain('include /etc/nginx/edge.d/hsts.conf;');
+  });
+
+  it('the server-level include and the location-level ones come from one snippet', () => {
+    expect(nginxConf).toContain('include /etc/nginx/snippets/security-headers.conf;');
+  });
+});
+
+describe('content security policy', () => {
+  const policy = (env: Record<string, string>) =>
+    render(env).edge.csp!.match(/Content-Security-Policy "([^"]+)"/)![1]!;
+  const directive = (text: string, name: string) =>
+    text
+      .split(';')
+      .map((d) => d.trim())
+      .find((d) => d.startsWith(`${name} `));
+
+  it('sends the frame, object, base and form directives with every response', () => {
+    for (const d of [
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ])
+      expect(headersConf).toContain(d);
+  });
+
+  it("has the app's fetch directives, never unsafe-eval, never a script or default source", () => {
+    const csp = policy({});
+    expect(directive(csp, 'style-src')).toBe("style-src 'self' 'unsafe-inline'");
+    expect(directive(csp, 'worker-src')).toBe("worker-src 'self' blob:");
+    expect(directive(csp, 'child-src')).toBe('child-src blob:');
+    expect(directive(csp, 'font-src')).toBe("font-src 'self' data:");
+    expect(csp).not.toMatch(/unsafe-eval/);
+    // the script policy is the one SvelteKit hashes into the page; a default-src here would govern it
+    expect(csp).not.toMatch(/script-src|default-src/);
+  });
+
+  it('names the tile server of the default map and of OP_MAP_TILE_URL, and only that origin', () => {
+    const osm = policy({});
+    expect(directive(osm, 'img-src')).toBe(
+      "img-src 'self' data: blob: https://tile.openstreetmap.org",
+    );
+    expect(directive(osm, 'connect-src')).toBe(
+      "connect-src 'self' https://tile.openstreetmap.org",
+    );
+    const own = policy({
+      OP_MAP_TILE_URL: 'https://tiles.example.org:8443/{z}/{x}/{y}.png',
+    });
+    expect(directive(own, 'img-src')).toContain('https://tiles.example.org:8443');
+    expect(own).not.toContain('openstreetmap');
+  });
+
+  it('adds no origin when the tiles come from this server', () => {
+    const csp = policy({ OP_MAP_TILE_URL: '/t/{z}/{x}/{y}.png' });
+    expect(csp).not.toMatch(/https?:/);
+    expect(csp).not.toContain('__MAP_TILE_ORIGIN__');
+  });
+
+  for (const bad of [
+    'ftp://t/{z}/{x}/{y}',
+    'https://t;x/{z}',
+    'https://t"x/{z}',
+    'tiles/{z}',
+  ]) {
+    it(`refuses OP_MAP_TILE_URL=${bad}`, () => {
+      const r = render({ OP_MAP_TILE_URL: bad });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('OP_MAP_TILE_URL');
+    });
+  }
+
+  it('is sent on the documents that serve the app shell only', () => {
+    // the app document and chapter 15's two share pages, which serve the same shell
+    const shell = new Set(['= /index.html', '= /s', '^~ /s/']);
+    const locs = locations(nginxConf);
+    for (const name of shell)
+      expect(locs.get(name), name).toContain('include /etc/nginx/edge.d/csp.conf;');
+    for (const [name, body] of locs)
+      if (!shell.has(name)) expect(body, name).not.toContain('edge.d/csp.conf');
+  });
+
+  it('is the one SvelteKit hashes: script-src self, hash mode, no unsafe-inline', () => {
+    const options = frontend('sveltekit.options.js');
+    expect(options).toMatch(/csp:\s*\{[^}]*mode: 'hash'[^}]*'script-src': \['self'\]/s);
+    expect(options).not.toContain('unsafe-inline');
+  });
+
+  it('keeps no inline script in the page template (the entrypoint rewrites it at start)', () => {
+    const html = frontend('src/app.html');
+    expect(html).not.toMatch(/<script>/);
+    expect(html).toContain('<script src="/runtime-config.js"></script>');
+  });
+
+  it('serves the runtime config uncached, since the container rewrites it at start', () => {
+    const cfg = locations(nginxConf).get('= /runtime-config.js')!;
+    expect(cfg).toContain('no-store');
+    expect(cfg).toContain('include /etc/nginx/snippets/security-headers.conf;');
+  });
+});
+
+describe('the client address', () => {
+  it('trusts no proxy unless OP_TRUSTED_PROXIES names one', () => {
+    expect(render({}).edge['real-ip']).toBe('');
+  });
+
+  it('turns each entry into set_real_ip_from and reads the last untrusted X-Forwarded-For hop', () => {
+    const r = render({ OP_TRUSTED_PROXIES: '10.0.0.0/8, caddy ,fd00::/8' });
+    expect(r.status).toBe(0);
+    expect(r.edge['real-ip']).toBe(
+      'set_real_ip_from 10.0.0.0/8;\nset_real_ip_from caddy;\nset_real_ip_from fd00::/8;\n' +
+        'real_ip_header X-Forwarded-For;\nreal_ip_recursive on;\n',
+    );
+  });
+
+  for (const bad of [
+    '10.0.0.1;',
+    'a b;c',
+    '10.0.0.1 } server {',
+    '$x',
+    'http://proxy',
+    '-x',
+  ]) {
+    it(`refuses OP_TRUSTED_PROXIES entry ${JSON.stringify(bad)}`, () => {
+      const r = render({ OP_TRUSTED_PROXIES: bad });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain('OP_TRUSTED_PROXIES');
+      expect(r.edge['real-ip'] ?? '').not.toContain('set_real_ip_from');
+    });
+  }
+
+  it("sends the API one address and never appends to a visitor's own header", () => {
+    expect(nginxConf).not.toContain('$proxy_add_x_forwarded_for');
+    expect(gatewayConf).not.toContain('$proxy_add_x_forwarded_for');
+    const sets = [...nginxConf.matchAll(/proxy_set_header X-Forwarded-For ([^;]+);/g)];
+    expect(sets.length).toBeGreaterThanOrEqual(11);
+    for (const m of sets) expect(m[1]).toBe('$remote_addr');
+  });
+
+  it('believes an outer X-Forwarded-Proto only from a proxy the realip module accepted', () => {
+    expect(nginxConf).toContain(
+      'map "$realip_remote_addr|$remote_addr" $via_trusted_proxy',
+    );
+    expect(nginxConf).toMatch(/"1:https"\s+https;/);
+    expect(nginxConf).toMatch(/default\s+\$scheme;/);
+    for (const text of [nginxConf, gatewayConf])
+      expect(text).not.toMatch(/X-Forwarded-Proto \$(scheme|http_x_forwarded_proto)/);
+  });
+});
+
+describe('the access log', () => {
+  it('masks the token of a setup link in the logged path', () => {
+    const map = nginxConf.match(
+      /map \$request_uri \$logged_request_uri \{\n([\s\S]*?)\n\}/,
+    )![1]!;
+    expect(map).toContain('/auth/setup/)[^/?]+');
+    expect(map).toContain('"${setup_head}***${setup_tail}"');
+    // the rule that drops a sign-in code stays, after it
+    expect(map.indexOf('auth/setup/')).toBeLessThan(map.indexOf('code='));
+    expect(nginxConf).toContain(
+      '\'"$request_method $logged_request_uri $server_protocol"',
+    );
+  });
+});
+
+describe('basic auth is gone', () => {
+  it('leaves no auth_basic, htpasswd or login include in any nginx file or the entrypoint', () => {
+    const files = [
+      nginxConf,
+      gatewayConf,
+      headersConf,
+      tlsConf,
+      frontend('docker-entrypoint.sh'),
+    ];
+    for (const text of files)
+      expect(text).not.toMatch(/auth_basic|htpasswd|BASIC_AUTH|auth\.d/);
+  });
+});
+
+describe('the gateway admin check', () => {
+  const rendered = render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!;
+
+  it('puts auth_request on every proxied sub-path location, the websocket one included', () => {
+    const proxied = [...locations(rendered)].filter(([, body]) =>
+      body.includes('proxy_pass'),
+    );
+    const named = proxied.map(([name]) => name);
+    expect(named).toEqual(
+      expect.arrayContaining([
+        '^~ /grafana/api/live/',
+        '^~ /grafana/',
+        '^~ /prometheus/',
+        '^~ /mlflow/',
+      ]),
+    );
+    for (const [name, body] of proxied) {
+      if (name === '= /_op_admin') continue;
+      expect(body, name).toContain('auth_request /_op_admin;');
+      expect(body, name).toContain('error_page 401 = @op_signin;');
+    }
+  });
+
+  it("asks the API's admin_check with the cookie and no body, internally", () => {
+    const check = locations(rendered).get('= /_op_admin')!;
+    expect(check).toContain('internal;');
+    expect(check).toContain('proxy_pass $api_upstream/curation/auth/admin_check;');
+    expect(check).toContain('proxy_pass_request_body off;');
+    expect(check).toContain('proxy_set_header Content-Length "";');
+    expect(check).toContain('proxy_set_header Cookie $http_cookie;');
+    expect(check).toContain('proxy_set_header X-Forwarded-Proto $forwarded_proto;');
+  });
+
+  it('sends a signed-out visitor to the sign-in page and returns to the sub-path', () => {
+    const signin = locations(rendered).get('@op_signin')!;
+    expect(signin).toContain('return 302 /login?return_to=$request_uri;');
+  });
+
+  it('writes no sub-path location without it, and nothing when the gateway is off', () => {
+    expect(gatewayConf).not.toMatch(
+      /location \^~ \/(grafana|prometheus|mlflow)\/ \{(?![^}]*auth_request)/,
+    );
+    const off = render({}).gateway!;
+    expect(off).not.toContain('proxy_pass');
+  });
+});

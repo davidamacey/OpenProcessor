@@ -20,12 +20,12 @@ import { getPlayback, postPlayback } from '$lib/api_libraryVideo';
 /** The two calls of the playback route; injected in tests. */
 export interface PlaybackApi {
   get: (
-    videoId: string,
+    imageId: string,
     query: PlaybackQuery,
     signal?: AbortSignal,
   ) => Promise<PlaybackPlan>;
   post: (
-    videoId: string,
+    imageId: string,
     body: PlaybackRequest,
     signal?: AbortSignal,
   ) => Promise<PlaybackPlan>;
@@ -47,6 +47,8 @@ export interface PlayerHandle {
 
 export interface PlaybackOptions {
   video: VideoDetail;
+  /** The id the playback routes take: the item's `image_id` (the address of the page). */
+  imageId: string;
   api?: PlaybackApi;
   env?: ProbeEnv;
   /** The player once it is mounted (the screen binds it). */
@@ -142,6 +144,7 @@ export class PlaybackController {
   timedOut = $state(false);
 
   readonly #video: VideoDetail;
+  readonly #imageId: string;
   readonly #api: PlaybackApi;
   readonly #env: ProbeEnv | undefined;
   readonly #player: () => PlayerHandle | undefined;
@@ -156,6 +159,7 @@ export class PlaybackController {
 
   constructor(options: PlaybackOptions) {
     this.#video = options.video;
+    this.#imageId = options.imageId;
     this.#api = options.api ?? readFromServer;
     this.#env = options.env;
     this.#player = options.player ?? (() => undefined);
@@ -261,7 +265,7 @@ export class PlaybackController {
     const ctrl = this.#renew();
     const query = { supported: this.#supported, failed: [...this.#failed] };
     try {
-      const next = await this.#api.get(this.#video.video_id, query, ctrl.signal);
+      const next = await this.#api.get(this.#imageId, query, ctrl.signal);
       if (!ctrl.signal.aborted) this.#apply(next);
     } catch (e) {
       this.#requestFailed(e, ctrl);
@@ -272,7 +276,7 @@ export class PlaybackController {
     const ctrl = this.#renew();
     if (!this.#posted.includes(mode)) this.#posted.push(mode);
     try {
-      const next = await this.#api.post(this.#video.video_id, { mode }, ctrl.signal);
+      const next = await this.#api.post(this.#imageId, { mode }, ctrl.signal);
       if (!ctrl.signal.aborted) this.#apply(next);
     } catch (e) {
       this.#requestFailed(e, ctrl);

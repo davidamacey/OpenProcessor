@@ -300,7 +300,7 @@ def _stub_detail(monkeypatch: pytest.MonkeyPatch, view: ViewFilter) -> list[Any]
 
     monkeypatch.setattr(core_people, 'project_tx', tx)
     monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
-    monkeypatch.setattr(core_people, 'view_filter', the_view)
+    monkeypatch.setattr(core_people, 'people_filter', the_view)
     monkeypatch.setattr(core_people.listing, 'require_person', require)
     monkeypatch.setattr(core_people.listing, 'person_wire', lambda p: str(p))
     monkeypatch.setattr(core_people.reads, 'face_counts_of_persons', counts)
@@ -385,7 +385,7 @@ def test_the_person_list_takes_its_covers_and_counts_through_the_view(
     covered = uuid.UUID(int=8)
     row = {
         'entity_key': 5, 'entity_id': uuid.UUID(int=5), 'name': 'Ana', 'hidden': False,
-        'member_count': 3, 'revision': 1, 'state': 'active', 'cover_face_id': covered,
+        'member_count': 3, 'revision': 1, 'state': 'active', 'cover_face_id': covered, 'pinned': False,
     }  # fmt: skip
     seen = _stub_detail(monkeypatch, HIDE_VIEW)
 

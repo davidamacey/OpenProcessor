@@ -24,6 +24,7 @@ import {
   isNoRegionProfileDetail,
   notifyRegionProfileUnavailable,
 } from '$lib/regionProfileUnavailable';
+import type { MaintenanceState } from '$contracts/ts/libraryWire';
 
 // Vite exposes only PUBLIC_-prefixed env vars to the client. SvelteKit uses
 // `$env/dynamic/public` but importing that here would force every consumer
@@ -182,6 +183,48 @@ function parseRetryAfterMs(res: Response): number | null {
   return secs * 1000;
 }
 
+/**
+ * The server's maintenance mode (a restore swapping databases) answers every request it
+ * refuses with a 503 whose body is `{detail, error: "maintenance", maintenance: <state>}`. That
+ * is the served state of the whole server, not a fault that may pass by retrying: the request
+ * is thrown as this error at once and the state goes to the one listener (the maintenance
+ * store), which polls until the server is open again.
+ */
+export class MaintenanceError extends ApiError {
+  state: MaintenanceState;
+  constructor(
+    url: string,
+    body: unknown,
+    state: MaintenanceState,
+    requestId?: string | null,
+  ) {
+    super(503, url, body, undefined, requestId);
+    this.name = 'MaintenanceError';
+    this.state = state;
+  }
+}
+
+let maintenanceListener: ((state: MaintenanceState) => void) | null = null;
+
+/** Registered once by the maintenance store. */
+export function setMaintenanceListener(
+  listener: ((state: MaintenanceState) => void) | null,
+): void {
+  maintenanceListener = listener;
+}
+
+/** The served state of a maintenance 503 body, or null for any other body. */
+function maintenanceStateOf(body: unknown): MaintenanceState | null {
+  if (!isPlainObject(body)) return null;
+  const rec = body as Record<string, unknown>;
+  if (rec.error !== 'maintenance') return null;
+  const state = rec.maintenance;
+  if (!isPlainObject(state) || typeof (state as { level?: unknown }).level !== 'string') {
+    return null;
+  }
+  return state as unknown as MaintenanceState;
+}
+
 async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -219,6 +262,47 @@ export function resolveApiUrl(url: string): string {
   if (url.startsWith('http')) return url;
   if (apiBase && url.startsWith(apiBase)) return url;
   return `${apiBase}${url}`;
+}
+
+// -- the signed-in gate ---------------------------------------------------
+
+/** The public pages: the sign-in page and the setup page of a link. They render with no session,
+ *  and a 401 there is the page's own answer, never a redirect. */
+const PUBLIC_PATH = /^\/(login|setup)(\/|$)/;
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PATH.test(pathname);
+}
+
+/** A 401 with one of these served codes means "sign in": the others (`login_failed`, a wrong
+ *  step-up password) are an answer the screen shows. */
+const SIGN_IN_CODES: ReadonlySet<string> = new Set([
+  'not_signed_in',
+  'session_expired',
+  'setup_required',
+]);
+
+let leaveTo: (url: string) => void = (url) => window.location.assign(url);
+let leaving = false;
+
+/** The page leaves by a full navigation, so no store keeps the previous person's data. Tests
+ *  replace it; `reset` re-arms the once-only redirect. */
+export function setNavigator(fn: ((url: string) => void) | null, reset = false): void {
+  leaveTo = fn ?? ((url) => window.location.assign(url));
+  if (reset) leaving = false;
+}
+
+export function navigateAway(url: string): void {
+  leaveTo(url);
+}
+
+/** Sends the page to `/login?return_to=<where it was>`, once. */
+function sendToSignIn(code: string | null): void {
+  if (leaving || !code || !SIGN_IN_CODES.has(code)) return;
+  if (typeof window === 'undefined' || isPublicPath(window.location.pathname)) return;
+  leaving = true;
+  const here = `${window.location.pathname}${window.location.search}`;
+  leaveTo(`/login?return_to=${encodeURIComponent(here)}`);
 }
 
 export interface ApiFetchOptions {
@@ -323,6 +407,22 @@ export async function apiFetch<T>(
   throw lastError ?? new Error(`apiFetch failed: ${url}`);
 }
 
+/** The error of a refused response: the region-profile and maintenance 503/409 shapes get their
+ *  own typed error (and tell their listener once); everything else is a plain `ApiError`. */
+function errorOf(res: Response, url: string, body: unknown): ApiError {
+  if (res.status === 409 && isNoRegionProfileDetail(structuredErrorCode(body))) {
+    notifyRegionProfileUnavailable();
+    return new RegionProfileUnavailableError(url, body);
+  }
+  const requestId = res.headers.get('x-request-id');
+  const maintenance = res.status === 503 ? maintenanceStateOf(body) : null;
+  if (maintenance) {
+    maintenanceListener?.(maintenance);
+    return new MaintenanceError(url, body, maintenance, requestId);
+  }
+  return new ApiError(res.status, url, body, undefined, requestId);
+}
+
 type AttemptResult<T> = { value: T } | { error: unknown; retryAfterMs: number | null };
 
 /** One request: the parsed body, or the retryable failure. Non-retryable
@@ -343,23 +443,15 @@ async function attemptFetch<T>(
     assertFresh();
     if (res.ok) return { value: await readOkBody<T>(res, assertFresh) };
     const body = await readErrorBody(res);
-    if (res.status === 409 && isNoRegionProfileDetail(structuredErrorCode(body))) {
-      notifyRegionProfileUnavailable();
-      throw new RegionProfileUnavailableError(url, body);
-    }
-    const err = new ApiError(
-      res.status,
-      url,
-      body,
-      undefined,
-      res.headers.get('x-request-id'),
-    );
+    const err = errorOf(res, url, body);
+    if (res.status === 401) sendToSignIn(structuredErrorCode(body));
     // Don't retry on 4xx — they won't get better.
-    if (res.status < 500) throw err;
+    if (res.status < 500 || err instanceof MaintenanceError) throw err;
     if (res.status === 503) retryAfterMs = parseRetryAfterMs(res);
     return { error: err, retryAfterMs };
   } catch (e) {
-    if (e instanceof ApiError && e.status < 500) throw e;
+    if (e instanceof ApiError && (e.status < 500 || e instanceof MaintenanceError))
+      throw e;
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     return { error: e, retryAfterMs: null };
   }

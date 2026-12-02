@@ -404,10 +404,14 @@ def bucket_of(taken_local: dt.datetime | None) -> dt.date:
 
 
 def timeline_key(
-    taken_local: dt.datetime | None, trashed_at: dt.datetime | None, hidden: bool, archived: bool
+    taken_local: dt.datetime | None,
+    trashed_at: dt.datetime | None,
+    hidden: bool,
+    archived: bool,
+    locked: bool = False,
 ) -> TimelineKey:
-    """The month and visibility a ``photo_state`` row counts under."""
-    return bucket_of(taken_local), visibility(trashed_at, hidden, archived)
+    """The month and visibility a ``photo_state`` row counts under (a locked photo apart)."""
+    return bucket_of(taken_local), visibility(trashed_at, hidden, archived, locked=locked)
 
 
 def timeline_deltas(old: TimelineKey | None, new: TimelineKey | None) -> tuple[Delta, ...]:

@@ -76,7 +76,7 @@ _LAST_GROUPING = text(
 class PersonFaceRow:
     face_id: uuid.UUID
     bbox: tuple[float, float, float, float]
-    det_score: float
+    det_score: float | None
     quality: float | None
     photo_key: int
 
@@ -114,6 +114,19 @@ async def face_counts_of_persons(
     return {r.person_entity_key: int(r.n) for r in rows}
 
 
+def person_face_row(r: Any) -> PersonFaceRow:
+    """One row of ``person_faces_statement``; a face with no detection score (a person's own box)
+    keeps ``None``."""
+    x1, y1, x2, y2 = (float(v) for v in r.bbox)
+    return PersonFaceRow(
+        r.face_id,
+        (x1, y1, x2, y2),
+        None if r.det_score is None else float(r.det_score),
+        None if r.quality is None else float(r.quality),
+        r.photo_key,
+    )
+
+
 async def faces_of_person_page(
     session: AsyncSession,
     project: uuid.UUID,
@@ -134,19 +147,7 @@ async def faces_of_person_page(
             'limit': limit,
         },
     )
-    out: list[PersonFaceRow] = []
-    for r in rows:
-        x1, y1, x2, y2 = (float(v) for v in r.bbox)
-        out.append(
-            PersonFaceRow(
-                r.face_id,
-                (x1, y1, x2, y2),
-                float(r.det_score),
-                None if r.quality is None else float(r.quality),
-                r.photo_key,
-            )
-        )
-    return out
+    return [person_face_row(r) for r in rows]
 
 
 async def faces_by_ids(

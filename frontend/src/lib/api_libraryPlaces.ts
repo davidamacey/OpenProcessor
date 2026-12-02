@@ -6,13 +6,17 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  AskAnswer,
+  AskRequest,
   Facets,
+  JobRefWire,
   LibraryFilter,
   LibrarySearch,
   Places,
   SearchSuggest,
   Track,
   Tracks,
+  Understood,
 } from '$contracts/ts/libraryWire';
 
 /** One page of places, tracks or search results is at most this many entries. */
@@ -89,4 +93,40 @@ export function getFacets(
   signal?: AbortSignal,
 ): Promise<Facets> {
   return apiFetch<Facets>(`${scoped()}/library/facets${qs({ ...query })}`, {}, signal);
+}
+
+/** `GET {L}/search/understand`: what a sentence means as chips and the words left over. `drop` takes
+ *  chips out (their typed words go back to the words); `pick` chooses another reading of a chip. */
+export function understand(
+  query: { q: string; drop: readonly string[]; pick: readonly string[] },
+  signal?: AbortSignal,
+): Promise<Understood> {
+  return apiFetch<Understood>(
+    `${scoped()}/library/search/understand${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/search/ask`: starts the job that reads a question with the model. */
+export function ask(question: string, signal?: AbortSignal): Promise<JobRefWire> {
+  const body: AskRequest = { question };
+  return apiFetch<JobRefWire>(
+    `${scoped()}/library/search/ask`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    signal,
+  );
+}
+
+/** `GET {L}/search/ask/{job_id}`: the state of a question and, when done, its chips. */
+export function askAnswer(jobId: string, signal?: AbortSignal): Promise<AskAnswer> {
+  return apiFetch<AskAnswer>(
+    `${scoped()}/library/search/ask/${encodeURIComponent(jobId)}`,
+    {},
+    signal,
+  );
 }

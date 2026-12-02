@@ -112,6 +112,8 @@ def test_the_track_read_skips_trashed_tracks_and_tracks_of_trashed_videos() -> N
     sql = library_track_reads.LOCATED_TRACKS
     assert 't.project_id = :project' in sql
     assert 't.trashed_at IS NULL' in sql
-    assert 'v.trashed_at IS NOT NULL' in sql
+    assert 'JOIN photo_state s ON s.photo_key = v.photo_key' in sql
+    assert 's.trashed_at IS NOT NULL' in sql
+    assert 'v.trashed_at' not in sql
     assert 'min(t.min_lon)' in sql
     assert 'max(t.max_lat)' in sql

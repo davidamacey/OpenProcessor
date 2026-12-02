@@ -46,7 +46,6 @@ class Subject:
     machine_bbox: Box4 | None = None
     frame: int | None = None
     pair_id: str | None = None
-    video_key: int | None = None
     entity_key: int | None = None
     """The entity a claim is about (an album, keyword or person), or the person a face claim names."""
     face_id: str | None = None
@@ -56,11 +55,7 @@ class Subject:
         if self.kind in _GALLERY_RULES:
             self._check_gallery()
             return
-        stray = [
-            name
-            for name in ('video_key', 'entity_key', 'face_id')
-            if getattr(self, name) is not None
-        ]
+        stray = [name for name in ('entity_key', 'face_id') if getattr(self, name) is not None]
         if stray:
             msg = f'a {self.kind.value} subject takes no {stray}'
             raise ClaimError(msg)
@@ -83,11 +78,7 @@ class Subject:
     def _check_gallery(self) -> None:
         required, allowed = _GALLERY_RULES[self.kind]
         present = {name for name in _SUBJECT_FIELDS if getattr(self, name) is not None}
-        if self.kind is SubjectKind.MEDIA:
-            if len(present & required) != 1:
-                msg = 'a media subject is exactly one of a photo_key and a video_key'
-                raise ClaimError(msg)
-        elif missing := sorted(required - present):
+        if missing := sorted(required - present):
             msg = f'a {self.kind.value} subject needs {missing}'
             raise ClaimError(msg)
         if forbidden := sorted(present - required - allowed):
@@ -96,16 +87,16 @@ class Subject:
 
 
 _SUBJECT_FIELDS = (
-    'photo_key', 'crop_id', 'box_id', 'bbox', 'machine_bbox', 'frame', 'pair_id', 'video_key',
-    'entity_key', 'face_id',
+    'photo_key', 'crop_id', 'box_id', 'bbox', 'machine_bbox', 'frame', 'pair_id', 'entity_key',
+    'face_id',
 )  # fmt: skip
 # (required, allowed besides) per gallery subject; every other field is refused. A media subject
-# names exactly one of its two required fields (the check ``media_subject``). An entity claim may
+# is a photo, which a video is too (the check ``media_subject``). An entity claim may
 # carry the photo it names (a member, a cover) and a face claim the person it names, so erasing the
 # photo or the person deletes the claim.
 _GALLERY_RULES: dict[SubjectKind, tuple[frozenset[str], frozenset[str]]] = {
     SubjectKind.PHOTO: (frozenset({'photo_key'}), frozenset()),
-    SubjectKind.MEDIA: (frozenset({'photo_key', 'video_key'}), frozenset()),
+    SubjectKind.MEDIA: (frozenset({'photo_key'}), frozenset()),
     SubjectKind.ENTITY: (frozenset({'entity_key'}), frozenset({'photo_key'})),
     SubjectKind.FACE: (frozenset({'face_id', 'photo_key'}), frozenset({'entity_key'})),
 }
@@ -211,7 +202,6 @@ def operation_key(claim: Claim | ClaimDraft) -> tuple[object, ...]:
         s.box_id,
         s.face_id,
         s.pair_id,
-        s.video_key,
         s.entity_key,
     )
 

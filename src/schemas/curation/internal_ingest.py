@@ -1,5 +1,5 @@
 """Wire models of the internal ingest calls between the Rust front and ``api-py``
-(``GET /internal/ingest/v1/projects/{slug}`` and ``POST /internal/ingest/v1/uploaded``,
+(``POST /internal/ingest/v1/projects/{slug}/upload_check`` and ``POST /internal/ingest/v1/uploaded``,
 chapter 1 interface sections 4.1 and 4.2). The routes are left out of the OpenAPI contract."""
 
 from __future__ import annotations
@@ -18,9 +18,11 @@ _SHA256 = re.compile(r'[0-9a-f]{64}')
 
 
 class ProjectKeyAnswer(BaseModel):
-    """What the front needs to name a project: its integer key."""
+    """What the front needs to name a project: its integer key, and (from ``upload_check``) how many
+    bytes its owner may still upload; ``None`` is no limit."""
 
     project_key: int
+    bytes_left: int | None = None
 
 
 class UploadedPhoto(BaseModel):

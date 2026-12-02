@@ -402,3 +402,16 @@ def test_a_render_that_already_ended_is_not_run_again(world: World) -> None:
     result = _run_job(world)
     assert result == {'skipped': 'the render is done'}
     assert world.runs == []
+
+
+def test_a_photo_row_becomes_the_derived_photo_the_engine_reads(tmp_path: Path) -> None:
+    class Store:
+        def local_path_for(self, key: str) -> Path:
+            return tmp_path / key
+
+    row = _photo(IDS[0])
+    got = render_job.derived_of_row(row, Store())  # type: ignore[arg-type]
+    assert got.image_id == IDS[0]
+    assert got.image_path == str(tmp_path / f'source/{IDS[0]}.jpg')
+    assert got.storage_key == f'source/{IDS[0]}.jpg'
+    assert got.content is None  # a photo with no content hash yet

@@ -3,13 +3,15 @@
 ``src.tasks.runtime.gpu_app`` reads the cards and calls a registered writer; this is that writer.
 Both tables are deployment data without row-level security, so the upserts need no project
 scope (``deployment_tx`` is used because the module is on the allow-list and the session helper
-requires a scope). Review RN-8 of the schema plan: it touches only these two tables.
+requires a scope). Review RN-8 of the schema plan: it touches only these two tables. The writes run from
+worker signals and the inventory thread, outside any task, so each binds the system actor itself.
 """
 
 from __future__ import annotations
 
 import json
 import socket
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
@@ -17,11 +19,11 @@ from sqlalchemy.orm import Session
 
 from src.db.engine import get_sync_engine
 from src.db.repos import gpu_devices
-from src.db.session import sync_deployment_tx
+from src.db.session import sync_deployment_tx, system_actor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from src.tasks.runtime.gpu_app import GpuDevice
 
@@ -50,6 +52,15 @@ class DbInventoryWriter:
     def _session(self) -> Session:
         return Session(get_sync_engine(), expire_on_commit=False)
 
+    @contextmanager
+    def _write(self, reason: str) -> Iterator[Session]:
+        with (
+            system_actor(reason),
+            self._session() as session,
+            sync_deployment_tx(session, reason),
+        ):
+            yield session
+
     def upsert_devices(self, devices: Sequence[GpuDevice]) -> None:
         rows = [
             {
@@ -68,15 +79,15 @@ class DbInventoryWriter:
             }
             for d in devices
         ]
-        with self._session() as session, sync_deployment_tx(session, 'gpu inventory upsert'):
+        with self._write('gpu inventory upsert') as session:
             session.execute(gpu_devices.UPSERT, rows)
 
     def touch_devices(self, uuids: Sequence[str]) -> None:
-        with self._session() as session, sync_deployment_tx(session, 'gpu inventory refresh'):
+        with self._write('gpu inventory refresh') as session:
             session.execute(_TOUCH_DEVICES, {'host': socket.gethostname(), 'uuids': list(uuids)})
 
     def record_capabilities(self, capabilities: dict[str, Any]) -> None:
-        with self._session() as session, sync_deployment_tx(session, 'worker capabilities'):
+        with self._write('worker capabilities') as session:
             session.execute(
                 _UPSERT_CAPABILITIES,
                 {

@@ -17,7 +17,7 @@ const track = {
   end_utc: '2019-06-14T10:30:00Z',
   n_points: 12,
   bbox: [0, 0, 1, 1],
-  video_id: 'v-1',
+  image_id: 'v-1',
 };
 
 describe('TracksList', () => {

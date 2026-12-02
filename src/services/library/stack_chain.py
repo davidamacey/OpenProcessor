@@ -11,21 +11,35 @@ child.
 The job shares the exclusive group of the near-duplicate kinds, so a start while one is live answers
 ``job_busy``; that is not an error, and the stacks are built by that job. A first build that failed
 leaves no current run, so the next run end asks again. Later runs of a built library are handled by the rescore tick, not here.
+
+Every image-level run, first or later, ends with :func:`after_image_run`: the edits of the library are
+stacked with their originals in the run's groups (:mod:`src.services.library.edited_copies`) before the
+ranking job stores the tops, because a run writes its groups afresh and only this pass puts the edited
+copies back.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+import structlog
+
 from src.config.project_context import current_project
 from src.db.repos import near_dup as repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.edited_copies import EditedCopyCutMissingError
+from src.services.library import edited_copies
 from src.services.near_duplicates import profiles
 from src.services.periodic.runner import start_job_or_busy
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Collection
+
+    from src.services.near_duplicates.runs import Env
+
+log = structlog.get_logger(__name__)
 
 KIND: Final = 'near_dup_score'
 REQUESTER: Final = 'library-stack-chain'
@@ -53,4 +67,25 @@ async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:
         params={'level': 'image'},
         requested_by=REQUESTER,
         parent_job_id=run_id,
+    )
+
+
+async def after_image_run(env: Env, run_id: uuid.UUID, touched: Collection[int] | None) -> None:
+    """Stack the edited copies of the image-level run ``run_id`` that just became current: for the photos
+    the run regrouped (``touched``), or every photo that can be an edit (``None``: a full run). An
+    encoder with no measured cut is logged and skipped, so the stacks of the run stand without edited
+    copies; any other failure ends the job. Only a library project has stacks to complete."""
+    if current_project().record.kind != 'library':
+        return
+    try:
+        done = await edited_copies.stack_edited_copies(env, run_id, touched)
+    except EditedCopyCutMissingError as exc:
+        log.warning('edited_copies_refused', run=str(run_id), error=str(exc))
+        return
+    log.info(
+        'edited_copies_stacked',
+        run=str(run_id),
+        stacks=done.stacks,
+        joined=done.joined,
+        edits=done.edits,
     )

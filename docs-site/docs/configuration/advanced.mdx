@@ -70,7 +70,7 @@ under a different Triton model name. Leave them unset for the stock names.
 `OP_IMAGE_REPO` and `OP_IMAGE_TAG` are on the basic page. Each built
 service also has an override that wins over both: `OP_API_IMAGE` (the Python API)
 and `OP_SERVER_IMAGE` (the Rust front on the API port),
-`OP_EXPORT_IMAGE` (the model-export image), `OP_TRITON_IMAGE`, `OP_EVALUATOR_IMAGE`,
+`OP_EXPORT_IMAGE` (the model-export image), `OP_TRITON_IMAGE`, `OP_ML_IMAGE`,
 `OP_SEGMENTER_IMAGE`, `OP_MEDIA_IMAGE` (the media workers), `OP_FRAME_ENGINE_IMAGE` and
 `OP_TRAINER_IMAGE`. The installer sets them to digest-pinned references; a
 checkout rarely needs them.
@@ -99,7 +99,7 @@ other images.
 |---|---|
 | `OP_UPLOAD_MAX_IMAGES_PER_REQUEST` | `128` |
 | `OP_UPLOAD_MAX_BYTES_PER_REQUEST` | `536870912` |
-| `OP_UPLOAD_ACCEPTED_EXTENSIONS` | `.jpg,.jpeg,.png,.heic,.heif` |
+| `OP_UPLOAD_ACCEPTED_EXTENSIONS` | every photo type of `examples/formats/accepted.tsv`; a setting may only narrow it; the engine also refuses the content of a type left out, whatever the file is named |
 | `OP_BATCH_MAX_ITEMS_PER_REQUEST` | `512` |
 | `OP_MAX_INGEST_CONCURRENCY` | `16` |
 | `OP_REGION_DRAIN_POLL_INTERVAL_S` | `10` |
@@ -153,6 +153,7 @@ How to use them: [Ingest from S3 and watched sources](../guides/ingest-sources.m
 | `OP_JOB_FENCE_MARGIN_S` | `30` | A holder stops writing this many seconds before its lease expires |
 | `OP_REAPER_INTERVAL_S` | `30` | Seconds between reaper runs |
 | `OP_API_LOOPBACK_URL` | `http://api:8000` | Where the dispatcher's runs send their batches: the API port of the product, the Rust front (the service name on the compose network) |
+| `OP_API_METRICS_URL` | `http://api-py:4613/metrics` | Where a run reads the pipeline stage timers: the Python app's own metrics inside the stack (the front answers 404 for `/metrics` on its public port) |
 
 Credentials are not an `OP_` setting: the `api` container's `AWS_ACCESS_KEY_ID` and
 `AWS_SECRET_ACCESS_KEY`, `AWS_SHARED_CREDENTIALS_FILE` or an instance role.

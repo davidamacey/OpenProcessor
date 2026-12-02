@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 import pytest
 from installer_harness import REPO_ROOT
 
+from src.services.accounts.service_keys import SERVICE_KEY_SCOPES
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +32,7 @@ FILES = (
     'flower/auth',
     'library/token_key',
 )
+SERVICE_KEY_NAMES = tuple(sorted(SERVICE_KEY_SCOPES))
 WRAPPED = ('od', 'tr', 'head', 'base64', 'cat', 'mkdir', 'chmod', 'install', 'printf', 'tee', 'mv')
 
 
@@ -237,7 +240,7 @@ def test_the_cropwright_secret_helper_still_loads_beside_it() -> None:
             'bash',
             '-c',
             (
-                f'source "{REPO_ROOT}/scripts/lib/cropwright_auth.sh"; source "{LIB}"; '
+                f'source "{REPO_ROOT}/scripts/lib/cropwright_access.sh"; source "{LIB}"; '
                 'declare -F ensure_control_plane_secrets >/dev/null'
             ),
         ],
@@ -355,3 +358,27 @@ def test_a_directory_at_a_secret_file_path_is_refused_not_replaced(tmp_path: Pat
     assert 'is a directory' in done.stderr
     assert str(stray) in done.stderr
     assert (stray / 'keep').exists()
+
+
+def test_each_service_has_an_empty_key_file_before_compose_starts(tmp_path: Path) -> None:
+    """Docker makes a root-owned directory at a missing bind-mount file; the keys themselves are made by
+    ``./openprocessor user service-keys`` (the database is needed), so the files start empty."""
+    done, _ = _run(tmp_path, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert _mode(tmp_path / 'secrets' / 'service_keys') == 0o700
+    for name in SERVICE_KEY_NAMES:
+        path = tmp_path / 'secrets' / 'service_keys' / name
+        assert path.is_file(), name
+        assert _mode(path) == 0o600, name
+        assert path.stat().st_size == 0, name
+    assert sorted(p.name for p in (tmp_path / 'secrets' / 'service_keys').iterdir()) == list(
+        SERVICE_KEY_NAMES
+    )
+
+
+def test_a_rerun_keeps_a_service_key_that_was_written(tmp_path: Path) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    key = tmp_path / 'secrets' / 'service_keys' / SERVICE_KEY_NAMES[0]
+    key.write_text('op_abcdefgh_' + '0' * 64 + '\n')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert key.read_text().startswith('op_abcdefgh_')

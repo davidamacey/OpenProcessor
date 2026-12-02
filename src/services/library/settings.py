@@ -13,10 +13,15 @@ the events job writes beside the person's keys (it is not a setting a person pat
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
+from src.config.faces import faces_enabled
+from src.config.project_context import try_current_project
+from src.config.storage import store_is_bucket
 from src.db.repos import (
+    erasure_purges,
     library_calendar as calendar_repo,
     library_events as events_repo,
     library_place_reads,
@@ -24,11 +29,22 @@ from src.db.repos import (
 )
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
+from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.library_day import local_day, local_hour, zone_names
 from src.domain.place_keys import parse_place_key
-from src.schemas.curation.library_create import LibrarySettings, LibrarySettingsPatch, VlmTitles
+from src.domain.query_sentence_text import shipped_languages
+from src.domain.storage_tree import BUCKET_REFUSAL, TOKENS
+from src.schemas.curation.library_create import (
+    DEFAULT_TREE_TEMPLATE,
+    LibrarySettings,
+    LibrarySettingsPatch,
+    SearchTranslation,
+    VlmTitles,
+)
 from src.schemas.curation.library_organise import PlaceRef
+from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
+from src.services.library.memories.labeler import active_labeler
 from src.services.rejections import rejection
 
 
@@ -38,8 +54,16 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.services.labeling.vlm_labeler import VlmLabeler
+
 TITLE_LANGUAGES = ('en',)
 """The language codes of the title files this build ships (``examples/memory_titles/<code>.json``)."""
+DEFAULT_SEARCH_LANGUAGES = ('es', 'fr', 'de', 'pt', 'zh')
+"""The languages a library's search understands besides English until the person changes them."""
+QUARANTINE_DAYS = (1, 365)
+HEALTH_CHECK_MINUTES = (5, 600)
+HEALTH_CHECK_SHARE = (0.001, 1.0)
+_BRACED = re.compile(r'\{[^{}]*\}')
 _NULLABLE = frozenset({'home_place', 'holiday_country', 'holiday_subdivision', 'time_zone'})
 
 
@@ -53,12 +77,25 @@ class LibraryValues:
     holiday_subdivision: str | None = None
     memories_enabled: bool = True
     vlm_titles: str = 'off'
+    questions: str = 'off'
+    search_languages: tuple[str, ...] = DEFAULT_SEARCH_LANGUAGES
+    search_translation: str = 'local'
     calendar_store_descriptions: bool = False
     hide_low_quality: bool = False
     body_link: bool = False
     time_zone: str | None = None
     """An IANA zone name; ``None`` is UTC. :func:`src.domain.library_day.local_day` is the one reader."""
     home_place_suggestion: str | None = None
+    faces_enabled: bool = True
+    quarantine: bool = False
+    quarantine_days: int = 30
+    face_regions_import: bool = False
+    face_regions_export: bool = False
+    storage_tree: bool = False
+    storage_tree_template: str = DEFAULT_TREE_TEMPLATE
+    health_check_minutes: int = 60
+    health_check_share: float = 0.05
+    video_transcript: bool = False
     revision: int = 0
 
 
@@ -69,18 +106,58 @@ def language_options() -> list[str]:
     return list(TITLE_LANGUAGES)
 
 
+def search_language_options() -> list[str]:
+    """The languages search can understand besides English: those with a sentence words file."""
+    return list(shipped_languages())
+
+
 def time_zone_options() -> list[str]:
     return list(zone_names())
 
 
 def values_of(stored: Mapping[str, Any], revision: int = 0) -> LibraryValues:
     """The settings of a stored ``library`` object: its known keys over the defaults."""
-    return LibraryValues(**{k: v for k, v in stored.items() if k in _KEYS}, revision=revision)
+    known = {k: v for k, v in stored.items() if k in _KEYS}
+    if 'search_languages' in known:
+        known['search_languages'] = tuple(known['search_languages'])
+    return LibraryValues(**known, revision=revision)
 
 
 def _invalid(message: str, valid: list[str] | None = None) -> Exception:
     extra = {} if valid is None else {'valid_ids': valid}
     return rejection(422, 'invalid_request', message, **extra)
+
+
+def _in_range(name: str, value: Any, bounds: tuple[float, float]) -> None:
+    low, high = bounds
+    if not low <= value <= high:
+        raise _invalid(f'{name}: {value} is outside {low:g} to {high:g}')
+
+
+def _checked_template(value: str) -> None:
+    """The tree layout: only the closed tokens, no ``..`` and no absolute path (it is joined under the
+    tree's own folder, so a layout that leaves it would write elsewhere)."""
+    if '..' in value or value.startswith(('/', '\\')) or '\x00' in value:
+        raise _invalid('storage_tree_template: no ".." and no absolute path')
+    unknown = sorted({t for t in _BRACED.findall(value) if t not in TOKENS})
+    if unknown or '{' in _BRACED.sub('', value) or '}' in _BRACED.sub('', value):
+        raise _invalid(
+            f'storage_tree_template: only the tokens {", ".join(TOKENS)} are allowed',
+            list(TOKENS),
+        )
+
+
+def _checked_search(name: str, value: Any) -> None:
+    if name == 'search_languages':
+        options = search_language_options()
+        if len(set(value)) != len(value) or not set(value) <= set(options):
+            raise _invalid(
+                f'search_languages: only the codes {", ".join(options)}, each once', options
+            )
+    elif value not in get_args(SearchTranslation):
+        raise _invalid(
+            f'search_translation: {value!r} is not a choice', list(get_args(SearchTranslation))
+        )
 
 
 def _checked(name: str, value: Any) -> Any:
@@ -92,8 +169,20 @@ def _checked(name: str, value: Any) -> Any:
         raise _invalid(f'language: {value!r} is not shipped', language_options())
     if name == 'vlm_titles' and value not in get_args(VlmTitles):
         raise _invalid(f'vlm_titles: {value!r} is not a choice', list(get_args(VlmTitles)))
+    if name in ('search_languages', 'search_translation'):
+        _checked_search(name, value)
     if name == 'time_zone' and value not in zone_names():
         raise _invalid(f'time_zone: {value!r} is not a zone name this build knows')
+    if name == 'quarantine_days':
+        _in_range(name, value, QUARANTINE_DAYS)
+    if name == 'health_check_minutes':
+        _in_range(name, value, HEALTH_CHECK_MINUTES)
+    if name == 'health_check_share':
+        _in_range(name, value, HEALTH_CHECK_SHARE)
+    if name == 'storage_tree_template':
+        _checked_template(value)
+    if name == 'storage_tree' and value and store_is_bucket():
+        raise rejection(409, 'invalid_request', BUCKET_REFUSAL)
     if name == 'home_place':
         try:
             parse_place_key(value)
@@ -169,7 +258,36 @@ async def place_ref(session: AsyncSession, key: str | None) -> PlaceRef | None:
     return PlaceRef(key=key, name=found.get(parsed.geonames_id or 0, key))
 
 
-async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings:
+async def labeler_on_this_host(labeler: VlmLabeler) -> bool:
+    """Whether the endpoint of ``labeler`` runs on this host (a picture may go there). Its locality is
+    computed now, never from the listing cache; an address that is not a URL is not this host."""
+    try:
+        return on_this_host(labeler.base_url, await acompute_locality(labeler.base_url))
+    except UrlSyntaxError:
+        return False
+
+
+async def active_labeler_here() -> tuple[VlmLabeler | None, bool]:
+    """The project's active labeler, and whether it runs on this host (never for ``None``). The
+    locality is computed fresh, not from the listing cache."""
+    labeler = await active_labeler()
+    if labeler is None:
+        return None, False
+    return labeler, await labeler_on_this_host(labeler)
+
+
+async def lookup_available() -> bool:
+    """Whether "What is this?" may be offered: the bound project's active vision endpoint runs on this
+    host. False when no project is bound or no endpoint is active."""
+    if try_current_project() is None:
+        return False
+    labeler = await active_labeler()
+    return labeler is not None and await labeler_on_this_host(labeler)
+
+
+async def _wire(
+    session: AsyncSession, values: LibraryValues, *, lookup_available: bool = False
+) -> LibrarySettings:
     return LibrarySettings(
         language=values.language,
         language_options=language_options(),
@@ -179,19 +297,38 @@ async def _wire(session: AsyncSession, values: LibraryValues) -> LibrarySettings
         holiday_subdivision=values.holiday_subdivision,
         memories_enabled=values.memories_enabled,
         vlm_titles=values.vlm_titles,
+        questions=values.questions,
+        search_languages=list(values.search_languages),
+        search_language_options=search_language_options(),
+        search_translation=values.search_translation,
+        lookup_available=lookup_available,
         calendar_store_descriptions=values.calendar_store_descriptions,
         hide_low_quality=values.hide_low_quality,
         body_link=values.body_link,
         time_zone=values.time_zone,
         time_zone_options=time_zone_options(),
+        faces_enabled=values.faces_enabled,
+        faces_available=faces_enabled(),
+        quarantine=values.quarantine,
+        quarantine_days=values.quarantine_days,
+        face_regions_import=values.face_regions_import,
+        face_regions_export=values.face_regions_export,
+        storage_tree=values.storage_tree,
+        storage_tree_template=values.storage_tree_template,
+        health_check_minutes=values.health_check_minutes,
+        health_check_share=values.health_check_share,
+        video_transcript=values.video_transcript,
         revision=values.revision,
     )
 
 
 async def get_settings_wire(session: AsyncSession, project_id: uuid.UUID) -> LibrarySettings:
     """``GET {L}/settings``."""
+    available = await lookup_available()
     async with project_tx(session, project_id):
-        return await _wire(session, await read_values(session, project_id))
+        return await _wire(
+            session, await read_values(session, project_id), lookup_available=available
+        )
 
 
 async def patch_settings(
@@ -199,9 +336,12 @@ async def patch_settings(
 ) -> LibrarySettings:
     """``PATCH {L}/settings``: 422 for a value outside its choices, 409 ``revision_conflict`` when
     ``expected_revision`` is not the row's revision."""
+    available = await lookup_available()
     async with project_tx(session, project_id):
         row = await repo.get_settings(session, project_id, for_update=True)
         stored = {} if row is None else row.library
+        if body.faces_enabled and await erasure_purges.faces_purge_running(session, project_id):
+            raise rejection(409, 'in_use', people_words.PURGE_RUNNING)
         new = patched(stored, body)
         try:
             saved = await repo.put_settings(
@@ -222,4 +362,6 @@ async def patch_settings(
         ):
             # data minimisation: entries Google does not resend would keep their text for good
             await calendar_repo.clear_descriptions(session, project_id)
-        return await _wire(session, values_of(saved.library, saved.revision))
+        return await _wire(
+            session, values_of(saved.library, saved.revision), lookup_available=available
+        )

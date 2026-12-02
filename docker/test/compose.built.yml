@@ -29,6 +29,12 @@ services:
     image: op-local/openprocessor-frame-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
 
+  # Profile `video` only; a local build of docker/video-engine (`make video-engine-image`, tagged
+  # for this overlay by hand): never pulled, never pushed.
+  video-engine-0:
+    image: op-local/openprocessor-video-engine:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
+
   front:
     image: op-local/openprocessor-server:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
@@ -69,7 +75,20 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  backup-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
+      - ${VERIFY_DATA_DIR:-./verify-data}/backup/pgdata:/pgdata:ro
+      - ./compose.yml:/install/docker-compose.yml:ro
 
   jobs-beat:
     image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
@@ -117,6 +136,14 @@ services:
 
   media-transcode-worker:
     image: op-local/openprocessor-media:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+  media-analyse-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
       - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
@@ -173,6 +200,14 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 
+  probe-worker:
+    image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    volumes: !override
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
   eval-worker:
     image: op-local/openprocessor-api:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
@@ -189,6 +224,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
 
   fake-vlm:
     image: op-local/openprocessor-fake-vlm:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}

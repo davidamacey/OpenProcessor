@@ -36,9 +36,10 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_places as repo
+from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.points_of_interest import analysed_version
 
 
 if TYPE_CHECKING:
@@ -254,12 +255,15 @@ async def load(directory: Path) -> dict[str, int | str]:
 
 async def seed(session: AsyncSession, version: str) -> int:
     """Open a ``geocoder`` ledger row for every located photo (a library's job places it) that has
-    none or has one done for another version; chunked by key range, one transaction each."""
+    none or has one done for another version (the towns' version, with the points' when those are loaded:
+    :func:`src.domain.points_of_interest.analysed_version`); chunked by key range, one transaction each."""
     opened = 0
     after = 0
     async with deployment_tx(session, 'find the last photo key') as tx:
         last = await repo.max_photo_key(tx)
-        analyser = await geocoder_analyser(tx, version)
+        analyser = await geocoder_analyser(
+            tx, analysed_version(version, await points_repo.loaded_version(tx))
+        )
     while after < last:
         upto = after + repo.SEED_CHUNK
         async with deployment_tx(session, 'open place work') as tx:

@@ -22,10 +22,11 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.repos import erasure as repo
+from src.db.repos import erasure as repo, project_members
 from src.db.repos.projects import ProjectRow, get_by_id
 from src.db.session import async_session_factory, deployment_tx
 from src.services.erasure import files, kept
+from src.services.projects.membership import acting_person
 
 
 if TYPE_CHECKING:
@@ -112,6 +113,11 @@ async def plan_copies(
     session: AsyncSession, library: ProjectRow, image_ids: Iterable[uuid.UUID]
 ) -> list[Layer]:
     """Every level of copies of the library photos with ``image_ids``, shallowest first; reads only."""
+    # Copies in another person's project are not this person's to erase: a walk run for a person reaches
+    # the projects that person owns only, so erasing a photo never touches anyone else's library. The
+    # system (an account deletion, a script) names its own projects and has no set to stay inside.
+    person = acting_person()
+    owned = None if person is None else await project_members.owned_project_ids(session, person)
     frontier: dict[str, set[uuid.UUID]] = {library.slug: set(image_ids)}
     seen: set[tuple[uuid.UUID, int]] = set()
     layers: list[Layer] = []
@@ -119,7 +125,11 @@ async def plan_copies(
         found: list[tuple[str, repo.CopyRow]] = []
         for slug, wanted in frontier.items():
             for batch in _batches(sorted(wanted), LOOKUP):
-                found += [(slug, row) for row in await repo.find_copies(session, slug, batch)]
+                found += [
+                    (slug, row)
+                    for row in await repo.find_copies(session, slug, batch)
+                    if owned is None or row.project_id in owned
+                ]
         fresh = [(s, r) for s, r in found if (r.project_id, r.photo_key) not in seen]
         if not fresh:
             break

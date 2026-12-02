@@ -1,0 +1,19 @@
+# Run RQ4 (multilingual search). Make a venv outside the repository and install:
+#   python3.12 -m venv <scratch>/venvs/ch10-rq4   (the run's own venv, outside the repository)
+#   <venv>/bin/pip install torch==2.15.0 torchvision==0.29.2     # the CUDA build for the run, CPU build for a dry run
+#   <venv>/bin/pip install -r requirements-test.txt -r scripts/research/multilingual/requirements.txt
+# The photo and text vectors of both product encoders come from the repository's loaders
+# (scripts/research/utility_probe/fit.py, near_dup/encode.py, export/): set FG_MOBILECLIP_CKPT and, for a local PE
+# checkpoint, PE_CHECKPOINT, and install what scripts/research/utility_probe/requirements.txt lists
+# (open-clip-torch, timm, scikit-learn, perception_models --no-deps) beside this file's pins.
+# Docs read: https://www.sbert.net/ (multilingual training), https://huggingface.co/docs/transformers (T5, SigLIP 2).
+numpy==2.5.5
+scipy==1.18.1
+transformers==5.24.1
+sentence-transformers==6.3.0
+datasets==5.2.0
+accelerate==1.16.0
+sentencepiece==0.2.3
+openai==3.60.0
+pillow==13.0.0
+scikit-learn==1.9.1

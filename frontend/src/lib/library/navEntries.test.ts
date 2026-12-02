@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ICONS } from '$components/ui/iconRegistry';
-import {
-  filterOf,
-  libraryPathOf,
-  withoutClass,
-  withStackTerms,
-} from '$lib/library/libraryUrl';
+import { filterOf, libraryPathOf, withStackTerms } from '$lib/library/libraryUrl';
 import {
   LIBRARY_NAV_GROUPS,
   NAV_ENTRIES,
@@ -18,14 +13,18 @@ describe('the library sidebar entries', () => {
     const ids = NAV_ENTRIES.map((e) => e.id);
     expect(ids).toEqual([
       'photos',
+      'videos',
       'favourites',
       'places',
+      'folders',
       'search',
+      'locked',
       'albums',
       'smart-albums',
       'keywords',
       'recent',
       'people',
+      'sharing',
       'exclusions',
       'stacks',
       'duplicates',
@@ -33,11 +32,21 @@ describe('the library sidebar entries', () => {
       'archived',
       'trash',
       'metadata',
+      'cleanup',
+      'imports',
+      'rules',
+      'health',
+      'backup',
+      'jobs',
+      'phones',
+      'statistics',
+      'outbound',
       'things',
       'calendars',
       'events',
       'memories',
       'music',
+      'prints',
       'library-settings',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
@@ -46,6 +55,35 @@ describe('the library sidebar entries', () => {
       expect(e.icon in ICONS, e.id).toBe(true);
       expect(groups, e.id).toContain(e.group);
     }
+  });
+
+  it('lists the locked folder in the library group with the lock icon', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'locked')).toMatchObject({
+      label: 'Locked folder',
+      path: '/library/locked',
+      icon: 'lock',
+      group: 'library',
+    });
+    expect(entryOf('/library/locked')?.id).toBe('locked');
+  });
+
+  it('lists the chapter 9 screens under their groups, each owning its sub-pages', () => {
+    const where = (id: string) => NAV_ENTRIES.find((e) => e.id === id);
+    expect(where('folders')).toMatchObject({
+      path: '/library/folders',
+      group: 'library',
+    });
+    for (const id of ['cleanup', 'imports', 'rules']) {
+      expect(where(id)?.group, id).toBe('utilities');
+      expect(entryOf(`/library/${id}/x`)?.id, id).toBe(id);
+    }
+    for (const id of ['health', 'backup', 'jobs', 'phones', 'statistics', 'outbound']) {
+      expect(where(id)?.group, id).toBe('server');
+      expect(entryOf(`/library/${id}`)?.id, id).toBe(id);
+    }
+    expect(where('outbound')?.label).toBe('What leaves this host');
+    expect(where('backup')).toMatchObject({ label: 'Backup', path: '/library/backup' });
+    expect(entryOf('/library/folders/2019/summer')?.id).toBe('folders');
   });
 
   it('has the curate group between people and utilities', () => {
@@ -71,6 +109,18 @@ describe('the library sidebar entries', () => {
     expect(entryOf('/library/music')?.id).toBe('music');
   });
 
+  it('lists Prints and books under Create, and a document page belongs to it', () => {
+    const entry = NAV_ENTRIES.find((e) => e.id === 'prints');
+    expect(entry).toMatchObject({
+      label: 'Prints and books',
+      path: '/library/prints',
+      group: 'create',
+    });
+    expect(entryOf('/library/prints')?.id).toBe('prints');
+    expect(entryOf('/library/prints/p1')?.id).toBe('prints');
+    expect(entryOf('/library/calendars')?.id).toBe('calendars');
+  });
+
   it('marks the entry whose path is the longest prefix of the page', () => {
     expect(entryOf('/library')?.id).toBe('photos');
     expect(entryOf('/library/albums')?.id).toBe('albums');
@@ -93,15 +143,11 @@ describe('the library sidebar entries', () => {
     expect(libraryPathOf('/p/holiday/workspace')).toBeNull();
   });
 
-  it('reads the classes a list is narrowed to from the URL, and takes one out', () => {
+  it('reads the classes a list is narrowed to from the URL', () => {
     const url = new URL('http://x/p/h/library?class=widget&class=gadget&q=1');
     expect(filterOf(url).class_name).toEqual(['widget', 'gadget']);
     expect(filterOf(new URL('http://x/p/h/library')).class_name).toBeNull();
     expect(filterOf(url).visibility).toBe('default');
-    expect(withoutClass(url, 'widget')).toBe('/p/h/library?q=1&class=gadget');
-    expect(withoutClass(new URL('http://x/p/h/library?class=widget'), 'widget')).toBe(
-      '/p/h/library',
-    );
   });
 
   it('reads the stack and quality terms from the URL, and leaves them out when absent', () => {

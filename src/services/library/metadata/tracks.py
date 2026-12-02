@@ -270,7 +270,7 @@ def _card(row: Mapping[str, Any]) -> TrackCard:
         end_utc=_iso_z(row['end_utc']),
         n_points=row['n_points'],
         bbox=[row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']],
-        video_id=None if row['video_id'] is None else str(row['video_id']),
+        image_id=None if row['image_id'] is None else str(row['image_id']),
     )
 
 
@@ -383,21 +383,21 @@ async def list_videos(session: AsyncSession, project_id: uuid.UUID, query: PageQ
         total = (
             Total(carried['total'], carried['total_capped'], carried['total_unknown'])
             if carried
-            else await video_total(session, project_id, view.videos, view.params)
+            else await video_total(session, project_id, view.on('v.photo_key'), view.params)
         )
         rows = await videos_page(
             session,
             project_id,
             after=None if state is None else state.after,
             limit=query.limit + 1,
-            view=view.videos,
+            view=view.on('v.photo_key'),
             view_params=view.params,
         )
     kept, next_cursor = split_rows(rows, VIDEO_SORT, query.limit, total.as_wire())
     return Videos(
         videos=[
             VideoRow(
-                video_id=str(r['video_id']),
+                image_id=str(r['image_id']),
                 file_name=PurePosixPath(r['path']).name,
                 taken_local=r['taken_local'],
                 duration_s=r['duration_s'],

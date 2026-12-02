@@ -32,7 +32,6 @@ source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
-source "${SCRIPT_DIR}/lib/cropwright_auth.sh"
 source "${SCRIPT_DIR}/lib/api_ready.sh"
 
 # Installer plan section 5.1: every compose call goes through dc(), which
@@ -207,8 +206,8 @@ load_cli_gpu_lib() {
     source "${SCRIPT_DIR}/lib/cli_gpu.sh"
 }
 
-load_cli_db_lib() {
-    source "${SCRIPT_DIR}/lib/cli_db.sh"
+load_cli_backup_lib() {
+    source "${SCRIPT_DIR}/lib/cli_backup.sh"
 }
 
 # =============================================================================
@@ -443,6 +442,10 @@ main() {
             load_cli_core_lib
             cmd_ocr "$@"
             ;;
+        user)
+            load_cli_core_lib
+            cmd_user "$@"
+            ;;
         places)
             load_cli_core_lib
             cmd_places "$@"
@@ -451,9 +454,13 @@ main() {
             load_cli_core_lib
             cmd_identity_text "$@"
             ;;
+        backup)
+            load_cli_backup_lib
+            cmd_backup "$@"
+            ;;
         db)
-            load_cli_db_lib
-            cmd_db "$@"
+            log_error "Unknown command: db. The library backup moved: use 'openprocessor backup now' and 'openprocessor backup restore'"
+            exit 1
             ;;
         clean)
             load_cli_dev_lib
@@ -473,10 +480,6 @@ main() {
         config)
             load_cli_core_lib
             cmd_config "$@"
-            ;;
-        cropwright)
-            load_cli_core_lib
-            cmd_cropwright "$@"
             ;;
         gpu)
             load_cli_gpu_lib

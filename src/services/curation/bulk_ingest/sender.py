@@ -8,7 +8,7 @@ on every ``api`` worker process rather than only the one that owns the run.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 from prometheus_client.parser import text_string_to_metric_families
@@ -20,11 +20,22 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from src.services.curation.bulk_ingest.limits import BATCH_REQUEST_TIMEOUT_S, MAX_SENDER_CONNECTIONS
+from src.core.logging import get_logger
+from src.services.curation.bulk_ingest.limits import (
+    BATCH_REQUEST_TIMEOUT_S,
+    MAX_SENDER_CONNECTIONS,
+    metrics_url as default_metrics_url,
+)
 from src.services.curation.bulk_ingest.object_store import ObjectRef
+from src.tasks.runtime.job_keys import authorization_header
+
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 _STAGE_METRIC = 'op_pipeline_stage_seconds'
+logger = get_logger(__name__)
 
 
 #: Attempts at one batch the route answers with a retryable 503 (``database_busy``, Triton
@@ -98,9 +109,9 @@ class BatchSender(Protocol):
 
     async def post_batch(self, paths: list[str], *, source: str, run_id: str) -> dict[str, Any]: ...
 
-    async def stage_seconds(self) -> dict[str, float]:
-        """Cumulative pipeline seconds per stage over all API workers (empty when
-        unreadable)."""
+    async def stage_seconds(self) -> dict[str, float] | None:
+        """Cumulative pipeline seconds per stage over all API workers; ``None`` when the
+        metrics cannot be read (an outage, not "no stages")."""
         ...
 
 
@@ -110,8 +121,17 @@ class HttpBatchSender:
     process; the route enforces the project binding, the source roots and the
     per-request size cap exactly as for any other client."""
 
-    def __init__(self, client: httpx.AsyncClient, *, api_prefix: str, project: str) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        api_prefix: str,
+        project: str,
+        metrics_url: str | None = None,
+    ) -> None:
         self._client = client
+        # The front refuses /metrics on its public port; the stage timers live in the Python app.
+        self._metrics_url = metrics_url or default_metrics_url()
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/batch'
 
     def _request_body(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
@@ -168,12 +188,15 @@ class HttpBatchSender:
         body: dict[str, Any] = resp.json()
         return self._answer(body, paths)
 
-    async def stage_seconds(self) -> dict[str, float]:
+    async def stage_seconds(self) -> dict[str, float] | None:
         try:
-            resp = await self._client.get('/metrics', timeout=30.0)
+            resp = await self._client.get(self._metrics_url, timeout=30.0)
             resp.raise_for_status()
-        except httpx.HTTPError:
-            return {}
+        except httpx.HTTPError as exc:
+            logger.warning(
+                'stage_timings_unavailable', url=self._metrics_url, error=type(exc).__name__
+            )
+            return None
         totals: dict[str, float] = {}
         for family in text_string_to_metric_families(resp.text):
             for sample in family.samples:
@@ -190,8 +213,15 @@ class ObjectBatchSender(HttpBatchSender):
     route may store an object under the etag it actually fetched, so each result is
     matched back to the reference the run sent by bucket and key."""
 
-    def __init__(self, client: httpx.AsyncClient, *, api_prefix: str, project: str) -> None:
-        super().__init__(client, api_prefix=api_prefix, project=project)
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        api_prefix: str,
+        project: str,
+        metrics_url: str | None = None,
+    ) -> None:
+        super().__init__(client, api_prefix=api_prefix, project=project, metrics_url=metrics_url)
         self._batch_url = f'{api_prefix}/projects/{project}/ingest/objects'
 
     def _request_body(self, paths: list[str], source: str, run_id: str) -> dict[str, Any]:
@@ -238,9 +268,23 @@ class ObjectBatchSender(HttpBatchSender):
         return body
 
 
+class JobKeyAuth(httpx.Auth):
+    """Every request of the run carries its job's current API key, and a request made outside a job that
+    holds one is refused before it is sent (httpx custom authentication schemes,
+    https://www.python-httpx.org/advanced/authentication/#custom-authentication-schemes)."""
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response, None]:
+        request.headers.update(authorization_header())
+        yield request
+
+
 def make_client(base_url: str) -> httpx.AsyncClient:
+    """A client of the run's job: every request carries the job's API key (``bulk_ingest_run`` has
+    ``api_scopes``), and a client made outside a job refuses to send."""
     return httpx.AsyncClient(
-        base_url=base_url, limits=httpx.Limits(max_connections=MAX_SENDER_CONNECTIONS)
+        base_url=base_url,
+        limits=httpx.Limits(max_connections=MAX_SENDER_CONNECTIONS),
+        auth=JobKeyAuth(),
     )
 
 

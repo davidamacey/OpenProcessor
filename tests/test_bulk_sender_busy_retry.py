@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from src.services.curation.bulk_ingest import sender as sender_mod
 from src.services.curation.bulk_ingest.sender import BatchRequestError, HttpBatchSender
@@ -179,3 +180,39 @@ async def test_an_api_restart_under_a_batch_is_survived() -> None:
     )
     assert body == {'results': []}
     assert not answers
+
+
+STAGE_TEXT = (
+    '# TYPE op_pipeline_stage_seconds histogram\nop_pipeline_stage_seconds_sum{stage="embed"} 4.5\n'
+)
+
+
+async def test_stage_seconds_reads_the_python_app_metrics_url_not_the_front() -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        if req.url.host == 'api-py':
+            return httpx.Response(200, text=STAGE_TEXT)
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url='http://api:8000')
+    sender = HttpBatchSender(
+        client, api_prefix='/curation', project='p', metrics_url='http://api-py:4613/metrics'
+    )
+    assert await sender.stage_seconds() == {'embed': 4.5}
+    assert seen == ['http://api-py:4613/metrics']
+
+
+async def test_stage_seconds_failure_is_unavailable_and_logged() -> None:
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url='http://api:8000')
+    sender = HttpBatchSender(
+        client, api_prefix='/curation', project='p', metrics_url='http://api-py:4613/metrics'
+    )
+    with capture_logs() as logs:
+        assert await sender.stage_seconds() is None
+    assert [e['event'] for e in logs] == ['stage_timings_unavailable']
+    assert logs[0]['url'] == 'http://api-py:4613/metrics'

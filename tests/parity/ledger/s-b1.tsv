@@ -1,0 +1,5 @@
+# Lane B1 (chapter S): FAISS in the API image is the CPU build, so the Python ceiling of faiss-gpu-cu12 no longer applies to it.
+tests/test_base_image_pins.py::test_the_api_image_stays_below_the_python_that_faiss_gpu_supports	gone: the API image installs faiss-cpu (requirements.txt), which has no Python ceiling; the test said to drop itself when faiss-gpu-cu12 left the runtime set
+tests/test_dockerfile_hygiene.py::test_evaluator_image_copies_every_scripts_file_it_imports	python: tests/test_dockerfile_hygiene.py::test_ml_image_copies_every_scripts_file_it_imports
+tests/test_dockerfile_hygiene.py::test_evaluator_target_takes_only_the_evaluator_delta	python: tests/test_dockerfile_hygiene.py::test_ml_target_takes_only_the_bakeoff_delta_and_starts_nothing_itself
+tests/test_dockerfile_hygiene.py::test_extra_dependency_stages_install_under_the_runtime_freeze	python: tests/test_dockerfile_hygiene.py::test_extra_dependency_stages_install_under_their_parents_freeze

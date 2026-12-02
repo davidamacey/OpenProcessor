@@ -14,13 +14,13 @@ if TYPE_CHECKING:
     import pytest
 
 START = dt.datetime(2023, 10, 10, 12, 0, tzinfo=dt.UTC)
-VIDEO_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
+IMAGE_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
 
 
 def video_row(**over: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         'video_key': 1,
-        'video_id': VIDEO_ID,
+        'image_id': IMAGE_ID,
         'path': 'source/phone/IMG_0001.MOV',
         'source_state': 'present',
         'size_bytes': 450_000_000,
@@ -98,10 +98,10 @@ class World:
 
 def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     """Replace the reads of the detail and track services by ``world``."""
-    from src.db.repos import library_video_reads as reads
+    from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
     from src.services.library.video import detail, track
 
-    async def video_by_id(*_a: Any) -> dict[str, Any] | None:
+    async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         world.calls.append('video')
         return world.video
 
@@ -122,7 +122,11 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         world.calls.append('scope')
         return SimpleNamespace(location_policy=world.policy)
 
-    monkeypatch.setattr(reads, 'video_by_id', video_by_id)
+    async def analysis_row(*_a: Any) -> Any:
+        return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
+
+    monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
+    monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
     monkeypatch.setattr(reads, 'covering_tracks', covering_tracks)
     monkeypatch.setattr(reads, 'track_points', track_points)

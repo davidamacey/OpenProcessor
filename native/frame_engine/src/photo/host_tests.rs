@@ -243,10 +243,36 @@ fn twelve_bit_jpeg() -> Bytes {
 }
 
 #[test]
+fn content_of_a_switched_off_decoder_is_refused_whatever_the_file_is_named() {
+    let svg =
+        Bytes::from_static(b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"/>");
+    let decide = |setting: &str| {
+        source::decide(
+            &svg,
+            route(&svg, 0.0, 100.0),
+            100.0,
+            &op_config::formats::decoders_of_setting(Some(setting)).unwrap(),
+            &[],
+            |_| vec![640],
+        )
+        .map(|s| s.decode_route)
+    };
+    assert_eq!(decide(".jpg,.png").err(), Some("decoder"));
+    assert!(decide(".jpg,.svg").is_ok());
+}
+
+#[test]
 fn every_decode_route_of_the_contract_is_one_the_source_decides() {
     let decide = |image: &Bytes, lo: f64| {
-        source::decide(image, route(image, lo, 100.0), 100.0, &[], |_| vec![640])
-            .map(|s| s.decode_route)
+        source::decide(
+            image,
+            route(image, lo, 100.0),
+            100.0,
+            &op_config::formats::decoders_of_setting(None).unwrap(),
+            &[],
+            |_| vec![640],
+        )
+        .map(|s| s.decode_route)
     };
     for name in &contract().decode_routes {
         let got = match name.as_str() {

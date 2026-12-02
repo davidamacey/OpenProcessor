@@ -80,6 +80,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.lib import api_auth
 from src.config import get_curation_config
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
@@ -114,6 +115,8 @@ class UploadConfig:
     limit: int | None = None
     # Set from the server's served settings (:func:`direct_upload_served`), never by a flag.
     direct: bool = False
+    # The person's key header: sent to the API only, never to a signed store URL (a different host).
+    api_headers: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -153,12 +156,14 @@ def map_identifier(path: Path, path_map: tuple[str, str] | None) -> str:
     return f'{remote}{rel}' if remote.endswith('/') else f'{remote}/{rel}'
 
 
-async def direct_upload_served(client: httpx.AsyncClient, api_base: str) -> bool:
+async def direct_upload_served(
+    client: httpx.AsyncClient, api_base: str, headers: dict[str, str] | None = None
+) -> bool:
     """Whether the server signs direct uploads (``upload.direct`` of ``GET /ingest/config``).
 
     Raises :class:`httpx.HTTPError` when the settings cannot be read.
     """
-    resp = await client.get(f'{api_base}/ingest/config', timeout=60.0)
+    resp = await client.get(f'{api_base}/ingest/config', headers=headers, timeout=60.0)
     resp.raise_for_status()
     return bool((resp.json().get('upload') or {}).get('direct'))
 
@@ -259,6 +264,7 @@ class UploadRunner:
             resp = await self.client.post(
                 f'{self.cfg.api_base}/ingest/path_lookup',
                 json={'image_paths': ids},
+                headers=self.cfg.api_headers,
                 timeout=60.0,
             )
             resp.raise_for_status()
@@ -314,6 +320,7 @@ class UploadRunner:
                 f'{self.cfg.api_base}/ingest/upload',
                 files=files,
                 data=form,
+                headers=self.cfg.api_headers,
                 timeout=self.cfg.request_timeout_s,
             ),
         )
@@ -334,6 +341,7 @@ class UploadRunner:
                 self.client.post,
                 f'{self.cfg.api_base}/uploads/direct',
                 json={'files': wanted},
+                headers=self.cfg.api_headers,
                 timeout=self.cfg.request_timeout_s,
             ),
         )
@@ -356,6 +364,7 @@ class UploadRunner:
                 self.client.post,
                 f'{self.cfg.api_base}/uploads/direct/{signed["upload_id"]}/finish',
                 json={'files': sent, 'source': self.cfg.source},
+                headers=self.cfg.api_headers,
                 timeout=self.cfg.request_timeout_s,
             ),
         )
@@ -565,6 +574,7 @@ def build_parser() -> argparse.ArgumentParser:
         help='Curation API mount including the api prefix (no trailing slash); '
         'requests go to <api-base>/projects/<--project>/...',
     )
+    api_auth.add_api_key_argument(p)
     p.add_argument('--source', default='upload', help='Provenance tag for every image')
     p.add_argument('--batch-size', type=int, default=32, help=f'Images per upload (<= {MAX_BATCH})')
     p.add_argument('--reader-threads', type=int, default=16)
@@ -619,11 +629,12 @@ async def _async_main(args: argparse.Namespace) -> int:
         progress_file=args.progress_file,
         failed_log=args.failed_log,
         limit=args.limit,
+        api_headers=api_auth.headers_for(args.api_base, args),
     )
     paths = iter_image_paths(args.root, extensions, workers=args.walk_workers)
     async with httpx.AsyncClient() as client:
         try:
-            cfg.direct = await direct_upload_served(client, cfg.api_base)
+            cfg.direct = await direct_upload_served(client, cfg.api_base, cfg.api_headers)
         except httpx.HTTPError as exc:
             logger.error('cannot read the server upload settings: %s', type(exc).__name__)
             return 1

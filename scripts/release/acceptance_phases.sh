@@ -540,7 +540,16 @@ ph_metrics() {
         label=other
         ev "note: ${total} projects exceed the ${METRICS_MAX_PROJECT_LABELS} metric labels; accepting project=\"other\" for ${SLUG}"
     fi
-    api GET /metrics; expect 200
+    # the front refuses /metrics on the public port; the series live on the Python app's own endpoint
+    api GET /metrics; expect 404
+    ev "public /metrics -> 404 (the front keeps it off the public port)"
+    if [[ -z "$API_METRICS_URL" ]]; then
+        ev "SKIP-PART: no --api-metrics-url; the op_* series on the Python app's metrics are not checked"
+        return 0
+    fi
+    BODY="$WORKDIR/api.metrics"
+    curl -sS --max-time "$HTTP_TIMEOUT" -o "$BODY" "$API_METRICS_URL" 2>>"$WORKDIR/curl.err" \
+        || fail "cannot read the API metrics at ${API_METRICS_URL}"
     for m in op_ingest_images_total op_queue_depth; do
         grep -q "^${m}" "$BODY" || missing+=("$m")
     done

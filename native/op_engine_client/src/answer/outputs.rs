@@ -72,7 +72,8 @@ pub struct Regions {
     pub counts: Vec<i32>,
 }
 
-/// `signals`: the five integers of the photo's quality picture, at a long edge of at most 2048 px.
+/// `signals`: the five integers of the photo's quality picture, at a long edge of at most 2048 px,
+/// and the pixels of that picture in each of the eleven basic colours.
 /// A sharpness and an exposure follow from them (the reduction is the reader's, not the engine's):
 /// sharpness is `(pixels * squares - sum^2) / pixels^2` (0.0 under 2 pixels on a side), and the
 /// photo is badly exposed when `max(dark, bright) / pixels` is above 0.25.
@@ -88,6 +89,8 @@ pub struct QualitySums {
     pub dark: i64,
     /// Pixels whose grey value is at least 250.
     pub bright: i64,
+    /// Pixels of each basic colour, in the order of `src/domain/colours.py`.
+    pub colours: [i64; 11],
 }
 
 /// `faces`: boxes and five landmarks each, in pixels of the oriented frame, best score first.
@@ -168,7 +171,7 @@ const OCR: [&str; 6] = [
     "ocr_det_scores",
     "ocr_overflow",
 ];
-const SIGNALS: [&str; 1] = ["quality_sums"];
+const SIGNALS: [&str; 2] = ["quality_sums", "colour_counts"];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
 /// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:
@@ -293,16 +296,24 @@ fn read_regions(t: &Outputs<'_>) -> Result<Regions, AnswerError> {
 
 fn read_quality(t: &Outputs<'_>) -> Result<QualitySums, AnswerError> {
     let rows = t.rows::<i64, 5>("quality_sums")?;
-    match rows.as_slice() {
-        [[pixels, laplacian_sum, laplacian_squares, dark, bright]] => Ok(QualitySums {
-            pixels: *pixels,
-            laplacian_sum: *laplacian_sum,
-            laplacian_squares: *laplacian_squares,
-            dark: *dark,
-            bright: *bright,
-        }),
-        other => Err(AnswerError::Shape {
+    let colours = t.rows::<i64, 11>("colour_counts")?;
+    match (rows.as_slice(), colours.as_slice()) {
+        ([[pixels, laplacian_sum, laplacian_squares, dark, bright]], [colours]) => {
+            Ok(QualitySums {
+                pixels: *pixels,
+                laplacian_sum: *laplacian_sum,
+                laplacian_squares: *laplacian_squares,
+                dark: *dark,
+                bright: *bright,
+                colours: *colours,
+            })
+        }
+        (other, _) if other.len() != 1 => Err(AnswerError::Shape {
             name: "quality_sums",
+            detail: format!("{} rows, expected 1", other.len()),
+        }),
+        (_, other) => Err(AnswerError::Shape {
+            name: "colour_counts",
             detail: format!("{} rows, expected 1", other.len()),
         }),
     }

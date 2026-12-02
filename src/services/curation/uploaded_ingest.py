@@ -3,7 +3,9 @@
 The front has already read, hashed and size-checked every photo; this flow keeps them in the
 durable store (one ``keep`` call, the front names each file by its content), runs the ingest flow
 on the kept files (:func:`~src.services.curation.upload_ingest.ingest_landed`) and answers one result
-per photo in the order they were sent. A photo the front could not keep fails alone; a front that
+per photo in the order they were sent. A kept video (by its extension) is registered as a library item
+instead (:func:`~src.services.library.video.uploads.register_landed_videos`): the photo engine never
+sees it. A photo the front could not keep fails alone; a front that
 cannot answer, an engine that is not ready or a busy database make the whole request retryable
 (503 with ``Retry-After``, nothing of it stored in the library).
 
@@ -16,13 +18,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients import photo_path
-from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
+from src.clients import photo_path, photo_path_keys
+from src.clients.photo_path_errors import PhotoPathError, PhotoPathUnavailableError
+from src.config.project_context import current_project_id
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from src.services.accounts import quota
+from src.services.curation.ingest_models import BatchIngestResult, IngestResult
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.upload_ingest import ingest_landed
+from src.services.library.video.uploads import (
+    LandedVideo,
+    is_video,
+    register_landed_videos,
+    with_results,
+)
 
 
 if TYPE_CHECKING:
@@ -64,17 +74,21 @@ def _merge(
     kept_at: dict[int, int],
     kept_batch: BatchIngestResult | None,
     failures: dict[int, IngestResult],
+    videos: dict[int, IngestResult],
 ) -> BatchIngestResult:
-    """One result per photo in request order: the ingest results of the kept photos and the
-    failures of the others; the totals are the ingest totals plus the photos that were not kept."""
+    """One result per photo in request order: the ingest results of the kept photos, the registration
+    results of the kept videos and the failures of the others; the totals are the ingest totals plus
+    the videos and the photos that were not kept."""
     results: list[IngestResult] = []
     for position in range(len(request.photos)):
         if position in failures:
             results.append(failures[position])
+        elif position in videos:
+            results.append(videos[position])
         else:
             assert kept_batch is not None  # a photo that was kept has a batch
             results.append(kept_batch.results[kept_at[position]])
-    summary = IngestSummary() if kept_batch is None else kept_batch.summary.model_copy()
+    summary = with_results(kept_batch, list(videos.values())).summary
     summary.failed += len(failures)
     status: Literal['success', 'partial', 'error']
     if summary.failed == 0:
@@ -101,17 +115,25 @@ async def ingest_uploaded(
     ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
     records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
 
+    The owner's quota is checked first: a batch that would pass it is refused whole (413 ``quota_exceeded``,
+    :class:`~src.services.accounts.AccountRefusalError`) and nothing is kept. Every landed byte counts there, a
+    repeat of a stored photo too: the check cannot know which are repeats. The guarantee is the check of each
+    photo in the transaction that stores it (:func:`src.services.accounts.quota.admit`).
+
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
     """
     refused = refused or {}
     live = [p for position, p in enumerate(request.photos) if position not in refused]
+    if live:
+        await quota.precheck_project(current_project_id(), sum(p.size for p in live))
     kept = await _keep(request, live) if live else []
     files: list[PhotoFile] = []
     paths: list[str] = []
     identifiers: list[str | None] = []
     metadata: list[dict[str, Any] | None] = []
     kept_at: dict[int, int] = {}
+    landed_videos: dict[int, LandedVideo] = {}
     failures: dict[int, IngestResult] = dict(refused)
     outcomes = iter(kept)
     for position, photo in enumerate(request.photos):
@@ -121,6 +143,13 @@ async def ingest_uploaded(
         if isinstance(outcome, PhotoPathError):
             failures[position] = _keep_failure(photo, outcome)
             continue
+        if is_video(photo.extension):
+            landed_videos[position] = LandedVideo(
+                outcome.key,
+                photo.identifier if identifiers_of is None else identifiers_of[position],
+                ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
+            )
+            continue
         kept_at[position] = len(files)
         files.append(
             PhotoFile(
@@ -128,7 +157,7 @@ async def ingest_uploaded(
                 content=ContentRef(size=photo.size, imohash=photo.imohash, sha256=photo.sha256),
             )
         )
-        paths.append(photo_path.kept_location(outcome.key))
+        paths.append(photo_path_keys.kept_location(outcome.key))
         identifiers.append(photo.identifier if identifiers_of is None else identifiers_of[position])
         metadata.append(None if client_metadata_of is None else client_metadata_of[position])
 
@@ -144,4 +173,11 @@ async def ingest_uploaded(
             run_id=request.run_id,
             client_metadata=metadata if client_metadata_of is not None else None,
         )
-    return _merge(request, kept_at, batch, failures)
+    registered = (
+        await register_landed_videos(list(landed_videos.values()), source=request.source)
+        if landed_videos
+        else []
+    )
+    return _merge(
+        request, kept_at, batch, failures, dict(zip(landed_videos, registered, strict=True))
+    )

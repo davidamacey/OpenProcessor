@@ -293,6 +293,8 @@ The login, the bind rules, `OP_UI_BIND_ADDRESS` and `OP_GATEWAY_SUBPATHS` are in
 [Security and network exposure](docs-site/docs/deployment/security.mdx#lan-access-from-the-one-line-installer);
 the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports to the public internet; use a reverse proxy with authentication for remote access.
 
+To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
+
 ### Control-plane-only mode (removed in 0.7.0)
 
 `--control-plane-only` (and `OP_CONTROL_PLANE_ONLY`) no longer exists. Every service needs its
@@ -351,14 +353,45 @@ too, as libpq does. A mode the server cannot honour, an unreadable roots file, o
 not supported yet. The Python processes hand `OP_DB_SSLMODE` to libpq, which reads its roots from
 `PGSSLROOTCERT` or `~/.postgresql/root.crt` and ignores `OP_DB_SSLROOTCERT`.
 
-**Backup and restore.** `./openprocessor db backup [--out DIR]` writes a `pg_dump` custom-format
-dump to `OP_DB_BACKUP_DIR` (default `./db-backups`; point it at a disk other than the
-PostgreSQL volume's). `OP_DB_BACKUP_INTERVAL_H` makes the periodic worker take one on a schedule.
-`./openprocessor db restore <file> [--yes]` stops the apps, replaces the database, applies any
-newer migrations (a dump from an older schema is upgraded), clears the event table (its cursors
-belong to the old transaction counter) and restarts the stack. The recovery point is the last dump; there
-is no point-in-time recovery in 0.7.0. The dump holds the whole record (projects, photos, items, labels, clusters,
-vectors, recognised text).
+**Library backup.** `./openprocessor backup` copies the library to places you choose, with
+[restic](https://restic.readthedocs.io/en/stable/) (encrypted, deduplicated, one repository per place). The installer
+makes the default place `local`, a folder at `OP_BACKUP_DIR` (default `./library-backup`; point it at a disk other
+than the PostgreSQL volume's), and prints the recovery sheet. The Backup page of the web app sets the schedule,
+retention and what is included; the server's terminal does what the page cannot (credentials never cross the API):
+
+```bash
+./openprocessor backup init                       # the default place and the recovery sheet (safe to repeat)
+./openprocessor backup target add NAME --repository s3:HOST/BUCKET [--create]   # asks for the passwords on the terminal
+./openprocessor backup now|verify|list [--target NAME] [--offline]
+./openprocessor backup restore <run id|latest> [--target NAME] [--yes] [--offline [--fresh]]
+./openprocessor backup recovery-sheet
+./openprocessor backup maintenance status|resume
+```
+
+`--offline` is for a stopped stack and is refused while the API answers (one runner only). A restore builds the
+chosen copy beside the live database, then swaps the two; the old database is kept until you discard it or undo the
+restore. Every upgrade takes a restore point first and stops without changing anything when it fails. The recovery
+point is the copy you pick; there is no point-in-time recovery in 0.7.0.
+
+*Copied by default:* the database (projects, photos, claims, labels, clusters, vectors, faces, recognised text,
+configuration), the state files (dataset imports, uploads of workspace projects, training runs, bake-off results) and the
+promoted models' ONNX files. *Copied when you switch it on:* uploaded originals, folders of originals you name, the
+`.env` and compose files. *Never copied:* `secrets/` (you keep it: the recovery sheet lists the files), thumbnails, previews
+and crops (made again on a view), prepared video versions, exported zips and print files (made again by their jobs),
+`events`, TensorRT engines, Valkey and monitoring data. Photos in a bucket store are checked for presence, not copied;
+turn on the bucket's versioning and replication.
+
+**The 3-2-1 rule** (three copies, two kinds of media, one off site; stated on the Immich
+[backup page](https://docs.immich.app/administration/backup-and-restore)) applies to your photo folders too, which the
+product reads and never writes: back them up with your own tool. Phone to folder: a sync app (for example Syncthing or
+your phone's own folder sync) that writes into a folder the library imports from, so the phone is copy one and the folder
+copy two.
+
+**A new machine.** Keep a copy of `secrets/` and `.env` off the server (the recovery sheet says which files). Put them
+in the new install folder, mount the disk or bucket, install, then `./openprocessor backup target add NAME --repository
+URL` for any place other than `local`, and `./openprocessor backup restore latest --offline --fresh [--target NAME]`. A password lost is
+data lost ([restic encryption](https://restic.readthedocs.io/en/stable/070_encryption.html)). Hosts that share the
+state volume over a network file system may see maintenance mode a second late: keep the volume on the host that restores.
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
@@ -368,7 +401,7 @@ single-host (it needs the local Docker socket).
 **Upgrades are stop-the-world in 0.7.0:** old and new processes never run together, and
 `./openprocessor upgrade` stops everything first. A later release is planned to write its migrations as
 expand-then-contract so that a rolling upgrade becomes possible. A PostgreSQL major version moves only
-with a release, through `db backup` and `db restore`.
+with a release, through `backup now` and `backup restore`.
 
 **Things to know.** Messages for a queue whose profile never started stay in Valkey after the
 reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. A user of the GPU-arbiter overlay
@@ -470,6 +503,7 @@ directory created. Run `./openprocessor help` for the list.
 | `models install [--only GROUP]` / `models repair` | export and load model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`; the `pe` group builds the frame, crop and text encoders); skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date (every engine stamp in `.install/precision.tsv` must match the GPU architecture and the exported ONNX, when the ONNX is present) and re-runs failed ones; engines already in `models/` are loaded into Triton and adopted if it accepts them, and only a missing, stale or refused engine is rebuilt (a GPU profile change alone does not rebuild); an unreachable Triton stops the run instead of rebuilding. An engine adopted without its ONNX is stamped with hash `-`; the first run that finds the ONNX and the model READY pins the real hash (the engine is kept, later ONNX changes rebuild it). Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). First it restores the `max_batch_size` of a uint8 engine config (faces, PaddleOCR) to the value in its `config.pbtxt.backup`, which an install made before the 0.7.0 fix may have raised so that Triton leaves the model UNAVAILABLE and text profiles answer 422 `ocr_model_not_ready`; the installer's upgrade does the same, with `--skip-models` too. Restart Triton afterwards (`./openprocessor restart triton-server`) if the model stays unloaded |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
 | `identity-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of text on objects of one project; `--yes` requires the library's own mode `off` and an active region profile that marks identity text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-text-on-objects)) |
+| `user service-keys [--rotate] [--service NAME]` | make or rotate the API keys of the services that call the API (the detection worker and the VLM worker), in the API image, into `secrets/service_keys/<name>`; the installer makes the files empty first so Docker never creates a directory there. Restart the service after its key changed |
 | `ocr purge [--dry-run] [--yes]` | report or delete every line in the core text index (`visual_search_ocr`); curation projects keep their text in their own indexes, which project delete removes (see [SECURITY.md](SECURITY.md#stored-recognized-text)) |
 | `places install [--force]` | fetch the GeoNames place names (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo` and the country boundaries `shapes_all_low` from download.geonames.org, licence CC BY 4.0, credited in [ATTRIBUTION.md](ATTRIBUTION.md)) and load them into the database, in the API image. The boundaries name the country of a photo that is far from every town (Antarctica, Greenland's ice, the outback). A database that holds towns but no boundaries (an install from before they were added) counts as not loaded, so one `places install` without `--force` brings them in and places the library again. The installer runs it once after the stack is healthy; a data set that is already loaded is left alone unless `--force`. Without it no photo gets a place name: `GET {library}` serves `places_data_set` as `null` until a data set is loaded. On a host with no network the installer warns `places: not loaded` and finishes; run the command later from a host that has network access |
 | `export <model>` / `download <model>` | export to TensorRT / download weights. Targets include `all`, `essential`, `status`; `export` also takes `yolo`, `scrfd`, `arcface`, `clip-image`, `clip-text`, `ocr`; `download` also takes `ocr` |
@@ -734,10 +768,15 @@ version cannot upgrade in place; export your datasets and import them" and exits
 backs up or stops anything. Export the datasets of the old install and import them into a new one.
 A move between two 0.6.x releases and a re-run of the same version are not affected.
 
+The restore point the upgrade takes is made by the `backup` command of the install being upgraded. Every
+release that can upgrade in place (0.7.0 and later) has it. A release whose command line has no `backup` would
+stop at that step before changing anything; no such release exists from 0.7.0, and the 0.6.x installs are the
+export-and-import case above.
+
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
 different version (release files and `.env`; it does not restore data). The upgrade itself
-dumps the database first (`./openprocessor db backup`, into `db-backups/`; a postgres that is not running, also after `openprocessor stop`, is
-started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when the dump fails.
+takes a restore point first (`./openprocessor backup now`, or `--offline` when the API is down; a postgres that is not running, also after `openprocessor stop`, is
+started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the
@@ -776,6 +815,15 @@ rm -rf models/*/1/model.plan
 rm -rf .env docker-compose.local.yml
 rm -rf cache/ logs/ outputs/ test_results/
 ```
+
+---
+
+## Scripts and your API key
+
+The command-line scripts that call the API (the library importers, the upload and bulk-ingest tools, the labelled-dataset
+import, the validation loaders and the evaluation kits) send your API key as `Authorization: Bearer`. Set it once in the
+shell, `export OP_API_KEY=<your key>` (or pass `--api-key`, which shows in the process list). A script without a key stops and
+names both ways. A plain `http://` address that is not this machine is refused unless you pass `--allow-insecure-http`.
 
 ---
 

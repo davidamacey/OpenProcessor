@@ -153,6 +153,14 @@ failures of a request body are the standard FastAPI `422` list.
 | `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), an OpenSearch outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
 | `504` | `test_timeout` |
 
+**An uploaded `.pt` is checked twice.** `POST /models/upload` and `POST /models/{model_name}/export` answer
+`400` for a file that is too small or too large or is not a zip archive with one `data.pkl` member (the standard
+library check, in the API). The restricted load (`torch.load(weights_only=True)` and the Ultralytics class
+allow-list) is the first step of the `model_export` job in the export image: a file that is not a YOLO detection model,
+or that names a class outside the allow-list, answers as a failed job (`error_code` `model_refused`, the reason in
+`error_message`), not as a `400`. An upload stays under a `.upload-*.pt` name until the job accepted it, so a refused
+upload leaves the earlier weights of that name in place and the job removes only its own staged file.
+
 The full code enumeration is `ConfigErrorDetail.error` in the OpenAPI
 document. The validation issue codes are `ValidationIssue.code`.
 
@@ -2816,16 +2824,40 @@ the month summary when the filter is a visibility list only, else counted to 10,
 `library_rule/1` (`all`, `any`, `none`) evaluated in the default list; `LibraryFilter.smart_album`
 inlines its rule.
 
+`LibraryFilter.rule` is a `library_rule/1` as a JSON string, so every list can combine terms with all, any and none. It is
+parsed and checked as a smart album's rule is (3 levels of groups, 50 conditions, no meaning search) and ANDed with the
+flat terms inside the one builder; a fault answers `400` with the JSON path, a string that is not a rule `422`.
+A saved search's `meaning` is a rule field only a `saved_search` may hold (one, directly in a rule that matches `all`; `422
+rule_invalid` elsewhere); it is never compiled to SQL. `GET {L}/search?smart_album=<saved search id>` runs it: its words or
+example photo are searched on the library's encoder, its other conditions are the list's `rule`, and a `rule` or filter
+of the caller is ANDed (typed words beside it are `400`). When its example photo was erased `query_echo` says so and the
+search runs without it. Every other list that is given such an id as `smart_album` answers `400` "open this saved search
+from search"; the smart album list serves it with `count_unknown` and no cover. `GET {L}/rules/schema` does not list
+`meaning`: only `POST {L}/search/save` makes one.
+`GET {L}/search` with words in a language the library's `search_languages` chooses (Spanish, French, German, Portuguese or
+Chinese; the settings fields `search_languages`, `search_language_options` and `search_translation`) runs the understand step
+on the words first and sends only the words the parser left to the active vision endpoint, as text, to be translated to English
+(a bounded awaited call of 2 seconds in the request, one attempt, no job); the English is what the text tower encodes, the typed
+words stay the words list. A person, place, album, keyword, camera or date the parser resolved is not sent; words it did not
+resolve are sent as typed. `query_echo` carries the served sentence about the translation after the words, and after a saved
+search's own note when there is one; no search wire field is added. English search, and search with no language chosen, call
+no model.
+`LibraryFilter.size_min_bytes` and `size_max_bytes` keep the photos whose stored file is at least and at most that many
+bytes (`photos.size_bytes`, both ends included; a minimum above the maximum is `422`).
+
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `{L}/timeline/buckets` | `TimelineBucketsQuery` (`granularity`, `LibraryFilter`) | `TimelineBuckets` (newest first; `undated` last when it holds a photo; `revision` changes exactly when a count does) | `400` |
 | GET | `{L}/timeline/photos` | `TimelinePhotosQuery` (`bucket`, `order`, `cursor`, `limit` at most 500, `LibraryFilter`) | `TimelinePhotos` | `400` (a cursor of another order) |
 | GET | `{L}/timeline/locate` | `TimelineLocateQuery` (`date` or `image_id`, `granularity`, `LibraryFilter`) | `TimelineLocate` | `404` (a photo the list leaves out), `400` |
 | GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<smart_album_id>`, `reach` 1-25, `LibraryFilter`) | `PhotoNeighbours` (`before`, `after`: ids nearest first) | `404`, `400` (an unknown context) |
+| GET | `{L}/folders` | `path` (a folder as an earlier answer served it; empty for the top level), `cursor` | `Folders` (the subfolders of `path` in byte order, at most 500 a page, paged by the last name; each node `name`, `path` (ends in `/`, pass it as `path` or as the filter field `folder`), `count` (stored photos in it and below, stopped at 10,000 with `count_capped`, `count_unknown` when the page's counts ran over their budget) and `has_children`; the top level lists each folder source by its name and one node `Uploads`; an opened folder also serves `count_in_timeline` (what the timeline shows under the view rules) and a `timeline_note` when it differs) | `404 not_found` (a path under no folder source and not the uploads), `400 cursor_invalid` |
 | GET | `{L}/rules/schema` | | `RuleSchema` (`library_rule/1`, the served fields with `value_kind`, operators and `value_source_url`, `max_depth` 3, `max_conditions` 50) | |
+| GET | `{L}/rules/presets` | | `RulePresets` (`presets`: `preset_id`, `title`, `help`, `rule`; five ready-made rules: no place, no album, on this day, screenshots, favourites without a keyword; a ready-made rule whose field the served schema lacks is left out; saving one is `POST {L}/smart_albums`) | |
+| POST | `{L}/search/save` | `SearchSaveRequest` (`title`, `q` or `example_image_id`, `filter`) | `201 SmartAlbum`: a `saved_search` whose rule holds the filter as conditions and a `meaning` condition (`matches` the words, `like_photo` the example photo's `image_id`); with neither words nor an example, a plain `smart_album`. The search runs again when opened, on the library's encoder of that day | `400` (words and an example together, nothing to keep, a filter term the grammar cannot say, named), `404 not_found` (the example photo), `422 rule_invalid` |
 | GET | `{L}/smart_albums` | `PageQuery` | `SmartAlbums` (oldest first; each `count`, `count_capped`, `count_unknown` and `cover_url` from one statement per page; on a timeout every row is `count_unknown` with no cover) | `400` (a cursor this list did not serve) |
 | POST | `{L}/smart_albums` | `SmartAlbumWrite` | `201 SmartAlbum` (revision 1) | `422 rule_invalid` (`detail` is a `RuleInvalidDetail` with the JSON path) |
-| POST | `{L}/smart_albums/preview` | `RulePreviewRequest` | `RulePreview` (`count` by the totals rule, `count_unknown` on a timeout, the first page of tiles); a read (`x-op-read-only`) | `422 rule_invalid` |
+| POST | `{L}/smart_albums/preview` | `RulePreviewRequest` | `RulePreview` (`count` by the totals rule, `count_unknown` on a timeout, the first page of tiles; a rule holding a `meaning` is previewed through the search route's own list); a read (`x-op-read-only`) | `422 rule_invalid` |
 | GET | `{L}/smart_albums/{smart_album_id}` | | `SmartAlbum` | `404 not_found` |
 | GET | `{L}/smart_albums/{smart_album_id}/photos` | `TimelinePhotosQuery` | `TimelinePhotos` (the timeline with the album's `smart_album` filter) | `400` (the filter names another smart album) |
 | PUT | `{L}/smart_albums/{smart_album_id}` | `SmartAlbumWrite` | `SmartAlbum` (revision + 1) | `404 not_found`, `422 rule_invalid` |
@@ -2849,8 +2881,8 @@ operations).
 | POST | `{L}/photos/annotations` | `AnnotationsRequest` (`selection`, `set` with `favourite`, `pick`, `archived`, `hidden`; a field sent as null is not asked; `dry_run`) | `LibraryOpResponse` (`n_photos` changed, `changes` per field, `op_id`, `job_id`) | `400`, `422` (an empty `set`) |
 | POST | `{L}/photos/trash` | `TrashRequest` (`selection`, `dry_run`) | `LibraryOpResponse` | `400` |
 | POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
-| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default), `video` or `track`) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30; only the asked kind's list is filled; `n_videos` and `n_tracks` count the other tabs) | `400` (a cursor this list did not serve) |
-| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos plus the videos plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos`, `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
+| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default) or `track`; a video is a photo and is listed with the photos) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`, and a photo tile its `media_kind`; `retention_days` 30; only the asked kind's list is filled; `n_tracks` counts the other tab) | `400` (a cursor this list did not serve) |
+| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos (videos among them) plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos` (counted apart from `n_photos`), `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
 | GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
 | POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
 
@@ -2906,7 +2938,7 @@ the browser cannot play is played from a version the server prepares. The wire m
   mode (`remux` or `transcode`, never `direct`). `PlaybackPlan` answers the mode (`direct`, `remux`,
   `transcode`, `none`), its `state`, the media element to mount, `url`, `ready_s` while preparing,
   `can_retry` and a served `note`.
-- `TrackCard.video_id` is the video a track was read from; null for a GPX track.
+- `TrackCard.image_id` is the image id of the video a track was read from; null for a GPX track. A video is a library item and its wire id is its `image_id` (the `video_id` of earlier releases is gone).
 
 ### Video routes
 
@@ -2915,15 +2947,15 @@ All under `{L}`; a workspace project answers `409 project_not_library`. An id th
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `{L}/videos/{video_id}` | | `VideoDetail` | `404 not_found` |
-| GET | `{L}/videos/{video_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
-| GET | `{L}/videos/{video_id}/track` | | `VideoTrack` | `404 not_found` |
+| GET | `{L}/videos/{image_id}` | | `VideoDetail` | `404 not_found` |
+| GET | `{L}/videos/{image_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
+| GET | `{L}/videos/{image_id}/track` | | `VideoTrack` | `404 not_found` |
 | GET | `{L}/tracks/{track_id}/videos` | `TrackVideosQuery` (`cursor`, `limit` at most 100) | `TrackVideos` (by `start_utc`; the total is capped at 10,000 and `total_unknown` on a timeout) | `400` (a cursor this list did not serve), `404 not_found` |
-| GET | `{L}/videos/{video_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
-| POST | `{L}/videos/{video_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
-| GET | `{L}/videos/{video_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
-| GET | `{L}/videos/{video_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
-| GET | `{L}/videos/{video_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
+| GET | `{L}/videos/{image_id}/playback` | `PlaybackQuery` (`supported`, `failed`: probe keys, at most 3 each) | `PlaybackPlan`: how to play (`direct`, `remux`, `transcode` or `none`), its state, the url once playable, and the served sentence; writes nothing | `404 not_found`, `422` (an unknown key, a key twice, more than 3) |
+| POST | `{L}/videos/{image_id}/playback` | `PlaybackRequest` (`mode`: `remux` or `transcode`) | `PlaybackPlan`; starts or joins the preparation (a repeat starts nothing) and records the play; a mode the rules refuse answers the `none` plan | `404 not_found` |
+| GET | `{L}/videos/{image_id}/remux` | `Range` header | the remuxed MP4, as the file route | `404 playable_not_ready` until the version is ready, `404 not_found` |
+| GET | `{L}/videos/{image_id}/hls/index.m3u8` | | HLS playlist (RFC 8216): `#EXT-X-PLAYLIST-TYPE:VOD`, every segment listed from the first second, `#EXT-X-ENDLIST`; `Cache-Control: no-cache` | `404 playable_not_ready` until the job has written it |
+| GET | `{L}/videos/{image_id}/hls/{name}` | `name` is `init.mp4` or `seg_NNNNN.m4s` | the fMP4 file; `Cache-Control: private, max-age=3600` | `503` with `Retry-After: 2` for a part the live job has not written yet, `404 playable_not_ready` once the version is failed, gone or complete without it, `404` for any other name |
 
 The four file routes (`file`, `remux`, `hls/index.m3u8`, `hls/{name}`) send their bytes in one of two ways. Called
 directly, they stream the file with the ranges above. A request that carries `X-Accel-Support: x-accel-redirect` (set
@@ -2954,11 +2986,15 @@ A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (d
 
 ## Library routes: people
 
-`GET {L}/people` lists the people with at least one photo (most photos first, or `sort=name`, or `recent`; hidden people only with `include_hidden`); `GET {L}/people/{person_id}` is one person with its face counts and the `revision` a write is checked against; `.../faces` lists the faces the person owns (`assigned` and `confirmed`, or the one `state` asked for) and `.../suggestions` the faces that may be the person, highest score first; `GET {L}/faces/{face_id}/thumbnail` serves a face crop written once by the image engine (`size` 32 to 512). A person's `photo_count` is the number of distinct photos holding one of its faces; a person left with no photo is not listed but stays readable by id. A `person_id` of a person merged into another answers as the person at the end of the chain; a deleted (forgotten) or unknown one is `404 not_found`. The routes are for library projects (`409 project_not_library`).
+`GET {L}/people` lists the people with at least one photo (most photos first, or `sort=name`, or `recent`; hidden people only with `include_hidden`); its first page starts with the pinned people the filter keeps (at most 50, in pin order whatever the sort), the pages after it never list them again, and `pinned` is on the card; `GET {L}/people/{person_id}` is one person with its face counts and the `revision` a write is checked against; `.../faces` lists the faces the person owns (`assigned` and `confirmed`, or the one `state` asked for) and `.../suggestions` the faces that may be the person, highest score first; `GET {L}/faces/{face_id}/thumbnail` serves a face crop written once by the image engine (`size` 32 to 512). A person's `photo_count` is the number of distinct photos holding one of its faces; a person left with no photo is not listed but stays readable by id. A `person_id` of a person merged into another answers as the person at the end of the chain; a deleted (forgotten) or unknown one is `404 not_found`. The routes are for library projects (`409 project_not_library`).
 
-`PATCH {L}/people/{person_id}` (`name`, `hidden`, `cover_face_id`, `expected_revision`) names, hides or unhides a person and sets its cover to one of its own faces (`422` for another face); `POST {L}/people/merge` (`person_ids`, `into_person_id`, `expected_revisions` for every person named) merges people into the target, a person already merged into it being left as it is; `POST {L}/people/{person_id}/faces/confirm` and `/reject` (`face_ids`) say a face is, or is not, the person, and a rejected face is never added back by a grouping run; `POST {L}/people/{person_id}/split` (`face_ids` the person holds, `new_name`) moves faces to a new person and answers `{person, new_person}`. A stale revision is `409 revision_conflict`; a person whose forget runs is `409 in_use`; an unknown or deleted person or face is `404 not_found`. Each write is one library operation (`person_edit`, `person_merge`, `person_split`, `face_confirm`) undone by `POST {L}/operations/{op_id}/undo`; the acts hold the project's people lock first, so they wait for a running grouping chunk instead of racing it.
+`PATCH {L}/people/{person_id}` (`name`, `hidden`, `cover_face_id`, `birth_date`, `pinned`, `expected_revision`) names, hides or unhides a person and sets its cover to one of its own faces (`422` for another face); `POST {L}/people/merge` (`person_ids`, `into_person_id`, `expected_revisions` for every person named) merges people into the target, a person already merged into it being left as it is; `POST {L}/people/{person_id}/faces/confirm` and `/reject` (`face_ids`) say a face is, or is not, the person, and a rejected face is never added back by a grouping run; `POST {L}/people/{person_id}/split` (`face_ids` the person holds, `new_name`) moves faces to a new person and answers `{person, new_person}`. A stale revision is `409 revision_conflict`; a person whose forget runs is `409 in_use`; an unknown or deleted person or face is `404 not_found`. Each write is one library operation (`person_edit`, `person_merge`, `person_split`, `face_confirm`) undone by `POST {L}/operations/{op_id}/undo`; the acts hold the project's people lock first, so they wait for a running grouping chunk instead of racing it.
 
 `POST {L}/people/{person_id}/forget` (`dry_run`, `confirm_count`) answers `{dry_run, n_faces, n_photos, n_rules, n_memories, kept_for_models, job_id}`: the faces the person owns together with those of the people merged into it, the distinct photos holding them, the smart albums whose rule names any of them, `0` memories until chapter 5, and the empty `kept_for_models` (a person never reaches copies in other projects). Without `dry_run` the `confirm_count` must be the face count (`409 confirm_mismatch`) and the answer carries the `job_id` of the `library_erasure` job (subject `person`) that deletes the faces with their vectors and files and rewrites the rules to `forgotten`; the photos stay. A person under a running forget is `409 in_use`; a forgotten one is `404 not_found`. A person's `person_id` is a hyphenated uuid, as an album's or a keyword's.
+
+`GET {L}/people/review_counts` answers `ReviewCounts`: `unnamed_people`, `review_faces` and `unassigned_faces`, each with `*_capped` (at least this many; the lists' own cap) and `*_unknown` (the count ran over its time budget). The first is the total of `GET {L}/people?named=false`, the second the sum of `suggested_count` over the listed people, the third `faces_unassigned` of the grouping status; `review_person_id` is the first person of the people list (most photos first) that holds a face in the review band, `null` when none. The route is declared before `{person_id}`.
+
+While face recognition is off for the library (the setting `faces_enabled`, or `OP_FACES_ENABLED` for the deployment), the people routes except the grouping status, the forget of a person and the face crop answer `409 faces_off`; the `message` is the served sentence. `POST {L}/people/purge` takes `ForgetRequest` and answers `ForgetResponse`: `dry_run` serves `n_faces` and `n_photos` (`n_rules` and `n_memories` are `0`, `kept_for_models` is empty); `confirm_count` equal to `n_faces` starts the `library_erasure` job of subject `faces_all` for this project (`job_id`). `409 faces_on` while recognition is on, `409 confirm_mismatch` for another count. The job re-reads the library's switch before every slice and ends cleanly (`stopped: faces_on`, no finished-purge audit row) if it is on again; `PATCH {L}/settings` with `faces_enabled: true` answers `409 in_use` while the library's purge job is active.
 
 ### Library search (lane L-A6)
 
@@ -2971,6 +3007,19 @@ reached and the total is `total_capped` when a list stopped at that bound. A `sc
 photo only the words found. With neither `q` nor `example_image_id` the answer is an empty page (the filter is still checked).
 `GET {L}/search/suggest` (`SuggestQuery`) answers `SearchSuggest`: places the library holds, keywords, albums, classes and the
 typed words as a `text` item, each with the filter to apply; people are a slot of lane L-P2.
+`GET {L}/search/understand` (`UnderstandQuery`: `q` of 1 to 500 characters, `drop` and `pick`, each at most 20 chip ids) answers
+`Understood`: `chips` (`QueryChip`: `chip_id`, `kind`, a served `label`, the words as `typed`, its own `filter`, `source`,
+`alternatives`), the leftover `words`, the merged `filter` (person, class and keyword are all-of; place and camera any-of;
+a date or an album one value; rule chips ANDed), `unsure` and a served `note`. Rules and reads only: no model, no job. The
+photos are `GET {L}/search` with the served `filter` and `words`. See [Search in a sentence](../CURATION.md#search-in-a-sentence).
+`POST {L}/photos/{image_id}/lookup` starts the job `library_lookup` (queue `interactive`, `max_queue_wait_s` 60, soft 120 s, hard
+150 s, one active look-up per `image_id`) and answers a `JobRefWire`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers
+`LookUpAnswer` (`state`, `answer` of at most 400 characters or null, a served `caveat`, `model_label`). The picture goes only to
+an endpoint on this host (`on_this_host`: locality `compose` or `host`, or a loopback literal): otherwise `409
+vlm_external_not_acknowledged` with a served `message`, and `LibrarySettings.lookup_available` is false; `409 vlm_not_configured`
+with no active endpoint; `404` for a photo that is unknown, trashed or under a hide rule; `409 job_busy` with `active_job_id`
+for a second press. The answer is the job's `result`, cleared by the reaper after an hour (`retention.SHORT_RESULT_KINDS`), and is
+in no claim, search copy, sidecar, event payload, exception message or log line. See [What is this?](../CURATION.md#what-is-this).
 
 ### Library map (lane L-A6)
 
@@ -3053,19 +3102,17 @@ train, assign and rebalance routes, `/clusters/albums` and the `global` and `fac
 dedup groups of the current image-level near-duplicate run, `group_id` being the lineage uuid. Both lists page by a keyset walk with
 `page * size` at most 10,000 (`400` above). `/faces/search` and `/faces/identify` search the face space of `core`.
 
-### Trash of videos and GPS tracks (lane L-V4)
+### Trash of videos and GPS tracks (lanes L-V4 and L-VI1b)
 
-A video and a GPX track have the photo's safety net: one trash, 30 days, restore, erase when the trash is emptied or the days run out.
-`POST {L}/videos/trash`, `POST {L}/videos/restore`, `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest`
-(`ids`: wire ids, 1 to 5,000; `dry_run`) and answer `MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown
-id and a row already in the asked state are skipped and not counted. A real call records an operation (`media_trash` or `media_restore`) that
-`POST {L}/operations/{op_id}/undo` takes back by the opposite move. A track read from a video follows its video: asking for it alone answers
-`422 embedded_track`. A trashed video answers `404` on every video route; a trashed track is absent from the lists, the detail, the
-covering-track read and the geotag. `POST {L}/trash/empty` erases the three kinds in one job; erasing a video also removes its embedded tracks
-and points and its prepared playback files (the video cache job removes the folders at its next run), and a source folder is never touched.
-The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
-scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
-erased track gave it.
+A video is a photo (chapter 14), so it has the photo's trash: `POST {L}/photos/trash` and `POST {L}/photos/restore` move it, `GET {L}/trash`
+lists it with the photos, and it is erased with them when the trash is emptied or the 30 days run out. Erasing a video removes its rows (frames,
+faces, captions, highlight, embedded tracks and points), the vectors of its frames and its derived files, leaves the tombstone of a source-folder
+original and never touches the file in a source folder; its prepared playback files go at the next run of the video cache job. A GPX track keeps its own
+trash: `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest` (`ids`: wire ids, 1 to 5,000; `dry_run`) and answer
+`MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown id and a row already in the asked state are skipped
+and not counted. A real call records an operation (`media_trash` or `media_restore`) that `POST {L}/operations/{op_id}/undo` takes back by the
+opposite move. A track read from a video follows its video: asking for it alone answers `422 embedded_track`. A trashed track is absent from the
+lists, the detail, the covering-track read and the geotag. `POST {L}/trash/empty` erases photos, videos and tracks in one job.
 
 ## Create-phase wire models (lane W-C, chapter 5)
 
@@ -3095,6 +3142,9 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `POST {L}/memories/{memory_id}/opened` | none | `204`; sets `opened_at` on the row of the memory picked today, writes nothing for a memory that was not (404 `not_found` for an id that is not a memory id) |
 | `GET`, `POST {L}/music`, `DELETE {L}/music/{track_id}`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields beside the multipart `file`) | `MusicTracks`, `MusicTrack` (`201`), `204`, `MusicSuggested` |
 | `POST {L}/memories/{memory_id}/renders` (`202`), `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` | `RenderRequest` | `RenderStarted`, `Render` (state `stale` as the rules stand at the read), `video/mp4` with byte ranges; `409 render_not_ready`, and `410 render_stale` (a photo no longer eligible or the file swept; it queues `library_render_sweep`) in the standard `detail` body (`error`, `message`, as `RenderStaleDetail` names them) |
+| `GET {L}/queues`, `POST {L}/queues/{queue}/pause`, `POST {L}/queues/{queue}/resume` | none | `Queues` (`queues`: one `QueueState` per queue a person may hold, with `label`, `paused` and `counts` of this library's jobs under the keys of `count_labels`; `stages`: the library stages that can run again, each with its job kind, its `scopes` and the photos that wait; `sentence`). A pause is deployment-wide: it holds the queue for every library, a running job of a pausable kind is asked to pause at its next step (pause reason `queue_paused`; the reaper puts it back when the queue is resumed, and a job a person paused stays paused), any other running job finishes, and the worker's claim and the reaper obey it, so job ids already in the broker are held too. A queue that cannot be held answers `404 not_found` |
+| `POST {L}/queues/{queue}/clear_failed`, `POST /curation/projects/{project}/jobs/{job_id}/retry` | `ClearFailedRequest` (`confirm_count`, the count the page showed), none | `Queues` (after the delete: this library's failed jobs of the queue's kinds go through the retention delete narrowed to the project and the kinds; a failed job a run or an import still points at stays; `409 confirm_mismatch` names the count now), `JobRefWire` (`202`: a new job of the same kind and parameters; `409 invalid_transition` for a job that did not fail, `409 job_busy` while its group is active, `404 not_found` for another project's id) |
+| `POST {L}/stages/{stage}/run` (`202`) | `StageRunRequest` (`scope`: `missing`; `all` only where `scopes` of the stage offers it, none does yet) | `JobRefWire` of the stage's job (`places`: `library_places`; `meanings`: `library_meanings_build`; `people`: `library_people_assign`). `409 validation_failed` for a scope the stage does not offer or while its queue is paused, `409 job_busy` while its job runs, `404 not_found` for an unknown stage |
 | `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
 | `GET {L}/photos/{photo_id}/meanings` | `PhotoMeaningsQuery` | `PhotoMeanings` |
 | `GET {L}/meanings/{meaning_id}/photos`, `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` | `MeaningPhotosQuery` | `TimelinePhotos` (`bucket=''`), `LibraryOpResponse` |
@@ -3105,7 +3155,7 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 
 The memories routes are served (`src/routers/curation/library_create.py`, services in `src/services/library/memories/`).
 `GET {L}/memories` pages on `ix_memory_details_period` (cursor `[period_start, entity_key]`, newest first) and sets `seen_at` on the
-cards it serves; a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
+cards it serves (not with `mark_seen=false`, which a chooser sends); a memory with no photo the rules let it show is not listed, is not in `total` (counted by one probe of an eligible photo per
 memory, up to the cap, so a count never reveals a hidden memory) and answers `404 not_found`. `PATCH` writes one operation
 `memory_edit`: `title` an `entity_named` claim, `subtitle` an `entity_described` claim, `state` a `memory_state_set` claim; the
 `expected_revision` is the entity revision (`409 revision_conflict`). `POST .../photos/remove` writes one operation
@@ -3274,6 +3324,7 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 | `MemoryCard.stage`, `n_new_photos`, `surfaced`; `Memory.note`, `facts`, `n_added`; `Memories.kinds`; `MemoriesQuery.stage` | the lifecycle (`draft` or `ready`), served `kinds` with counts | `GET {L}/memories` |
 | `Event.note`, `note_suggestion`, `revision` | the note and the revision `EventPatch` edits against | `GET {L}/events/{event_id}` |
 | `LibrarySettings.time_zone`, `time_zone_options`, `LibrarySettingsPatch.time_zone` | the library's day starts in this IANA zone; `null` is UTC | `GET`, `PATCH {L}/settings` |
+| `LibrarySettings.faces_available` | whether the deployment runs face recognition (`OP_FACES_ENABLED`); read only, so the people screens say why faces are off before any call | `GET {L}/settings` |
 | `CalendarSource.auto_album_min_photos`, `auto_accept_min_score`, `default_auto_album_min_photos`, `default_auto_accept_min_score`, `trust`; the same two and `trust_offer_dismissed` on `CalendarSourceToggle`; `CalendarMatch.decided_by` | in a toggle a switch left out is unchanged and `null` is off (`null` forgets a dismissed offer) | `PATCH {L}/calendar/accounts/{account_id}/sources` |
 | `SmartAlbumTakeOut`, `SmartAlbumCandidates` | the take-out answers the album, `n_photos` and the `op_id` that undoes it; the candidates are `MemoryCandidate` tiles (a served `mark`), paged by `next_cursor` | `POST .../smart_albums/{smart_album_id}/photos/remove`, `GET .../smart_albums/{smart_album_id}/candidates` |
 | `SmartAlbum.kind` (`calendar_album` added), `state`, `mode`, `calendar_event`, `n_added`, `n_removed` | `SmartAlbumWrite.kind` stays `smart_album` or `saved_search`, so a hand `PUT` of a `calendar_album` is 422 | the smart album routes |
@@ -3283,3 +3334,243 @@ the way chapter 5 built it still validates; the exported answer schema marks eve
 (`quiet_days` 7, `stale_days` 14, `anniversary_years` 1, 2, 5, 10), `rediscover` (`min_age_years` 2, `unseen_days` 365,
 `min_photos` 12, `per_year` 60) and `surfacing.year_in_review_from` and `_to` (`MM-DD`, `12-20` and `01-06`); a stored document
 without them loads with these defaults.
+
+## Imports, chapter 9 (lane L-IM)
+
+`POST {L}/imports/{kind}/batch` (`kind` `takeout` or `immich`; body `ImportBatchRequest`, 1 to 500 `ImportItem`) answers
+`ImportBatchResult`: counts per outcome (`written`, `unchanged`, `kept_person_change`, `refused`, `no_zone`; one item can be
+both written and kept, when only some of its fields were kept), at most 50 served `refusals` (`<source_ref>: <sentence>`), the
+`op_id` of the operation `library_import` that wrote (null when nothing was written) and a served `sentence`. An item is a
+photo (`image_id` of a file already ingested), an album (`title`, the `source_ref` the photos name in `albums`) or a person
+(refused: people come in through face regions). A time is `taken_local` with its `offset_minutes`, or `taken_utc`
+(an instant; the server uses the offset it holds for the photo); a field left null was not in the source and is neither
+compared nor written. The batch is one transaction: the items' rows `library_import_items` are inserted
+`ON CONFLICT DO NOTHING` and locked `FOR UPDATE` in key order (a concurrent batch of the same item or album waits on the
+unique key), albums get an entity whose id derives from `(source kind, source_ref)`, and the claims are the import actor's
+(`import:<kind>`, rank below a person's). Per field the item's stored `fields` hold the SHA-256 of the last value sent; a
+field is written when the new hash differs, the library does not already serve the value, and the deciding live claim is the
+import's own or none. `GET {L}/imports` (`cursor`, `limit`) answers `Imports`: `ImportedItem`s with served `source_label` and
+`subject_label`, newest first on `ix_library_import_items_recent`, and a served `sentence`. Statements:
+`src/db/repos/library_imports.py`; plans: `tests/db/test_library9_plans.py` (I1, I2). Undo: `forget_batch` then the claim
+walk (`src/services/library/operations.py`).
+
+## Clean-up page, chapter 9 (lane L-CU)
+
+`GET {L}/cleanup` answers `Cleanup`: one `CleanupCategory` per kind (`duplicate_files`, `near_copies`, `utility`, `blurry`,
+`large_videos`), each with the served `title` and `sentence`, `count` with `count_capped` and `count_unknown`, `bytes`,
+`bytes_freed` (keys under `store/`) and `bytes_moved` (keys under `source/`, only with the library setting `quarantine` on),
+and the `filter` that opens its list (null for `duplicate_files` and `large_videos`). The photo categories are counted by
+the one query builder over the timeline's defaults, so a count equals its list: `near_copies` is the rule field `cleanup`
+(a member of a stack of reason `near_copy` whose shown top is another photo), `utility` the rule field `utility` (an active
+utility meaning or `photo_state.utility_by_metadata`), `blurry` the filter `quality = low`; each lists with
+`collapse_stacks` false. Each read stops at 10,001 rows and runs inside 200 ms (`CATEGORY_BUDGET_MS`); one over it is
+`count_unknown`. Statements: `src/db/repos/library_cleanup.py`; plans: `tests/db/test_cleanup_plans.py`.
+
+`GET {L}/cleanup/duplicate_files` (`cursor`, `limit` 1 to 500) answers `DuplicateFiles`: the files of the project's
+folder sources whose `image_id` names a photo stored from another file, paged by `(source_id, image_id, file_key)` on
+`ix_ingest_source_files_image`, each joined to its photo by `uq_photos_image_id` (`p.image_id = CAST(f.image_id AS uuid)`).
+`size_bytes` is the stored photo's. 400 `cursor_refused` for a cursor this list did not serve.
+
+`POST {L}/cleanup/merge` (`CleanupMergeRequest`: `stack_ids` or `all_near_copies`, `dry_run`) answers
+`CleanupMergeResult`: `n_stacks`, `n_trashed`, `n_photos`, `changes`, `n_skipped` with the first 100 `skipped` stacks
+(`stack_id`, `reason` of `locked`, `model_used`, `in_holdout`, `person_pick`, the served `reason_label`) and the served
+`sentence`. Only stacks of reason `near_copy` are merged. The keeper is the stack's shown top; it takes the spares' albums
+and keywords (`member_added`), the favourite, the captions joined and a place all located spares agree on within 50 m,
+then the spares get `trashed`, all under the operation `cleanup_merge` (`src/services/library/cleanup_merge.py`). Each
+stack is one transaction: gallery locks, then the group row `FOR UPDATE SKIP LOCKED` (held elsewhere: `locked`), then the
+plan read again. Trained-model use is read in the project transaction (`kept.protected_keys`) and for copies in other
+projects through `kept.kept_preview`. More than 200 stacks run as job `library_cleanup_merge` (exclusive group
+`library_cleanup_merge`, resumable per page). Undo is the library's claim walk (`POST {L}/operations/{op_id}/undo`).
+
+## Library statistics, chapter 9 (lane L-OP)
+
+`GET {L}/statistics` answers `LibraryStatistics` from the one `library_statistics` row (primary key read; no counting in a
+request). `POST {L}/statistics/refresh` answers 202 with a `JobRefWire` of the `library_statistics` job (exclusive group
+`library_statistics`); while one runs it answers that running job's id. The job (`src/services/library/statistics.py`) is
+started nightly by `op.periodic.library_statistics` (hourly beat at minute 15, the library's local hour 4 or later, advisory
+class `LIBRARY_STATISTICS_NIGHTLY` = 91). `photos_by_year` leaves the no-date bucket out; `days` lists only days with photos added.
+
+`GET {L}/outbound` answers `Outbound`: one `OutboundEntry` per spec of `src/domain/outbound.py`, each with `state` and
+`state_label`, `scope` and `scope_label` (served words; the screen holds none), the sentence `sends` with its destination,
+the `setting` and `where_to_change`. States are read in `src/services/library/outbound.py` from the active VLM endpoint
+and its locality (`vlm_url_policy`), the `vlm_titles` library setting, the calendar accounts, `OP_MAP_TILE_URL`,
+`OP_STORAGE_URL`, the starter music manifest and `HF_HUB_OFFLINE`.
+
+## Places of interest, chapter 9 (lane L-PL)
+
+`GET {L}/points` answers `PointsStatus`: `sentence`, `offer` (`PointsOffer`: release and decimal sizes), `loaded`
+(`PointsLoaded`, null until a set is loaded), `install` (`PointsInstall`: the newest `library_points` job with `state`,
+`state_label`, `phase`, `phase_label`, `done`, `total`, `error`; readable also at `GET /jobs/{id}`) and the served
+`licence_sentence` and `attribution_sentence`. `POST {L}/points/install` (`PointsInstallRequest` of `countries`) answers 202
+with the same status; the job is deployment-wide (one install at a time for every library), so a second start while one runs answers 409 `job_busy` with a served `message` and the `active_job_id`. `PlaceWire.point` is the landmark within 100 m (key
+`point:<GERS id>`, Overture's stable feature id, a UUID, never a row number; a filter naming a landmark the loaded set lacks is refused), `PlacesQuery.level` takes `point`, and the `place` filter takes `point:<GERS id>`; `point:` is no level of a
+settings or exclusion place key.
+
+## Zip export, chapter 9 (lane L-ZX)
+
+`POST {L}/exports/zip/estimate` (`ZipEstimateRequest` of `parts`) answers `ZipEstimate`: `choices` (`ZipChoice` with `allowed`
+and a served `reason`), the photo count (`n_photos_capped` when the walk stopped above 20,000), `size_bytes`, a served
+`refusal` and `sentence`. `POST {L}/exports/zip` (`ZipExportRequest`: `parts`, `location`, `sidecars`) answers 202 with a
+`JobRefWire` of the `library_zip` job (exclusive group `library_zip`); its id is the export id. 422 `zip_location_not_allowed`,
+`zip_too_large` and `zip_empty` carry served sentences. `GET {L}/exports/{export_id}` answers `ZipExport` read from the job row
+(the state becomes `expired` past 72 hours or when the file is gone); `GET {L}/exports/{export_id}/file` answers the zip through
+the store (404 before it is written, 410 `zip_expired` after). The front's internal call `location_copy` makes the rewritten
+copies (`coarse`, `drop` or `strip`; `allow_list` makes a share's allow-list copy) and its `sidecar` call keeps a sidecar under the exports folder; `op.periodic.library_zip_expire` (hourly at minute 45,
+advisory class `LIBRARY_ZIP_EXPIRE` = 93) removes files older than 72 hours.
+
+## Health report, chapter 9 (lane L-HR)
+
+`GET {L}/health_report?closed=false&cursor&limit` answers `HealthReport`: the open findings (`closed=true`: also the dismissed and
+resolved ones), newest first by keyset on the finding key, with `total` (capped at 10,000, `total_capped`), `last_run_at`,
+`stopped_at_limit`, `checked_share_30d` and the sentence. `HealthFinding` gains `kind_label`, the served section title (the
+frontend list is gone); `finding_id` is an opaque token, never the table key. `POST {L}/health_report/run` answers 202 with the
+`JobRefWire` of the `library_health` job (exclusive group `library_health`); while one runs it answers that job.
+`POST {L}/health_report/{finding_id}/dismiss` takes `HealthDismissRequest` (`dismissed`, true hides, false shows again) and answers
+the open list; a finding of another library or a token this build did not make is 404. Findings are written by the source scan
+(`unknown_file`, `missing_original` in a folder, `root_unmounted`) and by the job (`missing_original` of kept originals,
+`checksum_mismatch`, `orphan_derived`) through one upsert on (kind, photo, path); a later run that sees a finding fixed sets
+`resolved_at`, and a person's `dismissed_at` is a different fact that stays.
+The job is started nightly by `op.periodic.library_health` (hourly beat at minute 45, the library's local hour 2 or later, one
+idempotency key a local day, advisory class `LIBRARY_HEALTH_NIGHTLY` = 90 for the tick body only).
+
+## Rules with actions, chapter 9 (lane L-RU)
+
+`GET {L}/automations` answers `Automations`: the rules oldest first (keyset cursor over the library's at most 200 rules)
+and, with every page, `triggers` and `actions` (`AutomationOption`: `kind`, `label`, `needs` = `album`, `keyword` or null)
+and `max_actions`; the frontend holds no list of them. `PUT {L}/automations/{rule_id}` takes an `Automation` (id and
+revision left out) and answers it with both set; an unknown `rule_id` creates the rule under that id, a known one is the
+next revision; 422 `rule_invalid` for a filter outside the grammar or one that holds a meaning search, 422 for an album
+the library lacks or the Favourites album, 409 at 200 rules or for an id that belongs to something else.
+`POST {L}/automations/{rule_id}/preview` takes the same `Automation` and writes nothing (`x-op-read-only`); the count is the
+photos that match the filter, have reached the trigger, are not kept out of a created output, trashed, held out or decided
+by a person, and that at least one action has not acted on; capped at 10,000 and `n_photos_unknown` over 1.5 s.
+`GET {L}/automations/{rule_id}/runs` lists the `automation_run` operations of the rule (`op_id` goes to the library
+operations undo). `POST {L}/automations/{rule_id}/run` starts the rule now and answers 202 `JobRefWire` (`kind`
+`library_automation`, its `id` is the job's); 404 `not_found` for a rule the library does not hold, 422 `validation_failed`
+for a rule that is off, 409 `job_busy` with a served `message` and `active_job_id` while a run of the library's rules
+goes on. The run is job `library_automation` (exclusive group `library_automation`, params `rule_id` for a run started
+by that route), started by `op.periodic.library_automation` every five minutes (advisory class `LIBRARY_AUTOMATION_TICK`
+= 92, held only for the tick). A rule's cursor is `(after_xid, after_key)`: the window walks photos (and, for
+`person_confirmed`, `face_confirmed` claims) by `(added_xid, key)` below `pg_snapshot_xmin(pg_current_snapshot())`, so
+a row whose transaction commits after a later one is not passed.
+
+## Copy text, chapter 9 (lane L-MP, part 1)
+
+`GET {L}/photos/{image_id}/text` answers `PhotoTextLines`: the photo's whole-photo OCR lines in reading order (`seq`), each with
+its `text`, its `box` (x1, y1, x2, y2 as shares of the photo, clamped to 0 to 1), its `polygon` (four points, or null) and the
+reader's `score`. At most 128 lines (the engine's `OCR_MAX_LINES`), so the answer is not paged; a photo with no text answers an
+empty list; an id the library does not hold is 404. The engine turns the pixels by the EXIF orientation before it reads
+(`photos.frame` says which turn), so the stored boxes are already in the displayed photo, the frame the faces' boxes use: they
+are served as stored and never turned again. While text on objects is off for the library's marked regions
+(`texts_admitted`), a line that lies at least half inside a region box is left out (the rule of the purge, applied as a read).
+`PhotoDetail.has_text_lines` is true when the photo has a text line a person can pick (a box with area); the info panel's joined
+text (`text.ocr`) and the flag come from the same policy-applying read as this route, so a line the route leaves out is in
+neither.
+
+## Motion photos and 360 photos, chapter 9 (lane L-MP, part 2)
+
+**Job `library_motion_photos`** (queue `library`, one at a time per library, pausable, resumes after a kill). It starts after each
+library photo run (`_start_after_library_run`) and walks the analysis ledger's work list (`photos_needing`, ledger kind
+`motion_photo`, analyser `capture_parser`/`motion_photo`) a page of 100 photos at a time, so the job after a run reads only the new
+photos and a backfill is the same job. Per page it calls the front's `POST /internal/photo-path/v1/motion_photo` (items `{key,
+image_id}`, `max_bytes` 64 MiB). The front reads the container directory with ExifTool and checks the range against the file before
+it reads a byte of the clip: the video ends the file, the image ends before it (FFD8 at the start, FFD9 where the directory says the
+image ends), the clip is longer than zero and not above the cap, and its first box is an ISO BMFF `ftyp`. The older `MicroVideo`
+form (`MicroVideoOffset`, counted from the end of the file) is read only when the file has no `Container:Directory`. A checked clip
+is kept at `projects/<key>/derived/thumbs/<image id>/motion.mp4`, inside the folder that erasing the photo removes, and recorded as
+the photo's `motion` member file, so `GET {L}/photos/{image_id}/files/motion` serves it like an Apple Live Photo's clip. Samsung's
+own trailer and HEIC motion photos are not taken out (`format_not_supported`).
+
+Ledger rows of kind `motion_photo`: `done` with no reason (a clip kept), `done` with reason `not_motion` (the file says nothing about
+a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`, `outside_file`, `empty`, `too_large`, `no_ftyp`,
+`image_end`, `location_remains`); `failed` for a file the front could not read (the next run asks again) and for a code this build does not know.
+
+A kept clip never carries the camera's position: the front rewrites it with ExifTool (`-Location:all=`, read back) before it keeps
+it, and a clip whose place cannot be removed is not kept (`location_remains`).
+
+`PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
+other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
+(Apple pairs and extracted clips alike), else null.
+
+**360 photos.** `photo_capture.projection` is `equirectangular` when the file's `XMP-GPano:ProjectionType` says so and null for every
+other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
+served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
+from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
+
+## Printed books, calendars and prints, chapter 12 (lane L-PD)
+
+`GET {L}/prints/profiles` answers `PrintProfiles` from `examples/print/profiles.json` and the library's `holiday_country` (the
+paper size of `src/domain/print_defaults.py`); no statement is read but the settings row. `GET {L}/prints/templates?kind=`
+answers `PrintTemplates` from `examples/print/templates.json`; `to_trim`, `alt_box` and `for_slot` are the template's own fields.
+Every sentence is in `src/domain/print_words.py`.
+
+`POST {L}/prints` checks the catalogue (`print_choice_unknown`, `print_kind_not_in_profile`), reads the source once to refuse an empty
+or oversized one (`print_source_empty` by the kind's own eligibility rule, `print_source_too_large` at `MAX_POOL`), inserts the
+`print_documents` row (`state = laying_out`, `layout = {}`, `title = ''` when the person gave none) and starts `library_print_layout`
+(`INTERACTIVE`, soft 120 s, hard 150 s, queue wait 60 s, `exclusive_scope = print_id`) in one `start_job` transaction. The job reads
+`picks_for` (capacity `max_pages * 2` for a book, `1000 // sizes` for prints, 60 for a collage, 2,000 for a contact sheet) or
+`calendar_marks`, the words of `words_for`, runs the kind's layout and writes `layout` (`print_layout/1`), the member rows,
+`n_photos` and the source's title in one `ctx.session()`; no transaction is held while it reads and computes. A refusal is stored as
+the `layout` of a `failed` document (`pages: []`, one warning) and ends the job with the same code and sentence; any other error
+leaves a document with a layout a draft and one without it `failed`.
+
+`GET {L}/prints` pages on `ix_print_documents_recent` (cursor `[print_key]`, sort id `prints`, one row more than the page to know whether
+there is a next) and reads each card's newest output as a lateral P5; the page count and the cover photo key are expressions of the
+stored layout, never the layout itself. `GET {L}/prints/{print_id}` reads the document by `uq_print_documents_print_id`, its members by
+the primary key of `print_members` and the eligibility of the photos in its slots by `Eligibility.where_added` through `eligible_among`
+(2,000 keys a statement); a slot is stale when its photo has no member row or fails the rule, and its photo-derived texts (the stored
+`slot_id` of a text names the slot it came from) are served empty. `DELETE` reads the output files by `ix_print_outputs_document`,
+deletes them from the store, then the document row (its members and outputs cascade).
+
+`PUT {L}/prints/{print_id}` reads the document (`uq_print_documents_print_id`), refuses a revision that is behind or a state that is not
+`draft`, reads what the edit needs in one transaction by set (the subjects of the photos it touches, `eligible_among` under
+`Eligibility.where_added`, the words of a swapped-in photo), applies the edit as a pure function over the stored layout (every framing is
+`place_photo`, so `frame_to_aspect` stays the one rule) and writes `UPDATE ... WHERE revision = :expected AND state = 'draft'
+RETURNING` with `revision + 1`; the member rows are replaced by set in the same transaction. A statement that matched nothing is
+read again to say 404, `print_laying_out`, `invalid_transition` or `print_revision_conflict` with `current_revision`.
+
+`POST {L}/prints/{print_id}/relayout` marks the document `laying_out` for the job in the same `start_job` transaction (`draft` or `failed`
+only; the unique `exclusive_scope = print_id` of the kind refuses a second one with 409 `job_busy`) and starts `library_print_layout` with
+`keep_edited`. The job gives `lay_out` the old layout: `kept.with_locked` adds the photos of the locked slots that the choice left out (the
+shorter rule through `eligible_among`, `photo_facts` for their time, `picks_of_shots`), `kept.merge_kept` puts back the locked crops
+(same box only) and the edited texts. `GET .../candidates` reads the source's photos once (`documents.source_pool`, outside any
+transaction because `get_memory` opens its own), then one statement over `photo_state` by primary key with `Eligibility.where_added`,
+`photo_key <> ALL(:skip)` (the page's photos) and the keyset `(taken_local, photo_key) <` after the cursor, ordered newest first; the
+tiles and subjects of the page are read by set and the resolution of each is the layout's own `resolution_of` at that slot.
+
+## Print export, chapter 12 (lane L-PX)
+
+`POST {L}/prints/{print_id}/export` answers 202 `PrintOutputStarted` (`output_id`, `job_id`) for the job `library_print_export`
+(queue `library`, exclusive group `library_print_export`, soft limit 30 minutes); 409 `invalid_transition` for a document that is
+not a draft, 422 `print_stale_slots` (`ConfigErrorDetail.pages`, 1-based) when a slot's photo is erased or no longer eligible under
+`where_added`, 422 `print_too_large` above 1,000 pages or 4,000 pictures. `GET {L}/prints/{print_id}/output` answers `PrintOutput`
+(`status` is `queued`, `running`, `done`, `failed` or, read now and not stored, `stale`; `layout_revision`; `file_url` only while
+`done`); 404 for a print never exported. `GET {L}/prints/{print_id}/output/file` sends the PDF or zip through the store with a
+`Content-Disposition` named from the title: 404 before `done`, 410 `print_output_swept`, 410 `print_output_stale` (the sweep is
+queued). The export writes `projects/<key>/derived/exports/prints/<output_id>.pdf` (or `.zip`) through a part file and a commit and
+forgets the ladder-size crops it cut. The sweep job `library_print_sweep` (exclusive group `library_print_sweep`, maintenance) is
+started by `op.periodic.library_print_sweep` (every ten minutes, advisory class `LIBRARY_PRINT_SWEEP` = 94), by an export when it
+ends and by the file route's 410.
+
+
+## Sign-in and sessions, chapter 13 (lane L-AU)
+
+Every route has an access class (`src/routers/_access.py`); a request with no credential gets 401 `not_signed_in`, or 401
+`setup_required` while the install owner has not set up. A cookie request that is not a GET, HEAD or OPTIONS, and every public
+sign-in POST, must carry an `Origin` the server allows (`OP_PUBLIC_URL` and the loopback ports of `OP_LOOPBACK_PORTS`) or
+`Sec-Fetch-Site: same-origin`; otherwise 403 `csrf_origin_mismatch` (`contracts/json/csrf_cases.json` holds the cases). A request
+with both the cookie and an `Authorization` header is 400 `two_credentials`.
+
+| Route | Class | Answer |
+|---|---|---|
+| `GET /curation/auth/status` | public | `AuthStatus` |
+| `POST /curation/auth/login` | public | `SessionInfo` and the cookie; 401 `login_failed`; 429 `too_many_attempts` with `Retry-After`; 503 `rate_limiter_unavailable`, `sign_in_busy` |
+| `POST /curation/auth/logout` | session | `LogoutAnswer`; the cookie is cleared |
+| `GET /curation/auth/session` | user | `SessionInfo` |
+| `POST /curation/auth/reauth` | session | 204 and a new cookie; the step-up window is ten minutes |
+| `GET /curation/auth/admin_check` | admin | 204 (nginx `auth_request`) |
+| `GET /curation/auth/setup/{token}`, `POST /curation/auth/setup/{token}/password` | public | `SetupInfo`; `SessionInfo` and the cookie; 404 `setup_link_invalid` |
+
+The cookie is `__Host-op_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`) everywhere. Safari does not store a `Secure` cookie
+on `http://localhost`, so Safari on a development server needs HTTPS. A password is 15 to 256 characters and is checked against
+`src/domain/common_passwords.txt`; with no list on the server a new password is refused with 503 `password_list_unavailable`.

@@ -9,7 +9,8 @@
 //! one is resampled with the renditions' Lanczos path into an interleaved picture
 //! (`derivatives::render_one`), which `lap_sums` and `exposure_counts` read unchanged. The device
 //! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
-//! checked against (`tests/golden_signals.rs` holds it to numpy's integers).
+//! checked against (`tests/golden_signals.rs` holds it to numpy's integers). The same picture is
+//! counted into the eleven basic colours, [`COLOUR_OUTPUT`] (`branches/colour_names.rs`).
 //!
 //! Reduction, done by the reader of the tensor (`[n, sum, squares, dark, bright]`): sharpness is
 //! `(n * squares - sum^2) / n^2` (R5's `laplacian_variance`, 0.0 for a picture under 2 pixels on a
@@ -18,6 +19,7 @@
 
 use gpu_frame::{DeviceBuf, DeviceRange};
 
+use crate::branches::colour_names;
 use crate::branches::derivatives::{self, RenderTools};
 use crate::fault::GpuFault;
 use crate::kernels::{FrameRef, Resample, Staging};
@@ -26,6 +28,8 @@ use crate::wire::plan::RenditionSpec;
 
 /// The output holding the five sums (`wire.SUM_COUNT`).
 pub const OUTPUT: &str = "quality_sums";
+/// The output holding the pixels of each basic colour (`wire.COLOUR_COUNTS`).
+pub const COLOUR_OUTPUT: &str = colour_names::OUTPUT;
 /// The longest side of the picture the sums are taken from (`LONG_EDGE` of R5).
 pub const LONG_EDGE: u32 = 2048;
 /// Integers in the `quality_sums` output: pixels, Laplacian sum, Laplacian sum of squares, dark
@@ -137,15 +141,31 @@ pub fn row(pixels: u64, lap: [i64; 2], exposure: [i64; 2]) -> [i64; SUM_COUNT] {
     ]
 }
 
-/// The output tensor of one photo: INT64 `[1, 5]`.
-pub fn output(sums: [i64; SUM_COUNT]) -> (&'static str, Tensor) {
-    (
-        OUTPUT,
-        Tensor::Int64 {
-            shape: vec![1, SUM_COUNT as i64],
-            data: sums.to_vec(),
-        },
-    )
+/// What the `signals` branch answers for one photo: the five sums and the pixels of each colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Signals {
+    /// `[pixels, Laplacian sum, Laplacian sum of squares, dark, bright]`.
+    pub sums: [i64; SUM_COUNT],
+    /// Pixels of each colour, in the order of [`colour_names::NAMES`].
+    pub colours: [i64; colour_names::COUNT],
+}
+
+/// The output tensors of one photo: `quality_sums` INT64 `[1, 5]`, then `colour_counts` INT64
+/// `[1, 11]`.
+pub fn outputs(signals: Signals) -> [(&'static str, Tensor); 2] {
+    let row = |name, data: &[i64]| {
+        (
+            name,
+            Tensor::Int64 {
+                shape: vec![1, data.len() as i64],
+                data: data.to_vec(),
+            },
+        )
+    };
+    [
+        row(OUTPUT, &signals.sums),
+        row(COLOUR_OUTPUT, &signals.colours),
+    ]
 }
 
 /// An interleaved RGB picture on the card, as the sums' kernels read it.
@@ -174,7 +194,8 @@ impl FrameRef for Interleaved {
     }
 }
 
-/// The five sums of `picture` made from `frame`, waited for.
+/// The five sums and the colour counts of `picture` made from `frame`, waited for. `table` is
+/// [`colour_names::class_table`] on the card.
 ///
 /// # Errors
 ///
@@ -182,14 +203,15 @@ impl FrameRef for Interleaved {
 pub fn device_sums(
     tools: &mut RenderTools<'_>,
     staging: &mut Staging,
+    table: &DeviceBuf,
     frame: &dyn FrameRef,
     picture: &Picture,
-) -> Result<[i64; SUM_COUNT], GpuFault> {
+) -> Result<Signals, GpuFault> {
     let stream = std::sync::Arc::clone(tools.encoder.stream());
     let Some(resample) = &picture.resample else {
         return tools
             .kernels
-            .quality_sums(tools.frames, &stream, staging, frame);
+            .quality_sums(tools.frames, &stream, staging, table, frame);
     };
     let pixels = picture.size.0 as usize * picture.size.1 as usize;
     let rgb = Interleaved {
@@ -198,7 +220,7 @@ pub fn device_sums(
     };
     tools
         .kernels
-        .quality_sums(tools.frames, &stream, staging, &rgb)
+        .quality_sums(tools.frames, &stream, staging, table, &rgb)
 }
 
 #[cfg(test)]

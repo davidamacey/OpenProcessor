@@ -24,8 +24,9 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.models.storage_common import RealArray, bbox_check, fk_index, project_column
-from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
+from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain.claim_kinds import ActorKind, SubjectKind
 
 
@@ -86,6 +87,15 @@ class Claim(Base):
                 "subject_kind = 'entity' AND kind NOT IN ('member_added', 'member_removed')"
             ),
         ),
+        # A3 (chapter 9, lane L-RU): the ``person_confirmed`` trigger's cursor walk over confirmed faces,
+        # ``(added_xid, claim_id)`` after the cursor
+        Index(
+            'ix_claims_face_confirmed',
+            'project_id',
+            'added_xid',
+            'claim_id',
+            postgresql_where=text("kind = 'face_confirmed'"),
+        ),
         # the photos of the live decisions that name one exclusion rule (0020)
         Index(
             'ix_claims_exclusion_rule',
@@ -107,7 +117,6 @@ class Claim(Base):
             'subject_box_id',
             'subject_face_id',
             'subject_pair_id',
-            'subject_video_key',
             'subject_entity_key',
             unique=True,
             postgresql_nulls_not_distinct=True,
@@ -125,10 +134,7 @@ class Claim(Base):
             'subject_crop_id IS NOT NULL AND subject_bbox IS NOT NULL AND subject_frame IS NOT NULL)',
         ),
         check('box_subject', "subject_kind <> 'box' OR subject_box_id IS NOT NULL"),
-        check(
-            'media_subject',
-            "subject_kind <> 'media' OR (photo_key IS NULL) <> (subject_video_key IS NULL)",
-        ),
+        check('media_subject', "subject_kind <> 'media' OR photo_key IS NOT NULL"),
     )
 
     claim_id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -136,7 +142,6 @@ class Claim(Base):
     at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     actor_kind: Mapped[str]
     actor: Mapped[str]
-    actor_user_id: Mapped[uuid.UUID | None]
     op_id: Mapped[uuid.UUID | None]
     kind: Mapped[str]
     subject_kind: Mapped[str]
@@ -147,7 +152,6 @@ class Claim(Base):
     subject_box_id: Mapped[str | None]
     subject_face_id: Mapped[uuid.UUID | None]
     subject_pair_id: Mapped[uuid.UUID | None]
-    subject_video_key: Mapped[int | None] = mapped_column(BigInteger)
     subject_entity_key: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey('entities.entity_key', ondelete='CASCADE')
     )
@@ -161,6 +165,10 @@ class Claim(Base):
     payload: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     # revision 0017c: who decided a carried claim in its source project (a combine claim only)
     carried_actor_kind: Mapped[str | None]
+    # revision 0031: the transaction that wrote the claim (the rules walk confirmed faces by it)
+    added_xid: Mapped[int] = mapped_column(Xid8(), server_default=text('pg_current_xact_id()'))
+    # last, as the revision that made it left it: it was added after every other column
+    actor_user_key: Mapped[int | None] = user_key_column()
 
 
 class ErasureJob(Base):

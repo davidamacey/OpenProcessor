@@ -11,7 +11,11 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
-from src.schemas.curation import library_calendar as calendar_wire, library_create as wire
+from src.schemas.curation import (
+    library_calendar as calendar_wire,
+    library_create as wire,
+    library_timeline as timeline_wire,
+)
 from src.schemas.curation.library_calendar import CaldavRequest, CalendarEventsQuery
 from src.schemas.curation.library_create import (
     WIRE_MODELS as CREATE_MODELS,
@@ -22,17 +26,16 @@ from src.schemas.curation.library_create import (
     MeaningsBuildRequest,
     Memory,
     MemoryPatch,
-    MemoryTimelineWrite,
     MusicTrack,
     Render,
     RenderStaleDetail,
-    TimelineMotion,
 )
 from src.schemas.curation.library_organise import CountedPage, LibraryResponse, sample
+from src.schemas.curation.library_timeline import MemoryTimelineWrite, TimelineMotion
 
 
-WIRE_MODELS = (*CREATE_MODELS, *calendar_wire.WIRE_MODELS)
-OWN_MODULES = {wire.__name__, calendar_wire.__name__}
+WIRE_MODELS = (*CREATE_MODELS, *timeline_wire.WIRE_MODELS, *calendar_wire.WIRE_MODELS)
+OWN_MODULES = {wire.__name__, timeline_wire.__name__, calendar_wire.__name__}
 MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
 EXPECTED = {
     # events and settings
@@ -78,6 +81,7 @@ EXPECTED = {
     'MemoryCard',
     'MemoryPhoto',
     'MemoryChapter',
+    'TitleDraftView',
     'Memory',
     'MemoriesQuery',
     'Memories',
@@ -89,6 +93,7 @@ EXPECTED = {
     'TimelineMusic',
     'TimelineTitleCard',
     'TimelineEndCard',
+    'TimelineClip',
     'TimelineShot',
     'TimelineDocument',
     'MemoryTimeline',
@@ -312,7 +317,7 @@ def test_a_timeline_write_needs_its_revision() -> None:
 def test_a_timeline_holds_a_bounded_number_of_shots() -> None:
     body = _example(MemoryTimelineWrite)
     shot = body['timeline']['items'][0]
-    body['timeline']['items'] = [shot] * (wire.MAX_TIMELINE_SHOTS + 1)
+    body['timeline']['items'] = [shot] * (timeline_wire.MAX_TIMELINE_SHOTS + 1)
     with pytest.raises(ValidationError):
         MemoryTimelineWrite.model_validate(body)
 

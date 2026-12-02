@@ -1,0 +1,485 @@
+"""Video kit rows: moments, text, people, exclusion, captions."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING, Any
+
+from scripts.bench._eval_api import ingest, paged, refuse, report_ingest_failures, wait_job
+from scripts.bench._video_eval_bars import (
+    CAPTION_CUE_MISMATCHES,
+    CAPTION_WORDS_FOUND,
+    EXCLUSION_BLOCK_LEAKS,
+    EXCLUSION_HIDE_LEAKS,
+    EXCLUSION_LOCKED_LEAKS,
+    EXCLUSION_UNTRACKED_ELIGIBLE,
+    JOB_TIMEOUT_S,
+    MOMENT_IN_SPAN,
+    MOMENT_RECALL_RATIO,
+    PEOPLE_APPEARANCES,
+    PEOPLE_COUNT_MISMATCH,
+    PEOPLE_JOIN,
+    PEOPLE_PURITY,
+    TEXT_FOUND_AT_MOMENT,
+    judge_rate,
+    judge_threshold,
+    ratio,
+)
+from scripts.bench._video_eval_ctx import Ctx, Item, library_items, library_tiles
+from scripts.bench._video_eval_names import (
+    ROUTE_CAPTION,
+    ROUTE_EXCLUSION,
+    ROUTE_EXCLUSIONS,
+    ROUTE_MEMORIES,
+    ROUTE_MEMORY_TIMELINE,
+    ROUTE_PEOPLE,
+    ROUTE_PERSON,
+    ROUTE_PERSON_PHOTOS,
+    ROUTE_SEARCH,
+    ROUTE_VIDEO_PEOPLE,
+)
+from scripts.bench._video_set_v_input import Cue as SrtCue, truth_rows
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+MOMENT_SLACK_S = 2.0  # "with 2 s slack": a served moment may sit this far outside a judged span
+
+
+TEXT_SLACK_S = 2.0  # "moment within 2 s"
+
+
+CAPTION_TIME_TOLERANCE_S = 0.001  # "times within 1 ms"
+
+
+MOMENT_RECALL_K = 10
+
+
+SEARCH_LIMIT = 50  # tiles read from one search page
+
+
+APPEARANCE_MIN_OVERLAP = (
+    0.5  # a judged appearance is found when served spans cover this share of it
+)
+
+
+CAPTION_PROBE_WORDS = 3  # words per video that no other video's captions hold
+
+
+CAPTION_PROBE_MIN_LENGTH = 5
+
+
+EXCLUSION_QUERIES = 20  # judged queries searched under a rule
+
+
+def overlap_s(a0: float, a1: float, b0: float, b1: float) -> float:
+    """Seconds two spans share."""
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def in_span(t_s: float, spans: list[tuple[float, float]], slack_s: float) -> bool:
+    """``t_s`` inside a span, or at most ``slack_s`` outside it."""
+    return any(start - slack_s <= t_s <= end + slack_s for start, end in spans)
+
+
+def recall_at_k(ranked: list[str], relevant: set[str], k: int) -> float | None:
+    """Relevant items in the first ``k`` over ``min(len(relevant), k)``; ``None`` with nothing to find."""
+    if not relevant:
+        return None
+    return len(set(ranked[:k]) & relevant) / min(len(relevant), k)
+
+
+def mean_of(values: list[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return sum(known) / len(known) if known else None
+
+
+def track_purity(
+    start: float, end: float, frames: list[dict[str, Any]]
+) -> tuple[float, int] | None:
+    """(share of the track's judged frames that carry its majority letter, judged frames) for a tracker track
+    ``[start, end)``; ``None`` when no judged frame with a person falls in it (RV6's per-track purity)."""
+    letters = [f['people'] for f in frames if start <= f['t_s'] < end and f['people']]
+    if not letters:
+        return None
+    counts: dict[str, int] = {}
+    for people in letters:
+        for letter in set(people):
+            counts[letter] = counts.get(letter, 0) + 1
+    return max(counts.values()) / len(letters), len(letters)
+
+
+def appearance_found(
+    row: dict[str, Any], spans: list[tuple[str, float, float]], person: str | None = None
+) -> bool:
+    """A judged appearance is found when served spans (of ``person`` when given) cover enough of it."""
+    shared = sum(
+        overlap_s(s, e, row['start_s'], row['end_s'])
+        for pid, s, e in spans
+        if person in (None, pid)
+    )
+    return bool(shared >= APPEARANCE_MIN_OVERLAP * (row['end_s'] - row['start_s']))
+
+
+def match_person(still_ids: set[str], photos_by_person: dict[str, set[str]]) -> str | None:
+    """The person whose photos hold most of a judged person's stills (``None`` when none holds any)."""
+    best, best_n = None, 0
+    for pid, photos in photos_by_person.items():
+        n = len(still_ids & photos)
+        if n > best_n:
+            best, best_n = pid, n
+    return best
+
+
+def compare_cues(
+    truth: list[SrtCue], served: list[SrtCue], tol_s: float = CAPTION_TIME_TOLERANCE_S
+) -> int:
+    """Cues of the source that the served track does not repeat: text exact, both times within ``tol_s``;
+    cues missing or added count too."""
+    bad = abs(len(truth) - len(served))
+    for (t0, t1, text), (s0, s1, said) in zip(truth, served, strict=False):
+        if text != said or abs(t0 - s0) > tol_s or abs(t1 - s1) > tol_s:
+            bad += 1
+    return bad
+
+
+def probe_words(texts_by_video: dict[str, str]) -> dict[str, list[str]]:
+    """Per video the words (``CAPTION_PROBE_WORDS`` of them, at least ``CAPTION_PROBE_MIN_LENGTH`` long)
+    that occur in no other video's captions, so a search for the word has one right answer."""
+    words = {
+        v: {w for w in re.findall(r"[a-z']+", t.lower()) if len(w) >= CAPTION_PROBE_MIN_LENGTH}
+        for v, t in texts_by_video.items()
+    }
+    out: dict[str, list[str]] = {}
+    for video, mine in words.items():
+        others = set().union(*(w for v, w in words.items() if v != video))
+        out[video] = sorted(mine - others)[:CAPTION_PROBE_WORDS]
+    return out
+
+
+def search_tiles(api: Any, q: str) -> list[dict[str, Any]]:
+    """The tiles of a library search, best first (photos and videos fused as the product ranks them)."""
+    tiles: list[dict[str, Any]] = api.get(ROUTE_SEARCH, q=q, limit=SEARCH_LIMIT)['photos']
+    return tiles
+
+
+def ranked_names(tiles: list[dict[str, Any]], name_of: dict[str, str]) -> list[str]:
+    """The distinct names of the tiles ``name_of`` knows, in rank order (a video once, at its best tile)."""
+    seen: list[str] = []
+    for tile in tiles:
+        name = name_of.get(tile['image_id'])
+        if name is not None and name not in seen:
+            seen.append(name)
+    return seen
+
+
+def video_names(items: dict[str, Item]) -> dict[str, str]:
+    """image id to file name, for the video items."""
+    return {i.image_id: n for n, i in items.items() if i.tile.get('media_kind') == 'video'}
+
+
+def reference_path_of(work: Path, project: str) -> Path:
+    return work / f'reference_{project}.json'
+
+
+def prepare_moments(ctx: Ctx) -> int:
+    """Ingest the judged frames of set V as photos into this (reference) library and record which video
+    each belongs to. The moment bar is a ratio to the score of the same queries over these photos."""
+    frames = truth_rows(ctx.truth, ctx.set_v, 'frames')
+    if ctx.ingest_root is None:
+        refuse('--prepare needs --ingest-root (the truth folder as the API sees it)')
+    photos = [{'file': f['file'], 'video': f['video']} for f in frames]
+    failed = ingest(ctx.api, photos, ctx.ingest_root, 'video_set_v_frames')
+    reference_path_of(ctx.work, ctx.project).write_text(
+        json.dumps({p['image_id']: p['video'] for p in photos if p.get('image_id')})
+    )
+    return report_ingest_failures(failed, len(photos))
+
+
+def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
+    """Recall at 10 over the judged queries against the photo reference library; the served moment inside
+    a judged span (2 s slack) for the hits that are right."""
+    queries = truth_rows(ctx.truth, ctx.set_v, 'moments')
+    names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
+    ref_names: dict[str, str] | None = (
+        json.loads(ctx.reference_map.read_text()) if ctx.reference_map else None
+    )
+    video_recalls: list[float | None] = []
+    ref_recalls: list[float | None] = []
+    in_k = in_n = 0
+    for q in queries:
+        relevant = {sp['video'] for sp in q['spans']}
+        tiles = search_tiles(ctx.api, q['query'])
+        top = ranked_names(tiles, names)[:MOMENT_RECALL_K]
+        video_recalls.append(recall_at_k(top, relevant, MOMENT_RECALL_K))
+        if ref_names is not None:
+            ref_top = ranked_names(search_tiles(ctx.ref_api, q['query']), ref_names)[
+                :MOMENT_RECALL_K
+            ]
+            ref_recalls.append(recall_at_k(ref_top, relevant, MOMENT_RECALL_K))
+        for tile in tiles:
+            video, moment = names.get(tile['image_id']), tile.get('moment')
+            if video in relevant and video in top and moment:
+                spans = [(sp['start_s'], sp['end_s']) for sp in q['spans'] if sp['video'] == video]
+                in_n += 1
+                in_k += in_span(moment['t_s'], spans, MOMENT_SLACK_S)
+    mean_video, mean_ref = mean_of(video_recalls), mean_of(ref_recalls)
+    ref_ratio = (
+        ratio(mean_video, mean_ref) if mean_video is not None and mean_ref is not None else None
+    )
+    n = sum(1 for r in video_recalls if r is not None)
+    return [
+        judge_threshold(
+            MOMENT_RECALL_RATIO, ref_ratio, n, video_recall10=mean_video, reference_recall10=mean_ref,
+            note=None if ref_names is not None else 'no reference library: run --prepare, then --reference-project',
+        ),
+        judge_rate(MOMENT_IN_SPAN, in_k, in_n),
+    ]  # fmt: skip
+
+
+def row_text(ctx: Ctx) -> list[dict[str, Any]]:
+    """Planted strings found by text search: the video in the first 10 with its moment within 2 s."""
+    planted = truth_rows(ctx.truth, ctx.set_v, 'text')
+    names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
+    found = anywhere = 0
+    for row in planted:
+        tiles = search_tiles(ctx.api, row['string'])
+        hits = [t for t in tiles[:MOMENT_RECALL_K] if names.get(t['image_id']) == row['video']]
+        anywhere += bool(hits)
+        found += any(
+            t.get('moment')
+            and in_span(t['moment']['t_s'], [(row['start_s'], row['end_s'])], TEXT_SLACK_S)
+            for t in hits
+        )
+    return [judge_rate(TEXT_FOUND_AT_MOMENT, found, len(planted), found_any_moment=anywhere)]
+
+
+def served_spans(api: Any, image_id: str) -> list[tuple[str, float, float]]:
+    """(person id, start, end) of every span the people route serves for a video."""
+    body = api.get(ROUTE_VIDEO_PEOPLE.format(image_id))
+    return [(p['person_id'], s['start_s'], s['end_s']) for p in body['people'] for s in p['spans']]
+
+
+def persons_of_stills(
+    api: Any, items: dict[str, Item], judged: list[dict[str, Any]]
+) -> dict[str, str]:
+    """label to person id: the person whose photos hold the stills the truth names for that label."""
+    still_ids: dict[str, set[str]] = {}
+    for row in judged:
+        for name in row.get('stills', []):
+            if name in items:
+                still_ids.setdefault(row['label'], set()).add(items[name].image_id)
+    photos = {
+        p['person_id']: {
+            t['image_id'] for t in paged(api, ROUTE_PERSON_PHOTOS.format(p['person_id']), 'photos')
+        }
+        for p in paged(api, ROUTE_PEOPLE, 'people')
+    }
+    matched = {label: match_person(ids, photos) for label, ids in still_ids.items()}
+    return {label: pid for label, pid in matched.items() if pid is not None}
+
+
+def row_people(ctx: Ctx) -> list[dict[str, Any]]:
+    """Purity of the tracker's tracks, judged appearances found, tracks joining the person of the same actor's
+    stills, and each such person's face count equal to stills plus exemplars.
+
+    The source is the tracks the video engine's tracker made: each span a video's people route serves is one
+    track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
+    letter); the bar is judged on the mean over tracks and the minimum over tracks is reported beside it."""
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    person_of = persons_of_stills(ctx.api, items, judged)
+    served: dict[str, list[tuple[str, float, float]]] = {
+        v: served_spans(ctx.api, items[v].image_id)
+        for v in {r['video'] for r in judged}
+        if v in items
+    }
+    frames = truth_rows(ctx.truth, ctx.set_v, 'people_frames')
+    purities = [
+        p
+        for video, spans in served.items()
+        for _, start, end in spans
+        if (p := track_purity(start, end, [f for f in frames if f['video'] == video])) is not None
+    ]
+    live = [r for r in judged if r['live_action'] and r['video'] in served]
+    found = sum(appearance_found(r, served[r['video']]) for r in live)
+    joinable = [r for r in live if r['label'] in person_of]
+    joined = sum(appearance_found(r, served[r['video']], person_of[r['label']]) for r in joinable)
+    mismatched = _face_count_mismatches(ctx.api, person_of, served)
+    return [
+        judge_threshold(
+            PEOPLE_PURITY, sum(p for p, _ in purities) / len(purities) if purities else None, len(purities),
+            min_track_purity=min((p for p, _ in purities), default=None),
+        ),
+        judge_rate(PEOPLE_APPEARANCES, found, len(live)),
+        judge_rate(PEOPLE_JOIN, joined, len(joinable)),
+        judge_threshold(PEOPLE_COUNT_MISMATCH, len(mismatched), len(person_of), persons=mismatched[:10]),
+    ]  # fmt: skip
+
+
+def _face_count_mismatches(
+    api: Any,
+    person_of: dict[str, str],
+    served: dict[str, list[tuple[str, float, float]]],
+) -> list[str]:
+    """Persons whose served face count is not their still photos plus one exemplar per video span."""
+    bad = []
+    for label, pid in person_of.items():
+        photos = list(paged(api, ROUTE_PERSON_PHOTOS.format(pid), 'photos'))
+        stills = sum(1 for t in photos if t.get('media_kind') != 'video')
+        exemplars = sum(1 for spans in served.values() for p, _, _ in spans if p == pid)
+        if api.get(ROUTE_PERSON.format(pid))['face_count'] != stills + exemplars:
+            bad.append(label)
+    return bad
+
+
+def _leaks(names_seen: set[str], truth_videos: set[str]) -> int:
+    return len(names_seen & truth_videos)
+
+
+def _tile_names(tiles: list[dict[str, Any]], names: dict[str, str]) -> set[str]:
+    return {names[t['image_id']] for t in tiles if t['image_id'] in names}
+
+
+def _view_names(ctx: Ctx, names: dict[str, str], queries: list[str]) -> tuple[set[str], int]:
+    """The videos any view still shows under a rule: timeline, the judged searches, every person's list."""
+    api = ctx.api
+    seen = _tile_names(library_tiles(api), names)
+    inspected = len(seen)
+    for q in queries:
+        seen |= _tile_names(search_tiles(api, q), names)
+    for p in paged(api, ROUTE_PEOPLE, 'people'):
+        seen |= _tile_names(
+            list(paged(api, ROUTE_PERSON_PHOTOS.format(p['person_id']), 'photos')), names
+        )
+    return seen, inspected
+
+
+def _created_names(
+    ctx: Ctx, items: dict[str, Item], names: dict[str, str]
+) -> tuple[set[str], int, list[str]]:
+    """The videos memories (their timelines and clips) and highlights hold, how many shots were read, and
+    the videos used there that are not analysed."""
+    api = ctx.api
+    seen: set[str] = set()
+    unanalysed: list[str] = []
+    shots = 0
+    for card in paged(api, ROUTE_MEMORIES, 'memories'):
+        for shot in api.get(ROUTE_MEMORY_TIMELINE.format(card['memory_id']))['timeline']['items']:
+            shots += 1
+            name = names.get(shot['image_id'])
+            if name is not None:
+                seen.add(name)
+                if items[name].detail.get('analysis', {}).get('state') != 'done':
+                    unanalysed.append(name)
+    return seen, shots, unanalysed
+
+
+def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
+    """One person excluded at ``hide`` then ``block``: no video of theirs in the views (hide) or in a created
+    output (both levels); a video not yet analysed is not in one while the rule exists."""
+    judged = truth_rows(ctx.truth, ctx.set_v, 'people')
+    queries = [q['query'] for q in truth_rows(ctx.truth, ctx.set_v, 'moments')][:EXCLUSION_QUERIES]
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    names = video_names(items)
+    person_of = persons_of_stills(ctx.api, items, judged)
+    if not person_of:
+        refuse('no judged person has stills the library groups into a person: nothing to exclude')
+    label, person = sorted(person_of.items())[0]
+    truth_videos = {r['video'] for r in judged if r['label'] == label}
+    created = ctx.api.post(
+        ROUTE_EXCLUSIONS,
+        {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'hide'},
+    )
+    rule = created['rule']
+    try:
+        if created.get('sweep_job_id'):
+            wait_job(ctx.api, created['sweep_job_id'], JOB_TIMEOUT_S)
+        view, inspected = _view_names(ctx, names, queries)
+        hide_made, hide_shots, hide_unanalysed = _created_names(ctx, items, names)
+        blocked = ctx.api.patch(
+            ROUTE_EXCLUSION.format(rule['rule_id']),
+            {'level': 'block', 'expected_revision': rule['revision']},
+        )
+        block_made, block_shots, block_unanalysed = _created_names(ctx, items, names)
+    finally:
+        latest = ctx.api.get(ROUTE_EXCLUSION.format(rule['rule_id']))
+        ctx.api.patch(
+            ROUTE_EXCLUSION.format(rule['rule_id']),
+            {'enabled': False, 'expected_revision': latest['revision']},
+        )
+    created_leaks = _leaks(hide_made, truth_videos) + _leaks(block_made, truth_videos)
+    shots = hide_shots + block_shots
+    return [
+        judge_threshold(EXCLUSION_HIDE_LEAKS, _leaks(view, truth_videos), inspected, label_videos=len(truth_videos)),
+        judge_threshold(EXCLUSION_BLOCK_LEAKS, created_leaks, shots, level_after_patch=blocked['level']),
+        judge_threshold(EXCLUSION_UNTRACKED_ELIGIBLE, len(hide_unanalysed) + len(block_unanalysed), shots),
+        judge_threshold(
+            EXCLUSION_LOCKED_LEAKS, None, note='the locked-video state is not served by a route this kit reads'
+        ),
+    ]  # fmt: skip
+
+
+def _webvtt() -> Any:
+    try:
+        import webvtt
+    except ModuleNotFoundError:
+        refuse(
+            'the captions row reads WebVTT and SubRip with webvtt-py, which is not installed in this environment'
+        )
+    return webvtt
+
+
+def _cues(document: Any) -> list[SrtCue]:
+    """(start, end, text) of each caption of a webvtt-py document; times in seconds from the millisecond fields."""
+    return [
+        (c.start_in_milliseconds / 1000, c.end_in_milliseconds / 1000, c.text)
+        for c in document.captions
+    ]
+
+
+def vtt_cues(text: str) -> list[SrtCue]:
+    """Cues of a WebVTT text (webvtt-py 0.8.0 ``from_string``; the whole-second ``*_in_seconds`` drop the
+    fractions, so the millisecond fields are read)."""
+    return _cues(_webvtt().from_string(text))
+
+
+def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
+    """Every caption source of set V served as WebVTT whose cues equal the source, and its words searchable."""
+    set_v = ctx.need_set_v()
+    items = library_items(ctx.api, library_tiles(ctx.api))
+    read_vtt = ctx.vtt_cues or vtt_cues
+    bad = compared = 0
+    texts: dict[str, str] = {}
+    for f in set_v.of_kind('clip'):
+        if not f.caption_truth or f.name not in items:
+            continue
+        item = items[f.name]
+        tracks = item.detail.get('captions', [])
+        for source, truth in f.caption_truth:
+            track = next((t for t in tracks if t.get('source') == source), None)
+            served = (
+                read_vtt(
+                    ctx.fetch.get_text(ROUTE_CAPTION.format(item.image_id, track['caption_id']))
+                )
+                if track
+                else []
+            )
+            bad += compare_cues(list(truth), served)
+            compared += len(truth)
+            texts[f.name] = texts.get(f.name, '') + ' ' + ' '.join(t for _, _, t in truth)
+    found = probed = 0
+    for video, words in probe_words(texts).items():
+        for word in words:
+            probed += 1
+            found += (
+                video
+                in ranked_names(search_tiles(ctx.api, word), video_names(items))[:MOMENT_RECALL_K]
+            )
+    return [
+        judge_threshold(CAPTION_CUE_MISMATCHES, bad, compared),
+        judge_rate(CAPTION_WORDS_FOUND, found, probed),
+    ]

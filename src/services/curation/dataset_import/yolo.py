@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from src.domain.accepted_formats import photo_extensions
 from src.services.curation.dataset_import.capped_io import read_text_capped
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import (
@@ -40,7 +41,7 @@ from src.services.curation.dataset_import.scan import (
 )
 
 
-IMAGE_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.bmp', '.webp'})
+IMAGE_EXTENSIONS = frozenset(photo_extensions())
 _SPLIT_KEYS = ('train', 'val', 'valid', 'test')
 _NAMES_FILES = ('classes.txt', 'obj.names', 'names.txt')
 _CLAMP_TOLERANCE = 1e-3

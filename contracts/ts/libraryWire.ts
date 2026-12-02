@@ -3,6 +3,95 @@
 // DO NOT EDIT BY HAND: edit the Python source and re-run
 // `python3 scripts/codegen/generate_contracts.py`.
 
+export interface AccountPageQuery {
+  cursor: string | null;
+  limit: number;
+}
+
+export interface AccountPatch {
+  display_name: string | null;
+  email: string | null;
+}
+
+export interface AccountView {
+  user: UserSelf;
+  email_editable: boolean;
+  sign_in_methods: LabelledChoice[];
+  created_at: string;
+  last_sign_in_at: string | null;
+  password_changed_at: string | null;
+  password_hint: string;
+}
+
+export interface AddedBy {
+  name: string;
+  kind: string;
+}
+
+export interface AdminUserCreate {
+  email: string;
+  display_name: string;
+  role: string;
+  quota_bytes: number | null;
+  require_passkey: boolean;
+}
+
+export interface AdminUserCreated {
+  user: AdminUserView;
+  setup_link: string;
+  setup_expires_at: string;
+  warning: string;
+}
+
+export interface AdminUserPage {
+  users: AdminUserView[];
+  role_options: LabelledChoice[];
+  state_options: LabelledChoice[];
+  next_cursor: string | null;
+}
+
+export interface AdminUserPatch {
+  role: string | null;
+  quota_bytes: number | null;
+  state: string | null;
+  display_name: string | null;
+  require_passkey: boolean | null;
+}
+
+export interface AdminUserView {
+  user_id: string;
+  email: string | null;
+  display_name: string;
+  role: string;
+  role_label: string;
+  state: string;
+  state_label: string;
+  is_owner: boolean;
+  owner_protected: boolean;
+  setup_link_allowed: boolean;
+  require_passkey: boolean;
+  has_password: boolean;
+  passkey_count: number;
+  oidc_linked: boolean;
+  quota_bytes: number | null;
+  used_bytes: number;
+  library_count: number;
+  photo_count: number;
+  source_roots: string[];
+  created_at: string;
+  last_sign_in_at: string | null;
+  disabled_at: string | null;
+  delete_after: string | null;
+  blocked_reason: string | null;
+}
+
+export interface AdminUsersQuery {
+  cursor: string | null;
+  limit: number;
+  state: string | null;
+  q: string | null;
+}
+
 export interface Album {
   album_id: string;
   kind: string;
@@ -18,6 +107,45 @@ export interface AlbumCreate {
   title: string;
   description: string | null;
   sort: string;
+}
+
+export interface AlbumDeleteLine {
+  type: string;
+  data: AlbumGone;
+  ack: string;
+}
+
+export interface AlbumGone {
+  album_id: string;
+}
+
+export interface AlbumLine {
+  type: string;
+  data: AlbumRow;
+  ack: string;
+}
+
+export interface AlbumMemberDeleteLine {
+  type: string;
+  data: AlbumMemberGone;
+  ack: string;
+}
+
+export interface AlbumMemberGone {
+  album_id: string;
+  image_id: string;
+}
+
+export interface AlbumMemberLine {
+  type: string;
+  data: AlbumMemberRow;
+  ack: string;
+}
+
+export interface AlbumMemberRow {
+  album_id: string;
+  image_id: string;
+  position: number;
 }
 
 export interface AlbumPatch {
@@ -37,6 +165,30 @@ export interface AlbumReorderRequest {
   image_ids: string[];
   after_image_id: string | null;
   expected_revision: number;
+}
+
+export interface AlbumRow {
+  album_id: string;
+  name: string;
+  cover_image_id: string | null;
+  count: number;
+  sort: string;
+  updated: string;
+}
+
+export interface AlbumShare {
+  album_id: string;
+  shared: boolean;
+  share_id: string | null;
+  settings: AlbumShareSettings;
+  grants: Grant[];
+  not_shared: NotShared;
+}
+
+export interface AlbumShareSettings {
+  details: string;
+  allow_download: boolean;
+  comments_enabled: boolean;
 }
 
 export interface AlbumSubject {
@@ -71,6 +223,85 @@ export interface AnnualDateSubject {
   holiday: string | null;
 }
 
+export interface ApiKeyCreate {
+  name: string;
+  scopes: string[];
+  project_id: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeyCreated {
+  key: ApiKeyView;
+  secret: string;
+  warning: string;
+}
+
+export interface ApiKeyPage {
+  keys: ApiKeyView[];
+  scope_options: ScopeOption[];
+  library_options: LabelledChoice[];
+  next_cursor: string | null;
+}
+
+export interface ApiKeyView {
+  key_id: string;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  project_id: string | null;
+  project_name: string | null;
+  state: string;
+  state_label: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface AskAnswer {
+  state: string;
+  understood: Understood | null;
+  note: string;
+  model_label: string | null;
+}
+
+export interface AskRequest {
+  question: string;
+}
+
+export interface AuditEventView {
+  event_id: string;
+  at: string;
+  kind: string;
+  kind_label: string;
+  outcome: string;
+  outcome_label: string;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  subject_user_id: string | null;
+  subject_name: string | null;
+  project_id: string | null;
+  address: string | null;
+  device: string;
+  summary: string;
+  detail: Record<string, unknown>;
+}
+
+export interface AuditPage {
+  events: AuditEventView[];
+  kind_options: LabelledChoice[];
+  next_cursor: string | null;
+}
+
+export interface AuditQuery {
+  cursor: string | null;
+  limit: number;
+  kind: string | null;
+  user_id: string | null;
+  from: string | null;
+  to: string | null;
+}
+
 export interface AuditRow {
   run_at: string;
   n_photos_excluded: number;
@@ -80,6 +311,199 @@ export interface AuditRow {
   thresholds: Record<string, number>;
   face_model: string;
   sweep_state: string;
+}
+
+export interface AuthMethodOffer {
+  method: string;
+  label: string;
+  offered: boolean;
+  reason_code: string | null;
+  reason: string | null;
+  button_text: string | null;
+  failure_message: string | null;
+}
+
+export interface AuthStatus {
+  setup_required: boolean;
+  setup_message: string | null;
+  methods: AuthMethodOffer[];
+  password_min_length: number;
+  password_max_length: number;
+  secure_context: boolean;
+  messages: Record<string, string>;
+}
+
+export interface Automation {
+  title: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  filter: LibraryRule;
+  actions: AutomationAction[];
+  rule_id: string | null;
+  revision: number | null;
+}
+
+export interface AutomationAction {
+  kind: string;
+  action_id: string | null;
+  album_id: string | null;
+  keyword: string | null;
+}
+
+export interface AutomationOption {
+  kind: string;
+  label: string;
+  needs: string | null;
+}
+
+export interface AutomationPreview {
+  n_photos: number;
+  n_photos_capped: boolean;
+  n_photos_unknown: boolean;
+  sentence: string;
+}
+
+export interface AutomationRun {
+  op_id: string;
+  action_id: string;
+  action: string;
+  n_photos: number;
+  ran_at: string;
+  undone: boolean;
+  sentence: string;
+}
+
+export interface AutomationRuns {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  runs: AutomationRun[];
+}
+
+export interface AutomationTrigger {
+  kind: string;
+}
+
+export interface Automations {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  automations: Automation[];
+  triggers: AutomationOption[];
+  actions: AutomationOption[];
+  max_actions: number;
+}
+
+export interface BackupCheckAnswer {
+  items: CheckResult[];
+}
+
+export interface BackupCheckRequest {
+  device_id: string;
+  items: CheckItem[];
+}
+
+export interface BackupIncludes {
+  originals: boolean;
+  state_files: boolean;
+  promoted_models: boolean;
+  install_files: boolean;
+  sources: string[];
+}
+
+export interface BackupOverview {
+  targets: BackupTarget[];
+  kept_database: KeptDatabase | null;
+  maintenance: MaintenanceState;
+  add_target_hint: string;
+  time_zones: string[];
+}
+
+export interface BackupRun {
+  run_id: string;
+  target_id: string;
+  kind: string;
+  status: string;
+  tone: string;
+  started_at: string | null;
+  finished_at: string | null;
+  bytes_added: number | null;
+  error_code: string | null;
+  message: string;
+  verified_at: string | null;
+  verify: BackupVerifyResult | null;
+  forgotten: boolean;
+  job_id: string | null;
+}
+
+export interface BackupRuns {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  runs: BackupRun[];
+}
+
+export interface BackupSchedule {
+  time_zone: string;
+  schedule_hour: number;
+  every_hours: number;
+}
+
+export interface BackupTarget {
+  target_id: string;
+  name: string;
+  kind: string;
+  repository: string;
+  enabled: boolean;
+  state: string;
+  tone: string;
+  state_message: string;
+  schedule: BackupSchedule;
+  retention: RetentionPolicy;
+  includes: BackupIncludes;
+  verify_every_days: number;
+  not_included: string[];
+  last_run: BackupRun | null;
+  last_success_at: string | null;
+  last_verified_at: string | null;
+  next_due_at: string | null;
+  bytes_total: number | null;
+  bucket_versioning: string | null;
+  bucket_versioning_message: string | null;
+}
+
+export interface BackupTargetPatch {
+  enabled: boolean | null;
+  time_zone: string | null;
+  schedule_hour: number | null;
+  every_hours: number | null;
+  keep_daily: number | null;
+  keep_weekly: number | null;
+  keep_monthly: number | null;
+  include_originals: boolean | null;
+  include_state_files: boolean | null;
+  include_promoted_models: boolean | null;
+  include_install_files: boolean | null;
+  include_sources: string[] | null;
+  verify_every_days: number | null;
+}
+
+export interface BackupVerifyRequest {
+  run_id: string | null;
+}
+
+export interface BackupVerifyResult {
+  passed: boolean;
+  error_code: string | null;
+  message: string;
+  finished_at: string | null;
+  read_subset: string | null;
+  tables_checked: number;
+  originals_sampled: number;
+  originals_matched: number;
 }
 
 export interface BirthDate {
@@ -96,6 +520,11 @@ export interface BirthdayLink {
 
 export interface BirthdayLinkRequest {
   person_id: string | null;
+}
+
+export interface BookOptions {
+  kind: string;
+  captions: boolean;
 }
 
 export interface ByContentResponse {
@@ -226,6 +655,15 @@ export interface CalendarMatchesQuery {
   state: string;
 }
 
+export interface CalendarOptions {
+  kind: string;
+  year: number;
+  start_month: number;
+  week_starts: string | null;
+  holidays: boolean;
+  birthdays: boolean;
+}
+
 export interface CalendarSource {
   source_id: string;
   title: string;
@@ -274,6 +712,17 @@ export interface CandidateEvidence {
   face_url: string | null;
 }
 
+export interface CaptionTrack {
+  caption_id: string;
+  source: string;
+  language: string | null;
+  label: string;
+  source_words: string;
+  cue_count: number;
+  url: string;
+  speakers: string[];
+}
+
 export interface CaptureLocationWire {
   latitude: number;
   longitude: number;
@@ -318,8 +767,74 @@ export interface CaptureWire {
   keywords_read: string[];
 }
 
+export interface CheckItem {
+  ref: string;
+  image_id: string;
+}
+
+export interface CheckResult {
+  ref: string;
+  state: string;
+}
+
+export interface ChipAlternative {
+  chip_id: string;
+  label: string;
+}
+
 export interface ClassSubject {
   class_name: string;
+}
+
+export interface Cleanup {
+  categories: CleanupCategory[];
+}
+
+export interface CleanupCategory {
+  kind: string;
+  title: string;
+  count: number;
+  count_capped: boolean;
+  count_unknown: boolean;
+  bytes: number;
+  bytes_freed: number;
+  bytes_moved: number;
+  sentence: string;
+  filter: LibraryFilter | null;
+}
+
+export interface CleanupMergeRequest {
+  stack_ids: string[] | null;
+  all_near_copies: boolean;
+  dry_run: boolean;
+}
+
+export interface CleanupMergeResult {
+  dry_run: boolean;
+  n_photos: number;
+  changes: Record<string, number>;
+  op_id: string | null;
+  job_id: string | null;
+  n_stacks: number;
+  n_trashed: number;
+  n_skipped: number;
+  capped: boolean;
+  skipped: CleanupSkippedStack[];
+  sentence: string;
+}
+
+export interface CleanupSkippedStack {
+  stack_id: string;
+  reason: string;
+  reason_label: string;
+}
+
+export interface ClearFailedRequest {
+  confirm_count: number;
+}
+
+export interface CollageOptions {
+  kind: string;
 }
 
 export interface CollectionHit {
@@ -330,6 +845,42 @@ export interface CollectionHit {
   snippet: string | null;
   photo_count: number;
   cover_url: string | null;
+}
+
+export interface ColourChoice {
+  name: string;
+  label: string;
+  swatch: string;
+}
+
+export interface ColourChoices {
+  colours: ColourChoice[];
+  without_colours: number;
+  without_colours_capped: boolean;
+  sentence: string;
+}
+
+export interface CommentCreate {
+  body: string;
+  image_id: string | null;
+}
+
+export interface CompleteData {
+  horizon: string;
+  acks: string[];
+}
+
+export interface CompleteLine {
+  type: string;
+  data: CompleteData;
+  ack: string;
+}
+
+export interface ContactSheetOptions {
+  kind: string;
+  columns: number;
+  file_names: boolean;
+  dates: boolean;
 }
 
 export interface CoverageCount {
@@ -383,6 +934,13 @@ export interface CullingSuggestion {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   suggest: string;
   reasons: CullingReason[];
 }
@@ -422,11 +980,79 @@ export interface CullingSuggestionsQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface DateRangeSubject {
   from: string;
   to: string;
+}
+
+export interface DetailsChoice {
+  value: string;
+  label: string;
+  help: string;
+  allowed: boolean;
+  reason: string | null;
+  default: boolean;
+}
+
+export interface DeviceConnectAnswer {
+  redirect: string;
+}
+
+export interface DeviceConnectRequest {
+  device_name: string;
+  platform: string;
+  challenge: string;
+  state: string;
+  project: string;
+}
+
+export interface DeviceReport {
+  name: string;
+  platform: string;
+  os_version: string;
+  app_version: string;
+  backed_up: number;
+  waiting: number;
+  failed: number;
+  last_backup_at: string | null;
+  last_error: string | null;
+  settings: Record<string, boolean | number | string>;
+}
+
+export interface DeviceTokenRequest {
+  code: string;
+  code_verifier: string;
+}
+
+export interface DuplicateFile {
+  image_id: string;
+  source_name: string;
+  path: string;
+  size_bytes: number;
+}
+
+export interface DuplicateFiles {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  files: DuplicateFile[];
+  sentence: string;
+}
+
+export interface ElevationView {
+  elevated: boolean;
+  elevated_until: string | null;
+  seconds_left: number;
+  sentence: string | null;
 }
 
 export interface EncoderProgress {
@@ -522,6 +1148,12 @@ export interface EventsQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   kind: string | null;
 }
 
@@ -552,6 +1184,13 @@ export interface ExclusionCandidatePhoto {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   evidence: CandidateEvidence[];
 }
 
@@ -655,6 +1294,12 @@ export interface ExistingProjectTarget {
   slug: string;
 }
 
+export interface ExpiryChoice {
+  days: number;
+  label: string;
+  default: boolean;
+}
+
 export interface FaceActRequest {
   face_ids: string[];
 }
@@ -721,6 +1366,12 @@ export interface FacetsQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   fields: string[];
   limit: number;
 }
@@ -749,7 +1400,36 @@ export interface FeaturedPhoto {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   years_ago: number;
+}
+
+export interface FolderNode {
+  name: string;
+  path: string;
+  count: number;
+  count_capped: boolean;
+  count_unknown: boolean;
+  has_children: boolean;
+}
+
+export interface Folders {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  path: string;
+  folders: FolderNode[];
+  sentence: string;
+  count_in_timeline: number | null;
+  count_in_timeline_capped: boolean;
+  timeline_note: string | null;
 }
 
 export interface ForgetRequest {
@@ -788,6 +1468,39 @@ export interface GoogleStartRequest {
   account_id: string | null;
 }
 
+export interface Grant {
+  grant_id: string;
+  user_id: string | null;
+  group_id: string | null;
+  name: string;
+  role: string;
+  n_members: number | null;
+  created_at: string;
+}
+
+export interface GrantCreate {
+  user_id: string | null;
+  group_id: string | null;
+  role: string;
+}
+
+export interface GrantEdit {
+  role: string;
+}
+
+export interface GroupCreate {
+  name: string;
+  user_ids: string[];
+}
+
+export interface GroupEdit {
+  name: string;
+}
+
+export interface GroupMembers {
+  user_ids: string[];
+}
+
 export interface GroupingRunRequest {
   mode: string;
 }
@@ -801,6 +1514,56 @@ export interface GroupingStatus {
   faces_unassigned_unknown: boolean;
   thresholds: Record<string, number>;
   model: string;
+}
+
+export interface GuestName {
+  name: string;
+}
+
+export interface HealthDismissRequest {
+  dismissed: boolean;
+}
+
+export interface HealthFinding {
+  finding_id: string;
+  kind: string;
+  kind_label: string;
+  state: string;
+  sentence: string;
+  image_id: string | null;
+  path: string | null;
+  found_at: string;
+  closed_at: string | null;
+}
+
+export interface HealthReport {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  findings: HealthFinding[];
+  last_run_at: string | null;
+  stopped_at_limit: boolean;
+  checked_share_30d: number;
+  sentence: string;
+}
+
+export interface HintBatch {
+  device_id: string;
+  items: HintItem[];
+}
+
+export interface HintBatchAnswer {
+  stored: number;
+  dropped: number;
+  dropped_sentence: string | null;
+}
+
+export interface HintItem {
+  image_id: string;
+  kind: string;
+  model: string;
+  payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
 }
 
 export interface Holiday {
@@ -872,6 +1635,61 @@ export interface IdentityTextWords {
   no_photos_sentence: string;
 }
 
+export interface ImportBatchRequest {
+  items: ImportItem[];
+}
+
+export interface ImportBatchResult {
+  n_items: number;
+  written: number;
+  unchanged: number;
+  kept_person_change: number;
+  refused: number;
+  no_zone: number;
+  refusals: string[];
+  op_id: string | null;
+  sentence: string;
+}
+
+export interface ImportItem {
+  subject_kind: string;
+  source_ref: string;
+  image_id: string | null;
+  title: string | null;
+  taken_local: string | null;
+  offset_minutes: number | null;
+  taken_utc: string | null;
+  albums: string[] | null;
+  favourite: boolean | null;
+  archived: boolean | null;
+  description: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  altitude_m: number | null;
+  place_is_estimate: boolean;
+}
+
+export interface ImportedItem {
+  source_kind: string;
+  source_label: string;
+  subject_kind: string;
+  subject_label: string;
+  source_ref: string;
+  image_id: string | null;
+  album_id: string | null;
+  imported_at: string;
+  op_id: string | null;
+}
+
+export interface Imports {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  imports: ImportedItem[];
+  sentence: string;
+}
+
 export interface ItemFilter {
   class_names: string[];
   exclude_class_names: string[];
@@ -927,6 +1745,15 @@ export interface JobRefWire {
   id: string;
   label: string;
   started_at: string | null;
+}
+
+export interface KeptDatabase {
+  run_id: string;
+  created_at: string | null;
+  size_bytes: number;
+  sentence: string;
+  undo_message: string;
+  discard_message: string;
 }
 
 export interface KeptForModels {
@@ -986,6 +1813,20 @@ export interface KindWord {
   help: string;
 }
 
+export interface LabelHint {
+  label: string;
+  confidence: number;
+}
+
+export interface LabelledChoice {
+  value: string;
+  label: string;
+}
+
+export interface LabelsHintPayload {
+  labels: LabelHint[];
+}
+
 export interface LevelWord {
   value: string;
   label: string;
@@ -1028,6 +1869,12 @@ export interface LibraryFilter {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface LibraryOpResponse {
@@ -1076,11 +1923,27 @@ export interface LibrarySettings {
   holiday_subdivision: string | null;
   memories_enabled: boolean;
   vlm_titles: string;
+  questions: string;
+  search_languages: string[];
+  search_language_options: string[];
+  search_translation: string;
+  lookup_available: boolean;
   calendar_store_descriptions: boolean;
   hide_low_quality: boolean;
   body_link: boolean;
   time_zone: string | null;
   time_zone_options: string[];
+  faces_enabled: boolean;
+  faces_available: boolean;
+  quarantine: boolean;
+  quarantine_days: number;
+  face_regions_import: boolean;
+  face_regions_export: boolean;
+  storage_tree: boolean;
+  storage_tree_template: string;
+  health_check_minutes: number;
+  health_check_share: number;
+  video_transcript: boolean;
   revision: number;
 }
 
@@ -1091,11 +1954,38 @@ export interface LibrarySettingsPatch {
   holiday_subdivision: string | null;
   memories_enabled: boolean | null;
   vlm_titles: string | null;
+  questions: string | null;
+  search_languages: string[] | null;
+  search_translation: string | null;
   calendar_store_descriptions: boolean | null;
   hide_low_quality: boolean | null;
   body_link: boolean | null;
   time_zone: string | null;
+  faces_enabled: boolean | null;
+  quarantine: boolean | null;
+  quarantine_days: number | null;
+  face_regions_import: boolean | null;
+  face_regions_export: boolean | null;
+  storage_tree: boolean | null;
+  storage_tree_template: string | null;
+  health_check_minutes: number | null;
+  health_check_share: number | null;
+  video_transcript: boolean | null;
   expected_revision: number;
+}
+
+export interface LibraryStatistics {
+  computed_at: string | null;
+  n_photos: number;
+  n_videos: number;
+  n_live_photos: number;
+  n_raw_pairs: number;
+  bytes_uploaded: number;
+  bytes_on_folders: number;
+  bytes_videos: number;
+  photos_by_year: Record<string, number>;
+  days: StatisticsDay[];
+  sentence: string;
 }
 
 export interface LibrarySummary {
@@ -1110,12 +2000,139 @@ export interface LibrarySummary {
   places_data_set: string | null;
 }
 
+export interface LikeCreate {
+  image_id: string;
+}
+
+export interface LinkCreate {
+  target: string;
+  album_id: string | null;
+  image_ids: string[] | null;
+  title: string | null;
+  password: string | null;
+  slug: string | null;
+  expires_in_days: number;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+}
+
+export interface LinkEdit {
+  title: string | null;
+  password: string | null;
+  remove_password: boolean;
+  expires_in_days: number | null;
+  details: string | null;
+  allow_download: boolean | null;
+  allow_upload: boolean | null;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+}
+
+export interface LinkGate {
+  link_id: string;
+  needs_password: boolean;
+  title: string | null;
+}
+
+export interface LinkOpen {
+  key: string | null;
+  slug: string | null;
+}
+
+export interface LinkPassword {
+  password: string;
+}
+
+export interface LinkUploads {
+  link_id: string;
+  uploaded_files: number;
+  uploaded_bytes: number;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+  guests: UploadGuest[];
+  sentence: string;
+}
+
+export interface LinkView {
+  link_id: string;
+  title: string | null;
+  shared_by: string | null;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  can_zip: boolean;
+  n_photos: number;
+  expires_at: string;
+  guest_name: string | null;
+  upload_files_left: number | null;
+  upload_bytes_left: number | null;
+  sentence: string;
+}
+
 export interface LocationRequest {
   selection: MediaSelection;
   lat: number;
   lon: number;
   altitude_m: number | null;
   dry_run: boolean;
+}
+
+export interface LockedMoveAnswer {
+  count: number;
+  dry_run: boolean;
+  op_id: string | null;
+  sentence: string;
+}
+
+export interface LockedMoveRequest {
+  selection: LibrarySelection;
+  dry_run: boolean;
+}
+
+export interface LockedPage {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  media: string;
+  photos: PhotoTile[];
+  elevated_until: string | null;
+}
+
+export interface LockedQuery {
+  cursor: string | null;
+  limit: number;
+  q: string | null;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface LogoutAnswer {
+  end_session_url: string | null;
+}
+
+export interface LookUpAnswer {
+  state: string;
+  answer: string | null;
+  caveat: string;
+  model_label: string | null;
+}
+
+export interface MaintenanceState {
+  level: string;
+  reason: string | null;
+  run_id: string | null;
+  step: number;
+  steps_total: number;
+  label: string;
+  message: string;
+  since: string | null;
 }
 
 export interface MeaningGroup {
@@ -1220,6 +2237,7 @@ export interface MemoriesQuery {
   state: string | null;
   kind: string | null;
   stage: string | null;
+  mark_seen: boolean;
 }
 
 export interface Memory {
@@ -1246,6 +2264,7 @@ export interface Memory {
   facts: FactItem[];
   n_added: number;
   score_terms: Record<string, number> | null;
+  title_draft: TitleDraftView | null;
 }
 
 export interface MemoryCandidate {
@@ -1259,6 +2278,13 @@ export interface MemoryCandidate {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   mark: string | null;
 }
 
@@ -1327,6 +2353,13 @@ export interface MemoryPhoto {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -1363,6 +2396,7 @@ export interface MetadataOpResponse {
   samples: OpSample[];
   op_id: string | null;
   job_id: string | null;
+  sentence: string | null;
 }
 
 export interface MetadataReport {
@@ -1376,6 +2410,20 @@ export interface MetadataReport {
   offset_labels: Record<string, string>;
   computed_at: string | null;
   refreshing: boolean;
+}
+
+export interface MotionPlayback {
+  mode: string;
+  state: string;
+  media: string | null;
+  url: string | null;
+  mime: string | null;
+  ready_s: number | null;
+  duration_s: number | null;
+  retry_after_s: number | null;
+  can_retry: boolean;
+  note: string;
+  image_id: string;
 }
 
 export interface MusicSuggested {
@@ -1432,6 +2480,12 @@ export interface NeighboursQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   context: string;
   order: string;
   reach: number;
@@ -1444,6 +2498,41 @@ export interface NewProject {
 
 export interface NewProjectTarget {
   new: NewProject;
+}
+
+export interface NotShared {
+  reasons: NotSharedReason[];
+  total: number;
+  unknown: boolean;
+  sentence: string;
+}
+
+export interface NotSharedReason {
+  kind: string;
+  label: string;
+  count: number;
+}
+
+export interface NotificationChange {
+  kind: string;
+  email: boolean;
+}
+
+export interface NotificationPref {
+  kind: string;
+  label: string;
+  help: string;
+  email: boolean;
+}
+
+export interface NotificationPrefs {
+  prefs: NotificationPref[];
+  mail_configured: boolean;
+  sentence: string | null;
+}
+
+export interface NotificationPrefsPut {
+  changes: NotificationChange[];
 }
 
 export interface OAuthStart {
@@ -1474,15 +2563,124 @@ export interface OperationRow {
   undone: boolean;
 }
 
+export interface Outbound {
+  entries: OutboundEntry[];
+  sentence: string;
+}
+
+export interface OutboundEntry {
+  entry_id: string;
+  label: string;
+  sends: string;
+  state: string;
+  state_label: string;
+  scope: string;
+  scope_label: string;
+  setting: string;
+  where_to_change: string;
+}
+
 export interface OverrideRow {
   field: string;
   value: string | number | null;
   op_id: string;
 }
 
+export interface PageEdit {
+  page_id: string | null;
+  template_id: string | null;
+  after_page_id: string | null;
+  remove: boolean;
+  slots: SlotEdit[];
+  texts: TextEdit[];
+}
+
 export interface PageQuery {
   cursor: string | null;
   limit: number;
+}
+
+export interface PageSize {
+  page_size_id: string;
+  title: string;
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface PartnerCreate {
+  user_id: string;
+  details: string;
+  allow_download: boolean;
+}
+
+export interface PartnerEdit {
+  details: string | null;
+  allow_download: boolean | null;
+}
+
+export interface PartnerLibrary {
+  partner_id: string;
+  title: string;
+  owner_name: string;
+  details: string;
+  allow_download: boolean;
+  n_photos: number;
+  months: PartnerMonth[];
+  undated: number;
+}
+
+export interface PartnerMonth {
+  year: number;
+  month: number;
+  count: number;
+}
+
+export interface PartnerShare {
+  partner_id: string;
+  user_id: string;
+  display_name: string;
+  details: string;
+  allow_download: boolean;
+  created_at: string;
+}
+
+export interface PartnerShares {
+  partners: PartnerShare[];
+}
+
+export interface PasskeyOptions {
+  flow_id: string;
+  options: Record<string, unknown>;
+}
+
+export interface PasskeyPage {
+  passkeys: PasskeyView[];
+  next_cursor: string | null;
+  sync_help: string;
+}
+
+export interface PasskeyPatch {
+  name: string;
+}
+
+export interface PasskeyVerifyRequest {
+  flow_id: string;
+  credential: Record<string, unknown>;
+}
+
+export interface PasskeyView {
+  passkey_id: string;
+  name: string;
+  created_at: string;
+  last_used_at: string | null;
+  transports: string[];
+  backed_up: boolean;
+  synced_label: string | null;
+}
+
+export interface PasswordChange {
+  current_password: string;
+  new_password: string;
 }
 
 export interface People {
@@ -1519,6 +2717,7 @@ export interface Person {
   hidden: boolean;
   photo_count: number;
   cover_url: string | null;
+  pinned: boolean;
   face_count: number;
   suggested_count: number;
   state: string;
@@ -1533,6 +2732,24 @@ export interface PersonCard {
   hidden: boolean;
   photo_count: number;
   cover_url: string | null;
+  pinned: boolean;
+}
+
+export interface PersonLink {
+  link_id: string;
+  state: string;
+  person_id: string;
+  person_name: string | null;
+  owner_name: string;
+  crop_url: string;
+  active: boolean;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface PersonLinks {
+  links: PersonLink[];
+  sentence: string | null;
 }
 
 export interface PersonPatch {
@@ -1540,6 +2757,7 @@ export interface PersonPatch {
   hidden: boolean | null;
   cover_face_id: string | null;
   birth_date: BirthDate | null;
+  pinned: boolean | null;
   expected_revision: number;
 }
 
@@ -1569,10 +2787,67 @@ export interface PersonPhotosQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
 }
 
 export interface PersonSubject {
   person_id: string;
+}
+
+export interface PhoneConfig {
+  upload_base_url: string;
+  upload_max_bytes: number;
+  check_max_items: number;
+  verify_max_items: number;
+  feed_kinds: string[];
+  page_size: number;
+  cache_cap_default_bytes: number;
+  refusals: Record<string, string>;
+}
+
+export interface PhoneConnect {
+  server_url: string;
+  library: string;
+}
+
+export interface PhoneDevice {
+  device_id: string;
+  name: string;
+  platform: string;
+  os_version: string;
+  app_version: string;
+  created_at: string;
+  last_seen_at: string;
+  last_backup_at: string | null;
+  backed_up: number;
+  waiting: number;
+  failed: number;
+  last_error: string | null;
+  settings: Record<string, boolean | number | string>;
+  state: string;
+  state_label: string;
+}
+
+export interface PhoneDevices {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  devices: PhoneDevice[];
+  words: PhoneScreenWords;
+  feed_lag_s: number;
+  feed_sentence: string | null;
+}
+
+export interface PhoneScreenWords {
+  forget_body: string;
+  connect_help: string;
+  connect_copy_help: string;
 }
 
 export interface PhotoAlong {
@@ -1588,6 +2863,12 @@ export interface PhotoAnnotations {
   archived: boolean;
   hidden: boolean;
   trashed_at: string | null;
+}
+
+export interface PhotoDeleteLine {
+  type: string;
+  data: PhotoGone;
+  ack: string;
 }
 
 export interface PhotoDetail {
@@ -1617,6 +2898,27 @@ export interface PhotoDetail {
   files: PhotoFileWire[];
   faces: PhotoFaceWire[];
   excluded_by: ExcludedBy[];
+  has_text_lines: boolean;
+  panorama: string | null;
+  media_kind: string;
+  motion_note: string | null;
+  hdr_kind: string | null;
+  hdr_label: string | null;
+  phone_hints: PhotoHint[];
+}
+
+export interface PhotoFaceDrawRequest {
+  box: number[];
+  person_id: string | null;
+  name: string | null;
+}
+
+export interface PhotoFaceDrawn {
+  face: PhotoFaceWire;
+  person: PersonCard;
+  has_vector: boolean;
+  sentence: string;
+  op_id: string;
 }
 
 export interface PhotoFaceWire {
@@ -1632,6 +2934,25 @@ export interface PhotoFileWire {
   size_bytes: number;
   format: string;
   path: string;
+}
+
+export interface PhotoGone {
+  image_id: string;
+}
+
+export interface PhotoHint {
+  kind: string;
+  label: string;
+  device: string | null;
+  model: string;
+  at: string;
+  payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
+}
+
+export interface PhotoLine {
+  type: string;
+  data: PhotoRow;
+  ack: string;
 }
 
 export interface PhotoMeaning {
@@ -1653,6 +2974,8 @@ export interface PhotoMeaningsQuery {
 export interface PhotoNeighbours {
   before: string[];
   after: string[];
+  before_kinds: string[];
+  after_kinds: string[];
   position: number | null;
   total: number;
   total_capped: boolean;
@@ -1663,6 +2986,24 @@ export interface PhotoPersonWire {
   person_id: string;
   name: string | null;
   age_years: number | null;
+}
+
+export interface PhotoRow {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  taken_local: string | null;
+  taken_utc: string | null;
+  favourite: boolean;
+  in_timeline: boolean;
+  media: string;
+  duration_s: number | null;
+  stack_id: string | null;
+  stack_pick: string;
+  badges: string[];
+  alt: string;
+  hdr_kind: string | null;
+  updated: string;
 }
 
 export interface PhotoSignalWire {
@@ -1676,6 +3017,19 @@ export interface PhotoText {
   available: boolean;
 }
 
+export interface PhotoTextLine {
+  seq: number;
+  text: string;
+  box: number[];
+  polygon: number[][] | null;
+  score: number | null;
+}
+
+export interface PhotoTextLines {
+  image_id: string;
+  lines: PhotoTextLine[];
+}
+
 export interface PhotoTile {
   image_id: string;
   aspect: number;
@@ -1687,10 +3041,37 @@ export interface PhotoTile {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
+}
+
+export interface PhotoV2DeleteLine {
+  type: string;
+  data: PhotoGone;
+  ack: string;
+}
+
+export interface PhotoV2Line {
+  type: string;
+  data: PhotoRow;
+  ack: string;
 }
 
 export interface PhotosViewedRequest {
   image_ids: string[];
+}
+
+export interface PinSet {
+  pin: string;
+}
+
+export interface PinUnlock {
+  pin: string;
 }
 
 export interface PlaceEntry {
@@ -1716,6 +3097,7 @@ export interface PlaceWire {
   country: PlaceRef | null;
   admin1: PlaceRef | null;
   locality: PlaceRef | null;
+  point: PlaceRef | null;
   label: string;
 }
 
@@ -1754,6 +3136,12 @@ export interface PlacesQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   level: string;
   parent: string | null;
 }
@@ -1780,6 +3168,277 @@ export interface PlaybackRequest {
   mode: string;
 }
 
+export interface PointsInstall {
+  job_id: string;
+  state: string;
+  state_label: string;
+  phase: string | null;
+  phase_label: string | null;
+  done: number;
+  total: number | null;
+  error: string | null;
+}
+
+export interface PointsInstallRequest {
+  countries: string[] | null;
+}
+
+export interface PointsLoaded {
+  dataset_version: string;
+  release: string;
+  countries: string[] | null;
+  sentence: string;
+}
+
+export interface PointsOffer {
+  release: string;
+  download_label: string;
+  loaded_label: string;
+  sentence: string;
+}
+
+export interface PointsStatus {
+  sentence: string;
+  offer: PointsOffer;
+  loaded: PointsLoaded | null;
+  install: PointsInstall | null;
+  licence_sentence: string;
+  attribution_sentence: string;
+}
+
+export interface PrintCandidate {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
+  ppi: number;
+  ppi_level: string;
+  ppi_words: string;
+}
+
+export interface PrintCandidates {
+  candidates: PrintCandidate[];
+  next_cursor: string | null;
+}
+
+export interface PrintCard {
+  print_id: string;
+  kind: string;
+  title: string;
+  state: string;
+  page_count: number;
+  cover_url: string | null;
+  output_status: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrintCreate {
+  kind: string;
+  source: PrintSource;
+  profile_id: string;
+  page_size_id: string;
+  title: string | null;
+  options: BookOptions | CalendarOptions | PrintsOptions | CollageOptions | ContactSheetOptions;
+}
+
+export interface PrintDocument {
+  print_id: string;
+  kind: string;
+  title: string;
+  source: PrintSource;
+  profile_id: string;
+  page_size_id: string;
+  options: BookOptions | CalendarOptions | PrintsOptions | CollageOptions | ContactSheetOptions;
+  state: string;
+  revision: number;
+  pages: PrintPage[];
+  warnings: PrintWarning[];
+  output: PrintOutput | null;
+}
+
+export interface PrintEdit {
+  expected_revision: number;
+  title: string | null;
+  page_order: string[] | null;
+  pages: PageEdit[];
+}
+
+export interface PrintKindInfo {
+  kind: string;
+  label: string;
+  description: string;
+}
+
+export interface PrintOutput {
+  output_id: string;
+  status: string;
+  progress: number;
+  layout_revision: number;
+  media: string;
+  size_bytes: number | null;
+  page_count: number | null;
+  warnings: PrintWarning[];
+  file_url: string | null;
+  created_at: string;
+}
+
+export interface PrintOutputStarted {
+  output_id: string;
+  job_id: string;
+}
+
+export interface PrintPage {
+  page_id: string;
+  role: string;
+  template_id: string;
+  slots: PrintSlot[];
+  texts: PrintText[];
+  shapes: PrintShape[];
+  trim_mm: number[];
+  bleed_mm: number;
+  safe_mm: number;
+  gutter_mm: number;
+  side: string;
+}
+
+export interface PrintProfile {
+  profile_id: string;
+  title: string;
+  description: string;
+  kinds: string[];
+  standard: string;
+  bleed_mm: number;
+  safe_mm: number;
+  gutter_mm: number;
+  page_size_ids: string[];
+  min_pages: number;
+  max_pages: number;
+  page_step: number;
+  cover_pages: string;
+  first_page_side: string;
+  summary: string;
+  source_url: string | null;
+  checked_on: string | null;
+}
+
+export interface PrintProfiles {
+  kinds: PrintKindInfo[];
+  profiles: PrintProfile[];
+  page_sizes: PageSize[];
+  print_sizes: PrintSize[];
+  default_profile_id: string;
+  default_page_size_id: string;
+}
+
+export interface PrintRange {
+  start: string;
+  end: string;
+}
+
+export interface PrintRelayout {
+  keep_edited: boolean;
+}
+
+export interface PrintShape {
+  box_mm: number[];
+  fill: string | null;
+  stroke: string | null;
+  stroke_pt: number;
+}
+
+export interface PrintSize {
+  print_size_id: string;
+  title: string;
+  width_mm: number;
+  height_mm: number;
+}
+
+export interface PrintSlot {
+  slot_id: string;
+  box_mm: number[];
+  image_id: string | null;
+  thumb_url: string | null;
+  crop: number[];
+  fit: string;
+  ppi: number | null;
+  ppi_level: string | null;
+  ppi_words: string | null;
+  locked: boolean;
+  stale: boolean;
+}
+
+export interface PrintSource {
+  memory_id: string | null;
+  album_id: string | null;
+  range: PrintRange | null;
+  selection: LibrarySelection | null;
+}
+
+export interface PrintStarted {
+  print_id: string;
+  job_id: string;
+}
+
+export interface PrintTemplate {
+  template_id: string;
+  kind: string;
+  role: string;
+  title: string;
+  n_photos: number;
+  slots: TemplateSlot[];
+  texts: TemplateText[];
+}
+
+export interface PrintTemplates {
+  templates: PrintTemplate[];
+}
+
+export interface PrintText {
+  text_id: string;
+  role: string;
+  text: string;
+  box_mm: number[];
+  size_pt: number;
+  min_size_pt: number;
+  font: string;
+  align: string;
+  colour: string;
+  editable: boolean;
+  max_chars: number;
+}
+
+export interface PrintWarning {
+  code: string;
+  sentence: string;
+  page_id: string | null;
+  slot_id: string | null;
+}
+
+export interface Prints {
+  prints: PrintCard[];
+  next_cursor: string | null;
+}
+
+export interface PrintsOptions {
+  kind: string;
+  size_ids: string[];
+  border_mm: number;
+}
+
 export interface ProbeAudio {
   content_type: string;
 }
@@ -1800,6 +3459,66 @@ export interface ProbeVideo {
   bitrate: number;
   framerate: number;
   transfer_function: string | null;
+}
+
+export interface Quarantine {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  enabled: boolean;
+  days: number;
+  items: QuarantineItem[];
+  refusals: string[];
+  sentence: string;
+}
+
+export interface QuarantineItem {
+  item_id: string;
+  source_name: string;
+  path: string;
+  size_bytes: number;
+  quarantined_at: string;
+  ready_to_delete: boolean;
+  state_label: string;
+}
+
+export interface QuarantineRestoreRequest {
+  item_ids: string[];
+}
+
+export interface QueryChip {
+  chip_id: string;
+  kind: string;
+  label: string;
+  typed: string;
+  filter: LibraryFilter;
+  source: string;
+  alternatives: ChipAlternative[];
+}
+
+export interface QueueStage {
+  stage: string;
+  label: string;
+  job_kind: string;
+  scopes: string[];
+  n_missing: number;
+  n_all: number;
+}
+
+export interface QueueState {
+  queue: string;
+  label: string;
+  paused: boolean;
+  counts: Record<string, number>;
+}
+
+export interface Queues {
+  queues: QueueState[];
+  stages: QueueStage[];
+  count_labels: Record<string, string>;
+  sentence: string;
+  video_backlog: VideoBacklog | null;
 }
 
 export interface RankingPatch {
@@ -1826,6 +3545,10 @@ export interface RankingStatus {
 export interface ReasonItem {
   label: string;
   value: string;
+}
+
+export interface ReauthRequest {
+  password: string;
 }
 
 export interface RegionTextRereadRequest {
@@ -1856,6 +3579,20 @@ export interface RegionTextRuns {
 
 export interface RegionTextVoteRequest {
   filter: ItemFilter | null;
+}
+
+export interface RemoteAccess {
+  checks: RemoteAccessCheck[];
+  links_ready: boolean;
+  sentence: string;
+}
+
+export interface RemoteAccessCheck {
+  check: string;
+  state: string;
+  label: string;
+  sentence: string;
+  guide_url: string | null;
 }
 
 export interface Render {
@@ -1891,6 +3628,68 @@ export interface RepresentativeBox {
   same_text_as: string;
 }
 
+export interface ResetData {
+  reason: string;
+}
+
+export interface ResetLine {
+  type: string;
+  data: ResetData;
+}
+
+export interface RestorePoint {
+  run_id: string;
+  taken_at: string | null;
+  label: string;
+  size_bytes: number;
+  verified: boolean;
+  verified_at: string | null;
+  confirm_phrase: string;
+  estimate_minutes: number | null;
+  changes_since: string | null;
+  summary: string;
+  note: string;
+}
+
+export interface RestorePoints {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  points: RestorePoint[];
+}
+
+export interface RestoreRequest {
+  target_id: string;
+  run_id: string;
+  confirm: string;
+}
+
+export interface RetentionPolicy {
+  keep_daily: number;
+  keep_weekly: number;
+  keep_monthly: number;
+}
+
+export interface ReviewCounts {
+  unnamed_people: number;
+  unnamed_people_capped: boolean;
+  unnamed_people_unknown: boolean;
+  review_faces: number;
+  review_faces_capped: boolean;
+  review_faces_unknown: boolean;
+  review_person_id: string | null;
+  unassigned_faces: number;
+  unassigned_faces_capped: boolean;
+  unassigned_faces_unknown: boolean;
+}
+
+export interface RoleChoice {
+  value: string;
+  label: string;
+  help: string;
+}
+
 export interface RuleCondition {
   field: string;
   op: string;
@@ -1915,6 +3714,17 @@ export interface RuleInvalidDetail {
   path: string;
 }
 
+export interface RulePreset {
+  preset_id: string;
+  title: string;
+  help: string;
+  rule: LibraryRule;
+}
+
+export interface RulePresets {
+  presets: RulePreset[];
+}
+
 export interface RulePreview {
   count: number;
   count_capped: boolean;
@@ -1931,6 +3741,17 @@ export interface RuleSchema {
   fields: RuleFieldSpec[];
   max_depth: number;
   max_conditions: number;
+}
+
+export interface ScopeOption {
+  scope: string;
+  label: string;
+  help: string;
+}
+
+export interface ScoreHintPayload {
+  name: string;
+  value: number;
 }
 
 export interface SearchQuery {
@@ -1961,6 +3782,19 @@ export interface SearchQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
+}
+
+export interface SearchSaveRequest {
+  title: string;
+  q: string | null;
+  example_image_id: string | null;
+  filter: LibraryFilter | null;
 }
 
 export interface SearchSuggest {
@@ -1983,7 +3817,15 @@ export interface SearchTile {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   score: number;
+  moment: VideoMoment | null;
 }
 
 export interface SendToProjectJobResult {
@@ -2010,9 +3852,340 @@ export interface SendToProjectResponse {
   job_id: string | null;
 }
 
+export interface SessionInfo {
+  kind: string;
+  kind_label: string;
+  user: UserSelf;
+  session_id: string | null;
+  auth_method: string | null;
+  auth_method_label: string | null;
+  scopes: string[];
+  expires_at: string | null;
+  idle_expires_at: string | null;
+  reauth_until: string | null;
+  elevated_until: string | null;
+  reauth_methods: AuthMethodOffer[];
+}
+
+export interface SessionPage {
+  sessions: SessionView[];
+  next_cursor: string | null;
+}
+
+export interface SessionView {
+  session_id: string;
+  current: boolean;
+  state: string;
+  state_label: string;
+  auth_method: string;
+  auth_method_label: string;
+  device: string;
+  address: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_label: string | null;
+}
+
+export interface SetupInfo {
+  display_name: string;
+  email: string | null;
+  email_editable: boolean;
+  methods: AuthMethodOffer[];
+  expires_at: string;
+  password_min_length: number;
+  password_max_length: number;
+  require_passkey: boolean;
+  password_hint: string;
+}
+
+export interface SetupLinkAnswer {
+  setup_link: string;
+  setup_expires_at: string;
+  warning: string;
+}
+
+export interface SetupPasswordRequest {
+  password: string;
+  display_name: string | null;
+  email: string | null;
+}
+
+export interface ShareActivity {
+  items: ShareActivityItem[];
+  next_after: string | null;
+  comments_enabled: boolean;
+}
+
+export interface ShareActivityItem {
+  activity_id: string | null;
+  kind: string;
+  author: AddedBy;
+  body: string | null;
+  image_id: string | null;
+  thumbnail_url: string | null;
+  n_photos: number | null;
+  created_at: string;
+  can_delete: boolean;
+}
+
+export interface ShareChoices {
+  roles: RoleChoice[];
+  details: DetailsChoice[];
+  expiries: ExpiryChoice[];
+  limits: ShareLimits;
+  public_url: string | null;
+  public_url_state: string;
+  public_url_sentence: string | null;
+}
+
+export interface ShareLimits {
+  grants_max: number;
+  group_members_max: number;
+  link_photos_max: number;
+  slug_min: number;
+  slug_max: number;
+  comment_max: number;
+  guest_name_max: number;
+  group_name_max: number;
+  upload_files_default: number;
+  upload_files_max: number;
+  upload_bytes_default: number;
+  upload_bytes_max: number;
+}
+
+export interface ShareLink {
+  link_id: string;
+  target: string;
+  album_id: string | null;
+  album_title: string | null;
+  title: string | null;
+  state: string;
+  has_password: boolean;
+  slug: string | null;
+  expires_at: string;
+  details: string;
+  allow_download: boolean;
+  allow_upload: boolean;
+  upload_max_files: number | null;
+  upload_max_bytes: number | null;
+  uploaded_files: number;
+  uploaded_bytes: number;
+  n_photos: number | null;
+  created_at: string;
+  last_opened_at: string | null;
+}
+
+export interface ShareLinkCreated {
+  link: ShareLink;
+  url: string;
+  warning: string | null;
+  sentence: string;
+}
+
+export interface ShareLinks {
+  links: ShareLink[];
+  next_after: string | null;
+}
+
+export interface ShareOptout {
+  never_share: boolean;
+}
+
+export interface ShareZip {
+  export_id: string;
+  state: string;
+  state_label: string;
+  n_photos: number;
+  progress_photos: number;
+  size_bytes: number | null;
+  expires_at: string | null;
+  file_url: string | null;
+  sentence: string;
+}
+
+export interface SharedAlbum {
+  share_id: string;
+  title: string;
+  description: string | null;
+  owner_name: string;
+  role: string;
+  cover_url: string | null;
+  photo_count: number;
+  sort: string;
+  revision: number;
+  details: string;
+  allow_download: boolean;
+  comments_enabled: boolean;
+  can_add: boolean;
+  can_remove_any: boolean;
+  can_edit: boolean;
+  can_comment: boolean;
+  can_leave: boolean;
+}
+
+export interface SharedAlbumDeleteLine {
+  type: string;
+  data: SharedAlbumGone;
+  ack: string;
+}
+
+export interface SharedAlbumEdit {
+  title: string | null;
+  description: string | null;
+  cover_image_id: string | null;
+  expected_revision: number;
+}
+
+export interface SharedAlbumGone {
+  share_id: string;
+  album_id: string;
+}
+
+export interface SharedAlbumLine {
+  type: string;
+  data: SharedAlbumRow;
+  ack: string;
+}
+
+export interface SharedAlbumMemberDeleteLine {
+  type: string;
+  data: SharedAlbumMemberGone;
+  ack: string;
+}
+
+export interface SharedAlbumMemberGone {
+  share_id: string;
+  album_id: string;
+  image_id: string;
+}
+
+export interface SharedAlbumMemberLine {
+  type: string;
+  data: SharedAlbumMemberRow;
+  ack: string;
+}
+
+export interface SharedAlbumMemberRow {
+  share_id: string;
+  album_id: string;
+  image_id: string;
+  position: number;
+  aspect: number;
+  thumbhash: string | null;
+  taken_local: string | null;
+  taken_utc: string | null;
+  place: string | null;
+  file_name: string | null;
+  alt: string;
+}
+
+export interface SharedAlbumRow {
+  share_id: string;
+  album_id: string;
+  name: string;
+  cover_image_id: string | null;
+  count: number;
+  sort: string;
+  shared_by: string | null;
+  details: string;
+  allow_download: boolean;
+  updated: string;
+}
+
+export interface SharedAlbumSet {
+  share_ids: string[];
+}
+
+export interface SharedAlbumSetLine {
+  type: string;
+  data: SharedAlbumSet;
+}
+
+export interface SharedCopy {
+  from_project: string;
+  image_ids: string[];
+}
+
+export interface SharedOrder {
+  image_ids: string[];
+  after_image_id: string | null;
+  expected_revision: number;
+}
+
+export interface SharedPartners {
+  partners: PartnerLibrary[];
+  sentence: string | null;
+}
+
+export interface SharedPerson {
+  name: string;
+}
+
+export interface SharedPhoto {
+  image_id: string;
+  width: number;
+  height: number;
+  thumbnail_url: string;
+  preview_url: string;
+  full_url: string;
+  download_url: string | null;
+  taken: string | null;
+  added_by: AddedBy | null;
+  can_remove: boolean;
+}
+
+export interface SharedPhotoDetail {
+  image_id: string;
+  width: number;
+  height: number;
+  thumbnail_url: string;
+  preview_url: string;
+  full_url: string;
+  download_url: string | null;
+  taken: string | null;
+  added_by: AddedBy | null;
+  can_remove: boolean;
+  place: string | null;
+  position: number[] | null;
+  camera: string | null;
+  lens: string | null;
+  exposure: string | null;
+  file_name: string | null;
+  people: SharedPerson[];
+  can_download: boolean;
+  can_comment: boolean;
+}
+
+export interface SharedPhotos {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  photos: SharedPhoto[];
+}
+
+export interface SharedRemove {
+  image_ids: string[];
+}
+
+export interface SharedWithMe {
+  albums: SharedAlbum[];
+  sentence: string | null;
+}
+
 export interface SidecarExportRequest {
   selection: MediaSelection | null;
   destination: string;
+}
+
+export interface SlotEdit {
+  slot_id: string;
+  image_id: string | null;
+  crop: number[] | null;
+  locked: boolean | null;
+  reset: boolean;
 }
 
 export interface SmartAlbum {
@@ -2068,6 +4241,20 @@ export interface SmartAlbums {
   smart_albums: SmartAlbum[];
 }
 
+export interface SourceRootGrant {
+  root_names: string[];
+}
+
+export interface SourceRootOption {
+  root_name: string;
+  label: string;
+  granted_count: number;
+}
+
+export interface SourceRootOptions {
+  roots: SourceRootOption[];
+}
+
 export interface SourceTrust {
   n_accepted: number;
   n_rejected: number;
@@ -2091,6 +4278,8 @@ export interface Stack {
   members: StackMember[];
   top_image_id: string;
   top_source: string;
+  reason: string;
+  reason_label: string;
   revision: number;
 }
 
@@ -2113,6 +4302,13 @@ export interface StackMember {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   rank: number;
   score: number;
   contributions: Record<string, number>;
@@ -2124,6 +4320,8 @@ export interface StackSummary {
   size: number;
   top: PhotoTile;
   top_source: string;
+  reason: string;
+  reason_label: string;
 }
 
 export interface StackTopRequest {
@@ -2165,6 +4363,58 @@ export interface StacksQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
+}
+
+export interface StageRunRequest {
+  scope: string;
+  confirm_count: number | null;
+}
+
+export interface StatisticsDay {
+  day: string;
+  photos: number;
+}
+
+export interface StorageBar {
+  kind: string;
+  label: string;
+  size_bytes: number;
+  size_words: string;
+  share: number;
+}
+
+export interface StorageRoot {
+  root_id: string;
+  label: string;
+  kind: string;
+  kind_words: string;
+  bars: StorageBar[];
+  used_bytes: number;
+  used_words: string;
+  free_bytes: number | null;
+  free_words: string;
+}
+
+export interface StorageTree {
+  enabled: boolean;
+  template: string;
+  n_links: number;
+  n_pending: number;
+  last_built_at: string | null;
+  refusal: string | null;
+  sentence: string;
+}
+
+export interface StorageUse {
+  roots: StorageRoot[];
+  snapshot_at: string | null;
+  note: string;
 }
 
 export interface SuggestItem {
@@ -2180,6 +4430,50 @@ export interface SuggestQuery {
 export interface SweepStateWord {
   value: string;
   label: string;
+}
+
+export interface SyncAckRequest {
+  device_id: string;
+  acks: string[];
+}
+
+export interface SyncResetRequest {
+  device_id: string;
+  kinds: string[];
+}
+
+export interface SyncStreamRequest {
+  device_id: string;
+  kinds: string[];
+  reset: boolean;
+}
+
+export interface TemplateSlot {
+  box: number[];
+  to_trim: string[];
+}
+
+export interface TemplateText {
+  role: string;
+  box: number[];
+  max_chars: number;
+  alt_box: number[] | null;
+  for_slot: number | null;
+}
+
+export interface TextEdit {
+  text_id: string;
+  text: string;
+}
+
+export interface TextHintLine {
+  text: string;
+  box: number[];
+  confidence: number;
+}
+
+export interface TextHintPayload {
+  lines: TextHintLine[];
 }
 
 export interface TextRequest {
@@ -2233,7 +4527,20 @@ export interface TimelineBucketsQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   granularity: string;
+}
+
+export interface TimelineClip {
+  image_id: string;
+  start_s: number;
+  end_s: number;
+  with_sound: boolean;
 }
 
 export interface TimelineDocument {
@@ -2280,6 +4587,12 @@ export interface TimelineLocateQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -2333,6 +4646,12 @@ export interface TimelinePhotosQuery {
   quality: string | null;
   event: string[] | null;
   trip: string[] | null;
+  folder: string | null;
+  rule: string | null;
+  size_min_bytes: number | null;
+  size_max_bytes: number | null;
+  colour: string[] | null;
+  media_kind: string | null;
   bucket: string;
   order: string;
 }
@@ -2346,12 +4665,62 @@ export interface TimelineShot {
   motion: TimelineMotion;
   chapter_title: string | null;
   caption: string | null;
+  clip: TimelineClip | null;
 }
 
 export interface TimelineTitleCard {
   title: string;
   subtitle: string | null;
   duration_s: number;
+}
+
+export interface TitleDraftAnswer {
+  stored: number;
+  refused: TitleDraftRefusal[];
+}
+
+export interface TitleDraftBatch {
+  device_id: string;
+  items: TitleDraftItem[];
+}
+
+export interface TitleDraftItem {
+  memory_id: string;
+  facts_revision: number;
+  draft: string;
+}
+
+export interface TitleDraftRefusal {
+  memory_id: string;
+  code: string;
+  sentence: string;
+}
+
+export interface TitleDraftView {
+  text: string;
+  device: string | null;
+  state: string;
+}
+
+export interface TitleFacts {
+  kind: string;
+  period: string;
+  days: number;
+  places: string[];
+  people: string[];
+  season: string | null;
+  events: string[];
+}
+
+export interface TitleRequest {
+  memory_id: string;
+  facts_revision: number;
+  facts: TitleFacts;
+}
+
+export interface TitleRequests {
+  items: TitleRequest[];
+  next_cursor: string | null;
 }
 
 export interface Today {
@@ -2388,7 +4757,7 @@ export interface Track {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
   line: TrackLine;
   points: TrackPoint[];
   next_points_cursor: string | null;
@@ -2406,7 +4775,7 @@ export interface TrackCard {
   end_utc: string;
   n_points: number;
   bbox: number[];
-  video_id: string | null;
+  image_id: string | null;
 }
 
 export interface TrackLine {
@@ -2478,6 +4847,7 @@ export interface TrashEmptyResponse {
   n_videos: number;
   n_tracks: number;
   n_track_points: number;
+  n_quarantine: number;
   kept_for_models: KeptForModels;
   job_id: string | null;
 }
@@ -2488,9 +4858,7 @@ export interface TrashPage {
   total_capped: boolean;
   total_unknown: boolean;
   photos: TrashTile[];
-  videos: TrashVideoTile[];
   tracks: TrashTrackTile[];
-  n_videos: number;
   n_tracks: number;
   retention_days: number;
 }
@@ -2517,6 +4885,13 @@ export interface TrashTile {
   badges: string[];
   alt: string;
   stack_size: number | null;
+  motion_url: string | null;
+  panorama: string | null;
+  media_kind: string;
+  analysis_words: string | null;
+  duration_s: number | null;
+  duration_words: string | null;
+  preview_url: string | null;
   trashed_at: string;
   days_left: number;
 }
@@ -2530,25 +4905,136 @@ export interface TrashTrackTile {
   days_left: number;
 }
 
-export interface TrashVideoTile {
-  video_id: string;
-  file_name: string;
-  start_utc: string | null;
-  duration_s: number | null;
-  trashed_at: string;
-  days_left: number;
+export interface UnderstandQuery {
+  q: string;
+  drop: string[];
+  pick: string[];
+}
+
+export interface Understood {
+  sentence: string;
+  chips: QueryChip[];
+  words: string | null;
+  filter: LibraryFilter;
+  unsure: boolean;
+  note: string | null;
+}
+
+export interface UnsubscribeView {
+  kind: string;
+  label: string;
+  sentence: string;
+}
+
+export interface UploadGuest {
+  guest_name: string | null;
+  n_photos: number;
+  last_at: string;
+}
+
+export interface UsageView {
+  used_bytes: number;
+  quota_bytes: number | null;
+  bytes_left: number | null;
+  fraction: number | null;
+  sentence: string;
+}
+
+export interface UserGroup {
+  group_id: string;
+  name: string;
+  n_members: number;
+  members: UserPick[];
+  created_at: string;
+}
+
+export interface UserGroups {
+  groups: UserGroup[];
+}
+
+export interface UserPick {
+  user_id: string;
+  display_name: string;
+  address_hint: string | null;
+}
+
+export interface UserPicks {
+  picks: UserPick[];
+}
+
+export interface UserSelf {
+  user_id: string;
+  email: string | null;
+  display_name: string;
+  role: string;
+  role_label: string;
+  is_owner: boolean;
+  has_password: boolean;
+  has_pin: boolean;
+  passkey_count: number;
+  require_passkey: boolean;
+}
+
+export interface VerifyAnswer {
+  items: VerifyOutcome[];
+}
+
+export interface VerifyItem {
+  ref: string;
+  image_id: string;
+  sha256: string;
+}
+
+export interface VerifyOutcome {
+  ref: string;
+  result: string;
+}
+
+export interface VerifyRequest {
+  device_id: string;
+  items: VerifyItem[];
 }
 
 export interface VideoAlong {
-  video_id: string;
+  image_id: string;
   file_name: string;
   start_utc: string;
   duration_s: number | null;
   offset_s: number;
 }
 
+export interface VideoAnalysis {
+  state: string;
+  words: string;
+  progress: number | null;
+  windows_done: number;
+  windows_total: number | null;
+  refusal: string | null;
+  analysed_at: string | null;
+  eta_words: string | null;
+}
+
+export interface VideoBacklog {
+  videos_done: number;
+  videos_total: number;
+  eta_s: number | null;
+  words: string;
+}
+
+export interface VideoClipRequest {
+  source: string;
+}
+
+export interface VideoClipState {
+  state: string;
+  source: string | null;
+  file_url: string | null;
+  duration_s: number | null;
+  words: string;
+}
+
 export interface VideoDetail {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   start_utc: string | null;
@@ -2563,10 +5049,73 @@ export interface VideoDetail {
   probe_types: ProbeType[];
   has_track: boolean;
   track_id: string | null;
+  analysis: VideoAnalysis | null;
+  poster_url: string | null;
+  storyboard_url: string | null;
+  captions: CaptionTrack[];
+  objects: VideoObject[];
+  transcript: VideoTranscript;
+  trim: VideoTrim | null;
+  highlight: VideoHighlight | null;
+}
+
+export interface VideoHighlight {
+  start_s: number;
+  end_s: number;
+  score: number;
+  reasons: string[];
+  words: string;
+}
+
+export interface VideoMoment {
+  t_s: number;
+  time_words: string;
+  start_s: number;
+  end_s: number;
+  why: string;
+  why_words: string;
+}
+
+export interface VideoMoments {
+  image_id: string;
+  q: string;
+  moments: VideoMoment[];
+  note: string;
+}
+
+export interface VideoObject {
+  class_name: string;
+  words: string;
+  spans: VideoObjectSpan[];
+}
+
+export interface VideoObjectSpan {
+  start_s: number;
+  end_s: number;
+  words: string;
+}
+
+export interface VideoPeople {
+  image_id: string;
+  people: VideoPerson[];
+  note: string;
+}
+
+export interface VideoPerson {
+  person_id: string;
+  name: string | null;
+  cover_url: string | null;
+  spans: VideoPersonSpan[];
+}
+
+export interface VideoPersonSpan {
+  start_s: number;
+  end_s: number;
+  words: string;
 }
 
 export interface VideoRow {
-  video_id: string;
+  image_id: string;
   file_name: string;
   taken_local: string | null;
   duration_s: number | null;
@@ -2575,7 +5124,7 @@ export interface VideoRow {
 }
 
 export interface VideoTrack {
-  video_id: string;
+  image_id: string;
   track_id: string | null;
   source_kind: string | null;
   state: string;
@@ -2608,10 +5157,70 @@ export interface VideoTrackSegment {
   points: VideoTrackPoint[];
 }
 
+export interface VideoTranscript {
+  state: string;
+  words: string;
+}
+
+export interface VideoTrim {
+  start_s: number;
+  end_s: number;
+  revision: number;
+  words: string;
+}
+
+export interface VideoTrimEdit {
+  start_s: number;
+  end_s: number;
+  expected_revision: number;
+}
+
 export interface Videos {
   next_cursor: string | null;
   total: number;
   total_capped: boolean;
   total_unknown: boolean;
   videos: VideoRow[];
+}
+
+export interface ZipChoice {
+  value: string;
+  label: string;
+  help: string;
+  allowed: boolean;
+  reason: string | null;
+}
+
+export interface ZipEstimate {
+  choices: ZipChoice[];
+  n_photos: number;
+  n_photos_capped: boolean;
+  size_bytes: number;
+  refusal: string | null;
+  sentence: string;
+}
+
+export interface ZipEstimateRequest {
+  parts: LibrarySelection[];
+}
+
+export interface ZipExport {
+  export_id: string;
+  state: string;
+  state_label: string;
+  n_photos: number;
+  progress_photos: number;
+  location: string;
+  sidecars: boolean;
+  size_bytes: number | null;
+  created_at: string;
+  expires_at: string | null;
+  file_url: string | null;
+  sentence: string;
+}
+
+export interface ZipExportRequest {
+  parts: LibrarySelection[];
+  location: string;
+  sidecars: boolean;
 }

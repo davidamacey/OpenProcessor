@@ -5,6 +5,8 @@
  * day of the year).
  */
 import type { Facets, FacetValue, LibraryFilter } from '$contracts/ts/libraryWire';
+import { formatBytes } from '$lib/format/bytes';
+import { formatDay, formatDayRange } from '$lib/format/date';
 
 /** The facet fields the search screen asks for (`FacetField` without the people slot). */
 export const FACET_FIELDS = [
@@ -111,19 +113,62 @@ const LIST_LABELS: Record<
   person: { field: 'person', fallback: 'Selected person', kindLabel: 'Person' },
 };
 
-/** The terms a filter applies, in the order the chips show them. */
-export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
+function datesText(from: string | null, to: string | null): string {
+  if (from && to) return formatDayRange(from, to);
+  return from ? `from ${formatDay(from)}` : `until ${formatDay(to)}`;
+}
+
+function sizeText(min: number | null, max: number | null): string {
+  if (min !== null && max !== null) return `${formatBytes(min)} to ${formatBytes(max)}`;
+  return min !== null ? `at least ${formatBytes(min)}` : `at most ${formatBytes(max)}`;
+}
+
+/** The chips of the folder, the colours, the file size and a grouped filter. */
+function browseTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
   const out: FilterTerm[] = [];
-  const year = yearOf(filter);
-  if (year) {
+  if (filter.folder) {
     out.push({
-      id: `year:${year}`,
+      id: `folder:${filter.folder}`,
       kind: 'other',
-      kindLabel: 'Year',
-      label: year,
-      without: { ...filter, taken_from: null, taken_to: null },
+      kindLabel: 'Folder',
+      label: filter.folder,
+      without: { ...filter, folder: null },
     });
   }
+  for (const name of filter.colour ?? []) {
+    const rest = (filter.colour ?? []).filter((c) => c !== name);
+    out.push({
+      id: `colour:${name}`,
+      kind: 'other',
+      kindLabel: 'Colour',
+      label: labelOf('colour', name) ?? name,
+      without: { ...filter, colour: rest.length > 0 ? rest : null },
+    });
+  }
+  if (filter.size_min_bytes !== null || filter.size_max_bytes !== null) {
+    out.push({
+      id: 'size',
+      kind: 'other',
+      kindLabel: 'File size',
+      label: sizeText(filter.size_min_bytes, filter.size_max_bytes),
+      without: { ...filter, size_min_bytes: null, size_max_bytes: null },
+    });
+  }
+  if (filter.rule) {
+    out.push({
+      id: 'rule',
+      kind: 'other',
+      kindLabel: null,
+      label: 'Grouped filter',
+      without: { ...filter, rule: null },
+    });
+  }
+  return out;
+}
+
+/** The terms a filter applies, in the order the chips show them. */
+export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
+  const out = [...dateTerms(filter)];
   for (const [key, { field, fallback, kindLabel }] of Object.entries(LIST_LABELS) as [
     ListKey | 'person',
     { field: string; fallback: string; kindLabel: string },
@@ -140,6 +185,37 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
       });
     }
   }
+  out.push(...namedTerms(filter, labelOf), ...browseTerms(filter, labelOf));
+  if (filter.geo_bbox) {
+    out.push({
+      id: 'bbox',
+      kind: 'other',
+      kindLabel: null,
+      label: 'Map area',
+      without: { ...filter, geo_bbox: null },
+    });
+  }
+  return out;
+}
+
+/** The chip of a whole calendar year, or of any other span of dates. */
+function dateTerms(filter: LibraryFilter): FilterTerm[] {
+  const year = yearOf(filter);
+  if (!year && !filter.taken_from && !filter.taken_to) return [];
+  return [
+    {
+      id: year ? `year:${year}` : 'dates',
+      kind: 'other',
+      kindLabel: year ? 'Year' : 'Dates',
+      label: year ?? datesText(filter.taken_from, filter.taken_to),
+      without: { ...filter, taken_from: null, taken_to: null },
+    },
+  ];
+}
+
+/** The chips of the album and of the words searched for in photos. */
+function namedTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
+  const out: FilterTerm[] = [];
   if (filter.album) {
     out.push({
       id: `album:${filter.album}`,
@@ -156,15 +232,6 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
       kindLabel: 'Text',
       label: filter.text,
       without: { ...filter, text: null },
-    });
-  }
-  if (filter.geo_bbox) {
-    out.push({
-      id: 'bbox',
-      kind: 'other',
-      kindLabel: null,
-      label: 'Map area',
-      without: { ...filter, geo_bbox: null },
     });
   }
   return out;

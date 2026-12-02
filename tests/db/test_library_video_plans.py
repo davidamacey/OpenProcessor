@@ -93,9 +93,9 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
         async with async_session_factory()() as session, project_tx(session, w.project):
             steps = [
                 (
-                    'video by id',
-                    {'uq_library_videos_video_id'},
-                    reads.video_by_id(session, w.project, w.embedded_video_id),
+                    'video by image id',
+                    {'uq_photos_image_id'},
+                    reads.video_by_image_id(session, w.project, w.embedded_video_id),
                 ),
                 (
                     'embedded tracks',

@@ -12,8 +12,10 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from src.app.lifespan import lifespan
 from src.config import get_settings
+from src.config.accounts import account_settings
 from src.config.faces import FacesDisabledError
-from src.core.cors import add_lan_cors
+from src.core.auth import AccessRules, authenticate, install_account_access
+from src.core.cors import add_cors
 from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
     engine_unavailable_response,
@@ -25,6 +27,7 @@ from src.core.error_handlers import (
 )
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
+from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
@@ -49,9 +52,11 @@ from src.routers import (
     search_router,
     v1_router,
 )
+from src.routers._access import required_scope, route_class
 from src.routers.api_docs import install_api_docs
 from src.routers.curation._mounting import mount_all_curation_routers
 from src.routers.internal.ingest import router as internal_ingest_router
+from src.routers.internal.phone import router as internal_phone_router
 from src.routers.jobs import router as jobs_router
 from src.utils.retry import RetryExhaustedError, TritonDeadlineError
 from src.utils.upstream_errors import UpstreamError
@@ -72,6 +77,7 @@ def _read_version() -> str:
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
+    account_settings()  # refuses a public bind without OP_PUBLIC_URL before the app serves
 
     application = FastAPI(
         title='OpenProcessor',
@@ -84,13 +90,25 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
-        dependencies=[Depends(enforce_file_cap)],
+        # FastAPI adds its own /openapi.json as a plain route that skips app-level dependencies;
+        # the document is served below, behind authenticate.
+        openapi_url=None,
+        dependencies=[Depends(authenticate), Depends(enforce_file_cap)],
     )
+    install_account_access(application, AccessRules(route_class, required_scope))
+
+    @application.get('/openapi.json', include_in_schema=False)
+    def openapi_document() -> JSONResponse:
+        return JSONResponse(application.openapi())
+
     application.exception_handler(UploadTooLargeError)(upload_too_large_handler)
     install_api_docs(application)
 
     application.add_middleware(RequestOriginMiddleware)
-    add_lan_cors(application)
+    application.add_middleware(
+        MaintenanceMiddleware
+    )  # inside CORS: its 503 carries the CORS headers
+    add_cors(application)
 
     # Performance Middleware (defined first, runs second in LIFO order)
     @application.middleware('http')
@@ -261,6 +279,7 @@ def create_app() -> FastAPI:
     application.include_router(models_router)  # /models - Model management
     application.include_router(jobs_router)  # /jobs - Deployment-level jobs (read only)
     application.include_router(internal_ingest_router)  # /internal/ingest/v1 - from the Rust front
+    application.include_router(internal_phone_router)  # /internal/phone/v1 - from tusd's hooks
     mount_all_curation_routers(application)  # /curation: global routes + /projects/{project}/...
 
     # Versioned API - All endpoints also available under /v1

@@ -3,8 +3,8 @@
 A fresh interpreter, started the way the image starts it (``/app`` holds the trainer's flat
 modules and ``src`` side by side), imports ``celery_tasks`` and none of FastAPI, the OpenSearch
 client, the services or the routers may be loaded (review R-2). The image also gets the C build
-of psycopg like the api image (review R-27); the Dockerfile test reads and parses the Dockerfile
-(no image is built). With ``OP_TRAINER_IMAGE=<tag>`` set, the same probe and the psycopg check also
+of psycopg like the api image (review R-27); the Dockerfile tests read and parse the `trainer` stage of the root
+Dockerfile (no image is built). With ``OP_TRAINER_IMAGE=<tag>`` set, the same probe and the psycopg check also
 run in that built image through ``docker run`` from host pytest (the image carries no pytest).
 """
 
@@ -44,23 +44,30 @@ def test_importing_the_handler_module_loads_no_web_or_opensearch_code() -> None:
     assert result.stdout.strip() == '|'
 
 
-def _stages() -> list[str]:
-    text = (TRAINER / 'Dockerfile').read_text(encoding='utf-8')
-    return re.split(r'(?m)^FROM ', text)[1:]
+def _stage(name: str) -> str:
+    """One stage of the root Dockerfile, by name (the trainer is its ``trainer`` target)."""
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    (stage,) = [b for b in re.split(r'(?m)^FROM ', text) if re.match(rf'\S+.* AS {name}\n', b)]
+    return stage
 
 
 def test_the_dockerfile_builds_psycopg_c_and_runs_it_on_libpq5() -> None:
-    builder, runtime = _stages()[0], _stages()[1]
+    # The trainer inherits the compiled runtime site (builder, through runtime-base and ml-base)
+    # and the libpq5 of the base stage.
+    builder, base = _stage('builder'), _stage('base')
     assert 'libpq-dev' in builder  # the libpq headers psycopg compiles against
     assert 'gcc' in builder
-    assert re.search(r'\blibpq5\b', runtime)
-    requirements = (TRAINER / 'requirements.txt').read_text(encoding='utf-8')
+    assert re.search(r'\blibpq5\b', base)
+    requirements = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8')
     assert re.search(r'(?m)^psycopg\[c\]==\d', requirements)
     assert 'psycopg[binary]' not in requirements
+    assert not re.search(
+        r'(?m)^psycopg', (TRAINER / 'requirements.txt').read_text(encoding='utf-8')
+    )
 
 
 def test_the_runtime_stage_copies_the_runtime_layers_and_not_the_web_ones() -> None:
-    runtime = _stages()[1]
+    runtime = _stage('trainer')
     copied = re.findall(r'(?m)^COPY\s+(?:--\S+\s+)*(\S+)', runtime)
     for needed in ('src/tasks/runtime/', 'src/db/', 'src/config/', 'src/domain/', 'src/utils/'):
         assert needed in copied

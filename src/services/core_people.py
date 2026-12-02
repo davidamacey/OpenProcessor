@@ -23,13 +23,13 @@ from src.db.repos import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_visibility import PERSON_RULE
-from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES
+from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, shown_confidence
 from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeRequest, PersonPatch
 from src.services.core_face_thumbs import stored_thumbnails
 from src.services.core_search import image_path_of
 from src.services.jobs.service import start_job
-from src.services.library.exclusion_filters import view_filter
+from src.services.library.exclusion_filters import people_filter, view_filter
 from src.services.library.people import edits, grouping, listing
 from src.services.library.people.listing import people_view
 from src.services.library.query import library_scope
@@ -62,7 +62,7 @@ class PersonFaceView:
     image_id: str
     image_path: str
     box: list[float]
-    confidence: float
+    confidence: float | None
     quality: float | None
     is_reference: bool
     thumbnail_b64: str | None
@@ -104,7 +104,7 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
     project = current_project_id()
     sort = library_reads.PEOPLE_SORTS['photos']
     async with project_tx(session, project):
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         page = await library_reads.people_page(
             session,
             project,
@@ -159,7 +159,7 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
     project = current_project_id()
     async with project_tx(session, project):
         person = await listing.require_person(session, project, person_id)
-        view = await view_filter(session, project)
+        view = await people_filter(session, project)
         if person.entity_key in view.hidden_persons:
             raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
         counts = await reads.face_counts_of_persons(
@@ -178,19 +178,29 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
         name=person.name,
         face_count=counts.get(person.entity_key, 0),
         faces=[
-            PersonFaceView(
-                face_id=to_wire(f.face_id),
-                image_id=public_image_id(photo.source_identifier, photo.image_id),
-                image_path=image_path_of(photo),
-                box=list(f.bbox),
-                confidence=f.det_score,
-                quality=f.quality,
-                is_reference=person.cover_face_id == f.face_id,
-                thumbnail_b64=thumbs.get(to_wire(f.face_id)),
-                indexed_at=photo.created_at.isoformat(),
-            )
-            for f, photo in ((f, photos[f.photo_key]) for f in shown)
+            face_view(f, photos[f.photo_key], person.cover_face_id, thumbs.get(to_wire(f.face_id)))
+            for f in shown
         ],
+    )
+
+
+def face_view(
+    f: reads.PersonFaceRow,
+    photo: photo_reads.PhotoRow,
+    cover_face_id: uuid.UUID | None,
+    thumbnail: str | None,
+) -> PersonFaceView:
+    """One face of a person's detail; a person's own box has no detection score, so it serves ``None``."""
+    return PersonFaceView(
+        face_id=to_wire(f.face_id),
+        image_id=public_image_id(photo.source_identifier, photo.image_id),
+        image_path=image_path_of(photo),
+        box=list(f.bbox),
+        confidence=shown_confidence(f.det_score),
+        quality=f.quality,
+        is_reference=cover_face_id == f.face_id,
+        thumbnail_b64=thumbnail,
+        indexed_at=photo.created_at.isoformat(),
     )
 
 

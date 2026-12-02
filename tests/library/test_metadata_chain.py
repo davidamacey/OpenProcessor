@@ -15,7 +15,7 @@ import pytest
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import stack_chain
 from src.services.library.meanings import chain as meanings_chain
-from src.services.library.metadata import chain
+from src.services.library.metadata import chain, face_regions, motion_photos
 from src.services.library.people import chain as people_chain
 
 
@@ -28,6 +28,17 @@ FOLDER = IngestSource(
     name='photos', backend='folder', path='/x', source_id='44444444-4444-4444-8444-444444444444'
 )
 BUCKET = IngestSource(name='bucket', backend='s3')
+
+
+@pytest.fixture(autouse=True)
+def _other_follow_ups_start_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The jobs that also follow a photo run (face names, motion photos) have their own tests."""
+
+    async def nothing(*_a: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(face_regions, 'start_after_run', nothing)
+    monkeypatch.setattr(motion_photos, 'start_after_run', nothing)
 
 
 @pytest.fixture

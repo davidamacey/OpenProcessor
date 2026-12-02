@@ -35,6 +35,8 @@
 #   compose_ps          the answer to `compose ps --format ...` (one line per service)
 #   volume_data/<vol>   the files a named volume holds, one per line: `docker run --entrypoint ls`
 #                       on it prints them (read-only; an absent file is an empty volume)
+#   restore_script_fail present -> `compose run ... scripts.backup.restore` exits 1
+#   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
@@ -154,7 +156,7 @@ cmd_compose() {
                 profiles=",$(env_val "$envfile" COMPOSE_PROFILES),"
                 wanted="OP_API_IMAGE:openprocessor OP_SERVER_IMAGE:openprocessor-server OP_TRITON_IMAGE:openprocessor-triton OP_FRAME_ENGINE_IMAGE:openprocessor-frame-engine OP_MEDIA_IMAGE:openprocessor-media"
                 [[ "$cli_profiles" == *,setup,* ]] && wanted+=" OP_EXPORT_IMAGE:openprocessor-export"
-                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_EVALUATOR_IMAGE:openprocessor-evaluator"
+                [[ "$profiles" == *,curation,* ]] && wanted+=" OP_ML_IMAGE:openprocessor-ml"
                 [[ "$profiles" == *,segmenter,* ]] && wanted+=" OP_SEGMENTER_IMAGE:openprocessor-segmenter"
                 [[ "$profiles" == *,training,* ]] && wanted+=" OP_TRAINER_IMAGE:openprocessor-trainer"
                 [[ "$profiles" == *,cropwright,* ]] && wanted+=" OP_CROPWRIGHT_IMAGE:cropwright"
@@ -289,6 +291,8 @@ JSON
             ;;
         run)
             refuse compose run
+            if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
             ;;
         stop)

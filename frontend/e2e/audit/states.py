@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import browse_views
 import calendar_views
 import confirm_views
 import exclusions_views
@@ -30,12 +31,16 @@ import export_views
 import identity_text_views
 import memories_views
 import people_settings_views
+import prints_views
 import project_views
+import running_views
 import stacks_views
 import things_views
+import tidy_views
 import today_views
 import trash_views
 import video_views
+import viewer9_views
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -558,7 +563,7 @@ def _viewer_views() -> list[View]:
                 ),
             ),
         ),
-        View('library-photo-text', photo, (State('full', full, image, text_form),)),
+        View('library-photo-text-form', photo, (State('full', full, image, text_form),)),
         View(
             'library-send-to-project',
             data.LIBRARY_URL,
@@ -1430,6 +1435,11 @@ def all_views() -> list[View]:
         + today_views.build()
         + people_settings_views.build()
         + stacks_views.build()
+        + browse_views.build()
+        + tidy_views.build()
+        + viewer9_views.build()
+        + running_views.build()
+        + prints_views.build()
     )
 
 
@@ -1477,6 +1487,7 @@ def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
         page.wait_for_timeout(SETTLE_MS)
     if state.reveal is not None:
         state.reveal(page)
-    if state.name != 'loading':
+    # A state that holds a read forever (`loading`, `banner-loading`, `text-loading`) never goes idle.
+    if not state.name.endswith('loading'):
         page.wait_for_load_state('networkidle', timeout=STEP_TIMEOUT_MS)
     return stub

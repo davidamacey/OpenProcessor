@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 
 from src.db.repos.erasure import PersonFace
+from src.domain import job_states
 
 
 if TYPE_CHECKING:
@@ -43,9 +44,10 @@ _DELETE_TEXT_LINES = text(
 RETURNING photo_key"""
 )
 # A photo that lost lines is no longer one whose text was read (the keep-out band of the meanings reads
-# the row as "the whole text is on record"); the ledger's primary key (photo_key, kind).
+# a ``done`` row as "the whole text is on record"). The row turns ``skipped`` rather than going: a missing
+# row means "not read yet", where a rule's ``text_read`` window waits for ever. The ledger's primary key.
 _CLEAR_TEXT_READ = text(
-    """DELETE FROM analysis_ledger
+    """UPDATE analysis_ledger SET state = 'skipped', reason = 'text_erased', updated_at = now()
 WHERE project_id = :p AND kind = 'text_reader' AND photo_key = ANY(:keys)"""
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 _FACE_COUNTS = text(
@@ -58,6 +60,19 @@ _FACE_PROJECTS = text(
     "SELECT DISTINCT project_id FROM faces UNION SELECT DISTINCT project_id FROM entity_state WHERE kind = 'person'"
 )
 _TEXT_PROJECTS = text('SELECT DISTINCT project_id FROM text_lines')
+# A purge of every face of the library that has not ended (ix_jobs_project_recent: project, then kind).
+_PURGE_RUNNING = text(
+    "SELECT EXISTS (SELECT 1 FROM jobs WHERE project_id = :project AND kind = 'library_erasure' "
+    "AND status = ANY(:active) AND params ->> 'subject' = 'faces_all')"
+).bindparams(bindparam('active', type_=ARRAY(Text())))
+
+
+async def faces_purge_running(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether a job that removes every face of the project is queued, running, paused or stopping."""
+    found = await session.execute(
+        _PURGE_RUNNING, {'project': project_id, 'active': sorted(job_states.ACTIVE)}
+    )
+    return bool(found.scalar_one())
 
 
 async def lock_first_faces(
@@ -86,7 +101,8 @@ async def delete_text_lines(session: AsyncSession, project_id: uuid.UUID, limit:
 async def clear_text_read(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> None:
-    """Drop the ``text_reader`` ledger row of each photo in ``photo_keys``: its text was erased."""
+    """Mark the ``text_reader`` row of each photo in ``photo_keys`` ``skipped`` (``text_erased``): its
+    text was erased, so it no longer counts as read."""
     keys = sorted(set(photo_keys))
     if keys:
         await session.execute(_CLEAR_TEXT_READ, {'p': project_id, 'keys': keys})

@@ -6,6 +6,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 from fixtures.job_rows import sql
 
 from src.db.session import async_session_factory, project_tx
@@ -17,8 +18,35 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+def video_photo(
+    conn: Any,
+    project: uuid.UUID,
+    storage_key: str,
+    size_bytes: int,
+    taken_local: str | None = None,
+) -> tuple[int, uuid.UUID]:
+    """The ``photos`` row of kind ``video`` and the ``photo_state`` row a registered video has; returns
+    ``(photo_key, image_id)``; ``taken_local`` is the state's capture time. ``conn`` is a superuser connection (past row-level security)."""
+    row = conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        'frame, decode_route, source, media_kind) VALUES (%s, gen_random_uuid(), '
+        "decode(md5(random()::text), 'hex'), %s, %s, 1920, 1080, 1, 'video_gpu', 'test', 'video') "
+        'RETURNING photo_key, image_id',
+        (project, storage_key, size_bytes),
+    ).fetchone()
+    assert row is not None
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at, media_kind) '
+        "VALUES (%s, %s, %s, 1, now(), 'video')",
+        (row[0], project, taken_local),
+    )
+    return row[0], row[1]
+
+
 def seed_video(pg: Any, project: uuid.UUID, **columns: Any) -> tuple[int, uuid.UUID]:
-    """A scanned video; ``columns`` override the defaults. Returns ``(video_key, video_id)``."""
+    """A scanned video as the library holds it: a photo of kind ``video``, its state and its
+    ``library_videos`` facts; ``columns`` override the defaults of the facts. Returns
+    ``(video_key, image_id)``."""
     values: dict[str, Any] = {
         'content_key': f'ck-{uuid.uuid4().hex}',
         'path': 'source/photos/clip.mov',
@@ -31,16 +59,19 @@ def seed_video(pg: Any, project: uuid.UUID, **columns: Any) -> tuple[int, uuid.U
         'source_state': 'present',
     }
     values.update(columns)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        photo_key, image_id = video_photo(conn, project, values['path'], values['size_bytes'])
     names = ', '.join(values)
     marks = ', '.join(['%s'] * len(values))
-    [(key, video_id)] = sql(
+    [(key,)] = sql(
         pg,
-        f'INSERT INTO library_videos (project_id, {names}) VALUES (%s, {marks}) '
-        'RETURNING video_key, video_id',
+        f'INSERT INTO library_videos (project_id, photo_key, {names}) VALUES (%s, %s, {marks}) '
+        'RETURNING video_key',
         project,
+        photo_key,
         *values.values(),
     )
-    return key, video_id
+    return key, image_id
 
 
 def seed_playable(

@@ -33,6 +33,7 @@ class Target(StrEnum):
     FRAME = 'frame'
     ITEM_TEXT = 'item_text'
     FACE = 'face'
+    VIDEO_FRAME = 'video_frame'
 
 
 class Role(StrEnum):

@@ -21,8 +21,14 @@
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import ShareDialog from '$lib/components/sharing/owner/ShareDialog.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import AlbumDialog from './AlbumDialog.svelte';
+  import {
+    MAKE_PRINT_LABEL,
+    openPrintCreate,
+    printSource,
+  } from '$components/library/prints/openPrintCreate';
   import { removeFromAlbumAct } from './collectionActs';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
 
@@ -34,6 +40,7 @@
   let album = $state<Album | null>(null);
   let editing = $state(false);
   let deleting = $state(false);
+  let sharing = $state(false);
   let busy = $state(false);
 
   async function load(signal?: AbortSignal): Promise<void> {
@@ -120,7 +127,18 @@
       >
         <Icon name="arrow-left" size={16} />All albums
       </a>
+      <Button
+        icon="prints"
+        onclick={() =>
+          openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
+        data-testid="album-print"
+      >
+        {MAKE_PRINT_LABEL}
+      </Button>
       {#if current.kind === 'manual'}
+        <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
+          Share
+        </Button>
         <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
           Edit album
         </Button>
@@ -169,6 +187,13 @@
         editing = false;
         toastStore.success('Album saved');
       }}
+    />
+  {/if}
+  {#if sharing}
+    <ShareDialog
+      albumId={current.album_id}
+      albumTitle={current.title}
+      onclose={() => (sharing = false)}
     />
   {/if}
   {#if deleting}

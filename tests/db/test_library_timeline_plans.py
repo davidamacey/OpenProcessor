@@ -288,6 +288,31 @@ def test_each_builder_statement_uses_its_index(planner, case: str, index: str, m
     assert 'Seq Scan on photo_state' not in plan, plan
 
 
+def test_a13_the_locked_list_walks_its_partial_index_in_the_timeline_order(planner) -> None:
+    """The folder's list (statement A13 of chapter 13): ``ix_photo_state_locked`` serves ``locked AND
+    trashed_at IS NULL`` in the order of the timeline, with no sort and no scan of ``photo_state``. A few
+    hundred photos are locked for the plan and put back after (the planner reads real statistics)."""
+    conn, project, _keys = planner
+    marked = conn.execute(
+        'UPDATE photo_state SET locked = true, hidden = true WHERE project_id = %s AND NOT hidden '
+        'AND trashed_at IS NULL AND photo_key %% 250 = 0 RETURNING photo_key',
+        (project,),
+    ).fetchall()
+    try:
+        conn.execute('ANALYZE photo_state')
+        plan = explain(conn, _page(visibility='locked')(project, 0))
+    finally:
+        conn.execute(
+            'UPDATE photo_state SET locked = false, hidden = false WHERE photo_key = ANY(%s)',
+            ([r[0] for r in marked],),
+        )
+        conn.execute('ANALYZE photo_state')
+    assert marked, 'the seed holds no photo to lock'
+    assert 'ix_photo_state_locked' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert not re.search(r'(?<!Incremental )Sort  ', plan), plan
+
+
 def test_the_trash_order_walks_its_index_with_no_full_sort(planner) -> None:
     conn, project, _keys = planner
     plan = explain(conn, _page(order='trashed', visibility='trash')(project, 0))

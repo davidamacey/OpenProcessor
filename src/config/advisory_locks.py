@@ -1,7 +1,8 @@
 """Postgres advisory-lock classes: the first key of ``pg_advisory_lock(class, obj)``.
 
 One place so two sections never pick the same number. ``BEAT`` and ``MIGRATE`` are session
-locks on a direct connection; the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
+locks on a direct connection (``BEAT`` on the cluster's ``postgres`` database, its object the live
+database's ``hashtext`` name, so a restore's swap of the live database does not end beat); the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
 by a periodic task body, ``obj`` being the project's ``lock_key`` or 0.
 """
 
@@ -17,7 +18,7 @@ CLUSTER_REFRESH = 14
 REAPER = 16
 NEAR_DUP_RESCORE = 17
 UPLOAD_SWEEP = 18
-DB_BACKUP = 19
+BACKUP_SCHEDULE = 20
 PROJECT_SIZE_RECONCILE = 21
 # 30 to 39 are chapter 4's (the library), 60 to 69 chapter 5's.
 LIBRARY_TRASH_EXPIRE = 30
@@ -53,9 +54,60 @@ REGION_TEXT_VOTE_SWEEP = 67
 # pg_advisory_xact_lock(82, hashtext(<project id>)): every suggestion of calendar albums of one library, so two
 # syncs, or a sync and an events run, never race the cap of 50 suggested albums.
 LIBRARY_CALENDAR_ALBUMS = 82
+# pg_advisory_xact_lock(83, hashtext(<project id>)): every pin of a person in one library, so the count of
+# pinned people and the pin's claim are one step and two pins never pass the limit of 50.
+LIBRARY_PEOPLE_PINS = 83
 # pg_advisory_xact_lock(80, hashtext(<project id>)): the daily pick of one library, so two pickers never
 # choose the same day at once.
 LIBRARY_TODAY_PICK = 80
 # pg_advisory_xact_lock(81, hashtext(<project id>)): every write of one library's learned-ranking document (a fit and
 # the person's switch), so the second writer reads the first's result.
 LIBRARY_RANKING_FIT = 81
+# pg_try_advisory_xact_lock(91, <project lock_key>): the hourly tick that starts the nightly statistics job of one
+# library project (chapter 9; the job itself is one at a time by its exclusive group).
+LIBRARY_STATISTICS_NIGHTLY = 91
+# pg_try_advisory_xact_lock(92, <project lock_key>): the five-minute tick that starts the rule run of one library
+# project (chapter 9; the run itself is one at a time by its exclusive group, and this lock is held only for the tick).
+LIBRARY_AUTOMATION_TICK = 92
+# pg_try_advisory_xact_lock(93, <project lock_key>): the hourly tick that removes the zips of one library project
+# that are past their 72 hours (chapter 9; the zip job itself is one at a time by its exclusive group).
+LIBRARY_ZIP_EXPIRE = 93
+# pg_try_advisory_xact_lock(94, <project lock_key>): the ten-minute tick that starts the print sweep of one library
+# project (chapter 12; the sweep itself is one at a time by its exclusive group).
+LIBRARY_PRINT_SWEEP = 94
+# pg_try_advisory_xact_lock(95, 0): the daily tick that deletes expired sessions and sign-in flows and the audit rows past
+# their 400 days (chapter 13); one tick at a time on the whole deployment.
+# 94 is chapter 12's LIBRARY_PRINT_SWEEP on its own line; the classes stay unique when the chapter lines join.
+ACCOUNTS_PRUNE = 95
+# pg_try_advisory_xact_lock(96, 0): the daily tick that carries out the deletion of people whose seven days have
+# ended (chapter 13); one tick at a time on the whole deployment.
+ACCOUNT_DELETE = 96
+# pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
+# library project (chapter 9; the job itself is one at a time by its exclusive group).
+LIBRARY_HEALTH_NIGHTLY = 90
+# pg_advisory_xact_lock(98, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
+# uploaded originals (chapter 13), so two uploads of one owner never both pass the same bytes. An advisory lock, not a
+# lock of the person's row, because a project transaction of a service key cannot see that row and a row lock would
+# block the person's sign-in for the length of the transaction.
+ACCOUNT_QUOTA = 98
+# pg_try_advisory_lock(110, hashtext(<live database name>)), a session lock on the cluster's ``postgres`` database (the one database a restore never
+# renames, so the lock outlives the swap): one restore executor per install at a time across every worker, host and the command line
+# (chapter 11). It ends with the executor's connection, also when the worker is killed.
+RESTORE_SWAP = 110
+# pg_try_advisory_xact_lock(97, 0): the ten-minute tick that starts the prepare-ahead job of videos (chapter 14,
+# lane L-TP; the job itself is one at a time by its exclusive group). 94 to 96 and 110 are taken by the other
+# chapters' lines; 97 is the first free number above them, and 100 is left unused.
+LIBRARY_VIDEO_PREPARE = 97
+# pg_try_advisory_xact_lock(101, <project lock_key>): the daily prune of one library's phone sync tombstones
+# (chapter 16, lane L-SF).
+PHONE_SYNC_PRUNE = 101
+# pg_try_advisory_xact_lock(102, <project lock_key>): the daily tick that starts the phone marks reconcile of one
+# library (chapter 16, lane L-SF; the job itself is one per library per day by its idempotency key).
+PHONE_MARKS_RECONCILE = 102
+# pg_advisory_xact_lock(99, hashtext(<project id>:<parent key>:<name key>)): a keyword's rename or move, taken
+# before its name check, so of two writers that give one name under one parent the second reads the first's
+# committed keyword and is told which keyword holds the name (chapter 9).
+LIBRARY_KEYWORD_NAME = 99
+# pg_try_advisory_xact_lock(103, 0): the one-minute tick that queues the video analysis jobs the engines can take
+# (chapter 14, lane L-VI2; the jobs themselves are one at a time per video by their exclusive group).
+LIBRARY_VIDEO_DISPATCH = 103

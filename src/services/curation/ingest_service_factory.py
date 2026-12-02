@@ -13,6 +13,7 @@ from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
+from src.services.curation.ingest_library_settings import with_library_settings
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_recipe import CoreFlags, core_recipe
 from src.services.curation.location_policy_store import get_location_policy
@@ -55,6 +56,7 @@ async def get_ingest_service(
         )
     if recipe is None and current_project().record.slug == CORE_SLUG:
         recipe = core_recipe(CoreFlags())
+    recipe = await with_library_settings(recipe)
     return CurationIngestService(
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),

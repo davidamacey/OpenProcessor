@@ -24,7 +24,7 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getTrackVideos } from '$lib/api_libraryVideo';
   import { plural } from '$lib/format/plural';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { libraryHref, videoPath } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { TrackStore } from '$lib/library/trackStore.svelte';
@@ -66,17 +66,16 @@
       const res = await getTrackVideos(trackId, { cursor });
       return { items: res.videos, ...res };
     },
-    keyOf: (v) => v.video_id,
+    keyOf: (v) => v.image_id,
   });
-  const isGpx = $derived(!!track && track.video_id === null);
+  const isGpx = $derived(!!track && track.image_id === null);
   $effect(() => {
     const id = trackId;
     if (isGpx) untrack(() => void videos.loadFirst());
     void id;
   });
 
-  const videoHref = (videoId: string): string =>
-    libraryHref(`/library/videos/${encodeURIComponent(videoId)}`);
+  const videoHref = (imageId: string): string => libraryHref(videoPath(imageId));
   // The viewer walks the photos taken along this track, oldest first, as the list beside the map.
   const photoHref = (imageId: string): string =>
     viewerHref(imageId, { context: `track:${trackId}`, filter: NO_FILTER });
@@ -102,11 +101,11 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      {#if track && !track.video_id}<MoveToTrashButton kind="track" id={trackId} />{/if}
-      {#if track?.video_id}
+      {#if track && !track.image_id}<MoveToTrashButton id={trackId} />{/if}
+      {#if track?.image_id}
         <a
           class="btn btn-primary touch:min-h-11"
-          href={resolve(videoHref(track.video_id) as '/')}
+          href={resolve(videoHref(track.image_id) as '/')}
           data-testid="track-play-video"
         >
           <Icon name="play" size={16} />Play the video
@@ -274,13 +273,13 @@
                   class="flex max-h-64 flex-col overflow-y-auto"
                   data-testid="videos-along"
                 >
-                  {#each videos.items as along (along.video_id)}
+                  {#each videos.items as along (along.image_id)}
                     <li>
                       <a
                         class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 touch:min-h-11"
-                        href={resolve(videoHref(along.video_id) as '/')}
+                        href={resolve(videoHref(along.image_id) as '/')}
                         data-testid="video-along"
-                        data-video-id={along.video_id}
+                        data-image-id={along.image_id}
                       >
                         <Icon name="video" size={16} class="shrink-0 text-fg-3" />
                         <span class="min-w-0">

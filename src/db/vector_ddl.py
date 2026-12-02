@@ -39,9 +39,10 @@ TARGET_CODES = {
     Target.FRAME: 'f',
     Target.ITEM_TEXT: 't',
     Target.FACE: 'x',
+    Target.VIDEO_FRAME: 'v',
 }
 # The spaces whose rows the stats count (``/query/stats``): their tables carry the size triggers.
-SIZED_TARGETS = frozenset({Target.FRAME, Target.ITEM, Target.FACE})
+SIZED_TARGETS = frozenset({Target.FRAME, Target.ITEM, Target.FACE, Target.VIDEO_FRAME})
 _SPACE_KEY = re.compile(r'^[a-z][a-z0-9_]{2,47}$')  # the check on embedding_spaces.space_key
 _IDENTIFIER = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
 _POLICY = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'

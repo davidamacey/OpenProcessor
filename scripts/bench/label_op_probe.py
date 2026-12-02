@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import threading
 import time
 from collections import Counter
@@ -28,6 +29,13 @@ from typing import Any
 
 import httpx
 from cluster_list_probe import COCO, NOISY_LOAD, PREFIX, _load1
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 STATE_FIELDS = (
@@ -207,7 +215,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         'edits': args.edits,
         'seed': args.seed,
     }
-    with httpx.Client(timeout=900) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=900) as client:
         t0 = time.perf_counter()
         client.get(f'{args.api}/health').raise_for_status()
         client.get(
@@ -314,7 +322,7 @@ def register_classes(args: argparse.Namespace) -> None:
     class id on an item names the same class in the registry (an item whose class the registry
     no longer names that way is, correctly, not restored), then the two classes the probe writes."""
     base = f'{args.api}{PREFIX}/projects/{args.project}'
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=300) as client:
         for name in COCO:
             class_id(client, base, name)
         class_id(client, base, LABEL_CLASS)
@@ -324,7 +332,7 @@ def register_classes(args: argparse.Namespace) -> None:
 
 def many_ops(args: argparse.Namespace) -> None:
     base = f'{args.api}{PREFIX}/projects/{args.project}'
-    with httpx.Client(timeout=300) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=300) as client:
         ids = list(scan_state(client, base))[: args.count * 10]
         label_id = class_id(client, base, LABEL_CLASS)
         for n in range(args.count):
@@ -341,6 +349,7 @@ def main() -> None:
     for name in ('run', 'ops', 'classes'):
         p = sub.add_parser(name)
         p.add_argument('--api', required=True)
+        api_auth.add_api_key_argument(p)
         p.add_argument('--project', required=True)
     runp = sub.choices['run']
     runp.add_argument('--items', type=int, default=10_000)

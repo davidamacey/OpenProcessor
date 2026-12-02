@@ -31,6 +31,7 @@ _USER = re.compile(r'^USER\s+(\S+)', re.IGNORECASE)
 # non-root `user:` must leave this list.
 _THIRD_PARTY_WITHOUT_USER = {
     'postgres': 'official image: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
+    'backup-verify-db': 'the postgres image, as postgres: the entrypoint starts as root to fix the data folder, then runs the server as postgres',
     'curation-mlflow': 'upstream MLflow image default; training profile only; not audited here',
     'vlm': 'vLLM runs as root and mounts /root/.cache/huggingface (lane P4 moves that cache folder)',
     'triton-sdk': 'NVIDIA SDK client image for the benchmark profile; dev tooling, never part of a deployment',
@@ -159,3 +160,136 @@ def test_third_party_services_run_as_non_root_or_are_listed_with_a_reason() -> N
         or _is_ours(services[name], image_vars)
     ]
     assert not stale, f'the third-party list names services that no longer need an entry: {stale}'
+
+
+# --- the print program (op-print) in the api image ------------------------------------------
+_OP_PRINT_STAGE = 'op-print-build'
+
+
+def _dockerfile_stage(text: str, name: str) -> str:
+    """The text of the stage called ``name``, joined across line continuations."""
+    joined = text.replace('\\\n', ' ')
+    parts = re.split(r'(?im)^(?=FROM\s)', joined)
+    found = [
+        p
+        for p in parts
+        if re.match(rf'(?i)FROM\s+\S+\s+AS\s+{re.escape(name)}\s*$', p.splitlines()[0])
+    ]
+    assert len(found) == 1, f'stage {name} is not in the Dockerfile exactly once'
+    return found[0]
+
+
+def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
+    """The pinned Rust image and the cargo cache mounts of ``docker/op-server/Dockerfile`` (O1)."""
+    stage = _dockerfile_stage(
+        (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8'), _OP_PRINT_STAGE
+    )
+    server = _dockerfile_stage(
+        (REPO_ROOT / 'docker/op-server/Dockerfile').read_text(encoding='utf-8'), 'build'
+    )
+    assert stage.splitlines()[0].split()[1] == server.splitlines()[0].split()[1], (
+        'the same Rust image'
+    )
+    for mount in ('target=/usr/local/cargo/registry', 'target=/repo/native/target'):
+        assert f'--mount=type=cache,{mount}' in stage
+        assert f'--mount=type=cache,{mount}' in server
+    assert 'cargo build --release --locked --manifest-path native/Cargo.toml -p op_print' in stage
+
+
+def test_the_api_stage_copies_the_print_program_as_root() -> None:
+    """One COPY of the tree built under /out, with no ``--chown``: root owns the binary and the assets,
+    so the app user can run them and cannot replace them."""
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    api = _dockerfile_stage(text, 'api')
+    copies = [line for line in api.splitlines() if f'--from={_OP_PRINT_STAGE}' in line]
+    assert len(copies) == 1, copies
+    assert '--chown' not in copies[0]
+    assert copies[0].split()[-2:] == ['/out/', '/']
+
+
+def test_the_print_program_and_its_assets_are_installed_where_the_client_looks() -> None:
+    """The binary is mode 0755, the fonts, profiles and licence files 0644, under the constants of
+    ``src/clients/print_engine.py``; every file ``install`` names exists in the tree."""
+    from src.clients.print_engine import FONTS_DIR, PRINT_BIN, PROFILES_DIR
+
+    text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    stage = _dockerfile_stage(text, _OP_PRINT_STAGE)
+    assert f'install -D -m 0755 native/target/release/op-print /out{PRINT_BIN}' in stage
+    assert f'install -D -m 0644 -t /out{FONTS_DIR} native/op_print/assets/fonts/*.ttf' in stage
+    assert (
+        f'install -D -m 0644 -t /out{PROFILES_DIR} native/op_print/assets/profiles/*.icc' in stage
+    )
+    assets = REPO_ROOT / 'native/op_print/assets'
+    assert len(list((assets / 'fonts').glob('*.ttf'))) == 3
+    assert {p.name for p in (assets / 'profiles').glob('*.icc')} == {
+        'FOGRA39L_coated.icc',
+        'sRGB-v2-magic.icc',
+    }
+    ignored = (REPO_ROOT / '.dockerignore').read_text(encoding='utf-8')
+    assert 'native/op_print' not in ignored
+
+
+# -- the video engine image is built locally and never pushed ------------------------------------
+# It is built on NVIDIA's DeepStream container, whose licence governs redistribution
+# (docs/research/video_engine.md, Licence). The release builds, tags and pushes the images of
+# `image_keys.sh`; the engine must be in neither that table nor any publishing script or workflow.
+
+_VIDEO_ENGINE = re.compile(r'video[-_]engine|VIDEO_ENGINE_IMAGE', re.IGNORECASE)
+_PUBLISHING = (
+    'scripts/lib/image_keys.sh',
+    'scripts/docker-build-push.sh',
+    'scripts/release/build_and_publish.sh',
+    'scripts/release/build_deploy_bundle.sh',
+)
+
+
+def names_the_video_engine(text: str) -> bool:
+    return _VIDEO_ENGINE.search(text) is not None
+
+
+def publishing_files() -> list[Path]:
+    workflows = sorted((REPO_ROOT / '.github' / 'workflows').glob('*.yml'))
+    return [*(REPO_ROOT / name for name in _PUBLISHING), *workflows]
+
+
+def test_the_policy_spots_the_video_engine_in_a_push_step() -> None:
+    assert names_the_video_engine('docker push davidamacey/openprocessor-video-engine:0.7.0')
+    assert names_the_video_engine(
+        '    "video_engine|OP_VIDEO_ENGINE_IMAGE|build|docker/video-engine/Dockerfile|x|"'
+    )
+    assert names_the_video_engine('tags: ${{ env.OP_VIDEO_ENGINE_IMAGE }}')
+    assert not names_the_video_engine('docker push davidamacey/openprocessor-frame-engine:0.7.0')
+
+
+def test_the_video_engine_is_not_in_the_release_image_table() -> None:
+    table = image_table()
+    assert table
+    for key, var, dockerfile, _target in table:
+        assert not names_the_video_engine(f'{key} {var} {dockerfile}'), key
+
+
+def test_no_publishing_script_or_workflow_names_the_video_engine() -> None:
+    files = publishing_files()
+    assert len(files) > 4
+    named = [
+        str(path.relative_to(REPO_ROOT))
+        for path in files
+        if names_the_video_engine(path.read_text(encoding='utf-8'))
+    ]
+    assert not named, f'the video engine image would be built or pushed by: {named}'
+
+
+def test_the_video_engine_services_never_pull() -> None:
+    video = {n: s for n, s in _services().items() if n.startswith('video-engine-')}
+    assert video
+    assert all(spec['pull_policy'] == 'never' for spec in video.values())
+
+
+def test_the_phone_upload_image_is_third_party_pinned_by_digest_and_not_root() -> None:
+    """tusd is not built here: its digest pin and its explicit non-root ``user`` are the policy."""
+    spec = _services()['phone-upload']
+    assert not _is_ours(spec, {var for _, var, _, _ in image_table()})
+    assert re.fullmatch(r'tusproject/tusd:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}', spec['image'])
+    assert 'phone-upload' not in _THIRD_PARTY_WITHOUT_USER
+    assert str(spec['user']).startswith('${OP_UID:-1000}')
+    assert not is_root(str(spec['user']))

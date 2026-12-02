@@ -152,7 +152,7 @@ The optional segmenter container (`docker/segmenter/`) wraps Meta's SAM 3 to ser
 - **Model weights:** pulled from HuggingFace at first run (gated; requires `HF_TOKEN`)
 
 ### Usage in This Project
-- `docker/segmenter/Dockerfile` pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
+- the `builder-segmenter` stage of the root `Dockerfile` (the `segmenter` target) pip-installs SAM 3 from an upstream checkout (`SAM3_SHA`, pinned by default to the full commit `f1647e8d0c1d280991f4d1b7d974c2704537fe66`; pass `--build-arg SAM3_SHA=<sha>` to move the pin deliberately); no SAM 3 source is vendored into this repository
 - `docker/segmenter/sam3_backend.py` imports `sam3.model_builder.build_sam3_image_model` and `sam3.model.sam3_image_processor.Sam3Processor`
 - Service-local attribution detail: [`docker/segmenter/NOTICE`](docker/segmenter/NOTICE)
 
@@ -172,6 +172,39 @@ Cropwright (`frontend/`) draws every icon as an SVG from the Lucide set through
 ### Usage in This Project
 - `frontend/src/lib/components/ui/iconRegistry.ts` lists the icons in use; nothing is vendored
   or modified.
+
+---
+
+## SimpleWebAuthn browser package (Cropwright frontend)
+
+Cropwright (`frontend/`) asks the browser for a passkey with the SimpleWebAuthn browser package, which
+does the WebAuthn call and the base64url encoding; the server's options and the credential travel
+through it unchanged.
+
+### Repository Information
+- **Package:** `@simplewebauthn/browser` 14.0.0 (npm dependency)
+- **Repository:** https://github.com/MasterKale/SimpleWebAuthn
+- **License:** MIT (the package `LICENSE.md`).
+
+### Usage in This Project
+- `frontend/src/lib/components/account/passkeyCeremony.ts` calls `startAuthentication`,
+  `startRegistration` and `browserSupportsWebAuthn`; nothing is vendored or modified.
+
+---
+
+## Photo Sphere Viewer and three.js (Cropwright frontend)
+
+Cropwright (`frontend/`) opens a 360 photo as a sphere with Photo Sphere Viewer, which draws it with
+three.js (a dependency of the viewer, installed by npm).
+
+### Repository Information
+- **Packages:** `@photo-sphere-viewer/core` 5.15.1 and `three` (the version the viewer's lock entry pins)
+- **Repositories:** https://github.com/mistic100/Photo-Sphere-Viewer and https://github.com/mrdoob/three.js
+- **License:** MIT for both (the package `LICENSE` files).
+
+### Usage in This Project
+- `frontend/src/lib/components/library/viewer/PanoramaView.svelte` creates and destroys the viewer;
+  nothing is vendored or modified.
 
 ---
 
@@ -227,6 +260,70 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
+## Overture Maps places (landmarks of the photo library)
+
+### Repository Information
+- **Data:** the places theme of Overture Maps, release 2026-11-18.0, filtered to landmark classes with a confidence of at least 0.5, as a download the person chooses (never shipped in an image)
+- **Website:** https://overturemaps.org; attribution page https://docs.overturemaps.org/attribution/
+- **Licenses of the sources in the places theme:** CDLA Permissive 2.0 (Meta, Microsoft, PinMeTo, Krick, RenderSEO, DAC, BrightQuery, Birdeye, Uberall, OpenTravel Alliance; https://cdla.dev/permissive-2-0/), Apache 2.0 (Foursquare, with its NOTICE file, https://opensource.foursquare.com/places-notice-txt/) and CC0 1.0 (AllThePlaces); no ODbL data is part of it
+
+### Usage in This Project
+- `src/services/points_fetch.py` (command line `scripts/library/fetch_points.py`) downloads the file, its manifest and Foursquare's NOTICE.txt and refuses a manifest with any other licence; `src/services/library/points_load.py` loads it into `geo_points`; the place job names the nearest landmark within 100 metres of a photo, only under the location policy `store`, without any network call. Foursquare's rows were transformed to the Overture schema by Overture and are filtered here; the notice travels with the data (the `NOTICE.txt` of the download) as the Apache 2.0 licence asks.
+- Credit: "Places of interest by the Overture Maps Foundation (https://overturemaps.org), from Meta, Microsoft, Foursquare and other sources." Served with the places in the app (`GET .../library/points`, `attribution_sentence`).
+
+---
+
+## Argon2 password hashing and the rate limiter (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `argon2-cffi` 25.1.0 (https://github.com/hynek/argon2-cffi, with `argon2-cffi-bindings`, the reference Argon2 C code) and `limits` 5.8.0 (https://github.com/alisaifee/limits)
+- **Licenses:** both MIT. The Argon2 reference code is CC0 1.0 or Apache 2.0.
+
+### Usage in This Project
+- `src/services/accounts/passwords.py` hashes and verifies passwords with `argon2.PasswordHasher` (Argon2id, its default RFC 9106 low-memory profile); `src/services/accounts/rate_limits.py` counts sign-in attempts with `limits` on the Valkey server. Neither is vendored or modified.
+
+---
+
+## ua-parser (the device label of a session)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `ua-parser` 1.0.2 (https://github.com/ua-parser/uap-python) and `ua-parser-builtins` 202610 (its precompiled rules, from https://github.com/ua-parser/uap-core)
+- **Licenses:** both Apache-2.0.
+
+### Usage in This Project
+- `src/services/accounts/devices.py` turns the stored user agent of a session into "Firefox on Linux" at read time. Neither package is vendored or modified.
+
+## py_webauthn (Python package of passkeys)
+
+### Repository Information
+- **Package (exact pin, `requirements.txt` and `pyproject.toml`):** `webauthn` 3.0.1, py_webauthn (https://github.com/duo-labs/py_webauthn)
+- **License:** BSD-3-Clause
+
+### Usage in This Project
+- `src/services/accounts/passkeys.py` makes the options of a passkey registration, sign-in or confirmation and verifies the browser's answer with `generate_registration_options`, `verify_registration_response`, `generate_authentication_options` and `verify_authentication_response`. It is not vendored or modified. The browser side is the SimpleWebAuthn browser package above.
+
+## Single sign-on libraries (Python packages of accounts)
+
+### Repository Information
+- **Packages (exact pins, `requirements.txt` and `pyproject.toml`):** `Authlib` 1.9.10 (https://github.com/authlib/authlib), `joserfc` 1.8.0 (https://github.com/authlib/joserfc), `httpx2` 2.13.1 with `httpcore2` 2.13.1 (https://github.com/pydantic/httpx2, the HTTP client Authlib 1.9.10 builds on), `truststore` 0.10.4 (https://github.com/sethmlarson/truststore) and `idna` 3.20 (https://github.com/kjd/idna)
+- **Licenses:** Authlib, joserfc, httpx2, httpcore2 and idna are BSD-3-Clause; truststore is MIT.
+
+### Usage in This Project
+- `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when the owner sets `OP_OIDC_ISSUER` and `OP_OIDC_CLIENT_ID` (listed as an opt-in destination in `src/domain/outbound.py`).
+
+---
+
+## Common-password list (accounts)
+
+### Repository Information
+- **Data:** the passwords of 15 to 256 characters of the SecLists common-password files, release 2026.2 (https://github.com/danielmiessler/SecLists, `Passwords/Common-Credentials`)
+- **License:** MIT (SecLists)
+
+### Usage in This Project
+- `src/domain/common_passwords.txt` is read by `src/services/accounts/passwords.py`: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
+
+---
+
 ## Calendar files and holidays (Python packages of the photo library)
 
 ### Repository Information
@@ -267,18 +364,17 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ---
 
-## FFmpeg in the render image (`docker/library-render/`)
+## FFmpeg in the render image (`render` target of the root `Dockerfile`)
 
 ### Repository Information
-- **Package:** the Debian trixie `ffmpeg` package (FFmpeg 7.1), https://packages.debian.org/trixie/ffmpeg ; source https://ffmpeg.org/
-- **License:** the Debian build is configured with `--enable-gpl` (libx264) and never `--enable-nonfree`, so the binary is
-  GPL-2.0-or-later (https://ffmpeg.org/legal.html). `tests/docker/test_render_image_licence.py` fails when the built image
+- **Package:** jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build, the same pinned and hash-checked binary as the media image; source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 ; https://ffmpeg.org/
+- **License:** GPL-3.0-or-later, built with `--enable-gpl --enable-version3` and never `--enable-nonfree` (https://ffmpeg.org/legal.html). The licence text is shipped at `/usr/share/doc/media/COPYING.GPLv3`. `tests/docker/test_render_image_licence.py` fails when the built image
   reports `--enable-nonfree`, and records `--enable-gpl` and the linked libraries.
 
 ### Usage in This Project
 - A separate program in the image, run as a child process (`src/services/library/video/ffmpeg.py`) and never linked into
   Python. It renders a memory's slideshow (`zoompan`, `xfade`, `overlay`; `libx264`, or `h264_nvenc` on a card) and decodes a
-  music file for the beat analysis. The distribution's copyright files are in the image under `/usr/share/doc/ffmpeg/`.
+  music file for the beat analysis. The licence text is in the image under `/usr/share/doc/media/`.
 
 ---
 
@@ -311,8 +407,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Usage in This Project
 - `src/services/library/render/beats.py` finds the beat and downbeat times of an uploaded or starter music track once
-  (`library_music_analyse`); the render cuts to them. The CPU build of PyTorch (BSD-3-Clause) it needs is installed from the PyTorch
-  CPU wheel index in `docker/library-render/requirements.txt`.
+  (`library_music_analyse`); the render cuts to them. PyTorch (BSD-3-Clause) comes from the ML layer of the image; torchaudio 2.11.1 and Beat This! are pinned in `docker/library-render/requirements.txt`.
 
 ---
 
@@ -348,6 +443,24 @@ and played through `<hlsjs-video>`, which runs hls.js.
   engine's own code stays under this repository's licence.
 - **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
   ICC profile (`native/frame_engine/src/host/heic.rs`)
+
+### AVIF decoding (AVIF photos of `native/frame_engine`)
+- **Source:** the Debian trixie package `libheif-plugin-dav1d` (libheif 1.23.6) with `libdav1d7` (dav1d
+  1.5.1, https://code.videolan.org/videolan/dav1d), loaded by libheif as its AV1 decoder plugin
+- **License:** BSD-2-Clause (dav1d); LGPL-3.0 for libheif as above
+- **How it is linked:** as shared libraries installed from Debian, unmodified, as libheif above
+- **Usage:** `host/heic.rs` accepts the `avif` and `avis` brands and decodes the primary image as it does a HEIC
+
+### Rust decoders of the photo formats (`native/frame_engine/src/host/`)
+Statically linked crates, pinned exactly in `native/frame_engine/Cargo.toml`; `cargo deny` checks their
+licences. Researched in `docs/research/decoders_and_linear_light.md`.
+
+| Crate | Version | License | Reads |
+|---|---|---|---|
+| `jxl-oxide` (https://github.com/tirr-c/jxl-oxide) | 0.12.6 | MIT OR Apache-2.0 | JPEG XL (`jxl.rs`) |
+| `jpeg2k` (https://github.com/Neopallium/jpeg2k) over `openjp2` (a Rust port of OpenJPEG) | 0.11.0, 0.7.2 | MIT/Apache-2.0; BSD-2-Clause | JPEG 2000 (`jp2.rs`) |
+| `psd` (https://github.com/chinedufn/psd) | 0.3.5 | MIT/Apache-2.0 (both licence files ship in the crate) | the composite image of an 8-bit RGB or grey Photoshop file (`psd.rs`) |
+| `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
 
 ### Little CMS (colour step of `native/frame_engine`)
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
@@ -397,6 +510,51 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
   https://github.com/saucecontrol/Compact-ICC-Profiles, **CC0 1.0** (public domain dedication).
 - `colord-sRGB.icc`: the sRGB profile of colord (`data/profiles/`),
   https://github.com/hughsie/colord, **CC0 1.0** per its Debian copyright file.
+
+---
+
+## PDF checking packages (test-only evaluation kit of the print outputs)
+
+### Repository Information
+- **Packages (exact pins, `requirements-test.txt` only, never in an image):** `pikepdf` 10.18.3
+  (https://github.com/pikepdf/pikepdf, https://pikepdf.readthedocs.io/en/latest/), `pypdfium2` 5.15.2
+  (https://github.com/pypdfium2-team/pypdfium2, https://pypdfium2.readthedocs.io/en/stable/)
+- **Licenses:** `pikepdf` MPL-2.0 (it wraps qpdf, Apache-2.0); `pypdfium2` Apache-2.0 or BSD-3-Clause (it bundles PDFium,
+  BSD-3-Clause and Apache-2.0). Both are installed as unmodified libraries and imported.
+
+### Usage in This Project
+- `scripts/bench/_print_rules.py` reads a print PDF's dictionaries and stream bytes with `pikepdf` (qpdf's check, the XMP
+  packet, the output intent, the image placements) and extracts each page's text with `pypdfium2`; the evaluation kit
+  `scripts/bench/library_eval_prints.py` renders the pages for the vision check with `pypdfium2`. No open-source tool certifies
+  PDF/X-4, so the kit checks a written rule list and says "identified and checked by rule".
+
+---
+
+## Print PDF writer (`native/op_print`)
+
+The program that writes the printed books, calendars and prints of the photo library. Libraries (exact pins in
+`native/Cargo.toml`): krilla 0.8.2 (MIT OR Apache-2.0, https://github.com/LaurenzV/krilla), lopdf 0.47.0 (MIT,
+https://github.com/J-F-Liu/lopdf), xmp-writer 0.3.3 (MIT OR Apache-2.0, https://github.com/typst/xmp-writer),
+rustybuzz 0.20.1 (MIT, https://github.com/harfbuzz/rustybuzz), img-parts 0.4.2 (MIT OR Apache-2.0,
+https://github.com/paolobarbolini/img-parts; the sRGB profile and the density of a tagged print JPEG).
+
+Files vendored under `native/op_print/assets/` (each with its licence file beside it):
+
+- **Noto Sans** (Regular, Bold) and **Noto Serif** (Regular), version 2.015, Copyright 2022 The Noto Project Authors,
+  **SIL Open Font License 1.1** (`assets/fonts/OFL.txt`), https://github.com/notofonts/latin-greek-cyrillic
+  (the `unhinted/ttf` files of the releases `NotoSans-v2.015` and `NotoSerif-v2.015`, unchanged). The fonts are
+  embedded as subsets in the PDFs; they are not sold on their own.
+- **FOGRA39L Coated ICC profile** (`FOGRA39L_coated.icc`), from the colord project (Richard Hughes, version 1.4.7,
+  https://github.com/hughsie/colord, `data/profiles/`), **CC0 1.0**, built from the FOGRA39L characterisation data
+  published by Fogra (www.fogra.org, December 2006). The output intent "FOGRA39" of the PDF/X-4 files embeds it.
+  Fogra's own terms for that data were not found on any page; the CC0 claim rests on the colord project and on
+  Debian's review of it (`assets/profiles/LICENSE.txt`).
+- **sRGB v2 compact ICC profile** (`sRGB-v2-magic.icc`, 736 bytes), from saucecontrol's Compact-ICC-Profiles
+  (https://github.com/saucecontrol/Compact-ICC-Profiles), **CC0 1.0**, as krilla 0.8.2 ships it. `op-print tag-jpeg`
+  writes it into print JPEGs (`assets/profiles/LICENSE-sRGB-v2-magic.txt`).
+
+Test crops in `native/op_print/tests/fixtures/` are three public COCO photos (sources and licences in the `README.md`
+beside them).
 
 ---
 
@@ -462,6 +620,14 @@ Three small profiles in `tests/fixtures/icc/` test the conversion of tagged phot
 - **Used for:** the "Vehicle registration plate" region sample set (`make sample-plates`).
 
 ---
+
+## Unicode CLDR (first weekday and paper size by territory)
+
+- **Source:** Unicode Common Locale Data Repository, release 49, `supplementalData.xml` (`weekData/firstDay` and
+  `measurementData/paperSize`), https://cldr.unicode.org/
+- **License:** Unicode License v3 (https://www.unicode.org/license.txt)
+- **Used in:** `src/domain/print_defaults.py` (two territory lists copied from CLDR 49 for the printed calendar's first
+  weekday and the default paper size; see `docs/research/print_pdf_stack.md`).
 
 ## Reference Architectures
 
@@ -571,6 +737,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | redis-py 8.1.0 (the Valkey client) | MIT (installed wheel metadata) | ✓ Yes |
 | Flower 2.2.0 (`flower` service, monitoring profile) | BSD 3-Clause (upstream licence; not installed in the offline test environment) | ✓ Yes |
 | asgi-correlation-id 5.0.1 | MIT (installed wheel metadata) | ✓ Yes |
+| py_webauthn (`webauthn`) 3.0.1 | BSD 3-Clause (installed wheel metadata) | ✓ Yes |
 | testcontainers 4.15.0 (tests only) | Apache 2.0 (installed wheel metadata) | ✓ Yes |
 | PgBouncer (`docker-compose.pgbouncer.yml`, opt-in overlay) | ISC | ✓ Yes |
 | ExifTool (`libimage-exiftool-perl` in the API image) | Perl Artistic License or GPL (dual, upstream) | ✓ Yes |
@@ -580,6 +747,8 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | Meta SAM 3 (code) | SAM License (custom; not Apache 2.0) | ✓ Yes, with the license attached (this file + `docker/segmenter/NOTICE`) |
 | Meta SAM 3 (weights) | SAM License (custom; redistribution only with the license attached), gated on HuggingFace | ✓ Yes (this file + `docker/segmenter/NOTICE`) |
 | Lucide icons (`@lucide/svelte` 1.72.0, Cropwright frontend) | ISC (Feather-derived icons: MIT) | ✓ Yes (this file) |
+| Photo Sphere Viewer (`@photo-sphere-viewer/core` 5.15.1) and three.js, Cropwright frontend | MIT | ✓ Yes (this file) |
+| SimpleWebAuthn browser package (`@simplewebauthn/browser` 14.0.0, Cropwright frontend) | MIT | ✓ Yes (this file) |
 | Inter and JetBrains Mono (`@fontsource-variable/*` 5.3.0, Cropwright frontend) | OFL-1.1 | ✓ Yes (this file) |
 | COCO 2017 (annotations) | CC BY 4.0 (COCO Consortium) | ✓ Yes (this file) |
 | COCO 2017 (images) | Per-image Flickr license, filtered to BY/BY-SA/no-known/US-Gov | ✓ Yes (`ATTRIBUTION.csv` written alongside the fetched sample) |
@@ -605,6 +774,60 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 
 ---
 
+## restic (backup engine)
+
+### Repository Information
+- **Repository:** https://github.com/restic/restic (release 0.20.0, https://restic.net/)
+- **License:** BSD-2-Clause
+- **Authors:** Alexander Neumann and the restic contributors
+
+### Usage in This Project
+- The `api` image carries the unmodified official release binary (`restic_0.20.0_linux_amd64.bz2`, checked against its line of the release's `SHA256SUMS` when the image is built) at `/usr/local/bin/restic`. It is a separate program, started as a child process only by `src/clients/restic.py`; nothing links it and no restic source is copied into this repository.
+
+---
+
+## Video set V (test data, not shipped in any image)
+
+`scripts/datasets/video_set_v.py` builds the public video set used by the research runs and the gates of the video
+chapter. Its manifest, `scripts/datasets/manifests/video_set_v.json`, lists the source, licence, author and SHA-256
+of every file. No file of the set is in git or in any image. Only CC0, public-domain, CC BY and CC BY-SA files are
+taken; non-commercial and no-derivatives files are refused by name.
+
+| Source | Licence | Used for |
+|---|---|---|
+| Tears of Steel, Blender Foundation (https://mango.blender.org/), 1080p and English subtitles | CC BY 3.0 | people, speech and caption truth |
+| Sintel, Blender Foundation (https://durian.blender.org/), 1080p and English subtitles | CC BY 3.0 | animation, caption truth |
+| Netflix Open Content (https://opencontent.netflix.com/): Meridian, Chimera (Sparks when the bucket holds a video file) | CC BY 4.0, Netflix, Inc. | HDR10 excerpts |
+| Jellyfin test videos (https://repo.jellyfin.org/test-videos/), courtesy of Gnattu | CC BY-SA 4.0 | codec matrix |
+| GoPro gpmf-parser samples (https://github.com/gopro/gpmf-parser) | the repository's licence, Apache-2.0 or MIT; its page says nothing about the sample media | GPS tracks and decode rows only, never moment, people or text truth |
+| Wikimedia Commons clips and stills (https://commons.wikimedia.org/) | per file: CC0, public domain, CC BY, CC BY-SA; the author and licence of each file are in the manifest | moments, people, text, motion and Live Photo files |
+| LibriSpeech test-clean (https://www.openslr.org/12/), Panayotov et al. | CC BY 4.0 | clean speech with transcripts |
+
+---
+
+## Video engine (`native/video_engine/`, `docker/video-engine/`)
+
+The video engine is a separate program in its own container, reached over gRPC only. The image is
+built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled or pushed.
+
+- **NVIDIA DeepStream SDK and container** (base image `ghcr.io/nvidia/deepstream:9.2-triton-multiarch`,
+  pinned by digest in `docker/video-engine/Dockerfile`). Licences: the DeepStream container licence
+  and the DeepStream SDK licence supplement, inside the image. Their terms bear on this tree: no
+  benchmark or other competitive-analysis result about DeepStream is published here, and DeepStream
+  may not be made subject to an open source licence. Code adapted from NVIDIA's DeepStream samples
+  keeps NVIDIA's notice ("This software contains source code provided by NVIDIA Corporation.") or
+  the header of the Apache-2.0 GitHub sources (https://github.com/NVIDIA/DeepStream).
+- **gRPC C++ (grpc++ 1.51.1) and Protocol Buffers (3.21.12)**, from the Ubuntu 24.04 packages the base
+  image carries: Apache-2.0 and BSD-3-Clause.
+- **prometheus-cpp 1.0.2** (https://github.com/jupp0r/prometheus-cpp, MIT) and its web server
+  **CivetWeb** (https://github.com/civetweb/civetweb, MIT), from the Ubuntu 24.04 packages
+  `prometheus-cpp-dev` (build stage) and `libprometheus-cpp-core1.0` / `libprometheus-cpp-pull1.0`
+  (runtime): the engine's `/metrics` endpoint.
+- **GoogleTest 1.14.0** (https://github.com/google/googletest, BSD-3-Clause), from the Ubuntu 24.04
+  package `libgtest-dev`: the build stage only, not in the runtime image.
+
+---
+
 ## Contact and Questions
 
 For questions about attribution or licensing:
@@ -614,3 +837,19 @@ For questions about attribution or licensing:
 ---
 
 **Last Updated:** November 2026
+
+---
+
+## JNA (Java Native Access)
+
+The Android app loads the phone core's shared library through **JNA** (https://github.com/java-native-access/jna),
+the library UniFFI's Kotlin bindings are built on. JNA is dual-licensed under LGPL-2.1-or-later and
+Apache-2.0; this project uses it under Apache-2.0 as the unmodified `net.java.dev.jna:jna` AAR. Its
+`jnidispatch` is 16 KB page aligned from release 5.17.0.
+
+## rustls-platform-verifier
+
+The phone core checks server certificates on Android with the system's trust manager through
+**rustls-platform-verifier** (https://github.com/rustls/rustls-platform-verifier, Apache-2.0 or MIT):
+the Rust crate, and the unmodified Kotlin component `org.rustls:rustls-platform-verifier` from the
+project's Maven archive at the version of the crate in `native/Cargo.lock`.

@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.types import NOW, UUIDV7, check, in_list
 
 
@@ -79,7 +80,7 @@ class Project(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     created_by: Mapped[str]
-    created_by_user_id: Mapped[uuid.UUID | None]
+    created_by_user_key: Mapped[int | None] = user_key_column()
     kind: Mapped[str] = mapped_column(server_default='workspace')
     reserved: Mapped[bool] = mapped_column(server_default=text('false'))
 

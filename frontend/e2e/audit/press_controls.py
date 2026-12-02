@@ -142,6 +142,11 @@ CHOSEN_JS = """
 }
 """
 
+DISABLED_NOW_JS = "(el) => el.disabled === true || el.getAttribute('aria-disabled') === 'true'"
+FOCUS_ON_A_CONTROL_JS = (
+    '() => !!document.activeElement && document.activeElement !== document.body '
+    '&& document.activeElement !== document.documentElement'
+)
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
 SIGNATURE_JS = """
@@ -159,15 +164,6 @@ TWIN_FOCUS_JS = """
   const a = document.activeElement;
   return !!a && a.tagName === sig.tag && (a.dataset.testid || '') === sig.testid
     && (a.dataset.imageId || '') === sig.imageId && (a.getAttribute('href') || '') === sig.href;
-}
-"""
-
-# After a press that left the screen, the dialog belongs to the destination and the opener is gone;
-# the APG dialog pattern then asks only that focus sits on some element, not on the page.
-FOCUS_ON_CONTROL_JS = """
-() => {
-  const a = document.activeElement;
-  return !!a && a !== document.body && a !== document.documentElement;
 }
 """
 
@@ -222,6 +218,34 @@ def press_failures(record: dict[str, Any], *, expects_failures: bool = False) ->
     return found
 
 
+def _skip_reason(page: Any, target: Any, control: dict[str, Any]) -> str:
+    """Why `control` is not pressed now, or '' when it is pressed."""
+    if not control['enabled'] or control['role'] in NOT_PRESSED:
+        return 'disabled' if not control['enabled'] else 'a field, not pressed'
+    # The page now, not the reading from before the first press: an earlier press can disable a
+    # control (a save button once the form is incomplete), and a disabled control cannot be clicked.
+    if target.evaluate(DISABLED_NOW_JS):
+        return 'disabled'
+    href = target.get_attribute('href') or ''
+    if (
+        href.startswith(('http://', 'https://'))
+        and urlparse(href).netloc != urlparse(page.url).netloc
+    ):
+        return 'leaves the app'
+    if control['role'] in LANDMARK_ROLES:
+        return 'a landmark or group: a surface to pan or read, not a control to press'
+    if control.get('scroll_region'):
+        return 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
+    # Pressed now, not when the controls were collected: an earlier press (a box on the photo)
+    # can have chosen this row since.
+    pressed_now = target.get_attribute('aria-pressed') == 'true'
+    if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
+        return 'already chosen'
+    if target.evaluate(COVERED_JS):
+        return 'covered by another element (an open dialog or overlay)'
+    return ''
+
+
 def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record: dict[str, Any] = {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
         'skipped': '',
@@ -244,31 +268,11 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if target.count() != 1:
         record['skipped'] = 'the control is gone from the page'
         return record
-    if not control['enabled'] or control['role'] in NOT_PRESSED:
-        record['skipped'] = 'disabled' if not control['enabled'] else 'a field, not pressed'
+    skip = _skip_reason(page, target, control)
+    if skip:
+        record['skipped'] = skip
         return record
     href = target.get_attribute('href') or ''
-    if (
-        href.startswith(('http://', 'https://'))
-        and urlparse(href).netloc != urlparse(page.url).netloc
-    ):
-        record['skipped'] = 'leaves the app'
-        return record
-    if control['role'] in LANDMARK_ROLES:
-        record['skipped'] = 'a landmark or group: a surface to pan or read, not a control to press'
-        return record
-    if control.get('scroll_region'):
-        record['skipped'] = 'a scroll region: a tab stop so the keyboard can scroll it, not an act'
-        return record
-    # Pressed now, not when the controls were collected: an earlier press (a box on the photo)
-    # can have chosen this row since.
-    pressed_now = target.get_attribute('aria-pressed') == 'true'
-    if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
-        record['skipped'] = 'already chosen'
-        return record
-    if target.evaluate(COVERED_JS):
-        record['skipped'] = 'covered by another element (an open dialog or overlay)'
-        return record
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
@@ -418,9 +422,11 @@ def _close_with_escape(
         record['closed_on_escape'] = False
         return
     if record['left_screen']:
-        record['focus_returned'] = _wait(page, FOCUS_ON_CONTROL_JS, None, ESCAPE_WAIT_MS)
-    else:
-        record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
+        # The opener went with the screen it was on: the next screen owns this dialog, and focus
+        # must be on one of its controls, not dropped on the page.
+        record['focus_returned'] = _wait(page, FOCUS_ON_A_CONTROL_JS, None, ESCAPE_WAIT_MS)
+        return
+    record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
 
 
 def _retag(page: Any, controls: list[dict[str, Any]]) -> None:

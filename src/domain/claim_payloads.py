@@ -287,7 +287,7 @@ MemoryState = Literal['suggested', 'saved', 'dismissed']
 
 
 class FlagSet(Payload):
-    """``favourite_set``, ``hidden_set``, ``archived_set``."""
+    """``favourite_set``, ``hidden_set``, ``archived_set``, ``locked_set``."""
 
     value: bool
 
@@ -417,6 +417,27 @@ class PersonBirthDateSet(Payload):
         return self
 
 
+class PersonPinnedSet(Payload):
+    """A person pins a person to the top of the people list, or lets it go (``pinned`` false)."""
+
+    pinned: bool
+
+
+class VideoTrimSet(Payload):
+    """The span of a video a person keeps (``photo_state.trim``); the original is never changed. Taking the
+    trim off is a withdraw of the claim, so the older span comes back."""
+
+    start_s: float = Field(ge=0)
+    end_s: float = Field(gt=0)
+
+    @model_validator(mode='after')
+    def _span(self) -> Self:
+        if self.end_s <= self.start_s:
+            msg = 'a trim ends after it starts'
+            raise ValueError(msg)
+        return self
+
+
 class MemberChange(Payload):
     """``member_added``, ``member_removed``: the member photo, also on the row as ``photo_key``."""
 
@@ -496,6 +517,7 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.FAVOURITE_SET: FlagSet,
     ClaimKind.HIDDEN_SET: FlagSet,
     ClaimKind.ARCHIVED_SET: FlagSet,
+    ClaimKind.LOCKED_SET: FlagSet,
     ClaimKind.PICK_SET: PickSet,
     ClaimKind.TRASHED: Empty,
     ClaimKind.UNTRASHED: Empty,
@@ -520,6 +542,8 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.ENTITY_NOTE_SET: EntityNoteSet,
     ClaimKind.PERSON_BIRTH_DATE_SET: PersonBirthDateSet,
     ClaimKind.MEMORY_READY_SET: MemoryReadySet,
+    ClaimKind.PERSON_PINNED_SET: PersonPinnedSet,
+    ClaimKind.VIDEO_TRIM: VideoTrimSet,
 }
 
 

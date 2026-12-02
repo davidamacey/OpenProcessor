@@ -60,6 +60,9 @@ SEGMENTER_PORT ?= 4611
 # Square the crop encoder's engine is built at (224 or 336); empty leaves the export scripts'
 # own default (224). Read by pe-export-crop and the crop engine build; set in .env or `make PE_CROP_SIZE=336 ...`.
 PE_CROP_SIZE ?=
+# The PE plans are built on the card Triton serves from: the build script reads TRITON_GPU_ID, which
+# lives in .env, so the targets pass it on.
+PE_BUILD_ENV = $(if $(TRITON_GPU_ID),TRITON_GPU_ID=$(TRITON_GPU_ID))
 
 # Default target
 .DEFAULT_GOAL := help
@@ -91,11 +94,11 @@ help: ## Show this help message
 
 .PHONY: ensure-host-bind-mount-dirs
 ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invoking (host) user, before compose ever runs. Docker auto-creates a missing bind-mount source root-owned on first 'up', which then blocks any host-user write into it (e.g. 'make download-test-images') -- and, if a tracked placeholder file is ever shipped inside one of these, blocks 'git pull' too. Run before every 'up' target instead of shipping a tracked file inside them.
-	@mkdir -p test_images data/source cache/huggingface cache/vllm db-backups
+	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup
 	@(umask 077; mkdir -p secrets/vlm)
 	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets .'
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/data_dir.sh && dc() { $(COMPOSE) "$$@"; } && data_dir_prepare . "$(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))" && storage_check_data_location .'
-	@for d in test_images data/source cache/huggingface cache/vllm db-backups secrets/vlm; do \
+	@for d in test_images data/source cache/huggingface cache/vllm library-backup secrets/vlm; do \
 		owner="$$(stat -c '%U' "$$d" 2>/dev/null || echo unknown)"; \
 		if [ "$$owner" != "$$(id -un)" ] && [ "$$(stat -c '%u' "$$d" 2>/dev/null)" = "0" ]; then \
 			echo "WARNING: $$d is root-owned (likely from a Docker auto-create before this fix)."; \
@@ -186,6 +189,10 @@ restart-api: ## Restart only API service
 build: ## Build all containers
 	@echo "Building containers..."
 	OP_BUILD_SHA=$$(git rev-parse HEAD) $(COMPOSE) build
+
+.PHONY: video-engine-image
+video-engine-image: ## Build the video engine image from this checkout (never pulled or pushed: NVIDIA's DeepStream licence)
+	$(COMPOSE) --profile video build video-engine-0
 
 .PHONY: rebuild
 rebuild: ## Rebuild containers without cache
@@ -605,6 +612,21 @@ export-onnx: ## Export the default detector's fused ONNX only (no engine)
 	@echo "Exporting the fused ONNX only..."
 	$(EXPORT_RUN) python /app/export/ultralytics_export.py --models small --formats onnx
 
+# The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
+# the INT8 Q/DQ graphs, calibrated on public photos listed in a file under VIDEO_CALIBRATION_DIR.
+VIDEO_CALIBRATION_DIR ?=
+VIDEO_CALIBRATION_LIST ?= manifests/coco2k.txt
+.PHONY: export-video-models
+export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
+	@if [ -z "$(VIDEO_CALIBRATION_DIR)" ]; then \
+		echo "Usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos [VIDEO_CALIBRATION_LIST=manifests/coco2k.txt]"; \
+		echo "  the list file holds one photo path per line, relative to VIDEO_CALIBRATION_DIR"; \
+		exit 1; \
+	fi
+	$(COMPOSE) run --rm --no-deps -T -v "$(abspath $(VIDEO_CALIBRATION_DIR)):/calibration:ro" model-export \
+		python /app/export/video_models.py --models yolo26_small,scrfd_10g --precision fp16,int8 \
+		--calibration-root /calibration --calibration-list "/calibration/$(VIDEO_CALIBRATION_LIST)"
+
 .PHONY: export-custom
 export-custom: ## Export custom model (usage: make export-custom MODEL=/path/to/model.pt [NAME=custom_name] [BATCH=32])
 	@if [ -z "$(MODEL)" ]; then \
@@ -659,8 +681,8 @@ export-mobileclip: ## Download MobileCLIP's weights (research licence, ATTRIBUTI
 
 # PE-Core-L14-336 (curation embeddings). Walkthrough: export/README.md
 # "PE-Core Encoders". Steps run in the model-export container (torch +
-# perception_models + the mounted HF cache); the TRT build shells out to
-# the Triton image for trtexec.
+# perception_models + the mounted HF cache); the TRT build runs in the same
+# image (export/build_pe_engine.py), on the card Triton serves from.
 .PHONY: pe-download
 pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into the HF cache
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
@@ -670,8 +692,8 @@ pe-export-image: ## PE-Core: image tower -> pytorch_models/pe_image_encoder.onnx
 	$(EXPORT_RUN) python /app/export/export_pe_image_encoder.py
 
 .PHONY: pe-build-trt
-pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (Path 1)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
+pe-build-trt: ## PE-Core: image ONNX -> TensorRT plan in models/pe_image_encoder (built in the export image)
+	$(PE_BUILD_ENV) ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_trt.sh
 
 .PHONY: pe-export-crop
 pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (default) or 336) -> pytorch_models/pe_crop_encoder.onnx (+ config.pbtxt)
@@ -679,11 +701,7 @@ pe-export-crop: ## PE-Core: crop encoder (the same weights at PE_CROP_SIZE 224 (
 
 .PHONY: pe-build-crop-trt
 pe-build-crop-trt: ## PE-Core: crop ONNX -> TensorRT plan in models/pe_crop_encoder
-	PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
-
-.PHONY: pe-build-ort
-pe-build-ort: ## PE-Core: serve the image ONNX via Triton onnxruntime instead (Path 2 fallback)
-	ONNX_PATH=./pytorch_models/pe_image_encoder.onnx bash export/build_pe_ort_fallback.sh
+	$(PE_BUILD_ENV) PE_ROLE=crop $(if $(PE_CROP_SIZE),PE_CROP_SIZE=$(PE_CROP_SIZE)) bash export/build_pe_trt.sh
 
 .PHONY: pe-export-text
 pe-export-text: ## PE-Core: text tower -> pytorch_models/pe_text_encoder.onnx (parity-gated vs PyTorch)
@@ -695,13 +713,13 @@ pe-export-text-triton: ## PE-Core: text export; builds the FP16 TensorRT plan, p
 		--install-triton --models-dir /app/models
 
 .PHONY: pe-text-status
-pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text)
-	@curl -s http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
+pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
+	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
+	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
 
 .PHONY: export-pe
 export-pe: pe-download pe-export-image pe-build-trt pe-export-crop pe-build-crop-trt pe-export-text-triton ## PE-Core: full chain (weights, frame and crop image ONNX + TRT, text TensorRT plan served via Triton)
-	@echo "If pe-build-trt failed on attention-pool ops: make pe-build-ort"
 	@echo "pe_text_encoder is now installed under models/pe_text_encoder/1/model.plan --"
 	@echo "reload/restart Triton (or 'make reload-promoted') to pick it up if it wasn't already loaded."
 	@$(MAKE) restart-triton

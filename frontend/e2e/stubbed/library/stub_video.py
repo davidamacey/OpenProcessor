@@ -35,6 +35,7 @@ DURATION_S = 6.0
 VIDEO = f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}'
 VIDEO_URL = f'/p/holiday/library/videos/{VIDEO_ID}'
 START_UTC = '2019-06-14T08:00:00Z'
+NO_PEOPLE = 'No one has been found in this video.'
 
 
 def probe(key: str = 'original', *, mime: str, decoding_type: str = 'file') -> dict[str, Any]:
@@ -54,7 +55,7 @@ def detail(*, portrait: bool = False, has_track: bool = True, **over: Any) -> di
     width, height = (360, 640) if portrait else (640, 360)
     return library_model(
         'VideoDetail',
-        video_id=VIDEO_ID,
+        image_id=VIDEO_ID,
         file_name='drone-flight.webm',
         taken_local='2019-06-14T10:00:00',
         start_utc=START_UTC,
@@ -120,7 +121,7 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
     if kind in NOTES:
         return library_model(
             'VideoTrack',
-            video_id=VIDEO_ID,
+            image_id=VIDEO_ID,
             track_id=None,
             source_kind=None,
             state=kind,
@@ -143,7 +144,7 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
         segments = [{'points': _points([0, 3, 6])}]
     return library_model(
         'VideoTrack',
-        video_id=VIDEO_ID,
+        image_id=VIDEO_ID,
         track_id=GPX_ID if source == 'gpx' else TRACK_VIDEO_ID,
         source_kind=source,
         state='ok',
@@ -361,23 +362,35 @@ def serve_video(
     def one(_request: Any, match: Any) -> dict[str, Any]:
         return {
             **detail(portrait=portrait, has_track=route == 'ok'),
-            'video_id': match.group(1),
+            'image_id': match.group(1),
+            'storyboard_url': f'{LIBRARY_PREFIX}/library/videos/{match.group(1)}/storyboard.vtt',
         }
 
+    # What the video page reads beside the video itself: its people (backend lane L-VFT, stage 2) and
+    # its storyboard (lane L-TP); the served fixtures are built from the generated types.
+    def people(_request: Any, match: Any) -> dict[str, Any]:
+        return library_model('VideoPeople', image_id=match.group(1), people=[], note=NO_PEOPLE)
+
+    def storyboard(_request: Any, match: Any) -> Any:
+        thumb = f'{LIBRARY_PREFIX}/library/photos/{match.group(1)}/thumbnail'
+        return (200, f'WEBVTT\n\n00:00.000 --> 00:06.000\n{thumb}#xywh=0,0,160,90\n', 'text/vtt')
+
     def its_track(_request: Any, match: Any) -> dict[str, Any]:
-        return {**track(route, source=source), 'video_id': match.group(1)}
+        return {**track(route, source=source), 'image_id': match.group(1)}
 
     stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/people$', people)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/storyboard\.vtt$', storyboard)
     stub.on('GET', r'/library/videos/vid-[0-9]+/playback$', get_plan)
     stub.on('POST', r'/library/videos/vid-[0-9]+/playback$', post_plan)
     return serve_media(stub, flaky_segment=flaky_segment, portrait=portrait)
 
 
-def along(video_id: str, name: str, offset_s: float) -> dict[str, Any]:
+def along(image_id: str, name: str, offset_s: float) -> dict[str, Any]:
     return library_model(
         'VideoAlong',
-        video_id=video_id,
+        image_id=image_id,
         file_name=name,
         start_utc=START_UTC,
         duration_s=DURATION_S,
@@ -397,7 +410,7 @@ def serve_track_page(stub: Any, kind: str = 'video') -> None:
             'title': 'Track from a video of June 14, 2019',
             'source_kind': 'video',
             'source_label': 'Video',
-            'video_id': VIDEO_ID,
+            'image_id': VIDEO_ID,
         }
         stub.on('GET', rf'/library/tracks/{TRACK_VIDEO_ID}$', {**track_detail(), **card})
         return

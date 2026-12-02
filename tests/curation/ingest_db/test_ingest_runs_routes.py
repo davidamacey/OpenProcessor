@@ -12,6 +12,7 @@ from fixtures.job_rows import project_session, sql
 
 from curation.ingest_db.app_fixtures import project, url
 from src.db.repos import ingest_sources as repo
+from src.domain.accepted_formats import photo_extensions
 
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ async def test_config_serves_the_roots_and_run_bounds(
     project(app, pg, 'rc-one')
     body = (await client.get(url('rc-one', 'bulk/config'))).json()
     assert body['source_roots'] == [str(r) for r in roots]
-    assert body['default_extensions'] == ['.jpg', '.jpeg', '.png', '.heic', '.heif']
+    assert body['default_extensions'] == list(photo_extensions())
     assert 1 <= body['default_batch_size'] <= body['max_batch_size']
 
 
@@ -62,7 +63,7 @@ async def test_a_folder_start_queues_one_run_with_the_source_snapshot(
     assert run['source'] == {
         'kind': 'folder',
         'path': str(served_root / 'a'),
-        'extensions': ['.jpg', '.jpeg', '.png', '.heic', '.heif'],
+        'extensions': list(photo_extensions()),
         'label': None,
     }
     assert producer.sent() == [run['run_id']]

@@ -1,0 +1,32 @@
+"""The body of job kind ``library_video_analyse``: bind the project, open the ports, run the analysis."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.config.video_engine import VideoEngineSettings
+from src.services.jobs.bound import bound_job_project
+from src.services.library.video.analyse_job import ENGINE_CLIENT, analyse
+from src.services.library.video.analyse_ports import open_ports
+from src.tasks.runtime.context import JobResult
+
+
+if TYPE_CHECKING:
+    from src.tasks.runtime.context import JobContext, Paused, Yield
+
+__all__ = ['ENGINE_CLIENT', 'run_job']
+
+
+async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
+    """Analyse the video ``params['image_id']`` names.
+
+    With ``OP_VIDEO_ANALYSE=off`` the job ends at once and the ledger row stays ``pending`` (the dispatcher
+    queues nothing while it is off). ``params['priority']`` is ``fresh`` or ``backlog`` (the dispatcher's order).
+    """
+    if VideoEngineSettings.from_env().analyse == 'off':
+        return JobResult({'skipped': 'video analysis is off on this server'})
+    async with bound_job_project(ctx) as project:
+        ports = await open_ports(ctx, project, await ctx.client(ENGINE_CLIENT))
+        if ports is None:
+            return JobResult({'skipped': 'the video is gone'})
+        return await analyse(ctx, ports, priority=str(ctx.params.get('priority', 'backlog')))

@@ -133,7 +133,7 @@ async def test_the_run_end_hook_asks_for_the_build_and_a_failed_start_does_not_f
     from sqlalchemy.exc import OperationalError
 
     from src.services.library import stack_chain
-    from src.services.library.metadata import chain as metadata_chain
+    from src.services.library.metadata import chain as metadata_chain, face_regions, motion_photos
     from src.services.library.people import chain as people_chain
     from src.tasks import jobs_c
 
@@ -146,7 +146,7 @@ async def test_the_run_end_hook_asks_for_the_build_and_a_failed_start_does_not_f
         asked.append(str(run))
         return True
 
-    for module in (metadata_chain, people_chain, stack_chain):
+    for module in (metadata_chain, people_chain, stack_chain, face_regions, motion_photos):
         monkeypatch.setattr(module, 'start_after_run', other)
     monkeypatch.setattr(chain, 'start_after_run', meanings)
 

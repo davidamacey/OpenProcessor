@@ -81,7 +81,12 @@ def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image
         {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': photo_front.put('a.jpg', original)}},
         monkeypatch,
     )
-    assert client.get(f'{BASE}/images/{IMAGE_ID}/file').content == original
+    served = client.get(f'{BASE}/images/{IMAGE_ID}/file')
+    assert served.content == original
+    # a source file is read in place and its type is guessed from its name: an .svg would run its
+    # script in the API's origin unless the response forbids it
+    assert served.headers['x-content-type-options'] == 'nosniff'
+    assert 'sandbox' in served.headers['content-security-policy']
     # A stored thumbnail is named, not sent: an empty 200 with ``x-op-store-key`` (the front sends it).
     sized = client.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 128})
     assert sized.content == b''

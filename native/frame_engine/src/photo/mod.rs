@@ -117,6 +117,9 @@ pub struct PhotoSettings {
     pub min_megapixels: f64,
     /// Largest image, in megapixels, that is decoded at all; a larger one answers `huge`.
     pub max_megapixels: f64,
+    /// The decoder libraries left switched on by `OP_UPLOAD_ACCEPTED_EXTENSIONS`; content read by
+    /// another one answers `decoder`.
+    pub decoders: Vec<String>,
     /// `OP_FRAME_ENGINE_BUDGET_MIB` in bytes: a photo needing more answers `over_budget`.
     pub budget_bytes: u64,
     /// How long a photo waits for the frame budget, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
@@ -352,6 +355,7 @@ where
                     image,
                     decided,
                     s.max_megapixels,
+                    &s.decoders,
                     &derivatives::sides(&rendition_specs(photo)),
                     |size| runs.widths(&photo.plan, size),
                 )

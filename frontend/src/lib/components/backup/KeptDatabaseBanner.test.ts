@@ -1,0 +1,106 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { ApiError } from '$lib/api_errors';
+import { mountUi } from '$lib/test/mountUi';
+import { testKeptDatabase } from '$lib/test/fixtures/backup';
+import { maintenance } from '$stores/maintenance.svelte';
+import KeptDatabaseBanner from './KeptDatabaseBanner.svelte';
+
+const kept = testKeptDatabase();
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+const byId = (id: string) =>
+  document.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`)!;
+const open = () => {
+  const props = {
+    kept,
+    onundo: vi.fn().mockResolvedValue(undefined),
+    ondiscard: vi.fn().mockResolvedValue(undefined),
+  };
+  mountUi(KeptDatabaseBanner, props);
+  return props;
+};
+
+afterEach(() => maintenance.reset());
+
+describe('KeptDatabaseBanner', () => {
+  it('says what is kept in the served sentence, with its size', () => {
+    open();
+    const text = document.querySelector('[data-testid="kept-database"]')!.textContent!;
+    expect(text).toContain(kept.sentence);
+    expect(text).toContain('31.0 GB');
+  });
+
+  it('asks once before undoing, with the served sentence and the size', async () => {
+    const props = open();
+    byId('kept-undo').click();
+    flushSync();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(kept.undo_message);
+    expect(dialog.textContent).toContain('31.0 GB');
+    expect(props.onundo).not.toHaveBeenCalled();
+    byId('kept-confirm').click();
+    await settle();
+    expect(props.onundo).toHaveBeenCalledTimes(1);
+    expect(props.ondiscard).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('asks once before freeing the space, with the served sentence and the size', async () => {
+    const props = open();
+    byId('kept-discard').click();
+    flushSync();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(kept.discard_message);
+    expect(dialog.textContent).toContain('31.0 GB');
+    byId('kept-confirm').click();
+    await settle();
+    expect(props.ondiscard).toHaveBeenCalledTimes(1);
+    expect(props.onundo).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the person cancels', () => {
+    const props = open();
+    byId('kept-discard').click();
+    flushSync();
+    byId('kept-cancel').click();
+    flushSync();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(props.ondiscard).not.toHaveBeenCalled();
+  });
+
+  it('shows the server refusal and keeps the dialog open', async () => {
+    const props = open();
+    props.onundo.mockRejectedValue(
+      new ApiError(409, '/x', { detail: 'A restore is already running.' }),
+    );
+    byId('kept-undo').click();
+    flushSync();
+    byId('kept-confirm').click();
+    await settle();
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain(
+      'A restore is already running.',
+    );
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('turns both acts off, with the served reason, while the server is in maintenance', () => {
+    maintenance.accept({
+      level: 'read_only',
+      reason: 'restore',
+      run_id: null,
+      step: 1,
+      steps_total: 11,
+      label: 'Restoring',
+      message: 'Nothing can be changed until the restore is done.',
+      since: null,
+    });
+    open();
+    for (const id of ['kept-undo', 'kept-discard']) {
+      expect(byId(id).getAttribute('aria-disabled')).toBe('true');
+      expect(byId(id).title).toBe('Nothing can be changed until the restore is done.');
+    }
+  });
+});

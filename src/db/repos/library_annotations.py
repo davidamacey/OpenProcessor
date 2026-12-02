@@ -29,11 +29,12 @@ class PhotoMarks:
     hidden: bool = False
     archived: bool = False
     trashed_at: dt.datetime | None = None
+    locked: bool = False
 
 
 def marks_statement(
     project: uuid.UUID, photo_keys: list[int]
-) -> Select[int, bool, str, bool, bool, dt.datetime | None]:
+) -> Select[int, bool, str, bool, bool, dt.datetime | None, bool]:
     """The marks of the photos by ``photo_state``'s primary key."""
     return select(
         PhotoState.photo_key,
@@ -42,6 +43,7 @@ def marks_statement(
         PhotoState.hidden,
         PhotoState.archived,
         PhotoState.trashed_at,
+        PhotoState.locked,
     ).where(PhotoState.project_id == project, any_of(PhotoState.photo_key, photo_keys))
 
 
@@ -54,6 +56,6 @@ async def photo_marks(
         return {}
     rows = await session.execute(marks_statement(project, wanted))
     return {
-        r.photo_key: PhotoMarks(r.favourite, r.pick, r.hidden, r.archived, r.trashed_at)
+        r.photo_key: PhotoMarks(r.favourite, r.pick, r.hidden, r.archived, r.trashed_at, r.locked)
         for r in rows
     }

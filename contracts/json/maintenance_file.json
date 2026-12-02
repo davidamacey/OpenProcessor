@@ -1,0 +1,238 @@
+{
+  "generated_by": "scripts/codegen/maintenance_contract.py",
+  "journal_last_step": 11,
+  "offline": {
+    "allowed": [
+      {
+        "below": false,
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "path": "/"
+      },
+      {
+        "below": false,
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "path": "/live"
+      },
+      {
+        "below": false,
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "path": "/ready"
+      },
+      {
+        "below": false,
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "path": "/health"
+      },
+      {
+        "below": true,
+        "methods": [
+          "GET",
+          "HEAD"
+        ],
+        "path": "/metrics"
+      },
+      {
+        "below": false,
+        "methods": [
+          "GET"
+        ],
+        "path": "/curation/maintenance"
+      }
+    ]
+  },
+  "read_only": {
+    "allowed_methods": [
+      "GET",
+      "HEAD",
+      "OPTIONS"
+    ]
+  },
+  "refusal": {
+    "error": "maintenance",
+    "retry_after_s": 5,
+    "status": 503
+  },
+  "reread_s": 1.0,
+  "schema": {
+    "$defs": {
+      "MaintenanceMode": {
+        "additionalProperties": false,
+        "description": "The ``state`` of the file: the fields of the wire model ``MaintenanceState`` that\n``GET /curation/maintenance`` serves (a test keeps the two equal).\n\nIt is its own model, not an import of the wire schema, because the job runtime asks for the state\nbefore it claims a job and the trainer image carries ``src/domain`` and not ``src/schemas``.",
+        "properties": {
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "default": "off",
+            "enum": [
+              "off",
+              "read_only",
+              "offline"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Run Id"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "step": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "steps_total": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Steps Total",
+            "type": "integer"
+          }
+        },
+        "title": "MaintenanceMode",
+        "type": "object"
+      },
+      "RestoreJournal": {
+        "additionalProperties": false,
+        "description": "What the restore executor needs to carry on after a restart (``run_id`` to ``updated_at``).\n\nThe restore lane (L-RS) fills it; this lane only stores and returns it. ``step`` is the number of\nthe executor step the journal stands at (1 to ``STEPS_TOTAL``, 0 before the first).",
+        "properties": {
+          "before_db": {
+            "title": "Before Db",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "restore_db": {
+            "title": "Restore Db",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "string"
+          },
+          "step": {
+            "maximum": 11,
+            "minimum": 0,
+            "title": "Step",
+            "type": "integer"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "target_id",
+          "stamp",
+          "step",
+          "restore_db",
+          "before_db",
+          "updated_at"
+        ],
+        "title": "RestoreJournal",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "The whole content of ``maintenance/state.json``.",
+    "properties": {
+      "journal": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/RestoreJournal"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "state": {
+        "$ref": "#/$defs/MaintenanceMode"
+      }
+    },
+    "title": "MaintenanceFile",
+    "type": "object"
+  },
+  "source": "src/domain/maintenance.py",
+  "unreadable": {
+    "label": "Waiting for the server",
+    "level": "offline",
+    "message": "The server cannot read its maintenance state, so it is refusing requests until it can. Nothing has been lost.",
+    "reason": "maintenance_unreadable",
+    "run_id": null,
+    "since": null,
+    "step": 0,
+    "steps_total": 0
+  }
+}

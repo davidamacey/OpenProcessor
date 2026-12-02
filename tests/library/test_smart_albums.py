@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import psycopg
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -127,7 +127,9 @@ async def test_an_invalid_rule_answers_422_rule_invalid_with_its_path(
         'path': 'rules[1].group.rules[0].field',
     }
     with pytest.raises(HTTPException) as preview:
-        await library_timeline.post_smart_album_preview(session, RulePreviewRequest(rule=bad))
+        await library_timeline.post_smart_album_preview(
+            MagicMock(spec=Request), session, RulePreviewRequest(rule=bad)
+        )
     assert preview.value.status_code == 422
     session.execute.assert_not_called()
 
@@ -235,8 +237,13 @@ async def test_not_of_each_condition_keeps_every_other_photo(world: dict[str, An
         'trip': ('in', [str(uuid.uuid4())]),
         'holiday': ('in', [holiday_token('Good Friday', [403, 418])]),
         'calendar_event': ('in', [str(uuid.uuid4())]),
+        'not_in_album': ('is', True),
+        'has_keyword': ('is', True),
+        'utility': ('is', True),
+        'cleanup': ('is', True),
     }
-    assert set(samples) == set(rule_fields())
+    # a semantic field (``meaning``) is a search the search route reads, never a SQL condition
+    assert set(samples) == {name for name, spec in rule_fields().items() if not spec.semantic}
     for field, (op, value) in samples.items():
         cond = {'field': field, 'op': op, 'value': value}
         kept = await _keys(

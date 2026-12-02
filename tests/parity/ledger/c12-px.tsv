@@ -1,0 +1,2 @@
+# Lane L-PX (chapter 12): the print routes exist now, so the test that said there was none says what is there.
+tests/schemas/test_library_prints_wire.py::test_the_router_module_exists_with_its_tag_and_no_route_yet	python: tests/schemas/test_library_prints_wire.py::test_the_router_module_exists_with_its_tag_and_every_print_route_is_tagged

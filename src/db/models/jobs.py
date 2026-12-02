@@ -19,11 +19,19 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
+from src.db.models.accounts import user_key_column
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain import job_states
 
 
-PAUSE_REASONS = ('user', 'audit', 'budget', 'project_paused', 'vlm_unavailable')
+PAUSE_REASONS = (
+    'user',
+    'audit',
+    'budget',
+    'project_paused',
+    'vlm_unavailable',
+    'queue_paused',
+)
 ATTEMPT_OUTCOMES = (
     'completed',
     'completed_with_errors',
@@ -80,6 +88,10 @@ class Job(Base):
             'status',
             postgresql_where=text("status IN ('running', 'cancelling')"),
         ),
+        # L-J2 clear_short_lived_results, deployment-wide (revision 0032)
+        Index(
+            'ix_jobs_result_age', 'kind', 'finished_at', postgresql_where=text('result IS NOT NULL')
+        ),
         Index('ix_jobs_queued', 'queued_at', postgresql_where=text("status = 'queued'")),
         Index(
             'ix_jobs_interrupted',
@@ -132,7 +144,7 @@ class Job(Base):
         ForeignKey('jobs.id', ondelete='SET NULL')
     )
     requested_by: Mapped[str]
-    requested_by_user_id: Mapped[uuid.UUID | None]
+    requested_by_user_key: Mapped[int | None] = user_key_column()
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     queued_at: Mapped[dt.datetime | None]
     started_at: Mapped[dt.datetime | None]

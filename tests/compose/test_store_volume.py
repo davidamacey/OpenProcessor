@@ -24,22 +24,34 @@ PYTHON_SERVICES = (
     'jobs-worker',
     'interactive-worker',
     'periodic-worker',
+    'backup-worker',
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
+    'media-analyse-worker',
     'library-render',
     'curation-detection-worker',
     'curation-vlm-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
+    'curation-probe-worker',
     'curation-evaluator',
     'curation-trainer',
 )
 # The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
-# and the prepared video versions (kind `video`) of the two media workers.
-STORE_WRITERS = ('api-py', 'curation-trainer', 'media-remux-worker', 'media-transcode-worker')
+# and the prepared video versions (kind `video`) of the two media workers (the analysis worker keeps the stills
+# of a video's faces and poster under the same kind), and the files a restore puts back
+# (`restic restore --overwrite never`, only keys the store lacks) by the backup worker.
+STORE_WRITERS = (
+    'api-py',
+    'curation-trainer',
+    'media-remux-worker',
+    'media-transcode-worker',
+    'backup-worker',
+    'media-analyse-worker',
+)
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 
@@ -80,7 +92,12 @@ def test_the_state_volume_mounters_are_exactly_the_python_services() -> None:
         and '/var/lib/openprocessor' in mounts(svc)
         and mounts(svc)['/var/lib/openprocessor']['source'] == 'openprocessor-state'
     }
-    assert mounting == set(PYTHON_SERVICES)
+    # The video engines read the videos a project holds in the state volume at the analysis worker's
+    # path, read-only; they are not Python services.
+    engines = {name for name in mounting if name.startswith('video-engine-')}
+    assert engines == {'video-engine-0', 'video-engine-1'}
+    assert all(mounts(_services()[name])['/var/lib/openprocessor']['read_only'] for name in engines)
+    assert mounting - engines == set(PYTHON_SERVICES)
 
 
 @pytest.mark.parametrize('name', ['api', 'frame-engine'])
@@ -134,6 +151,7 @@ SCRATCH_WRITERS = (
     'media-remux-worker',
     'media-transcode-worker',
     'library-render',
+    'backup-worker',
 )
 EXTRA_LINES = {
     'api': {'OP_STORAGE_CACHE_ROOT': '/data/store-cache'},

@@ -1,6 +1,6 @@
-"""Wire models of the gallery's "create" phase: events, library settings, memories and their
-slideshow timeline, featured photos, music, renders, and things (meanings). The calendar and the
-holidays are in ``library_calendar``.
+"""Wire models of the gallery's "create" phase: events, library settings, memories, featured photos,
+music, renders, and things (meanings). The calendar and the holidays are in ``library_calendar``; a
+memory's slideshow timeline is in ``library_timeline``.
 
 Spec: ``30_p2c_create.md`` section 7, with chapter 5's ``INTERFACE.md`` winning where they differ
 (sections 7, 8, 12 and 13): ids are wire ids, never integer keys; a memory carries a ``mood`` and
@@ -9,16 +9,14 @@ holds a secret or a token. A job route answers ``JobRefWire`` (``config_common``
 and example helpers come from ``library_organise`` (one copy).
 
 Pydantic v2 models, one example each (``json_schema_extra``), exported to
-``contracts/openapi/library_models.json``. The timeline document is one model shared by the
-request and the answer, so it has no field with a default (the exporter refuses a model whose
-request and answer shapes differ).
+``contracts/openapi/library_models.json``.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from src.schemas.curation.library_organise import (
     IMAGE_ID,
@@ -55,6 +53,7 @@ MemoryKind = Literal[
 ]
 MemoryState = Literal['suggested', 'saved', 'dismissed']
 MemoryLifecycleStage = Literal['draft', 'ready']
+TitleDraftState = Literal['offered', 'used', 'dismissed']
 TitleSource = Literal['calendar', 'holiday', 'birthday', 'vlm', 'template', 'user']
 Mood = Literal['calm', 'warm', 'upbeat']
 MemoryRole = Literal['cover', 'key', 'member']
@@ -62,8 +61,9 @@ PromptLength = Literal['short', 'standard', 'long']
 RenderPreset = Literal['landscape_1080p', 'portrait_1080p', 'square_1080p']
 RenderStatus = Literal['queued', 'running', 'done', 'failed', 'stale']
 RenderEncoder = Literal['hardware', 'cpu']
-Transition = Literal['cut', 'dissolve']
 VlmTitles = Literal['off', 'hosted_text_only']
+QuestionsSetting = Literal['off', 'local', 'hosted_text_only']
+SearchTranslation = QuestionsSetting
 MeaningKind = Literal['theme', 'event_kind', 'utility', 'setting']
 MeaningsState = Literal['on', 'off']
 RebuildScope = Literal['incremental', 'full']
@@ -72,7 +72,6 @@ NOTE_MAX = 2_000
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NOTE_MAX)]
 MAX_DETAIL_MEANINGS = 10
 MAX_BUILD_PHOTOS = 1_000
-MAX_TIMELINE_SHOTS = 500
 
 EVENT_ID = '7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21'
 MEMORY_ID = '2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32'
@@ -80,8 +79,8 @@ MEANING_ID = '4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43'
 TRACK_ID = 'd6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98'
 RENDER_ID = 'e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9'
 JOB_ID = 'f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba'
+DEFAULT_TREE_TEMPLATE = '{yyyy}/{yyyy}-{MM}-{dd}/{filename}'
 _LIB = '/curation/projects/holiday/library'
-_RECT = Annotated[list[float], Field(min_length=4, max_length=4)]
 
 
 # --- the things (meanings): rows of the detail answers and of the things routes -----
@@ -228,11 +227,27 @@ class LibrarySettings(LibraryResponse):
         holiday_subdivision=None,
         memories_enabled=True,
         vlm_titles='off',
+        questions='off',
+        search_languages=['es', 'fr', 'de', 'pt', 'zh'],
+        search_language_options=['de', 'es', 'fr', 'pt', 'zh'],
+        search_translation='local',
+        lookup_available=False,
         calendar_store_descriptions=False,
         hide_low_quality=False,
         body_link=False,
         time_zone='Europe/Lisbon',
         time_zone_options=['Europe/Lisbon', 'UTC'],
+        faces_enabled=True,
+        faces_available=True,
+        quarantine=False,
+        quarantine_days=30,
+        face_regions_import=False,
+        face_regions_export=False,
+        storage_tree=False,
+        storage_tree_template=DEFAULT_TREE_TEMPLATE,
+        health_check_minutes=60,
+        health_check_share=0.05,
+        video_transcript=False,
         revision=3,
     )
 
@@ -248,6 +263,33 @@ class LibrarySettings(LibraryResponse):
     holiday_subdivision: str | None
     memories_enabled: bool
     vlm_titles: VlmTitles
+    questions: QuestionsSetting = Field(
+        default='off',
+        description='Whether a typed question may be put to the model: `off`; `local` (a model on this '
+        'host only); `hosted_text_only` (text only, with names and places replaced, to the active model '
+        'wherever it is). Words the parser did not recognise are sent as typed.',
+    )
+    search_languages: list[str] = Field(
+        default_factory=list,
+        description='The languages search understands besides English: codes of `search_language_options`.',
+    )
+    search_language_options: list[str] = Field(
+        default_factory=list,
+        description='The language codes with a words file other than English; read only.',
+    )
+    search_translation: SearchTranslation = Field(
+        default='local',
+        description='What may translate the words a search leaves after its chips: `off`; `local`: the '
+        'words are translated by the model on this computer; a name, place or date the search '
+        'recognised is not sent; `hosted_text_only`: the same words may also go to a model elsewhere, as '
+        'text; a name, place or date the search recognised is not sent; words it did not recognise are '
+        'sent as typed.',
+    )
+    lookup_available: bool = Field(
+        default=False,
+        description='Whether the active vision model runs on this host, so "What is this?" may send it a '
+        'picture; read only.',
+    )
     calendar_store_descriptions: bool
     hide_low_quality: bool
     body_link: bool
@@ -256,6 +298,45 @@ class LibrarySettings(LibraryResponse):
     )
     time_zone_options: list[str] = Field(
         default_factory=list, description='The names `time_zone` accepts; read only.'
+    )
+    faces_enabled: bool = Field(
+        default=True,
+        description='Face detection and recognition for this library; effective only while the '
+        'deployment switch is on.',
+    )
+    faces_available: bool = Field(
+        default=True,
+        description='Whether the deployment runs face recognition at all (`OP_FACES_ENABLED`); read only. '
+        'While false, `faces_enabled` has no effect and the people screens say so.',
+    )
+    quarantine: bool = Field(
+        default=False,
+        description='Emptying the trash moves a folder original aside instead of leaving it.',
+    )
+    quarantine_days: int = Field(
+        default=30, ge=1, description='Days before a quarantined file is "ready to delete by you".'
+    )
+    face_regions_import: bool = Field(
+        default=False, description='Read named face regions from files at ingest.'
+    )
+    face_regions_export: bool = Field(
+        default=False, description='Write named face regions into exported sidecars.'
+    )
+    storage_tree: bool = Field(
+        default=False, description='Keep a readable tree of hard links to uploaded originals.'
+    )
+    storage_tree_template: str = Field(
+        default=DEFAULT_TREE_TEMPLATE, max_length=200, description="The tree's layout."
+    )
+    health_check_minutes: int = Field(
+        default=60, ge=1, description="The nightly checksum check's time limit."
+    )
+    health_check_share: float = Field(
+        default=0.05, gt=0, le=1, description='The share of photos checked per night.'
+    )
+    video_transcript: bool = Field(
+        default=False,
+        description="Send the speech of this library's videos to OpenTranscribe for a transcript.",
     )
     revision: int
 
@@ -272,12 +353,29 @@ class LibrarySettingsPatch(LibraryWire):
     holiday_subdivision: str | None = Field(default=None, max_length=16)
     memories_enabled: bool | None = None
     vlm_titles: VlmTitles | None = None
+    questions: QuestionsSetting | None = None
+    search_languages: list[str] | None = Field(
+        default=None,
+        max_length=16,
+        description='Codes of `search_language_options`; an empty list turns every other language off.',
+    )
+    search_translation: SearchTranslation | None = None
     calendar_store_descriptions: bool | None = None
     hide_low_quality: bool | None = None
     body_link: bool | None = None
     time_zone: str | None = Field(
         default=None, max_length=64, description='An IANA name; null clears it (UTC).'
     )
+    faces_enabled: bool | None = None
+    quarantine: bool | None = None
+    quarantine_days: int | None = Field(default=None, ge=1)
+    face_regions_import: bool | None = None
+    face_regions_export: bool | None = None
+    storage_tree: bool | None = None
+    storage_tree_template: str | None = Field(default=None, min_length=1, max_length=200)
+    health_check_minutes: int | None = Field(default=None, ge=1)
+    health_check_share: float | None = Field(default=None, gt=0, le=1)
+    video_transcript: bool | None = None
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')
@@ -393,6 +491,18 @@ class MemoryChapter(LibraryResponse):
     photos: list[MemoryPhoto]
 
 
+class TitleDraftView(LibraryResponse):
+    """A title a phone drafted: a suggestion that becomes the title only when the person uses it."""
+
+    model_config = example(text='Five days in Lisbon', device="Anna's iPhone", state='offered')
+
+    text: str
+    device: str | None = Field(
+        description='The phone that drafted it; null when that phone is gone.'
+    )
+    state: TitleDraftState
+
+
 class Memory(MemoryCard):
     """``GET {L}/memories/{memory_id}``."""
 
@@ -407,6 +517,7 @@ class Memory(MemoryCard):
         facts=[],
         n_added=0,
         score_terms={'size': 2.7, 'people': 1.1, 'quality': 0.6},
+        title_draft=None,
     )
 
     chapters: list[MemoryChapter]
@@ -427,6 +538,9 @@ class Memory(MemoryCard):
         description='The named terms of the memory`s score as the build stored them (numbers only); '
         'null for a memory built before the terms were stored.',
     )
+    title_draft: TitleDraftView | None = Field(
+        default=None, description='The draft a phone offered for the title; null when none is live.'
+    )
 
 
 class MemoriesQuery(PageQuery):
@@ -436,6 +550,11 @@ class MemoriesQuery(PageQuery):
     kind: MemoryKind | None = None
     stage: MemoryLifecycleStage | None = Field(
         default=None, description='Left out means `ready`; `draft` lists what still collects.'
+    )
+    mark_seen: bool = Field(
+        default=True,
+        description='Whether the memories of the page are marked seen. A screen that only fills a '
+        'chooser sends `false`, so a memory nobody looked at keeps its `is_new` mark.',
     )
 
 
@@ -489,131 +608,6 @@ class MemoryFromPromptRequest(LibraryWire):
 
     prompt: str = Field(min_length=1, max_length=500)
     length: PromptLength
-
-
-# --- the slideshow timeline (`memory_timeline/1`) --------------------------------------
-
-
-class TimelineMotion(LibraryWire):
-    """Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised."""
-
-    model_config = ConfigDict(
-        extra='forbid',
-        json_schema_extra={
-            'examples': [{'from': [0.0, 0.05, 1.0, 0.95], 'to': [0.08, 0.1, 0.92, 0.9]}]
-        },
-    )
-
-    from_: _RECT = Field(alias='from')
-    to: _RECT
-
-    @model_validator(mode='after')
-    def _inside_the_frame(self) -> Self:
-        for x0, y0, x1, y1 in (self.from_, self.to):
-            if not (0.0 <= x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0):
-                raise ValueError(
-                    'a rectangle is [x0, y0, x1, y1] with 0 <= x0 < x1 <= 1, same for y'
-                )
-        return self
-
-
-class TimelineMusic(LibraryWire):
-    model_config = example(
-        track_id=TRACK_ID, start_s=0.0, gain_db=-3.0, fade_in_s=1.0, fade_out_s=2.5
-    )
-
-    track_id: str
-    start_s: float = Field(ge=0)
-    gain_db: float
-    fade_in_s: float = Field(ge=0)
-    fade_out_s: float = Field(ge=0)
-
-
-class TimelineTitleCard(LibraryWire):
-    model_config = example(title='Lisbon, June 2026', subtitle='5 days', duration_s=3.0)
-
-    title: str
-    subtitle: str | None
-    duration_s: float = Field(gt=0)
-
-
-class TimelineEndCard(LibraryWire):
-    model_config = example(lines=['Music: Dawn by A. Artist, CC0'], duration_s=3.0)
-
-    lines: list[str] = Field(max_length=10)
-    duration_s: float = Field(gt=0)
-
-
-class TimelineShot(LibraryWire):
-    model_config = example(
-        image_id=IMAGE_ID,
-        start_s=3.0,
-        duration_s=2.4,
-        transition='dissolve',
-        transition_s=0.5,
-        motion=TimelineMotion.model_config['json_schema_extra']['examples'][0],  # type: ignore[index]
-        chapter_title=None,
-        caption=None,
-    )
-
-    image_id: str
-    start_s: float = Field(ge=0)
-    duration_s: float = Field(gt=0)
-    transition: Transition
-    transition_s: float = Field(ge=0)
-    motion: TimelineMotion
-    chapter_title: str | None
-    caption: str | None
-
-
-class TimelineDocument(LibraryWire):
-    """The stored edit: title card, shots, end card, music, preset."""
-
-    model_config = example(
-        version=1,
-        preset='landscape_1080p',
-        fps=30,
-        music=sample(TimelineMusic),
-        title_card=sample(TimelineTitleCard),
-        items=[sample(TimelineShot)],
-        end_card=sample(TimelineEndCard),
-    )
-
-    version: Literal[1]
-    preset: RenderPreset
-    fps: int = Field(ge=1, le=120)
-    music: TimelineMusic | None
-    title_card: TimelineTitleCard | None
-    items: list[TimelineShot] = Field(max_length=MAX_TIMELINE_SHOTS)
-    end_card: TimelineEndCard | None
-
-
-class MemoryTimeline(LibraryResponse):
-    """``GET {L}/memories/{memory_id}/timeline`` (and the answer of the `PUT`)."""
-
-    model_config = example(
-        timeline=sample(TimelineDocument),
-        beats=[0.0, 0.5, 1.0, 1.5],
-        preview_urls={IMAGE_ID: f'{_LIB}/photos/{IMAGE_ID}/preview'},
-        revision=2,
-    )
-
-    timeline: TimelineDocument = Field(
-        description='Shots of photos no longer eligible are left out when served.'
-    )
-    beats: list[float] = Field(description='Beat times of the chosen track, in seconds.')
-    preview_urls: dict[str, str] = Field(description='A served preview per `image_id`.')
-    revision: int
-
-
-class MemoryTimelineWrite(LibraryWire):
-    """``PUT {L}/memories/{memory_id}/timeline``: 409 on a stale revision, 422 on a photo that is
-    no longer eligible."""
-
-    model_config = example(timeline=sample(TimelineDocument), expected_revision=2)
-
-    timeline: TimelineDocument
-    expected_revision: int = Field(ge=0)
 
 
 # --- featured photos -----------------------------------------------------------------------

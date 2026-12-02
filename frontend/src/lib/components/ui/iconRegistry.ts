@@ -38,6 +38,8 @@ import Info from '@lucide/svelte/icons/info';
 import Layers2 from '@lucide/svelte/icons/layers-2';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 import Lock from '@lucide/svelte/icons/lock';
+import LockOpen from '@lucide/svelte/icons/lock-open';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
 import Maximize from '@lucide/svelte/icons/maximize';
 import Menu from '@lucide/svelte/icons/menu';
 import Minus from '@lucide/svelte/icons/minus';
@@ -73,13 +75,16 @@ import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
+import UserCog from '@lucide/svelte/icons/user-cog';
 import Flag from '@lucide/svelte/icons/flag';
 import ScanFace from '@lucide/svelte/icons/scan-face';
+import ScanSearch from '@lucide/svelte/icons/scan-search';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
+import ImageOff from '@lucide/svelte/icons/image-off';
 import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -99,6 +104,34 @@ import Plane from '@lucide/svelte/icons/plane';
 import Music from '@lucide/svelte/icons/music';
 import Pause from '@lucide/svelte/icons/pause';
 import Sparkles from '@lucide/svelte/icons/sparkles';
+import Bookmark from '@lucide/svelte/icons/bookmark';
+import BrushCleaning from '@lucide/svelte/icons/brush-cleaning';
+import ChartColumn from '@lucide/svelte/icons/chart-column';
+import FolderTree from '@lucide/svelte/icons/folder-tree';
+import Globe from '@lucide/svelte/icons/globe';
+import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+import Command from '@lucide/svelte/icons/command';
+import Keyboard from '@lucide/svelte/icons/keyboard';
+import Import from '@lucide/svelte/icons/import';
+import ListChecks from '@lucide/svelte/icons/list-checks';
+import Workflow from '@lucide/svelte/icons/workflow';
+import BookOpen from '@lucide/svelte/icons/book-open';
+import Grid3x3 from '@lucide/svelte/icons/grid-3x3';
+import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+import Printer from '@lucide/svelte/icons/printer';
+import Crop from '@lucide/svelte/icons/crop';
+import LayoutTemplate from '@lucide/svelte/icons/layout-template';
+import Replace from '@lucide/svelte/icons/replace';
+import Captions from '@lucide/svelte/icons/captions';
+import Highlighter from '@lucide/svelte/icons/highlighter';
+import Scissors from '@lucide/svelte/icons/scissors';
+import Timer from '@lucide/svelte/icons/timer';
+import MessageCircle from '@lucide/svelte/icons/message-circle';
+import Share2 from '@lucide/svelte/icons/share-2';
+import UserPlus from '@lucide/svelte/icons/user-plus';
+import Mail from '@lucide/svelte/icons/mail';
+import QrCode from '@lucide/svelte/icons/qr-code';
+import Smartphone from '@lucide/svelte/icons/smartphone';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -134,6 +167,9 @@ export const ICONS = {
   'layers-2': Layers2,
   'loader-circle': LoaderCircle,
   lock: Lock,
+  unlock: LockOpen,
+  audit: ScrollText,
+  users: UserCog,
   maximize: Maximize,
   menu: Menu,
   minus: Minus,
@@ -190,6 +226,7 @@ export const ICONS = {
   split: Split,
   'forget-person': UserRoundX,
   cover: Image,
+  'no-photo': ImageOff,
   // A video beside its route: play it, the video itself, and keeping the map on the moving dot.
   play: Play,
   video: Video,
@@ -207,6 +244,43 @@ export const ICONS = {
   memories: Sparkles,
   music: Music,
   pause: Pause,
+  // Chapter 9: the folder tree, tidying up, importing, rules, and the pages about running the library.
+  // The command palette and the shortcut sheet.
+  keyboard: Keyboard,
+  command: Command,
+  // The model asked what a photo shows (the viewer's "What is this?").
+  'look-up': ScanSearch,
+  // A search kept to run again.
+  'saved-search': Bookmark,
+  folders: FolderTree,
+  cleanup: BrushCleaning,
+  imports: Import,
+  rules: Workflow,
+  health: HeartPulse,
+  jobs: ListChecks,
+  statistics: ChartColumn,
+  outbound: Globe,
+  // Prints and books: the area itself and the kinds of document it makes.
+  prints: Printer,
+  book: BookOpen,
+  collage: LayoutDashboard,
+  'contact-sheet': Grid3x3,
+  crop: Crop,
+  layout: LayoutTemplate,
+  swap: Replace,
+  // Video: its length on a tile, its captions, the trim and the highlight (a Live Photo is `live`).
+  duration: Timer,
+  captions: Captions,
+  trim: Scissors,
+  highlight: Highlighter,
+  // Sharing: the share act, adding a person, email and a comment. A group of accounts is
+  // `people`, the time left on a link `recent`, a like `favourite` (one shape per meaning).
+  share: Share2,
+  'user-plus': UserPlus,
+  mail: Mail,
+  'message-circle': MessageCircle,
+  smartphone: Smartphone,
+  'qr-code': QrCode,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

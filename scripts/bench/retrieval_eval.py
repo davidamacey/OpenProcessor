@@ -41,6 +41,7 @@ from scripts.bench import (
     retrieval_eval_latency as latency,
     retrieval_eval_runs as runs,
 )
+from scripts.lib import api_auth
 
 
 def host_load() -> dict[str, Any]:
@@ -60,7 +61,9 @@ def cmd_prep(a: argparse.Namespace) -> None:
 def cmd_ingest_curation(a: argparse.Namespace) -> None:
     sample = runs.load_sample(a.work)
     started = time.monotonic()
-    mapping = runs.ingest_curation(a.api, a.project, Path(a.work), sample, a.batch)
+    mapping = runs.ingest_curation(
+        a.api, a.project, Path(a.work), sample, a.batch, api_auth.headers_for(a.api, a)
+    )
     (Path(a.work) / f'curation_map_{a.project}.json').write_text(json.dumps(mapping))
     print(f'ingested {len(mapping)} images in {time.monotonic() - started:.0f}s')
 
@@ -68,13 +71,21 @@ def cmd_ingest_curation(a: argparse.Namespace) -> None:
 def cmd_ingest_core(a: argparse.Namespace) -> None:
     sample = runs.load_sample(a.work)
     started = time.monotonic()
-    summary = runs.ingest_core(a.api, Path(a.work), sample, a.workers)
+    summary = runs.ingest_core(
+        a.api, Path(a.work), sample, a.workers, api_auth.headers_for(a.api, a)
+    )
     print(json.dumps(summary), f'{time.monotonic() - started:.0f}s')
 
 
 def cmd_core_cleanup(a: argparse.Namespace) -> None:
     sample = runs.load_sample(a.work)
-    print(json.dumps(runs.core_cleanup(a.api, sample, include_variants=True)))
+    print(
+        json.dumps(
+            runs.core_cleanup(
+                a.api, sample, include_variants=True, headers=api_auth.headers_for(a.api, a)
+            )
+        )
+    )
 
 
 def emit(a: argparse.Namespace, name: str, payload: dict[str, Any]) -> None:
@@ -102,7 +113,7 @@ def cmd_eval(a: argparse.Namespace) -> None:
     sample = runs.load_sample(a.work)
     started = datetime.now(UTC).isoformat(timespec='seconds')
     load0 = host_load()
-    with httpx.Client(timeout=120.0) as client:
+    with httpx.Client(headers=api_auth.headers_for(a.api, a), timeout=120.0) as client:
         if a.cmd == 'text-curation':
             res = runs.eval_text_curation(client, a, sample)
         elif a.cmd == 'text-core':
@@ -140,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         ],
     )
     p.add_argument('--api', default='http://127.0.0.1:5603')
+    api_auth.add_api_key_argument(p)
     p.add_argument('--project', default='')
     p.add_argument(
         '--work', required=True, help='scratch dir outside the repo (images, sample.json)'

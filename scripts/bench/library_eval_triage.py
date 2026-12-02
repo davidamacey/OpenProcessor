@@ -30,6 +30,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench._eval_api import HttpApi, Reader, exit_code
 from scripts.bench._eval_stats import rate
+from scripts.lib import api_auth
 
 
 TOP_AGREEMENT = 0.60  # point estimate
@@ -114,13 +115,14 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
     ap.add_argument('--project', required=True)
     ap.add_argument('--truth', type=Path)
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--max-stacks', type=int, default=20_000)
     args = ap.parse_args(argv)
     if args.truth is None:
         print('top_pick_agreement: not measured (no truth set)')
         return 0
     groups = read_truth(args.truth)
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     wanted = {p for g in groups for p in g['photos']}
     row = score(groups, index_stacks(client, args.max_stacks, wanted))
     print(

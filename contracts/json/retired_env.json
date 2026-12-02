@@ -130,6 +130,14 @@
       "was": "removed: a combine is a row in jobs; there is no job directory"
     },
     {
+      "name": "OP_CROPWRIGHT_BASIC_AUTH",
+      "was": "removed: people sign in with an account; the shared basic-auth login is gone, and the gateway sub-paths now need an admin sign-in"
+    },
+    {
+      "name": "OP_CROPWRIGHT_BASIC_AUTH_FILE",
+      "was": "removed: people sign in with an account; the shared basic-auth login is gone, and the gateway sub-paths now need an admin sign-in"
+    },
+    {
       "name": "OP_CROP_CACHE_DIR",
       "was": "removed: derived files live in the store; there is no crop cache"
     },
@@ -152,6 +160,18 @@
     {
       "name": "OP_DATASET_IMPORTS_DIR",
       "was": "removed: an import is rows in PostgreSQL, not a directory"
+    },
+    {
+      "name": "OP_DB_BACKUP_DIR",
+      "was": "renamed to OP_BACKUP_DIR"
+    },
+    {
+      "name": "OP_DB_BACKUP_INTERVAL_H",
+      "was": "removed: the schedule is set per backup target on the Backup page"
+    },
+    {
+      "name": "OP_DB_BACKUP_KEEP",
+      "was": "removed: retention is set per backup target on the Backup page"
     },
     {
       "name": "OP_EVENT_BUS",

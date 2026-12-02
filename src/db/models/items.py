@@ -266,7 +266,18 @@ class Face(Base):
         UniqueConstraint('project_id', 'face_id', name='uq_faces_face_id'),
         fk_index('faces', 'photo_key'),
         fk_index('faces', 'person_item_key', partial=True),
-        check('landmarks', 'cardinality(landmarks) = 10'),
+        # the cascade of a deleted video frame (chapter 14): its faces are found by this key
+        fk_index('faces', 'video_frame_key', partial=True),
+        # V4: the faces of a video's track
+        Index(
+            'ix_faces_video_track',
+            'photo_key',
+            'track_no',
+            postgresql_where=text('track_no IS NOT NULL'),
+        ),
+        check('landmarks', 'landmarks IS NULL OR cardinality(landmarks) = 10'),
+        check('detection_pair', '(landmarks IS NULL) = (det_score IS NULL)'),
+        check('track_needs_frame', 'track_no IS NULL OR video_frame_key IS NOT NULL'),
     )
 
     face_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -280,13 +291,24 @@ class Face(Base):
         BigInteger, ForeignKey('items.item_key', ondelete='SET NULL')
     )
     bbox: Mapped[list[float]] = mapped_column(RealArray)
-    landmarks: Mapped[list[float]] = mapped_column(RealArray)
-    det_score: Mapped[float] = mapped_column(REAL)
+    """``[x1, y1, x2, y2]`` normalised to the *displayed* frame: the engine applies the photo's EXIF orientation
+    (``photos.frame``) before it detects (``native/frame_engine/src/kernels.rs`` ``orient_source``: a transpose
+    for 5 to 8, then a horizontal and a vertical flip), so a box is not in the stored raster's axes."""
+    landmarks: Mapped[list[float] | None] = mapped_column(RealArray)
+    """The detector's five landmarks; ``NULL`` for a face a person drew or a file named (no detection)."""
+    det_score: Mapped[float | None] = mapped_column(REAL)
+    """The detector's score; ``NULL`` exactly when ``landmarks`` is (``ck_faces_detection_pair``)."""
     quality: Mapped[float | None] = mapped_column(REAL)
     yaw_deg: Mapped[float | None] = mapped_column(REAL)
     eyes_open: Mapped[bool | None]
     side_px: Mapped[int | None] = mapped_column(Integer)
     sharpness: Mapped[float | None] = mapped_column(REAL)
+    video_frame_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('video_frames.video_frame_key', ondelete='CASCADE')
+    )
+    """The sampled frame of a video a face was found in; ``NULL`` for the face of a still photo."""
+    track_no: Mapped[int | None] = mapped_column(Integer)
+    """The face track (``video_face_tracks``) the face belongs to; ``NULL`` until the tracks job runs."""
 
 
 class VectorGap(Base):

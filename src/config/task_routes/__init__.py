@@ -10,6 +10,7 @@ from src.config.task_routes import (
     b2_embedding,
     b4_fanout,
     b4_project,
+    backup,
     clustering,
     families_a,
     families_b,
@@ -19,25 +20,37 @@ from src.config.task_routes import (
     gpu_train,
     infra,
     library_albums,
+    library_automation,
     library_calendar,
+    library_cleanup,
     library_erasure,
     library_events,
     library_exclusion,
+    library_health,
     library_meanings,
     library_memories,
     library_metadata,
     library_organise,
     library_people,
     library_places,
+    library_points,
+    library_print,
+    library_print_export,
     library_render,
     library_scan,
     library_send,
     library_sidecar,
     library_source_scan,
     library_stack_rank,
+    library_statistics,
+    library_storage_tree,
+    library_understand,
     library_video,
+    library_video_analyse,
+    library_zip,
     near_dup,
     periodic,
+    phone,
     promote,
     record_derived,
     region_text,
@@ -48,6 +61,7 @@ from src.config.task_routes import (
 
 _MODULES = (
     infra,
+    backup,
     periodic,
     families_a,
     families_b,
@@ -67,6 +81,7 @@ _MODULES = (
     record_derived,
     library_erasure,
     library_video,
+    library_video_analyse,
     library_scan,
     library_metadata,
     library_people,
@@ -76,13 +91,24 @@ _MODULES = (
     library_albums,
     library_send,
     library_places,
+    library_points,
+    library_print,
     library_events,
     library_calendar,
     library_render,
     library_stack_rank,
+    library_cleanup,
     library_memories,
     library_exclusion,
     library_meanings,
+    library_statistics,
+    library_zip,
+    library_storage_tree,
+    library_health,
+    library_automation,
+    library_understand,
+    library_print_export,
+    phone,
 )
 
 
@@ -97,6 +123,8 @@ def _collect() -> dict[str, str]:
 
 
 ROUTES: dict[str, str] = _collect()
+NON_JOB_TASKS: frozenset[str] = backup.NON_JOB_TASKS
+"""Tasks on a job queue that have no job kind on purpose (each module says why)."""
 
 
 def celery_task_routes() -> dict[str, dict[str, str]]:
@@ -104,4 +132,4 @@ def celery_task_routes() -> dict[str, dict[str, str]]:
     return {name: {'queue': queue} for name, queue in ROUTES.items()}
 
 
-__all__ = ['ROUTES', 'celery_task_routes']
+__all__ = ['NON_JOB_TASKS', 'ROUTES', 'celery_task_routes']

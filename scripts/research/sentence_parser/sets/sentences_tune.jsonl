@@ -1,0 +1,100 @@
+{"id": "S001", "text": "pizza in Italy 2019", "chips": [{"kind": "keyword", "value": "pizza"}, {"kind": "place", "value": "country:IT"}, {"kind": "date", "value": "2019-01-01..2019-12-31"}], "words": []}
+{"id": "S002", "text": "Anna at the beach last summer", "chips": [{"kind": "person", "value": "P151"}, {"kind": "date", "value": "2025-06-01..2025-08-31"}], "words": ["beach"]}
+{"id": "S003", "text": "Paris last week, sunny walk", "chips": [{"kind": "person", "value": "P156"}, {"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": ["sunny", "walk"]}
+{"id": "S004", "text": "concert photos from last weekend", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "date", "value": "2026-07-11..2026-07-12"}], "words": []}
+{"id": "S005", "text": "a cat photo from June 2018", "chips": [{"kind": "keyword", "value": "cat"}, {"kind": "date", "value": "2018-06-01..2018-06-30"}], "words": []}
+{"id": "S006", "text": "Mia autumn 2017 leaves on the path", "chips": [{"kind": "person", "value": "P153"}, {"kind": "date", "value": "2017-09-01..2017-11-30"}], "words": ["leaves", "path"]}
+{"id": "S007", "text": "snow falling on the hill", "chips": [{"kind": "keyword", "value": "snow"}], "words": ["falling", "hill"]}
+{"id": "S008", "text": "wedding photos from California", "chips": [{"kind": "album", "value": "A05"}, {"kind": "place", "value": "admin1:US.CA"}], "words": []}
+{"id": "S009", "text": "concert with Tilda Swinton", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "person", "value": "P069"}], "words": []}
+{"id": "S010", "text": "Mia shot on Fuji", "chips": [{"kind": "person", "value": "P153"}, {"kind": "camera_make", "value": "fujifilm"}], "words": []}
+{"id": "S011", "text": "Rome sunset from the steps", "chips": [{"kind": "place", "value": "locality:2989799"}, {"kind": "meaning", "value": "sunset"}], "words": ["sunset", "steps"]}
+{"id": "S012", "text": "pizza on a plate", "chips": [{"kind": "keyword", "value": "pizza"}], "words": ["plate"]}
+{"id": "S013", "text": "snow and Geena Davis", "chips": [{"kind": "keyword", "value": "snow"}, {"kind": "person", "value": "P095"}], "words": []}
+{"id": "S014", "text": "pizza night in 2021", "chips": [{"kind": "keyword", "value": "pizza"}, {"kind": "keyword", "value": "night"}, {"kind": "date", "value": "2021-01-01..2021-12-31"}], "words": []}
+{"id": "S015", "text": "food 2 days ago", "chips": [{"kind": "keyword", "value": "food"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
+{"id": "S016", "text": "red kite on Birchwood Road summer 2019", "chips": [{"kind": "class", "value": "kite"}, {"kind": "date", "value": "2019-06-01..2019-08-31"}], "words": ["red", "birchwood", "road"]}
+{"id": "S017", "text": "sunny walk past Oakfield Terrace spring 2020", "chips": [{"kind": "date", "value": "2020-03-01..2020-05-31"}], "words": ["sunny", "walk", "past", "oakfield", "terrace"]}
+{"id": "S018", "text": "quiet evening on Lark Hill Road", "chips": [], "words": ["quiet", "evening", "lark", "hill", "road"]}
+{"id": "S019", "text": "moody blue shot of Ziggy", "chips": [], "words": ["moody", "blue", "ziggy"]}
+{"id": "S020", "text": "the Quillfeather scarf and a kite", "chips": [{"kind": "class", "value": "kite"}], "words": ["quillfeather", "scarf"]}
+{"id": "S021", "text": "a dog walking past Brindle Court", "chips": [{"kind": "class", "value": "dog"}], "words": ["walking", "past", "brindle", "court"]}
+{"id": "S022", "text": "running along Corvin Street in Paris", "chips": [{"kind": "keyword", "value": "street"}, {"kind": "person", "value": "P156"}], "words": ["running", "along", "corvin"]}
+{"id": "S023", "text": "in 2008 a kettle from Halstead Mews", "chips": [{"kind": "date", "value": "2008-01-01..2008-12-31"}], "words": ["kettle", "halstead", "mews"]}
+{"id": "S024", "text": "cycling down Pelham Crescent", "chips": [{"kind": "meaning", "value": "cycling"}], "words": ["cycling", "down", "pelham", "crescent"]}
+{"id": "S025", "text": "Provence with a straw hat and lantern", "chips": [{"kind": "place", "value": "admin1:FR.93"}], "words": ["straw", "hat", "lantern"]}
+{"id": "S026", "text": "Amy Macdonald or Victoria, Crown Princess of Sweden last year", "chips": [{"kind": "person", "value": "P004"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["or", "victoria", "crown", "princess", "sweden"]}
+{"id": "S027", "text": "night or cat photos", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "night"], ["keyword", "cat"]]}}], "words": []}
+{"id": "S028", "text": "a fork or car", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["class", "fork"], ["class", "car"]]}}], "words": []}
+{"id": "S029", "text": "spoon or banana", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["class", "spoon"], ["class", "banana"]]}}], "words": []}
+{"id": "S030", "text": "holiday or museum", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "holiday"], ["keyword", "museum"]]}}], "words": []}
+{"id": "S031", "text": "Italy or Zurich in March", "chips": [{"kind": "place", "value": "country:IT"}, {"kind": "place", "value": "locality:2999574"}, {"kind": "date", "value": "2026-03-01..2026-03-31"}], "words": []}
+{"id": "S032", "text": "Mia or Grandpa", "chips": [{"kind": "person_any", "value": ["P153", "P158"]}], "words": []}
+{"id": "S033", "text": "tennis racket or sports ball winter 2022", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["class", "tennis racket"], ["class", "sports ball"]]}}, {"kind": "date", "value": "2022-12-01..2023-02-28"}], "words": []}
+{"id": "S034", "text": "bus or snowboard 2 years ago", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["class", "bus"], ["class", "snowboard"]]}}, {"kind": "date", "value": "2024-01-01..2024-12-31"}], "words": []}
+{"id": "S035", "text": "holiday or market", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "holiday"], ["keyword", "market"]]}}], "words": []}
+{"id": "S036", "text": "dinner with a lantern", "chips": [{"kind": "meaning", "value": "dinner"}], "words": ["dinner", "lantern"]}
+{"id": "S037", "text": "Xiaomi dinner photos, warm golden light", "chips": [{"kind": "camera_make", "value": "xiaomi"}, {"kind": "meaning", "value": "dinner"}], "words": ["dinner", "warm", "golden", "light"]}
+{"id": "S038", "text": "donut shot on my Fuji early morning", "chips": [{"kind": "class", "value": "donut"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["early", "morning"]}
+{"id": "S039", "text": "winter 2022 pictures", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}], "words": []}
+{"id": "S040", "text": "Sam in Hokkaido, Japan trip last summer", "chips": [{"kind": "person", "value": "P154"}, {"kind": "place", "value": "admin1:JP.01"}, {"kind": "album", "value": "A04"}, {"kind": "date", "value": "2025-06-01..2025-08-31"}], "words": []}
+{"id": "S041", "text": "Frei Otto with a tv in the shot", "chips": [{"kind": "person", "value": "P029"}, {"kind": "class", "value": "tv"}], "words": []}
+{"id": "S042", "text": "things I shot in August", "chips": [{"kind": "date", "value": "2025-08-01..2025-08-31"}], "words": ["things"]}
+{"id": "S043", "text": "dinner in Thailand on the Nikon in 2008", "chips": [{"kind": "meaning", "value": "dinner"}, {"kind": "place", "value": "country:TH"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "date", "value": "2008-01-01..2008-12-31"}], "words": ["dinner"]}
+{"id": "S044", "text": "Road trip 2 days ago", "chips": [{"kind": "album", "value": "A07"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
+{"id": "S045", "text": "a lamp in a museum in Norway last year", "chips": [{"kind": "keyword", "value": "museum"}, {"kind": "place", "value": "country:NO"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["lamp"]}
+{"id": "S046", "text": "camping in September 2023, tents and a campfire", "chips": [{"kind": "meaning", "value": "camping"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}], "words": ["camping", "tents", "campfire"]}
+{"id": "S047", "text": "scissors 2 days ago", "chips": [{"kind": "class", "value": "scissors"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
+{"id": "S048", "text": "a lantern from Summer in Rome, shot on the Canon", "chips": [{"kind": "album", "value": "A02"}, {"kind": "camera_make", "value": "canon"}], "words": ["lantern"]}
+{"id": "S049", "text": "Bakir Izetbegović laughing at the table", "chips": [{"kind": "person", "value": "P099"}], "words": ["laughing", "table"]}
+{"id": "S050", "text": "photos from 2 days ago", "chips": [{"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
+{"id": "S051", "text": "Mia 5 June 2018 at the lake", "chips": [{"kind": "person", "value": "P153"}, {"kind": "date", "value": "2018-06-05..2018-06-05"}], "words": ["lake"]}
+{"id": "S052", "text": "Wedding album from winter 2022", "chips": [{"kind": "album", "value": "A05"}, {"kind": "date", "value": "2022-12-01..2023-02-28"}], "words": ["album"]}
+{"id": "S053", "text": "Suman Pokhrel museum", "chips": [{"kind": "person", "value": "P135"}, {"kind": "keyword", "value": "museum"}], "words": []}
+{"id": "S054", "text": "Tina Fey", "chips": [{"kind": "person", "value": "P003"}], "words": []}
+{"id": "S055", "text": "Suga city shots in 2021 on the Sony", "chips": [{"kind": "person", "value": "P139"}, {"kind": "meaning", "value": "city"}, {"kind": "date", "value": "2021-01-01..2021-12-31"}, {"kind": "camera_make", "value": "sony"}], "words": ["city", "shots"]}
+{"id": "S056", "text": "Mum", "chips": [{"kind": "person", "value": "P157"}], "words": []}
+{"id": "S057", "text": "bear shots in March on iPhone 14 in Switzerland", "chips": [{"kind": "class", "value": "bear"}, {"kind": "date", "value": "2026-03-01..2026-03-31"}, {"kind": "camera_model", "value": "iphone 14"}, {"kind": "place", "value": "country:CH"}], "words": ["shots"]}
+{"id": "S058", "text": "moody photo of Helle Thorning-Schmidt with a truck", "chips": [{"kind": "person", "value": "P023"}, {"kind": "class", "value": "truck"}], "words": ["moody"]}
+{"id": "S059", "text": "5 June 2018 France Grandpa", "chips": [{"kind": "date", "value": "2018-06-05..2018-06-05"}, {"kind": "place", "value": "country:FR"}, {"kind": "person", "value": "P158"}], "words": []}
+{"id": "S060", "text": "bicycle in August", "chips": [{"kind": "class", "value": "bicycle"}, {"kind": "date", "value": "2025-08-01..2025-08-31"}], "words": []}
+{"id": "S061", "text": "2 months ago in Reykjavik", "chips": [{"kind": "date", "value": "2026-05-01..2026-05-31"}, {"kind": "place", "value": "locality:3059182"}], "words": []}
+{"id": "S062", "text": "vase in Reykjavik last weekend, the Olympus", "chips": [{"kind": "class", "value": "vase"}, {"kind": "place", "value": "locality:3059182"}, {"kind": "date", "value": "2026-07-11..2026-07-12"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": []}
+{"id": "S063", "text": "moody 5 June 2018 Junichiro Koizumi", "chips": [{"kind": "date", "value": "2018-06-05..2018-06-05"}, {"kind": "person", "value": "P038"}], "words": ["moody"]}
+{"id": "S064", "text": "potted plant San Francisco summer 2019", "chips": [{"kind": "class", "value": "potted plant"}, {"kind": "place", "value": "locality:3055755"}, {"kind": "date", "value": "2019-06-01..2019-08-31"}], "words": []}
+{"id": "S065", "text": "New York in July", "chips": [{"kind": "place", "value": "locality:3006717"}, {"kind": "date", "value": "2026-07-01..2026-07-31"}], "words": []}
+{"id": "S066", "text": "photos from last week", "chips": [{"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": []}
+{"id": "S067", "text": "Family reunion album with Paris", "chips": [{"kind": "album", "value": "A03"}, {"kind": "person", "value": "P156"}], "words": ["album"]}
+{"id": "S068", "text": "camping Salzburg 2 months ago", "chips": [{"kind": "meaning", "value": "camping"}, {"kind": "place", "value": "locality:3031295"}, {"kind": "date", "value": "2026-05-01..2026-05-31"}], "words": ["camping"]}
+{"id": "S069", "text": "Mum at a cathedral in Australia, X-T3", "chips": [{"kind": "person", "value": "P157"}, {"kind": "keyword", "value": "cathedral"}, {"kind": "place", "value": "country:AU"}, {"kind": "camera_model", "value": "x t3"}], "words": []}
+{"id": "S070", "text": "Michael Fassbender 2 days ago at a dining table on my Fuji", "chips": [{"kind": "person", "value": "P015"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}, {"kind": "class", "value": "dining table"}, {"kind": "camera_make", "value": "fujifilm"}], "words": []}
+{"id": "S071", "text": "Dublin Kriti Sanon", "chips": [{"kind": "place", "value": "locality:3065162"}, {"kind": "person", "value": "P133"}], "words": []}
+{"id": "S072", "text": "Anna fireworks", "chips": [{"kind": "person", "value": "P151"}, {"kind": "meaning", "value": "fireworks"}], "words": ["fireworks"]}
+{"id": "S073", "text": "swimming 5 June 2018 with Kriti Sanon", "chips": [{"kind": "meaning", "value": "swimming"}, {"kind": "date", "value": "2018-06-05..2018-06-05"}, {"kind": "person", "value": "P133"}], "words": ["swimming"]}
+{"id": "S074", "text": "winter 2022 snaps", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}], "words": ["snaps"]}
+{"id": "S075", "text": "Wedding album, The Netherlands", "chips": [{"kind": "album", "value": "A05"}, {"kind": "place", "value": "country:NL"}], "words": ["album"]}
+{"id": "S076", "text": "Ile-de-France vase 2019", "chips": [{"kind": "place", "value": "admin1:FR.11"}, {"kind": "class", "value": "vase"}, {"kind": "date", "value": "2019-01-01..2019-12-31"}], "words": []}
+{"id": "S077", "text": "screenshot from this summer", "chips": [{"kind": "meaning", "value": "screenshot"}, {"kind": "date", "value": "2026-06-01..2026-08-31"}], "words": ["screenshot"]}
+{"id": "S078", "text": "winter 2022 The Netherlands street Sam", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}, {"kind": "place", "value": "country:NL"}, {"kind": "keyword", "value": "street"}, {"kind": "person", "value": "P154"}], "words": []}
+{"id": "S079", "text": "portrait of someone sketching", "chips": [{"kind": "keyword", "value": "portrait"}], "words": ["someone", "sketching"]}
+{"id": "S080", "text": "picnic on the Olympus in Germany, painting", "chips": [{"kind": "meaning", "value": "picnic"}, {"kind": "camera_make", "value": "olympus imaging corp."}, {"kind": "place", "value": "country:DE"}], "words": ["picnic", "painting"]}
+{"id": "S081", "text": "tv in Reykjavik on EOS R5, quiet room", "chips": [{"kind": "class", "value": "tv"}, {"kind": "place", "value": "locality:3059182"}, {"kind": "camera_model", "value": "eos r5"}], "words": ["quiet", "room"]}
+{"id": "S082", "text": "snow last week", "chips": [{"kind": "keyword", "value": "snow"}, {"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": []}
+{"id": "S083", "text": "Hilda Heine", "chips": [{"kind": "person", "value": "P138"}], "words": []}
+{"id": "S084", "text": "summer 2019 Juha Sipilä potted plant Nikon", "chips": [{"kind": "date", "value": "2019-06-01..2019-08-31"}, {"kind": "person", "value": "P117"}, {"kind": "class", "value": "potted plant"}, {"kind": "camera_make", "value": "nikon corporation"}], "words": []}
+{"id": "S085", "text": "Baudouin I of Belgium", "chips": [{"kind": "person", "value": "P002"}], "words": []}
+{"id": "S086", "text": "Sam in March", "chips": [{"kind": "person", "value": "P154"}, {"kind": "date", "value": "2026-03-01..2026-03-31"}], "words": []}
+{"id": "S087", "text": "September 2023 water, quiet river", "chips": [{"kind": "date", "value": "2023-09-01..2023-09-30"}, {"kind": "meaning", "value": "water"}], "words": ["water", "quiet", "river"]}
+{"id": "S088", "text": "Hokkaido iPhone 14", "chips": [{"kind": "place", "value": "admin1:JP.01"}, {"kind": "camera_model", "value": "iphone 14"}], "words": []}
+{"id": "S089", "text": "a Galaxy Sydney Alps hike", "chips": [{"kind": "camera_model", "value": "galaxy"}, {"kind": "place", "value": "locality:3048806"}, {"kind": "album", "value": "A01"}], "words": []}
+{"id": "S090", "text": "party Tuscany David de Gea my Fuji", "chips": [{"kind": "meaning", "value": "party"}, {"kind": "place", "value": "admin1:IT.16"}, {"kind": "person", "value": "P040"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["party"]}
+{"id": "S091", "text": "winter 2022 Lyon, blue sky", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}, {"kind": "place", "value": "locality:3032612"}], "words": ["blue", "sky"]}
+{"id": "S092", "text": "5 June 2018 Mum Australia", "chips": [{"kind": "date", "value": "2018-06-05..2018-06-05"}, {"kind": "person", "value": "P157"}, {"kind": "place", "value": "country:AU"}], "words": []}
+{"id": "S093", "text": "Samsung North Holland, bright sea shot", "chips": [{"kind": "camera_make", "value": "samsung"}, {"kind": "place", "value": "admin1:NL.07"}], "words": ["bright", "sea"]}
+{"id": "S094", "text": "microwave, cooking", "chips": [{"kind": "class", "value": "microwave"}], "words": ["cooking"]}
+{"id": "S095", "text": "someone hiking", "chips": [{"kind": "meaning", "value": "hiking"}], "words": ["someone", "hiking"]}
+{"id": "S096", "text": "last month iPhone 14", "chips": [{"kind": "date", "value": "2026-06-01..2026-06-30"}, {"kind": "camera_model", "value": "iphone 14"}], "words": []}
+{"id": "S097", "text": "oven", "chips": [{"kind": "class", "value": "oven"}], "words": []}
+{"id": "S098", "text": "a Galaxy bird, blue", "chips": [{"kind": "camera_model", "value": "galaxy"}, {"kind": "class", "value": "bird"}], "words": ["blue"]}
+{"id": "S099", "text": "water in Canada", "chips": [{"kind": "meaning", "value": "water"}, {"kind": "place", "value": "country:CA"}], "words": ["water"]}
+{"id": "S100", "text": "Leo with a lantern, Road trip, Berlin", "chips": [{"kind": "person", "value": "P155"}, {"kind": "album", "value": "A07"}, {"kind": "place", "value": "locality:2958221"}], "words": ["lantern"]}

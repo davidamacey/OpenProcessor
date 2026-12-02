@@ -15,9 +15,13 @@ const CTX = { context: 'timeline', filter: NO_FILTER };
 /** What the neighbours route answers for `id` in the served list `list`: `reach` each side. */
 function answer(list: string[], id: string, reach: number) {
   const i = list.indexOf(id);
+  const before = list.slice(Math.max(0, i - reach), i).reverse();
+  const after = list.slice(i + 1, i + 1 + reach);
   return {
-    before: list.slice(Math.max(0, i - reach), i).reverse(),
-    after: list.slice(i + 1, i + 1 + reach),
+    before,
+    after,
+    before_kinds: before.map(() => 'photo'),
+    after_kinds: after.map(() => 'photo'),
     position: i,
     total: list.length,
     total_capped: false,

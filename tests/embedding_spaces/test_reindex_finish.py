@@ -8,6 +8,8 @@ complete. The registry and the run rows are stand-ins; the end to end run is ``t
 
 from __future__ import annotations
 
+import dataclasses
+import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -15,10 +17,40 @@ from typing import Any
 
 import pytest
 
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import current_project
+from src.config.projects import ProjectRecord, resources_for_new
 from src.domain.embedding_spaces import Status, Target
 from src.services.embedding_spaces import reindex, switch
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
+
+
+SLUG = 'photos'
+
+
+def _record() -> ProjectRecord:
+    now = dt.datetime.now(dt.UTC).isoformat()
+    record = ProjectRecord(
+        slug=SLUG,
+        display_name=SLUG,
+        description='',
+        status='active',
+        revision=1,
+        created_at=now,
+        updated_at=now,
+        origin=None,
+        resources=resources_for_new(SLUG, base_curation_config()),
+    )
+    return dataclasses.replace(record, id=PROJECT)
+
+
+class _Registry:
+    async def ensure_fresh(self) -> None:
+        return None
+
+    def get(self, slug: str) -> ProjectRecord | None:
+        return _record() if slug == SLUG else None
 
 
 class _Calls:
@@ -57,6 +89,7 @@ class _Calls:
         monkeypatch.setattr(reindex, '_verify', verify)
         monkeypatch.setattr(reindex, 'async_session_factory', lambda: _Session)
         monkeypatch.setattr(switch, 'promote_when_built', promote_when_built)
+        monkeypatch.setattr('src.services.jobs.bound.get_project_registry', _Registry)
 
 
 class _Index:
@@ -69,7 +102,9 @@ def _ctx() -> Any:
     async def session() -> Any:
         yield object()
 
-    return SimpleNamespace(project_id=PROJECT, job_id=uuid.uuid4(), session=session)
+    return SimpleNamespace(
+        project_id=PROJECT, project_slug=SLUG, job_id=uuid.uuid4(), session=session
+    )
 
 
 async def _finish(*, switch_flag: bool, cursor: reindex.Cursor) -> None:
@@ -116,3 +151,23 @@ async def test_a_run_over_no_subjects_records_a_total_of_zero_at_its_end(
     await _finish(switch_flag=True, cursor=reindex.Cursor(total=0))
     assert (calls.counts['total'], calls.counts['done'], calls.counts['failed']) == (0, 0, 0)
     assert calls.order[-2:] == ['finish', 'promote']
+
+
+@pytest.mark.unbound
+@pytest.mark.asyncio
+async def test_the_promote_runs_with_the_jobs_project_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The flip queues the library's dependents (the meanings build reads the bound project's
+    document): a worker job binds no project of its own, so the finish binds it for the promote."""
+    calls = _Calls(monkeypatch)
+    seen: list[str] = []
+
+    async def promote_when_built(project: uuid.UUID) -> bool:
+        seen.append(current_project().record.slug)
+        return True
+
+    monkeypatch.setattr(switch, 'promote_when_built', promote_when_built)
+    await _finish(switch_flag=True, cursor=reindex.Cursor(total=10, done=10))
+    assert seen == [SLUG]
+    assert calls.order[-1] == 'finish'

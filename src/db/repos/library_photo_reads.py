@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.library_filter.visibility import visibility_clause
+from src.db.repos.identity_text_purge import LINE_ON_BOX, LINE_OVERLAP
 from src.domain.library_visibility import SHOWN
 from src.domain.tallies import UNDATED_BUCKET
 
@@ -36,10 +37,11 @@ STORED_SQL = text(
     'SELECT COALESCE(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project'
 )
 VIDEO_TRACK_SQL = text(
-    'SELECT (SELECT count(*) FROM library_videos WHERE project_id = :project '
-    'AND trashed_at IS NULL)::bigint, '
+    'SELECT (SELECT count(*) FROM library_videos v JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE v.project_id = :project AND vs.trashed_at IS NULL)::bigint, '
     '(SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL)::bigint'
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND vs.trashed_at IS NULL)::bigint'
 )
 FAVOURITES_SQL = text(
     'SELECT count(*) FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragment; value is bound
@@ -61,13 +63,13 @@ LEDGER_OPEN_SQL = text(
 
 BASE_SQL = text(
     'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
-    'p.size_bytes, '
+    'p.size_bytes, p.media_kind, '
     'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
     'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
     'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
     'c.focal_length_35mm, c.orientation, c.has_location, c.altitude_m, c.location_accuracy_m, '
     'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
-    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, '
+    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, c.projection, '
     's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
     's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
     'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
@@ -82,12 +84,24 @@ OBJECTS_SQL = text(
     'AND COALESCE(pc.name, s.detector_class_name) IS NOT NULL '
     'GROUP BY 1 ORDER BY n DESC, class_name'
 )
-TEXT_SQL = text(
-    'SELECT text FROM text_lines WHERE photo_key = :key AND project_id = :project '
-    'AND item_key IS NULL ORDER BY seq'
+# CT1: the photo's whole-photo lines with their boxes by ``ix_text_lines_photo_key``, in reading order,
+# at most :cap. While text on objects is off for the marked regions (:hide) a line at least half
+# inside a region box is left out (the S5 rule of ``identity_text_purge``, as a read: ``items`` by
+# ``ix_items_photo_key``, ``box_state`` by ``uq_box_state_item_box``).
+TEXT_LINES_SQL = text(
+    'SELECT tl.seq, tl.text, tl.box_norm, tl.polygon, tl.rec_score FROM text_lines tl '  # nosec B608 constant fragments only
+    'WHERE tl.photo_key = :key AND tl.project_id = :project AND tl.item_key IS NULL '
+    'AND NOT (CAST(:hide AS boolean) AND EXISTS (SELECT 1 FROM items i JOIN box_state b '
+    'ON b.item_key = i.item_key WHERE i.photo_key = tl.photo_key AND i.project_id = :project '
+    f'AND b.project_id = :project AND {LINE_ON_BOX})) '
+    'ORDER BY tl.seq LIMIT :cap'
 )
 TEXT_READ_SQL = text(
     "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
+)
+MOTION_REASON_SQL = text(
+    "SELECT reason FROM analysis_ledger WHERE photo_key = :key AND kind = 'motion_photo' "
+    "AND state = 'done'"
 )
 COLLECTIONS_SQL = text(
     'SELECT es.kind, es.name, es.path, e.entity_id FROM membership_state m '
@@ -104,13 +118,15 @@ TRACK_SQL = text(
     'SELECT t.track_id FROM public.op_tracks_spanning(CAST(:t AS timestamptz)) AS k(track_key) '
     'JOIN media_tracks t ON t.track_key = k.track_key '
     'LEFT JOIN library_videos v ON v.video_key = t.video_key '
-    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL '
+    'LEFT JOIN photo_state vs ON vs.photo_key = v.photo_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND vs.trashed_at IS NULL '
     'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(
-    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name '
-    'FROM photo_places pp LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
-    'WHERE pp.photo_key = :key'
+    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name, pp.point_gers_id, '
+    'gp.name AS point_name FROM photo_places pp '
+    'LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
+    'LEFT JOIN geo_points gp ON gp.gers_id = pp.point_gers_id WHERE pp.photo_key = :key'
 )
 FACES_SQL = text(
     'SELECT f.face_id, f.bbox, fs.person_state, fs.person_entity_key '
@@ -141,6 +157,10 @@ ROLE_FILES_SQL = text(
 )
 IMAGE_PRESENT_SQL = text(
     'SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'
+)
+IMAGE_PRESENT_UNLOCKED_SQL = text(
+    'SELECT 1 FROM photos p WHERE p.project_id = :project AND p.image_id = :image_id '
+    'AND NOT EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = p.photo_key AND s.locked)'
 )
 
 MERGE_CHAIN_MAX = 16
@@ -241,10 +261,34 @@ async def object_counts(
     return [(r.class_name, r.n) for r in rows]
 
 
-async def photo_text(session: AsyncSession, project_id: uuid.UUID, photo_key: int) -> str:
-    """The whole-photo text lines in reading order, joined by newlines (``ix_text_lines_photo_key``)."""
-    rows = await session.execute(TEXT_SQL, {'key': photo_key, 'project': project_id})
-    return '\n'.join(r.text for r in rows)
+async def photo_text_lines(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_key: int,
+    *,
+    hide_marked: bool,
+    cap: int,
+) -> list[Mapping[str, Any]]:
+    """The whole-photo lines of a photo in reading order (CT1), at most ``cap``; ``hide_marked`` leaves
+    out a line that lies on a box of a region marked as text on an object."""
+    rows = await session.execute(
+        TEXT_LINES_SQL,
+        {
+            'key': photo_key,
+            'project': project_id,
+            'hide': hide_marked,
+            'share': LINE_OVERLAP,
+            'cap': cap,
+        },
+    )
+    return [dict(r) for r in rows.mappings()]
+
+
+async def motion_reason(session: AsyncSession, photo_key: int) -> str | None:
+    """The code the motion-photo check ended with for the photo (``analysis_ledger`` primary key
+    ``(photo_key, kind)``); ``None`` when it has not run or kept a clip."""
+    result = await session.execute(MOTION_REASON_SQL, {'key': photo_key})
+    return result.scalar_one_or_none()
 
 
 async def text_read(session: AsyncSession, photo_key: int) -> bool:
@@ -278,8 +322,8 @@ async def covering_track(
 
 
 async def place_row(session: AsyncSession, photo_key: int) -> Mapping[str, Any] | None:
-    """The photo's place with the first-level name of its place (``photo_places`` primary key, then
-    ``geo_places`` primary key)."""
+    """The photo's place with the first-level name of its place and the name of its landmark
+    (``photo_places`` primary key, then the ``geo_places`` and ``geo_points`` primary keys)."""
     return _first(await session.execute(PLACE_SQL, {'key': photo_key}))
 
 
@@ -324,7 +368,11 @@ async def role_file_keys(
     return [r.storage_key for r in rows]
 
 
-async def image_present(session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID) -> bool:
-    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``)."""
-    result = await session.execute(IMAGE_PRESENT_SQL, {'project': project_id, 'image_id': image_id})
+async def image_present(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, include_locked: bool
+) -> bool:
+    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``); a photo in the
+    locked folder only with ``include_locked`` (the request's session has the folder open)."""
+    statement = IMAGE_PRESENT_SQL if include_locked else IMAGE_PRESENT_UNLOCKED_SQL
+    result = await session.execute(statement, {'project': project_id, 'image_id': image_id})
     return result.first() is not None

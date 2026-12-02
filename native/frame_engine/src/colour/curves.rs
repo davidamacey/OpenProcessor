@@ -187,6 +187,43 @@ fn interp(x: f64, table: &[f64]) -> f64 {
     slope * (x - grid(j)) + table[j]
 }
 
+/// The sRGB transfer function's knee on the encoded side, IEC 61966-2-1 (the W3C CSS Color 4
+/// definition, <https://www.w3.org/TR/css-color-4/#predefined-sRGB>): below it the curve is a
+/// straight line of slope 12.92.
+const SRGB_DECODE_KNEE: f64 = 0.04045;
+/// The same knee on the linear side, `0.04045 / 12.92` rounded as the standard writes it.
+const SRGB_ENCODE_KNEE: f32 = 0.003_130_8;
+
+/// An 8-bit sRGB value to linear light, `0.0..=1.0` (`scripts/bench/icc_srgb.py`'s decoding).
+fn srgb_decode(code: u8) -> f64 {
+    let v = f64::from(code) / 255.0;
+    if v <= SRGB_DECODE_KNEE {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// The 256 linear values of the 8-bit sRGB codes, made in `f64` and rounded once to `f32`: the
+/// table `kernels/prep.cu` holds in constant memory for the renditions' linear-light resample
+/// (a test holds the two to the bit).
+pub fn srgb_decode_table() -> [f32; 256] {
+    std::array::from_fn(|code| srgb_decode(code as u8) as f32)
+}
+
+/// Linear light to an 8-bit sRGB level before rounding, `0.0..=255.0`: the sum is clamped to
+/// `0..=1` (Lanczos has negative lobes), then the exact power function, in `f32` as the kernel's
+/// `powf` does.
+pub fn srgb_encode_level(linear: f32) -> f32 {
+    let v = linear.clamp(0.0, 1.0);
+    let encoded = if v <= SRGB_ENCODE_KNEE {
+        12.92 * v
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    encoded * 255.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

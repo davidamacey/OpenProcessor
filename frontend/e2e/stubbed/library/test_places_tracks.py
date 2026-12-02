@@ -16,6 +16,7 @@ from harness.waits import wait_for_paint
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
 from stub_places_search import (
+    BELEM,
     SERVER_FAILURE,
     TRACK_ID,
     hold,
@@ -125,6 +126,39 @@ def test_a_card_is_one_link_and_a_place_with_places_inside_offers_its_photos_on_
     expect(page.get_by_test_id('places-trail')).to_contain_text('Spain')
     page.get_by_test_id('place-trail-photos').click()
     expect(page).to_have_url(re.compile(r'search\?place=country%3AES$'))
+
+
+def test_the_landmarks_of_a_place_are_a_second_list_that_opens_photos(stub, page, app_url):
+    seen = _places(stub, page, app_url, '?in=country%3APT~Portugal')
+    page.get_by_role('radio', name='Landmarks').click()
+    expect(page).to_have_url(re.compile(r'places\?in=country%3APT~Portugal&list=landmarks$'))
+    expect(_cards(page)).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
+    assert seen[-1]['level'] == ['point'] and seen[-1]['parent'] == ['country:PT']
+    expect(page.get_by_text('2 landmarks')).to_be_visible()
+    belem = _cards(page).filter(has_text='Belem Tower')
+    expect(belem).to_contain_text('40 photos')
+    expect(belem).to_have_attribute('aria-label', re.compile(r'^Show photos in Belem Tower'))
+    belem.get_by_test_id('place-open').click()
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/search\?place=point%3A08f2a1c9'))
+    assert BELEM[0].replace(':', '%3A') in page.url
+
+
+def test_the_landmark_list_goes_back_to_the_areas_of_the_same_place(stub, page, app_url):
+    seen = _places(stub, page, app_url, '?in=country%3APT~Portugal&list=landmarks')
+    expect(page.get_by_role('radio', name='Landmarks')).to_be_checked()
+    page.get_by_role('radio', name='By area').click()
+    expect(page).to_have_url(re.compile(r'places\?in=country%3APT~Portugal$'))
+    expect(_cards(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    assert seen[-1]['level'] == ['admin1']
+
+
+def test_a_place_with_no_landmarks_says_so_and_goes_back_to_its_areas(stub, page, app_url):
+    serve_places(stub)
+    serve_search(stub)
+    _go(stub, page, app_url, f'{PLACES}?in=country%3AES~Spain&list=landmarks')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('No landmarks here')
+    page.get_by_test_id('places-show-areas').click()
+    expect(_cards(page).filter(has_text='Madrid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
 def test_more_places_load_on_request(stub, page, app_url):

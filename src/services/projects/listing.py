@@ -116,9 +116,14 @@ async def fetch_page(
     sort: ProjectSort,
     cursor: str | None,
     limit: int | None,
+    member_of: int | None = None,
 ) -> tuple[list[Any], str | None, int]:
     """``(records, next_cursor, total)``. ``total`` counts every match; ``next_cursor`` is ``None`` on
     the last page and always for the item-count sort.
+
+    ``member_of`` is the person whose projects are listed (the acting person: a list never shows a
+    project the person is not a member of, an admin's included, and ``total`` counts the same set);
+    ``None`` lists every project, for the system (statement A4 reads ``ix_project_members_user``).
 
     ``total`` is counted on every page, cursor pages included: the project table is small (one row
     per project), the count shares the page's transaction, and the picker and the projects page
@@ -131,7 +136,7 @@ async def fetch_page(
     after = _after(sort, cursor)
     page_size = ITEMS_SORT_CAP if capped else min(limit or DEFAULT_LIMIT, MAX_LIMIT)
     async with deployment_tx(session, 'list projects'):
-        total = await repo.count_matching(session, statuses=statuses, q=q)
+        total = await repo.count_matching(session, statuses=statuses, q=q, member_of=member_of)
         rows = await repo.list_page(
             session,
             statuses=statuses,
@@ -139,6 +144,7 @@ async def fetch_page(
             sort=sort.keyset,
             after=after,
             limit=page_size + 1,
+            member_of=member_of,
         )
     more = len(rows) > page_size
     rows = rows[:page_size]

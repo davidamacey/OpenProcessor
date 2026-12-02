@@ -613,8 +613,9 @@ postgres_holds_data() {
     [[ -n "$vols" ]]
 }
 
-# dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the dump taken here
-# is the way back. A postgres that is running is dumped as it is. Otherwise, when the data volume
+# dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
+# (`backup now` to the default target) is the way back. With the API running it goes through the API;
+# otherwise `backup now --offline` runs it in backup-worker. A postgres that is running is used as it is. Otherwise, when the data volume
 # (or data dir) exists, postgres is started alone from the current files, dumped and put back the
 # way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
 # stop` removes it). An install with no data has no database. A failed start or dump fails the upgrade.
@@ -628,7 +629,13 @@ dump_database_before_upgrade() {
         started=1
         dc up -d --wait postgres >&2 || rc=1
     fi
-    (( rc )) || "${OP_DIR}/openprocessor" db backup >&2 || rc=1
+    if (( ! rc )); then
+        if [[ -n "$(dc ps -q api 2>/dev/null)" ]]; then
+            "${OP_DIR}/openprocessor" backup now --target local >&2 || rc=1
+        else
+            "${OP_DIR}/openprocessor" backup now --offline --target local >&2 || rc=1
+        fi
+    fi
     if (( started )); then
         if (( existed )); then dc stop postgres >&2 || rc=1; else dc rm -s -f postgres >&2 || rc=1; fi
     fi
@@ -1558,6 +1565,7 @@ PORT_DEFAULTS=(
     "TRITON_METRICS_PORT 4602 core"
     "FRAME_ENGINE_METRICS_PORT 4613 core"
     "API_PORT 4603 base"
+    "PHONE_UPLOAD_PORT 4617 base"
     "MLFLOW_PORT 4609 trainer"
     "SEGMENTER_PORT 4611 segmenter"
     "VLM_PORT 4612 vlm"
@@ -1568,6 +1576,8 @@ PORT_DEFAULTS=(
     "S3_LOCAL_PORT 4614 s3local"
     "FLOWER_PORT 4615 monitoring"
     "DOCS_PORT 4616 docs"
+    "VIDEO_ENGINE_0_METRICS_PORT 4618 video"
+    "VIDEO_ENGINE_1_METRICS_PORT 4619 video"
 )
 
 _host_ports_from_docker_ports() {
@@ -1629,6 +1639,8 @@ plan_ports() {
             monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
             s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
             docs) [[ -f "${OP_DIR}/docker-compose.docs.yml" ]] || continue ;;
+            # The video engine's image is built from a checkout, never installed from a release.
+            video) [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" ]] || continue ;;
             *) _has_tier "$tier" || continue ;;
         esac
         if [[ -n "$base" ]]; then
@@ -1799,9 +1811,11 @@ require_mobileclip_consent() {
 }
 
 # --- 7. Security: bind address and external VLM consent ---
+LINK_REACH_SENTENCE="Anyone who holds a share link you make can open it from wherever this address is reachable."
 require_bind_consent() {
     local addr="$1" reply
     is_loopback_ipv4 "$addr" && return 0
+    log_warn "$LINK_REACH_SENTENCE"
     if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
         [[ "${OP_ALLOW_PUBLIC_BIND:-0}" == 1 ]] && return 0
         die "binding to ${addr} exposes unauthenticated services; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"
@@ -2919,7 +2933,7 @@ parse_args() {
     local yes=0
 
     while [[ $# -gt 0 ]]; do
-        # shellcheck disable=SC2034 # OP_LOCAL_ONLY is read by choose_cropwright_bind (scripts/lib/cropwright_auth.sh)
+        # shellcheck disable=SC2034 # OP_LOCAL_ONLY is read by choose_cropwright_bind (scripts/lib/cropwright_access.sh)
         case "$1" in
             --dir) need_arg "$@"; OP_INSTALL_DIR="$2"; shift 2 ;;
             --project) need_arg "$@"; _OP_PROJECT_FLAG="$2"; shift 2 ;;
@@ -3482,8 +3496,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
     # shellcheck source=scripts/lib/retired_env.sh
     source "${OP_DIR}/scripts/lib/retired_env.sh"
-    # shellcheck source=scripts/lib/cropwright_auth.sh
-    source "${OP_DIR}/scripts/lib/cropwright_auth.sh"
+    # shellcheck source=scripts/lib/cropwright_access.sh
+    source "${OP_DIR}/scripts/lib/cropwright_access.sh"
     # shellcheck source=scripts/lib/data_dir.sh
     source "${OP_DIR}/scripts/lib/data_dir.sh"
     # shellcheck source=scripts/lib/bind_dirs.sh
@@ -3722,7 +3736,7 @@ do_install() {
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
     storage_write_secrets
-    for d in models data data/samples data/source db-backups; do
+    for d in models data data/samples data/source library-backup; do
         mkdir -p "${OP_DIR}/${d}"
     done
     # The model cache folders (the default ones inside the install dir, or OP_MODEL_CACHE_DIR): made
@@ -3851,6 +3865,13 @@ do_install() {
     else
         log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
     fi
+    log_step "Backup place (the default folder)"
+    if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        "${OP_DIR}/openprocessor" backup init \
+            || log_warn "backup: the default backup place was not made; run ./openprocessor backup init"
+    else
+        log_warn "backup: no backup place yet; run ./openprocessor backup init once the stack is healthy"
+    fi
     state_write
     print_summary "$(_health_host)"
     if [[ "$OP_DRY_RUN" == 1 ]]; then
@@ -3929,7 +3950,7 @@ main() {
             _OP_SCRATCH="$(mktemp -d)"
             if [[ "$DIR_STATE" != fresh ]]; then
                 tar -C "$OP_REAL_DIR" --exclude=./models --exclude=./pytorch_models --exclude=./data \
-                    --exclude=./cache --exclude=./backups --exclude=./db-backups --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
+                    --exclude=./cache --exclude=./backups --exclude=./library-backup --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
             fi
             OP_DIR="$_OP_SCRATCH"
         else

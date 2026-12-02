@@ -61,7 +61,14 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench import meaning_truth, utility_rule as ur
 from scripts.bench._eval_api import EXIT_TOO_FEW, Bar, HttpApi, Reader, exit_code, judge
 from scripts.bench.library_eval_meanings import listed_meanings, matches_of
-from scripts.bench.library_eval_utility import SEARCH_DEPTH, EvalInputError, collect
+from scripts.bench.library_eval_utility import (
+    SEARCH_DEPTH,
+    EvalInputError,
+    at_values,
+    collect,
+    split_spec,
+)
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -411,6 +418,7 @@ def build_parser() -> argparse.ArgumentParser:
     truth.add_argument('--out', type=Path, required=True)
     score = sub.add_parser('score', help='measure meanings against a truth file')
     score.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(score)
     score.add_argument('--project', required=True)
     score.add_argument('--truth', type=Path, required=True)
     score.add_argument('--profile', action='append', required=True, metavar='NAME=FILE')
@@ -426,21 +434,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     score.add_argument('--out', type=Path)
     return ap
-
-
-def _split_spec(spec: str, option: str) -> tuple[str, str]:
-    name, _, value = spec.partition('=')
-    if not name or not value:
-        raise EvalInputError(f'{option} {spec!r}: expected NAME=VALUE')
-    return name, value
-
-
-def _at_values(specs: list[str]) -> dict[str, list[float]]:
-    at: dict[str, list[float]] = {}
-    for spec in specs:
-        name, value = _split_spec(spec, '--at')
-        at.setdefault(name, []).append(float(value))
-    return at
 
 
 def _write_truth(args: argparse.Namespace) -> int:
@@ -467,17 +460,17 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
         photos = load_truth(args.truth)
         profiles: dict[str, dict[str, MeaningSpec]] = {}
         for spec in args.profile:
-            name, file = _split_spec(spec, '--profile')
+            name, file = split_spec(spec, '--profile')
             if name in profiles:
                 raise EvalInputError(f'--profile name {name!r} is used twice')
             profiles[name] = load_meanings(Path(file), args.model_key)
         names = args.meaning or sorted({c for p in photos for c in p.classes})
         report = run_score(
-            api or HttpApi(args.api, args.project),
+            api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args)),
             photos,
             profiles,
             names,
-            _at_values(args.at),
+            at_values(args.at),
             args.seed,
         )
     except EvalInputError as exc:

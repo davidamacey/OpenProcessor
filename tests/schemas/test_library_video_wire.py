@@ -37,6 +37,7 @@ EXPECTED = {
     'PlaybackQuery',
     'PlaybackRequest',
     'PlaybackPlan',
+    'MotionPlayback',
 }
 
 

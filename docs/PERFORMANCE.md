@@ -4162,7 +4162,7 @@ curl -s http://localhost:4603/health | jq .
 
 ### Integration with Prometheus/Grafana
 
-The API serves `GET /metrics` (multiprocess: every worker's `op_*` and request metrics), and
+The Python API serves `GET /metrics` on `api-py:4613` inside the stack (multiprocess: every worker's `op_*` and request metrics; the public port answers 404), and
 `monitoring/prometheus.yml` scrapes it with Triton, the workers and the exporters. Start the stack with
 `make up-monitoring`. See [monitoring/README.md](../monitoring/README.md).
 
@@ -4200,6 +4200,32 @@ Rules of the run:
 - Check the host first (`uptime`); the containers are capped at 16 cores and 64 GB each.
 - Recall is on synthetic vectors, so it describes this geometry; the real-set recall claim is in
   `docs/research/vector_index_vectorchord.md`.
+
+## Postgres measure-first rows
+
+`scripts/bench/pg_measure_first.py` times the three plain-Postgres changes of
+`docs/research/postgres_extensions_survey.md` that need no new extension, before and after, on a scratch
+copy of the 500,000-photo replica (`scripts/bench/library_build_scale_replica.py`). Statements run as the
+application role under row-level security; each row has three repetitions with the load average recorded.
+The changes are made only in the scratch database, never in the product's schema.
+
+| Row | Measures | Bar |
+|---|---|---|
+| `trigram` | place and region suggestions: no index, driven from `photo_places`, and three `gin_trgm_ops` indexes on `geo_places` (build time, size) | measurement, no bar |
+| `tile_key` | the map grid at zooms 2, 8 and 14: the product statement against a stored interleaved tile key with a covering index | p95 at most 300 ms at 500k |
+| `lz4` | `claims.payload`, `events.payload`, `media_tracks.simplified`: pglz against lz4 for write time, WAL, size and read time | measurement, no bar |
+
+```bash
+# stop the replica stack's API and workers first (CREATE DATABASE ... TEMPLATE needs an idle source);
+# the libpq variables PGHOST, PGPORT, PGUSER and PGPASSWORD (or PGPASSFILE) name the superuser
+nice -n 15 .venv/bin/python scripts/bench/pg_measure_first.py --row all \
+  --source-database openprocessor --database scratch_pgm --project bench-main \
+  --out artifacts_local/bench/pg_measure_first
+```
+
+It refuses a `--database` that does not start with `scratch_` or is the product's. Output:
+`pg_measure_first.json`, `pg_measure_first.md` and the plans in `explain/`. Adoption, if the numbers say
+so, is a card of a later chapter. Run it under the host lock and label results "replica".
 
 ---
 

@@ -42,7 +42,7 @@
       : ''}"
     aria-label="{label}, {plural(person.photo_count, 'photo')}{person.hidden
       ? ', hidden'
-      : ''}"
+      : ''}{person.pinned ? ', pinned' : ''}"
     onclick={press}
   >
     <FaceImage
@@ -66,6 +66,14 @@
       {#if person.hidden}
         <span class="mt-0.5 inline-flex items-center gap-1 text-meta text-fg-3">
           <Icon name="eye-off" size={12} />Hidden
+        </span>
+      {/if}
+      {#if person.pinned}
+        <span
+          class="mt-0.5 inline-flex items-center gap-1 text-meta text-fg-3"
+          data-testid="person-pinned"
+        >
+          <Icon name="pin" size={12} />Pinned
         </span>
       {/if}
     </span>

@@ -13,6 +13,9 @@ members = [
     "op_jobs",
     "op_local_file",
     "op_media",
+    "op_print",
+    "op_phone_core",
+    "op_phone_ffi",
     "op_server",
     "op_storage",
     "op_upload_loadgen",
@@ -44,8 +47,13 @@ http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false }
 hyper-util = { version = "=0.1.21", default-features = false }
 image = { version = "=0.25.10", default-features = false }
+img-parts = "=0.4.2"
+ipnet = "=2.12.2"
+jni = "=0.22.4"
+krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 libloading = "=0.9.1"
 libtest-mimic = "=0.8.2"
+lopdf = { version = "=0.47.0", default-features = false }
 murmur3 = "=0.5.2"
 nvml-wrapper = "=0.13.0"
 object_store = { version = "=0.14.2", default-features = false }
@@ -55,11 +63,13 @@ proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 prost = "=0.14.6"
 protox = "=0.10.0"
 rcgen = { version = "=0.14.10", default-features = false }
-regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false }
+rusqlite = { version = "=0.43.0", default-features = false }
 rustix = "=1.1.6"
 rustls = { version = "=0.23.46", default-features = false }
 rustls-platform-verifier = "=0.7.1"
+rustybuzz = "=0.20.1"
+schemars = { version = "=1.2.3", default-features = false }
 serde = "=1.0.229"
 # The one place serde_json's features are set: `float_roundtrip` on (floats parse correctly rounded,
 # as Python's json.loads does), `arbitrary_precision` and `preserve_order` never (they change how
@@ -85,8 +95,15 @@ tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false }
 turbojpeg = { version = "=1.5.1", default-features = false }
 turbojpeg-sys = { version = "=1.2.0", default-features = false }
+# The tus 1.0 client of the phone core (https://docs.rs/tus-uploader/0.1.0/); the transport is ours.
+tus-uploader = { version = "=0.1.0", default-features = false }
 unicode-general-category = "=1.1.0"
+# The phone core's foreign-function layer: proc-macro interfaces and Swift/Kotlin bindings from a built
+# library (https://mozilla.github.io/uniffi-rs/latest/). Default features stay on: `macro-scaffolding` writes the C entry points and
+# `cargo-metadata` lets the bindgen find uniffi.toml; `tokio` is set by the one member that exports async.
+uniffi = "=0.33.0"
 uuid = { version = "=1.29.3", default-features = false }
+xmp-writer = "=0.3.3"
 
 # Lint levels for every member (`[lints] workspace = true`); the clippy names are in
 # https://rust-lang.github.io/rust-clippy/stable/index.html. `unwrap` stays allowed inside

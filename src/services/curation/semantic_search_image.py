@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from src.clients.pe_encoder import _l2_normalize
-from src.clients.photo_path import PhotoPathCallError, PhotoPathError, get_photo_path_client
+from src.clients.photo_path import get_photo_path_client
+from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import current_project, current_project_id
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError

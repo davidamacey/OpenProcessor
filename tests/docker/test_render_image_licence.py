@@ -1,8 +1,10 @@
-"""The render image: FFmpeg is never a nonfree build, the packages are exact pins, and the Dockerfile
-fetches the Beat This! checkpoint against a hash.
+"""The render image: FFmpeg is the media image's one pinned GPL build and never a nonfree build, the
+extra packages are exact pins that repeat nothing the parent pins, and the Dockerfile fetches the
+Beat This! checkpoint against a hash.
 
 The first group reads the files (no Docker). The second runs ``ffmpeg -buildconf`` inside the built
-image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` names a built image (the gate's image step sets it).
+image; it is skipped until ``OP_LIBRARY_RENDER_IMAGE`` (the render image) or ``OP_MEDIA_IMAGE`` (the
+media image, which carries the same binary) names a built image (the gate's image step sets them).
 """
 
 from __future__ import annotations
@@ -17,10 +19,32 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCKERFILE = REPO_ROOT / 'docker' / 'library-render' / 'Dockerfile'
+DOCKERFILE = REPO_ROOT / 'Dockerfile'
 REQUIREMENTS = REPO_ROOT / 'docker' / 'library-render' / 'requirements.txt'
+PARENT_REQUIREMENTS = (REPO_ROOT / 'requirements.txt', REPO_ROOT / 'requirements-ml.txt')
 IMAGE = os.environ.get('OP_LIBRARY_RENDER_IMAGE')
+MEDIA_IMAGE = os.environ.get('OP_MEDIA_IMAGE')
 needs_image = pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<built image tag>')
+# The FFmpeg of the media and render images is one binary: both are checked for what it links.
+BUILT_IMAGES = pytest.mark.parametrize(
+    'image',
+    [
+        pytest.param(
+            IMAGE,
+            id='render',
+            marks=pytest.mark.skipif(not IMAGE, reason='set OP_LIBRARY_RENDER_IMAGE=<tag>'),
+        ),
+        pytest.param(
+            MEDIA_IMAGE,
+            id='media',
+            marks=pytest.mark.skipif(not MEDIA_IMAGE, reason='set OP_MEDIA_IMAGE=<tag>'),
+        ),
+    ],
+)
+# External libraries whose licence cannot ship in an AGPL image beside a GPL FFmpeg: the Fraunhofer
+# AAC library is "incompatible with the GPL" and needs --enable-nonfree to use with a GPL build
+# (https://ffmpeg.org/general.html, "Fraunhofer AAC library"). The native `aac` encoder replaces it.
+AGPL_INCOMPATIBLE = frozenset({'libfdk-aac'})
 DOCKER_TIMEOUT_S = 120
 
 
@@ -51,13 +75,39 @@ def test_a_nonfree_build_is_reported_as_nonfree() -> None:
     assert facts.libraries == ('libfdk-aac', 'libx264')
 
 
+def test_the_fraunhofer_aac_library_is_named_even_without_the_nonfree_flag() -> None:
+    """A jellyfin-ffmpeg 8.1.3-2 build configures --enable-gpl and --enable-libfdk-aac and no
+    --enable-nonfree, so the nonfree flag alone does not show it."""
+    conf = '--enable-gpl --enable-version3 --enable-libfdk-aac --enable-libx264'
+    facts = licence_facts(conf)
+    assert not facts.nonfree
+    assert AGPL_INCOMPATIBLE & set(facts.libraries) == {'libfdk-aac'}
+    assert not AGPL_INCOMPATIBLE & set(licence_facts('--enable-gpl --disable-libfdk-aac').libraries)
+
+
 def test_a_gpl_build_without_the_nonfree_flag_is_free() -> None:
     facts = licence_facts('--enable-gpl --enable-libx264 --disable-nonfree')
     assert not facts.nonfree
     assert facts.gpl
 
 
-def test_the_requirements_are_exact_pins_and_name_the_cpu_torch_set() -> None:
+def _stage(name: str) -> str:
+    """The text of one stage of the root Dockerfile, from its FROM line to the next FROM."""
+    text = DOCKERFILE.read_text(encoding='utf-8')
+    (block,) = re.findall(rf'^FROM .* AS {re.escape(name)}$(.*?)(?=^FROM |\Z)', text, re.M | re.S)
+    return block
+
+
+def _pins(path: Path) -> dict[str, str]:
+    lines = [
+        ln.split('#')[0].strip()
+        for ln in path.read_text(encoding='utf-8').splitlines()
+        if ln.split('#')[0].strip()
+    ]
+    return {name.lower(): version for name, version in (ln.split('==') for ln in lines)}
+
+
+def test_the_requirements_are_exact_pins_of_the_extras_only() -> None:
     lines = [
         ln.split('#')[0].strip()
         for ln in REQUIREMENTS.read_text(encoding='utf-8').splitlines()
@@ -66,30 +116,58 @@ def test_the_requirements_are_exact_pins_and_name_the_cpu_torch_set() -> None:
     assert lines == sorted(lines)
     for line in lines:
         assert re.fullmatch(r'[\w.-]+==[\w.+]+', line), line
-    pins = dict(line.split('==') for line in lines)
+    pins = _pins(REQUIREMENTS)
     assert pins['beat-this'] == '1.1.0'
-    versions = {pins['torch'].split('+')[0], pins['torchaudio'].split('+')[0]}
-    assert len(versions) == 1, 'torch and torchaudio must be the same release'
-    assert all(pins[name].endswith('+cpu') for name in ('torch', 'torchaudio', 'torchvision'))
+    assert pins['torchaudio'] == '2.11.1', 'the newest torchaudio; it works with every later torch'
+    assert 'torch' not in pins, 'torch comes from the ML layer the render target is built on'
 
 
-def test_the_api_requirements_lose_only_the_two_cuda_torch_pins() -> None:
-    text = DOCKERFILE.read_text(encoding='utf-8')
-    (pattern,) = re.findall(r"grep -v -E '([^']+)' api-requirements\.txt", text)
-    api = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8').splitlines()
-    dropped = sorted(re.split(r'[=\s]', ln)[0] for ln in api if re.search(pattern, ln))
-    assert dropped == ['torch', 'torchvision']
+def test_no_extras_line_repeats_a_pin_the_parent_already_holds() -> None:
+    extras = set(_pins(REQUIREMENTS))
+    for parent in PARENT_REQUIREMENTS:
+        assert not extras & set(_pins(parent)), parent.name
 
 
-def test_the_dockerfile_checks_the_checkpoint_against_a_hash_and_takes_ffmpeg_from_the_distribution() -> (
+def test_the_render_target_descends_from_the_ml_layer_and_installs_only_the_extras_under_its_freeze() -> (
     None
 ):
+    text = DOCKERFILE.read_text(encoding='utf-8')
+    assert re.search(r'^FROM ml-base AS render$', text, re.M)
+    builder = _stage('builder-render')
+    assert re.search(r'^FROM builder-ml AS builder-render$', text, re.M)
+    assert '-c /tmp/ml.freeze' in builder
+    assert '-r render-requirements.txt' in builder
+    assert 'api-requirements' not in builder, 'the API set is not installed a second time'
+    assert 'grep -v' not in builder
+
+
+def test_the_render_target_takes_the_one_pinned_jellyfin_ffmpeg_and_ships_its_gpl_text() -> None:
+    render = _stage('render')
+    assert 'COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg' in render
+    assert (
+        'COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3' in render
+    )
+    assert not re.search(r'^\s+ffmpeg \\$', render, re.M), 'no second, distribution ffmpeg'
+    assert '/usr/bin/ffmpeg' not in render
+    fetch = _stage('ffmpeg-fetch')
+    assert fetch.count('ADD --checksum=sha256:') == 2, (
+        'the build and its licence text are hash-checked'
+    )
+    assert 'jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz' in fetch
+    code = [
+        ln
+        for ln in DOCKERFILE.read_text(encoding='utf-8').splitlines()
+        if not ln.lstrip().startswith('#')
+    ]
+    assert not any('enable-nonfree' in ln for ln in code)
+
+
+def test_the_dockerfile_checks_the_checkpoint_against_a_hash() -> None:
     text = DOCKERFILE.read_text(encoding='utf-8')
     assert 'sha256sum -c -' in text
     assert re.search(r'^ARG BEAT_THIS_CHECKPOINT_SHA256=', text, re.M)
     assert 'test -n "${BEAT_THIS_CHECKPOINT_SHA256}"' in text, 'an empty hash must fail the build'
-    assert re.search(r'^\s+ffmpeg \\$', text, re.M), 'FFmpeg comes from the distribution package'
-    assert 'ln -s /usr/bin/ffmpeg /opt/ffmpeg/ffmpeg' in text
+    assert 'COPY --from=weights' in _stage('render')
 
 
 def test_the_checkpoint_hash_is_pinned_in_the_dockerfile_so_the_release_build_needs_no_argument() -> (
@@ -108,8 +186,7 @@ def test_the_checkpoint_hash_is_pinned_in_the_dockerfile_so_the_release_build_ne
 
 def test_a_checkpoint_that_does_not_match_the_hash_stops_the_build() -> None:
     """The weights stage is one RUN under ``bash -o pipefail``: a failing ``sha256sum -c`` ends it."""
-    text = DOCKERFILE.read_text(encoding='utf-8')
-    weights = text.split('AS weights', 1)[1].split('\nFROM ', 1)[0]
+    weights = _stage('weights')
     assert 'SHELL ["/bin/bash", "-o", "pipefail", "-c"]' in weights
     lines = [ln for ln in weights.split('RUN test -n', 1)[1].splitlines() if not ln.startswith('#')]
     run = '\n'.join(lines)
@@ -118,9 +195,9 @@ def test_a_checkpoint_that_does_not_match_the_hash_stops_the_build() -> None:
     assert '|| true' not in run
 
 
-def _in_image(*argv: str) -> str:
+def _in_image(*argv: str, image: str | None = None) -> str:
     done = subprocess.run(  # nosec B603 B607 - fixed docker argv
-        ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(IMAGE), *argv],
+        ['docker', 'run', '--rm', '--entrypoint', '/opt/ffmpeg/ffmpeg', str(image or IMAGE), *argv],
         capture_output=True,
         text=True,
         timeout=DOCKER_TIMEOUT_S,
@@ -136,6 +213,18 @@ def test_the_images_ffmpeg_is_not_a_nonfree_build() -> None:
     assert not facts.nonfree
     assert facts.gpl, 'libx264 is GPL: the image is documented as a GPL build'
     assert 'libx264' in facts.libraries
+
+
+@BUILT_IMAGES
+def test_the_images_ffmpeg_links_no_library_the_agpl_cannot_ship(image: str) -> None:
+    facts = licence_facts(_in_image('-hide_banner', '-buildconf', image=image))
+    assert not AGPL_INCOMPATIBLE & set(facts.libraries), sorted(
+        AGPL_INCOMPATIBLE & set(facts.libraries)
+    )
+    assert 'libfdk_aac' not in _in_image('-hide_banner', '-encoders', image=image)
+    assert re.search(r'\baac\b', _in_image('-hide_banner', '-encoders', image=image)), (
+        'the native AAC encoder is the one the remux and the render use'
+    )
 
 
 @needs_image

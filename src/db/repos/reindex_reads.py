@@ -56,6 +56,8 @@ _BOX_SELECT = (
 )
 _FRAME_SELECT = f'SELECT p.photo_key AS key, NULL::real[] AS bbox, 0 AS input_rev, {_PHOTO_COLUMNS} FROM photos p'  # nosec B608  fixed fragments
 _BOX_LIVE = 'bs.state = ANY(CAST(:states AS text[]))'
+# A video's file is never embedded as a still: its poster vector is written by its own analysis (fact 15).
+_FRAME_STILL = "p.media_kind = 'photo'"
 
 
 @dataclass(frozen=True)
@@ -99,12 +101,19 @@ def _shape(target: Target) -> tuple[str, str, str]:
     raise ValueError(msg)
 
 
+def _live(target: Target) -> list[str]:
+    """The conjuncts that keep a target's subjects to the ones that get a vector of their own."""
+    if target is Target.BOX:
+        return [_BOX_LIVE]
+    if target is Target.FRAME:
+        return [_FRAME_STILL]
+    return []
+
+
 def page_sql(target: Target, table: str, *, missing_only: bool) -> str:
     """The keyset page of a target's subjects after ``:after`` (``:limit`` rows, key order)."""
     select, key, project = _shape(target)
-    parts = [f'{project} = :project', f'{key} > :after']
-    if target is Target.BOX:
-        parts.append(_BOX_LIVE)
+    parts = [f'{project} = :project', f'{key} > :after', *_live(target)]
     if missing_only:
         parts.append(
             f'NOT EXISTS (SELECT 1 FROM {checked_table(table)} v WHERE v.subject_key = {key})'  # nosec B608
@@ -115,9 +124,7 @@ def page_sql(target: Target, table: str, *, missing_only: bool) -> str:
 def by_keys_sql(target: Target) -> str:
     """The subjects named by ``:keys`` (the sample of the verify step)."""
     select, key, project = _shape(target)
-    parts = [f'{project} = :project', f'{key} = ANY(CAST(:keys AS bigint[]))']
-    if target is Target.BOX:
-        parts.append(_BOX_LIVE)
+    parts = [f'{project} = :project', f'{key} = ANY(CAST(:keys AS bigint[]))', *_live(target)]
     return f'{select} WHERE {" AND ".join(parts)} ORDER BY {key}'  # nosec B608  fixed parts
 
 
@@ -139,6 +146,8 @@ async def page_docs(
     missing_only: bool,
 ) -> list[ReadDoc]:
     """Up to ``limit`` subjects with a key above ``after``, in key order."""
+    if target is Target.VIDEO_FRAME:
+        return []
     rows = await session.execute(
         text(page_sql(target, table, missing_only=missing_only)),
         {**_params(project_id, target), 'after': after, 'limit': limit},
@@ -150,7 +159,7 @@ async def docs_by_keys(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> list[ReadDoc]:
     """The subjects among ``keys`` that exist and would be embedded, in key order."""
-    if not keys:
+    if not keys or target is Target.VIDEO_FRAME:
         return []
     rows = await session.execute(
         text(by_keys_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}
@@ -168,13 +177,21 @@ def total_sql(target: Target) -> str:
             'AND state = ANY(CAST(:states AS text[]))'
         )
     if target is Target.FRAME:
-        return 'SELECT coalesce(sum(n), 0) FROM sum_photos_now WHERE project_id = :project'
+        # the page visits stills only: take the project's videos (``ix_library_videos_recent``) off the total
+        return (
+            'SELECT greatest(coalesce(sum(n), 0) - (SELECT count(*) FROM library_videos v '
+            'WHERE v.project_id = :project AND v.photo_key IS NOT NULL), 0) '
+            'FROM sum_photos_now WHERE project_id = :project'
+        )
     msg = f'a space of target {target.value} is not filled from the record'
     raise ValueError(msg)
 
 
 async def count_subjects(session: AsyncSession, project_id: uuid.UUID, target: Target) -> int:
-    """How many subjects a full build of ``target`` visits (summary totals, P3)."""
+    """How many subjects a full build of ``target`` visits (summary totals, P3). A video-frame space has
+    none: the sampled frame is not kept, so its vectors are written by the analysis, never rebuilt here."""
+    if target is Target.VIDEO_FRAME:
+        return 0
     found = await session.execute(text(total_sql(target)), _params(project_id, target))
     return int(found.scalar_one())
 
@@ -239,7 +256,7 @@ async def current_revisions(
     session: AsyncSession, project_id: uuid.UUID, target: Target, keys: Sequence[int]
 ) -> dict[int, int]:
     """``{key: revision now}`` of the subjects among ``keys`` that still exist."""
-    if not keys:
+    if not keys or target is Target.VIDEO_FRAME:
         return {}
     rows = await session.execute(
         text(revisions_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}

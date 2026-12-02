@@ -14,9 +14,15 @@ from types import SimpleNamespace
 
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
+from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
-from src.schemas.curation.library_create import LibrarySettingsPatch
+from src.domain.query_sentence_text import WORDS_DIR
+from src.schemas.curation.library_create import (
+    LibrarySettingsPatch,
+    QuestionsSetting,
+    SearchTranslation,
+)
 from src.services.library import settings
 from src.services.library.settings import TITLE_LANGUAGES
 
@@ -90,6 +96,45 @@ def test_a_setting_that_is_not_nullable_refuses_null() -> None:
     assert raised.value.status_code == 422
 
 
+def test_the_search_language_settings_have_their_defaults() -> None:
+    values = settings.values_of({})
+    assert values.search_languages == ('es', 'fr', 'de', 'pt', 'zh')
+    assert values.search_translation == 'local'
+    assert settings.values_of({'search_languages': ['fr']}).search_languages == ('fr',)
+
+
+def test_the_search_language_options_are_the_words_files_but_english() -> None:
+    options = settings.search_language_options()
+    assert options == ['de', 'es', 'fr', 'pt', 'zh']
+    assert set(options) | {'en'} == {p.stem for p in WORDS_DIR.glob('*.json')}
+    assert TITLE_LANGUAGES == ('en',)
+
+
+def test_a_patch_stores_the_chosen_languages_and_the_translation_choice() -> None:
+    out = settings.patched({}, _patch(search_languages=['es', 'zh'], search_translation='off'))
+    assert out == {'search_languages': ['es', 'zh'], 'search_translation': 'off'}
+    assert settings.patched({}, _patch(search_languages=[]))['search_languages'] == []
+
+
+@pytest.mark.parametrize('languages', [['xx'], ['es', 'es'], ['en']])
+def test_an_unknown_or_repeated_language_is_refused_422_with_the_options(
+    languages: list[str],
+) -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        settings.patched({}, _patch(search_languages=languages))
+    assert raised.value.status_code == 422
+    assert raised.value.detail['valid_ids'] == settings.search_language_options()
+
+
+def test_a_translation_choice_outside_the_three_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        _patch(search_translation='everywhere')
+
+
+def test_the_translation_choice_is_the_questions_type_not_a_second_literal() -> None:
+    assert SearchTranslation is QuestionsSetting
+
+
 def _reaches_settings_row(tree: ast.Module) -> bool:
     """Whether a module imports the settings repository or the ``ProjectSettings`` model: the only
     ways to hold a row whose ``library`` field is the column."""
@@ -139,7 +184,7 @@ def writes(monkeypatch: pytest.MonkeyPatch):
     async def clear_descriptions(session: object, project: object) -> None:
         log.append(('clear', project))
 
-    async def wire(session: object, values: object) -> object:
+    async def wire(session: object, values: object, **_served: object) -> object:
         return values
 
     monkeypatch.setattr(settings, 'project_tx', project_tx)

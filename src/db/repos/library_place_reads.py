@@ -7,7 +7,8 @@ first, ties by key, a keyset cursor on ``(n, key)`` (never ``OFFSET``); ``count(
 groups once, before the cursor cuts them. The cover is the photo most recently added to the group
 (``max(photo_key)``, one aggregate, no sort inside it). The first-level names come from ``geo_places``
 by ``(country_code, admin1_code)`` for the page's groups only (a hash join over the shared table of
-about 237,000 rows: that table has no index on the pair).
+about 237,000 rows: that table has no index on the pair). A ``point`` group (``pp.point_gers_id``) takes its
+name from ``geo_points`` by its unique stable id (``uq_geo_points_gers_id``) for the page's groups only.
 """
 
 from __future__ import annotations
@@ -15,15 +16,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import ARRAY, Text, bindparam, text
+from sqlalchemy import ARRAY, UUID, BigInteger, Text, bindparam, text
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-Level = Literal['country', 'admin1', 'locality']
+Level = Literal['country', 'admin1', 'locality', 'point']
 
 _GROUPS: dict[str, tuple[str, str, str]] = {
     # level: (key expression, group columns, test)
@@ -38,6 +40,11 @@ _GROUPS: dict[str, tuple[str, str, str]] = {
         'pp.geonames_id',
         'pp.geonames_id IS NOT NULL',
     ),
+    'point': (
+        "'point:' || pp.point_gers_id::text",
+        'pp.point_gers_id',
+        'pp.point_gers_id IS NOT NULL',
+    ),
 }
 _PARENT_TESTS = {
     'country': 'pp.country_code = :place_country',
@@ -49,6 +56,21 @@ _ADMIN1_NAMES = text(
     'AS t(country, code) ON g.country_code = t.country AND g.admin1_code = t.code '
     'WHERE g.admin1_name IS NOT NULL ORDER BY g.country_code, g.admin1_code, g.geonames_id'
 ).bindparams(bindparam('countries', type_=ARRAY(Text())), bindparam('codes', type_=ARRAY(Text())))
+
+
+_POINT_NAMES = text('SELECT gers_id, name FROM geo_points WHERE gers_id = ANY(:ids)').bindparams(
+    bindparam('ids', type_=ARRAY(UUID(as_uuid=True)))
+)
+
+
+PHOTO_TOWNS_SQL = text(
+    'SELECT pp.photo_key, pp.locality FROM photo_places pp '
+    'WHERE pp.photo_key = ANY(:keys) AND pp.project_id = :project AND pp.locality IS NOT NULL'
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())), bindparam('project', type_=UUID(as_uuid=True))
+)
+"""Statement P8, the town of each photo of a set: the primary key of ``photo_places`` (``photo_key``). The town's
+name is the row's own ``locality``, the same text :func:`places_sql` names a town group by, so nothing is joined."""
 
 
 @dataclass(frozen=True)
@@ -117,4 +139,34 @@ async def admin1_names(
     return {(r.country_code, r.admin1_code): r.admin1_name for r in rows}
 
 
-__all__ = ['Level', 'PlaceGroup', 'admin1_names', 'place_groups', 'places_sql']
+async def point_names(session: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """The landmark name of each stable id the loaded ``geo_points`` still holds (unique index lookup)."""
+    if not ids:
+        return {}
+    rows = await session.execute(_POINT_NAMES, {'ids': sorted(set(ids))})
+    return {r.gers_id: r.name for r in rows}
+
+
+async def photo_towns(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """The town of each photo of ``photo_keys`` that has one, in one statement for the whole set (a
+    caption's place; a photo with no town is absent)."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(
+        PHOTO_TOWNS_SQL, {'keys': sorted(set(photo_keys)), 'project': project}
+    )
+    return {int(r.photo_key): str(r.locality) for r in rows}
+
+
+__all__ = [
+    'PHOTO_TOWNS_SQL',
+    'Level',
+    'PlaceGroup',
+    'admin1_names',
+    'photo_towns',
+    'place_groups',
+    'places_sql',
+    'point_names',
+]

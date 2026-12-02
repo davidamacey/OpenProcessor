@@ -1,8 +1,9 @@
 """``export/build_pe_trt.sh`` (``make pe-build-trt``) never ships an FP32 engine silently (#277).
 
-The FP16 bake or the FP16 trtexec build failing is a hard failure unless the caller
+The FP16 bake or the FP16 plan build failing is a hard failure unless the caller
 says ``ALLOW_FP32=1``; the uint8 input prefix is always applied; stubs stand in for
-python and trtexec so no GPU is needed.
+python and the plan builder (``export/build_pe_engine.py`` in the export image) so no GPU is
+needed.
 """
 
 from __future__ import annotations
@@ -35,10 +36,10 @@ case "$name" in
 esac
 """
 
-TRTEXEC_STUB = """#!/bin/bash
-echo "trtexec $*" >> "$STUB_LOG"
+BUILD_STUB = """#!/bin/bash
+echo "build $*" >> "$STUB_LOG"
 onnx=""
-for a in "$@"; do case "$a" in --onnx=*) onnx="${a#--onnx=}";; --saveEngine=*) plan="${a#--saveEngine=}";; esac; done
+while [ $# -gt 0 ]; do case "$1" in --onnx) onnx="$2";; --plan) plan="$2";; esac; shift; done
 if [ "${STUB_TRT:-ok}" = "fp16_fails" ] && grep -q FP16MARK "$onnx"; then exit 1; fi
 echo plan > "$plan"
 """
@@ -49,8 +50,8 @@ def _run(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], 
     onnx.write_text('FP32')
     py = tmp_path / 'py'
     py.write_text(PY_STUB)
-    trt = tmp_path / 'trtexec'
-    trt.write_text(TRTEXEC_STUB)
+    trt = tmp_path / 'build_pe_engine'
+    trt.write_text(BUILD_STUB)
     py.chmod(0o755)
     trt.chmod(0o755)
     log = tmp_path / 'calls.log'
@@ -60,7 +61,7 @@ def _run(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], 
         'ONNX_PATH': str(onnx),
         'MODELS_DIRS': str(tmp_path / 'models'),
         'PYTHON': str(py),
-        'TRTEXEC': str(trt),
+        'PE_BUILD': str(trt),
         'STUB_LOG': str(log),
         **env,
     }
@@ -83,9 +84,7 @@ def test_fp16_trtexec_failure_fails_loudly_and_installs_nothing(tmp_path: Path) 
     assert done.returncode != 0
     assert 'FP16' in done.stderr
     assert 'ALLOW_FP32=1' in done.stderr
-    assert (
-        calls.count('\ntrtexec ') + calls.startswith('trtexec ') == 1
-    )  # no silent second, FP32 build
+    assert calls.count('\nbuild ') + calls.startswith('build ') == 1  # no silent second, FP32 build
     assert not (tmp_path / 'models/pe_image_encoder/1/model.plan').exists()
 
 
@@ -100,7 +99,7 @@ def test_uint8_prefix_failure_fails_loudly(tmp_path: Path) -> None:
     done, calls = _run(tmp_path, STUB_U8='fail')
     assert done.returncode != 0
     assert 'uint8' in done.stderr
-    assert 'trtexec ' not in calls
+    assert 'build ' not in calls
 
 
 @pytest.mark.parametrize('extra', [{'STUB_TRT': 'fp16_fails'}, {'STUB_BAKE': 'fp32'}])
@@ -138,10 +137,90 @@ def test_the_crop_build_refuses_another_size_before_building(tmp_path: Path, bad
     done, calls = _crop_run(tmp_path, PE_CROP_SIZE=bad)
     assert done.returncode == 2
     assert 'PE_CROP_SIZE must be 224 or 336' in done.stderr
-    assert 'trtexec ' not in calls
+    assert 'build ' not in calls
 
 
 def test_the_frame_build_ignores_pe_crop_size(tmp_path: Path) -> None:
     done, calls = _run(tmp_path, PE_CROP_SIZE='300')
     assert done.returncode == 0, done.stderr
     assert 'x3x336x336' in calls
+
+
+DOCKER_STUB = """#!/bin/bash
+echo "API_GPU_ID=${API_GPU_ID-unset} docker $*" >> "$STUB_LOG"
+for a in "$@"; do case "$a" in --plan) next=1; continue;; esac
+  if [ "${next:-0}" = 1 ]; then plan="$a"; next=0; fi; done
+[ -n "${plan:-}" ] && echo plan > "$STUB_MODELS/$(basename "$plan")"
+exit 0
+"""
+
+
+def _docker_run(tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], str]:
+    """No PE_BUILD: the script reaches the builder through `docker compose run ... model-export`."""
+    onnx = tmp_path / 'pe_image_encoder.onnx'
+    onnx.write_text('FP32')
+    py = tmp_path / 'py'
+    py.write_text(PY_STUB)
+    py.chmod(0o755)
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    docker = bindir / 'docker'
+    docker.write_text(DOCKER_STUB)
+    docker.chmod(0o755)
+    models = tmp_path / 'models'
+    models.mkdir()
+    log = tmp_path / 'calls.log'
+    log.touch()
+    full = {
+        **os.environ,
+        'PATH': f'{bindir}:{os.environ["PATH"]}',
+        'ONNX_PATH': str(onnx),
+        'MODELS_DIRS': str(models),
+        'PYTHON': str(py),
+        'STUB_LOG': str(log),
+        'STUB_MODELS': str(models),
+        **env,
+    }
+    full.pop('PE_BUILD', None)
+    done = subprocess.run(
+        ['bash', str(SCRIPT)], env=full, capture_output=True, text=True, check=False
+    )
+    return done, log.read_text()
+
+
+def test_the_default_build_runs_in_the_export_image_on_the_triton_card(tmp_path: Path) -> None:
+    done, calls = _docker_run(tmp_path, TRITON_GPU_ID='1,2')
+    assert done.returncode == 0, done.stderr
+    line = next(c for c in calls.splitlines() if 'docker' in c)
+    assert line.startswith('API_GPU_ID=1 docker compose run --rm --no-deps -T model-export ')
+    assert 'python /app/export/build_pe_engine.py' in line
+    assert (
+        '--onnx /app/models/pe_image_encoder.onnx --plan /app/models/pe_image_encoder.plan' in line
+    )
+    assert '--min-shapes images:1x3x336x336 --opt-shapes images:8x3x336x336' in line
+    assert '--max-shapes images:32x3x336x336 --workspace-gb 8' in line
+    assert 'triton-server' not in calls
+    assert (tmp_path / 'models/pe_image_encoder/1/model.plan').exists()
+    assert not (tmp_path / 'models/pe_image_encoder.onnx').exists()  # the staging copy is cleaned
+
+
+def test_the_default_build_uses_card_zero_without_a_triton_card_setting(tmp_path: Path) -> None:
+    done, calls = _docker_run(tmp_path, TRITON_GPU_ID='')
+    assert done.returncode == 0, done.stderr
+    assert 'API_GPU_ID=0 docker compose run' in calls
+
+
+@pytest.mark.parametrize('target', ['pe-build-trt', 'pe-build-crop-trt'])
+def test_the_make_targets_pass_the_triton_card_and_name_no_triton_build(target: str) -> None:
+    done = subprocess.run(
+        ['make', '-n', target, 'TRITON_GPU_ID=1,2'],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert 'TRITON_GPU_ID=1,2' in done.stdout
+    assert 'bash export/build_pe_trt.sh' in done.stdout
+    assert 'trtexec' not in done.stdout
+    assert 'triton-server' not in done.stdout

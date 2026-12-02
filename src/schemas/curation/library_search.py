@@ -24,6 +24,8 @@ from src.schemas.curation.library_organise import (
     sample,
 )
 from src.schemas.curation.library_today import CollectionHit
+from src.schemas.curation.library_video_analysis import VideoMoment
+from src.schemas.curation.wire_base import examples
 
 
 SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
@@ -34,9 +36,23 @@ class SearchQuery(LibraryFilter, SearchTerms, PageQuery):
 
 
 class SearchTile(PhotoTile):
-    model_config = example(**sample(PhotoTile), score=0.41)
+    model_config = examples(
+        {**sample(PhotoTile), 'score': 0.41, 'moment': None},
+        {
+            **sample(PhotoTile),
+            'media_kind': 'video',
+            'duration_s': 245.3,
+            'duration_words': '4:05',
+            'score': 0.38,
+            'moment': sample(VideoMoment),
+        },
+    )
 
     score: float
+    moment: VideoMoment | None = Field(
+        default=None,
+        description='A video hit: the best moment, where the player opens; null for a photo.',
+    )
 
 
 class LibrarySearch(CountedPage):
@@ -69,6 +85,33 @@ class SearchSuggest(LibraryResponse):
     model_config = example(items=[sample(SuggestItem)])
 
     items: list[SuggestItem]
+
+
+class ColourChoice(LibraryResponse):
+    """One colour of the `colour` filter. The names are served; none is fixed in the client."""
+
+    model_config = example(name='red', label='Red', swatch='#d32f2f')
+
+    name: str = Field(description='The value of the `colour` filter term.')
+    label: str
+    swatch: str = Field(description='A CSS colour for the chip.')
+
+
+class ColourChoices(LibraryResponse):
+    """The colours the library can be filtered by, with how many photos have none read yet
+    (photos ingested before colours were read keep none until they are ingested again)."""
+
+    model_config = example(
+        colours=[sample(ColourChoice)],
+        without_colours=1200,
+        without_colours_capped=False,
+        sentence='1,200 photos have no colours yet; ingest them again to give them some.',
+    )
+
+    colours: list[ColourChoice]
+    without_colours: int = Field(ge=0)
+    without_colours_capped: bool
+    sentence: str
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -90,6 +90,8 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'open-vocab-worker',
         'cluster-worker',
         'library-worker',
+        'backup-worker',
+        'backup-verify-db',
         'media-remux-worker',
         'media-transcode-worker',
         'library-render',
@@ -255,6 +257,22 @@ def _compose_project() -> str:
     return env_str('COMPOSE_PROJECT_NAME') or 'openprocessor'
 
 
+#: The compose service of this stack that serves a model (``vlm`` in docker-compose.yml). The one name
+#: a picture may be sent to by service name (:func:`on_this_host`); every other service is in
+#: :data:`DENIED_INTERNAL_SERVICES`.
+STACK_VLM_SERVICE = 'vlm'
+
+
+def _is_stack_vlm_name(host: str) -> bool:
+    """The model service by name, or one of its containers (``<project>-vlm-<n>``)."""
+    if host == STACK_VLM_SERVICE:
+        return True
+    return (
+        re.fullmatch(rf'{re.escape(_compose_project())}-{STACK_VLM_SERVICE}(-\d+)?', host)
+        is not None
+    )
+
+
 def _is_denied_service_name(host: str) -> bool:
     if host in DENIED_INTERNAL_SERVICES:
         return True
@@ -263,7 +281,7 @@ def _is_denied_service_name(host: str) -> bool:
     # is a container of this stack, and only the VLM service's containers are legitimate targets.
     if not host.startswith(f'{project}-'):
         return False
-    return re.fullmatch(rf'{re.escape(project)}-vlm(-\d+)?', host) is None
+    return not _is_stack_vlm_name(host)
 
 
 _DENIED_IP_CACHE: tuple[float, frozenset[str]] | None = None
@@ -403,6 +421,27 @@ def sends_images_externally(locality: Locality) -> bool:
     return locality in ('external', 'unknown')
 
 
+def on_this_host(base_url: str, locality: Locality) -> bool:
+    """Whether the endpoint runs on this host: this stack's model service (``compose`` and the host is
+    :data:`STACK_VLM_SERVICE` or its container), the Docker host (``host``) or a URL whose host is a
+    loopback literal (``127.0.0.0/8``, ``::1``, ``localhost``). A picture goes only there. ``private``
+    (another machine of the LAN, a ULA, a CGNAT node such as a Tailscale one), ``external`` and ``unknown``
+    are refused, as is a URL that is not one. A bare name that resolves to a private address is
+    ``compose`` to :func:`compute_locality`, but a LAN machine found through a search domain or mDNS looks
+    the same, so only the stack's own model service counts. A literal is judged on its own, never on a DNS
+    answer, so a name that resolves to loopback is not loopback."""
+    try:
+        host = parse_endpoint_url(base_url).host
+    except UrlSyntaxError:
+        return False
+    if locality == 'host' or (locality == 'compose' and _is_stack_vlm_name(host)):
+        return True
+    if host == 'localhost':
+        return True
+    literal = _literal_ip(host)
+    return literal is not None and literal.is_loopback
+
+
 def external_warning(base_url: str, locality: Locality) -> str | None:
     if not sends_images_externally(locality):
         return None
@@ -443,6 +482,7 @@ async def aurl_denial(base_url: str) -> UrlDenial | None:
 
 __all__ = [
     'DENIED_INTERNAL_SERVICES',
+    'STACK_VLM_SERVICE',
     'Locality',
     'ParsedUrl',
     'UrlDenial',
@@ -451,6 +491,7 @@ __all__ = [
     'aurl_denial',
     'compute_locality',
     'external_warning',
+    'on_this_host',
     'parse_endpoint_url',
     'reset_policy_caches',
     'resolve_addresses',

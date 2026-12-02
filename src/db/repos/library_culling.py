@@ -68,7 +68,8 @@ async def blurry_page(
         'SELECT sg.photo_key, sg.sharpness FROM photo_signals sg '  # nosec B608  constant fragments; values are bound
         'JOIN photo_state s ON s.photo_key = sg.photo_key '
         'WHERE sg.project_id = :cul_project AND sg.sharpness IS NOT NULL '
-        f"AND sg.sharpness < CAST(:cul_blur AS real){keyset} AND s.pick = 'none'{_view(where)} "
+        f"AND sg.sharpness < CAST(:cul_blur AS real){keyset} AND s.pick = 'none' "
+        f"AND s.media_kind = 'photo'{_view(where)} "
         'ORDER BY sg.sharpness, sg.photo_key LIMIT :cul_lim'
     )
     found = await session.execute(text(sql), bound)

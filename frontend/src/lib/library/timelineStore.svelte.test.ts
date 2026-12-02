@@ -7,19 +7,9 @@ vi.mock('$lib/api_library', async () => {
 });
 import { getTimelineBuckets, getTimelinePhotos } from '$lib/api_library';
 import { TimelineStore } from '$lib/library/timelineStore.svelte';
+import { photoTile } from '$lib/test/fixtures/libraryWire';
 
-const tile = (id: string) => ({
-  image_id: id,
-  aspect: 1.5,
-  thumbhash: null,
-  thumbnail_url: `/t/${id}`,
-  taken_local: null,
-  favourite: false,
-  pick: 'none',
-  badges: [],
-  alt: id,
-  stack_size: null,
-});
+const tile = (id: string) => photoTile(id);
 const bucket = (key: string, count: number) => ({
   key,
   label: key,
@@ -136,6 +126,33 @@ describe('TimelineStore', () => {
     store.ensure('2024-05');
     expect(vi.mocked(getTimelinePhotos).mock.lastCall![0]).toMatchObject({
       class_name: ['widget'],
+    });
+  });
+});
+
+describe('TimelineStore zoom', () => {
+  it('asks for the buckets of the zoom level and starts again when it changes', async () => {
+    vi.mocked(getTimelineBuckets).mockReset();
+    vi.mocked(getTimelineBuckets).mockResolvedValue({
+      granularity: 'day',
+      buckets: [bucket('2024-05-30', 2)],
+      undated_count: 0,
+      total: 2,
+      revision: 1,
+    });
+    const store = new TimelineStore();
+    await store.show(store.filter, 'day');
+    expect(vi.mocked(getTimelineBuckets).mock.calls[0]![0]).toMatchObject({
+      granularity: 'day',
+    });
+    expect(store.buckets.map((b) => b.key)).toEqual(['2024-05-30']);
+    await store.show(store.filter, 'year');
+    expect(vi.mocked(getTimelineBuckets).mock.calls[1]![0]).toMatchObject({
+      granularity: 'year',
+    });
+    await store.refresh();
+    expect(vi.mocked(getTimelineBuckets).mock.calls[2]![0]).toMatchObject({
+      granularity: 'year',
     });
   });
 });

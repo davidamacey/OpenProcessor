@@ -15,6 +15,7 @@ use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 
 use super::Forwarder;
+use super::trusted::{TrustedFronts, TrustedSpec};
 use crate::metrics::Metrics;
 use crate::settings::Upstream;
 
@@ -38,6 +39,7 @@ fn forwarder(addr: SocketAddr) -> Forwarder {
         WAIT,
         RETRY,
         Arc::new(Metrics::new()),
+        TrustedFronts::fixed(&TrustedSpec::default()),
     )
 }
 

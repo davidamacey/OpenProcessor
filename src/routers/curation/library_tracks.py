@@ -112,13 +112,8 @@ async def _move_tracks(
     session: DbSessionDep, request: MediaTrashRequest, *, trash: bool
 ) -> MediaTrashResponse:
     try:
-        return await media_trash.move_media(
-            session,
-            current_project_id(),
-            'track',
-            request.ids,
-            trash=trash,
-            dry_run=request.dry_run,
+        return await media_trash.move_tracks(
+            session, current_project_id(), request.ids, trash=trash, dry_run=request.dry_run
         )
     except media_trash.EmbeddedTrackError as exc:
         raise api_error(

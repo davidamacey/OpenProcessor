@@ -1,9 +1,9 @@
 """Live mode of the UX audit scripts: the same three scripts against a running deployment.
 
 `collect_controls.py`, `press_controls.py` and `collect_words.py` take `--live --app-url URL`. No stub
-answers anything: the app is the deployment's own Cropwright, its login comes from
-`OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path, never the password), and
-the views are the app's routes with ids read from the deployment's own API
+answers anything: the app is the deployment's own Cropwright, the owner signs in as
+`fixtures/live_auth.py` says (`OP_LIVE_OWNER_EMAIL` with `OP_LIVE_OWNER_PASSWORD_FILE`, or a ready session
+in `OP_LIVE_SESSION_FILE`), and the views are the app's routes with ids read from the deployment's own API
 (`fixtures/live_routes.py`: library routes on a library project, the rest on a workspace project; see
 there for `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` and `OP_CROPWRIGHT_LIVE_PROJECT`).
 
@@ -61,10 +61,6 @@ def views_of(routes: list[Any]) -> list[Any]:
     ]
 
 
-def credentials() -> tuple[str, str] | None:
-    return live_auth.basic_auth()  # type: ignore[no-any-return]
-
-
 def resolve(app_url: str) -> list[Any]:
     """Every route of the app against the deployment at `app_url`."""
     return live_routes.resolve_live(app_url)  # type: ignore[no-any-return]
@@ -82,27 +78,34 @@ def guard_patterns() -> tuple[re.Pattern[str], ...]:
     return tuple(read_only_posts.load_read_only_post_patterns())
 
 
-def _origin(url: str) -> tuple[str, str]:
-    parts = urlsplit(url)
-    return parts.scheme, parts.netloc
-
-
 def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     """Refuse every write under the API prefix before it leaves the browser (each is listed in
-    `log.blocked_writes`) and answer the deployment's login. The rule is the live tier's
+    `log.blocked_writes`) and carry the owner's session cookie. The rule is the live tier's
     `guarded_page` (one list of read-only POSTs, from the contract).
 
-    This is the browser's own Fetch domain (Chrome DevTools Protocol), not `page.route` and not
-    `http_credentials`: Playwright turns the HTTP cache off for a page with either (its docs for
+    This is the browser's own Fetch domain (Chrome DevTools Protocol), not `page.route`: Playwright
+    turns the HTTP cache off for a page with a route (its docs for
     `page.route`: "Enabling routing disables http cache"), so every press that left the screen
     opened it again with the whole bundle and every thumbnail fetched, parsed and decoded from
     scratch. A request waits for the answer below, so a write that is not judged does not leave:
-    the guard fails closed. The login goes only to the app's own origin."""
+    the guard fails closed. The session cookie is bound to the app's own address."""
     patterns = guard_patterns()
-    app_origin = _origin(app_url)
-    login = credentials()
+    token = live_auth.session_cookie(app_url)
+    if token is not None:
+        page.context.add_cookies(
+            [
+                {
+                    'name': live_auth.SESSION_COOKIE,
+                    'value': token,
+                    'domain': urlsplit(app_url).hostname or 'localhost',
+                    'path': '/',
+                    'secure': True,
+                    'httpOnly': True,
+                    'sameSite': 'Lax',
+                }
+            ]
+        )
     cdp = page.context.new_cdp_session(page)
-    answered: set[str] = set()
 
     def judge(event: dict[str, Any]) -> None:
         request = event['request']
@@ -120,30 +123,10 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
             else:
                 cdp.send('Fetch.continueRequest', {'requestId': event['requestId']})
 
-    def answer_login(event: dict[str, Any]) -> None:
-        offer = (
-            login
-            if _origin(event['request']['url']) == app_origin and event['requestId'] not in answered
-            else None
-        )
-        answered.add(event['requestId'])
-        response: dict[str, Any] = (
-            {'response': 'ProvideCredentials', 'username': offer[0], 'password': offer[1]}
-            if offer is not None
-            else {'response': 'CancelAuth'}
-        )
-        with contextlib.suppress(PlaywrightError):
-            cdp.send(
-                'Fetch.continueWithAuth',
-                {'requestId': event['requestId'], 'authChallengeResponse': response},
-            )
-
     cdp.on('Fetch.requestPaused', judge)
-    cdp.on('Fetch.authRequired', answer_login)
     cdp.send(
         'Fetch.enable',
         {
-            'handleAuthRequests': login is not None,
             'patterns': [{'urlPattern': '*', 'requestStage': 'Request'}],
         },
     )

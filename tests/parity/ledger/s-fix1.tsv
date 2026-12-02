@@ -1,0 +1,2 @@
+# Lane s-fix1 (chapter S): the target-order test is named for what it checks, not for a count.
+tests/test_release_build_and_publish.py::test_one_dockerfile_builds_five_targets_in_cache_friendly_order	python: tests/test_release_build_and_publish.py::test_root_dockerfile_builds_every_target_in_cache_friendly_order

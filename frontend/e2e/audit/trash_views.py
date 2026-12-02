@@ -1,5 +1,5 @@
-"""Views of the trash's Videos and Tracks tabs (lane L-V4), on `library/collections_stub.py`.
-The page opens on Photos; each state's reveal presses the tab and waits for what the state shows.
+"""Views of the trash's Tracks tab (lane L-V4; a video is in the Photos tab), on
+`library/collections_stub.py`. The page opens on Photos; each state's reveal presses the tab and waits for what the state shows.
 Only the tab's own read waits or fails, so the Photos tab still loads first. `build()` is called by
 `states.all_views()`; it imports `states` at call time because `states` imports this module.
 """
@@ -71,6 +71,5 @@ def build() -> list[Any]:
         )
 
     return [
-        View('library-trash-videos', f'{url}/trash', tab_states('video', 'trash_videos')),
         View('library-trash-tracks', f'{url}/trash', tab_states('track', 'trash_tracks')),
     ]

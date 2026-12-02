@@ -31,7 +31,12 @@ class FaceSearchResult(SearchResult):
 
     face_id: str = Field(..., description='Unique face identifier')
     box: list[float] = Field(..., description='Face bounding box [x1, y1, x2, y2] normalized [0,1]')
-    confidence: float = Field(..., ge=0.0, le=1.0, description='Original detection confidence')
+    confidence: float | None = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        description='Original detection confidence; null for a box a person drew (no detector score)',
+    )
     person_id: str | None = Field(default=None, description='Person cluster ID if assigned')
     person_name: str | None = Field(default=None, description='Person name if known')
 

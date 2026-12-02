@@ -16,10 +16,12 @@ from typing import Any
 
 import pytest
 
-from src.clients.photo_path import PhotoPathError, SidecarWritten
+from src.clients.photo_path import SidecarWritten
+from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.library_sidecars import SidecarRow
 from src.domain.sidecar_tags import (
+    REGION_TAG,
     NotASourceKeyError,
     sidecar_key,
     sidecar_relative,
@@ -238,11 +240,13 @@ class _Ctx:
 class _Front:
     def __init__(self, fail: set[str] | None = None) -> None:
         self.calls: list[list[str]] = []
+        self.items: list[Any] = []
         self.fail = fail or set()
 
     async def sidecar(self, project_key: int, items: Any) -> list[Any]:
         assert project_key == 7
         self.calls.append([i.key for i in items])
+        self.items.extend(items)
         return [
             PhotoPathError(i.key, 'failed', 'busy')
             if i.key in self.fail
@@ -254,7 +258,7 @@ class _Front:
 @pytest.fixture
 def job_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     edited = list(range(1, 1201))  # 1,200 edited photos: lists of 512, 512, 176
-    world = SimpleNamespace(front=_Front(), edited=edited, chunks=[])
+    world = SimpleNamespace(front=_Front(), edited=edited, chunks=[], export=False)
 
     @asynccontextmanager
     async def bound(_ctx: Any):
@@ -277,9 +281,13 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def no_keywords(*_a: Any) -> dict[int, list[str]]:
         return {}
 
+    async def values(*_a: Any) -> Any:
+        return SimpleNamespace(face_regions_export=world.export)
+
     monkeypatch.setattr(sidecars, 'bound_job_project', bound)
     monkeypatch.setattr(sidecars, 'read_location_policy', policy)
     monkeypatch.setattr(sidecars, 'get_by_id', project)
+    monkeypatch.setattr(sidecars, 'read_values', values)
     monkeypatch.setattr(sidecars, 'get_photo_path_client', lambda: world.front)
     monkeypatch.setattr(sidecars.repo, 'edited_photo_keys', edited_keys)
     monkeypatch.setattr(sidecars.repo, 'sidecar_rows', rows)
@@ -334,3 +342,48 @@ async def test_a_photo_ingested_after_the_job_started_is_not_exported(
     result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': 600}))  # type: ignore[arg-type]
     assert isinstance(result, JobResult)
     assert result.result == {'written': 600, 'skipped': 0, 'failed': 0}
+
+
+@pytest.fixture
+def faces_world(job_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Photo 1 edited, photo 2 only holds a named face (stored 8 x 6, no orientation)."""
+    job_world.edited = [1]
+
+    async def named_keys(_s: Any, _p: Any, after: int, limit: int) -> list[int]:
+        return [k for k in (2,) if k > after][:limit]
+
+    async def named_faces(_s: Any, _p: Any, keys: Any) -> dict[int, Any]:
+        return {k: [('Ann, B', (0.1, 0.2, 0.3, 0.5))] for k in keys if k == 2}
+
+    async def sizes(_s: Any, _p: Any, keys: Any) -> dict[int, tuple[int, int, int]]:
+        return dict.fromkeys(keys, (8, 6, 1))
+
+    monkeypatch.setattr(sidecars.faces_repo, 'named_photo_keys', named_keys)
+    monkeypatch.setattr(sidecars.faces_repo, 'named_faces', named_faces)
+    monkeypatch.setattr(sidecars.faces_repo, 'photo_sizes', sizes)
+    return job_world
+
+
+@pytest.mark.asyncio
+async def test_with_the_export_on_a_named_face_alone_gets_a_sidecar_with_its_region_list(
+    faces_world: SimpleNamespace,
+) -> None:
+    faces_world.export = True
+    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': None}))  # type: ignore[arg-type]
+    assert isinstance(result, JobResult)
+    assert faces_world.front.calls == [['source/photos/1.jpg', 'source/photos/2.jpg']]
+    by_key = {i.key: i.tags for i in faces_world.front.items}
+    region = by_key['source/photos/2.jpg'][REGION_TAG]
+    assert region.startswith('{AppliedToDimensions={W=8,H=6,Unit=pixel},RegionList=[{Area=')
+    assert 'Name=Ann|, B' in region
+    assert REGION_TAG not in by_key['source/photos/1.jpg']
+
+
+@pytest.mark.asyncio
+async def test_with_the_export_off_no_region_is_written_and_a_named_face_alone_is_not_walked(
+    faces_world: SimpleNamespace,
+) -> None:
+    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': None}))  # type: ignore[arg-type]
+    assert isinstance(result, JobResult)
+    assert faces_world.front.calls == [['source/photos/1.jpg']]
+    assert all(REGION_TAG not in i.tags for i in faces_world.front.items)

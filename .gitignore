@@ -31,6 +31,8 @@ models/*/1/warmup/
 # PyTorch models (download via scripts)
 pytorch_models/*.pt
 pytorch_models/*.onnx
+# The video engine's exported graphs and manifest (export/video_models.py)
+pytorch_models/video/
 
 # Ultralytics cache and runs
 .ultralytics/
@@ -172,6 +174,8 @@ docker-compose.*.yml
 !docker-compose.ingest-focus.yml
 # Opt-in faces-off overlay shipped with the repo (OP_FACES_ENABLED=false).
 !docker-compose.faces-off.yml
+# Opt-in quarantine overlay shipped with the repo (opens a source folder for the front).
+!docker-compose.quarantine.yml
 # Opt-in data-directory overlay shipped with the repo (OP_DATA_DIR).
 !docker-compose.data-dir.yml
 # Installer plan §1: build:/source-mount overlay shipped with the repo
@@ -431,3 +435,6 @@ images.lock.sha256
 
 # Native engine build output (CI caches it; local builds may point CARGO_TARGET_DIR elsewhere)
 /native/target/
+
+# The phone app's generated core bindings and xcframework (phone/ios/scripts/build_core.sh)
+phone/ios/Generated/

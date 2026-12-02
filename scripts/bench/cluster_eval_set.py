@@ -47,6 +47,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench.parity_metrics import box_iou
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.cluster_eval_selection import LOW_RES_PX, SIMILAR
+from scripts.lib import api_auth
 
 
 PAGE_SIZE = 500
@@ -205,7 +206,11 @@ def build(
 
 def cmd_build(args: argparse.Namespace, *, transport: httpx.BaseTransport | None = None) -> int:
     base = scoped_url(args.api.rstrip('/'), curation_api_prefix(), args.project, '')
-    with httpx.Client(timeout=httpx.Timeout(120.0), transport=transport) as client:
+    with httpx.Client(
+        headers=api_auth.headers_for(args.api, args),
+        timeout=httpx.Timeout(120.0),
+        transport=transport,
+    ) as client:
         crops = list(fetch_crops(client, base))
     pin = json.loads(Path(args.eval_manifest).read_text()) if args.eval_manifest else None
     labels, partition, manifest = build(
@@ -232,6 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest='command', required=True)
     b = sub.add_parser('build', help='write labels, partition and manifest for one project')
     b.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(b)
     b.add_argument('--project', required=True)
     b.add_argument('--coco-gt', required=True)
     b.add_argument('--out-dir', required=True)

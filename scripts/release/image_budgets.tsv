@@ -1,0 +1,18 @@
+# Size budgets of our images, in bytes (decimal, as `docker image ls` prints), read by
+# scripts/release/image_footprint.py --budgets and by the release build.
+# key = the key of scripts/lib/image_keys.sh. parent "-": the whole image must be at most max_bytes.
+# Otherwise only the bytes the image adds over the parent image's layers count (layers shared with
+# the parent are free), so the bar follows the build graph. Bars: chapters of S (slim images) B1.
+# Only the coordinator edits a value, from a measured build; a value only goes down.
+# key	parent	max_bytes
+api	-	3000000000
+media	api	150000000
+ml	api	6500000000
+export	ml	5200000000
+trainer	ml	800000000
+library_render	ml	1200000000
+segmenter	ml	1000000000
+triton	-	8000000000
+frame_engine	-	254350000
+server	-	183190000
+cropwright	-	82150000

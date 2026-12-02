@@ -43,6 +43,11 @@
   import MemoryEditor from './MemoryEditor.svelte';
   import MemoryFacts from './MemoryFacts.svelte';
   import MemoryPlayer from './MemoryPlayer.svelte';
+  import {
+    MAKE_PRINT_LABEL,
+    openPrintCreate,
+    printSource,
+  } from '$components/library/prints/openPrintCreate';
   import RenderDialog from './RenderDialog.svelte';
   import { memoryLine } from './memoryText';
   import {
@@ -369,6 +374,15 @@
           data-testid="memory-render"
         >
           Make video
+        </Button>
+        <Button
+          class="touch:min-h-11"
+          icon="prints"
+          onclick={() =>
+            openPrintCreate(printSource({ memory_id: memory!.memory_id }), memory!.title)}
+          data-testid="memory-print"
+        >
+          {MAKE_PRINT_LABEL}
         </Button>
       {/if}
     {/snippet}

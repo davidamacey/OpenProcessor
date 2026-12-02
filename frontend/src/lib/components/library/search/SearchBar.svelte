@@ -8,6 +8,7 @@
    * highlighted option is `aria-activedescendant`).
    */
   import Button from '$components/ui/Button.svelte';
+  import AskToggle from '$components/library/search/AskToggle.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
   import type { SuggestItem } from '$contracts/ts/libraryWire';
@@ -21,8 +22,21 @@
     onsearch: (words: string) => void;
     /** A suggestion was picked. */
     onpick: (item: SuggestItem) => void;
+    /** The served `questions` setting; the question switch is drawn only when it is not `off`. */
+    questions?: string | null;
+    /** The box holds a question for the model. */
+    asking?: boolean;
+    onasking?: (on: boolean) => void;
   }
-  let { value = $bindable(), suggest, onsearch, onpick }: Props = $props();
+  let {
+    value = $bindable(),
+    suggest,
+    onsearch,
+    onpick,
+    questions = null,
+    asking = false,
+    onasking = () => {},
+  }: Props = $props();
 
   /** What each served suggestion kind is called, and its icon. */
   const KINDS: Record<string, { label: string; icon: IconName }> = {
@@ -167,6 +181,7 @@
     <p id="search-help" class="mt-1 text-meta text-fg-3">
       Words, a place, a keyword, a camera or text read in photos.
     </p>
+    <AskToggle {questions} on={asking} onchange={onasking} />
   </div>
   <Button
     type="submit"

@@ -1,0 +1,50 @@
+[package]
+name = "op_phone_ffi"
+description = "The phone core's foreign-function layer: the UniFFI interface (proc macros) that Swift and Kotlin call. The logic is in op_phone_core; nothing else is here."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# `staticlib` is what the iOS xcframework links; `cdylib` is what Android loads through JNA and what
+# the bindgen reads in library mode (https://mozilla.github.io/uniffi-rs/latest/tutorial/foreign_language_bindings.html);
+# `lib` serves the Rust tests.
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[features]
+# The two binary entry points of the bindings generator; built only when asked, so a phone build
+# never compiles the generator (the `cli` feature of uniffi).
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bin/uniffi_bindgen_swift.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+op_phone_core = { path = "../op_phone_core" }
+thiserror = { workspace = true }
+# `tokio` lets an exported `async fn` run on the runtime reqwest needs
+# (`#[uniffi::export(async_runtime = "tokio")]`).
+uniffi = { workspace = true, features = ["tokio"] }
+
+# Android only: the platform certificate verifier needs one JNI call with the app's Context before
+# any networking (`src/android.rs`; https://github.com/rustls/rustls-platform-verifier#crate-initialization).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

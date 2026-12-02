@@ -14,28 +14,13 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use op_config::formats;
 use serde_json::Value;
 
 use crate::exiftool::{ExifToolError, ExifToolPool, Tags};
 
 /// The tags a preview read asks ExifTool for: the file type and the three places a RAW keeps a JPEG.
 pub const PREVIEW_TAGS: [&str; 4] = ["FileType", "JpgFromRaw", "PreviewImage", "OtherImage"];
-
-/// The `File:FileType` values of a camera RAW (ExifTool's supported-format list). The Python
-/// candidate suffixes (`src/domain/raw_formats.py`) are these names in lower case; both are held to
-/// `contracts/json/raw_formats.json`.
-pub const RAW_FILE_TYPES: [&str; 29] = [
-    "3FR", "ARI", "ARW", "CR2", "CR3", "CRW", "DCR", "DNG", "ERF", "FFF", "GPR", "IIQ", "KDC",
-    "MEF", "MOS", "MRW", "NEF", "NRW", "ORF", "ORI", "PEF", "RAF", "RAW", "RW2", "RWL", "SR2",
-    "SRF", "SRW", "X3F",
-];
-
-/// The `File:FileType` values of a picture the engine decodes by its content. A file with a RAW
-/// name that ExifTool reads as one of these is that picture (a Raspberry Pi `.raw` is a JPEG with
-/// the sensor data appended, a phone's `.dng` can be a JPEG): it is decoded as it is and never
-/// refused as "not a RAW". TIFF is not here: a TIFF named like a RAW may hold raw sensor data
-/// the engine would turn into a wrong picture, so only a `.tif` is taken as a TIFF (by Python).
-const PICTURE_FILE_TYPES: [&str; 7] = ["BMP", "GIF", "HEIC", "HEIF", "JPEG", "PNG", "WEBP"];
 
 /// The most a read may print: a preview of up to about 96 MiB, 4/3 as base64.
 const PICTURE_MAX_OUTPUT: usize = 128 * 1024 * 1024;
@@ -122,13 +107,13 @@ pub fn pick(tags: &Tags) -> Embedded {
         .map(str::to_owned);
     if let Some(picture) = file_type
         .as_ref()
-        .filter(|t| PICTURE_FILE_TYPES.contains(&t.as_str()))
+        .filter(|t| formats::picture_file_types().contains(t))
     {
         return Embedded::Picture {
             file_type: picture.clone(),
         };
     }
-    let Some(file_type) = file_type.filter(|t| RAW_FILE_TYPES.contains(&t.as_str())) else {
+    let Some(file_type) = file_type.filter(|t| formats::raw_file_types().contains(t)) else {
         return Embedded::NotRaw {
             file_type: keys_of(tags, "FileType")
                 .find_map(|(_, v)| v.as_str())
@@ -282,7 +267,7 @@ mod tests {
     #[test]
     fn a_file_with_a_raw_name_that_is_a_picture_format_is_that_picture() {
         // A Raspberry Pi `.raw` and a phone's `.dng` are JPEGs by content (raw.pixls.us).
-        for kind in PICTURE_FILE_TYPES {
+        for kind in formats::picture_file_types() {
             let t = tags(json!({
                 "File:FileType": kind,
                 "IFD0:PreviewImage": "(Binary data 9 bytes, use -b option to extract)"
@@ -298,8 +283,8 @@ mod tests {
 
     #[test]
     fn no_file_type_is_both_a_raw_and_a_picture() {
-        for kind in PICTURE_FILE_TYPES {
-            assert!(!RAW_FILE_TYPES.contains(&kind), "{kind}");
+        for kind in formats::picture_file_types() {
+            assert!(!formats::raw_file_types().contains(kind), "{kind}");
         }
     }
 

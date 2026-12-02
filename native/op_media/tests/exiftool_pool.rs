@@ -103,12 +103,12 @@ async fn the_capture_tags_go_out_in_order_each_with_a_dash() {
     let dir = Dir::new();
     let pool = pool(&[("OP_EXIFTOOL_POOL_SIZE", "1")]).await;
     let sent = args(&pool.read(&dir.file("a.jpg"), &READ_TAGS).await.unwrap());
-    assert_eq!(sent.len(), 3 + 56 + 1);
+    assert_eq!(sent.len(), 3 + READ_TAGS.len() + 1);
     assert_eq!(
         &sent[..4],
         ["-j", "-G1", "-fast", "-ExifIFD:DateTimeOriginal"]
     );
-    assert_eq!(sent[58], "-ExifTool:Error");
+    assert_eq!(sent[3 + READ_TAGS.len() - 1], "-ExifTool:Error");
 }
 
 #[tokio::test]

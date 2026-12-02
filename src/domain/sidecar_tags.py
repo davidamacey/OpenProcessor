@@ -11,6 +11,11 @@ A date is ExifTool's ``YYYY:MM:DD HH:MM:SS`` with the offset (``+02:00``) when i
 separate offset tag, its dates carry one. Latitude and longitude are signed decimal degrees
 (ExifTool writes XMP's ``deg,min.mmN`` text and a sign becomes N/S or E/W); an altitude below sea
 level is its size with ``GPSAltitudeRef`` 1.
+
+The named faces of a photo are one structure tag, the Metadata Working Group's ``RegionInfo``
+(https://exiftool.org/TagNames/MWG.html#Regions), written in ExifTool's structure syntax
+(https://exiftool.org/struct.html#Write): ``{Field=value,List=[{...},{...}]}``. A value is escaped
+with a pipe before each of ``| , [ ] { }``, so a name with any of them is one value.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from src.domain.capture_metadata import (
     XMP_IDENTIFIER_TAG as IDENTIFIER_TAG,
     XMP_LATITUDE_TAG as LATITUDE_TAG,
     XMP_LONGITUDE_TAG as LONGITUDE_TAG,
+    XMP_REGION_INFO_TAG as REGION_TAG,
     XMP_SUBJECT_TAG as SUBJECT_TAG,
     XMP_TITLE_TAG as TITLE_TAG,
     CaptureLocation,
@@ -40,10 +46,13 @@ from src.domain.location_policy import coarse_location
 if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
 
 #: Keyword paths are ``Travel/Portugal``; the hierarchical tag joins levels with ``|``.
 KEYWORD_SEPARATOR: Final = '/'
 HIERARCHY_SEPARATOR: Final = '|'
+
+_STRUCT_SPECIALS: Final = frozenset('|,[]{}')
 
 SIDECARS_DIR: Final = 'sidecars'
 SOURCE_PREFIX: Final = 'source/'
@@ -127,6 +136,17 @@ def _keywords(paths: Iterable[str]) -> dict[str, list[str]]:
     return {SUBJECT_TAG: sorted(flat), HIERARCHY_TAG: sorted(tree)}
 
 
+def structure_value(value: Any) -> str:
+    """``value`` in ExifTool's structure syntax: a mapping is ``{key=value,...}``, a list
+    ``[item,...]`` and anything else text with each special character escaped by a pipe."""
+    if isinstance(value, dict):
+        return '{' + ','.join(f'{k}={structure_value(v)}' for k, v in value.items()) + '}'
+    if isinstance(value, list | tuple):
+        return '[' + ','.join(structure_value(v) for v in value) + ']'
+    text = f'{value:.6f}' if isinstance(value, float) else str(value)
+    return ''.join(f'|{c}' if c in _STRUCT_SPECIALS else c for c in text)
+
+
 def marker_tags(origin: str) -> dict[str, list[str]]:
     """What makes the file an OpenProcessor export: ``CreatorTool`` and an ``Identifier`` naming the
     library it came from. The reader (``capture_metadata``) keeps such a sidecar apart from a
@@ -149,13 +169,16 @@ def sidecar_tags(
     keyword_paths: Sequence[str],
     location_policy: str,
     origin: str,
+    region_info: Mapping[str, Any] | None = None,
 ) -> dict[str, list[str]]:
     """The tag values of one photo's sidecar, empty when the photo has nothing to write.
 
     ``taken_local`` and ``taken_utc`` are the served times (``photo_state``); their difference is
     the offset. ``altitude_m`` belongs to ``lat``/``lon`` and is passed only when it is the
     position's own. ``origin`` is the exporting library's public id: a sidecar that has any value
-    also names its maker and that library (:func:`marker_tags`).
+    also names its maker and that library (:func:`marker_tags`). ``region_info`` is the MWG region
+    structure of the photo's named faces (:func:`~src.domain.face_regions.export_regions`), given
+    only when the library exports face regions.
     """
     tags: dict[str, list[str]] = {}
     if taken_local is not None:
@@ -170,6 +193,8 @@ def sidecar_tags(
         if value is not None:
             tags[tag] = [value]
     tags.update(_keywords(keyword_paths))
+    if region_info:
+        tags[REGION_TAG] = [structure_value(dict(region_info))]
     return {**tags, **marker_tags(origin)} if tags else tags
 
 

@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { mountUi } from '$lib/test/mountUi';
+import type { PrintCard } from '$contracts/ts/libraryWire';
+import PrintListCard from './PrintListCard.svelte';
+
+const card = (over: Partial<PrintCard> = {}): PrintCard => ({
+  print_id: 'p1',
+  kind: 'book',
+  title: 'Summer in Lisbon',
+  state: 'draft',
+  page_count: 24,
+  cover_url: null,
+  output_status: null,
+  created_at: '2026-12-01T10:00:00Z',
+  updated_at: '2026-12-01T10:00:00Z',
+  ...over,
+});
+
+const marks = (): string =>
+  document.querySelector('[data-testid="print-card-marks"]')?.textContent ?? '';
+
+describe('PrintListCard', () => {
+  it('marks an export that is ready', () => {
+    mountUi(PrintListCard, {
+      print: card({ output_status: 'done' }),
+      kindLabel: 'Photo book',
+    });
+    expect(marks()).toContain('Export ready');
+  });
+
+  it('marks an export the server serves stale, so it is not shown as ready', () => {
+    mountUi(PrintListCard, {
+      print: card({ output_status: 'stale' }),
+      kindLabel: 'Photo book',
+    });
+    expect(marks()).toContain('Export out of date');
+    expect(marks()).not.toContain('Export ready');
+  });
+});

@@ -14,8 +14,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from conftest import api_get, skip_unless_seeded
-from fixtures import live_auth
+from conftest import _auth_headers, api_get, skip_unless_seeded
 
 
 TIMEOUT_S = 30
@@ -23,7 +22,7 @@ HEAD_BYTES = 1024
 
 
 def _get(url: str, **headers: str) -> tuple[int, Any, bytes]:
-    request = urllib.request.Request(url, headers={**live_auth.auth_headers(), **headers})
+    request = urllib.request.Request(url, headers={**_auth_headers(), **headers})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_S) as answer:
             return answer.status, answer.headers, answer.read()
@@ -35,7 +34,7 @@ def _first_video_url(live_url: str, live_library: dict[str, Any]) -> str:
     videos = api_get(live_url, live_library, '/library/videos?limit=1')['videos']
     if not videos:
         skip_unless_seeded(f'project {live_library["slug"]} has no video')
-    return f'{live_url}{live_library["prefix"]}/library/videos/{videos[0]["video_id"]}/file'
+    return f'{live_url}{live_library["prefix"]}/library/videos/{videos[0]["image_id"]}/file'
 
 
 def test_a_range_of_a_video_is_exact_and_carries_no_redirect_header(

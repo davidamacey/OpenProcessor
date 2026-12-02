@@ -31,6 +31,7 @@ from scripts.bench.suite_probes import (
 )
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
+from scripts.lib import api_auth_httpx
 
 
 if TYPE_CHECKING:
@@ -128,7 +129,11 @@ def ingest_rep(
     slug = f'{args.prefix}-{mode}-{"warm" if warmup else f"r{rep}"}-{datetime.now(UTC):%H%M%S}'
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
     hooks: dict[str, list[Any]] = {'request': [wire.on_request], 'response': [wire.on_response]}
-    with httpx.Client(timeout=httpx.Timeout(3600.0), event_hooks=hooks) as client:
+    with httpx.Client(
+        auth=api_auth_httpx.api_only(args.api_url, args),
+        timeout=httpx.Timeout(3600.0),
+        event_hooks=hooks,
+    ) as client:
         client.post(
             f'{args.api_url}{curation_api_prefix()}/projects',
             json={'slug': slug, 'display_name': slug},
@@ -136,7 +141,7 @@ def ingest_rep(
         set_embedding_mode(client, base, getattr(args, 'embedding_mode', 'all'))
         batches = chunks(files, args.batch_size)
         before_t = triton_snapshot(client, args.triton_url)
-        before_m = scrape(client, f'{args.api_url}/metrics')
+        before_m = scrape(client, args.api_metrics_url)
         cpu0 = container_cpu_s(args.project)
         started = time.monotonic()
         with (
@@ -151,7 +156,7 @@ def ingest_rep(
         wall = time.monotonic() - started
         cpu = {c: v - cpu0[c] for c, v in container_cpu_s(args.project).items()}
         after_t = triton_snapshot(client, args.triton_url)
-        after_m = scrape(client, f'{args.api_url}/metrics')
+        after_m = scrape(client, args.api_metrics_url)
         if warmup:
             client.delete(base, params={'confirm': slug}).raise_for_status()
             return {'slug': slug}

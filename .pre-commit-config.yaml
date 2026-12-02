@@ -7,12 +7,16 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # the corpus of native/frame_engine/tests/golden/formats holds exact bytes (tests hash them)
       - id: trailing-whitespace
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
       - id: end-of-file-fixer
-        exclude: ^(.*\.md|.*\.txt|src/static/docs/)
+        exclude: ^(.*\.md|.*\.txt|src/static/docs/|native/frame_engine/tests/golden/formats/)
       - id: check-yaml
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
+        # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
+        # engine checks them itself with yaml-cpp (native/video_engine/src/pipeline/config_check.cpp).
+        exclude: ^native/video_engine/(configs|tests/fixtures/configs)/.*\.yml$
       - id: check-json
       - id: check-toml
       - id: check-added-large-files
@@ -55,6 +59,15 @@ repos:
         entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
         types: [python]
         files: ^(src|scripts|docker|export)/
+
+  # The video engine's C++ and proto (native/video_engine/, CMake, not a Cargo member): clang-format
+  # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c++, c, proto]
+        files: ^native/video_engine/.*\.(cpp|hpp|h|proto)$
 
   # Dockerfile linting with hadolint
   - repo: https://github.com/hadolint/hadolint
@@ -297,12 +310,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-clippy
         name: cargo clippy -D warnings (native/)
         entry: scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       # rustdoc lints (broken links, bare URLs, bad HTML) are warnings; -D warnings makes them errors
       # (https://doc.rust-lang.org/rustdoc/lints.html). The `missing_docs` check is in clippy above.
       - id: cargo-doc
@@ -311,18 +326,21 @@ repos:
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-test
         name: cargo test (native/, no GPU, no network)
         entry: scripts/dev/native_cargo.sh cargo test --workspace --locked
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       - id: cargo-deny
         name: cargo deny licenses, bans, sources (native/)
         entry: scripts/dev/native_cargo.sh cargo deny check licenses bans sources
         language: system
         pass_filenames: false
         files: ^native/
+        exclude: ^native/video_engine/
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
         name: cargo deny advisories (native/, needs network)
@@ -331,6 +349,7 @@ repos:
         pass_filenames: false
         stages: [pre-push]
         files: ^native/
+        exclude: ^native/video_engine/
 
       - id: check-naming-leaks
         name: Ban private-company and domain-vendor naming leaks (naming sweep)
@@ -373,6 +392,14 @@ repos:
         pass_filenames: false
         files: ^(native/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements\.txt|native/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
 
+      # The linear-light rendition goldens (native/frame_engine) are held to the float64 reference.
+      - id: frame-engine-pixel-goldens-drift
+        name: linear-light rendition goldens are in sync with their float64 reference
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_pixel_goldens.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(native/frame_engine/tests/golden/linear/.*|scripts/codegen/frame_engine_pixel_goldens\.py)$
+
       # The engine's quality sums (native/frame_engine, branch `signals`) are held to numpy's
       # integers over run R5's definitions; the generator imports numpy and R5's module, so it runs
       # under the project venv when one exists.
@@ -382,6 +409,16 @@ repos:
         language: system
         pass_filenames: false
         files: ^(native/frame_engine/tests/golden/signals\.json|scripts/codegen/frame_engine_signals_goldens\.py|scripts/research/photo_quality/signals\.py)$
+
+      # The engine's colour counts (branch `signals`, output `colour_counts`) are held to the palette
+      # of src/domain/colours.py: names, prototypes, the 64-level table and the counts of seeded
+      # pictures; the generator imports numpy and the domain module, so it runs under the venv.
+      - id: colour-goldens-drift
+        name: colour goldens for the engine's colour counts are in sync with the palette
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_colour_goldens.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(native/frame_engine/tests/golden/colours\.json|scripts/codegen/frame_engine_colour_goldens\.py|scripts/codegen/frame_engine_signals_goldens\.py|src/domain/colours\.py)$
 
       # The Rust capture mapping (native/op_media) is held to the Python parse_capture and
       # apply_location_policy by cases; the generator imports the domain package (pydantic), so it
@@ -401,15 +438,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(contracts/json/derived_key_cases\.json|scripts/codegen/derived_key_cases\.py|src/domain/(derived_keys|storage_keys)\.py|src/services/detection/geometry\.py)$
-
-      # The camera RAW names: the library's candidate suffixes and the front's ExifTool file types
-      # are one list (native/op_media is held to this file by a test).
-      - id: raw-formats-drift
-        name: camera RAW names contract is in sync with the Python list
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/raw_formats_contract.py --check'
-        language: system
-        pass_filenames: false
-        files: ^(contracts/json/raw_formats\.json|scripts/codegen/raw_formats_contract\.py|src/domain/raw_formats\.py)$
 
       # The plan texts the Python client writes, for op_engine_client's plan builder: runs the
       # real ingest and reprocess plan builders, so it needs the venv's dependencies.
@@ -445,6 +473,27 @@ repos:
         language: system
         pass_filenames: false
         files: ^(contracts/json/cors_cases\.json|scripts/codegen/cors_cases\.py|src/core/cors\.py|requirements(-test)?\.txt)$
+
+      - id: csrf-cases-drift
+        name: Cross-site request cases for the Rust front are in sync with src/core/csrf.py
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/csrf_cases.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
+
+  # The Android app (chapter 17): ktlint through the Gradle plugin, the version pinned in
+  # phone/android/gradle/libs.versions.toml. detekt waits for a release built for Kotlin 2.4 (RN17 note,
+  # part B section 10); until then the compiler's warnings-as-errors and Android Lint (scripts/test.sh) stand in.
+  - repo: local
+    hooks:
+      - id: ktlint-android
+        name: ktlint (Android app)
+        entry: nice -n 19 phone/android/gradlew -p phone/android --max-workers=4 --console=plain ktlintCheck
+        language: system
+        files: ^phone/android/.*\.(kt|kts)$
+        exclude: ^phone/android/core/src/main/generated/
+        pass_filenames: false
+        require_serial: true
 
   # Commit message linting (conventional commits). Scope stays optional.
   - repo: https://github.com/compilerla/conventional-pre-commit

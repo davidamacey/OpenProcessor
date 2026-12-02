@@ -12,11 +12,13 @@
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import FilterBar from '$components/library/FilterBar.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import TimelineScrubber from '$components/library/TimelineScrubber.svelte';
+  import ZoomControl from '$components/library/ZoomControl.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -29,6 +31,7 @@
     PhotoTile as Tile,
     LibrarySelection as WireSelection,
   } from '$contracts/ts/libraryWire';
+  import { pinch } from '$lib/actions/pinch';
   import type { TimelineOrder } from '$lib/api_library';
   import { pluralTotal } from '$lib/format/count';
   import { barClearance } from '$lib/library/barClearance.svelte';
@@ -37,6 +40,13 @@
   import { GridReturn } from '$lib/library/gridReturn.svelte';
   import { LibrarySelection, type PhotoRef } from '$lib/library/librarySelection.svelte';
   import { TimelineStore } from '$lib/library/timelineStore.svelte';
+  import {
+    zoomIn,
+    zoomOf,
+    zoomOut,
+    zoomQuery,
+    type Zoom,
+  } from '$lib/library/timelineZoom';
   import { photoHref } from '$lib/library/viewerContext';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
@@ -74,13 +84,24 @@
     failedTitle,
   }: Props = $props();
 
+  const zoom = $derived(zoomOf(page.url.searchParams));
   // svelte-ignore state_referenced_locally
-  const store = new TimelineStore(filter, order);
+  const store = new TimelineStore(filter, order, zoom);
   const selection = new LibrarySelection(store);
+  // The photo that was on screen when the zoom changed: the new level scrolls back to it.
+  let keepInView: string | null = null;
   $effect(() => {
     selection.clear();
-    void store.show(filter);
+    const photo = keepInView;
+    keepInView = null;
+    void store.show(filter, zoom).then(() => photo && gridReturn.follow(photo));
   });
+  const setZoom = (next: Zoom): void => {
+    if (next === zoom) return;
+    keepInView = firstVisiblePhoto();
+    void goto(resolve(zoomQuery(page.url, next) as '/'), { reset: false });
+  };
+  const zoomName: Record<Zoom, string> = { year: 'year', month: 'month', day: 'day' };
   $effect(() => () => store.dispose());
 
   let scroller = $state<HTMLDivElement | null>(null);
@@ -100,6 +121,7 @@
   const gridReturn = new GridReturn(
     () => filter,
     () => scroller,
+    () => zoom,
   );
 
   // The viewer walks this list: its arrows and filmstrip are the neighbours in the same filter
@@ -134,6 +156,16 @@
     return el ? { id: el.dataset.imageId!, month: el.dataset.month! } : null;
   }
 
+  function firstVisiblePhoto(): string | null {
+    if (!scroller) return null;
+    const top = scroller.getBoundingClientRect().top;
+    const tiles = scroller.querySelectorAll<HTMLElement>('[data-image-id]');
+    for (const tile of tiles) {
+      if (tile.getBoundingClientRect().bottom > top) return tile.dataset.imageId ?? null;
+    }
+    return null;
+  }
+
   async function run(id: string, chosen: Act): Promise<void> {
     if (busy) return;
     const focused = focusedPhoto();
@@ -152,6 +184,20 @@
   $effect(() => {
     keyboardStore.setScope('library');
     const offs = [
+      ...(['+', 'shift++', '='] as const).map((key) =>
+        keyboardStore.register(
+          key,
+          () => setZoom(zoomIn(zoom)),
+          'library',
+          'Zoom in the timeline (year, month, day)',
+        ),
+      ),
+      keyboardStore.register(
+        '-',
+        () => setZoom(zoomOut(zoom)),
+        'library',
+        'Zoom out the timeline (day, month, year)',
+      ),
       keyboardStore.registerAction(
         'library.toggle_select',
         () => {
@@ -186,10 +232,16 @@
   });
 </script>
 
+{#snippet headerActions()}
+  {@render actions?.()}
+  <ZoomControl {zoom} onchange={setZoom} />
+{/snippet}
+
 <div class="flex h-full min-h-0 w-full max-w-page-wide flex-col" data-testid="timeline">
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       {title}
+      actions={headerActions}
       description={store.status === 'ready' && store.total > 0
         ? [
             pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),
@@ -200,7 +252,6 @@
             .filter(Boolean)
             .join(' · ')
         : undefined}
-      {actions}
     />
     <div class="md:pointer-events-none md:absolute md:inset-0">
       <LibraryBulkBar
@@ -244,7 +295,12 @@
   {:else if store.buckets.length === 0}
     <div class="px-4 md:px-gutter">{@render empty()}</div>
   {:else}
-    <div class="flex min-h-0 flex-1">
+    <div
+      class="flex min-h-0 flex-1 touch-pan-y"
+      use:pinch={{
+        onpinch: (dir) => setZoom(dir === 'in' ? zoomIn(zoom) : zoomOut(zoom)),
+      }}
+    >
       <PhotoGrid
         {store}
         bind:scroller
@@ -274,11 +330,14 @@
             variant="ghost"
             icon={on ? 'circle-check' : 'circle'}
             aria-pressed={on}
-            aria-label="{on ? 'Deselect' : 'Select'} month, all of {bucket.label}"
+            aria-label="{on ? 'Deselect' : 'Select'} {zoomName[
+              zoom
+            ]}, all of {bucket.label}"
             data-testid="select-month"
             onclick={() => selection.toggleMonth(bucket.key)}
           >
-            {on ? 'Deselect month' : 'Select month'}
+            {on ? 'Deselect' : 'Select'}
+            {zoomName[zoom]}
           </Button>
         {/snippet}
       </PhotoGrid>

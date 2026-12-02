@@ -10,10 +10,6 @@
       "path": "/live"
     },
     {
-      "method": "GET",
-      "path": "/metrics/front"
-    },
-    {
       "method": "POST",
       "path": "/curation/projects/{project}/ingest/upload"
     },

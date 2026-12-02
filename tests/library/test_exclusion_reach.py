@@ -9,17 +9,15 @@ import uuid
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 from _exclusion_worlds import _analyser, _june_first, _listed, _sql, create_person_rule
+from _playables import video_photo
 
 from src.db.session import async_session_factory, project_tx
+from src.schemas.curation.library_browse import AlbumCreate
 from src.schemas.curation.library_curate import ExclusionRuleCreate, ExclusionRulePatch
-from src.schemas.curation.library_organise import (
-    AlbumCreate,
-    LibrarySelection,
-    PageQuery,
-    TrashRequest,
-)
+from src.schemas.curation.library_organise import LibrarySelection, PageQuery, TrashRequest
 from src.schemas.curation.library_people import ForgetRequest, PeopleQuery
 from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import album_members, albums, exclusions, photo_detail, search
@@ -90,13 +88,14 @@ async def test_a_place_or_an_album_whose_photos_are_all_hidden_is_not_suggested(
 
 def _video(world: dict[str, Any], name: str, taken_local: str | None) -> str:
     capture = None if taken_local is None else json.dumps({'taken_local': taken_local})
-    (video_id,) = _sql(
-        world['pg'],
-        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture) '
-        'VALUES (%s, %s, %s, 1, %s::jsonb) RETURNING video_id',
-        world['project'], f'ck-{name}', f'v/{name}', capture,
-    )[0]  # fmt: skip
-    return str(video_id)
+    with psycopg.connect(world['pg'].conninfo('super'), autocommit=True) as conn:
+        photo_key, image_id = video_photo(conn, world['project'], f'v/{name}', 1, taken_local)
+        conn.execute(
+            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture, photo_key) '
+            'VALUES (%s, %s, %s, 1, %s::jsonb, %s)',
+            (world['project'], f'ck-{name}', f'v/{name}', capture, photo_key),
+        )
+    return str(image_id)
 
 
 async def _video_names(project: uuid.UUID) -> tuple[set[str], int | None]:

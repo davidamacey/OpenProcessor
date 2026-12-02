@@ -13,7 +13,7 @@ from fastapi import HTTPException
 
 from src.main import app
 from src.routers.curation import library_create
-from src.schemas.curation.library_create import MemoryTimeline, MemoryTimelineWrite
+from src.schemas.curation.library_timeline import MemoryTimeline, MemoryTimelineWrite
 from src.services.library import timelines
 from src.services.library.scope import require_library
 from src.services.record.human import RevisionConflictError

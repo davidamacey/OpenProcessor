@@ -77,8 +77,8 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
 
     ``photo_state`` for every photo (``taken_local`` over seven years, about 3 percent favourite,
     5 percent hidden or archived, 2 percent trashed, 60 percent located); ``photo_capture`` with a
-    camera serial on 20 percent; ``photo_places`` for the located photos; keyword and album entities
-    with their state, each photo in one to three of them; one face edge per photo; a file per photo with
+    camera serial on 20 percent and a camera model on 90; ``photo_places`` for the located photos; keyword
+    and album entities with their state, each photo in one to three of them; one face edge per photo; a file per photo with
     a SHA-256 on 10 percent; an origin in another project on 5 percent; label operations; videos;
     tracks with their points; the word-search copy of every photo.
 
@@ -103,8 +103,10 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     analyse(conn, 'photo_state')
     conn.execute(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, taken_local, exif_status, '
-        "has_location, lat, lon, camera_serial) SELECT s.photo_key, s.project_id, %s, s.taken_local, 'ok', "
-        "s.lat IS NOT NULL, s.lat, s.lon, CASE WHEN p.n %% 5 = 0 THEN 'SN' || (p.n %% 50) END "
+        'has_location, lat, lon, camera_serial, camera_make, camera_model) '
+        "SELECT s.photo_key, s.project_id, %s, s.taken_local, 'ok', s.lat IS NOT NULL, s.lat, s.lon, "
+        "CASE WHEN p.n %% 5 = 0 THEN 'SN' || (p.n %% 50) END, 'Make' || (p.n %% 4), "
+        "CASE WHEN p.n %% 10 <> 0 THEN 'Model' || (p.n %% 12) END "
         f'FROM photo_state s JOIN ({_NUMBERED}) p ON p.photo_key = s.photo_key '
         'WHERE s.project_id = %s ORDER BY s.photo_key',
         (det, project, project),
@@ -165,14 +167,14 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     )
     conn.execute(
         'INSERT INTO library_videos (project_id, content_key, path, size_bytes, source_state, '
-        'start_utc, end_utc, container, frame_rate, rotation_deg) '
+        'start_utc, end_utc, container, frame_rate, rotation_deg, photo_key) '
         "SELECT %s, 'ck-' || g, 'videos/' || g || '.mov', 1000, 'present', "
         "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' END, "
         "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' "
         "+ interval '1 minute' END, 'mov', CASE WHEN g %% 2 = 0 THEN 30 ELSE 60 END, "
-        'CASE WHEN g %% 5 = 4 THEN 90 ELSE 0 END '
-        'FROM generate_series(1, %s) AS g ORDER BY g',
-        (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS),
+        'CASE WHEN g %% 5 = 4 THEN 90 ELSE 0 END, p.photo_key '
+        f'FROM generate_series(1, %s) AS g JOIN ({_NUMBERED}) p ON p.n = g ORDER BY g',
+        (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS, project),
     )
     conn.execute(
         'INSERT INTO video_playables (project_id, video_key, mode, state, bytes, last_played_at) '
@@ -211,12 +213,13 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
 
 
 def geo_places(conn: Any) -> None:
-    """About 200,000 places on a world grid (shared reference data: no project)."""
+    """About 200,000 places on a world grid (shared reference data: no project, so a second library seeded in
+    the same database finds them there and adds none)."""
     conn.execute(
         'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, lat, lon, population, '
         "dataset_version) SELECT g, 'place-' || g, 'place-' || g, 'DE', -85 + (g %% 425) * 0.4, "
         "-179.8 + ((g / 425) %% 900) * 0.4, 1000 + g %% 5000, '1' "
-        'FROM generate_series(1, %s) AS g ORDER BY g',
+        'FROM generate_series(1, %s) AS g ORDER BY g ON CONFLICT DO NOTHING',
         (GEO_PLACES,),
     )
     analyse(conn, 'geo_places')
@@ -230,7 +233,7 @@ def geo_country_shapes(conn: Any) -> None:
         "dataset_version) SELECT g %% 250 + 1, 'DE', g / 250, 0, "
         "polygon(box(point(x, y), point(x + 0.2, y + 0.2))), '1' "
         'FROM (SELECT g, -179.8 + (g %% 1800) * 0.2 AS x, -85 + (g / 1800) * 5 AS y '
-        'FROM generate_series(0, %s) AS g) p ORDER BY g',
+        'FROM generate_series(0, %s) AS g) p ORDER BY g ON CONFLICT DO NOTHING',
         (GEO_SHAPES - 1,),
     )
     analyse(conn, 'geo_country_shapes')

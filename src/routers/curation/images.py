@@ -27,9 +27,10 @@ from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
+from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
-from src.routers.curation._derived_send import send_derived, send_stored_original
+from src.routers.curation._derived_send import protected, send_derived, send_stored_original
 from src.schemas.curation.images import CropPreviewBox
 from src.services.curation.derived_files import (
     DerivedPhoto,
@@ -65,8 +66,9 @@ router = APIRouter(
 )
 
 
-# Shared headers for image responses — 1h cache, public.
-_IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600'}
+# Shared headers for image responses: 1h cache, public, and the headers that keep an SVG original from
+# running script in this origin (a source folder's file is sent as it is, typed by its name).
+_IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600', **UNTRUSTED_FILE_HEADERS}
 
 _PadParam = Annotated[
     float,
@@ -139,14 +141,18 @@ async def image_file(
     if max_dim is None:
         kept = stored_original_key(photo)
         if kept is not None:
-            return await send_stored_original(kept, photo.image_path, _IMAGE_CACHE_HEADERS)
+            return await send_stored_original(
+                kept, photo.image_path, _IMAGE_CACHE_HEADERS, locked=photo.locked
+            )
         path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
-        return FileResponse(path, headers=_IMAGE_CACHE_HEADERS)  # a source folder read in place
+        # a source folder read in place
+        return FileResponse(path, headers=protected(_IMAGE_CACHE_HEADERS, locked=photo.locked))
     return await send_derived(
         whole_frame_store_key(photo, max_dim),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
         'image render failed',
+        locked=photo.locked,
     )
 
 
@@ -166,6 +172,7 @@ async def image_thumbnail(
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
         'thumbnail render failed',
+        locked=photo.locked,
     )
 
 
@@ -219,6 +226,7 @@ async def crop_thumbnail(
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
         'thumbnail render failed',
+        locked=photo.locked,
     )
 
 
@@ -271,12 +279,13 @@ async def crop_context_preview(
     photo, box, _stored, _item = await _crop(session, crop_id)
     headers = _preview_headers(photo.image_path, box, pad, min_side, max_side)
     if request.headers.get('if-none-match') == headers['ETag']:
-        return Response(status_code=304, headers=headers)
+        return Response(status_code=304, headers=protected(headers, locked=photo.locked))
     return await send_derived(
         crop_store_key(photo, box, pad, min_side, max_side),
         photo.image_path,
         headers,
         'preview render failed',
+        locked=photo.locked,
     )
 
 
@@ -342,12 +351,13 @@ async def crop_region_thumbnail(
 
     headers = _region_thumbnail_headers(photo.image_path, region_bbox, size)
     if request.headers.get('if-none-match') == headers['ETag']:
-        return Response(status_code=304, headers=headers)
+        return Response(status_code=304, headers=protected(headers, locked=photo.locked))
     return await send_derived(
         _thumbnail_key(photo, list(region_bbox), size, stored),
         photo.image_path,
         headers,
         'region thumbnail render failed',
+        locked=photo.locked,
     )
 
 

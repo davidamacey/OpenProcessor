@@ -14,9 +14,14 @@
 //!    outside layer 5, so a front at its limit still answers its health probe.
 //! 6. [`record::record`]: latency of the routes Rust owns.
 //!
+//! 3b. [`maintenance::apply`], inside layer 3 and so after the request id: while a restore runs,
+//!    a change (`read_only`) or everything but the health routes (`offline`) is answered 503 with
+//!    `Retry-After`; it wraps the public router before [`common`] and never the internal one.
+//!
 //! Pages: <https://docs.rs/tower-http/0.7.1/tower_http/>, <https://docs.rs/tower/0.5.3/tower/>,
 //! <https://docs.rs/axum/0.8.9/axum/middleware/index.html> (the order of `Router::layer`).
 
+pub mod maintenance;
 pub mod record;
 pub mod request_id;
 
@@ -30,7 +35,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{BoxError, Extension, Router};
 use futures_util::FutureExt;
 use http::StatusCode;
-use regex::Regex;
 use tower::ServiceBuilder;
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
@@ -38,7 +42,7 @@ use tower::load_shed::error::Overloaded;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
-use crate::cors;
+use crate::cors::{self, AllowedOrigins};
 use crate::errors::ApiError;
 use crate::metrics::Metrics;
 use crate::middleware::request_id::RequestId;
@@ -48,7 +52,7 @@ use crate::state::AppState;
 const SHED_RETRY_AFTER_S: u32 = 1;
 
 /// The layers every request passes, around the whole front: 1 to 4 above.
-pub fn common(router: Router, origins: &Regex) -> Router {
+pub fn common(router: Router, origins: &AllowedOrigins) -> Router {
     router.layer(
         ServiceBuilder::new()
             .layer(axum::middleware::from_fn(request_id::assign))

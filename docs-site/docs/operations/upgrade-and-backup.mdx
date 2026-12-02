@@ -200,8 +200,12 @@ An install recorded as 0.6.x cannot move to 0.7.0 or later in place. The install
 "this version cannot upgrade in place; export your datasets and import them" and exits before
 it pulls, backs up or stops anything. Export the datasets of the old install and import them
 into a new one. A move between two 0.6.x releases and a re-run of the same version are not
-affected. There is no downgrade of the schema: take `./openprocessor db backup` before an
-upgrade you may want to undo.
+affected. There is no downgrade of the schema: the upgrade takes a restore point first
+(`./openprocessor backup now`), so you can go back with `backup restore`.
+
+The restore point is made by the `backup` command of the install being upgraded. Every release that can
+upgrade in place (0.7.0 and later) has it; a release whose command line has no `backup` would stop at that
+step before changing anything.
 
 ## What lives where
 
@@ -232,9 +236,24 @@ recreated.
 
 ## Back up your data
 
-`./openprocessor db backup` writes a PostgreSQL dump that holds every record, vector and
-recognised text; there is no separate index to rebuild or snapshot. The volume copy below
-is the alternative. Copy volumes with the stack stopped, so the files are consistent.
+The library backup is `./openprocessor backup`. It copies the database, your decisions, training runs
+and promoted models to a place you choose, encrypted and checked, every night once you set a schedule on the
+Backup page.
+
+```bash
+./openprocessor backup init            # the default place; prints the recovery sheet
+./openprocessor backup now             # back up now
+./openprocessor backup list            # the restore points
+./openprocessor backup restore latest  # go back to a copy
+```
+
+Keep the recovery sheet, `secrets/` and `.env` somewhere off this server: without a place's password file its copies
+cannot be opened. Your photo folders are not copied unless you name them; follow the 3-2-1 rule (three copies,
+two kinds of media, one off site) for them with your own tool. Setup, adding a bucket, a new machine and what is
+and is not copied are in [Library backup](./control-plane.mdx#library-backup) and the
+[installation guide](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md).
+
+The volume copy below is the alternative. Copy volumes with the stack stopped, so the files are consistent.
 
 ```bash
 BK=~/op-backup-$(date -u +%Y%m%dT%H%M%SZ)

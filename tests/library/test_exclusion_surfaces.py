@@ -24,6 +24,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ExclusionDecision
 from src.domain.library_filter import LibraryFilterSpec
+from src.schemas.curation.library_browse import AlbumCreate
 from src.schemas.curation.library_curate import (
     ExclusionPreviewRequest,
     ExclusionRuleCreate,
@@ -31,7 +32,6 @@ from src.schemas.curation.library_curate import (
 )
 from src.schemas.curation.library_metadata import TrackQuery
 from src.schemas.curation.library_organise import (
-    AlbumCreate,
     LibrarySelection,
     NeighboursQuery,
     PageQuery,
@@ -105,6 +105,7 @@ SURFACE_CASES = {
     'people/{person_id}/photos': 'test_library_route_table: build() applies the view clauses',
     'meanings/{meaning_id}/photos': 'test_a_hidden_photo_never_comes_back_through_a_thing',
     'memories/{memory_id}/candidates': 'test_memory_add_photos: test_a_candidate_is_never_a_photo_a_person_could_not_add',
+    'prints/{print_id}/candidates': 'test_print_edits: test_the_candidates_are_the_sources_photos_not_on_the_page_read_by_the_shorter_rule, the rule itself test_memory_add_photos: test_a_candidate_is_never_a_photo_a_person_could_not_add',
     'today': 'test_a_hide_rule_leaves_the_day_and_the_album_candidates',
     'smart_albums/{smart_album_id}/candidates': 'test_a_hide_rule_leaves_the_day_and_the_album_candidates',
     'events/{event_id}/photos': 'test_library_route_table: build() applies the view clauses',

@@ -29,8 +29,6 @@ from src.schemas.curation.library_create import (
     MemoryFromPromptRequest,
     MemoryPatch,
     MemoryPhotosRemoveRequest,
-    MemoryTimeline,
-    MemoryTimelineWrite,
     MusicSuggested,
     MusicTrack,
     MusicTracks,
@@ -39,6 +37,7 @@ from src.schemas.curation.library_create import (
     RenderRequest,
     RenderStarted,
 )
+from src.schemas.curation.library_timeline import MemoryTimeline, MemoryTimelineWrite
 from src.schemas.curation.library_today import (
     MemoryCandidates,
     MemoryCandidatesQuery,
@@ -65,8 +64,8 @@ async def list_memories(session: DbSessionDep, q: Annotated[MemoriesQuery, Query
     """The memories, newest period first; `state`, `kind` and `stage` narrow the list (`stage` left out
     means the ready ones; `draft` lists what still collects photos). Each count and cover is of
     the photos the library's rules let a memory show now, and `total` counts only the memories that have
-    at least one such photo. A memory in the page is marked seen: `is_new` is what it was before this
-    call."""
+    at least one such photo. A memory in the page is marked seen (`is_new` is what it was before this
+    call) unless `mark_seen` is false."""
     try:
         return await detail.list_memories(session, current_project_id(), q)
     except CursorError as exc:

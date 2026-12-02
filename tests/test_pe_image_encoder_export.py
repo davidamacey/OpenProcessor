@@ -103,14 +103,6 @@ class TestRenderConfig:
         )
         assert 'preferred_batch_size: [ 2 ]' in out
 
-    def test_ort_platform_switches_backend_and_provenance(self) -> None:
-        out = pe_image_triton_config.render_config(
-            pe_image_triton_config.PETritonConfig(platform='onnxruntime_onnx')
-        )
-        assert 'platform: "onnxruntime_onnx"' in out
-        assert 'tensorrt_plan' not in out
-        assert 'build_pe_ort_fallback.sh' in out
-
     def test_trt_platform_points_at_the_trt_builder(self) -> None:
         out = pe_image_triton_config.render_config(pe_image_triton_config.PETritonConfig())
         assert 'build_pe_trt.sh' in out
@@ -157,16 +149,15 @@ class TestConfigValidation:
             ('output_name', ''),
             ('gpu_ids', ()),
             ('gpu_ids', (-1,)),
-            ('platform', 'openvino'),
         ],
     )
     def test_rejects_invalid_field(self, field: str, value: object) -> None:
         with pytest.raises(ValueError, match=field.split('_', maxsplit=1)[0]):
             pe_image_triton_config.PETritonConfig(**{field: value})  # type: ignore[arg-type]
 
-    def test_accepts_the_two_supported_platforms(self) -> None:
-        for platform in pe_image_constants.PLATFORMS:
-            assert pe_image_triton_config.PETritonConfig(platform=platform).platform == platform
+    def test_the_serving_form_is_not_configurable(self) -> None:
+        with pytest.raises(TypeError, match='platform'):
+            pe_image_triton_config.PETritonConfig(platform='onnxruntime_onnx')  # type: ignore[call-arg]
 
 
 # =============================================================================
@@ -178,7 +169,6 @@ class TestCli:
     def test_defaults_describe_the_reference_model(self) -> None:
         args = pe_export.build_parser().parse_args([])
         assert args.method == 'perception-models'
-        assert args.platform == 'tensorrt_plan'
         pe_export.resolve_role(args)
         assert args.triton_name == PE_IMAGE_MODEL
         assert args.max_batch == 32
@@ -248,7 +238,7 @@ class TestCli:
 
     def test_unknown_platform_is_rejected_by_argparse(self) -> None:
         with pytest.raises(SystemExit) as exc:
-            pe_export.build_parser().parse_args(['--platform', 'openvino'])
+            pe_export.build_parser().parse_args(['--platform', 'onnxruntime_onnx'])
         assert exc.value.code == 2
 
     def test_unknown_method_is_rejected_by_argparse(self) -> None:
@@ -276,14 +266,6 @@ class TestConfigOnlyMode:
         body = written.read_text()
         assert f'name: "{PE_IMAGE_MODEL}"' in body
         assert 'platform: "tensorrt_plan"' in body
-
-    def test_ort_platform_is_honored(self, tmp_path: Path) -> None:
-        rc = pe_export.main(
-            ['--config-only', '--platform', 'onnxruntime_onnx', '--models-dir', str(tmp_path)]
-        )
-        assert rc == 0
-        body = (tmp_path / PE_IMAGE_MODEL / 'config.pbtxt').read_text()
-        assert 'platform: "onnxruntime_onnx"' in body
 
     def test_rewriting_is_idempotent(self, tmp_path: Path) -> None:
         pe_export.main(['--config-only', '--models-dir', str(tmp_path)])

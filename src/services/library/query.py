@@ -21,7 +21,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import text
 
@@ -37,7 +37,6 @@ from src.db.queries.library_filter import (
     page_sql,
     summary_count_sql,
 )
-from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
 from src.db.queries.library_filter.exclusions import (
     ENABLED_RULES_SQL,
     ExclusionSql,
@@ -55,6 +54,8 @@ from src.db.queries.totals import scalar_in_budget
 from src.db.repos import (
     calendar_albums as calendar_albums_repo,
     library_people_reads,
+    library_points as points_repo,
+    library_smart_albums as smart_album_repo,
     near_dup as near_dup_repo,
     settings as settings_repo,
 )
@@ -73,6 +74,7 @@ from src.domain.library_rules import FORGOTTEN, values_of
 from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.place_keys import parse_point_key
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
@@ -88,7 +90,7 @@ from src.services.library.meanings import document as meanings_document, status 
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -101,7 +103,7 @@ SELECTION_CHUNK = 1_000
 _IDS_SORT = 'selection_ids'
 _TUPLE_FIELDS = (
     'class_name', 'place', 'geo_bbox', 'camera_model', 'lens_model', 'keyword', 'person',
-    'person_any', 'event', 'trip',
+    'person_any', 'event', 'trip', 'colour',
 )  # fmt: skip
 
 
@@ -189,6 +191,7 @@ async def library_scope(
     smart_albums: Sequence[str] = (),
     rules: Sequence[Mapping[str, Any]] = (),
     persons: Sequence[str] = (),
+    points: Sequence[str] = (),
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
@@ -198,7 +201,9 @@ async def library_scope(
     each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
     all); and the library's enabled exclusion rules (one read), each person rule's person resolved in
     that same read of merge chains, each class rule's class with the others; its current image-level
-    near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter).
+    near-duplicate run (the stacks) and the blur limit of its culling profile (the quality filter); and
+    whether the loaded places-of-interest set holds each landmark id of ``points`` and of the rules (one
+    read; a filter that names a landmark the set lacks is refused, never read as another one).
     The location policy is
     also read whenever a rule names a place, so every surface applies a place rule under the policy
     the library really has (a box is widened as the policy rounds positions). The session is inside
@@ -213,7 +218,11 @@ async def library_scope(
     stored, calendar_rows = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
     named_persons = set(persons)
-    for rule in (*rules, *(r for r in stored.values() if r is not None)):
+    named_rules = [*rules, *(r for r in stored.values() if r is not None)]
+    wanted_points = {uuid.UUID(p) for p in points} | {
+        uuid.UUID(p) for p in points_in_rules(named_rules)
+    }
+    for rule in named_rules:
         names.update(values_of(rule, 'class_name'))
         named_persons.update(v for v in values_of(rule, 'person') if v != FORGOTTEN)
     for r in exclusion_rows:
@@ -227,6 +236,7 @@ async def library_scope(
         families[name] = resolved.class_family
     person_keys = await _person_keys(session, project_id, sorted(named_persons))
     run = await near_dup_repo.current_run(session, project_id, 'image')
+    held = await points_repo.loaded_ids(session, sorted(wanted_points))
     return LibraryScope(
         location_policy=policy,
         project_id=project_id,
@@ -234,12 +244,36 @@ async def library_scope(
         smart_album_rules=stored,
         calendar_albums=await _calendar_albums(session, project_id, calendar_rows),
         person_keys=person_keys,
+        loaded_points={str(p): p in held for p in wanted_points},
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
         stack_run_id=None if run is None else run.id,
         blur_max=await culling_profile.blur_limit(session, project_id),
         hide_low_quality=values.hide_low_quality,
         today=library_settings.day_of(values),
     )
+
+
+def _point_ids(values: Iterable[str]) -> set[uuid.UUID]:
+    """The landmark ids among place keys; a malformed ``point:`` key is left out (the filter refuses it by name)."""
+    found: set[uuid.UUID] = set()
+    for value in values:
+        try:
+            point = parse_point_key(value)
+        except ValueError:
+            continue
+        if point is not None:
+            found.add(point)
+    return found
+
+
+def points_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
+    """The landmark ids (``point:<GERS id>``) a filter's ``place`` names: what :func:`library_scope` resolves."""
+    return tuple(sorted(str(p) for p in _point_ids(f.place or ())))
+
+
+def points_in_rules(rules: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The landmark ids the ``place`` conditions of valid ``rules`` name."""
+    return sorted({str(p) for r in rules for p in _point_ids(values_of(r, 'place'))})
 
 
 def persons_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
@@ -283,13 +317,13 @@ async def _stored_rules(
     found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
     calendar: dict[str, tuple[int, Mapping[str, Any]]] = {}
     if ids:
-        rows = await session.execute(
-            text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': sorted(ids)}
-        )
-        for smart_album_id, rule, kind, key in rows.all():
-            found[ids[str(smart_album_id)]] = rule
-            if kind == 'calendar_album':
-                calendar[ids[str(smart_album_id)]] = (int(key), rule)
+        for stored in await smart_album_repo.stored_rules(session, project_id, sorted(ids)):
+            found[ids[str(stored.smart_album_id)]] = stored.rule
+            if stored.kind == 'calendar_album':
+                calendar[ids[str(stored.smart_album_id)]] = (
+                    int(stored.smart_album_key),
+                    stored.rule,
+                )
     return found, calendar
 
 
@@ -545,11 +579,22 @@ async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> i
     return None if value is None else int(value)
 
 
+LockedMode = Literal['out', 'with', 'list']
+"""Which locked photos a selection reaches. ``out`` (every surface but the folder's own): a locked photo's id
+names nothing and the filter never lists one. ``with``: a named locked photo is found, so an act on it can say
+409 ``photo_locked`` and a move into the folder can leave it alone. ``list``: the folder's own selection, named
+ids found and a filter read over the locked list (a move out)."""
+
+
 async def _named_keys(
-    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[str] | None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_ids: Sequence[str] | None,
+    locked: LockedMode = 'out',
 ) -> tuple[list[int], int]:
-    """The ascending keys of the named photos of the project, whatever their visibility, in one
-    statement (``uq_photos_image_id``), and how many distinct ids named no photo of it."""
+    """The ascending keys of the named photos of the project, whatever their visibility (a locked photo
+    only as ``locked`` allows), in one statement (``uq_photos_image_id``), and how many distinct ids named no
+    photo of it."""
     if not image_ids:
         return [], 0
     wanted = set(image_ids)
@@ -560,7 +605,9 @@ async def _named_keys(
         except WireIdError:
             continue
         well_formed.append(image_id)
-    found = await photo_keys_by_image_id(session, project_id, well_formed)
+    found = await photo_keys_by_image_id(
+        session, project_id, well_formed, with_locked=locked != 'out'
+    )
     return sorted(found.values()), len(wanted) - len(found)
 
 
@@ -572,10 +619,15 @@ def project_of(scope: FilterScope) -> uuid.UUID:
     return scope.project_id
 
 
-def _filter_spec(selection: LibrarySelection, watermark: int | None) -> ListSpec | None:
+def _filter_spec(
+    selection: LibrarySelection, watermark: int | None, locked: LockedMode = 'out'
+) -> ListSpec | None:
     if selection.filter is None:
         return None
-    return ListSpec(spec_of(selection.filter), 'taken', buckets_of(selection.buckets), watermark)
+    spec = spec_of(selection.filter)
+    if locked == 'list':
+        spec = dataclasses.replace(spec, visibility='locked')
+    return ListSpec(spec, 'taken', buckets_of(selection.buckets), watermark)
 
 
 def _resume_point(after: str | None, sort: SortSpec) -> tuple[int | None, Any]:
@@ -600,6 +652,7 @@ async def resolve_selection(
     *,
     watermark: int | None = None,
     after: str | None = None,
+    locked: LockedMode = 'out',
 ) -> AsyncIterator[SelectionChunk]:
     """The photo keys of ``selection`` in chunks of at most :data:`SELECTION_CHUNK`, ascending
     (:func:`resolve_spec` of the wire selection's own parts).
@@ -610,7 +663,12 @@ async def resolve_selection(
         ValueError: a malformed filter value or bucket (400).
     """
     async for chunk in resolve_spec(
-        session, scope, selection.image_ids, _filter_spec(selection, watermark), after=after
+        session,
+        scope,
+        selection.image_ids,
+        _filter_spec(selection, watermark, locked),
+        after=after,
+        locked=locked,
     ):
         yield chunk
 
@@ -622,6 +680,7 @@ async def resolve_spec(
     spec: ListSpec | None,
     *,
     after: str | None = None,
+    locked: LockedMode = 'out',
 ) -> AsyncIterator[SelectionChunk]:
     """The photo keys of the named ``image_ids`` and of the list ``spec`` (either may be absent), in
     chunks of at most :data:`SELECTION_CHUNK`, ascending.
@@ -643,7 +702,7 @@ async def resolve_spec(
     built = None if spec is None else build(scope, spec)
     taken_sort = ORDERS['taken'].sort
     last_named, state = _resume_point(after, taken_sort)
-    named, missing = await _named_keys(session, project_of(scope), image_ids)
+    named, missing = await _named_keys(session, project_of(scope), image_ids, locked)
     named_set = set(named)
     if state is None:
         rest = [k for k in named if last_named is None or k > last_named]
@@ -678,6 +737,7 @@ async def count_selection(
     selection: LibrarySelection,
     *,
     cap: int | None = None,
+    locked: LockedMode = 'out',
 ) -> Total:
     """How many photos ``selection`` names, the same set :func:`resolve_selection` yields: exact,
     or counted to ``cap`` (``capped`` when more match; lane L-A1 asks ``cap=201`` to choose the
@@ -688,7 +748,12 @@ async def count_selection(
         ValueError: a malformed filter value or bucket (400).
     """
     return await count_spec(
-        session, scope, selection.image_ids, _filter_spec(selection, None), cap=cap
+        session,
+        scope,
+        selection.image_ids,
+        _filter_spec(selection, None, locked),
+        cap=cap,
+        locked=locked,
     )
 
 
@@ -699,10 +764,11 @@ async def count_spec(
     spec: ListSpec | None,
     *,
     cap: int | None = None,
+    locked: LockedMode = 'out',
 ) -> Total:
     """:func:`count_selection` of the named ``image_ids`` and the list ``spec``, the same set
     :func:`resolve_spec` yields."""
-    named, _missing = await _named_keys(session, project_of(scope), image_ids)
+    named, _missing = await _named_keys(session, project_of(scope), image_ids, locked)
     if cap is not None and len(named) > cap:
         return Total.of_count(len(named), cap)
     if spec is None:
@@ -728,6 +794,7 @@ __all__ = [
     'BuiltList',
     'HiddenList',
     'ListSpec',
+    'LockedMode',
     'Page',
     'SelectionChunk',
     'buckets_of',

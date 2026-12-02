@@ -70,7 +70,7 @@ services:
 
   # The control-plane Python services use the same image as api-py. Celery does not hot-reload: after
   # editing ./src or ./scripts, `docker compose -p <name> restart jobs-worker` (likewise
-  # interactive-worker, periodic-worker, open-vocab-worker, jobs-beat, flower; db-migrate runs again on `up`).
+  # interactive-worker, periodic-worker, backup-worker, open-vocab-worker, jobs-beat, flower; db-migrate runs again on `up`).
   db-migrate:
     build: *root-build
     volumes:
@@ -91,6 +91,12 @@ services:
       - ./scripts:/app/scripts:ro
 
   periodic-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  backup-worker:
     build: *root-build
     volumes:
       - ./src:/app/src:ro
@@ -133,12 +139,19 @@ services:
       - ./src:/app/src:ro
       - ./scripts:/app/scripts:ro
 
-  # The render worker's image builds from its own Dockerfile (it pins the Beat This! checkpoint hash);
-  # src is mounted for hot reload as in the other workers.
+  media-analyse-worker:
+    build: *root-build
+    volumes:
+      - ./src:/app/src:ro
+      - ./scripts:/app/scripts:ro
+
+  # The render worker is the `render` target of the root Dockerfile (it pins the Beat This! checkpoint
+  # hash); src is mounted for hot reload as in the other workers.
   library-render:
     build:
       context: .
-      dockerfile: docker/library-render/Dockerfile
+      dockerfile: Dockerfile
+      target: render
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     volumes:
@@ -224,7 +237,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: evaluator
+      target: ml
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
+    volumes:
+      - ./scripts:/app/scripts:ro
+      - ./src:/app/src:ro
+
+  curation-probe-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: ml
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     volumes:
@@ -233,8 +257,11 @@ services:
 
   segmenter:
     build:
-      context: docker/segmenter
+      context: .
       dockerfile: Dockerfile
+      target: segmenter
+      args:
+        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 
   frame-engine:
     build:
@@ -245,10 +272,20 @@ services:
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 
+  # One image for both video engines (video-engine-1 uses the tag this build makes).
+  video-engine-0:
+    build:
+      context: docker/video-engine
+      dockerfile: Dockerfile
+      target: runtime
+      additional_contexts:
+        engine_src: ./native/video_engine
+
   curation-trainer:
     build:
       context: .
-      dockerfile: docker/trainer/Dockerfile
+      dockerfile: Dockerfile
+      target: trainer
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
 

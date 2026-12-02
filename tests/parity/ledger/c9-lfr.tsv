@@ -1,0 +1,2 @@
+# Lane L-FR (chapter 9): the parser stamp moved to capture@3 (named face regions), so its test is renamed.
+tests/domain/test_capture_metadata.py::test_the_parser_stamp_is_version_two_and_keys_are_family_one	python: tests/domain/test_capture_metadata.py::test_the_parser_stamp_is_version_four_and_keys_are_family_one

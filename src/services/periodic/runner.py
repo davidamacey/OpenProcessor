@@ -17,6 +17,7 @@ failure is on the task, not only in a log line.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -30,9 +31,10 @@ from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import current_async_engine, get_sync_engine, run_with_tick_engine
 from src.db.repos import projects as projects_repo
-from src.db.session import async_session_factory, sync_deployment_tx
+from src.db.session import async_session_factory, sync_deployment_tx, system_actor
 from src.services.jobs.service import start_job
 from src.services.projects.records import record_from_row
+from src.utils.maintenance_state import tick_held
 
 
 if TYPE_CHECKING:
@@ -70,8 +72,10 @@ class PeriodicTickError(RuntimeError):
 
 
 def read_tick_projects() -> list[TickProject]:
-    """Every ``active`` project that is not paused, sorted by slug (sync; call off the loop)."""
+    """Every ``active`` project that is not paused, sorted by slug (sync; call off the loop). Read as
+    the system: a tick belongs to no person."""
     with (
+        system_actor('periodic tick projects'),
         Session(get_sync_engine()) as session,
         sync_deployment_tx(session, 'periodic tick projects'),
     ):
@@ -97,7 +101,8 @@ async def for_each_project(
     *,
     task: str,
 ) -> TickReport:
-    """Run ``body`` for each tickable project under its advisory lock, the project bound."""
+    """Run ``body`` for each tickable project under its advisory lock, the project bound, as the
+    system."""
     report = TickReport()
     for project in await asyncio.to_thread(read_tick_projects):
         try:
@@ -105,7 +110,7 @@ async def for_each_project(
                 if not held:
                     report.skipped_busy.append(project.slug)
                     continue
-                with bind_project(project.record):
+                with bind_project(project.record), system_actor(f'periodic {task}'):
                     await body(project)
             report.done.append(project.slug)
         except (SQLAlchemyError, RequestRejectedError, OSError) as exc:
@@ -151,8 +156,17 @@ async def start_job_or_busy(
     return True
 
 
-def run_periodic[T](name: str, body: Awaitable[T]) -> T:
-    """Run one tick's coroutine on a new event loop with its own engine bound."""
+def run_periodic[T](name: str, body: Awaitable[T]) -> T | None:
+    """Run one tick's coroutine on a new event loop with its own engine bound.
+
+    While the install is in maintenance the tick is skipped (``None``) and its body is never awaited,
+    except the one tick that nudges a stalled restore (``backup_maintenance``).
+    """
+    if tick_held(name):
+        logger.info('periodic_tick_skipped', task=name, reason='maintenance')
+        if isinstance(body, Coroutine):
+            body.close()  # never awaited: closing it avoids the "was never awaited" warning
+        return None
     return asyncio.run(run_with_tick_engine(body, f'op-periodic-{name}'))
 
 

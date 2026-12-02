@@ -8,25 +8,33 @@ slow one is killed rather than overlapping the next.
 from __future__ import annotations
 
 from src.services.periodic import (
+    accounts as accounts_delete,
+    accounts_prune,
+    backup,
     cluster_refresh,
-    db_backup,
     direct_upload_sweep,
     gpu_arbiter,
     ingest_dispatch,
     job_stats,
     keyword_import,
+    library_automation,
     library_calendar,
     library_events,
     library_exclusion,
+    library_health,
     library_meanings,
     library_memories,
     library_person_assign,
     library_places,
+    library_print,
     library_render,
     library_source_scan,
+    library_statistics,
     library_trash,
+    library_zip_expire,
     near_dup_ticks,
     open_vocab_sweep,
+    phone_upload_sweep,
     project_size_reconcile,
     region_text_vote,
     reload_promoted,
@@ -35,16 +43,16 @@ from src.services.periodic import (
     sum_compact,
     upload_sweep,
     video_cache,
+    video_dispatch,
 )
 from src.services.periodic.runner import run_periodic
+from src.services.phone import prune as phone_prune, reconcile as phone_reconcile
 from src.tasks.app import app
 
 
 _TICK = {'shared': False, 'soft_time_limit': 120, 'time_limit': 150, 'ignore_result': True}
-# A dump of a large database outlasts a short tick; the limits sit above db_backup.DUMP_TIMEOUT_S.
-_BACKUP_TICK = {**_TICK, 'soft_time_limit': 3300, 'time_limit': 3600}
 # The nightly recount of the summaries takes about 140 s per project at 10 million items.
-_DRIFT_TICK = _BACKUP_TICK
+_DRIFT_TICK = {**_TICK, 'soft_time_limit': 3300, 'time_limit': 3600}
 
 
 @app.task(name='op.periodic.ingest_dispatch', **_TICK)
@@ -69,6 +77,12 @@ def upload_sweep_tick() -> None:
 def direct_upload_sweep_tick() -> None:
     """Remove direct-upload objects and open multipart uploads a day old that were never finished."""
     run_periodic('direct_upload_sweep', direct_upload_sweep.tick())
+
+
+@app.task(name='op.periodic.phone_upload_sweep', **_TICK)
+def phone_upload_sweep_tick() -> None:
+    """Remove the files of phone uploads nobody has touched for the expiry."""
+    run_periodic('phone_upload_sweep', phone_upload_sweep.tick())
 
 
 @app.task(name='op.periodic.job_stats', **_TICK)
@@ -113,10 +127,10 @@ def cluster_refresh_tick() -> None:
     run_periodic('cluster_refresh', cluster_refresh.tick())
 
 
-@app.task(name='op.periodic.db_backup', **_BACKUP_TICK)
-def db_backup_tick() -> None:
-    """Dump the control-plane database to the backup directory and prune old dumps."""
-    run_periodic('db_backup', db_backup.tick())
+@app.task(name='op.periodic.backup', **_TICK)
+def backup_tick() -> None:
+    """Start the library backups that are due and the check and prune that follow a finished one."""
+    run_periodic('backup', backup.tick())
 
 
 @app.task(name='op.periodic.gpu_arbiter', **_TICK)
@@ -141,6 +155,12 @@ def sum_drift_check_tick() -> None:
 def video_cache_tick() -> None:
     """Fail dead video preparations and evict prepared versions over the cache bound."""
     run_periodic('video_cache', video_cache.tick())
+
+
+@app.task(name='op.periodic.video_dispatch', **_TICK)
+def video_dispatch_tick() -> None:
+    """Queue the video analysis jobs the engines have room for, fresh videos first."""
+    run_periodic('video_dispatch', video_dispatch.tick())
 
 
 @app.task(name='op.periodic.keyword_import', **_TICK)
@@ -209,6 +229,12 @@ def library_render_sweep_tick() -> None:
     run_periodic('library_render_sweep', library_render.tick())
 
 
+@app.task(name='op.periodic.library_print_sweep', **_TICK)
+def library_print_sweep_tick() -> None:
+    """Start the print sweep in every library that has a print output with a file."""
+    run_periodic('library_print_sweep', library_print.tick())
+
+
 @app.task(name='op.periodic.library_exclusion', **_TICK)
 def library_exclusion_tick() -> None:
     """Audit the person rules of every library and start a sweep where a person changed."""
@@ -225,3 +251,51 @@ def project_size_reconcile_tick() -> None:
 def region_text_vote_tick() -> None:
     """Start the vote over the frames of one object in each project whose readings have settled."""
     run_periodic('region_text_vote', region_text_vote.tick())
+
+
+@app.task(name='op.periodic.library_zip_expire', **_TICK)
+def library_zip_expire_tick() -> None:
+    """Remove the zips of every library that are past their 72 hours."""
+    run_periodic('library_zip_expire', library_zip_expire.tick())
+
+
+@app.task(name='op.periodic.library_statistics', **_TICK)
+def library_statistics_tick() -> None:
+    """Start the nightly statistics job in every library."""
+    run_periodic('library_statistics', library_statistics.tick())
+
+
+@app.task(name='op.periodic.library_health', **_TICK)
+def library_health_tick() -> None:
+    """Start the nightly health check in every library."""
+    run_periodic('library_health', library_health.tick())
+
+
+@app.task(name='op.periodic.library_automation', **_TICK)
+def library_automation_tick() -> None:
+    """Start the rule run in every library that has an enabled rule."""
+    run_periodic('library_automation', library_automation.tick())
+
+
+@app.task(name='op.periodic.phone_sync_prune', **_TICK)
+def phone_sync_prune_tick() -> None:
+    """Drop the phone sync tombstones no phone seen within the retention still needs, in every library."""
+    run_periodic('phone_sync_prune', phone_prune.tick())
+
+
+@app.task(name='op.periodic.phone_marks_reconcile', **_TICK)
+def phone_marks_reconcile_tick() -> None:
+    """Start the daily phone marks reconcile in every library with an enabled hide rule."""
+    run_periodic('phone_marks_reconcile', phone_reconcile.tick())
+
+
+@app.task(name='op.periodic.accounts_delete', **_TICK)
+def accounts_delete_tick() -> None:
+    """Carry out the deletion of people whose grace has ended: their libraries, then the tombstone."""
+    run_periodic('accounts_delete', accounts_delete.tick())
+
+
+@app.task(name='op.periodic.accounts_prune', **_TICK)
+def accounts_prune_tick() -> None:
+    """Delete expired sessions and sign-in flows and the audit rows past 400 days."""
+    run_periodic('accounts_prune', accounts_prune.tick())

@@ -1,0 +1,148 @@
+// The video engine's contract (chapter 14). OP's analysis worker is the client; the engine answers
+// one stream of events per video. A field is added only through a coordinator change note.
+//
+// Proto3 needs a zero value in every enum (https://protobuf.dev/programming-guides/proto3/#enum);
+// the `*_UNSPECIFIED` values below are that zero and are never sent on purpose.
+syntax = "proto3";
+
+package op.video_engine.v1;
+
+service VideoEngine {
+  // One stream per video: stills and window ends in media order, then a last window with
+  // `done = true`, or a single refusal.
+  rpc Analyse(AnalyseRequest) returns (stream AnalyseEvent);
+  rpc Status(StatusRequest) returns (EngineStatus);
+  rpc Cancel(CancelRequest) returns (CancelReply);
+}
+
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_FRESH = 1;
+  PRIORITY_BACKLOG = 2;
+}
+
+message AnalyseRequest {
+  // The image id as text; no integer key leaves OP.
+  string video_ref = 1;
+  // Container path under the engine's read-only mounts.
+  string path = 2;
+  // Resume point; the engine seeks to the key frame at or before it.
+  double start_s = 3;
+  // Clockwise display rotation from the registered facts.
+  int32 rotation_deg = 4;
+  double duration_s = 5;
+  double frame_rate = 6;
+  double sample_every_s = 7;
+  uint32 max_stills = 8;
+  // Class names; empty means every class.
+  repeated string classes = 9;
+  bool want_faces = 10;
+  Priority priority = 11;
+  // Run with no batch-mate.
+  bool solo = 12;
+}
+
+// Normalised to the displayed frame (after rotation), 0.0 to 1.0.
+message Box {
+  float x1 = 1;
+  float y1 = 2;
+  float x2 = 3;
+  float y2 = 4;
+}
+
+message TrackedBox {
+  // Counts from 1 per request in order of first sight; 0 is a box with no track.
+  uint32 track_no = 1;
+  string class_name = 2;
+  Box box = 3;
+  float score = 4;
+}
+
+message Still {
+  double t_s = 1;
+  bytes jpeg = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  repeated TrackedBox objects = 5;
+  // A face carries its person's track (face path P) or its own (face path F).
+  repeated TrackedBox faces = 6;
+}
+
+message TrackEnded {
+  uint32 track_no = 1;
+  string class_name = 2;
+  double start_s = 3;
+  double end_s = 4;
+  double best_t_s = 5;
+  Box best_box = 6;
+  float score = 7;
+  uint32 n_frames = 8;
+}
+
+message WindowCounters {
+  uint64 frames_decoded = 1;
+  uint64 frames_inferred = 2;
+  uint32 stills = 3;
+  uint32 stills_skipped = 4;
+  uint64 decode_errors = 5;
+  uint64 host_frame_bytes = 6;
+  string decoder = 7;
+}
+
+message WindowEnd {
+  uint32 window_no = 1;
+  double start_s = 2;
+  double end_s = 3;
+  repeated TrackEnded tracks = 4;
+  WindowCounters counters = 5;
+  bool done = 6;
+}
+
+enum RefusalCode {
+  REFUSAL_CODE_UNSPECIFIED = 0;
+  VIDEO_UNREADABLE = 1;
+  VIDEO_CODEC = 2;
+  VIDEO_TOO_LONG = 3;
+  VIDEO_TOO_LARGE = 4;
+  VIDEO_CORRUPT = 5;
+}
+
+message Refusal {
+  RefusalCode code = 1;
+  string detail = 2;
+}
+
+message AnalyseEvent {
+  oneof event {
+    Still still = 1;
+    WindowEnd window_end = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message StatusRequest {}
+
+message ModelStatus {
+  string name = 1;
+  string precision = 2;
+  bool engine_built = 3;
+}
+
+message EngineStatus {
+  bool ready = 1;
+  string not_ready_reason = 2;
+  uint32 slots_total = 3;
+  uint32 slots_free = 4;
+  uint32 fresh_slots = 5;
+  uint32 waiting = 6;
+  repeated ModelStatus models = 7;
+  string gpu_name = 8;
+  string gpu_uuid = 9;
+  bool registry_ok = 10;
+}
+
+message CancelRequest {
+  string video_ref = 1;
+}
+
+message CancelReply {}

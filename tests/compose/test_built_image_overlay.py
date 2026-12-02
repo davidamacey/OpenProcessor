@@ -9,7 +9,7 @@ def test_built_overlay_has_no_source_mounts_or_builds() -> None:
     files = ('docker/test/compose.yml', 'docker/test/compose.built.yml')
     cfg = render({'OP_TEST_IMAGE_TAG': 'x1'}, *files)
     for name, svc in cfg.items():
-        if name in {'postgres', 'valkey'}:
+        if name in {'postgres', 'valkey', 'backup-verify-db'}:
             continue
         assert 'build' not in svc, name
         assert svc['image'].endswith(':x1'), name
@@ -98,3 +98,4 @@ def test_the_built_overlay_runs_the_media_workers_from_the_media_image() -> None
     )
     for name in ('media-remux-worker', 'media-transcode-worker'):
         assert cfg[name]['image'] == 'op-local/openprocessor-media:x1', name
+    assert cfg['media-analyse-worker']['image'] == 'op-local/openprocessor-api:x1'

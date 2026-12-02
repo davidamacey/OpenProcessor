@@ -8,6 +8,12 @@
    */
   import Button from '$components/ui/Button.svelte';
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import {
+    MAKE_PRINT_LABEL,
+    openPrintCreate,
+    printSource,
+  } from '$components/library/prints/openPrintCreate';
+  import { openZipExport } from '$components/library/exports/openZip';
   import { ACT_LABELS, ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
   import type { Act } from '$lib/library/libraryActs';
   import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
@@ -27,8 +33,10 @@
   }
   let { selection, busy, onact, parts }: Props = $props();
 
-  const more = $derived<MenuItem[]>(
-    BULK_ACTIONS.map((a) => ({
+  // The print source holds one selection; one over 5,000 single photos comes as several parts.
+  const single = $derived(parts().length === 1);
+  const more = $derived<MenuItem[]>([
+    ...BULK_ACTIONS.map((a) => ({
       id: a.id,
       label: a.label,
       icon: a.icon,
@@ -36,7 +44,30 @@
       testid: `bulk-${a.id}`,
       onselect: () => (a.act ? onact(a.id, a.act) : a.open?.(parts())),
     })),
-  );
+    {
+      id: 'zip',
+      label: 'Download as zip',
+      icon: 'download' as const,
+      disabled: busy !== null,
+      testid: 'bulk-zip',
+      onselect: () => openZipExport(parts()),
+    },
+    {
+      id: 'print',
+      label: single ? MAKE_PRINT_LABEL : `${MAKE_PRINT_LABEL} (choose fewer photos)`,
+      icon: 'prints' as const,
+      disabled: busy !== null || !single,
+      testid: 'bulk-print',
+      onselect: () => {
+        const [only] = parts();
+        if (only && single)
+          openPrintCreate(
+            printSource({ selection: only }),
+            `These ${plural(selection.count, 'photo')}`,
+          );
+      },
+    },
+  ]);
 </script>
 
 {#if !selection.empty}

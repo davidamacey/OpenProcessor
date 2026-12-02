@@ -1,0 +1,1 @@
+tests/library/test_points_of_interest.py::test_a_second_install_while_one_runs_answers_that_run	gone: the install is one at a time across the deployment and a second start is refused with 409 and a served sentence (tests/library/test_points_of_interest.py::test_a_second_install_while_one_runs_is_refused_with_a_served_sentence)

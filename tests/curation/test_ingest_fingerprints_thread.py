@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from src.clients import photo_path
+from src.clients import photo_path, photo_path_errors, photo_path_keys
 from src.routers.curation import ingest
 from src.schemas.curation.internal_ingest import MAX_UPLOADED_PHOTOS
 
@@ -23,9 +23,9 @@ async def test_file_key_runs_off_the_event_loop(monkeypatch: pytest.MonkeyPatch)
 
     class Client:
         async def fingerprint(self, keys: Any) -> list[Any]:
-            return [photo_path.PhotoPathError(k, 'not_found', 'gone') for k in keys]
+            return [photo_path_errors.PhotoPathError(k, 'not_found', 'gone') for k in keys]
 
-    monkeypatch.setattr(photo_path, 'file_key', file_key)
+    monkeypatch.setattr(photo_path_keys, 'file_key', file_key)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', Client)
     await ingest._fingerprints(['a', 'b'])
     assert len(threads) == 2

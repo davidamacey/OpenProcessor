@@ -15,13 +15,9 @@ from _memories_world import bound, build, meanings_off, small_profile
 from _notes_world import event_of, events_of, patch_event
 
 from src.db.session import async_session_factory
+from src.schemas.curation.library_browse import AlbumCreate, AlbumPatch
 from src.schemas.curation.library_create import MemoriesQuery, MemoryPatch
-from src.schemas.curation.library_organise import (
-    AlbumCreate,
-    AlbumPatch,
-    LibrarySelection,
-    TrashRequest,
-)
+from src.schemas.curation.library_organise import LibrarySelection, TrashRequest
 from src.schemas.curation.library_search import SearchQuery
 from src.services.curation.list_cursor import encode_cursor
 from src.services.library import album_members, albums, search
@@ -36,7 +32,7 @@ def _rules(monkeypatch: pytest.MonkeyPatch) -> None:
     meanings_off(monkeypatch)
     small_profile(monkeypatch)
 
-    async def prepared(terms: Any, _encoder: Any) -> search._Prepared:
+    async def prepared(_s: Any, _p: Any, terms: Any, _encoder: Any) -> search._Prepared:
         """The words as typed and a space that needs no text tower: only the word list runs."""
         return search._Prepared(search._words_of(terms.q), cast('Any', object()), None, None)
 

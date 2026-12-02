@@ -56,8 +56,8 @@ async def photos_by_image_ids(
     rows = await session.execute(
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM photos p '
-            'WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[])) '
-            'ORDER BY p.photo_key'
+            "WHERE p.project_id = :project AND p.media_kind = 'photo' "
+            'AND p.image_id = ANY(CAST(:ids AS uuid[])) ORDER BY p.photo_key'
         ),
         {'project': project_id, 'ids': wanted},
     )
@@ -90,7 +90,7 @@ async def photos_page(
     rows = await session.execute(
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM photos p '
-            'WHERE p.project_id = :project AND p.photo_key > :after '
+            "WHERE p.project_id = :project AND p.media_kind = 'photo' AND p.photo_key > :after "
             'ORDER BY p.photo_key LIMIT :n'
         ),
         {'project': project_id, 'after': after, 'n': limit},
@@ -112,7 +112,7 @@ async def photos_in_ledger_states(
     rows = await session.execute(
         text(
             'SELECT p.photo_key, p.image_id, p.storage_key FROM analysis_ledger l '
-            'JOIN photos p ON p.photo_key = l.photo_key '
+            "JOIN photos p ON p.photo_key = l.photo_key AND p.media_kind = 'photo' "
             'WHERE l.project_id = :project AND l.kind = :kind AND l.state = ANY(:states) '
             'AND l.photo_key > :after ORDER BY l.photo_key LIMIT :n'
         ),

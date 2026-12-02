@@ -2,7 +2,8 @@
 
 Asked of the photo's ``photo_places`` row (primary key ``photo_key``; the lists and the filter read
 ``ix_photo_places_filter`` ``(project_id, country_code, admin1, geonames_id)``). A test is an
-``EXISTS`` on that row, so it is TRUE or FALSE, never NULL. Several values of the ``place`` field
+``EXISTS`` on that row, so it is TRUE or FALSE, never NULL. A ``point:<GERS id>`` value is resolved once per request (``LibraryScope.loaded_points``): a landmark the
+loaded set lacks is refused, never read as another landmark. Several values of the ``place`` field
 mean any of them (a photo is taken in one place). Under ``drop`` no place is served, as no position
 is. The facet ``place_country`` counts the photos of each country, valued by the filter's own key.
 """
@@ -11,9 +12,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
-from src.domain.place_keys import parse_place_key
+from src.domain.place_keys import parse_place_key, parse_point_key
+from src.domain.points_of_interest import POINT_NOT_LOADED
 
 
 if TYPE_CHECKING:
@@ -36,7 +39,16 @@ FACETS = {
 }
 
 
-def _one(key: str, b: Binder) -> str:
+def _one(key: str, scope: FilterScope, b: Binder) -> str:
+    point = parse_point_key(key)
+    if point is not None:
+        resolved = scope.loaded_points if isinstance(scope, LibraryScope) else {}
+        if str(point) not in resolved:
+            msg = f'place: {key!r} was not resolved for this request'
+            raise ValueError(msg)
+        if not resolved[str(point)]:
+            raise ValueError(POINT_NOT_LOADED.format(key=key))
+        return f'pp.point_gers_id = {b.bind(point, cast="uuid")}'
     parsed = parse_place_key(key)
     if parsed.level == 'country':
         return f'pp.country_code = {b.bind(parsed.country)}'
@@ -57,7 +69,7 @@ def _any_of(value: Any, scope: FilterScope, b: Binder) -> str:
         raise ValueError(msg)
     if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
         return 'FALSE'
-    tests = ' OR '.join(_one(v, b) for v in sorted(set(value)))
+    tests = ' OR '.join(_one(v, scope, b) for v in sorted(set(value)))
     return (
         'EXISTS (SELECT 1 FROM photo_places pp WHERE pp.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
         f'AND pp.project_id = s.project_id AND ({tests}))'

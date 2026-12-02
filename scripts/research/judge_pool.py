@@ -31,6 +31,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench.cluster_eval_set import fetch_crops
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
+from scripts.lib import api_auth
 
 
 MIN_SIDE_PX = 48
@@ -81,7 +82,7 @@ def build_coco(args: argparse.Namespace) -> None:
     }
     base = scoped_url(args.api.rstrip('/'), curation_api_prefix(), args.project, '')
     rows: list[dict[str, Any]] = []
-    with httpx.Client(timeout=60) as client:
+    with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=60) as client:
         for crop in fetch_crops(client, base):
             lab = labels.get(crop['id'])
             src = Path(args.images_dir) / Path(crop['image_path']).name
@@ -159,6 +160,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     sub = ap.add_subparsers(dest='cmd', required=True)
     coco = sub.add_parser('coco')
     coco.add_argument('--api', required=True)
+    api_auth.add_api_key_argument(coco)
     coco.add_argument('--project', required=True)
     coco.add_argument('--labels', required=True)
     coco.add_argument('--images-dir', required=True)

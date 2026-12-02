@@ -1,0 +1,218 @@
+import { flushSync } from 'svelte';
+import { describe, expect, it, vi } from 'vitest';
+import AskToggle from '$lib/components/library/search/AskToggle.svelte';
+import UnderstoodChips from '$lib/components/library/search/UnderstoodChips.svelte';
+import type { QueryChip, Understood } from '$contracts/ts/libraryWire';
+import { mountUi } from '$lib/test/mountUi';
+
+function chip(
+  over: Partial<QueryChip> & Pick<QueryChip, 'chip_id' | 'kind' | 'label'>,
+): QueryChip {
+  return {
+    typed: over.label,
+    filter: {} as QueryChip['filter'],
+    source: 'parser',
+    alternatives: [],
+    ...over,
+  };
+}
+
+function understood(chips: QueryChip[], over: Partial<Understood> = {}): Understood {
+  return {
+    sentence: 'x',
+    chips,
+    words: null,
+    filter: {} as Understood['filter'],
+    unsure: false,
+    note: null,
+    ...over,
+  };
+}
+
+const noop = () => {};
+const handlers = { onremove: noop, onpick: noop, onopenrule: noop };
+
+const rows = (host: HTMLElement) => [
+  ...host.querySelectorAll<HTMLElement>('[data-testid=understood-chip]'),
+];
+
+describe('UnderstoodChips', () => {
+  it('draws one chip per served chip with its served label and an icon of its kind', () => {
+    const kinds = [
+      'person',
+      'place',
+      'date',
+      'camera',
+      'album',
+      'keyword',
+      'class',
+      'meaning',
+      'rule',
+    ];
+    const host = mountUi(UnderstoodChips, {
+      understood: understood(
+        kinds.map((kind) =>
+          chip({ chip_id: `${kind}:1`, kind, label: `Served ${kind}` }),
+        ),
+      ),
+      ...handlers,
+    });
+    const chips = rows(host);
+    expect(chips).toHaveLength(kinds.length);
+    kinds.forEach((kind, i) => {
+      expect(chips[i]!.textContent).toContain(`Served ${kind}`);
+      expect(chips[i]!.dataset.kind).toBe(kind);
+      expect(chips[i]!.querySelector('svg')).not.toBeNull();
+    });
+  });
+
+  it('marks a chip the model read with the served model name, and a rule chip as one chip', () => {
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([
+        chip({
+          chip_id: 'keyword:pizza',
+          kind: 'keyword',
+          label: 'pizza',
+          source: 'model',
+        }),
+        chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' }),
+      ]),
+      modelLabel: 'Served Model 4B',
+      ...handlers,
+    });
+    const [model, parser] = rows(host);
+    expect(model!.querySelector('[data-testid=chip-model-mark]')!.textContent).toContain(
+      'Served Model 4B',
+    );
+    expect(parser!.querySelector('[data-testid=chip-model-mark]')).toBeNull();
+  });
+
+  it('removing a chip hands the chip up, by its button and by Delete or Backspace', () => {
+    const onremove = vi.fn();
+    const a = chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' });
+    const b = chip({ chip_id: 'date:2019', kind: 'date', label: '2019' });
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([a, b]),
+      ...handlers,
+      onremove,
+    });
+    const buttons = host.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label^="Remove "]',
+    );
+    expect(buttons[0]!.getAttribute('aria-label')).toBe('Remove Italy');
+    buttons[0]!.click();
+    expect(onremove).toHaveBeenLastCalledWith(a);
+    buttons[1]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }),
+    );
+    expect(onremove).toHaveBeenLastCalledWith(b);
+    buttons[1]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }),
+    );
+    expect(onremove).toHaveBeenCalledTimes(3);
+  });
+
+  it('a chip with other readings opens a menu of the served labels and picks one by its id', () => {
+    const onpick = vi.fn();
+    const paris = chip({
+      chip_id: 'place:paris',
+      kind: 'place',
+      label: 'Paris, the city',
+      alternatives: [{ chip_id: 'person:paris', label: 'Paris, the person' }],
+    });
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([paris]),
+      ...handlers,
+      onpick,
+    });
+    const trigger = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Other readings of Paris, the city"]',
+    )!;
+    trigger.click();
+    flushSync();
+    const items = host.querySelectorAll<HTMLButtonElement>('[role=menuitem]');
+    expect([...items].map((i) => i.textContent!.trim())).toEqual(['Paris, the person']);
+    items[0]!.click();
+    expect(onpick).toHaveBeenCalledWith(paris, 'person:paris');
+  });
+
+  it('a rule chip is opened by its label and removed like any other', () => {
+    const onopenrule = vi.fn();
+    const rule = chip({
+      chip_id: 'rule:abc',
+      kind: 'rule',
+      label: 'Advanced rule: not beach',
+    });
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([rule]),
+      ...handlers,
+      onopenrule,
+    });
+    host.querySelector<HTMLButtonElement>('[data-testid=understood-rule-open]')!.click();
+    expect(onopenrule).toHaveBeenCalledWith(rule);
+    expect(
+      host.querySelector('button[aria-label="Remove Advanced rule: not beach"]'),
+    ).not.toBeNull();
+  });
+
+  it('says what is left over only beside chips, and shows the served note', () => {
+    const withChips = mountUi(UnderstoodChips, {
+      understood: understood(
+        [chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' })],
+        {
+          words: 'pizza',
+        },
+      ),
+      ...handlers,
+    });
+    expect(
+      withChips.querySelector('[data-testid=understood-words]')!.textContent,
+    ).toContain('Also searching for: pizza');
+    const unsure = mountUi(UnderstoodChips, {
+      understood: understood([], {
+        words: 'xyzzy',
+        unsure: true,
+        note: 'Searched as typed.',
+      }),
+      ...handlers,
+    });
+    expect(unsure.querySelector('[data-testid=understood-words]')).toBeNull();
+    expect(unsure.querySelector('[data-testid=understood-note]')!.textContent).toContain(
+      'Searched as typed.',
+    );
+  });
+
+  it('shows a busy state while the sentence is being read', () => {
+    const host = mountUi(UnderstoodChips, {
+      understood: null,
+      busy: 'Reading your words',
+      ...handlers,
+    });
+    const status = host.querySelector('[role=status]')!;
+    expect(status.textContent).toContain('Reading your words');
+    expect(rows(host)).toHaveLength(0);
+  });
+});
+
+describe('AskToggle', () => {
+  it('is absent when the served setting is off, or not served', () => {
+    expect(
+      mountUi(AskToggle, { questions: 'off', on: false, onchange: noop }).innerHTML,
+    ).not.toContain('input');
+    expect(
+      mountUi(AskToggle, { questions: null, on: false, onchange: noop }).innerHTML,
+    ).not.toContain('input');
+  });
+
+  it.each(['local', 'hosted_text_only'])(
+    'is offered when questions is %s',
+    (questions) => {
+      const onchange = vi.fn();
+      const host = mountUi(AskToggle, { questions, on: false, onchange });
+      const box = host.querySelector<HTMLInputElement>('input[role=switch]')!;
+      expect(host.textContent).toContain('Ask in your own words');
+      box.click();
+      expect(onchange).toHaveBeenCalledWith(true);
+    },
+  );
+});

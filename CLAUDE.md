@@ -74,7 +74,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `openprocessor`, `setup-openprocessor.sh` | Management CLI and the one-line installer (both bash) |
 | `models/` | Triton model repository (`config.pbtxt` per model; `.plan` engines are built, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
-| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), `hardened/`, plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image; the root `Dockerfile` holds the `api`, `export` and `evaluator` targets; `op-server/` builds the Rust server image (service `api`) |
+| `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; `Dockerfile.triton` at the root builds the Triton image; the root `Dockerfile` holds the `api`, `export` and `evaluator` targets; `op-server/` builds the Rust server image (service `api`) |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
@@ -95,6 +95,7 @@ connection pooler for PostgreSQL.
 |---|---|---|---|
 | `triton-server` | none | 4600 HTTP, 4601 gRPC, 4602 metrics | TensorRT models, explicit model control |
 | `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame, calling the Triton models as a client (`native/frame_engine/`); must share Triton's card (`FRAME_ENGINE_GPU_ID`); ingest answers 503 `engine_unavailable` while it is down |
+| `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`native/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its engines on first start |
 | `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
 | `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
 | `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
@@ -109,7 +110,7 @@ connection pooler for PostgreSQL.
 | `vlm` | `vlm` | 4612 | Local vLLM serving a catalog model |
 | `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
 | Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4615 (Flower) | Opt in: `make up-monitoring` |
-| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
+| `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), https when a certificate is mounted |
 | `library-render` | `render` | | Celery worker (queue `media_render`) that renders memory slideshows to MP4 (`docker/library-render/`) |
 | `s3-local` (with `s3-local-init`, `s3-local-setup`) | `s3local` | 4614 (`S3_LOCAL_PORT`) | Opt in with `--storage local-s3`: the local S3 server that holds the product's own files |
 | `triton-sdk` | `benchmark` | | Benchmark client |
@@ -151,8 +152,8 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `./scripts/openprocessor.sh`) and in an installed directory. Subcommands:
 `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`,
 `health`, `models [status|install [--only GROUP]|repair]`, `export`,
-`download`, `profile`, `test`, `curation [up|down|logs|status]`, `db backup|restore|verify`, `faces purge [--dry-run|--yes]`,
-`ocr purge [--dry-run|--yes]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `cropwright password`, `gpu plan`,
+`download`, `profile`, `test`, `curation [up|down|logs|status]`, `backup init|now|list|verify|restore|target|recovery-sheet|maintenance`, `faces purge [--dry-run|--yes]`,
+`ocr purge [--dry-run|--yes]`, `user service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
 `vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`
 and `setup` need a checkout. Benchmarks run through the `make bench-*`
@@ -290,7 +291,7 @@ a browser; type checks do not prove a feature works.
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
 block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
 Prometheus 4604, Grafana 4605, Loki 4606,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
 The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).

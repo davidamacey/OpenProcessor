@@ -4,6 +4,16 @@ Importing this package registers all tables on ``Base.metadata`` and imports not
 SQLAlchemy and ``src.domain``.
 """
 
+from src.db.models.accounts import (
+    ApiKey,
+    AuditEvent,
+    AuthFlow,
+    Passkey,
+    ProjectMember,
+    User,
+    UserSession,
+    UserSourceRoot,
+)
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.models.assist_loop import (
     AssistLoopBudget,
@@ -16,6 +26,7 @@ from src.db.models.assist_loop import (
     AssistLoopSelection,
     VlmUsageHourly,
 )
+from src.db.models.backup import BackupRun, BackupTarget
 from src.db.models.boxes import BoxText, RegionBox, TextLine
 from src.db.models.claims import Claim, ClaimKindRow, ErasureJob
 from src.db.models.classes import ClassRegistry, ProjectClass
@@ -125,11 +136,30 @@ from src.db.models.library_advanced import (
     Render,
     RenderMember,
 )
+from src.db.models.library_complete import (
+    AutomationCursor,
+    AutomationRun,
+    GeoPoint,
+    LibraryHealthFinding,
+    LibraryImportItem,
+    LibraryStatistics,
+    QueueControl,
+    StorageTreeLink,
+)
 from src.db.models.library_memories import (
     MemorySurfaced,
     PersonDetail,
     PhotoExposure,
     SmartAlbumOverride,
+)
+from src.db.models.library_prints import PrintDocument, PrintMember, PrintOutput
+from src.db.models.library_video import (
+    VideoCaption,
+    VideoCaptionText,
+    VideoFaceTrack,
+    VideoFrame,
+    VideoHighlight,
+    VideoObjectTrack,
 )
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
@@ -140,6 +170,13 @@ from src.db.models.near_dup import (
     NearDupRun,
 )
 from src.db.models.ops import PrivacyPurge, UpgradeRun
+from src.db.models.phone import (
+    PhoneConnectCode,
+    PhoneDevice,
+    PhoneSyncCheckpoint,
+    PhoneSyncFloor,
+    PhoneSyncMark,
+)
 from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
 from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
 from src.db.models.region_text import RegionTextRun
@@ -175,6 +212,7 @@ from src.db.models.training import (
 __all__ = [
     'Analyser',
     'AnalysisLedger',
+    'ApiKey',
     'AssistAnswer',
     'AssistLoopBudget',
     'AssistLoopBudgetLedger',
@@ -184,6 +222,12 @@ __all__ = [
     'AssistLoopReview',
     'AssistLoopRun',
     'AssistLoopSelection',
+    'AuditEvent',
+    'AuthFlow',
+    'AutomationCursor',
+    'AutomationRun',
+    'BackupRun',
+    'BackupTarget',
     'BakeoffRun',
     'BoxStateRow',
     'BoxText',
@@ -236,6 +280,7 @@ __all__ = [
     'FeaturedLog',
     'GeoCountryShape',
     'GeoPlace',
+    'GeoPoint',
     'GpuDevice',
     'GpuReservation',
     'HoldoutFreeze',
@@ -253,6 +298,9 @@ __all__ = [
     'JobAttempt',
     'JobItem',
     'LabelOperation',
+    'LibraryHealthFinding',
+    'LibraryImportItem',
+    'LibraryStatistics',
     'LibraryVideo',
     'MeaningDetail',
     'MediaTrack',
@@ -274,7 +322,13 @@ __all__ = [
     'NearDupRun',
     'OrphanFile',
     'PartitionCluster',
+    'Passkey',
     'PersonDetail',
+    'PhoneConnectCode',
+    'PhoneDevice',
+    'PhoneSyncCheckpoint',
+    'PhoneSyncFloor',
+    'PhoneSyncMark',
     'Photo',
     'PhotoCapture',
     'PhotoCounts',
@@ -287,17 +341,22 @@ __all__ = [
     'PhotoSearch',
     'PhotoSignal',
     'PhotoState',
+    'PrintDocument',
+    'PrintMember',
+    'PrintOutput',
     'PrivacyPurge',
     'ProbePrediction',
     'Project',
     'ProjectClass',
     'ProjectDataSize',
     'ProjectKeymap',
+    'ProjectMember',
     'ProjectSettings',
     'ProjectSlug',
     'ProjectState',
     'ProjectionState',
     'Promotion',
+    'QueueControl',
     'RawLabelCluster',
     'RegionBox',
     'RegionTextRun',
@@ -306,6 +365,7 @@ __all__ = [
     'ServingReport',
     'SmartAlbum',
     'SmartAlbumOverride',
+    'StorageTreeLink',
     'StreamWorkerClaim',
     'SumBox',
     'SumCluster',
@@ -322,7 +382,16 @@ __all__ = [
     'TextLine',
     'TrainingRun',
     'UpgradeRun',
+    'User',
+    'UserSession',
+    'UserSourceRoot',
     'VectorGap',
+    'VideoCaption',
+    'VideoCaptionText',
+    'VideoFaceTrack',
+    'VideoFrame',
+    'VideoHighlight',
+    'VideoObjectTrack',
     'VideoPlayable',
     'VlmEndpointProbe',
     'VlmUsageHourly',

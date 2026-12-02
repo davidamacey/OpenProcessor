@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.services.jobs.bound import bound_job_project
+from src.services.library import stack_chain
 from src.services.library.stack_ranking import rank_stacks
 from src.services.near_duplicates import build, chain, rescore
 from src.services.near_duplicates.plan import level_plan
@@ -19,7 +20,7 @@ from src.services.near_duplicates.runs import Env
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Collection
 
     from src.tasks.runtime.context import JobContext
 
@@ -56,10 +57,12 @@ def _result(summary: Any) -> dict[str, Any]:
     }
 
 
-async def _ranked(env: Env, run_id: uuid.UUID) -> None:
-    """After an image run: store the automatic top of every group the run left without one (the
-    stacks of the library, :mod:`src.services.library.stack_ranking`)."""
+async def _ranked(env: Env, run_id: uuid.UUID, touched: Collection[int] | None = None) -> None:
+    """After an image run: stack the edited copies into its groups (``touched``: the photos an
+    incremental run regrouped, ``None``: every photo), then store the automatic top of every group the
+    run left without one (the stacks of the library, :mod:`src.services.library.stack_ranking`)."""
     if env.plan.level == 'image':
+        await stack_chain.after_image_run(env, run_id, touched)
         await rank_stacks(env.scope, env.project_id, run_id)
 
 
@@ -101,7 +104,7 @@ async def run_rescore(ctx: JobContext) -> dict[str, Any]:
         item_job = await chain.after_image_run(
             env, outcome.summary.run_id, touched=outcome.regrouped
         )
-        await _ranked(env, outcome.summary.run_id)
+        await _ranked(env, outcome.summary.run_id, outcome.regrouped)
         result = {
             **_result(outcome.summary),
             'claimed': outcome.claimed,

@@ -99,6 +99,7 @@ from scripts.bench.exclusion_truth import (
     load_truth,
     oriented_size,
 )
+from scripts.lib import api_auth
 from scripts.research.face_grouping import face_table as ft
 from src.domain.exclusion_person_score import person_centre
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES, passes_gate
@@ -524,13 +525,17 @@ def exclude_identities(
     rule_ids: dict[str, list[str]],
     *,
     strict: bool = False,
+    min_scored: int | None = None,
 ) -> tuple[dict[str, dict[str, Any]], set[str]]:
     """One ``person`` rule at ``block`` per person the identity's own faces (the truth boxes) are linked to
     at least ``MIN_PERSON_FACES`` times, for every excluded identity that has one.
 
     An identity with no such person cannot be excluded by anyone: it gets no rule and is returned in the
     second set. Fewer than ``MIN_EXCLUDED_SCORED`` identities with a person refuses the run before any
-    rule is written. ``rule_ids`` receives each identity's rule ids; ``strict`` stops the run when a sweep
+    rule is written; ``min_scored`` replaces that floor for a caller whose registered set is smaller and that
+    scores counts, not a recall bar (the event keep-out run). ``rule_ids`` receives each identity's rule ids (a
+    person that already has an enabled ``block`` rule, left by an earlier run in the project, gets no second rule:
+    its id is recorded instead); ``strict`` stops the run when a sweep
     does not complete: the body link's scoring is void when its sweep failed (for example
     ``body_cut_missing``). Returns per identity how its faces split over persons."""
     identities = sorted({p['identity'] for p in photos if p['excluded']})
@@ -548,13 +553,22 @@ def exclude_identities(
             'photos_without_matching_face': unmatched,
         }
     grouped = {who: ps for who, ps in persons.items() if ps}
-    if len(grouped) < MIN_EXCLUDED_SCORED:
+    floor = MIN_EXCLUDED_SCORED if min_scored is None else min_scored
+    if len(grouped) < floor:
         refuse(
             f'only {len(grouped)} of {len(identities)} excluded identities have a person in the library '
-            f'after a full grouping run; at least {MIN_EXCLUDED_SCORED} are needed, so nothing is scored'
+            f'after a full grouping run; at least {floor} are needed, so nothing is scored'
         )
+    ruled = {
+        r['subject'].get('person_id'): r['rule_id']
+        for r in api.get('/library/exclusions')['rules']
+        if r['subject_kind'] == 'person' and r['level'] == 'block' and r['enabled']
+    }
     for who, people_of in grouped.items():
         for person in people_of:
+            if person in ruled:
+                rule_ids.setdefault(who, []).append(ruled[person])
+                continue
             rule = api.post(
                 '/library/exclusions',
                 {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': 'block'},
@@ -786,6 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--project')
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
     ap.add_argument('--sweep-timeout', type=float, default=1800.0)
     ap.add_argument(
@@ -829,7 +844,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
         return 0
     if not args.project or not args.work:
         ap.error('scoring needs --project and --work')
-    client = api or HttpApi(args.api, args.project)
+    client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
     if not args.truth:

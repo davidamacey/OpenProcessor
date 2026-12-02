@@ -67,27 +67,41 @@ import src.routers.curation.jobs
 import src.routers.curation.keymap
 import src.routers.curation.label_ops
 import src.routers.curation.library_albums
+import src.routers.curation.library_automations
 import src.routers.curation.library_calendar
 import src.routers.curation.library_calendar_albums
+import src.routers.curation.library_cleanup
 import src.routers.curation.library_create
 import src.routers.curation.library_culling
 import src.routers.curation.library_encoder
 import src.routers.curation.library_events
 import src.routers.curation.library_exclusions
+import src.routers.curation.library_exports
 import src.routers.curation.library_exposure
+import src.routers.curation.library_folders
+import src.routers.curation.library_imports
+import src.routers.curation.library_locked
 import src.routers.curation.library_meanings
 import src.routers.curation.library_metadata
 import src.routers.curation.library_organise
 import src.routers.curation.library_people
 import src.routers.curation.library_photos
 import src.routers.curation.library_places
+import src.routers.curation.library_points
+import src.routers.curation.library_prints
+import src.routers.curation.library_quarantine
+import src.routers.curation.library_queues
+import src.routers.curation.library_running
 import src.routers.curation.library_search
 import src.routers.curation.library_send
 import src.routers.curation.library_settings
 import src.routers.curation.library_stacks
+import src.routers.curation.library_storage_tree
 import src.routers.curation.library_timeline
 import src.routers.curation.library_today
 import src.routers.curation.library_tracks
+import src.routers.curation.library_understand
+import src.routers.curation.library_video_analysis
 import src.routers.curation.library_video_playback
 import src.routers.curation.library_videos
 import src.routers.curation.location_policy
@@ -97,6 +111,7 @@ import src.routers.curation.models
 import src.routers.curation.near_duplicates
 import src.routers.curation.open_vocab
 import src.routers.curation.open_vocab_test
+import src.routers.curation.phone
 
 
 import src.routers.curation.pipeline_start  # isort: skip

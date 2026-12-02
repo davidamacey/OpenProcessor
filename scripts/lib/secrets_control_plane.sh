@@ -74,6 +74,31 @@ _cp_ensure_fernet_file() {
     chmod 600 "$file"
 }
 
+# _cp_ensure_base64_file FILE -> create FILE with 32 random bytes in base64 (44 characters) unless it has
+# content. The default backup repository's password must exist before the first backup and is never
+# rotated: losing it loses the copies (https://restic.readthedocs.io/en/stable/070_encryption.html).
+_cp_ensure_base64_file() {
+    local file="$1" value
+    _cp_refuse_directory "$file" || return 1
+    [[ -f "$file" && -s "$file" ]] && return 0
+    value="$(head -c 32 /dev/urandom | base64 | tr -d '\n')" || return 1
+    [[ "${#value}" -eq 44 ]] || return 1
+    ( umask 077; printf '%s' "$value" > "$file" ) || return 1
+    chmod 600 "$file"
+}
+
+# ensure_backup_secrets ROOT -> secrets/backup/local/repository_password (the default backup target's
+# password) and secrets/backup/verify_db_password (the scratch server a verify restores into), mode 600
+# in 700 folders, created here so Docker never makes the bind-mounted file a root-owned folder. Existing
+# files are never rewritten, so `backup init` run twice, or on a machine that already has them, changes nothing.
+ensure_backup_secrets() {
+    local sdir="${1:-.}/secrets/backup"
+    ( umask 077; mkdir -p "$sdir/local" ) || return 1
+    chmod 700 "$sdir" "$sdir/local"
+    _cp_ensure_base64_file "$sdir/local/repository_password" || return 1
+    _cp_ensure_base64_file "$sdir/verify_db_password" || return 1
+}
+
 # ensure_storage_secret_files ROOT -> secrets/storage_s3 (the bucket credentials the store services mount
 # at /run/secrets/op_s3) and secrets/storage_s3_local (the root user of the local S3 server profile),
 # each file empty at mode 600 when missing and never rotated; compose bind-mounts both folders.
@@ -86,6 +111,22 @@ ensure_storage_secret_files() {
     for file in storage_s3/access_key_id storage_s3/secret_access_key \
         storage_s3_local/root_user storage_s3_local/root_password; do
         _cp_ensure_empty_file "$sdir/$file" || return 1
+    done
+}
+
+# SERVICE_KEY_NAMES: the services that call the API with a key of their own (SERVICE_KEY_SCOPES in
+# src/services/accounts/service_keys.py; tests/installer keeps the two lists equal).
+SERVICE_KEY_NAMES=(detection-worker vlm-worker)
+
+# ensure_service_key_files ROOT -> secrets/service_keys/<name>, each empty at mode 600 when missing and
+# never rewritten: compose bind-mounts each file, and a missing one becomes a root-owned directory. The
+# keys are written into them by `./openprocessor user service-keys` (the database must be up).
+ensure_service_key_files() {
+    local sdir="${1:-.}/secrets" name
+    ( umask 077; mkdir -p "$sdir/service_keys" ) || return 1
+    chmod 700 "$sdir/service_keys"
+    for name in "${SERVICE_KEY_NAMES[@]}"; do
+        _cp_ensure_empty_file "$sdir/service_keys/$name" || return 1
     done
 }
 
@@ -120,6 +161,8 @@ ensure_control_plane_secrets() {
     _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
     _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
     ensure_storage_secret_files "$root" || return 1
+    ensure_service_key_files "$root" || return 1
+    ensure_backup_secrets "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then
         env_get_key "$root/.env" OP_UID >/dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1

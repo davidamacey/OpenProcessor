@@ -4,6 +4,7 @@
 ``.../jobs/{job_id}`` shows one. Every job of every family has a row, so this is the one place to
 see what a project is running; the per-family status routes keep their own views of the same row.
 Starting, cancelling and pausing stay on the family routes, which call the job service.
+``POST .../jobs/{job_id}/retry`` starts a failed job again as a new job.
 """
 
 from __future__ import annotations
@@ -16,8 +17,9 @@ from fastapi import Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.jobs import JobPage, JobView
-from src.services.jobs import status
+from src.services.jobs import queue_controls, status
 
 
 @router.get('/jobs', response_model=JobPage)
@@ -45,3 +47,11 @@ async def list_project_jobs(
 async def get_project_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
     """One job of the project, with its parameters. 404 `job_not_found` for another project's id."""
     return await status.get_job(session, job_id, project=current_project_id())
+
+
+@router.post('/jobs/{job_id}/retry', response_model=JobRefWire, status_code=202)
+async def retry_project_job(session: DbSessionDep, job_id: uuid.UUID) -> JobRefWire:
+    """A failed job again, as a new job of the same kind and parameters; the failed row keeps its
+    history. 409 `invalid_transition` for a job that did not fail, 409 `job_busy` while another job
+    of its group is active, 404 `not_found` for another project's id."""
+    return await queue_controls.retry_job(session, current_project_id(), job_id)

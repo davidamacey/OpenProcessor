@@ -26,6 +26,11 @@ _BAKEOFF_TARGET_REMOVED = (
 )
 _FEATURE_OUTPUT_REMOVED = f'{_REMOVED} the profile feature_output field was removed'
 RETIRED_ENV: dict[str, str] = {
+    'OP_DB_BACKUP_INTERVAL_H': (
+        f'{_REMOVED} the schedule is set per backup target on the Backup page'
+    ),
+    'OP_DB_BACKUP_DIR': 'OP_BACKUP_DIR',
+    'OP_DB_BACKUP_KEEP': (f'{_REMOVED} retention is set per backup target on the Backup page'),
     'OP_TRITON_URL': 'TRITON_URL',
     'OP_AUTO_LABEL_STATE_DIR': (
         f'{_REMOVED} auto-label state is the jobs table; a clustering run is a partition row'
@@ -237,6 +242,12 @@ RETIRED_ENV: dict[str, str] = {
     **dict.fromkeys(
         ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
         f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
+    ),
+    # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
+    **dict.fromkeys(
+        ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
+        f'{_REMOVED} people sign in with an account; the shared basic-auth login is gone, and '
+        'the gateway sub-paths now need an admin sign-in',
     ),
 }
 

@@ -22,7 +22,7 @@ function page(from: number, to: number, next: string | null): Track {
     end_utc: '2019-06-14T08:59:00Z',
     n_points: 6,
     bbox: [-9.2, 38.7, -9.1, 38.8],
-    video_id: null,
+    image_id: null,
     line: { type: 'LineString', coordinates: [] },
     points: Array.from({ length: to - from }, (_, i) => point(from + i)),
     next_points_cursor: next,

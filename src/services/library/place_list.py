@@ -1,5 +1,6 @@
 """``GET {L}/places``: the places of the library as a drill-down, country then region then town.
 
+The level ``point`` lists the landmarks (``point:<GERS id>``) the photos were taken near.
 Each entry says how many of the photos the library filter keeps were taken there and shows the most
 recently added of them as its cover. The key is the value the ``place`` filter takes, so a tap on an
 entry is a filter. Under the project's ``drop`` policy there are no places. ``total`` is the number
@@ -15,8 +16,9 @@ from src.db.repos import library_place_reads as reads, photo_reads
 from src.db.session import project_tx
 from src.domain.country_names import country_name
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
-from src.domain.place_keys import parse_place_key
-from src.schemas.curation.library_organise import PlaceEntry, Places, PlacesQuery
+from src.domain.place_keys import POINT_PREFIX, parse_place_key, parse_point_key
+from src.domain.points_of_interest import UNKNOWN_POINT
+from src.schemas.curation.library_browse import PlaceEntry, Places, PlacesQuery
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, timeline
@@ -28,7 +30,11 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-_ALLOWED = {'admin1': ('country',), 'locality': ('country', 'admin1')}
+_ALLOWED = {
+    'admin1': ('country',),
+    'locality': ('country', 'admin1'),
+    'point': ('country', 'admin1'),
+}
 
 
 def _parent(q: PlacesQuery) -> tuple[Literal['country', 'admin1'] | None, dict[str, Any]]:
@@ -90,11 +96,16 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
         names = (
             await reads.admin1_names(session, _admin1_pairs(page)) if q.level == 'admin1' else {}
         )
+        points = (
+            await reads.point_names(session, [_point_id(g.key) for g in page])
+            if q.level == 'point'
+            else {}
+        )
     prefix = project_api_base()
     entries = [
         PlaceEntry(
             key=g.key,
-            name=_name(g, names),
+            name=_name(g, names, points),
             photo_count=g.n,
             cover_url=thumbnail_url(prefix, covers[g.cover_key]) if g.cover_key in covers else None,
         )
@@ -114,7 +125,17 @@ def _admin1_pairs(page: list[reads.PlaceGroup]) -> list[tuple[str, str]]:
     return [(k.country, k.admin1) for k in parsed if k.country and k.admin1]
 
 
-def _name(group: reads.PlaceGroup, admin1: dict[tuple[str, str], str]) -> str:
+def _point_id(key: str) -> uuid.UUID:
+    found = parse_point_key(key)
+    assert found is not None  # the point level builds only point keys
+    return found
+
+
+def _name(
+    group: reads.PlaceGroup, admin1: dict[tuple[str, str], str], points: dict[uuid.UUID, str]
+) -> str:
+    if group.key.startswith(POINT_PREFIX):
+        return points.get(_point_id(group.key), UNKNOWN_POINT)
     parsed = parse_place_key(group.key)
     if parsed.level == 'country':
         return country_name(parsed.country or '')

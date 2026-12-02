@@ -17,6 +17,7 @@ import type {
   PeopleWriteResponse,
   Person,
   PersonPatch,
+  ReviewCounts,
   SplitRequest,
   SplitResponse,
 } from '$contracts/ts/libraryWire';
@@ -39,9 +40,10 @@ export function getPeople(
   return apiFetch<People>(`${scoped()}/library/people${qs({ ...query })}`, {}, signal);
 }
 
-/** A person write: `birth_date` is left out to keep it, a date sets it and null clears it. */
-export type PersonWrite = Omit<PersonPatch, 'birth_date'> &
-  Partial<Pick<PersonPatch, 'birth_date'>>;
+/** A person write: `birth_date` and `pinned` are left out to keep them; a value sets them and
+ *  null clears `birth_date`. */
+export type PersonWrite = Omit<PersonPatch, 'birth_date' | 'pinned'> &
+  Partial<Pick<PersonPatch, 'birth_date' | 'pinned'>>;
 
 /** `GET {L}/people/{person_id}`: the person with the counts and the revision to edit against. */
 export function getPerson(id: string, signal?: AbortSignal): Promise<Person> {
@@ -129,6 +131,15 @@ export function forgetPerson(id: string, body: ForgetRequest): Promise<ForgetRes
   );
 }
 
+/** `POST {L}/people/purge`: the counts of removing every face the library found (a dry run), or
+ *  with the counted number of faces the removal job. Refused (409) while face recognition is on. */
+export function purgeFaces(body: ForgetRequest): Promise<ForgetResponse> {
+  return apiFetch<ForgetResponse>(`${scoped()}/library/people/purge`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
 /** `GET {L}/people/grouping/status`: when faces were last grouped and how many wait. */
 export function getGroupingStatus(signal?: AbortSignal): Promise<GroupingStatus> {
   return apiFetch<GroupingStatus>(
@@ -144,6 +155,12 @@ export function startGrouping(): Promise<JobRefWire> {
     method: 'POST',
     ...json({ mode: 'incremental' }),
   });
+}
+
+/** `GET {L}/people/review_counts`: what waits for the person (people to name, faces to review,
+ *  faces in no group), each count as the list it opens counts. */
+export function getReviewCounts(signal?: AbortSignal): Promise<ReviewCounts> {
+  return apiFetch<ReviewCounts>(`${scoped()}/library/people/review_counts`, {}, signal);
 }
 
 /** The edge range the face thumbnail route serves (`size`, pinned to the contract by a test). */

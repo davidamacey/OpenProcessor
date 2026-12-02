@@ -9,13 +9,19 @@ or overrides a route with a later `stub.on(...)`.
 from __future__ import annotations
 
 import calendar
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+
+# The UX audit loads this module as `library.stub_data`; its siblings are imported by plain name.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixtures.contract import job
 from fixtures.wire import library_model as model, project, projects_response
 from harness.constants import API_PREFIX
+from points_stub import serve_points
 
 
 LIBRARY_SLUG = 'holiday'
@@ -211,6 +217,8 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
     )
     # Library settings read the ranking that learns; a library starts with it off.
     serve_ranking(stub, 'off')
+    # ... and the places-of-interest data set; a library starts without it.
+    serve_points(stub)
     return lib
 
 

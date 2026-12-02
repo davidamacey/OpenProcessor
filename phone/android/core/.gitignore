@@ -1,0 +1,4 @@
+# Made by phone/android/scripts/build_core.sh
+/src/main/jniLibs/
+/generated/
+/build/

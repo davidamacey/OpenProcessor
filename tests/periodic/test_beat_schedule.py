@@ -16,22 +16,25 @@ from src.tasks.beat_schedule import HOURLY_EXPIRES_S, build_schedule
 
 EXPECTED = {
     'reaper',
+    'backup_maintenance',
     'ingest_dispatch',
     'open_vocab_sweep',
     'job_stats',
     'vlm_batch_staging_sweep',
     'upload_sweep',
     'direct_upload_sweep',
+    'phone_upload_sweep',
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',
     'cluster_refresh',
-    'db_backup',
+    'backup',
     'near_dup_rescore',
     'near_dup_full_build',
     'sum_compact',
     'sum_drift_check',
     'video_cache',
+    'video_dispatch',
     'keyword_import',
     'library_person_assign',
     'library_trash_expire',
@@ -43,16 +46,27 @@ EXPECTED = {
     'library_meanings',
     'library_meanings_incremental',
     'library_render_sweep',
+    'library_print_sweep',
     'library_exclusion',
+    'library_statistics',
+    'library_zip_expire',
+    'library_health',
+    'library_automation',
     'project_size_reconcile',
     'region_text_vote',
+    'phone_sync_prune',
+    'phone_marks_reconcile',
+    'accounts_prune',
+    'accounts_delete',
 }
-EVERY_HOUR = {'library_memories', 'library_meanings', 'library_exclusion'}
-
-
-@pytest.fixture(autouse=True)
-def _backup_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_DB_BACKUP_INTERVAL_H', '6')
+EVERY_HOUR = {
+    'library_memories',
+    'library_meanings',
+    'library_exclusion',
+    'library_statistics',
+    'library_zip_expire',
+    'library_health',
+}
 
 
 @pytest.fixture
@@ -72,15 +86,28 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
         task = worker_app.tasks[entry['task']]
         expected_queue = TaskQueues.ARBITER if name == 'gpu_arbiter' else TaskQueues.PERIODIC
         assert ROUTES[entry['task']] == expected_queue, name
-        limits = (3300, 3600) if name in ('db_backup', 'sum_drift_check') else (120, 150)
+        limits = (3300, 3600) if name == 'sum_drift_check' else (120, 150)
         assert (task.soft_time_limit, task.time_limit) == limits, name
         expires = HOURLY_EXPIRES_S if name in EVERY_HOUR else entry['schedule']
         assert entry['options'] == {'expires': expires}, name
 
 
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
-    # db_backup is present only when the environment asks for it at the time the app configures
-    assert set(worker_app.conf.beat_schedule) - {'db_backup'} == EXPECTED - {'db_backup'}
+    assert set(worker_app.conf.beat_schedule) == EXPECTED
+
+
+def test_the_library_backup_tick_runs_every_ten_minutes() -> None:
+    assert build_schedule()['backup']['schedule'] == 600.0
+
+
+def test_the_restore_stall_tick_runs_every_minute() -> None:
+    assert build_schedule()['backup_maintenance']['schedule'] == 60.0
+
+
+def test_the_phone_upload_sweep_runs_daily_and_its_tick_is_registered(worker_app) -> None:
+    entry = build_schedule()['phone_upload_sweep']
+    assert entry['schedule'] == 24 * 60 * 60.0
+    assert entry['task'] in worker_app.tasks
 
 
 def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:
@@ -106,14 +133,6 @@ def test_the_cluster_refresh_interval_is_the_env_value_and_zero_turns_it_off(
     assert build_schedule()['cluster_refresh']['schedule'] == 45.0
     monkeypatch.setenv('OP_CLUSTER_REFRESH_INTERVAL_S', '0')
     assert 'cluster_refresh' not in build_schedule()
-
-
-def test_the_database_backup_is_scheduled_only_when_its_interval_is_set(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    assert build_schedule()['db_backup']['schedule'] == 6 * 3600.0
-    monkeypatch.delenv('OP_DB_BACKUP_INTERVAL_H')
-    assert 'db_backup' not in build_schedule()
 
 
 def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour() -> None:

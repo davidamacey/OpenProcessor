@@ -23,15 +23,16 @@ from src.schemas.curation.library_calendar import (
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     CountedPage,
+    LibraryFilter,
     LibraryResponse,
     LibraryWire,
     PhotoTile,
     collect_wire_models,
     example,
-    examples,
     page_example,
     sample,
 )
+from src.schemas.curation.wire_base import examples
 
 
 SmartAlbumKind = Literal['smart_album', 'saved_search']
@@ -222,6 +223,44 @@ class RulePreview(LibraryResponse):
         default=False, description='The count timed out; `count` means nothing.'
     )
     photos: list[PhotoTile]
+
+
+class RulePreset(LibraryResponse):
+    """A ready-made rule the person can save as a smart album; its list equals the same rule
+    written by hand."""
+
+    model_config = example(
+        preset_id='no_place',
+        title='Photos with no place',
+        help='Photos that have no position yet, so you can place them.',
+        rule={'match': 'all', 'rules': [{'field': 'has_location', 'op': 'is', 'value': False}]},
+    )
+
+    preset_id: str = Field(description='Stable; a preset the grammar cannot express is not served.')
+    title: str
+    help: str
+    rule: LibraryRule
+
+
+class RulePresets(LibraryResponse):
+    """``GET {L}/rules/presets``: a short, closed list, so not paged."""
+
+    model_config = example(presets=[sample(RulePreset)])
+
+    presets: list[RulePreset]
+
+
+class SearchSaveRequest(LibraryWire):
+    """``POST {L}/search/save``: keep a search as a saved search; answers a ``SmartAlbum``. Words
+    or an example photo are kept and run again on the library's encoder; a filter alone is saved as
+    a plain smart album."""
+
+    model_config = example(title='Beach days', q='beach', filter={'taken_from': '2019-06-01'})
+
+    title: str = Field(min_length=1, max_length=200)
+    q: str | None = Field(default=None, max_length=500)
+    example_image_id: str | None = Field(default=None, description='Find photos like this one.')
+    filter: LibraryFilter | None = None
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals(), WIRE_BASES)

@@ -9,6 +9,7 @@
 //! ([`on_blocking`]), which this keeps from filling with one big call.
 
 use std::future::Future;
+use std::path::{Path, PathBuf};
 
 use axum::Json;
 use futures_util::StreamExt;
@@ -18,6 +19,7 @@ use op_storage::keys::StorageKey;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
@@ -144,6 +146,35 @@ pub fn pool_failure(error: &ExifToolError, what: &str) -> ItemError {
             tracing::warn!(%error, "{what} failed");
             ItemError::new(ErrorKind::Failed, "unavailable")
         }
+    }
+}
+
+/// An empty folder for one item's files, under the host's temporary folder; the caller removes it
+/// with [`remove_scratch`].
+///
+/// # Errors
+///
+/// [`ErrorKind::Failed`] when the folder cannot be made.
+pub async fn scratch_dir() -> Result<PathBuf, ItemError> {
+    let dir = std::env::temp_dir().join(format!("op-photo-path-{}", Uuid::new_v4()));
+    let made = dir.clone();
+    on_blocking(move || std::fs::create_dir(&made))
+        .await?
+        .map_err(|e| ItemError::new(ErrorKind::Failed, format!("no scratch folder: {e}")))?;
+    Ok(dir)
+}
+
+/// Remove a folder [`scratch_dir`] made; a folder that stays is logged, never an item's failure.
+pub async fn remove_scratch(dir: PathBuf) {
+    let gone = on_blocking(move || remove_all(&dir)).await;
+    if let Err(error) = gone {
+        tracing::warn!(detail = %error.detail, "scratch folder was not removed");
+    }
+}
+
+fn remove_all(dir: &Path) {
+    if let Err(error) = std::fs::remove_dir_all(dir) {
+        tracing::warn!(%error, "scratch folder was not removed");
     }
 }
 

@@ -11,7 +11,8 @@ use op_api::middleware;
 use op_api::state::AppState;
 
 use crate::support::{
-    bounded, get_path, permit, request, send, settings, start_front, start_front_with, start_stub,
+    bounded, get_internal, get_path, permit, request, send, settings, start_front,
+    start_front_with, start_stub,
 };
 
 #[tokio::test]
@@ -36,10 +37,15 @@ async fn a_wrong_method_on_an_owned_route_answers_what_fastapi_answers_and_is_no
             let front = start_front(stub, &[]).await;
             // FastAPI: 405, {"detail": "Method Not Allowed"}, allow: GET, for every method but GET,
             // HEAD included (an APIRoute from `@router.get` does not add HEAD).
-            for path in ["/live", "/metrics/front"] {
+            let internal = front.internal.as_ref().unwrap();
+            for (served_by, path) in [(&front, "/live"), (internal, "/metrics/front")] {
                 for method in ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"] {
-                    let answer =
-                        send(request(&front, method, path).body(Body::empty()).unwrap()).await;
+                    let answer = send(
+                        request(served_by, method, path)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await;
                     assert_eq!(
                         answer.status,
                         StatusCode::METHOD_NOT_ALLOWED,
@@ -71,7 +77,7 @@ async fn the_fronts_own_series_are_on_the_front_path_and_hold_the_owned_routes_o
             let front = start_front(stub, &[]).await;
             get_path(&front, "/live").await;
             get_path(&front, "/echo").await;
-            let answer = get_path(&front, "/metrics/front").await;
+            let answer = get_internal(&front, "/metrics/front").await;
             assert_eq!(
                 answer.headers["content-type"],
                 "application/openmetrics-text; version=1.0.0; charset=utf-8"
@@ -94,20 +100,53 @@ async fn the_fronts_own_series_are_on_the_front_path_and_hold_the_owned_routes_o
 }
 
 #[tokio::test]
-async fn metrics_on_the_public_path_are_the_python_apis_forwarded_like_any_other_path() {
+async fn metrics_are_not_on_the_public_port_in_any_spelling_and_nothing_is_forwarded() {
     bounded(
-        "metrics_on_the_public_path_are_the_python_apis_forwarded_like_any_other_path",
+        "metrics_are_not_on_the_public_port_in_any_spelling_and_nothing_is_forwarded",
+        async {
+            let (stub, control) = start_stub().await;
+            let front = start_front(stub, &[]).await;
+            for path in [
+                "/metrics",
+                "/metrics/",
+                "/metrics/front",
+                "/metrics?x=1",
+                "/%6Detrics",
+                "/metrics%2Ffront",
+            ] {
+                let answer = get_path(&front, path).await;
+                assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+                assert_eq!(
+                    answer.json(),
+                    serde_json::json!({"detail": "Not Found"}),
+                    "{path}"
+                );
+            }
+            assert_eq!(
+                control.requests.load(Ordering::SeqCst),
+                0,
+                "nothing forwarded"
+            );
+            // a path that only looks like it is still the Python API's
+            get_path(&front, "/metricsx").await;
+            assert_eq!(control.requests.load(Ordering::SeqCst), 1, "forwarded");
+            front.stop().await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn the_probes_stay_on_the_public_port_and_the_front_metrics_are_on_the_internal_one() {
+    bounded(
+        "the_probes_stay_on_the_public_port_and_the_front_metrics_are_on_the_internal_one",
         async {
             let (stub, _control) = start_stub().await;
             let front = start_front(stub, &[]).await;
-            let answer = get_path(&front, "/metrics").await;
-            assert_eq!(answer.status, StatusCode::OK);
-            let seen = answer.json();
-            assert_eq!(
-                seen["target"], "/metrics",
-                "the Python API answered: {seen}"
-            );
-            assert_eq!(answer.headers["x-from-upstream"], "yes");
+            assert_eq!(get_path(&front, "/live").await.status, StatusCode::OK);
+            let metrics = get_internal(&front, "/metrics/front").await;
+            assert_eq!(metrics.status, StatusCode::OK);
+            assert!(!metrics.body.is_empty());
             front.stop().await;
         },
     )
@@ -196,21 +235,25 @@ async fn the_safe_id_rule_is_pythons_first_value_checked_and_replaced_when_it_fa
     .await;
 }
 
+/// The public address and one extra origin; the loopback ports are the defaults.
+const CONFIGURED: [(&str, &str); 2] = [
+    ("OP_PUBLIC_URL", "https://photos.example.test:5184"),
+    ("OP_EXTRA_ORIGINS", "http://localhost:5173"),
+];
+
 #[tokio::test]
 async fn an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_route() {
     bounded(
         "an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_route",
         async {
             let (stub, _control) = start_stub().await;
-            let front = start_front(stub, &[]).await;
+            let front = start_front(stub, &CONFIGURED).await;
             for origin in [
+                "https://photos.example.test:5184",
                 "http://localhost:5184",
-                "https://127.0.0.1",
-                "http://host.docker.internal:4603",
-                "http://192.168.1.20:5184",
-                "http://10.0.0.5",
-                "http://172.16.3.4:80",
-                "http://172.31.255.255:1",
+                "http://127.0.0.1:4603",
+                "http://[::1]:5184",
+                "http://localhost:5173",
             ] {
                 let answer = send(
                     request(&front, "GET", "/live")
@@ -237,13 +280,20 @@ async fn an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_
 }
 
 #[tokio::test]
-async fn an_origin_outside_the_private_networks_gets_no_cors_headers() {
+async fn an_origin_that_is_not_configured_gets_no_cors_headers() {
     bounded(
-        "an_origin_outside_the_private_networks_gets_no_cors_headers",
+        "an_origin_that_is_not_configured_gets_no_cors_headers",
         async {
             let (stub, _control) = start_stub().await;
-            let front = start_front(stub, &[]).await;
+            let front = start_front(stub, &CONFIGURED).await;
             for origin in [
+                "http://192.168.1.20:5184",
+                "http://10.0.0.5",
+                "http://172.16.3.4:80",
+                "http://host.docker.internal:4603",
+                "http://localhost:9999",
+                "https://127.0.0.1",
+                "https://photos.example.test",
                 "https://evil.example",
                 "http://172.32.0.1",
                 "http://172.15.0.1",
@@ -386,7 +436,7 @@ async fn the_request_over_the_limit_is_a_503_at_once_and_the_one_in_flight_finis
             control.hold.add_permits(1);
             let finished = first.await.unwrap();
             assert_eq!(finished.status, StatusCode::OK);
-            let metrics = get_path(&front, "/metrics/front").await;
+            let metrics = get_internal(&front, "/metrics/front").await;
             let text = String::from_utf8_lossy(&metrics.body);
             assert!(text.contains("op_api_requests_shed_total 1"), "{text}");
             front.stop().await;
@@ -413,7 +463,7 @@ async fn a_saturated_front_still_answers_its_health_probe_and_its_metrics() {
             );
             assert_eq!(get_path(&front, "/live").await.status, StatusCode::OK);
             assert_eq!(
-                get_path(&front, "/metrics/front").await.status,
+                get_internal(&front, "/metrics/front").await.status,
                 StatusCode::OK
             );
             control.hold.add_permits(1);
@@ -441,7 +491,7 @@ async fn a_handler_that_panics_is_a_500_with_the_error_body_and_the_server_goes_
                     .route("/boom", get(boom))
                     .route("/fine", get(|| async { "fine" }))
                     .with_state(state.clone()),
-                &op_api::cors::origin_pattern().unwrap(),
+                &settings.origins,
             );
             let front = start_front_with(settings, Some(router)).await;
             let broken = send(

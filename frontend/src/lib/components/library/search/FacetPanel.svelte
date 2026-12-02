@@ -5,6 +5,7 @@
    * toggle: pressing it narrows the search by it, pressing it again takes it out. Counts and
    * labels are the server's. A field with no values is left out.
    */
+  import type { Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -27,8 +28,10 @@
     filter: LibraryFilter;
     ontoggle: (field: FacetFieldName, value: string) => void;
     onretry: () => void;
+    /** The filters above the facets (colour, file size, grouped filter). */
+    before?: Snippet;
   }
-  let { facets, status, error, filter, ontoggle, onretry }: Props = $props();
+  let { facets, status, error, filter, ontoggle, onretry, before }: Props = $props();
 
   /** The values a field shows before "Show more"; a value that is on always shows. */
   const PREVIEW = 5;
@@ -51,6 +54,7 @@
     expanded.has(field) ? values : values.filter((v, i) => i < PREVIEW || on(v.value));
 </script>
 
+{@render before?.()}
 <div data-testid="facet-panel" class="px-3 py-3 md:px-4">
   {#if status === 'loading'}
     <div data-testid="facets-loading"><Skeleton lines={8} /></div>

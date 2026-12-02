@@ -1,0 +1,597 @@
+"""library_eval_understand: the comparison of parses, the rows on fake API answers, the recording endpoint's scan."""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from scripts.bench import (
+    _eval_fake_endpoint as fake,
+    _eval_understand_data as data,
+    library_eval_understand as lu,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+VOCAB: dict[str, Any] = {
+    'library_day': '2026-07-15',
+    'little_words': ['in', 'of', 'the', 'photos'],
+    'people': [
+        {'id': 'P1', 'name': 'Anna', 'fixture': True},
+        {'id': 'P2', 'name': 'Tina Fey'},
+    ],
+    'places': [
+        {'key': 'country:IT', 'kind': 'country', 'name': 'Italy'},
+        {'key': 'locality:3', 'kind': 'locality', 'name': 'Venice'},
+    ],
+    'cameras': [
+        {'make': 'Apple', 'model': 'iPhone 14 Pro'},
+        {'make': 'FUJIFILM', 'model': 'X-T3'},
+    ],
+    'albums': [{'id': 'A1', 'title': 'Alps hike'}],
+    'keywords': [{'name': 'pizza'}],
+    'classes': ['cat', 'dog'],
+    'meanings': [{'name': 'beach_day', 'label': 'Beach day', 'phrases': []}],
+}
+
+
+def chip(
+    kind: str,
+    label: str,
+    typed: str,
+    filt: dict[str, Any],
+    chip_id: str = '',
+    alternatives: Any = (),
+) -> dict[str, Any]:
+    return {
+        'chip_id': chip_id or f'{kind}:{label}',
+        'kind': kind,
+        'label': label,
+        'typed': typed,
+        'filter': filt,
+        'source': 'parser',
+        'alternatives': list(alternatives),
+    }
+
+
+def answer(
+    chips: list[dict[str, Any]], words: str | None = None, filt: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    return {
+        'sentence': '',
+        'chips': chips,
+        'words': words,
+        'filter': filt or {},
+        'unsure': not chips,
+        'note': None,
+    }
+
+
+def names() -> lu.Matcher:
+    return lu.Matcher(make_of={'iphone 14 pro': 'apple', 'x t3': 'fujifilm'})
+
+
+ITALY = chip('place', 'Italy', 'in Italy', {'place': ['country:IT']}, 'place:country:IT')
+ANNA = chip('person', 'Anna', 'Anna', {'person': ['u1']}, 'person:u1')
+JUNE = chip(
+    'date',
+    'June 2019',
+    'june 2019',
+    {'taken_from': '2019-06-01', 'taken_to': '2019-06-30'},
+    'date:2019-06-01..2019-06-30',
+)
+EXPECTED = {
+    'id': 'S1',
+    'text': 'Anna in Italy june 2019 pizza',
+    'chips': [
+        {'kind': 'person', 'value': 'P1'},
+        {'kind': 'place', 'value': 'country:IT'},
+        {'kind': 'date', 'value': '2019-06-01..2019-06-30'},
+    ],
+    'words': ['pizza'],
+}
+
+
+def same(expected: dict[str, Any], served: dict[str, Any]) -> bool:
+    return lu.same_parse(expected, served, VOCAB, names())
+
+
+# ------------------------------------------------------------------ comparing parses
+
+
+def test_chips_compare_in_any_order() -> None:
+    assert same(EXPECTED, answer([JUNE, ANNA, ITALY], 'pizza'))
+
+
+def test_a_chip_of_another_kind_or_value_is_wrong() -> None:
+    other_kind = chip('keyword', 'Italy', 'in Italy', {'keyword': ['Italy']})
+    assert not same(EXPECTED, answer([ANNA, other_kind, JUNE], 'pizza'))
+    other_value = chip('place', 'Venice', 'Venice', {'place': ['locality:3']})
+    assert not same(EXPECTED, answer([ANNA, other_value, JUNE], 'pizza'))
+    assert not same(EXPECTED, answer([ANNA, ITALY], 'pizza'))
+
+
+def test_the_leftover_words_must_equal_the_expected_ones_in_any_order() -> None:
+    two = {**EXPECTED, 'words': ['pizza', 'night']}
+    assert same(two, answer([ANNA, ITALY, JUNE], 'night, Pizza'))
+    assert not same(two, answer([ANNA, ITALY, JUNE], 'pizza'))
+    assert not same(EXPECTED, answer([ANNA, ITALY, JUNE], 'pizza night'))
+
+
+def test_a_rule_chip_is_one_unit() -> None:
+    rule = json.dumps(
+        {
+            'match': 'any',
+            'rules': [{'field': 'class_name', 'op': 'contains_any', 'value': ['cat', 'dog']}],
+        }
+    )
+    served = chip('rule', 'Advanced rule', 'cats or dogs', {'rule': rule}, 'rule:abc')
+    want = {
+        'id': 'R',
+        'chips': [
+            {
+                'kind': 'rule',
+                'value': {'match': 'any', 'parts': [['class', 'cat'], ['class', 'dog']]},
+            }
+        ],
+        'words': [],
+    }
+    assert same(want, answer([served]))
+    two_chips = [
+        chip('class', 'cat', 'cats', {'class_name': ['cat']}),
+        chip('class', 'dog', 'dogs', {'class_name': ['dog']}),
+    ]
+    assert not same(want, answer(two_chips))
+    none_rule = chip('rule', 'x', 'x', {'rule': rule.replace('"any"', '"none"')}, 'rule:def')
+    assert not same(want, answer([none_rule]))
+
+
+def test_two_person_chips_with_person_any_are_one_any_of_key() -> None:
+    p2 = chip('person', 'Tina Fey', 'Tina Fey', {'person_any': ['u2']}, 'person:u2')
+    p1 = chip('person', 'Anna', 'Anna', {'person_any': ['u1']}, 'person:u1')
+    want = {'id': 'A', 'chips': [{'kind': 'person_any', 'value': ['P1', 'P2']}], 'words': []}
+    assert same(want, answer([p1, p2]))
+    assert not same(
+        want, answer([ANNA, chip('person', 'Tina Fey', 'Tina Fey', {'person': ['u2']})])
+    )
+
+
+def test_camera_chips_follow_the_briefs_prefix_rule() -> None:
+    make = chip('camera', 'Fuji', 'Fuji', {'camera_model': ['X-T3']}, 'camera-make:FUJIFILM')
+    model = chip(
+        'camera',
+        'iPhone 14',
+        'iPhone 14',
+        {'camera_model': ['iPhone 14 Pro']},
+        'camera:iPhone 14 Pro',
+    )
+    want = {
+        'id': 'C',
+        'chips': [
+            {'kind': 'camera_make', 'value': 'fujifilm'},
+            {'kind': 'camera_model', 'value': 'iphone 14'},
+        ],
+        'words': [],
+    }
+    assert same(want, answer([make, model]))
+    wrong = chip('camera', 'iPad', 'iPad', {'camera_model': ['iPad Air']}, 'camera:iPad Air')
+    assert not same(want, answer([make, wrong]))
+
+
+def test_silent_drop_is_counted_and_little_words_are_not() -> None:
+    little = set(VOCAB['little_words'])
+    expected = {'chips': [{'kind': 'place', 'value': 'country:IT'}], 'words': []}
+    got = answer([ITALY], None)
+    assert not lu.silent_drop('photos in Italy', expected, got, little)
+    assert lu.silent_drop('red photos in Italy', expected, got, little)
+    assert not lu.silent_drop('red photos in Italy', expected, answer([ITALY], 'red'), little)
+
+
+def test_or_and_not_are_not_silent_drops_only_when_a_chip_consumes_them() -> None:
+    little = set(VOCAB['little_words'])
+    any_rule = {'chips': [{'kind': 'rule', 'value': {'match': 'any', 'parts': []}}], 'words': []}
+    plain = {'chips': [{'kind': 'place', 'value': 'country:IT'}], 'words': []}
+    got = answer([ITALY])
+    assert not lu.silent_drop('Italy or', any_rule, got, little)
+    assert lu.silent_drop('Italy or', plain, got, little)
+
+
+# ------------------------------------------------------------------ a fake product
+
+
+class FakeApi:
+    """GET routes answered by functions of the query; PATCH and POST recorded."""
+
+    def __init__(self, routes: dict[str, Any]) -> None:
+        self.routes = routes
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    def get(self, path: str, **params: Any) -> Any:
+        self.calls.append((path, params))
+        route = self.routes[path]
+        return route(**params) if callable(route) else route
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append((path, body))
+        route = self.routes[path]
+        return route(body) if callable(route) else route
+
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append((path, body))
+        return {}
+
+
+def test_a_dropped_chip_must_give_its_words_back() -> None:
+    little = set(VOCAB['little_words'])
+
+    for back, expect in (('in Italy', []), ('in', ['place:country:IT'])):
+
+        def understand(
+            q: str, drop: list[str] | None = None, words: str = back, **_: Any
+        ) -> dict[str, Any]:
+            return answer([], words) if drop == ['place:country:IT'] else answer([ITALY])
+
+        api = FakeApi({lu.UNDERSTAND: understand})
+        assert lu.drop_failures(api, 'Italy', answer([ITALY]), little) == expect
+
+
+def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
+    sets = data.Sets(VOCAB, [EXPECTED, {**EXPECTED, 'id': 'S2', 'text': 'rainy Anna'}], [], [])
+    served = {
+        EXPECTED['text']: answer([ANNA, ITALY, JUNE], 'pizza'),
+        'rainy Anna': answer([ANNA], None),  # 'rainy' is in no chip and not in the words
+    }
+
+    def understand(q: str, drop: list[str] | None = None, **_: Any) -> dict[str, Any]:
+        base = served[q]
+        if not drop:
+            return base
+        gone = [c for c in base['chips'] if c['chip_id'] in drop]
+        return answer([c for c in base['chips'] if c not in gone], ' '.join(fold_typed(gone)))
+
+    api = FakeApi({lu.UNDERSTAND: understand})
+    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    rows = {r['bar']: r for r in lu.row_sentences(ctx, lu.bars_by_name('sentences'))}
+    assert rows['sentences_fully_right']['k'] == 1
+    assert rows['sentences_fully_right']['n'] == 2
+    assert (
+        rows['sentences_fully_right']['verdict'] == 'too_few'
+    )  # 2 sentences is below the 100 of the bar
+    assert rows['sentences_silent_drops']['k'] == 1
+
+
+def fold_typed(chips: list[dict[str, Any]]) -> list[str]:
+    return [c['typed'] for c in chips]
+
+
+def timeline_api(
+    per_bucket: dict[str, list[str]], search_ids: list[str], undated: list[str] | None = None
+) -> FakeApi:
+    """A timeline of buckets (each served one page at a time with a cursor) and a search page."""
+
+    def buckets(**_: Any) -> dict[str, Any]:
+        return {'buckets': [{'key': k} for k in per_bucket], 'undated_count': len(undated or [])}
+
+    def photos(
+        bucket: str, limit: int = 100, cursor: str | None = None, **_: Any
+    ) -> dict[str, Any]:
+        ids = (undated or []) if bucket == 'undated' else per_bucket[bucket]
+        start = int(cursor or 0)
+        page = ids[start : start + 1]
+        nxt = str(start + 1) if start + 1 < len(ids) else None
+        return {'photos': [{'image_id': i} for i in page], 'next_cursor': nxt}
+
+    return FakeApi(
+        {
+            lu.UNDERSTAND: lambda q, **_: answer([ITALY], None, {'place': ['country:IT']}),
+            lu.wire.BUCKETS: buckets,
+            lu.wire.TIMELINE_PHOTOS: photos,
+            lu.wire.SEARCH: lambda **_: {
+                'photos': [{'image_id': i} for i in search_ids],
+                'next_cursor': None,
+            },
+        }
+    )
+
+
+def grounding(api: FakeApi) -> dict[str, Any]:
+    sets = data.Sets(VOCAB, [EXPECTED], [], [])
+    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    return lu.row_grounding(ctx, lu.bars_by_name('grounding'))[0]
+
+
+def test_grounding_walks_every_bucket_page_and_the_undated_bucket() -> None:
+    # 'u9' is only in the undated bucket and 'b3' is on the second page of a bucket: both must be found
+    api = timeline_api(
+        {'2019-05': ['a1'], '2019-06': ['b2', 'b3']}, ['a1', 'b3', 'u9'], undated=['u9']
+    )
+    assert grounding(api)['k'] == 0
+    pages = [c for c in api.calls if c[0] == lu.wire.TIMELINE_PHOTOS]
+    assert {c[1]['bucket'] for c in pages} == {'2019-05', '2019-06', 'undated'}
+    assert len(pages) == 4  # 1 + 2 (one photo a page) + 1
+
+
+def test_grounding_counts_a_search_photo_outside_the_filter() -> None:
+    api = timeline_api({'2019-06': ['b2']}, ['b2', 'zz'])
+    assert grounding(api)['k'] == 1
+
+
+# ------------------------------------------------------------------ the recording endpoint
+
+
+def jpeg_body(text: str = 'what is this?') -> dict[str, Any]:
+    url = 'data:image/jpeg;base64,' + base64.b64encode(fake.JPEG_MAGIC + b'\x00' * 20).decode()
+    return {
+        'messages': [
+            {
+                'role': 'user',
+                'content': [
+                    {'type': 'text', 'text': text},
+                    {'type': 'image_url', 'image_url': {'url': url}},
+                ],
+            }
+        ]
+    }
+
+
+def test_the_scan_finds_a_planted_name_as_a_whole_word_and_a_planted_jpeg() -> None:
+    needles = {'person': ['Tina Fey', 'Sam'], 'place': ['Zürich']}
+    assert fake.find_needles(
+        {'messages': [{'content': 'photos of tina  FEY at zurich'}]}, needles
+    ) == {'person': ['Tina Fey'], 'place': ['Zürich']}
+    assert fake.find_needles({'messages': [{'content': 'a sample of samba'}]}, needles) == {}
+    body = jpeg_body()
+    assert fake.has_jpeg(body)
+    assert len(fake.image_urls(body)) == 1
+    assert not fake.has_jpeg({'messages': [{'content': 'no picture'}]})
+
+
+def test_picture_bytes_are_never_scanned_as_text() -> None:
+    body = jpeg_body()
+    assert 'ffd8' not in fake.body_text(body)
+    assert fake.find_needles(body, {'person': ['image']}) == {
+        'person': ['image']
+    }  # the key is text, the bytes are not
+
+
+def test_the_recording_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(fake.RecordingError):
+        fake.read_recording(tmp_path / 'absent.jsonl')
+    path = tmp_path / 'r.jsonl'
+    path.write_text('not json\n')
+    with pytest.raises(fake.RecordingError):
+        fake.read_recording(path)
+    path.write_text(
+        json.dumps({'seq': 1, 'path': '/v1/chat/completions', 'body': {'unparsed': True}}) + '\n'
+    )
+    with pytest.raises(fake.RecordingError):
+        fake.read_recording(path)
+    fake.Recorder(tmp_path / 'ok.jsonl').append('/v1/chat/completions', {'a': 1})
+    assert [r.body for r in fake.read_recording(tmp_path / 'ok.jsonl')] == [{'a': 1}]
+
+
+def test_privacy_row_is_not_measured_without_a_trusted_recording(tmp_path: Path) -> None:
+    sets = data.Sets(VOCAB, [], [], [])
+    ctx = lu.Ctx(
+        FakeApi({}), 'p', tmp_path, sets, {'held': {'places': []}, 'albums': []}, recording=None
+    )
+    rows = lu.row_privacy(ctx, lu.bars_by_name('privacy'))
+    assert rows[0]['verdict'] == 'not_measured'
+
+
+def recorded(n: int, body: dict[str, Any]) -> list[fake.Recorded]:
+    return [fake.Recorded(i, '/v1/chat/completions', body) for i in range(n)]
+
+
+FULL_NEEDLES = {
+    'person': ['Tina Fey'],
+    'place': ['Zurich'],
+    'album': ['Holiday'],
+    'note': ['canary1'],
+    'calendar': ['Dentist'],
+}
+
+
+def slices_of(questions: int, lookups: int) -> dict[str, list[fake.Recorded]]:
+    return {
+        'control': recorded(1, {'messages': [{'content': 'hello'}]}),
+        'questions': recorded(questions, {'messages': [{'content': 'what did we eat'}]}),
+        'lookups': recorded(lookups, jpeg_body()),
+    }
+
+
+def privacy_verdicts(needles: dict[str, list[str]], slices: Any) -> dict[str, str]:
+    rows = lu.score_privacy(lu.bars_by_name('privacy'), needles, slices)
+    return {r['bar']: r['verdict'] for r in rows}
+
+
+def test_privacy_passes_only_with_every_needle_kind_and_the_full_number_of_requests() -> None:
+    full = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    assert set(privacy_verdicts(FULL_NEEDLES, full).values()) == {'pass'}
+
+
+def test_privacy_is_not_measured_when_a_needle_list_is_empty() -> None:
+    full = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS)
+    for kind in FULL_NEEDLES:
+        verdicts = privacy_verdicts({**FULL_NEEDLES, kind: []}, full)
+        assert verdicts['privacy_private_text_in_requests'] == 'not_measured', kind
+
+
+def test_privacy_is_not_measured_after_only_one_request_of_each_kind() -> None:
+    assert (
+        privacy_verdicts(FULL_NEEDLES, slices_of(1, 1))['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+    short_questions = slices_of(lu.PRIVACY_QUESTIONS - 1, lu.PRIVACY_LOOKUPS)
+    assert (
+        privacy_verdicts(FULL_NEEDLES, short_questions)['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+    short_lookups = slices_of(lu.PRIVACY_QUESTIONS, lu.PRIVACY_LOOKUPS - 1)
+    assert (
+        privacy_verdicts(FULL_NEEDLES, short_lookups)['privacy_private_text_in_requests']
+        == 'not_measured'
+    )
+
+
+# ------------------------------------------------------------------ the vocabulary and the library
+
+
+def held_of_snapshot(snapshot: Mapping[str, Any]) -> data.Held:
+    """A library that holds exactly the snapshot (the reference the check is written against)."""
+    return data.Held(
+        people={p['name'] for p in snapshot['people']},
+        places={(p['kind'], p['name']) for p in snapshot['places']},
+        cameras={(c['make'], c['model']) for c in snapshot['cameras']},
+        albums={a['title'] for a in snapshot['albums']},
+        keywords={k['name'] for k in snapshot['keywords']},
+        meanings={m['name'] for m in snapshot['meanings']},
+    )
+
+
+def real_sets() -> data.Sets:
+    return data.load_sets()
+
+
+def test_a_library_that_holds_the_snapshot_matches_and_the_sets_need_only_a_part() -> None:
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    check = data.compare_vocabulary(sets.vocabulary, held, sets)
+    assert check['ok'], check
+
+
+def test_a_missing_name_the_sets_use_is_a_mismatch_and_an_unused_one_is_not() -> None:
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    used = next(p['name'] for p in sets.vocabulary['people'] if p.get('fixture'))
+    held.people.discard(used)
+    check = data.compare_vocabulary(sets.vocabulary, held, sets)
+    assert not check['ok']
+    assert used in check['missing_required']['people']
+    spare = data.required_entries(sets.vocabulary, sets)['people']
+    unused = next(p['name'] for p in sets.vocabulary['people'] if p['name'] not in spare)
+    held = held_of_snapshot(sets.vocabulary)
+    held.people.discard(unused)
+    assert data.compare_vocabulary(sets.vocabulary, held, sets)['ok']
+
+
+def test_an_extra_place_whose_name_is_a_word_of_a_text_is_a_mismatch() -> None:
+    sets = data.Sets(VOCAB, [{**EXPECTED, 'text': 'photos of Paris', 'chips': []}], [], [])
+    held = held_of_snapshot(VOCAB)
+    held.places.add(('locality', 'Paris'))
+    check = data.compare_vocabulary(VOCAB, held, sets)
+    assert not check['ok']
+    assert check['extra_in_text'] == {'places': ['Paris']}
+
+
+def test_every_place_of_the_snapshot_has_a_site() -> None:
+    assert data.sites_missing_for(real_sets().vocabulary) == []
+    bad = {'places': [{'key': 'locality:9', 'kind': 'locality', 'name': 'Atlantis'}]}
+    assert data.sites_missing_for(bad) == ['locality:9']
+
+
+def test_fixture_names_replace_spare_identities_only() -> None:
+    identities = [f'Person {i}' for i in range(10)]
+    named = data.plan_person_names(identities, {'Person 0', 'Person 1'}, ['Anna', 'Ben'], seed=0)
+    assert sorted(v for v in named.values() if v in ('Anna', 'Ben')) == ['Anna', 'Ben']
+    assert named['Person 0'] == 'Person 0'
+    assert named['Person 1'] == 'Person 1'
+    assert (
+        data.plan_person_names(identities, set(identities[:9]), ['Anna'], seed=0)['Person 9']
+        == 'Anna'
+    )
+    with pytest.raises(data.VocabularyError):
+        data.plan_person_names(identities, set(identities), ['Anna'], seed=0)
+
+
+def test_geotagged_selection_covers_the_wanted_cameras_first_and_is_deterministic() -> None:
+    rows = [{'file': f'{i:03d}.jpg', 'make': 'A', 'model': 'm'} for i in range(20)]
+    rows += [
+        {'file': 'z1.jpg', 'make': 'B', 'model': 'rare'},
+        {'file': 'z2.jpg', 'make': 'C', 'model': 'rare2'},
+    ]
+    got = data.select_geotagged(rows, {('B', 'rare'), ('C', 'rare2'), ('D', 'absent')}, 5, seed=1)
+    assert {r['file'] for r in got} >= {'z1.jpg', 'z2.jpg'}
+    assert len(got) == 5
+    assert got == data.select_geotagged(
+        rows, {('B', 'rare'), ('C', 'rare2'), ('D', 'absent')}, 5, seed=1
+    )
+
+
+def test_a_mismatch_of_the_library_and_the_sets_exits_3() -> None:
+    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': [{'kind': 'person', 'value': 'P1'}]}], [], [])
+    api = FakeApi(
+        {
+            '/library/people': {'people': [], 'next_cursor': None},
+            '/library/albums': {'albums': [], 'next_cursor': None},
+            '/library/keywords': {'keywords': [], 'next_cursor': None},
+            '/library/search/suggest': {'items': []},
+        }
+    )
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    with pytest.raises(SystemExit) as exc:
+        lu.check_preconditions(ctx)
+    assert exc.value.code == 3
+
+
+def test_a_stack_on_another_day_than_the_sets_exits_3() -> None:
+    held_api = {
+        '/library/people': {
+            'people': [
+                {'person_id': 'u1', 'name': 'Anna'},
+                {'person_id': 'u2', 'name': 'Tina Fey'},
+            ],
+            'next_cursor': None,
+        },
+        '/library/albums': {
+            'albums': [{'album_id': 'a', 'title': 'Alps hike'}],
+            'next_cursor': None,
+        },
+        '/library/keywords': {'keywords': [{'name': 'pizza'}], 'next_cursor': None},
+        '/library/search/suggest': lambda q: {
+            'items': [{'kind': 'place', 'label': q}, {'kind': 'camera', 'label': q}]
+        },
+        lu.UNDERSTAND: lambda q, **_: answer(
+            [
+                chip(
+                    'date',
+                    'Mon',
+                    'yesterday',
+                    {'taken_from': '2026-11-28', 'taken_to': '2026-11-28'},
+                )
+            ]
+        ),
+    }
+    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': []}], [], [])
+    ctx = lu.Ctx(FakeApi(held_api), 'p', None, sets, {})  # type: ignore[arg-type]
+    with pytest.raises(SystemExit) as exc:
+        lu.check_preconditions(ctx)
+    assert exc.value.code == 3
+
+
+# ------------------------------------------------------------------ the sheet and the bars
+
+
+def test_the_walk_sheet_has_twenty_lines(tmp_path: Path) -> None:
+    out = tmp_path / 'walk.csv'
+    assert lu.main(['--walk-sheet', '--out', str(out)]) == 0
+    lines = out.read_text().splitlines()
+    assert lines[0].split(',') == list(lu.WALK_COLUMNS)
+    assert len(lines) == 1 + 20
+
+
+def test_every_row_that_scores_has_a_registered_bar_and_the_stubs_are_not_built() -> None:
+    for row in ('sentences', 'grounding', 'questions', 'privacy'):
+        assert lu.bars_by_name(row)
+    assert lu.ROW_BARS['sentences'][0].point == 0.90
+    assert lu.ROW_BARS['questions'][0].point == 0.85
+    for row in lu.STUB_ROWS:
+        out = lu.row_not_built(row)
+        assert out[0]['verdict'] == 'not_measured'
+        assert out[0]['reason'].startswith('not built')

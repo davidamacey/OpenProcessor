@@ -113,6 +113,40 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _structlog_config_restored() -> Iterator[None]:
+    """A test that reconfigures structlog leaves it as it found it, down to the same processors list.
+
+    ``configure_logging`` caches each logger on first use (``cache_logger_on_first_use``), and a cached
+    logger keeps the processors list it was made with. ``capture_logs`` edits the configured list in place
+    "to not break references held by bound loggers" (structlog 26.1, ``structlog/testing.py``;
+    https://www.structlog.org/en/stable/testing.html), so a test that swaps the list (``configure_logging``
+    again, ``reset_defaults``) leaves every logger cached before it out of reach of a later capture.
+    Putting the same list object back keeps them in reach."""
+    import structlog
+
+    saved = structlog.get_config()
+    yield
+    structlog.configure(**saved)
+
+
+@pytest.fixture(scope='session')
+def _maintenance_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp('maintenance')
+
+
+@pytest.fixture(autouse=True)
+def _maintenance_off(_maintenance_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The install is not in maintenance: its folder exists and holds no file.
+
+    A missing maintenance folder counts as ``offline`` (a broken mount), and the Docker-free suite
+    has no state volume, so every job delivery and tick would be held. A test about the mode points
+    ``state_path`` at its own file or replaces the reader again."""
+    from src.utils import maintenance_state
+
+    monkeypatch.setattr(maintenance_state, 'state_path', lambda: _maintenance_folder / 'state.json')
+
+
+@pytest.fixture(autouse=True)
 def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """The API finds the built-in ``core`` library complete (``db-migrate`` makes it in the
     database, which the Docker-free suite has none of). A ``db`` test runs the real code; a test
@@ -683,3 +717,47 @@ def _stream_claims_without_database(
 
     monkeypatch.setattr(stream_claims.ProjectClaims, 'select', select)
     monkeypatch.setattr(stream_claims.ProjectClaims, 'arelease_all', arelease_all)
+
+
+@pytest.fixture(autouse=True)
+def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Every route test runs signed in as the install owner with every scope, so the suite that calls
+    routes without signing in keeps testing the route, not the sign-in. The app's ``authenticate`` is
+    replaced for apps made while the test runs (``create_app``) and overridden on ``src.main.app`` when
+    it was imported at collection. A test of the sign-in itself is marked ``real_auth`` and builds its
+    own app with ``create_app()``."""
+    if request.node.get_closest_marker('real_auth') is not None:
+        yield
+        return
+    import sys
+
+    from _signed_in import as_owner
+
+    from src.app import factory
+    from src.core import auth
+
+    monkeypatch.setattr(factory, 'authenticate', as_owner)
+    main = sys.modules.get('src.main')
+    if main is not None:
+        main.app.dependency_overrides[auth.authenticate] = as_owner
+    yield
+    if main is not None:
+        main.app.dependency_overrides.pop(auth.authenticate, None)
+
+
+@pytest.fixture(autouse=True)
+def _system_actor_by_default() -> Iterator[None]:
+    """Every test body acts as the system, as a tick or a script does: each transaction it begins binds an
+    actor (chapter 13 INTERFACE section 7), so a database test needs no person. A test that proves isolation
+    binds a person inside it with ``bind_user_actor``; one that proves the refusal of no actor runs its body
+    in a fresh ``contextvars.Context``. Requests through ``TestClient`` start in a fresh context (above) and
+    get their actor from the app, never from here."""
+    from src.db import session as session_mod
+    from src.db.session import system_actor
+
+    try:
+        with system_actor('test'):
+            yield
+    finally:
+        # A script entry point run in-process binds the whole process; never let that leak.
+        session_mod._PROCESS.actor = None  # test-only reset

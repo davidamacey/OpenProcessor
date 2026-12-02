@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 
-from src.clients.photo_path import PhotoPathError
+from src.clients.photo_path_errors import PhotoPathError
 from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
-from src.services.library import source_scan
+from src.services.library import health_report, source_scan
 from src.services.library.metadata import chain
 from src.services.library.source_scan import Gone, Move, Reading, _moves
 
@@ -153,6 +153,7 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
 class _Ctx:
     def __init__(self, project: uuid.UUID, *, cancelled: bool = False) -> None:
         self.project = project
+        self.job_id: uuid.UUID | None = None
         self._cancelled = cancelled
 
     def cancelled(self) -> bool:
@@ -214,12 +215,17 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         return PREFIX + str(Path(path).relative_to(root))
 
     monkeypatch.setattr(source_scan, 'file_key', key_of)
+    # the scan takes a source's key prefix from the health report's ``source_prefix``, which reads the
+    # name through its own import (https://docs.python.org/3/library/unittest.mock.html#where-to-patch)
+    monkeypatch.setattr(health_report, 'file_key', key_of)
     monkeypatch.setattr(source_scan, 'key_path', lambda key: root / key.removeprefix(PREFIX))
     return root
 
 
 def _source(root: Path, **kw: Any) -> IngestSource:
-    return IngestSource(name='photos', backend='folder', path=str(root), **kw)
+    return IngestSource(
+        name='photos', backend='folder', path=str(root), source_id=str(uuid.uuid4()), **kw
+    )
 
 
 def _write(root: Path, name: str, content: bytes) -> str:

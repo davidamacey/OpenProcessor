@@ -59,7 +59,7 @@ impl<D: Device> Work<'_, D> {
             Ok(launched) => {
                 settle_job_time(self.clock, started.elapsed().as_secs_f64(), launched.stages);
                 match launched.signals {
-                    Some(sums) => self.answers.out.push(signals::output(sums)),
+                    Some(found) => self.answers.out.extend(signals::outputs(found)),
                     None => self.fail_signals(),
                 }
                 Ok(())

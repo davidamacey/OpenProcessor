@@ -44,7 +44,10 @@ if TYPE_CHECKING:
 
     from src.services.embedding_spaces.capacity import SpaceCapacity
 
-TARGETS = spaces.DEFAULT_TARGETS
+TARGETS = (*spaces.DEFAULT_TARGETS, Target.VIDEO_FRAME)
+"""What the switch moves: the library's frame, item and box spaces and its video-frame space, so both encoders
+stay usable for video. A video-frame space has no pictures in the record to re-embed (the sampled frame is not
+kept): its build finds nothing, and the analysis fills it as videos are analysed again."""
 REQUESTER = 'library_encoder'
 
 #: A job that has not ended: running or waiting (``interrupted`` is resumed by the runtime).
@@ -140,7 +143,7 @@ async def _wanted(session: AsyncSession) -> list[Wanted]:
     versions = await versions_of_encoder(session, encoder)
     out = []
     for target in TARGETS:
-        row = versions['frame' if target is Target.FRAME else 'crop']
+        row = versions['frame' if target in (Target.FRAME, Target.VIDEO_FRAME) else 'crop']
         out.append(
             Wanted(target, row.model_key, row.version, space_key(row.model_key, row.version))
         )

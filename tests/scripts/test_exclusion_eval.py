@@ -228,15 +228,19 @@ class FakeApi:
         unknown: AbstractSet[str] = frozenset(),
         faces: dict[str, list[dict[str, Any]]] | None = None,
         cover: Mapping[str, AbstractSet[str]] | None = None,
+        earlier: list[dict[str, Any]] | None = None,
     ) -> None:
         self.by_id = {p['image_id']: p for p in photos}
         self.rules: list[str] = []
+        self.earlier = earlier or []  # rules of the library that an earlier run left
         self.miss, self.unknown = miss, unknown
         self.faces, self.cover = faces or {}, cover or {}
 
     def get(self, path: str, **params: Any) -> Any:
         if path.startswith('/jobs/'):
             return {'status': 'completed'}
+        if path == '/library/exclusions':
+            return {'rules': self.earlier}
         image_id = path.rsplit('/', 1)[1]
         p = self.by_id[image_id]
         owner = None if p['identity'] in self.unknown else f'P-{p["identity"]}'
@@ -359,6 +363,48 @@ def test_too_few_identities_with_a_person_refuses_before_any_rule_names_both_cou
     err = capsys.readouterr().err
     assert 'only 1 of 2' in err
     assert 'at least 2' in err
+
+
+def test_a_smaller_registered_set_passes_its_own_floor_and_the_default_still_refuses() -> None:
+    photos = [p for p in _photos() if p['excluded']]
+    with pytest.raises(SystemExit) as stopped:
+        ev.exclude_identities(FakeApi(photos), photos, 5.0, {})
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    ids: dict[str, list[str]] = {}
+    report, not_grouped = ev.exclude_identities(
+        FakeApi(photos), photos, 5.0, ids, min_scored=len({p['identity'] for p in photos})
+    )
+    assert not_grouped == set()
+    assert set(ids) == set(report)
+
+
+def _person_rule(person: str, *, level: str = 'block', enabled: bool = True) -> dict[str, Any]:
+    return {
+        'rule_id': f'old-{person}',
+        'subject_kind': 'person',
+        'subject': {'person_id': person},
+        'level': level,
+        'enabled': enabled,
+    }
+
+
+def test_a_person_with_an_enabled_block_rule_gets_no_second_rule_and_its_id_is_recorded() -> None:
+    photos = [p for p in _photos() if p['excluded']]
+    api = FakeApi(photos, earlier=[_person_rule('P-id0')])
+    ids: dict[str, list[str]] = {}
+    ev.exclude_identities(api, photos, 5.0, ids, min_scored=1)
+    assert api.rules == ['P-id1']  # id0's person was ruled already; id1's was not
+    assert ids == {'id0': ['old-P-id0'], 'id1': ['R-id1']}
+
+
+def test_a_rule_at_another_level_or_switched_off_is_not_a_block_rule_of_the_person() -> None:
+    photos = [p for p in _photos() if p['excluded']]
+    earlier = [_person_rule('P-id0', level='hide'), _person_rule('P-id0', enabled=False)]
+    api = FakeApi(photos, earlier=earlier)
+    ids: dict[str, list[str]] = {}
+    ev.exclude_identities(api, photos, 5.0, ids, min_scored=1)
+    assert api.rules == ['P-id0', 'P-id1']
+    assert ids == {'id0': ['R-id0'], 'id1': ['R-id1']}
 
 
 def test_an_identity_that_is_two_clusters_gets_a_rule_for_each_and_recall_counts_both(

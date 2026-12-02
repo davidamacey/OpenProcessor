@@ -29,6 +29,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.lib import api_auth
 from scripts.research.hybrid_search import queries as qs
 
 
@@ -154,12 +155,16 @@ def _post_vector(client: httpx.Client, url: str, **kw: Any) -> list[float]:
 
 
 def embed_all(
-    api: str, items: list[tuple[str, Path | str]], workers: int, timeout: float
+    api: str,
+    items: list[tuple[str, Path | str]],
+    workers: int,
+    timeout: float,
+    headers: dict[str, str],
 ) -> np.ndarray:
     """Vectors, in order, for ('image', path) and ('text', string) items; bounded pool."""
 
     def one(item: tuple[str, Path | str]) -> list[float]:
-        with httpx.Client(timeout=timeout) as client:
+        with httpx.Client(timeout=timeout, headers=headers) as client:
             kind, value = item
             if kind == 'image':
                 path = Path(value)
@@ -195,10 +200,11 @@ def build_run(captions_zip: Path, limit: int = 0) -> dict[str, Any]:
 def cmd_embed(a: argparse.Namespace) -> None:
     run = build_run(a.captions_zip, a.limit)
     a.out.mkdir(parents=True, exist_ok=True)
+    headers = api_auth.headers_for(a.api, a)
     images = [('image', a.images_dir / f'{pid:012d}.jpg') for pid in run['photo_ids']]
     texts = [('text', q['text']) for q in run['queries']]
-    np.save(a.out / 'photo_vectors.npy', embed_all(a.api, images, a.workers, a.timeout))
-    np.save(a.out / 'query_vectors.npy', embed_all(a.api, texts, a.workers, a.timeout))
+    np.save(a.out / 'photo_vectors.npy', embed_all(a.api, images, a.workers, a.timeout, headers))
+    np.save(a.out / 'query_vectors.npy', embed_all(a.api, texts, a.workers, a.timeout, headers))
     meta = {
         'seed': SEED,
         'photo_ids': run['photo_ids'],
@@ -232,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = p.add_subparsers(dest='cmd', required=True)
     e = sub.add_parser('embed', help='vectors from the running product API')
     e.add_argument('--api', default='http://127.0.0.1:4603')
+    api_auth.add_api_key_argument(e)
     e.add_argument('--captions-zip', type=Path, required=True)
     e.add_argument('--images-dir', type=Path, required=True)
     e.add_argument('--workers', type=int, default=4)

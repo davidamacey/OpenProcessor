@@ -1,0 +1,13 @@
+# Run RQ6 (idle captions). Not part of the product. Venv outside the repo:
+#   python3.12 -m venv $SCRATCH/venvs/ch10-rq6
+#   $SCRATCH/venvs/ch10-rq6/bin/pip install torch==2.15.0   # CUDA wheel as the host's other research venvs
+#   $SCRATCH/venvs/ch10-rq6/bin/pip install -r scripts/research/idle_captions/requirements.txt
+# caption.py: openai (the vLLM endpoint backend), pillow (preview), torch + transformers + accelerate (the Florence-2 backend, ``device_map``).
+# score.py: numpy, scipy (paired bootstrap), httpx (embed stage and the research-database helper of run R3).
+openai==3.60.0
+pillow==13.0.0
+transformers==5.24.1
+accelerate==1.16.0
+numpy==2.5.5
+scipy==1.18.1
+httpx==0.29.0

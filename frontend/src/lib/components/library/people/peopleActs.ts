@@ -89,10 +89,11 @@ export async function mergeInto(personIds: string[], into: string) {
   }
 }
 
-/** Hides or shows people in the People list, with Undo; `onchanged` re-reads the list. */
-export async function setPeopleHidden(
+/** Writes `change` to each person at the revision just read; false (reason shown, list read
+ *  again) when a read or a write failed. */
+async function patchEach(
   personIds: string[],
-  hidden: boolean,
+  change: { hidden: boolean } | { pinned: boolean },
   onchanged: () => void,
 ): Promise<boolean> {
   try {
@@ -100,16 +101,27 @@ export async function setPeopleHidden(
       const person = await getPerson(id);
       await patchPerson(id, {
         name: null,
-        hidden,
+        hidden: null,
         cover_face_id: null,
+        ...change,
         expected_revision: person.revision,
       });
     }
+    return true;
   } catch (e) {
     toastStore.error(apiErrorText(e));
     onchanged();
     return false;
   }
+}
+
+/** Hides or shows people in the People list, with Undo; `onchanged` re-reads the list. */
+export async function setPeopleHidden(
+  personIds: string[],
+  hidden: boolean,
+  onchanged: () => void,
+): Promise<boolean> {
+  if (!(await patchEach(personIds, { hidden }, onchanged))) return false;
   const people = plural(personIds.length, 'person', 'people');
   toastStore.push({
     kind: 'success',
@@ -118,6 +130,28 @@ export async function setPeopleHidden(
     action: {
       label: 'Undo',
       run: () => void setPeopleHidden(personIds, !hidden, onchanged),
+    },
+  });
+  onchanged();
+  return true;
+}
+
+/** Pins people to the top of the People list, or unpins them, with Undo; `onchanged` re-reads
+ *  the list. The server's own refusal (a limit on pinned people) is shown as it is served. */
+export async function setPeoplePinned(
+  personIds: string[],
+  pinned: boolean,
+  onchanged: () => void,
+): Promise<boolean> {
+  if (!(await patchEach(personIds, { pinned }, onchanged))) return false;
+  const people = plural(personIds.length, 'person', 'people');
+  toastStore.push({
+    kind: 'success',
+    text: pinned ? `${people} pinned to the top` : `${people} unpinned`,
+    ttl_ms: UNDO_TTL_MS,
+    action: {
+      label: 'Undo',
+      run: () => void setPeoplePinned(personIds, !pinned, onchanged),
     },
   });
   onchanged();

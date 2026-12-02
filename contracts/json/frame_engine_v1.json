@@ -58,7 +58,8 @@
       "region_counts"
     ],
     "signals": [
-      "quality_sums"
+      "quality_sums",
+      "colour_counts"
     ]
   },
   "branch_states": [
@@ -632,6 +633,14 @@
       "shape": [
         1,
         5
+      ]
+    },
+    {
+      "datatype": "INT64",
+      "name": "colour_counts",
+      "shape": [
+        1,
+        11
       ]
     }
   ],

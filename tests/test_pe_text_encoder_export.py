@@ -84,18 +84,9 @@ class TestClientContract:
 
 
 class TestRenderConfig:
-    def test_ort_fallback_uses_cpu_instances(self) -> None:
-        out = pe_text_triton_config.render_config(
-            pe_text_triton_config.PETextTritonConfig(platform='onnxruntime_onnx', kind='KIND_CPU')
-        )
-        assert 'kind: KIND_CPU' in out
-        assert 'gpus:' not in out
-
     def test_gpu_instances(self) -> None:
         out = pe_text_triton_config.render_config(
-            pe_text_triton_config.PETextTritonConfig(
-                kind='KIND_GPU', gpu_ids=(0, 2), instance_count=2
-            )
+            pe_text_triton_config.PETextTritonConfig(gpu_ids=(0, 2), instance_count=2)
         )
         assert 'kind: KIND_GPU' in out
         assert 'gpus: [ 0, 2 ]' in out
@@ -119,7 +110,6 @@ class TestRenderConfig:
             ('max_queue_delay_us', -1),
             ('model_name', ''),
             ('input_name', ''),
-            ('kind', 'KIND_TPU'),
         ],
     )
     def test_rejects_invalid_field(self, field: str, value: object) -> None:
@@ -128,7 +118,7 @@ class TestRenderConfig:
 
     def test_gpu_kind_requires_gpu_ids(self) -> None:
         with pytest.raises(ValueError, match='gpu_ids'):
-            pe_text_triton_config.PETextTritonConfig(kind='KIND_GPU', gpu_ids=())
+            pe_text_triton_config.PETextTritonConfig(gpu_ids=())
 
 
 # =============================================================================
@@ -141,19 +131,16 @@ class TestCli:
         args = text_export.build_parser().parse_args([])
         assert args.install_triton is False
         assert args.config_only is False
-        assert (args.platform, args.kind) == ('tensorrt_plan', None)
-        assert text_export.config_from_args(args).kind == 'KIND_GPU'
         assert args.verify_checkpoint is True
         assert args.checkpoint_path is None
         assert args.parity_threshold == pe_text_constants.PARITY_MIN_COSINE == 0.9999
 
     def test_config_from_args(self) -> None:
         args = text_export.build_parser().parse_args(
-            ['--kind', 'gpu', '--gpus', '2', '--max-batch', '16', '--instance-count', '3']
+            ['--gpus', '2', '--max-batch', '16', '--instance-count', '3']
         )
         cfg = text_export.config_from_args(args)
-        assert (cfg.kind, cfg.gpu_ids, cfg.max_batch_size, cfg.instance_count) == (
-            'KIND_GPU',
+        assert (cfg.gpu_ids, cfg.max_batch_size, cfg.instance_count) == (
             (2,),
             16,
             3,
@@ -164,12 +151,11 @@ class TestCli:
         body = (tmp_path / text_backends.PE_TEXT_TRITON_MODEL / 'config.pbtxt').read_text()
         assert 'platform: "tensorrt_plan"' in body
 
-    def test_ort_fallback_cli_writes_a_cpu_onnx_entry(self, tmp_path: Path) -> None:
-        argv = ['--config-only', '--platform', 'onnxruntime_onnx', '--models-dir', str(tmp_path)]
-        assert text_export.main(argv) == 0
-        body = (tmp_path / text_backends.PE_TEXT_TRITON_MODEL / 'config.pbtxt').read_text()
-        assert 'platform: "onnxruntime_onnx"' in body
-        assert 'kind: KIND_CPU' in body
+    @pytest.mark.parametrize('flag', [['--platform', 'onnxruntime_onnx'], ['--kind', 'cpu']])
+    def test_the_onnx_runtime_serving_fallback_is_gone(self, flag: list[str]) -> None:
+        with pytest.raises(SystemExit) as exc:
+            text_export.build_parser().parse_args(flag)
+        assert exc.value.code == 2
 
     @pytest.mark.parametrize(
         'argv',
@@ -185,20 +171,6 @@ class TestCli:
     ) -> None:
         assert text_export.main([*argv, '--config-only', '--models-dir', str(tmp_path)]) == 2
         assert not (tmp_path / text_backends.PE_TEXT_TRITON_MODEL).exists()
-
-    def test_install_triton_copies_the_graph(self, tmp_path: Path) -> None:
-        onnx_file = tmp_path / 'text.onnx'
-        onnx_file.write_bytes(b'graph-bytes')
-        target = pe_text_triton_config.install_triton_model(
-            onnx_file,
-            tmp_path / 'models',
-            pe_text_triton_config.PETextTritonConfig(platform='onnxruntime_onnx', kind='KIND_CPU'),
-        )
-        assert (
-            target == tmp_path / 'models' / text_backends.PE_TEXT_TRITON_MODEL / '1' / 'model.onnx'
-        )
-        assert target.read_bytes() == b'graph-bytes'
-        assert (target.parent.parent / 'config.pbtxt').is_file()
 
 
 # =============================================================================

@@ -11,20 +11,24 @@ field. Each model carries one example in ``json_schema_extra``; the frontend stu
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into
 ``contracts/openapi/library_models.json``.
 
-What stays here: the shared bases and examples, the filter and the selection, the photo tile and
+What stays here: the filter and the selection, the photo tile and
 detail, the summary, the timeline, the acts, albums, places and facets. The trash is
 ``library_trash``; the saved rules and smart albums are ``library_rules``; the search and its
-suggestions are ``library_search``.
+suggestions are ``library_search``. The bases and example helpers are in ``wire_base``.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.domain import phone_words
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
+from src.domain.colours import index_of
 from src.domain.library_filter import Quality
+from src.schemas.curation.phone_hints import PhotoHint
+from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
@@ -32,57 +36,22 @@ Pick = Literal['pick', 'reject', 'none']
 ExclusionLevel = Literal['show_less', 'block', 'hide']
 Badge = Literal['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw', 'stack']
 SourceState = Literal['present', 'moved', 'missing']
-FileRole = Literal['motion', 'edited', 'recipe', 'raw', 'sidecar']
+FileRole = Literal['motion', 'edited', 'recipe', 'raw', 'sidecar', 'subtitle']
 Granularity = Literal['year', 'month', 'day']
 TimelineOrder = Literal['taken', 'added']
-AlbumKind = Literal['manual', 'favourites']
-AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
-PlaceLevel = Literal['country', 'admin1', 'locality']
-FacetField = Literal[
-    'year', 'class_name', 'place_country', 'camera_model', 'lens_model', 'keyword', 'person'
-]
+MediaKind = Literal['photo', 'video']
 
 MAX_SELECTION_IDS = 5_000
 MAX_PAGE = 500
 DEFAULT_PAGE = 200
 MAX_REACH = 25
+MAX_RULE_JSON = 16_384
 
 IMAGE_ID = '3fa85f64-5717-4562-b3fc-2c963f66afa6'
 PERSON_ID = '5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11'
 ALBUM_ID = '0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa'
 FACE_ID = '9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001'
 BOX = [0.3, 0.1, 0.5, 0.4]
-
-
-def examples(*items: dict[str, Any]) -> ConfigDict:
-    """The examples of a model, as the config that carries them."""
-    return ConfigDict(json_schema_extra={'examples': list(items)})
-
-
-def example(**data: Any) -> ConfigDict:
-    """The one example of a model, as the config that carries it."""
-    return examples(data)
-
-
-def sample(model: type[BaseModel], index: int = 0) -> dict[str, Any]:
-    """An example of ``model`` (made by ``example``), to nest in another example."""
-    extra = model.model_config.get('json_schema_extra')
-    if not isinstance(extra, dict):
-        raise TypeError(f'{model.__name__} has no example')
-    found: list[dict[str, Any]] = extra['examples']  # type: ignore[assignment]
-    return found[index]
-
-
-class LibraryWire(BaseModel):
-    """A request model: unknown fields are refused."""
-
-    model_config = ConfigDict(extra='forbid')
-
-
-class LibraryResponse(LibraryWire):
-    """An answer model: every field is required in the exported schema, defaults included."""
-
-    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class CountedPage(LibraryResponse):
@@ -112,8 +81,9 @@ class TrashQuery(PageQuery):
 
     model_config = example(cursor=None, limit=100, kind='photo')
 
-    kind: Literal['photo', 'video', 'track'] = Field(
-        default='photo', description='The kind listed; a photo list is the default.'
+    kind: Literal['photo', 'track'] = Field(
+        default='photo',
+        description='The kind listed: photos (videos are photos) or GPS tracks; photos by default.',
     )
 
 
@@ -163,6 +133,45 @@ class LibraryFilter(LibraryWire):
     )
     event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
     trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')
+    folder: str | None = Field(
+        default=None, max_length=4096, description='A folder path, with the folders below it.'
+    )
+    rule: str | None = Field(
+        default=None,
+        max_length=MAX_RULE_JSON,
+        description='A `library_rule/1` as JSON, ANDed with the other terms.',
+    )
+    size_min_bytes: int | None = Field(default=None, ge=0, description='File size, at least.')
+    size_max_bytes: int | None = Field(default=None, ge=0, description='File size, at most.')
+    colour: list[str] | None = Field(
+        default=None, description='Any of these colour names, as `colours` serves them.'
+    )
+    media_kind: MediaKind | None = Field(
+        default=None, description='`video` lists videos only; `photo` leaves videos out.'
+    )
+
+    @field_validator('rule')
+    @classmethod
+    def _rule_is_a_library_rule(cls, value: str | None) -> str | None:
+        if value is not None:
+            from src.schemas.curation.library_rules import LibraryRule
+
+            LibraryRule.model_validate_json(value)
+        return value
+
+    @field_validator('colour')
+    @classmethod
+    def _colours_are_served(cls, value: list[str] | None) -> list[str] | None:
+        for name in value or ():
+            index_of(name)  # raises, naming the served colours
+        return value
+
+    @model_validator(mode='after')
+    def _size_range_is_not_upside_down(self) -> Self:
+        low, high = self.size_min_bytes, self.size_max_bytes
+        if low is not None and high is not None and low > high:
+            raise ValueError('size_min_bytes is above size_max_bytes')
+        return self
 
 
 class LibrarySelection(LibraryWire):
@@ -294,6 +303,13 @@ class PhotoTile(LibraryResponse):
         badges=['location', 'raw'],
         alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
         stack_size=None,
+        motion_url=None,
+        panorama=None,
+        media_kind='photo',
+        analysis_words=None,
+        duration_s=None,
+        duration_words=None,
+        preview_url=None,
     )
 
     image_id: str
@@ -308,6 +324,22 @@ class PhotoTile(LibraryResponse):
     stack_size: int | None = Field(
         default=None, description='Photos in the stack the `stack` badge shows; null if none.'
     )
+    motion_url: str | None = Field(
+        default=None, description='The clip of a Live or motion photo, for hover play; else null.'
+    )
+    panorama: Literal['equirectangular'] | None = Field(
+        default=None,
+        description='The 360-degree kind: the GPano XMP `ProjectionType` value '
+        '(https://developers.google.com/streetview/spherical-metadata); else null.',
+    )
+    media_kind: MediaKind = Field(default='photo', description='`video` for a video file.')
+    analysis_words: str | None = Field(
+        default=None,
+        description='Served: why a video tile has no poster yet, e.g. `Analysing`; null otherwise.',
+    )
+    duration_s: float | None = Field(default=None, description='Length of a video; else null.')
+    duration_words: str | None = Field(default=None, description='`duration_s` as `1:02`.')
+    preview_url: str | None = Field(default=None, description='Silent hover preview, once made.')
 
 
 class PlaceRef(LibraryResponse):
@@ -324,12 +356,19 @@ class PlaceWire(LibraryResponse):
         country=sample(PlaceRef),
         admin1={'key': 'admin1:PT.14', 'name': 'Lisbon'},
         locality={'key': 'locality:2267057', 'name': 'Lisbon'},
-        label='Lisbon, Portugal',
+        point={'key': 'point:fea28f69-7afa-460c-b270-61ef74cd340c', 'name': 'Belém Tower'},
+        label='Near Belém Tower, Lisbon, Portugal',
     )
 
     country: PlaceRef | None
     admin1: PlaceRef | None
     locality: PlaceRef | None
+    point: PlaceRef | None = Field(
+        default=None,
+        description='The landmark the photo was taken near (within 100 m), when the places-of-interest '
+        'data set is loaded and the location policy is `store`; its `key` is `point:<id>`, '
+        "the landmark's stable Overture id (a UUID): treat it as opaque.",
+    )
     label: str
 
 
@@ -461,6 +500,13 @@ class PhotoDetail(LibraryResponse):
         files=[sample(PhotoFileWire)],
         faces=[sample(PhotoFaceWire)],
         excluded_by=[sample(ExcludedBy)],
+        has_text_lines=True,
+        panorama=None,
+        motion_note=None,
+        media_kind='photo',
+        hdr_kind='gain_map',
+        hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
+        phone_hints=[sample(PhotoHint)],
     )
 
     image_id: str
@@ -492,6 +538,35 @@ class PhotoDetail(LibraryResponse):
     faces: list[PhotoFaceWire]
     excluded_by: list[ExcludedBy] = Field(
         default_factory=list, description='The rules that cover the photo; empty when none.'
+    )
+    has_text_lines: bool = Field(
+        default=False, description='Text lines with boxes can be had from `photos/{id}/text`.'
+    )
+    panorama: Literal['equirectangular'] | None = Field(
+        default=None,
+        description='The 360-degree kind: the GPano XMP `ProjectionType` value '
+        '(https://developers.google.com/streetview/spherical-metadata); else null.',
+    )
+    media_kind: MediaKind = Field(
+        default='photo', description='`video` for a video file; the viewer opens the video page.'
+    )
+    motion_note: str | None = Field(
+        default=None,
+        description='A sentence saying why the clip of a motion photo was not taken out of the file '
+        '(a clip that lies outside the file, is not a video, is too large or is in a form not '
+        'supported yet); null for every other photo.',
+    )
+
+    hdr_kind: phone_words.HdrKind | None = Field(
+        default=None, description="Read from the file's tags; null until the photo has been read."
+    )
+    hdr_label: str | None = Field(
+        default=None, description='Served words for `hdr_kind`; else null.'
+    )
+    phone_hints: list[PhotoHint] = Field(
+        default_factory=list,
+        description="What phones read in the photo, after the server's own values and never merged "
+        'into them; empty when none.',
     )
 
 
@@ -649,6 +724,8 @@ class PhotoNeighbours(LibraryResponse):
         total=412,
         total_capped=False,
         total_unknown=False,
+        before_kinds=[],
+        after_kinds=['photo'],
     )
 
     before: list[str] = Field(
@@ -656,6 +733,14 @@ class PhotoNeighbours(LibraryResponse):
     )
     after: list[str] = Field(
         description='Up to `reach` photo ids after the photo in the list, nearest first.'
+    )
+    before_kinds: list[MediaKind] = Field(
+        default_factory=list,
+        description='The media kind of each id of `before`, same order; empty when not served.',
+    )
+    after_kinds: list[MediaKind] = Field(
+        default_factory=list,
+        description='The media kind of each id of `after`, same order; empty when not served.',
     )
     position: int | None = Field(description='Null when the photo is not in this context.')
     total: int
@@ -700,115 +785,6 @@ class TrashRequest(LibraryWire):
     dry_run: bool = False
 
 
-class Album(LibraryResponse):
-    model_config = example(
-        album_id=ALBUM_ID,
-        kind='manual',
-        title='Portugal 2019',
-        description=None,
-        cover_url=None,
-        sort='position',
-        member_count=120,
-        revision=3,
-    )
-
-    album_id: str
-    kind: AlbumKind = Field(description='`favourites` is served and cannot be edited or deleted.')
-    title: str
-    description: str | None
-    cover_url: str | None
-    sort: AlbumSort
-    member_count: int
-    revision: int
-
-
-class Albums(CountedPage):
-    model_config = page_example(albums=[sample(Album)])
-
-    albums: list[Album]
-
-
-class AlbumCreate(LibraryWire):
-    model_config = example(title='Portugal 2019', sort='position')
-
-    title: str = Field(min_length=1, max_length=200)
-    description: str | None = None
-    sort: AlbumSort = 'position'
-
-
-class AlbumPatch(LibraryWire):
-    model_config = example(title='Lisbon', expected_revision=3)
-
-    title: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    cover_image_id: str | None = None
-    sort: AlbumSort | None = None
-    expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')
-
-
-class AlbumReorderRequest(LibraryWire):
-    model_config = example(image_ids=[IMAGE_ID], after_image_id=None, expected_revision=3)
-
-    image_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
-    after_image_id: str | None = Field(
-        description='Place them after this photo; null puts them first.'
-    )
-    expected_revision: int
-
-
-class PlacesQuery(LibraryFilter, PageQuery):
-    level: PlaceLevel = 'country'
-    parent: str | None = Field(default=None, description='The `key` of the place to drill into.')
-
-
-class PlaceEntry(LibraryResponse):
-    model_config = example(
-        key='country:PT',
-        name='Portugal',
-        photo_count=1200,
-        cover_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
-    )
-
-    key: str
-    name: str
-    photo_count: int
-    cover_url: str | None
-
-
-class Places(CountedPage):
-    model_config = page_example(level='country', places=[sample(PlaceEntry)])
-
-    level: PlaceLevel
-    places: list[PlaceEntry]
-
-
-class FacetsQuery(LibraryFilter):
-    model_config = example(fields=['class_name', 'year'], limit=20)
-
-    fields: list[FacetField] = Field(min_length=1)
-    limit: int = Field(default=20, ge=1, le=100, description='Values per field.')
-
-
-class FacetValue(LibraryResponse):
-    model_config = example(value='car', label='car', count=340)
-
-    value: str
-    label: str
-    count: int
-
-
-class Facets(LibraryResponse):
-    model_config = example(
-        fields={'class_name': [sample(FacetValue)]}, values_total={'class_name': 41}
-    )
-
-    fields: dict[FacetField, list[FacetValue]]
-    values_total: dict[FacetField, int] = Field(
-        description='How many distinct values each field has in the list the filter keeps, before '
-        '`limit` cut the values served in `fields`.'
-    )
-
-
 class ByContentResponse(LibraryResponse):
     """``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library."""
 
@@ -816,6 +792,42 @@ class ByContentResponse(LibraryResponse):
 
     image_id: str
     present: bool
+
+
+class PhotoTextLine(LibraryResponse):
+    """One line of text read in a photo, in the displayed orientation."""
+
+    model_config = example(
+        seq=0,
+        text='TAP Air Portugal',
+        box=[0.12, 0.31, 0.48, 0.38],
+        polygon=[[0.12, 0.31], [0.48, 0.31], [0.48, 0.38], [0.12, 0.38]],
+        score=0.97,
+    )
+
+    seq: int = Field(ge=0, description='Reading order.')
+    text: str = Field(description='Plain text: show it escaped, never as markup.')
+    box: list[float] = Field(min_length=4, max_length=4, description='Normalized x1, y1, x2, y2.')
+    polygon: list[list[float]] | None = Field(
+        description='The line outline as normalized points; null when only the box is known.'
+    )
+    score: float | None = Field(description='How sure the reader is; null when unscored.')
+
+    @model_validator(mode='after')
+    def _box_is_inside_the_photo(self) -> Self:
+        x1, y1, x2, y2 = self.box
+        if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+            raise ValueError('box must be x1 < x2 and y1 < y2, inside 0 to 1')
+        return self
+
+
+class PhotoTextLines(LibraryResponse):
+    """``GET {L}/photos/{image_id}/text``: the lines in reading order; bounded, so not paged."""
+
+    model_config = example(image_id=IMAGE_ID, lines=[sample(PhotoTextLine)])
+
+    image_id: str
+    lines: list[PhotoTextLine]
 
 
 WIRE_BASES: frozenset[type[BaseModel]] = frozenset({LibraryWire, LibraryResponse, CountedPage})

@@ -6,6 +6,7 @@
    * is the longest prefix of the page. Below 768px `SidebarNav` turns it into a select.
    */
   import { page } from '$app/state';
+  import CommandPalette from '$components/library/palette/CommandPalette.svelte';
   import SidebarNav, { type SidebarGroup } from '$components/ui/SidebarNav.svelte';
   import type { LibrarySummary } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
@@ -41,6 +42,7 @@
   );
 </script>
 
+<CommandPalette />
 <SidebarNav
   {groups}
   {current}

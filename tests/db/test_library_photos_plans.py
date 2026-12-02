@@ -19,6 +19,7 @@ import pytest
 from _app_plan import app_explain, app_plan_with_bodies
 
 from src.db.repos import library_photo_reads as reads
+from src.db.repos.identity_text_purge import LINE_OVERLAP
 from src.domain.tallies import UNDATED_BUCKET
 
 
@@ -35,8 +36,8 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('LEDGER_OPEN_SQL', 'ix_analysis_ledger_open', ('analysis_ledger',)),
     ('BASE_SQL', 'pk_photo_state', ('photos', 'photo_capture', 'photo_state')),
     ('OBJECTS_SQL', 'ix_item_state_photo_rank', ('item_state',)),
-    ('TEXT_SQL', 'ix_text_lines_photo_key', ('text_lines',)),
     ('TEXT_READ_SQL', None, ('analysis_ledger',)),
+    ('MOTION_REASON_SQL', None, ('analysis_ledger',)),
     ('COLLECTIONS_SQL', 'ix_membership_state_subject', ('membership_state',)),
     ('SIGNALS_SQL', None, ('photo_signals',)),
     ('TRACK_SQL', 'ix_media_tracks_span', ('media_tracks',)),
@@ -46,6 +47,8 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('FILES_SQL', None, ('photo_files',)),
     ('ROLE_FILES_SQL', None, ('photo_files',)),
     ('IMAGE_PRESENT_SQL', 'uq_photos_image_id', ('photos',)),
+    ('TEXT_LINES_SQL', 'ix_text_lines_photo_key', ('text_lines',)),
+    ('IMAGE_PRESENT_UNLOCKED_SQL', 'uq_photos_image_id', ('photos', 'photo_state')),
 )
 
 
@@ -91,6 +94,9 @@ def planner(pg):
                 'shown': 0,
                 't': '2020-06-01T00:30:00',
                 'max_depth': reads.MERGE_CHAIN_MAX,
+                'hide': True,
+                'share': LINE_OVERLAP,
+                'cap': 200,
             },
         )
 

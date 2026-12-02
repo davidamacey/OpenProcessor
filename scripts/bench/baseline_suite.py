@@ -40,6 +40,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench.baseline_report import add_api_metrics_argument
 from scripts.bench.suite_ingest import phase_ingest
 from scripts.bench.suite_lib import SCHEMA
 from scripts.bench.suite_phases import (
@@ -50,6 +51,7 @@ from scripts.bench.suite_phases import (
     phase_vlm,
 )
 from scripts.bench.suite_probes import phase_env
+from scripts.lib import api_auth, api_auth_httpx
 
 
 PHASES = ('env', 'ingest', 'triton', 'endpoints', 'vlm')
@@ -67,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--project', required=True, help='compose project name (container prefix)')
     p.add_argument('--api-url', required=True)
+    add_api_metrics_argument(p)
+    api_auth.add_api_key_argument(p)
     p.add_argument('--triton-url', required=True)
     p.add_argument(
         '--phases', default=','.join(DEFAULT_PHASES), help=f'comma list from {",".join(PHASES)}'
@@ -146,7 +150,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         'endpoints': lambda: phase_endpoints(args),
         'vlm': lambda: phase_vlm(args, doc),
     }
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=30.0) as client:
         for phase in phases:
             started = time.monotonic()
             result = phase_env(args, client) if phase == 'env' else runners[phase]()

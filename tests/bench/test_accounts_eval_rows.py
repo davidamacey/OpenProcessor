@@ -1,0 +1,857 @@
+"""Chapter 13 evaluation kit (lane EK13): the row logic against recorded answers, no stack.
+
+Every judge is fed an answer a correct server gives (pass) and the answer of the bug the row exists to catch
+(fail). The collection code is fed an ``httpx.MockTransport`` that stands in for the front.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from scripts.bench import (
+    _accounts_contract as contract,
+    _accounts_dex as dex,
+    _accounts_judge as judge,
+    _accounts_judge_creds as jc,
+    _accounts_judge_data as jd,
+    _accounts_judge_ops as jo,
+    _accounts_rows_access as access,
+    _accounts_wire as wire,
+)
+from scripts.bench._accounts_http import Client
+from scripts.bench._accounts_stack import Stack, StackError
+
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def obs(method: str, path: str, status: int, error: str | None = None) -> dict[str, Any]:
+    return {'method': method, 'path': path, 'status': status, 'error': error}
+
+
+# --- the contract helpers ------------------------------------------------------------------------------------
+
+SPEC: dict[str, Any] = {
+    'paths': {
+        '/curation/projects': {'get': {}, 'post': {}},
+        '/curation/projects/{project}/library/timeline/photos': {
+            'get': {
+                'responses': {
+                    '200': {
+                        'content': {
+                            'application/json': {'schema': {'$ref': '#/components/schemas/Page'}}
+                        }
+                    }
+                }
+            }
+        },
+        '/curation/projects/{project}/library/people': {
+            'get': {
+                'responses': {
+                    '200': {
+                        'content': {
+                            'application/json': {'schema': {'$ref': '#/components/schemas/People'}}
+                        }
+                    }
+                }
+            },
+            'delete': {},
+        },
+        '/curation/jobs/{job_id}': {'get': {}},
+        '/live': {'get': {}},
+    },
+    'components': {
+        'schemas': {
+            'Page': {
+                'properties': {'items': {'items': {'$ref': '#/components/schemas/PhotoTile'}}}
+            },
+            'PhotoTile': {'properties': {'id': {}}},
+            'People': {'properties': {'items': {'items': {'$ref': '#/components/schemas/Loop'}}}},
+            'Loop': {'properties': {'again': {'$ref': '#/components/schemas/Loop'}}},
+            'LoginRequest': {'properties': {'email': {}, 'password': {}}},
+        }
+    },
+}
+
+
+def test_operations_are_listed_with_their_methods() -> None:
+    ops = contract.operations(SPEC)
+    assert ('GET', '/curation/projects') in ops
+    assert ('DELETE', '/curation/projects/{project}/library/people') in ops
+    assert len(ops) == 7
+
+
+def test_a_path_is_filled_from_real_values_and_the_rest_is_counted_as_placeholders() -> None:
+    path, placeholders = contract.fill_path(
+        '/curation/projects/{project}/jobs/{job_id}', {'project': 'lib-a'}, lambda: 'fresh-id'
+    )
+    assert path == '/curation/projects/lib-a/jobs/fresh-id'
+    assert placeholders == ['job_id']
+
+
+def test_photo_list_operations_follow_the_schema_to_a_photo_tile_and_survive_a_cycle() -> None:
+    found = contract.photo_list_ops(SPEC)
+    assert found == [('GET', '/curation/projects/{project}/library/timeline/photos')]
+
+
+def test_a_request_field_the_contract_lacks_is_named() -> None:
+    missing = contract.missing_fields(
+        SPEC, {'LoginRequest': ('email', 'pass_word'), 'PinSet': ('pin',)}
+    )
+    assert missing == ['LoginRequest.pass_word', 'PinSet (no such schema)']
+
+
+def test_sample_takes_evenly_spaced_unsafe_operations() -> None:
+    ops = [('POST', f'/r/{i:02d}') for i in range(40)] + [('GET', '/g')]
+    picked = contract.sample_unsafe(ops, 20)
+    assert len(picked) == 20
+    assert picked[0] == ('POST', '/r/00')
+    assert all(m != 'GET' for m, _ in picked)
+
+
+# --- anonymous ----------------------------------------------------------------------------------------------
+
+
+def test_anonymous_passes_when_every_route_but_the_public_list_answers_401() -> None:
+    rows = [
+        obs('GET', '/curation/projects', 401, 'not_signed_in'),
+        obs('GET', '/curation/auth/status', 200),
+        obs('POST', '/curation/auth/login', 422),
+    ]
+    out = judge.judge_anonymous(rows, placeholders=3)
+    assert out['verdict'] == 'pass'
+    assert out['measured']['not_401'] == []
+
+
+def test_anonymous_fails_on_a_route_that_answers_without_a_credential() -> None:
+    rows = [obs('GET', '/curation/projects', 200), obs('GET', '/curation/projects/x/stats', 404)]
+    out = judge.judge_anonymous(rows, placeholders=0)
+    assert out['verdict'] == 'fail'
+    assert len(out['measured']['not_401']) == 2
+
+
+def test_anonymous_fails_when_a_401_carries_another_code() -> None:
+    out = judge.judge_anonymous([obs('GET', '/curation/projects', 401, 'session_expired')], 0)
+    assert out['verdict'] == 'fail'
+
+
+def test_anonymous_fails_on_a_public_route_that_errors() -> None:
+    out = judge.judge_anonymous([obs('GET', '/curation/auth/status', 500)], 0)
+    assert out['verdict'] == 'fail'
+
+
+def test_the_public_list_is_the_interface_list() -> None:
+    assert ('GET', '/curation/auth/oidc/callback') in wire.PUBLIC_OPS
+    assert ('POST', '/curation/auth/setup/{token}/password') in wire.PUBLIC_OPS
+    assert ('GET', '/curation/auth/admin_check') not in wire.PUBLIC_OPS
+
+
+def test_probes_answer_without_a_credential_and_metrics_is_404_on_the_public_port() -> None:
+    good = {'/live': 200, '/ready': 200, '/health': 200, '/metrics': 404}
+    assert judge.judge_probes(good)['verdict'] == 'pass'
+    assert judge.judge_probes({**good, '/metrics': 200})['verdict'] == 'fail'
+    assert judge.judge_probes({**good, '/ready': 401})['verdict'] == 'fail'
+
+
+# --- isolation ----------------------------------------------------------------------------------------------
+
+
+def test_expected_answers_by_route_class() -> None:
+    assert judge.isolation_expectation('/curation/projects/{project}/stats') == 'project_not_found'
+    assert judge.isolation_expectation('/curation/admin/users') == 'admin'
+    assert judge.isolation_expectation('/curation/models') == 'skip'
+
+
+def test_isolation_passes_on_404_and_403_only() -> None:
+    rows = [
+        obs('GET', '/curation/projects/{project}/stats', 404, 'project_not_found'),
+        obs('GET', '/curation/admin/users', 403, 'admin_required'),
+        obs('GET', '/curation/models', 200),
+    ]
+    out = judge.judge_isolation(rows, leaks=[])
+    assert out['verdict'] == 'pass'
+    assert out['measured']['checked'] == 2
+
+
+def test_isolation_fails_on_a_200_for_another_persons_project() -> None:
+    rows = [obs('GET', '/curation/projects/{project}/stats', 200)]
+    assert judge.judge_isolation(rows, leaks=[])['verdict'] == 'fail'
+
+
+def test_isolation_fails_on_a_403_where_the_plan_wants_the_same_answer_as_a_missing_project() -> (
+    None
+):
+    rows = [obs('GET', '/curation/projects/{project}/stats', 403, 'admin_required')]
+    assert judge.judge_isolation(rows, leaks=[])['verdict'] == 'fail'
+
+
+def test_isolation_fails_on_a_leaked_id_and_with_nothing_checked() -> None:
+    ok = [obs('GET', '/curation/projects/{project}/stats', 404, 'project_not_found')]
+    assert judge.judge_isolation(ok, leaks=['abc'])['verdict'] == 'fail'
+    assert judge.judge_isolation([], leaks=[])['verdict'] == 'not_measured'
+
+
+def test_leaks_are_the_ids_of_another_person_found_in_any_text() -> None:
+    text = json.dumps({'items': [{'id': 'p-1'}, {'id': 'p-9'}]})
+    assert judge.find_leaks(text, ['p-9', 'p-4']) == ['p-9']
+    assert judge.find_leaks('', ['p-9']) == []
+
+
+# --- csrf ---------------------------------------------------------------------------------------------------
+
+
+def case(
+    name: str, expect: str, status: int, error: str | None = None, **kw: Any
+) -> dict[str, Any]:
+    return {'name': name, 'expect': expect, 'status': status, 'error': error, 'changed': False,
+            'set_cookie': False, 'acao': None, **kw}  # fmt: skip
+
+
+def test_csrf_passes_with_refusals_and_passes() -> None:
+    cases = [
+        case('foreign origin', 'refused', 403, 'csrf_origin_mismatch'),
+        case('app origin', 'allowed', 422, 'validation'),
+        case('preflight', 'no_allow', 200),
+    ]
+    assert judge.judge_csrf(cases)['verdict'] == 'pass'
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        case('foreign origin', 'refused', 200),
+        case('foreign origin', 'refused', 403, 'csrf_origin_mismatch', changed=True),
+        case('login csrf', 'refused', 403, 'csrf_origin_mismatch', set_cookie=True),
+        case('app origin', 'allowed', 403, 'csrf_origin_mismatch'),
+        case('preflight', 'no_allow', 200, acao='http://192.168.1.50:5184'),
+    ],
+)
+def test_csrf_fails_on_each_wrong_answer(bad: dict[str, Any]) -> None:
+    assert judge.judge_csrf([bad])['verdict'] == 'fail'
+
+
+def test_csrf_with_no_cases_is_not_measured() -> None:
+    assert judge.judge_csrf([])['verdict'] == 'not_measured'
+
+
+# --- the http client and the row collection ------------------------------------------------------------------
+
+
+def front(handler: Any) -> Client:
+    return Client('https://app.test', transport=httpx.MockTransport(handler))
+
+
+def test_a_reply_reads_the_error_code_of_the_detail_body() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={'detail': {'error': 'not_signed_in', 'message': 'x'}})
+
+    reply = front(handler).send('GET', '/curation/projects')
+    assert (reply.status, reply.error) == (401, 'not_signed_in')
+
+
+def test_the_anonymous_collection_sends_no_credential_and_fills_paths() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == '/curation/auth/status':
+            return httpx.Response(200, json={})
+        return httpx.Response(401, json={'detail': {'error': 'not_signed_in', 'message': ''}})
+
+    ops = [('GET', '/curation/projects/{project}/stats'), ('GET', '/curation/auth/status')]
+    rows, placeholders = access.collect_anonymous(front(handler), ops, {'project': 'lib-a'})
+    assert [r['status'] for r in rows] == [401, 200]
+    assert seen[0].url.path == '/curation/projects/lib-a/stats'
+    assert all('cookie' not in r.headers and 'authorization' not in r.headers for r in seen)
+    assert placeholders == 0
+
+
+def test_the_csrf_collection_counts_before_and_after_and_flags_a_change() -> None:
+    state = {'rows': 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == 'GET':
+            return httpx.Response(200, json={'n': state['rows']})
+        state['rows'] += 1  # a server that does not check the origin
+        return httpx.Response(200, json={})
+
+    client = front(handler)
+    out = access.csrf_case(
+        client,
+        name='foreign origin',
+        expect='refused',
+        method='POST',
+        path='/curation/projects/lib-a/library/x',
+        headers={'Origin': 'https://evil.test'},
+        counter=lambda: client.send('GET', '/count').json()['n'],
+    )
+    assert out['changed'] is True
+    assert judge.judge_csrf([out])['verdict'] == 'fail'
+
+
+# --- the stack -----------------------------------------------------------------------------------------------
+
+
+def test_the_live_project_name_and_odd_names_are_refused() -> None:
+    for name in ('openprocessor', 'Op Gate', ''):
+        with pytest.raises(SystemExit):
+            Stack(name, None, None)  # type: ignore[arg-type]
+
+
+def test_a_command_that_runs_past_its_bound_is_a_stack_error() -> None:
+    from scripts.bench._accounts_stack import Result
+
+    calls: list[list[str]] = []
+
+    def runner(argv: Any, timeout: float) -> Result:
+        calls.append(list(argv))
+        return Result(1, '', 'boom')
+
+    stack = Stack('op-ch13-gate', None, None, runner)  # type: ignore[arg-type]
+    with pytest.raises(StackError):
+        stack.compose('ps')
+    assert calls[0][:4] == ['docker', 'compose', '-p', 'op-ch13-gate']
+
+
+# --- the bootstrap helpers ----------------------------------------------------------------------------------
+
+
+def test_a_setup_link_is_found_in_any_text_and_never_echoed_whole() -> None:
+    link = 'https://app.test:5184/setup/AbC-123_xyz'
+    assert access.find_setup_token(f'Open this once: {link}\n') == 'AbC-123_xyz'
+    assert access.find_setup_token('nothing here') is None
+    assert 'AbC-123_xyz' not in access.mask(link)
+
+
+def test_a_setup_link_is_found_in_a_nested_answer() -> None:
+    body = {'user': {'id': 'u'}, 'created': {'link': 'https://x.test/setup/TOKEN_1'}}
+    assert access.find_setup_token(json.dumps(body)) == 'TOKEN_1'
+
+
+# --- credential rows: sessions, limits, passwords, timing, keys --------------------------------------------
+
+GOOD_COOKIE = '__Host-op_session=abc; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=100'
+
+
+@pytest.mark.parametrize(
+    ('header', 'problem'),
+    [
+        (GOOD_COOKIE.replace('; Secure', ''), 'not Secure'),
+        (GOOD_COOKIE.replace('; HttpOnly', ''), 'not HttpOnly'),
+        (GOOD_COOKIE.replace('Lax', 'None'), 'SameSite is not Lax'),
+        (GOOD_COOKIE.replace('Path=/', 'Path=/curation'), 'Path is not /'),
+        (GOOD_COOKIE + '; Domain=example.test', 'has a Domain'),
+        (GOOD_COOKIE.replace('__Host-', ''), f'not named {wire.COOKIE}'),
+    ],
+)
+def test_cookie_problems_names_each_missing_attribute(header: str, problem: str) -> None:
+    assert problem in jc.cookie_problems(header)
+
+
+def test_a_good_cookie_has_no_problem_and_no_cookie_is_one() -> None:
+    assert jc.cookie_problems(GOOD_COOKIE) == []
+    assert jc.cookie_problems(None) == ['no Set-Cookie']
+
+
+SESSIONS_OK: dict[str, Any] = {
+    'cookie_https': [], 'cookie_localhost': [], 'new_token_after_sign_in': True,
+    'new_token_after_step_up': True, 'revoke_latency_s': 0.2, 'sign_out_in_database': True,
+    'disabled_ended': True,
+}  # fmt: skip
+
+
+def test_sessions_pass_and_each_break_fails() -> None:
+    assert jc.judge_sessions(SESSIONS_OK)['verdict'] == 'pass'
+    for key, bad in (('revoke_latency_s', 1.4), ('revoke_latency_s', None), ('disabled_ended', False),
+                     ('cookie_localhost', ['not Secure']), ('new_token_after_step_up', False)):  # fmt: skip
+        assert jc.judge_sessions({**SESSIONS_OK, key: bad})['verdict'] == 'fail', key
+
+
+def limit_run(ok: bool = True) -> list[tuple[int, str | None, str | None]]:
+    first = [(401, wire.LOGIN_FAILED, None)] * 5
+    return [*first, (429, wire.TOO_MANY, '60') if ok else (401, wire.LOGIN_FAILED, None)]
+
+
+LIMITS_OK: dict[str, Any] = {
+    'known': limit_run(), 'unknown': limit_run(), 'pin_locked_after': 5,
+    'valkey_down': {'status': 503, 'error': wire.LIMITER_DOWN, 'cookie': False}, 'valkey_back': True,
+}  # fmt: skip
+
+
+def test_limits_pass_on_the_documented_answers() -> None:
+    assert jc.judge_limits(LIMITS_OK)['verdict'] == 'pass'
+
+
+@pytest.mark.parametrize(
+    'broken',
+    [
+        {'known': limit_run(ok=False)},
+        {'unknown': limit_run(ok=False)},
+        {'known': [(429, wire.TOO_MANY, '1'), *limit_run()[1:]]},
+        {'known': [(401, None, None)] * 5 + [(429, wire.TOO_MANY, None)]},
+        {'pin_locked_after': None},
+        {'valkey_down': {'status': 200, 'error': None, 'cookie': True}},
+        {'valkey_back': False},
+    ],
+)
+def test_limits_fail_on_each_wrong_answer(broken: dict[str, Any]) -> None:
+    assert jc.judge_limits({**LIMITS_OK, **broken})['verdict'] == 'fail'
+
+
+def test_argon_params_read_the_encoded_hash_and_keep_nothing_else() -> None:
+    hashed = '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$aGFzaGhhc2g'
+    assert jc.argon_params(hashed) == {'variant': 'argon2id', 'm': 65536, 't': 3, 'p': 4}
+    assert jc.argon_params('$2b$12$bcrypt') is None
+
+
+def test_the_expected_parameters_of_the_installed_library_are_argon2id() -> None:
+    from argon2 import PasswordHasher
+
+    got = jc.argon_params(PasswordHasher().hash('correct horse battery staple'))
+    assert got is not None
+    assert got['variant'] == 'argon2id'
+
+
+EXPECT = {'variant': 'argon2id', 'm': 65536, 't': 3, 'p': 4}
+PASSWORDS_OK: dict[str, Any] = {
+    'short': (400, wire.PASSWORD_SHORT), 'common': (400, wire.PASSWORD_COMMON),
+    'stored': EXPECT, 'after_rehash': EXPECT,
+}  # fmt: skip
+
+
+def test_passwords_pass_and_fail_on_each_break() -> None:
+    assert jc.judge_passwords(PASSWORDS_OK, EXPECT)['verdict'] == 'pass'
+    old = {'variant': 'argon2id', 'm': 1024, 't': 1, 'p': 1}
+    for broken in (
+        {'short': (200, None)},
+        {'common': (200, None)},
+        {'stored': old},
+        {'after_rehash': old},
+    ):
+        assert jc.judge_passwords({**PASSWORDS_OK, **broken}, EXPECT)['verdict'] == 'fail'
+
+
+def test_percentile_is_nearest_rank() -> None:
+    assert jc.percentile(list(range(1, 101)), 95) == 95
+    assert jc.percentile([5.0], 95) == 5.0
+
+
+def test_timing_bars_are_500_ms_and_ten_percent() -> None:
+    fast, base = [100.0] * 100, [10.0] * 60
+    assert jc.judge_timing(fast, base, [10.9] * 60)['verdict'] == 'pass'
+    assert jc.judge_timing(fast, base, [11.5] * 60)['verdict'] == 'fail'
+    assert jc.judge_timing([700.0] * 100, base, base)['verdict'] == 'fail'
+    assert jc.judge_timing(fast, base, base, sign_in_refused=1)['verdict'] == 'fail'
+    assert jc.judge_timing([], base, base)['verdict'] == 'not_measured'
+
+
+KEYS_OK: dict[str, Any] = {
+    'read': 200, 'writes': [(403, wire.SCOPE_MISSING)] * 2, 'other_library': 404, 'revoked': 401,
+    'expired': 401, 'account': [403, 403, 403], 'dump_hits': 0,
+}  # fmt: skip
+
+
+def test_keys_pass_and_fail_on_each_break() -> None:
+    assert jc.judge_keys(KEYS_OK)['verdict'] == 'pass'
+    breaks: list[dict[str, Any]] = [
+        {'read': 403}, {'writes': [(200, None)]}, {'other_library': 200}, {'revoked': 200},
+        {'expired': 200}, {'account': [403, 200]}, {'dump_hits': 1}, {'writes': []},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jc.judge_keys({**KEYS_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_a_direct_call_runs_the_snippet_in_the_chosen_container_and_reads_its_answer() -> None:
+    from scripts.bench._accounts_direct import direct
+    from scripts.bench._accounts_stack import Result
+
+    seen: list[list[str]] = []
+
+    def runner(argv: Any, timeout: float) -> Result:
+        seen.append(list(argv))
+        answer = {
+            'status': 401,
+            'body': '{"detail": {"error": "session_expired"}}',
+            'headers': {},
+            't': 12.5,
+        }
+        return Result(0, 'noise\n' + json.dumps(answer) + '\n')
+
+    stack = Stack('op-ch13-gate', None, None, runner)  # type: ignore[arg-type]
+    reply, ended = direct(
+        stack,
+        'api',
+        2,
+        8000,
+        'GET',
+        '/curation/auth/session',
+        {'Cookie': 'x=y'},
+        poll_until=401,
+        poll_seconds=3,
+    )
+    assert (reply.status, reply.error, ended) == (401, 'session_expired', 12.5)
+    assert seen[0][:7] == ['docker', 'compose', '-p', 'op-ch13-gate', 'exec', '-T', '--index']
+    assert seen[0][7] == '2'
+
+
+# --- data rows: jobs, quota, locked --------------------------------------------------------------------------
+
+JOB = {
+    'requested_by_is_a': True,
+    'actor_is_a': True,
+    'library_is_a': True,
+    'key_revoked_within_tick': True,
+}
+JOBS_OK: dict[str, Any] = {
+    'jobs': dict.fromkeys(jd.JOB_KINDS, JOB), 'removed': wire.NOT_A_MEMBER, 'disabled': wire.USER_NOT_ACTIVE,
+}  # fmt: skip
+
+
+def test_jobs_pass_and_fail_when_a_kind_is_missing_or_attributed_to_another() -> None:
+    assert jd.judge_jobs(JOBS_OK)['verdict'] == 'pass'
+    other = {**JOB, 'requested_by_is_a': False}
+    assert (
+        jd.judge_jobs({**JOBS_OK, 'jobs': {**JOBS_OK['jobs'], 'vlm': other}})['verdict'] == 'fail'
+    )
+    assert jd.judge_jobs({**JOBS_OK, 'jobs': {'bulk_ingest': JOB}})['verdict'] == 'fail'
+    assert jd.judge_jobs({**JOBS_OK, 'removed': None})['verdict'] == 'fail'
+    assert jd.judge_jobs({**JOBS_OK, 'disabled': 'x'})['verdict'] == 'fail'
+    assert jd.judge_jobs({'jobs': {}})['verdict'] == 'not_measured'
+
+
+QUOTA_OK: dict[str, Any] = {
+    'quota_bytes': 100, 'over_status': 413, 'over_error': wire.QUOTA, 'kept_after_413': 0,
+    'parallel_usage': 90, 'usage': 90, 'uploaded_sum': 90, 'folder_counted': False, 'erase_lowered': True,
+}  # fmt: skip
+
+
+def test_quota_pass_and_fail_on_each_break() -> None:
+    assert jd.judge_quota(QUOTA_OK)['verdict'] == 'pass'
+    for broken in ({'over_status': 200}, {'kept_after_413': 5}, {'parallel_usage': 101}, {'usage': 80},
+                   {'folder_counted': True}, {'erase_lowered': False}):  # fmt: skip
+        assert jd.judge_quota({**QUOTA_OK, **broken})['verdict'] == 'fail', broken
+    assert jd.judge_quota({**QUOTA_OK, 'folder_counted': None})['verdict'] == 'not_measured'
+
+
+LOCKED_OK: dict[str, Any] = {
+    'leaks': {s: [] for s in jd.LOCKED_SURFACES}, 'locked_count': 30, 'unlocked_count': 30,
+    'after_expiry': (403, wire.LOCKED), 'after_lock': (403, wire.LOCKED), 'file_status': 404,
+    'moved_out_intact': True,
+}  # fmt: skip
+
+
+def test_locked_pass_and_fail_on_a_leak_a_missed_surface_or_a_wrong_answer() -> None:
+    assert jd.judge_locked(LOCKED_OK)['verdict'] == 'pass'
+    leaky = {**LOCKED_OK['leaks'], 'search': ['p-1']}
+    assert jd.judge_locked({**LOCKED_OK, 'leaks': leaky})['verdict'] == 'fail'
+    walked = {k: v for k, v in LOCKED_OK['leaks'].items() if k != 'prints'}
+    assert jd.judge_locked({**LOCKED_OK, 'leaks': walked})['verdict'] == 'fail'
+    for broken in ({'unlocked_count': 29}, {'after_expiry': (200, None)}, {'after_lock': (200, None)},
+                   {'file_status': 200}, {'moved_out_intact': False}):  # fmt: skip
+        assert jd.judge_locked({**LOCKED_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_locked_ids_are_found_per_surface() -> None:
+    found = jd.locked_ids_in({'search': 'x p-1 y', 'map': 'none'}, ['p-1', 'p-2'])
+    assert found == {'search': ['p-1'], 'map': []}
+
+
+def test_every_row_has_a_bar_and_a_function() -> None:
+    from scripts.bench import accounts_eval
+    from scripts.bench._accounts_bars import BARS, ROWS
+    from scripts.bench._accounts_rows import ROW_FUNCS
+
+    assert set(ROW_FUNCS) <= set(ROWS) == set(BARS)
+    assert ROWS[-1] == 'limits'  # it stops Valkey: it runs last
+    assert 'sessions' in accounts_eval.bars_text()
+
+
+# --- single sign-on and passkeys -----------------------------------------------------------------------------
+
+OIDC_OK: dict[str, Any] = dict.fromkeys(jc.OIDC_REQUIRED, True) | {
+    'owed': ['quota_claim: not carried by this provider']
+}
+
+
+def test_oidc_passes_when_every_case_holds_and_lists_what_is_owed() -> None:
+    out = jc.judge_oidc(OIDC_OK)
+    assert out['verdict'] == 'pass'
+    assert out['measured']['owed'] == ['quota_claim: not carried by this provider']
+
+
+@pytest.mark.parametrize('case', jc.OIDC_REQUIRED)
+def test_oidc_fails_when_any_case_breaks(case: str) -> None:
+    assert jc.judge_oidc({**OIDC_OK, case: False})['verdict'] == 'fail'
+    assert jc.judge_oidc({**OIDC_OK, case: None})['verdict'] == 'fail'
+
+
+def test_passkeys_need_every_test_to_run_and_none_skipped() -> None:
+    ok = {'tests': 4, 'failures': 0, 'errors': 0, 'skipped': 0}
+    assert jc.judge_passkeys(ok)['verdict'] == 'pass'
+    for broken in ({'failures': 1}, {'errors': 1}, {'skipped': 1}, {'tests': 2}):
+        assert jc.judge_passkeys({**ok, **broken})['verdict'] == 'fail'
+    assert jc.judge_passkeys({})['verdict'] == 'not_measured'
+
+
+def test_a_junit_file_is_summed_and_a_missing_one_is_empty(tmp_path: Any) -> None:
+    from scripts.bench._accounts_rows_sso import junit_counts
+
+    path = tmp_path / 'j.xml'
+    path.write_text(
+        '<testsuites><testsuite tests="4" failures="1" errors="0" skipped="2"/></testsuites>'
+    )
+    assert junit_counts(path) == {'tests': 4, 'failures': 1, 'errors': 0, 'skipped': 2}
+    assert junit_counts(tmp_path / 'none.xml') == {}
+
+
+def test_dex_subject_is_the_base64url_protobuf_of_user_and_connector() -> None:
+    sub = dex.subject('abc', 'local')
+    raw = base64.urlsafe_b64decode(sub + '=' * (-len(sub) % 4))
+    assert raw == b'\x0a\x03abc\x12\x05local'
+    assert '=' not in sub
+
+
+def test_groups_are_added_to_one_user_only_and_the_login_snippet_parses() -> None:
+    compile(
+        dex.SNIPPET, 'dex snippet', 'exec'
+    )  # it runs inside a container: at least it must parse
+    base = (REPO / 'docker/test/dex/config.yaml').read_text()
+    changed = dex.with_groups(base, 'c', [dex.ADMIN_GROUP])
+    assert changed.count('groups: [openprocessor-admin]') == 1
+    assert changed.index('groups: [openprocessor-admin]') > changed.index(dex.user_id('c'))
+    assert dex.with_groups(base, 'c', []) == base
+    with pytest.raises(ValueError, match='no static user'):
+        dex.with_groups(base, 'z', ['x'])
+
+
+def test_the_overlay_pins_dex_by_digest_publishes_nothing_and_reads_its_secrets_from_the_environment() -> (
+    None
+):
+    import yaml
+
+    overlay = yaml.safe_load((REPO / 'docker/test/compose.oidc.yml').read_text())
+    provider = overlay['services']['dex']
+    assert re.search(r'@sha256:[0-9a-f]{64}$', provider['image'])
+    assert 'ports' not in provider
+    assert provider['environment']['DEX_SESSIONS_ENABLED'] == 'true'
+    assert overlay['secrets']['oidc_client_secret'] == {'environment': 'OP_TEST_OIDC_SECRET'}
+    config = yaml.safe_load((REPO / 'docker/test/dex/config.yaml').read_text())
+    assert all('hashFromEnv' in u and 'hash' not in u for u in config['staticPasswords'])
+    assert [u['email'] for u in config['staticPasswords']] == [
+        'a@example.test',
+        'b@example.test',
+        'c@example.test',
+    ]
+    assert 'sessions' in config  # the end-session endpoint
+    assert config['staticClients'][0]['secretEnv'] == 'DEX_CLIENT_SECRET'
+    assert overlay['services']['api']['environment']['OP_OIDC_ROLE_CLAIM'] == 'groups'
+
+
+# --- operations rows -------------------------------------------------------------------------------------------
+
+
+def test_row_count_differences_ignore_new_tables_and_name_a_changed_one() -> None:
+    before = {'photos': 10, 'claims': 5}
+    assert jo.row_count_differences(before, {'photos': 10, 'claims': 5, 'users': 1}) == []
+    assert jo.row_count_differences(before, {'photos': 9, 'claims': 5}) == ['photos: 10 -> 9']
+
+
+UPGRADE_OK: dict[str, Any] = {
+    'before_setup': (401, 'setup_required'), 'setup_link': True, 'count_differences': [],
+    'projects_without_owner': 0, 'walk_ok': True,
+}  # fmt: skip
+
+
+def test_upgrade_passes_and_fails_on_each_break() -> None:
+    assert jo.judge_upgrade(UPGRADE_OK)['verdict'] == 'pass'
+    breaks: list[dict[str, Any]] = [
+        {'before_setup': (401, 'not_signed_in')}, {'setup_link': False}, {'count_differences': ['x: 1 -> 0']},
+        {'projects_without_owner': 2}, {'walk_ok': False},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jo.judge_upgrade({**UPGRADE_OK, **broken})['verdict'] == 'fail', broken
+
+
+def test_audit_wants_exactly_one_row_per_scenario_and_nothing_secret() -> None:
+    kinds = ['sign_in', 'pin_set', 'rate_limited']
+    ok: dict[str, Any] = {
+        'counts': {'sign_in': 1, 'pin_set': 1, 'rate_limited': None},
+        'mutation_refused': True,
+        'secret_hits': 0,
+        'log_hits': 0,
+    }
+    out = jo.judge_audit(ok, kinds)
+    assert out['verdict'] == 'pass'
+    assert out['measured']['owed_to_other_rows'] == ['rate_limited']
+    breaks: list[dict[str, Any]] = [
+        {'counts': {**ok['counts'], 'sign_in': 2}}, {'counts': {**ok['counts'], 'pin_set': 0}},
+        {'counts': {'sign_in': 1, 'pin_set': 1}}, {'mutation_refused': False}, {'secret_hits': 1}, {'log_hits': 3},
+    ]  # fmt: skip
+    for broken in breaks:
+        assert jo.judge_audit({**ok, **broken}, kinds)['verdict'] == 'fail', broken
+
+
+def test_restore_needs_every_check_true_not_just_unfailed() -> None:
+    ok = dict.fromkeys(('new_password_works', 'old_password_refused', 'revoked_key_stays_revoked', 'passkey_stays', 'sessions_ended', 'audit_kept', 'fresh_owner_signs_in'), True)  # fmt: skip
+    assert jo.judge_restore(ok)['verdict'] == 'pass'
+    assert jo.judge_restore({**ok, 'passkey_stays': None})['verdict'] == 'fail'
+
+
+def test_header_problems_name_what_a_page_lacks() -> None:
+    good = {
+        'Strict-Transport-Security': 'max-age=1',
+        'Content-Security-Policy': "default-src 'self'",
+        'X-Content-Type-Options': 'nosniff',
+    }
+    assert jo.header_problems(good, hsts=True) == []
+    assert (
+        jo.header_problems(
+            {k: v for k, v in good.items() if k != 'Strict-Transport-Security'}, hsts=False
+        )
+        == []
+    )
+    assert 'no Strict-Transport-Security' in jo.header_problems({}, hsts=True)
+    assert "CSP allows 'unsafe-eval'" in jo.header_problems(
+        {**good, 'Content-Security-Policy': "script-src 'unsafe-eval'"}, hsts=True
+    )
+
+
+def test_headers_judge_the_redirect_the_pages_and_the_console() -> None:
+    ok = {'redirect': (301, 'https://lan:5184/'), 'pages': {'/': []}, 'csp_violations': {'/': []}}
+    assert jo.judge_headers(ok)['verdict'] == 'pass'
+    for broken in (
+        {'redirect': (200, '')},
+        {'redirect': (301, 'http://lan/')},
+        {'pages': {'/': ['no X']}},
+        {'csp_violations': {'/': ['blocked']}},
+    ):
+        assert jo.judge_headers({**ok, **broken})['verdict'] == 'fail', broken
+    assert jo.judge_headers({**ok, 'pages': {}})['verdict'] == 'not_measured'
+
+
+REPORT = {'site': [{'alerts': [
+    {'pluginid': '10038', 'name': 'CSP missing', 'riskcode': '2'},
+    {'pluginid': '40012', 'alert': 'XSS', 'riskcode': '3'},
+    {'pluginid': '10049', 'name': 'Cache', 'riskcode': '1'},
+]}]}  # fmt: skip
+
+
+def test_zap_counts_high_and_medium_less_the_written_exceptions() -> None:
+    alerts = jo.zap_alerts(REPORT)
+    assert [a['risk'] for a in alerts] == [2, 3, 1]
+    out = jo.judge_zap(alerts, {}, scans=2)
+    assert (out['verdict'], out['measured']['high'], out['measured']['medium']) == ('fail', 1, 1)
+    clean = jo.judge_zap(alerts, {'10038': 'reason', '40012': 'reason'}, scans=2)
+    assert clean['verdict'] == 'pass'
+    assert clean['measured']['excepted'] == ['10038', '40012']
+    assert jo.judge_zap(alerts, {}, scans=1)['verdict'] == 'not_measured'
+
+
+def test_bind_cost_bars_are_five_percent_on_reads_and_on_the_bulk_keep() -> None:
+    old = [1.0] * 100
+    reads = {'timeline': ([1.04] * 100, old)}
+    keep = {'new_rows_per_s': 960.0, 'old_rows_per_s': 1000.0}
+    assert jo.judge_bind_cost(reads, keep)['verdict'] == 'pass'
+    assert jo.judge_bind_cost({'timeline': ([1.2] * 100, old)}, keep)['verdict'] == 'fail'
+    assert (
+        jo.judge_bind_cost(reads, {'new_rows_per_s': 900.0, 'old_rows_per_s': 1000.0})['verdict']
+        == 'fail'
+    )
+    assert jo.judge_bind_cost(reads, {})['verdict'] == 'not_measured'
+
+
+def test_gateway_wants_a_refusal_for_nobody_a_403_for_a_person_and_a_page_for_the_owner() -> None:
+    ok = {p: {'anonymous': 401, 'person': 403, 'owner': 200} for p in ('/grafana/', '/mlflow/')}
+    assert jo.judge_gateway(ok)['verdict'] == 'pass'
+    assert (
+        jo.judge_gateway({'/grafana/': {'anonymous': 302, 'person': 403, 'owner': 200}})['verdict']
+        == 'pass'
+    )
+    for who, bad in (('anonymous', 200), ('person', 200), ('owner', 403)):
+        assert jo.judge_gateway({'/grafana/': {**ok['/grafana/'], who: bad}})['verdict'] == 'fail'
+
+
+def test_proxy_address_wants_each_real_address_and_ignores_a_forged_header() -> None:
+    ok = jo.judge_proxy(
+        ['10.0.0.2', '10.0.0.3'],
+        ['10.0.0.3', '10.0.0.2'],
+        '203.0.113.9',
+        '10.0.0.2',
+        ['10.0.0.2', '10.0.0.3'],
+    )
+    assert ok['verdict'] == 'pass'
+    nginx = jo.judge_proxy(
+        ['172.18.0.5', '172.18.0.5'], ['10.0.0.2', '10.0.0.3'], '203.0.113.9', '172.18.0.5', []
+    )
+    assert nginx['verdict'] == 'fail'
+    trusted = jo.judge_proxy(
+        ['10.0.0.2', '10.0.0.3'],
+        ['10.0.0.2', '10.0.0.3'],
+        '203.0.113.9',
+        '203.0.113.9',
+        ['10.0.0.2', '10.0.0.3'],
+    )
+    assert trusted['verdict'] == 'fail'
+
+
+# --- the command line ------------------------------------------------------------------------------------------
+
+
+def test_every_row_has_a_function_and_the_run_writes_one_json_per_row(tmp_path: Path) -> None:
+    from scripts.bench import accounts_eval
+    from scripts.bench._accounts_bars import ROWS
+    from scripts.bench._accounts_ctx import Ctx, Options
+    from scripts.bench._accounts_rows import ROW_FUNCS
+
+    assert set(ROW_FUNCS) == set(ROWS)
+    ctx = Ctx(
+        Stack('op-ch13-gate', tmp_path, tmp_path),
+        tmp_path,
+        Options(tmp_path, 'https://app.test', 'https://app.test'),
+        [],
+        [],
+    )
+    results = accounts_eval.run_rows(ctx, ['anonymous'])
+    written = json.loads((tmp_path / 'anonymous.json').read_text())
+    assert results[0]['verdict'] == 'fail'  # no state file: the row could not run, and says so
+    assert written['row'] == 'anonymous'
+    assert {'bar', 'measured', 'verdict'} <= set(written)
+    assert accounts_eval.exit_code(results) == 1
+    assert accounts_eval.exit_code([{'verdict': 'not_measured'}]) == 8
+    assert accounts_eval.exit_code([{'verdict': 'pass'}]) == 0
+
+
+def test_the_preflight_names_a_route_or_field_the_contract_lacks() -> None:
+    from scripts.bench import accounts_eval
+
+    specs = [
+        {
+            'paths': {'/curation/auth/login': {}},
+            'components': {'schemas': {'LoginRequest': {'properties': {'email': {}}}}},
+        }
+    ]
+    missing = accounts_eval.preflight(specs)
+    assert 'route /curation/auth/logout' in missing
+    assert 'LoginRequest.password' in missing
+
+
+def test_a_row_needing_a_flag_it_lacks_fails_naming_the_flag() -> None:
+    from scripts.bench._accounts_ctx import Ctx, Options
+    from scripts.bench._accounts_rows_ops import row_restore
+
+    ctx = Ctx(
+        Stack('op-ch13-gate', Path(), Path()),
+        Path(),
+        Options(Path(), 'https://a', 'https://a'),
+        [],
+        [],
+    )
+    with pytest.raises(RuntimeError, match='--backup-cmd'):
+        row_restore(ctx)

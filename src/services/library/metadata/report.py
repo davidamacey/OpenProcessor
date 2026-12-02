@@ -137,7 +137,7 @@ async def _compute(session: AsyncSession, project: uuid.UUID) -> MetadataReport:
     await repo.set_report_timeout(session)
     view = await view_filter(session, project)
     photos = await repo.photo_groups(session, project, view.where, view.params)
-    videos = await repo.video_groups(session, project, view.videos, view.params)
+    videos = await repo.video_groups(session, project, view.on('v.photo_key'), view.params)
     tracks = await repo.track_count(session, project)
     rows, undated, unreadable = fold(photos, videos)
     time_labels, offset_labels = labels_of(rows)

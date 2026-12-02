@@ -20,7 +20,7 @@ LEGACY = re.compile(
     r"""(?<![A-Za-z_])(dup_group_id|dup_group_size|dup_is_representative|dup_threshold|"""
     r"""dup_method|dup_scored_at)\b|'phash'|["]phash["]"""
     r"""|['"](duplicate_group_id|is_duplicate_primary|duplicate_score)['"]"""
-    r"""|DEFAULT_SIMILARITY_THRESHOLD|near_duplicate_threshold|Immich|_assign_to_duplicate_group"""
+    r"""|DEFAULT_SIMILARITY_THRESHOLD|near_duplicate_threshold|matches Immich|_assign_to_duplicate_group"""
 )
 # The core near-duplicate paths, where no default cut is spelled as a literal and no exception
 # is swallowed.

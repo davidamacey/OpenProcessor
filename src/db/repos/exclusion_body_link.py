@@ -61,7 +61,7 @@ _DECIDED: Final = (
 # holds a second face is no anchor (its crop would mix two people).
 _ANCHORS = text(
     'SELECT event, item_key, photo_key FROM (SELECT m.entity_key AS event, s.item_key, s.photo_key, '  # nosec B608  constant fragments
-    'row_number() OVER (PARTITION BY m.entity_key ORDER BY f.det_score DESC, s.item_key) AS n '
+    'row_number() OVER (PARTITION BY m.entity_key ORDER BY f.det_score DESC NULLS LAST, s.item_key) AS n '
     'FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
     'JOIN item_state s ON s.photo_key = f.photo_key '
     "JOIN membership_state m ON m.project_id = :p AND m.subject_kind = 'photo' "

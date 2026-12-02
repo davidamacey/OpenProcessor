@@ -16,8 +16,8 @@ from src.domain.library_operations import (
 
 
 def test_every_library_kind_is_a_label_operation_kind() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 28
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 28
+    assert len(LIBRARY_OPERATION_KINDS) == 33
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 33
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 
@@ -97,3 +97,9 @@ def test_photo_count_reads_n_photos_then_count_and_never_a_bool() -> None:
     assert photo_count({'count': 9}) == 9
     assert photo_count({'n_photos': True}) == 0
     assert photo_count({}) == 0
+
+
+def test_a_quarantine_restore_is_named_by_the_files_put_back() -> None:
+    line = OPERATION_SENTENCES['quarantine_restore']
+    assert line({'n_photos': 3}) == 'Put 3 photos back from quarantine'
+    assert line({'n_photos': 1}) == 'Put 1 photo back from quarantine'

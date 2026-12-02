@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 # The UX audit loads this module as `library.viewer_stub`; its sibling is imported by plain name,
 # as pytest does for the tests of this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fixtures.wire import project, projects_response
+from fixtures.wire import library_model, project, projects_response
 from harness.constants import API_PREFIX
 from stub_data import (
     LIBRARY_PREFIX,
@@ -125,6 +125,8 @@ class Viewer:
     lists: dict[str, list[str]] = field(default_factory=dict)
     # Every query the neighbours route was asked, to check which list the viewer asked for.
     neighbour_queries: list[dict[str, list[str]]] = field(default_factory=list)
+    # The landmark a photo was taken near, by image id: the served `PlaceRef` (opaque key, name).
+    landmarks: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
@@ -178,7 +180,12 @@ class Viewer:
                 'country': {'key': 'pt', 'name': 'Portugal'},
                 'admin1': {'key': 'pt-11', 'name': 'Lisbon District'},
                 'locality': {'key': f'pt-{place.lower()}', 'name': place},
-                'label': f'{place}, Portugal',
+                'point': self.landmarks.get(image_id),
+                'label': (
+                    f'Near {self.landmarks[image_id]["name"]}, {place}, Portugal'
+                    if image_id in self.landmarks
+                    else f'{place}, Portugal'
+                ),
             },
             'objects': [{'class_name': 'bicycle', 'count': 2}, {'class_name': 'dog', 'count': 1}],
             'text': {'ocr': 'Rua Augusta 24', 'available': True},
@@ -327,6 +334,8 @@ def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> 
     return {
         'before': before,
         'after': after,
+        'before_kinds': ['photo'] * len(before),
+        'after_kinds': ['photo'] * len(after),
         'position': at,
         'total': total,
         'total_capped': False,
@@ -410,7 +419,7 @@ TRACK = {
     'end_utc': '2024-12-25T13:30:00Z',
     'n_points': 5400,
     'bbox': [-9.2, 38.7, -9.1, 38.8],
-    'video_id': None,
+    'image_id': None,
 }
 
 KEYWORDS = (
@@ -481,6 +490,8 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
         return {'bucket': key, 'index': index}
 
     stub.on('GET', r'/library/timeline/locate$', locate)
+    # The viewer reads the settings once for its look-up button; a library starts without one.
+    stub.on('GET', r'/library/settings$', lambda _r, _m: library_model('LibrarySettings'))
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
     stub.on('GET', r'/library/photos/by_content/([^/]+)$', by_content)
     stub.on('GET', r'/library/photos/([^/]+)/neighbours$', neighbours)

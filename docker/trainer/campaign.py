@@ -25,6 +25,7 @@ from logutil import get_logger
 from src.db.repos import training_runs as runs_repo
 from src.domain import job_states as js
 from src.domain.training_keys import SKIPPED_ERROR_CODE
+from src.tasks.runtime import job_keys
 
 
 if TYPE_CHECKING:
@@ -106,8 +107,13 @@ def _post_promote(project: str | None, job_id: str, triton_name: str) -> bool:
         'overwrite': True,
     }
     try:
-        resp = requests.post(url, json=payload, timeout=120)
+        resp = requests.post(
+            url, json=payload, headers=job_keys.authorization_header(), timeout=120
+        )
         resp.raise_for_status()
+    except job_keys.MissingJobKeyError as exc:
+        logger.warning("campaign: auto-promote needs the run's API key", url=url, error=str(exc))
+        return False
     except requests.RequestException as exc:  # connection, timeout and HTTP-status errors
         logger.warning('campaign: auto-promote POST failed', url=url, error=str(exc))
         return False
@@ -238,8 +244,13 @@ def write_quant_bakeoff_job(spec: JobSpec, state: StatusState) -> None:
         },
     }
     try:
-        resp = requests.post(url, json=payload, timeout=120)
+        resp = requests.post(
+            url, json=payload, headers=job_keys.authorization_header(), timeout=120
+        )
         resp.raise_for_status()
+    except job_keys.MissingJobKeyError as exc:
+        logger.warning("auto-quantize needs the run's API key", job_id=spec.job_id, error=str(exc))
+        return
     except requests.RequestException as exc:  # connection, timeout and HTTP-status errors
         logger.warning(
             'auto-quantize bake-off POST failed', job_id=spec.job_id, url=url, error=str(exc)

@@ -48,7 +48,7 @@ pub struct Front {
 /// inside a local store (see [`AppState::new`]).
 pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let state = AppState::new(settings).await?;
-    let origins = cors::origin_pattern().map_err(BuildError::Cors)?;
+    let origins = settings.origins.clone();
     let owned = |routes: Router<AppState>| {
         middleware::observe(
             routes.layer(axum::middleware::from_fn_with_state(
@@ -67,7 +67,7 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let limited = middleware::limit(
         Router::new()
             .fallback(forward::handler)
-            .layer(axum::middleware::from_fn(routes::refuse_internal)),
+            .layer(axum::middleware::from_fn(routes::refuse_private_paths)),
         &state,
         settings.concurrency_limit,
     );
@@ -75,6 +75,10 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
         .merge(uploads)
         .merge(limited)
         .with_state(state.clone());
+    let public = middleware::maintenance::apply(
+        public,
+        &middleware::maintenance::Gate::new(&settings.maintenance),
+    );
     let internal = photo_path::router(&state);
     let pool = std::sync::Arc::clone(&state.exiftool);
     let tracks_pool = std::sync::Arc::clone(&state.tracks_pool);

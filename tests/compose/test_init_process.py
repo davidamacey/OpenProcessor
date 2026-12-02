@@ -30,6 +30,7 @@ def _services() -> dict[str, dict[str, Any]]:
 EXEMPT = {
     # Go, C or static single-process servers that reap and signal correctly on their own.
     'postgres': 'official image: postgres is PID 1 and reaps its own backends',
+    'backup-verify-db': 'the postgres image, as postgres: the entrypoint execs the server as PID 1',
     'valkey': 'single-process server',
     'pgbouncer': 'single-process C daemon',
     'node-exporter': 'single Go binary',

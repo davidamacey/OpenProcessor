@@ -25,6 +25,7 @@ JOB_STATS_INTERVAL_S = 30
 VLM_STAGING_SWEEP_INTERVAL_S = 15 * 60
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
+PHONE_UPLOAD_SWEEP_INTERVAL_S = 24 * 60 * 60
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
 SERVING_INVENTORY_INTERVAL_S = 60
@@ -33,11 +34,15 @@ GPU_ARBITER_INTERVAL_S = 15
 RESOURCE_REACHABILITY_INTERVAL_S = 30
 SUM_COMPACT_INTERVAL_S = 5
 SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
+ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
+ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
+VIDEO_DISPATCH_INTERVAL_S = 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
+LIBRARY_PRINT_SWEEP_INTERVAL_S = 10 * 60
 LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S = 10 * 60
 """Equal to ``library_meanings.INCREMENTAL_SLOT_S`` (a test holds them equal; the beat does not import
 the service stack)."""
@@ -46,10 +51,19 @@ REGION_TEXT_VOTE_INTERVAL_S = 60
 LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_EXCLUSION_MINUTE = 0
+LIBRARY_STATISTICS_MINUTE = 15
+LIBRARY_AUTOMATION_INTERVAL_S = 300
+LIBRARY_ZIP_EXPIRE_MINUTE = 45
+LIBRARY_HEALTH_MINUTE = 45
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
 exclusion check come before the memories build, which reads their results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
+BACKUP_TICK_S = 10 * 60
+BACKUP_MAINTENANCE_TICK_S = 60
+"""The restore's stall tick: a stalled executor is sent again within a minute of ``EXECUTOR_STALL_S``."""
+PHONE_SYNC_PRUNE_INTERVAL_S = 24 * 60 * 60
+PHONE_MARKS_RECONCILE_INTERVAL_S = 24 * 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -83,6 +97,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['direct_upload_sweep'] = _every(
         'op.periodic.direct_upload_sweep', DIRECT_UPLOAD_SWEEP_INTERVAL_S
     )
+    schedule['phone_upload_sweep'] = _every(
+        'op.periodic.phone_upload_sweep', PHONE_UPLOAD_SWEEP_INTERVAL_S
+    )
     schedule['serving_inventory'] = _every(
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
     )
@@ -93,9 +110,10 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     refresh = env_int(REFRESH_INTERVAL_ENV, DEFAULT_REFRESH_INTERVAL_S, minimum=0)
     if refresh > 0:
         schedule['cluster_refresh'] = _every('op.periodic.cluster_refresh', refresh)
-    backup_hours = env_float('OP_DB_BACKUP_INTERVAL_H', 0.0, minimum=0.0)
-    if backup_hours > 0:
-        schedule['db_backup'] = _every('op.periodic.db_backup', backup_hours * 3600)
+    schedule['backup'] = _every('op.periodic.backup', BACKUP_TICK_S)
+    schedule['backup_maintenance'] = _every(
+        'op.periodic.backup_maintenance', BACKUP_MAINTENANCE_TICK_S
+    )
     if env_str('OP_GPU_ARBITER_CONTAINERS').strip():
         # Only with the overlay: ``expires`` is checked by the worker that receives the message,
         # so a queue with no consumer (``arbiter`` without gpu-arbiter-worker) would pile up.
@@ -109,6 +127,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['sum_compact'] = _every('op.periodic.sum_compact', SUM_COMPACT_INTERVAL_S)
     schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
     schedule['video_cache'] = _every('op.periodic.video_cache', VIDEO_CACHE_INTERVAL_S)
+    schedule['video_dispatch'] = _every('op.periodic.video_dispatch', VIDEO_DISPATCH_INTERVAL_S)
     schedule['keyword_import'] = _every('op.periodic.keyword_import', KEYWORD_IMPORT_INTERVAL_S)
     schedule['library_person_assign'] = _every('op.periodic.library_person_assign', 15)
     schedule['library_trash_expire'] = _every(
@@ -123,6 +142,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_render_sweep'] = _every(
         'op.periodic.library_render_sweep', LIBRARY_RENDER_SWEEP_INTERVAL_S
     )
+    schedule['library_print_sweep'] = _every(
+        'op.periodic.library_print_sweep', LIBRARY_PRINT_SWEEP_INTERVAL_S
+    )
     schedule['library_meanings'] = _hourly_at(
         'op.periodic.library_meanings', LIBRARY_MEANINGS_MINUTE
     )
@@ -135,12 +157,30 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_exclusion'] = _hourly_at(
         'op.periodic.library_exclusion', LIBRARY_EXCLUSION_MINUTE
     )
+    schedule['library_statistics'] = _hourly_at(
+        'op.periodic.library_statistics', LIBRARY_STATISTICS_MINUTE
+    )
+    schedule['library_zip_expire'] = _hourly_at(
+        'op.periodic.library_zip_expire', LIBRARY_ZIP_EXPIRE_MINUTE
+    )
+    schedule['library_health'] = _hourly_at('op.periodic.library_health', LIBRARY_HEALTH_MINUTE)
+    schedule['library_automation'] = _every(
+        'op.periodic.library_automation', LIBRARY_AUTOMATION_INTERVAL_S
+    )
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
     )
     schedule['region_text_vote'] = _every(
         'op.periodic.region_text_vote', REGION_TEXT_VOTE_INTERVAL_S
     )
+    schedule['phone_sync_prune'] = _every(
+        'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S
+    )
+    schedule['phone_marks_reconcile'] = _every(
+        'op.periodic.phone_marks_reconcile', PHONE_MARKS_RECONCILE_INTERVAL_S
+    )
+    schedule['accounts_prune'] = _every('op.periodic.accounts_prune', ACCOUNTS_PRUNE_INTERVAL_S)
+    schedule['accounts_delete'] = _every('op.periodic.accounts_delete', ACCOUNTS_DELETE_INTERVAL_S)
     return schedule
 
 

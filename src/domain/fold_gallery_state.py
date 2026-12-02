@@ -44,6 +44,8 @@ class PhotoFileFacts:
     camera_make: str | None = None
     camera_model: str | None = None
     software: str | None = None
+    media_kind: str = 'photo'
+    """``photos.media_kind``: a claim never changes it, so the fold only carries it into ``photo_state``."""
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class PhotoStateRow:
     favourite: bool = False
     pick: str = 'none'
     hidden: bool = False
+    """The person hid the photo, or locked it (a locked photo is hidden too)."""
     archived: bool = False
     trashed_at: dt.datetime | None = None
     title: str | None = None
@@ -68,6 +71,12 @@ class PhotoStateRow:
     revision: int = 0
     utility_by_metadata: bool = False
     """The file says it is a screen capture or a scan (kept out of every created output)."""
+    media_kind: str = 'photo'
+    """``photo`` or ``video``, read from ``photos.media_kind`` (a registered video is a ``photos`` row)."""
+    locked: bool = False
+    """The newest live ``locked_set`` claim says the photo is in the person's locked folder."""
+    locked_at: dt.datetime | None = None
+    """The time of that claim."""
 
 
 @dataclass(frozen=True)

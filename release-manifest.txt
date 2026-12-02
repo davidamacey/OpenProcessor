@@ -16,7 +16,7 @@ scripts/lib/env_generator.sh
 scripts/lib/config_models.sh
 scripts/lib/uint8_config_heal.sh
 scripts/lib/cli_core.sh
-scripts/lib/cli_db.sh
+scripts/lib/cli_backup.sh
 scripts/lib/cli_dev.sh
 scripts/lib/cli_gpu.sh
 scripts/lib/download.sh
@@ -33,7 +33,7 @@ scripts/lib/vlm_switch.sh
 scripts/lib/image_keys.sh
 scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
-scripts/lib/cropwright_auth.sh
+scripts/lib/cropwright_access.sh
 scripts/lib/install_summary.sh
 scripts/lib/api_ready.sh
 examples/vlm/catalog.tsv

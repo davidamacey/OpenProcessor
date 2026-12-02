@@ -29,12 +29,7 @@ from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.search_copy import CHUNK
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_entity import entity_hidden, member_added, member_removed
-from src.schemas.curation.library_organise import (
-    Album,
-    LibraryOpResponse,
-    LibrarySelection,
-    TrashRequest,
-)
+from src.schemas.curation.library_organise import LibraryOpResponse, LibrarySelection, TrashRequest
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import albums, annotations as photo_acts, query
@@ -49,6 +44,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claims import ClaimDraft
+    from src.schemas.curation.library_browse import Album
     from src.tasks.runtime.context import JobContext
 
 INLINE_MAX = photo_acts.INLINE_MAX_PHOTOS
@@ -63,7 +59,7 @@ class _Chunk:
     ids: dict[int, str]
 
 
-def _builder_for(
+def builder_for(
     album: int, mode: Mode, keys: Sequence[int], base: float
 ) -> human.GalleryBuilderFor:
     """The act's builder: each chunk is loaded under the album's lock and writes the claims of the
@@ -106,7 +102,7 @@ async def _write(
     params: dict[str, Any],
     op_id: uuid.UUID | None = None,
 ) -> human.GalleryActResult:
-    build_for = _builder_for(album.entity_key, mode, keys, base)
+    build_for = builder_for(album.entity_key, mode, keys, base)
     if op_id is not None:
         return await human.write_gallery_act(
             project,

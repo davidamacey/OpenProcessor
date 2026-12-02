@@ -32,27 +32,28 @@ from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native' / 'target'))
-BINARY = TARGET / 'release' / 'op-frame-engine'
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 15.0
 DETECTIONS = 2
 
 
-def build_binary() -> Path:
-    """The release binary, built when ``cargo`` is on the path (an up-to-date build is a no-op);
-    CI builds it in the step before. A missing binary fails the tests, it never skips them."""
+def build_binary(package: str = 'frame_engine', binary: str = 'op-frame-engine') -> Path:
+    """The release binary ``binary`` of the crate ``package``, built when ``cargo`` is on the path (an
+    up-to-date build is a no-op); CI builds it in the step before. A missing binary fails the tests, it
+    never skips them."""
     cargo = shutil.which('cargo') or str(Path.home() / '.cargo' / 'bin' / 'cargo')
     if Path(cargo).exists():
         done = subprocess.run(  # fixed argument list, no shell
-            [cargo, 'build', '--release', '--locked', '-p', 'frame_engine'],
+            [cargo, 'build', '--release', '--locked', '-p', package],
             cwd=ROOT / 'native',  # rustup picks the toolchain from native/rust-toolchain.toml here
             capture_output=True, text=True, timeout=1800, check=False,
         )  # fmt: skip
         if done.returncode != 0:
             raise RuntimeError(f'cargo build failed:\n{done.stdout}\n{done.stderr}')
-    if not BINARY.is_file():
-        raise RuntimeError(f'{BINARY} is missing: build the release profile first')
-    return BINARY
+    path = TARGET / 'release' / binary
+    if not path.is_file():
+        raise RuntimeError(f'{path} is missing: build the release profile first')
+    return path
 
 
 def script(**words: Any) -> bytes:
@@ -105,6 +106,14 @@ def _quality_row() -> list[int]:
     frame, then one grey value in 16 dark and one in 32 bright."""
     pixels = STUB_SIZE[0] * STUB_SIZE[1]
     return [pixels, *_sums_row(pixels)[1:], pixels // 16, pixels // 32]
+
+
+def _colour_row() -> list[int]:
+    """The stub's ``colour_counts`` row (``colour_tensor`` in ``stub.rs``): half red, half blue."""
+    pixels = STUB_SIZE[0] * STUB_SIZE[1]
+    row = [0] * 11
+    row[3], row[7] = pixels // 2, pixels - pixels // 2
+    return row
 
 
 def _detect_tensors(input_size: int) -> dict[str, Any]:
@@ -183,6 +192,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.OCR_OVERFLOW: np.zeros(1, np.int32),
         wire.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
         wire.QUALITY_SUMS: np.array([_quality_row()], np.int64),
+        wire.COLOUR_COUNTS: np.array([_colour_row()], np.int64),
     }
     every.update(detect)
     out: dict[str, Any] = {

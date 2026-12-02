@@ -25,6 +25,7 @@ the events, trips, albums and memories whose title, description or note match th
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -37,23 +38,26 @@ from src.db.repos import (
     library_memory_reads as eligible_reads,
     library_memory_views as memory_views,
     library_search_reads as reads,
+    library_smart_albums as smart_album_repo,
     meaning_reads,
     vector_search,
 )
-from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
 from src.domain.embedding_spaces import Target
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_rules import MEANING_LIKE, holds_meaning, split_meaning
 from src.domain.list_totals import Total
 from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import LibraryFilter, PhotoNeighbours
+from src.schemas.curation.library_organise import DEFAULT_PAGE, LibraryFilter, PhotoNeighbours
 from src.schemas.curation.library_search import (
     LibrarySearch,
+    SearchQuery,
     SearchSuggest,
     SearchTile,
     SuggestItem,
@@ -68,6 +72,7 @@ from src.services.library.exclusion_filters import view_filter
 from src.services.library.meanings import document
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
+from src.services.library.search_language import search_text
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
@@ -82,7 +87,7 @@ if TYPE_CHECKING:
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
     from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile, SearchTerms
-    from src.schemas.curation.library_search import SearchQuery, SuggestQuery
+    from src.schemas.curation.library_search import SuggestQuery
     from src.services.curation.semantic_search_run import QueryVector
 
 # The constant of reciprocal rank fusion and the research run R3's confirmation of it: a hit at rank
@@ -214,13 +219,26 @@ async def named_thing(
     project_id: uuid.UUID,
     loaded: document.LoadedSet | None,
     words: str | None,
+    *,
+    language: str | None = None,
+    english: str | None = None,
 ) -> str | None:
-    """The name of the thing the typed ``words`` equal (name, label in the library's language or
-    English, or a phrase), ``None`` when none does."""
+    """The name of the thing the typed ``words`` equal (name, label in ``language``, the library's own
+    when none is given, or English, or a phrase), ``None`` when none does. For a translated search the
+    ``english`` text counts too."""
     if loaded is None or words is None:
         return None
-    language = (await settings.read_values(session, project_id)).language
-    return document.named_by(loaded.body, words, language or document.FALLBACK_LANGUAGE)
+    if language is None:
+        language = (await settings.read_values(session, project_id)).language
+    named = document.named_by(loaded.body, words, language or document.FALLBACK_LANGUAGE)
+    if named is None and english is not None and english != words:
+        named = document.named_by(loaded.body, english, document.FALLBACK_LANGUAGE)
+    return named
+
+
+def _echo(words: str | None, note: str | None) -> str:
+    """The words as the page shows them, with the sentence about their translation after them."""
+    return (words or '') if note is None else f'{words or ""} ({note})'
 
 
 async def rank(
@@ -279,26 +297,146 @@ class TextEncoder:
     executor: Any
 
 
+EXAMPLE_ERASED_SENTENCE = (
+    'The example photo of this saved search was erased; these are the photos found without it.'
+)
+
+
+async def _stored_rule(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str
+) -> dict[str, Any] | None:
+    """The stored rule of the smart album ``smart_album_id`` (``None``: none such, or not an id)."""
+    try:
+        wanted = str(uuid.UUID(smart_album_id))
+    except ValueError:
+        return None
+    found = await smart_album_repo.stored_rules(session, project_id, [wanted])
+    return dict(found[0].rule) if found else None
+
+
+async def photo_present(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> bool:
+    try:
+        found = await photo_keys_by_image_id(session, project_id, [image_id])
+    except WireIdError:
+        return False
+    return bool(found)
+
+
+def _anded(rest: dict[str, Any] | None, own: str | None) -> str | None:
+    """The rule a list asks for: the saved search's remaining terms and the caller's own ``rule``,
+    both kept as groups of one AND."""
+    if own is None:
+        return None if rest is None else json.dumps(rest)
+    if rest is None:
+        return own
+    return json.dumps({'match': 'all', 'rules': [{'group': json.loads(own)}, {'group': rest}]})
+
+
+async def saved_terms(
+    session: AsyncSession, project_id: uuid.UUID, rule: dict[str, Any]
+) -> tuple[dict[str, Any], str | None]:
+    """What a saved search's ``rule`` asks of the search route as search terms (``q``,
+    ``example_image_id`` and the ``rule`` of its other terms), and the sentence to serve when its
+    example photo was erased (the search then runs without it)."""
+    meaning, rest = split_meaning(rule)
+    words: str | None = None
+    example: str | None = None
+    note: str | None = None
+    if meaning['op'] == MEANING_LIKE:
+        async with project_tx(session, project_id):
+            present = await photo_present(session, project_id, str(meaning['value']))
+        example = str(meaning['value']) if present else None
+        note = None if present else EXAMPLE_ERASED_SENTENCE
+    else:
+        words = str(meaning['value'])
+    return {'q': words, 'example_image_id': example, 'rule': rest}, note
+
+
+async def open_saved[Q: (SearchQuery, NeighboursQuery)](
+    session: AsyncSession, project_id: uuid.UUID, q: Q
+) -> tuple[Q, str | None]:
+    """``q`` with its ``smart_album`` replaced by what that saved search keeps (its words or example
+    photo, and its other terms ANDed with ``q``'s own ``rule``), and the sentence to serve when the
+    example photo was erased. A ``smart_album`` that holds no meaning search (or none at all) is left to
+    the filter.
+
+    Raises:
+        ValueError: ``q`` also has words or an example photo (400).
+    """
+    if q.smart_album is None:
+        return q, None
+    async with project_tx(session, project_id):
+        rule = await _stored_rule(session, project_id, q.smart_album)
+    if rule is None or not holds_meaning(rule):
+        return q, None
+    if _words_of(q.q) is not None or q.example_image_id is not None:
+        msg = 'give typed words or a saved search, not both'
+        raise ValueError(msg)
+    terms, note = await saved_terms(session, project_id, rule)
+    update = {
+        'smart_album': None,
+        'q': terms['q'],
+        'example_image_id': terms['example_image_id'],
+        'rule': _anded(terms['rule'], q.rule),
+    }
+    return q.model_copy(update=update), note
+
+
 async def search_library(
     session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
 ) -> LibrarySearch:
     """One page of the search ``q``: the photos of the filter ranked by words and meaning, or like
     the example photo. With neither, the photos the filter selects, newest taken first (the
-    timeline's list and cursor, score 0.0); no photos when there is no filter either.
+    timeline's list and cursor, score 0.0); no photos when there is no filter either. A ``smart_album``
+    that is a saved search runs as its words or example photo and terms (:func:`open_saved`); its
+    ``query_echo`` then says so when its example photo was erased.
 
     Raises 400 (``ValueError``) for a query with both words and an example photo, a malformed filter
     value (a person id included) or cursor.
     """
+    opened, note = await open_saved(session, project_id, q)
+    found, said = await _search(session, project_id, opened, encoder)
+    return _echoed(found, note, said)
+
+
+async def preview_saved(
+    session: AsyncSession, project_id: uuid.UUID, rule: dict[str, Any], encoder: TextEncoder
+) -> LibrarySearch:
+    """The first page of the search a saved-search ``rule`` stands for (the preview of an unsaved one)."""
+    terms, note = await saved_terms(session, project_id, rule)
+    asked = SearchQuery(
+        q=terms['q'],
+        example_image_id=terms['example_image_id'],
+        rule=None if terms['rule'] is None else json.dumps(terms['rule']),
+        limit=DEFAULT_PAGE,
+    )
+    found, said = await _search(session, project_id, asked, encoder)
+    return _echoed(found, note, said)
+
+
+def _echoed(found: LibrarySearch, saved_note: str | None, said: str | None) -> LibrarySearch:
+    """``found`` with the echo a saved search sets: its own note first, then the sentence that says the
+    words were (or were not) translated; the query's own echo when it is not a saved search."""
+    if saved_note is None:
+        return found
+    echo = saved_note if said is None else f'{saved_note} {said}'
+    return found.model_copy(update={'query_echo': echo})
+
+
+async def _search(
+    session: AsyncSession, project_id: uuid.UUID, q: SearchQuery, encoder: TextEncoder
+) -> tuple[LibrarySearch, str | None]:
+    """The page of ``q`` and the sentence about the translation of its words, when there is one."""
     f = timeline.filter_of(q)
-    prepared = await _prepare(q, encoder)
+    prepared = await _prepare(session, project_id, q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():
-        return await _listed(session, project_id, f, q)
+        return await _listed(session, project_id, f, q), None
     start = _start(q.cursor)
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
         found = await _ranked_in(session, scope, project_id, f, q, prepared)
         if found is None:
-            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, '')
+            return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, ''), None
         ranked, echo = found
         tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
     named = (
@@ -306,7 +444,7 @@ async def search_library(
         if start == 0 and prepared.words is not None and len(prepared.words) >= COLLECTION_MIN_CHARS
         else []
     )
-    return _answer(ranked, tiles, start, q.limit, echo, named)
+    return _answer(ranked, tiles, start, q.limit, echo, named), prepared.note
 
 
 async def _listed(
@@ -348,8 +486,9 @@ async def search_neighbours(
         PhotoNotInLibraryError: the photo is not in the library (404).
         ValueError: both words and an example photo, or a malformed filter value (400).
     """
+    q, _note = await open_saved(session, project_id, q)
     f = timeline.filter_of(q)
-    prepared = await _prepare(q, encoder)
+    prepared = await _prepare(session, project_id, q, encoder)
     if prepared.space is None and f != LibraryFilterSpec():
         return await timeline.neighbours(
             session, project_id, image_id, q.model_copy(update={'context': 'timeline'})
@@ -365,9 +504,12 @@ async def search_neighbours(
         at = ranked.keys.index(own)
         before_keys, after_keys = around(ranked.keys, at, q.reach)
         ids = await pin_image_ids(session, [*before_keys, *after_keys])
+        kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
     return PhotoNeighbours(
         before=[ids[k] for k in before_keys],
         after=[ids[k] for k in after_keys],
+        before_kinds=[kinds[k] for k in before_keys],
+        after_kinds=[kinds[k] for k in after_keys],
         position=at,
         **total.as_wire(),
     )
@@ -380,21 +522,37 @@ class _Prepared(NamedTuple):
     space: ResolvedSpace | None
     vector: QueryVector | None
     loaded: document.LoadedSet | None
+    language: str | None = None
+    """The language of words that are not English (a meaning is named by its label in it); ``None``
+    for English, which is read in the library's own language."""
+    meaning_text: str | None = None
+    """What the text tower encoded: the English of a translated search, else the words."""
+    note: str | None = None
+    """The served sentence about the translation, when there is one."""
 
 
-async def _prepare(terms: SearchTerms, encoder: TextEncoder) -> _Prepared:
+async def _prepare(
+    session: AsyncSession, project_id: uuid.UUID, terms: SearchTerms, encoder: TextEncoder
+) -> _Prepared:
     """The words, the frame space and the encoded words a search of ``terms`` needs; nothing when it
-    has neither words nor an example. Runs before the database session opens."""
+    has neither words nor an example. Runs before the database transaction of the search opens (the
+    words of another language are translated here, with no transaction open)."""
     words = _words_of(terms.q)
     if words is not None and terms.example_image_id is not None:
         msg = 'give q or example_image_id, not both'
         raise ValueError(msg)
     loaded = None if words is None else await document.load_set()
     space = None if words is None and terms.example_image_id is None else await frame_space()
+    if words is None:
+        return _Prepared(None, space, None, loaded)
+    text = await search_text(session, project_id, words)
     vector = None
-    if words is not None and space is not None:
-        vector = await encode_query_text(encoder.get(space), encoder.executor, words, space)
-    return _Prepared(words, space, vector, loaded)
+    if space is not None:
+        vector = await encode_query_text(
+            encoder.get(space), encoder.executor, text.meaning_text, space
+        )
+    language = None if text.language == 'en' else text.language
+    return _Prepared(words, space, vector, loaded, language, text.meaning_text, text.note)
 
 
 async def _ranked_in(
@@ -407,7 +565,7 @@ async def _ranked_in(
 ) -> tuple[Ranked, str] | None:
     """The ranked list of the search and the query as it was understood, or ``None`` when the search
     has neither words nor an example (the filter is still checked by building it)."""
-    words, space, vector, loaded = prepared
+    words, space = prepared.words, prepared.space
     if space is None:
         query.build(scope, query.ListSpec(f))
         return None
@@ -433,10 +591,17 @@ async def _ranked_in(
         f,
         words=words,
         space=space,
-        vector=None if vector is None else vector.literal,
-        stored_name=await named_thing(session, project_id, loaded, words),
+        vector=None if prepared.vector is None else prepared.vector.literal,
+        stored_name=await named_thing(
+            session,
+            project_id,
+            prepared.loaded,
+            words,
+            language=prepared.language,
+            english=prepared.meaning_text,
+        ),
     )
-    return ranked, words or ''
+    return ranked, _echo(words, prepared.note)
 
 
 def _total(ranked: Ranked) -> Total:

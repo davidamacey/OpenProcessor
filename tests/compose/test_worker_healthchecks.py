@@ -56,14 +56,17 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'jobs-worker',
         'interactive-worker',
         'periodic-worker',
+        'backup-worker',
         'open-vocab-worker',
         'cluster-worker',
         'library-worker',
         'media-remux-worker',
         'media-transcode-worker',
+        'media-analyse-worker',
         'library-render',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
+        'curation-probe-worker',
         'model-export-worker',
     }
 

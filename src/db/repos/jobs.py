@@ -30,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.jobs import Job
 from src.domain import job_states as js
+from src.domain.queue_words import EXEMPT_KINDS
 
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ class JobRow:
     idempotency_key: str | None
     parent_job_id: uuid.UUID | None
     requested_by: str
-    requested_by_user_id: uuid.UUID | None
+    requested_by_user_key: int | None
     created_at: dt.datetime
     queued_at: dt.datetime | None
     started_at: dt.datetime | None
@@ -126,7 +127,6 @@ class NewJob:
     max_attempts: int = 3
     idempotency_key: str | None = None
     parent_job_id: uuid.UUID | None = None
-    requested_by_user_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -137,8 +137,13 @@ class Inserted:
     created: bool
 
 
-def get(session: Session, job_id: uuid.UUID) -> JobRow | None:
-    row = session.execute(select(*_ROW_COLUMNS).where(Job.id == job_id)).mappings().first()
+def get(session: Session, job_id: uuid.UUID, project_id: uuid.UUID | None = None) -> JobRow | None:
+    """The job by id; with ``project_id`` only when it is that project's (a request names it: row-level
+    security is the second guard, not the only one)."""
+    query = select(*_ROW_COLUMNS).where(Job.id == job_id)
+    if project_id is not None:
+        query = query.where(Job.project_id == project_id)
+    row = session.execute(query).mappings().first()
     return None if row is None else _to_row(row)
 
 
@@ -155,6 +160,16 @@ def active_job_id(
         {'project': project_id, 'grp': group, 'scope': scope, 'active': sorted(js.ACTIVE)},
     ).scalar_one_or_none()
     return None if found is None else uuid.UUID(str(found))
+
+
+def active_param_values(session: Session, kind: str, key: str) -> set[str]:
+    """The ``params[key]`` of every active job of ``kind`` that has one (all projects)."""
+    statement = text(
+        'SELECT params ->> :key FROM jobs WHERE kind = :kind AND status = ANY(:active) '
+        'AND params ->> :key IS NOT NULL'
+    )
+    rows = session.execute(statement, {'key': key, 'kind': kind, 'active': sorted(js.ACTIVE)})
+    return {str(value) for value in rows.scalars()}
 
 
 def _by_idempotency(session: Session, new: NewJob) -> JobRow | None:
@@ -195,7 +210,6 @@ def insert_queued(session: Session, new: NewJob) -> Inserted:
         'idempotency_key': new.idempotency_key,
         'parent_job_id': new.parent_job_id,
         'requested_by': new.requested_by,
-        'requested_by_user_id': new.requested_by_user_id,
         'queued_at': text('now()'),
     }
     try:
@@ -283,10 +297,22 @@ class Claimed:
 
 @dataclass(frozen=True)
 class ClaimRefused:
-    """No row matched. ``reason`` is ``missing``, ``exhausted`` or ``not_queued`` (``status``)."""
+    """No row matched. ``reason`` is ``missing``, ``exhausted``, ``queue_paused`` or ``not_queued``."""
 
     reason: str
     status: str | None = None
+
+
+_CLAIM = text(
+    "UPDATE jobs SET status = 'running', attempt = attempt + 1, "
+    'fencing_token = fencing_token + 1, owner = :owner, heartbeat_at = now(), '
+    'lease_expires_at = now() + make_interval(secs => CAST(:ttl AS double precision)), '
+    'started_at = coalesce(started_at, now()), updated_at = now() '
+    "WHERE id = :id AND status = 'queued' AND cancel_requested_at IS NULL "
+    'AND retry_count < max_attempts AND (kind = ANY(:exempt) OR NOT EXISTS '
+    '(SELECT 1 FROM queue_controls q WHERE q.queue = jobs.queue '
+    'AND q.paused_at IS NOT NULL)) RETURNING *'
+)
 
 
 def claim(session: Session, job_id: uuid.UUID, owner: str, ttl_s: int) -> Claimed | ClaimRefused:
@@ -294,19 +320,14 @@ def claim(session: Session, job_id: uuid.UUID, owner: str, ttl_s: int) -> Claime
 
     Refuses a cancel-requested row and one whose retry budget is spent; a paused, cancelled,
     terminal, running or interrupted row is a stale or duplicate message and also matches
-    nothing. The ``job_attempts`` row is inserted in the same transaction.
+    nothing. A queued row of a held queue (``queue_controls``) matches nothing either, unless its kind
+    runs the erasure runner: it stays ``queued`` with its attempt untouched. The ``job_attempts`` row is
+    inserted in the same transaction.
     """
     row = (
         session.execute(
-            text(
-                "UPDATE jobs SET status = 'running', attempt = attempt + 1, "
-                'fencing_token = fencing_token + 1, owner = :owner, heartbeat_at = now(), '
-                'lease_expires_at = now() + make_interval(secs => CAST(:ttl AS double precision)), '
-                'started_at = coalesce(started_at, now()), updated_at = now() '
-                "WHERE id = :id AND status = 'queued' AND cancel_requested_at IS NULL "
-                'AND retry_count < max_attempts RETURNING *'
-            ),
-            {'id': job_id, 'owner': owner, 'ttl': ttl_s},
+            _CLAIM,
+            {'id': job_id, 'owner': owner, 'ttl': ttl_s, 'exempt': sorted(EXEMPT_KINDS)},
         )
         .mappings()
         .first()
@@ -331,12 +352,20 @@ def claim(session: Session, job_id: uuid.UUID, owner: str, ttl_s: int) -> Claime
 
 def _refusal(session: Session, job_id: uuid.UUID) -> ClaimRefused:
     row = session.execute(
-        text('SELECT status, retry_count, max_attempts FROM jobs WHERE id = :id'), {'id': job_id}
+        text(
+            'SELECT status, retry_count, max_attempts, cancel_requested_at IS NOT NULL AS cancelling, '
+            'kind <> ALL(:exempt) AND EXISTS (SELECT 1 FROM queue_controls q '
+            'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL) AS held '
+            'FROM jobs WHERE id = :id'
+        ),
+        {'id': job_id, 'exempt': sorted(EXEMPT_KINDS)},
     ).first()
     if row is None:
         return ClaimRefused('missing')
     if row.status == js.QUEUED and row.retry_count >= row.max_attempts:
         return ClaimRefused('exhausted', row.status)
+    if row.status == js.QUEUED and row.held and not row.cancelling:
+        return ClaimRefused('queue_paused', row.status)
     return ClaimRefused('not_queued', row.status)
 
 

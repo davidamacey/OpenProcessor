@@ -91,6 +91,9 @@ class StackRow:
     top: str
     top_source: str = 'auto'
     revision: int = 1
+    # The wire's `StackReason` and the words the server serves for it.
+    reason: str = 'near_copy'
+    reason_label: str = 'Near copies'
 
 
 @dataclass
@@ -153,6 +156,8 @@ def full(row: StackRow) -> dict[str, Any]:
         'members': [member(row, m) for m in order],
         'top_image_id': row.top,
         'top_source': row.top_source,
+        'reason': row.reason,
+        'reason_label': row.reason_label,
         'revision': row.revision,
     }
 
@@ -163,6 +168,8 @@ def summary(row: StackRow) -> dict[str, Any]:
         'size': len(row.members),
         'top': member_tile(row.top, len(row.members)),
         'top_source': row.top_source,
+        'reason': row.reason,
+        'reason_label': row.reason_label,
     }
 
 
@@ -377,6 +384,11 @@ def serve_stacks(
             'holiday_subdivision': None,
             'memories_enabled': False,
             'vlm_titles': 'off',
+            'questions': 'off',
+            'search_languages': ['es', 'fr', 'de', 'pt', 'zh'],
+            'search_language_options': ['de', 'es', 'fr', 'pt', 'zh'],
+            'search_translation': 'local',
+            'lookup_available': False,
             'calendar_store_descriptions': False,
             'body_link': False,
             **data.settings,

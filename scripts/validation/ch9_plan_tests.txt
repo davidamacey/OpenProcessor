@@ -1,0 +1,5 @@
+tests/db/test_automation_plans.py
+tests/db/test_cleanup_plans.py
+tests/db/test_folder_plans.py
+tests/db/test_library9_plans.py
+tests/db/test_library9_stage3_plans.py

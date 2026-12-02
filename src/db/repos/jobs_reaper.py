@@ -19,11 +19,14 @@ from sqlalchemy.exc import IntegrityError
 from src.db.models.jobs import Job
 from src.db.repos.jobs import UQ_ACTIVE, JobRow, _to_row
 from src.domain import job_states as js
+from src.domain.queue_words import EXEMPT_KINDS
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import timedelta
 
+    from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
 BATCH = 200
@@ -150,21 +153,27 @@ def requeue(session: Session, job_id: uuid.UUID, from_status: str) -> JobRow | N
 _SELECT_UNDISPATCHED = text(
     "SELECT * FROM jobs WHERE status = 'queued' AND (last_dispatched_at IS NULL "
     'OR last_dispatched_at < now() - make_interval(secs => :after)) '
+    'AND (kind = ANY(:exempt) OR NOT EXISTS (SELECT 1 FROM queue_controls q '
+    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL)) '
     'ORDER BY queued_at LIMIT :batch FOR UPDATE SKIP LOCKED'
 )
 
 
 def select_undispatched(session: Session, batch: int = BATCH) -> list[JobRow]:
+    """Rule c's rows; a held queue's jobs wait for the resume, which restarts their dispatch clock."""
     found = session.execute(
-        _SELECT_UNDISPATCHED, {'after': REDISPATCH_AFTER_S, 'batch': batch}
+        _SELECT_UNDISPATCHED,
+        {'after': REDISPATCH_AFTER_S, 'batch': batch, 'exempt': sorted(EXEMPT_KINDS)},
     ).mappings()
     return [_to_row(r) for r in found]
 
 
 _FAIL_QUEUE_WAIT = text(
     "WITH late AS (SELECT id FROM jobs WHERE status = 'queued' "
-    'AND queued_at + max_queue_wait < now() ORDER BY queued_at LIMIT :batch '
-    'FOR UPDATE SKIP LOCKED) '
+    'AND queued_at + max_queue_wait < now() '
+    'AND (kind = ANY(:exempt) OR NOT EXISTS (SELECT 1 FROM queue_controls q '
+    'WHERE q.queue = jobs.queue AND q.paused_at IS NOT NULL)) '
+    'ORDER BY queued_at LIMIT :batch FOR UPDATE SKIP LOCKED) '
     "UPDATE jobs j SET status = 'failed', error_code = 'queue_wait_exceeded', "
     "error_message = 'the job waited in the queue longer than its limit', "
     'finished_at = now(), updated_at = now() FROM late WHERE j.id = late.id RETURNING j.*'
@@ -172,20 +181,36 @@ _FAIL_QUEUE_WAIT = text(
 
 
 def fail_queue_wait_exceeded(session: Session, batch: int = BATCH) -> list[JobRow]:
-    return [_to_row(r) for r in session.execute(_FAIL_QUEUE_WAIT, {'batch': batch}).mappings()]
+    """Rule d: a held queue's jobs do not fail for the time it was held."""
+    found = session.execute(
+        _FAIL_QUEUE_WAIT, {'batch': batch, 'exempt': sorted(EXEMPT_KINDS)}
+    ).mappings()
+    return [_to_row(r) for r in found]
 
 
 # --- rule h: a system pause whose cause is gone ------------------------------------------------
 
 _SELECT_SYSTEM_PAUSED = text(
     "SELECT j.* FROM jobs j WHERE j.status = 'paused' "
-    "AND j.pause_reason IN ('project_paused', 'vlm_unavailable') "
+    "AND j.pause_reason IN ('project_paused', 'vlm_unavailable', 'queue_paused') "
     'ORDER BY j.updated_at LIMIT :batch FOR UPDATE OF j SKIP LOCKED'
 )
 
 
 def select_system_paused(session: Session, batch: int = BATCH) -> list[JobRow]:
     return [_to_row(r) for r in session.execute(_SELECT_SYSTEM_PAUSED, {'batch': batch}).mappings()]
+
+
+_CLEAR_QUEUE_ASKS = text(
+    'UPDATE jobs SET pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+    "WHERE queue = :queue AND status = 'running' AND pause_reason = 'queue_paused' RETURNING *"
+)
+
+
+def clear_queue_pause_asks(session: Session, queue: str) -> list[JobRow]:
+    """Take back the pause a held queue asked of its running jobs (``ix_jobs_live``): a job that has not
+    reached its next step keeps running. A job a person asked to pause has another reason and is not touched."""
+    return [_to_row(r) for r in session.execute(_CLEAR_QUEUE_ASKS, {'queue': queue}).mappings()]
 
 
 # --- rule f: retention ----------------------------------------------------------------------
@@ -213,21 +238,78 @@ def _unreferenced_jobs_conditions(session: Session) -> list[Any]:
     return conditions
 
 
-def delete_old_terminal_jobs(session: Session, max_age: timedelta, batch: int = BATCH) -> int:
-    """Delete terminal rows older than ``max_age`` that no kept row still points at."""
-    conditions = _unreferenced_jobs_conditions(session)
-    ids = (
+def oldest_terminal_ids(
+    conditions: Sequence[Any],
+    max_age: timedelta,
+    batch: int,
+    *,
+    project_id: uuid.UUID | None = None,
+    kinds: Sequence[str] | None = None,
+    statuses: Sequence[str] | None = None,
+) -> Select[Any]:
+    """The ids a retention delete takes next: terminal rows older than ``max_age``, oldest first."""
+    narrowed = []
+    if project_id is not None:
+        narrowed.append(Job.project_id == project_id)
+    if kinds is not None:
+        narrowed.append(Job.kind.in_(sorted(kinds)))
+    return (
         select(Job.id)
         .where(
-            Job.status.in_(sorted(js.TERMINAL)),
+            Job.status.in_(sorted(js.TERMINAL if statuses is None else statuses)),
             Job.finished_at < func.now() - max_age,
+            *narrowed,
             *conditions,
         )
         .order_by(Job.finished_at)
         .limit(batch)
         .with_for_update(skip_locked=True)
     )
+
+
+def delete_old_terminal_jobs(
+    session: Session,
+    max_age: timedelta,
+    batch: int = BATCH,
+    *,
+    project_id: uuid.UUID | None = None,
+    kinds: Sequence[str] | None = None,
+    statuses: Sequence[str] | None = None,
+) -> int:
+    """Delete terminal rows older than ``max_age`` that no kept row still points at.
+
+    Rule f calls it with no filter. "Clear failed" narrows the same delete to one project, some kinds and
+    some terminal statuses (``ix_jobs_project_recent``: project, then kind).
+    """
+    ids = oldest_terminal_ids(
+        _unreferenced_jobs_conditions(session),
+        max_age,
+        batch,
+        project_id=project_id,
+        kinds=kinds,
+        statuses=statuses,
+    )
     return _count(session.execute(delete(Job).where(Job.id.in_(ids))))
+
+
+CLEAR_SHORT_LIVED_RESULTS = text(
+    'UPDATE jobs SET result = NULL WHERE id IN (SELECT id FROM jobs WHERE kind = ANY(:kinds) '
+    'AND status = ANY(:terminal) AND finished_at < now() - :age AND result IS NOT NULL '
+    'LIMIT :batch FOR UPDATE SKIP LOCKED)'
+)
+
+
+def clear_short_lived_results(
+    session: Session, kinds: Sequence[str], max_age: timedelta, batch: int = BATCH
+) -> int:
+    """Set ``result`` to NULL on up to ``batch`` terminal jobs of ``kinds`` that finished more than
+    ``max_age`` ago (``ix_jobs_result_age``: kind, finished_at, where the result is not null). The row stays."""
+    return _count(
+        session.execute(
+            CLEAR_SHORT_LIVED_RESULTS,
+            {'kinds': list(kinds), 'terminal': sorted(js.TERMINAL), 'age': max_age, 'batch': batch},
+        )
+    )
 
 
 def delete_stale_workers(session: Session, max_age: timedelta) -> int:

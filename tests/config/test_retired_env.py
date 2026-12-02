@@ -214,3 +214,27 @@ def test_a_search_service_variable_is_refused_at_start(
         RuntimeError, match=rf'{name} was removed: the product runs no search service'
     ):
         reject_retired_env()
+
+
+def test_the_retired_database_backup_interval_names_the_backup_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_DB_BACKUP_INTERVAL_H', '6')
+    with pytest.raises(RuntimeError, match=r'OP_DB_BACKUP_INTERVAL_H.*per backup target'):
+        reject_retired_env()
+
+
+def test_the_old_backup_folder_variable_names_its_replacement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_DB_BACKUP_DIR', './db-backups')
+    with pytest.raises(RuntimeError, match=r'OP_DB_BACKUP_DIR.*OP_BACKUP_DIR'):
+        reject_retired_env()
+
+
+def test_the_old_keep_count_is_refused_with_the_per_target_retention(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_DB_BACKUP_KEEP', '7')
+    with pytest.raises(RuntimeError, match=r'OP_DB_BACKUP_KEEP.*per backup target'):
+        reject_retired_env()

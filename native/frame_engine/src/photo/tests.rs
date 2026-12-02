@@ -78,6 +78,7 @@ fn bed_with(region: usize, window: usize, budget: u64, workers: u32) -> Bed {
         settings: PhotoSettings {
             min_megapixels: 0.0,
             max_megapixels: 100.0,
+            decoders: op_config::formats::decoders_of_setting(None).unwrap(),
             budget_bytes: budget,
             budget_wait: Duration::from_millis(200),
             slab_wait: Duration::from_millis(100),

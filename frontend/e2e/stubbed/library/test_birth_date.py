@@ -94,3 +94,13 @@ def test_an_unnamed_person_has_no_birth_date_control(stub, page, app_url):
     expect(page.get_by_test_id('person-name')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('person-birth')).to_have_count(0)
     stub.assert_fail_closed()
+
+
+def test_closing_the_dialog_returns_focus_to_the_button_that_opened_it(stub, page, app_url):
+    data = serve_people(stub)
+    _open(page, app_url, data)
+    page.get_by_test_id('person-birth').click()
+    expect(page.get_by_test_id('birth-save')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.get_by_test_id('birth-save')).to_have_count(0)
+    expect(page.get_by_test_id('person-birth')).to_be_focused()

@@ -24,7 +24,10 @@ from src.domain.capture_metadata import CaptureLocation, CaptureMetadata, serial
 from src.domain.country_names import country_name
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
+from src.domain.motion_photo import motion_note
 from src.domain.person_age import age_on
+from src.domain.place_keys import point_key
+from src.domain.points_of_interest import near_label
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     AlbumRef,
@@ -41,8 +44,10 @@ from src.schemas.curation.library_organise import (
     PlaceRef,
     PlaceWire,
 )
+from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
+from src.services.library.photo_text import info_text
 
 
 if TYPE_CHECKING:
@@ -126,7 +131,9 @@ def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -
 async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     """Where the photo was taken, level by level, from its ``photo_places`` row (``None`` when it has
     none). The country is named from the GeoNames country names; a first-level name needs the town
-    (``geonames_id``), so a coarse place shows the code."""
+    (``geonames_id``), so a coarse place shows the code. A landmark within 100 m (``point_gers_id``, under the
+    ``store`` policy only) is the ``point`` and puts "Near <name>" in front of the label; a point the
+    loaded data set no longer holds is not named."""
     row = await reads.place_row(session, photo_key)
     if row is None:
         return None
@@ -143,7 +150,14 @@ async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
         else PlaceRef(key=f'locality:{row["geonames_id"]}', name=locality)
     )
     label = ', '.join(p.name for p in (town or first, country) if p is not None)
-    return PlaceWire(country=country, admin1=first, locality=town, label=label)
+    landmark = (
+        None
+        if row['point_gers_id'] is None or row['point_name'] is None
+        else PlaceRef(key=point_key(row['point_gers_id']), name=row['point_name'])
+    )
+    if landmark is not None:
+        label = near_label(landmark.name, label)
+    return PlaceWire(country=country, admin1=first, locality=town, point=landmark, label=label)
 
 
 _FORMAT_WORDS: Final = {'JPG': 'JPEG', 'HEIF': 'HEIC'}
@@ -234,6 +248,11 @@ async def _people_and_faces(
     ], wire
 
 
+async def motion_note_of(session: AsyncSession, photo_key: int) -> str | None:
+    """The sentence for a motion photo whose clip was refused (the check's code, read from the ledger)."""
+    return motion_note(await reads.motion_reason(session, photo_key))
+
+
 async def read_photo_detail(
     session: AsyncSession, project: uuid.UUID, policy: str, photo_key: int
 ) -> PhotoDetail | None:
@@ -259,11 +278,13 @@ async def read_photo_detail(
         session, project, photo_key, None if local is None else local.date()
     )
     prefix = project_api_base()
+    ocr, has_text_lines = await info_text(session, project, photo_key)
     file_name = stored_file_name(base['source_identifier'], base['storage_key'])
     return PhotoDetail(
         image_id=image_id,
         file_name=file_name,
         file_size_bytes=base['size_bytes'],
+        media_kind=base['media_kind'],
         file_format=file_format(file_name),
         folder=stored_folder(base['source_identifier'], base['storage_key']),
         source_state=base['source_state'],
@@ -276,7 +297,7 @@ async def read_photo_detail(
             for n, c in await reads.object_counts(session, project, photo_key)
         ],
         text=PhotoText(
-            ocr=await reads.photo_text(session, project, photo_key),
+            ocr=ocr,
             available=await reads.text_read(session, photo_key),
         ),
         title=base['title'],
@@ -303,14 +324,20 @@ async def read_photo_detail(
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,
         excluded_by=await reasons_for_photo(session, project, photo_key),
+        has_text_lines=has_text_lines,
+        panorama=base['projection'],
+        motion_note=await motion_note_of(session, photo_key),
     )
 
 
 async def library_holds(session: AsyncSession, project: uuid.UUID, image_id: str) -> bool:
     """Whether the library holds the photo with this content-derived id (the session is inside its
-    ``project_tx``); an id that is not a wire id names no photo."""
+    ``project_tx``); an id that is not a wire id names no photo, and a photo in the locked folder is held only
+    for a session that has the folder open (the absent shape otherwise)."""
     try:
         wanted = to_uuid(image_id)
     except WireIdError:
         return False
-    return await reads.image_present(session, project, wanted)
+    return await reads.image_present(
+        session, project, wanted, include_locked=locked_access.is_open()
+    )

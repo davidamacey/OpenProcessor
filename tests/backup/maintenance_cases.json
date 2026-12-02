@@ -1,0 +1,482 @@
+{
+ "requests": [
+  {
+   "level": "off",
+   "method": "GET",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "off",
+   "method": "POST",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "off",
+   "method": "PUT",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "off",
+   "method": "PATCH",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "off",
+   "method": "DELETE",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "off",
+   "method": "POST",
+   "path": "/detect",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "GET",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "HEAD",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "OPTIONS",
+   "path": "/curation/projects/p/photos",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "POST",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "PUT",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "PATCH",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "DELETE",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "POST",
+   "path": "/detect",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "POST",
+   "path": "/curation/projects/p/photos/upload",
+   "refused": true
+  },
+  {
+   "level": "read_only",
+   "method": "GET",
+   "path": "/curation/maintenance",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "GET",
+   "path": "/live",
+   "refused": false
+  },
+  {
+   "level": "read_only",
+   "method": "OPTIONS",
+   "path": "/curation/projects/p/photos",
+   "refused": false,
+   "preflight": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/live",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/ready",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/health",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/metrics",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/metrics/front",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/curation/maintenance",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/live",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/ready",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/health",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/metrics",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/metrics/front",
+   "refused": false
+  },
+  {
+   "level": "offline",
+   "method": "HEAD",
+   "path": "/curation/maintenance",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/live",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/ready",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/health",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/metrics",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "POST",
+   "path": "/curation/maintenance",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/metricsx",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/metrics.json",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/health/pe_text",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/connection_pool_info",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/curation/maintenance/",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/curation/maintenance/x",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/v1/live",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/live/",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/Live",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/curation",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "GET",
+   "path": "/internal/ingest/v1/x",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "OPTIONS",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "OPTIONS",
+   "path": "/curation/projects/p/photos",
+   "refused": false,
+   "preflight": true
+  },
+  {
+   "level": "offline",
+   "method": "OPTIONS",
+   "path": "/live",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "PUT",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "PATCH",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  },
+  {
+   "level": "offline",
+   "method": "DELETE",
+   "path": "/curation/projects/p/photos",
+   "refused": true
+  }
+ ],
+ "files": [
+  {
+   "name": "empty object is off",
+   "content": "{}",
+   "level": "off",
+   "unreadable": false
+  },
+  {
+   "name": "level off is off",
+   "content": "{\"state\":{\"level\":\"off\"}}",
+   "level": "off",
+   "unreadable": false
+  },
+  {
+   "name": "read_only with words",
+   "content": "{\"state\": {\"level\": \"read_only\", \"reason\": \"restore\", \"run_id\": \"r\", \"step\": 2, \"steps_total\": 11, \"label\": \"L\", \"message\": \"M\", \"since\": \"2026-11-30T03:12:00Z\"}}",
+   "level": "read_only",
+   "unreadable": false
+  },
+  {
+   "name": "offline minimal",
+   "content": "{\"state\":{\"level\":\"offline\"}}",
+   "level": "offline",
+   "unreadable": false
+  },
+  {
+   "name": "offline with a journal",
+   "content": "{\"state\": {\"level\": \"offline\", \"reason\": \"restore\", \"step\": 4, \"steps_total\": 11}, \"journal\": {\"run_id\": \"r\", \"target_id\": \"t\", \"stamp\": \"20261130T031200Z\", \"step\": 4, \"restore_db\": \"openprocessor_restore_x\", \"before_db\": \"openprocessor_before_x\", \"updated_at\": \"2026-11-30T03:12:00+00:00\"}}",
+   "level": "offline",
+   "unreadable": false
+  },
+  {
+   "name": "journal null",
+   "content": "{\"state\":{\"level\":\"read_only\"},\"journal\":null}",
+   "level": "read_only",
+   "unreadable": false
+  },
+  {
+   "name": "empty file",
+   "content": "",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "truncated json",
+   "content": "{\"state\":{\"level\":\"read_o",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "not json",
+   "content": "maintenance please",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "a list",
+   "content": "[]",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "unknown top key",
+   "content": "{\"state\":{\"level\":\"read_only\"},\"note\":\"x\"}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "unknown state key",
+   "content": "{\"state\":{\"level\":\"read_only\",\"extra\":1}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "unknown level",
+   "content": "{\"state\":{\"level\":\"maintenance\"}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "null level",
+   "content": "{\"state\":{\"level\":null}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "step as a string",
+   "content": "{\"state\":{\"level\":\"read_only\",\"step\":\"3\"}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "negative step",
+   "content": "{\"state\":{\"level\":\"read_only\",\"step\":-1}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "journal missing fields",
+   "content": "{\"state\":{\"level\":\"offline\"},\"journal\":{}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "journal step past the last",
+   "content": "{\"state\": {\"level\": \"offline\"}, \"journal\": {\"run_id\": \"r\", \"target_id\": \"t\", \"stamp\": \"20261130T031200Z\", \"step\": 12, \"restore_db\": \"openprocessor_restore_x\", \"before_db\": \"openprocessor_before_x\", \"updated_at\": \"2026-11-30T03:12:00+00:00\"}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "journal unknown key",
+   "content": "{\"state\": {\"level\": \"offline\"}, \"journal\": {\"run_id\": \"r\", \"target_id\": \"t\", \"stamp\": \"20261130T031200Z\", \"step\": 4, \"restore_db\": \"openprocessor_restore_x\", \"before_db\": \"openprocessor_before_x\", \"updated_at\": \"2026-11-30T03:12:00+00:00\", \"x\": 1}}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "state as a list",
+   "content": "{\"state\":[]}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "journal as a list",
+   "content": "{\"state\":{\"level\":\"offline\"},\"journal\":[]}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "state null",
+   "content": "{\"state\":null}",
+   "level": "offline",
+   "unreadable": true
+  },
+  {
+   "name": "read_only with a journal that names its error",
+   "content": "{\"state\": {\"level\": \"read_only\", \"reason\": \"restore\", \"step\": 3, \"steps_total\": 11}, \"journal\": {\"run_id\": \"r\", \"target_id\": \"t\", \"stamp\": \"20261130031200\", \"step\": 3, \"restore_db\": \"openprocessor_restore_x\", \"before_db\": \"openprocessor_before_x\", \"updated_at\": \"2026-11-30T03:12:00+00:00\", \"error\": \"rename refused\"}}",
+   "level": "read_only",
+   "unreadable": false
+  }
+ ]
+}

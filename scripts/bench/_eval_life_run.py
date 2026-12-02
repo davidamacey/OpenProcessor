@@ -18,6 +18,7 @@ import httpx
 
 from scripts.bench import (
     _eval_life_data as data,
+    exclusion_truth as et,
     identity_references as refs,
     library_eval_memories as lm,
     memories_placed_truth as pt,
@@ -163,13 +164,17 @@ def prepare_run(
     work: Path,
     root: str,
     hours: tuple[int, int],
+    identity_truth: dict[str, et.Truth],
 ) -> Run:
     """Ingest the first part of the library with memories off, post the views, group people, exclude, set the
     profile, add the calendar, switch memories on and build.
 
+    ``identity_truth`` (``--truth-jsonl``, by file name) decides which persons the rules exclude: the exclusion
+    maps an identity to its persons by the truth's own face box.
+
     The manifest must carry the stamp of the curated references (``identity_references.require_stamp``): the main
-    box of each photo is its identity's verified face, and an identity with no verified reference is not excluded
-    (its row is not scored)."""
+    box of each photo is its identity's verified face (``name_people`` maps an identity to its person by it), and
+    an identity with no verified reference is not excluded (its row is not scored)."""
     manifest = json.loads((work / MANIFEST).read_text())
     require_main_boxes(manifest['photos'])
     try:
@@ -192,7 +197,9 @@ def prepare_run(
     record_views(run)
     group_people(api, JOB_TIMEOUT)
     base = run.with_group('base', 'late')
-    run.persons, _, not_grouped = lm.exclude(api, run.with_group('base'), JOB_TIMEOUT)
+    run.persons, _, not_grouped = lm.exclude(
+        api, run.with_group('base'), JOB_TIMEOUT, identity_truth
+    )
     for p in base:
         p['excluded'] = p['excluded'] and p['identity'] not in not_grouped
     run.meanings_on = api.get('/library/meanings/status')['state'] == 'on'
