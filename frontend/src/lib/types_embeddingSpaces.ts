@@ -5,7 +5,14 @@
  * `contract/searchSpaceContract.test.ts`.
  */
 
-export const EMBEDDING_TARGETS = ['item', 'box', 'frame', 'item_text', 'face'] as const;
+export const EMBEDDING_TARGETS = [
+  'item',
+  'box',
+  'frame',
+  'item_text',
+  'face',
+  'video_frame',
+] as const;
 export type EmbeddingTarget = (typeof EMBEDDING_TARGETS)[number];
 
 export const EMBEDDING_SPACE_ROLES = ['primary', 'optional', 'candidate'] as const;
