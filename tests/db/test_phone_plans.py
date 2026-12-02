@@ -195,7 +195,7 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
         conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
         conn.execute(
             'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
-            'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, p.photo_key %% 50 = 0, '
+            'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, mod(p.photo_key, 50) = 0, '
             '(1000 + p.photo_key)::text::xid8 FROM photos p ORDER BY p.photo_key'
         )
         conn.execute(

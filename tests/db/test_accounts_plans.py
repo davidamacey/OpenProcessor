@@ -66,7 +66,7 @@ def _members(conn: Any, project: uuid.UUID, base: int) -> None:
         return
     conn.execute(
         'INSERT INTO project_members (project_id, user_key, role) '
-        "SELECT gen_random_uuid(), 1000000 + (n % 1000), 'owner' FROM generate_series(1, %s) AS n",
+        "SELECT gen_random_uuid(), 1000000 + mod(n, 1000), 'owner' FROM generate_series(1, %s) AS n",
         (MEMBERS,),
     )
 
@@ -120,8 +120,8 @@ def _users(conn: Any, _project: uuid.UUID, base: int) -> None:
         return
     conn.execute(
         "INSERT INTO users (email, role, state, delete_after) SELECT 'seed' || n || '@example.test', 'user', "
-        "CASE WHEN n % 500 = 0 THEN 'deleting' ELSE 'active' END, "
-        "CASE WHEN n % 500 = 0 THEN now() + (n % 20 - 10) * interval '1 day' END "
+        "CASE WHEN mod(n, 500) = 0 THEN 'deleting' ELSE 'active' END, "
+        "CASE WHEN mod(n, 500) = 0 THEN now() + (mod(n, 20) - 10) * interval '1 day' END "
         'FROM generate_series(1, %s) AS n',
         (USERS,),
     )
@@ -179,7 +179,7 @@ def _audit(conn: Any, _project: uuid.UUID, base: int) -> None:
         'INSERT INTO audit_events (at, kind, outcome, subject_user_key, actor_user_key) '
         "SELECT now() - n * interval '1 minute', "
         "(ARRAY['sign_in','sign_in_failed','sign_out','reauth','user_changed','password_changed',"
-        "'session_revoked','rate_limited'])[1 + n % 8], 'ok', 1000000 + (n % 1000), 1000000 + (n % 7) "
+        "'session_revoked','rate_limited'])[1 + mod(n, 8)], 'ok', 1000000 + mod(n, 1000), 1000000 + mod(n, 7) "
         'FROM generate_series(1, %s) AS n',
         (AUDIT,),
     )
@@ -459,10 +459,10 @@ def _job_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
     conn.execute(
         'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, '
         'expires_at, revoked_at) '
-        f"SELECT 'job', 1000000 + (n % {USERS}), "
+        f"SELECT 'job', 1000000 + mod(n, {USERS}), "
         "('00000000-0000-4000-8000-' || lpad((n %% %s)::text, 12, '0'))::uuid, 'job', 'abcd1234', "
         f"{_HASH % 'j'}, ARRAY['curation.write'], now() + interval '1 hour', "
-        'CASE WHEN n % 20 = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
+        'CASE WHEN mod(n, 20) = 0 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
         (JOBS, JOB_KEYS),
     )
 
@@ -490,7 +490,7 @@ def _service_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
         return
     conn.execute(
         'INSERT INTO api_keys (kind, service_name, name, prefix, secret_sha256, scopes, revoked_at) '
-        "SELECT 'service', CASE WHEN n % 2 = 0 THEN 'detection-worker' ELSE 'vlm-worker' END, 'svc', "
+        "SELECT 'service', CASE WHEN mod(n, 2) = 0 THEN 'detection-worker' ELSE 'vlm-worker' END, 'svc', "
         f"'abcd1234', {_HASH % 's'}, ARRAY['events.publish'], "
         'CASE WHEN n <= 2 THEN NULL ELSE now() END FROM generate_series(1, %s) AS n',
         (SERVICE_KEYS,),
