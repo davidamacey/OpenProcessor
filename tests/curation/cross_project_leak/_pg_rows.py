@@ -26,9 +26,9 @@ def _one(cursor: Any) -> Any:
 
 def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     """One row of a few tables no route of the sweep fills, so row-level security has foreign rows
-    to hide there too: an erased-original tombstone, an orphan file, a state document and an
-    erasure job (the library and media lanes add such tables; without rows an empty table proves
-    nothing)."""
+    to hide there too: an erased-original tombstone, an orphan file, a state document, an
+    erasure job, the calendar's tables and a print document (the library and media lanes add such
+    tables; without rows an empty table proves nothing)."""
     conn.execute(
         'INSERT INTO erased_originals (project_id, content_sha256, size_bytes) VALUES (%s, %s, 10)',
         (project, hashlib.sha256(slug.encode()).digest()),
@@ -46,6 +46,29 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
         (project,),
     )
     _seed_calendar(conn, project)
+    _seed_prints(conn, project)
+
+
+def _seed_prints(conn: Any, project: uuid.UUID) -> None:
+    """One print document with its first photo as a member and one queued output (chapter 12's three tables)."""
+    key = _one(
+        conn.execute(
+            'INSERT INTO print_documents (project_id, kind, title, source_kind, source_body, profile_id, '
+            "page_size_id, options, layout, state, n_photos) VALUES (%s, 'book', 'Sweep book', 'album', "
+            "'{}', 'office', 'a4', '{}', '{}', 'draft', 1) RETURNING print_key",
+            (project,),
+        )
+    )
+    conn.execute(
+        'INSERT INTO print_members (print_key, photo_key, project_id) SELECT %s, photo_key, project_id '
+        'FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 1',
+        (key, project),
+    )
+    conn.execute(
+        'INSERT INTO print_outputs (project_id, print_key, layout_revision, media, status) '
+        "VALUES (%s, %s, 0, 'pdf', 'queued')",
+        (project, key),
+    )
 
 
 def _seed_calendar(conn: Any, project: uuid.UUID) -> None:

@@ -58,6 +58,12 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # its entries are in no list (tests/library/test_calendar_isolation.py); the rows of the four
     # tables are hidden by row-level security (the rows seeded in _pg_rows.seed_flat_rows).
     '/library/calendar',
+    # lane B12/L-PD/L-PX: print documents, their members and output files. A request needs a source (an
+    # album, a memory, a range or a selection), a layout edit and a stored file, and an export or a relayout
+    # queues a job, so the world cannot seed a valid request for each. The three tables are hidden by
+    # row-level security (tests/db/test_prints_schema.py; the rows seeded in _pg_rows._seed_prints) and
+    # another library's document is a 404 (tests/library/test_print_documents.py).
+    '/library/prints',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a
