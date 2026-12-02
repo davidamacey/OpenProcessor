@@ -267,6 +267,54 @@ def _signal_group(proc: subprocess.Popen[bytes], sig: int) -> None:
         os.killpg(proc.pid, sig)
 
 
+def _await_exit(proc: subprocess.Popen[bytes]) -> None:
+    """Block until the child exits without reaping it (``waitid`` with ``WNOWAIT``).
+
+    An unreaped child keeps its pid, so the deadline can still signal its group safely until it is closed
+    (https://docs.python.org/3/library/os.html#os.waitid). ``ChildProcessError``: the deadline reaped it.
+    """
+    with contextlib.suppress(ChildProcessError):
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+
+
+class _Deadline:
+    """Ends the child at the call's timeout, unless the child has already exited.
+
+    The timer's check-and-end and :meth:`close` share one lock, and until :meth:`close` only the timer may
+    reap the child (the call waits with :func:`_await_exit`), so the end never reaches a reaped (possibly
+    reused) pid and a child that exited in time is never reported as timed out. :meth:`close` also joins
+    the timer thread, so none outlives the call (``cancel`` stops only a timer still waiting,
+    https://docs.python.org/3/library/threading.html#timer-objects).
+    """
+
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        timeout_s: float,
+        end: Callable[[subprocess.Popen[bytes]], None],
+    ):
+        self._proc = proc
+        self._end = end
+        self._lock = threading.Lock()
+        self._closed = False
+        self.expired = False
+        self._timer = threading.Timer(timeout_s, self._fire)
+        self._timer.start()
+
+    def _fire(self) -> None:
+        with self._lock:
+            if self._closed or self._proc.poll() is not None:
+                return
+            self.expired = True
+            self._end(self._proc)
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+        self._timer.cancel()
+        self._timer.join()
+
+
 class ResticClient:
     """One method per restic call the backup chapter makes; each takes a required ``timeout_s``."""
 
@@ -698,23 +746,23 @@ class ResticClient:
             raise ResticFailedError(f'restic {name} could not start: {type(exc).__name__}') from exc
         assert proc.stdout is not None  # nosec B101 - PIPE
         assert proc.stderr is not None  # nosec B101 - PIPE
-        timed_out = threading.Event()
         side = _StderrReader(proc.stderr)
         side.start()
-        timer = threading.Timer(timeout_s, self._expire, args=(proc, timed_out))
-        timer.start()
+        deadline = _Deadline(proc, timeout_s, self._end)
         try:
             self._read_stdout(
                 name, proc, on_value if json_stdout else None, discard=not json_stdout
             )
-            code = proc.wait()
+            _await_exit(proc)
         except BaseException:
+            deadline.close()
             self._end(proc)
-            raise
-        finally:
-            timer.cancel()
             side.join(timeout=5)
-        if timed_out.is_set():
+            raise
+        deadline.close()
+        code = proc.wait()
+        side.join(timeout=5)
+        if deadline.expired:
             raise ResticTimeoutError(
                 f'restic {name} ran past its {timeout_s:g} s timeout', exit_code=code
             )
@@ -735,24 +783,24 @@ class ResticClient:
             if not line:
                 return
             if len(line) > MAX_LINE_BYTES:
-                self._end(proc)
                 raise ResticFailedError(f'restic {name} printed a line over {MAX_LINE_BYTES} bytes')
             if discard or not line.strip():
                 continue
             try:
                 value = json.loads(line)
             except ValueError:
-                self._end(proc)
                 raise ResticFailedError(f'restic {name} printed a line that is not JSON') from None
             if on_value is not None:
                 on_value(value)
 
-    def _expire(self, proc: subprocess.Popen[bytes], timed_out: threading.Event) -> None:
-        timed_out.set()
-        self._end(proc)
-
     def _end(self, proc: subprocess.Popen[bytes]) -> None:
-        """SIGTERM to the group (restic cancels and unlocks), SIGKILL after the grace period."""
+        """SIGTERM to the group (restic cancels and unlocks), SIGKILL after the grace period.
+
+        Only its one owner calls it (the deadline's timer, or the call once the deadline is closed), so a
+        child that ``poll`` finds exited is reaped here and never signalled.
+        """
+        if proc.poll() is not None:
+            return
         _signal_group(proc, signal.SIGTERM)
         try:
             proc.wait(timeout=self._kill_grace_s)
