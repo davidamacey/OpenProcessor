@@ -111,6 +111,10 @@ import Keyboard from '@lucide/svelte/icons/keyboard';
 import Import from '@lucide/svelte/icons/import';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import Workflow from '@lucide/svelte/icons/workflow';
+import MessageCircle from '@lucide/svelte/icons/message-circle';
+import Share2 from '@lucide/svelte/icons/share-2';
+import UserPlus from '@lucide/svelte/icons/user-plus';
+import Mail from '@lucide/svelte/icons/mail';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -235,6 +239,12 @@ export const ICONS = {
   jobs: ListChecks,
   statistics: ChartColumn,
   outbound: Globe,
+  // Sharing: the share act, adding a person, email and a comment. A group of accounts is
+  // `people`, the time left on a link `recent`, a like `favourite` (one shape per meaning).
+  share: Share2,
+  'user-plus': UserPlus,
+  mail: Mail,
+  'message-circle': MessageCircle,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
