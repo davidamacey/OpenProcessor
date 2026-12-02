@@ -82,8 +82,8 @@ describe('docker-entrypoint.sh input validation', () => {
       m[2]!.includes('proxy_pass $api_upstream'),
     );
     // ingest, label ops, dataset uploads, video bytes, the video fallback stream, general API,
-    // five docs paths
-    expect(blocks.length).toBe(11);
+    // five docs paths, and chapter 15's three share API locations (a link visitor's and a recipient's)
+    expect(blocks.length).toBe(14);
     for (const [, loc, body] of blocks) {
       for (const h of headers) expect(body, `${loc} lacks ${h}`).toContain(h);
     }

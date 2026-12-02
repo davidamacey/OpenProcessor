@@ -190,11 +190,14 @@ describe('content security policy', () => {
     });
   }
 
-  it('is sent on the app document only', () => {
+  it('is sent on the documents that serve the app shell only', () => {
+    // the app document and chapter 15's two share pages, which serve the same shell
+    const shell = new Set(['= /index.html', '= /s', '^~ /s/']);
     const locs = locations(nginxConf);
-    expect(locs.get('= /index.html')).toContain('include /etc/nginx/edge.d/csp.conf;');
+    for (const name of shell)
+      expect(locs.get(name), name).toContain('include /etc/nginx/edge.d/csp.conf;');
     for (const [name, body] of locs)
-      if (name !== '= /index.html') expect(body, name).not.toContain('edge.d/csp.conf');
+      if (!shell.has(name)) expect(body, name).not.toContain('edge.d/csp.conf');
   });
 
   it('is the one SvelteKit hashes: script-src self, hash mode, no unsafe-inline', () => {
