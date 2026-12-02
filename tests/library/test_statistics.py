@@ -143,6 +143,9 @@ async def test_the_days_are_the_librarys_days_not_the_servers(
             'Z', (), {'uploaded': 0, 'folders': 0, 'live': 0, 'raw_pairs': 0, 'n': 0, 'bytes': 0}
         )()
 
+    async def zero_count(*_a: Any) -> int:
+        return 0
+
     async def days(_session: Any, _project: Any, now: Any, time_zone: Any) -> list[Any]:
         seen['zone'] = time_zone
         return []
@@ -152,6 +155,7 @@ async def test_the_days_are_the_librarys_days_not_the_servers(
     monkeypatch.setattr(repo, 'photo_bytes', zero)
     monkeypatch.setattr(repo, 'file_roles', zero)
     monkeypatch.setattr(repo, 'video_totals', zero)
+    monkeypatch.setattr(repo, 'shown_video_count', zero_count)
     monkeypatch.setattr(repo, 'added_per_day', days)
     await statistics.compute(None, PROJECT)  # type: ignore[arg-type]
     assert seen['zone'] == 'America/Los_Angeles'
