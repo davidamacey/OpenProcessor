@@ -310,9 +310,11 @@ def _metrics(decode: str) -> str:
 
 def _metrics_run(fake, tmp_path, decode, engine_body=None, *extra):
     routes = _happy_routes()
-    routes[('GET', '/metrics')] = (200, _metrics(decode))
+    # the front keeps /metrics off the public port (404); the series are on the API's own endpoint
+    routes[('GET', '/api-metrics')] = (200, _metrics(decode))
     f = fake(routes)
     args = ['--only', 'metrics']
+    args += ['--api-metrics-url', f.url + '/api-metrics']
     if engine_body is not None:
         f.routes[('GET', '/engine')] = (200, engine_body)
         args += ['--frame-engine-metrics-url', f.url + '/engine']
