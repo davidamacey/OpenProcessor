@@ -566,7 +566,7 @@ def test_the_prepare_ahead_tick_has_its_own_advisory_lock_number() -> None:
     assert advisory_locks.LIBRARY_VIDEO_PREPARE == 97
     numbers = [v for k, v in vars(advisory_locks).items() if k.isupper() and isinstance(v, int)]
     assert numbers.count(97) == 1
-    assert not {94, 95, 96, 100, 110} & set(numbers)
+    assert len(numbers) == len(set(numbers)), 'two lock classes share a number'
 
 
 def test_the_video_frame_vector_table_is_made_like_a_frame_table_with_its_own_code() -> None:

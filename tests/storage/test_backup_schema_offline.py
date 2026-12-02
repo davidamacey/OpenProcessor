@@ -101,7 +101,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == '0033_probe_queue'
-    assert code_head() == '0035_prints_books'
+    assert code_head() == '0037b_library_video_cutover'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -218,10 +218,11 @@ def test_a_deployment_wide_table_has_no_project_and_no_policy(table: str) -> Non
     assert 'project_id' not in {c.name for c in Base.metadata.tables[table].columns}
 
 
-def test_the_queue_list_gains_backup_and_nothing_else_and_is_what_the_build_declares() -> None:
+def test_the_queue_list_gains_backup_and_nothing_else_and_is_what_the_build_declared_then() -> None:
     sql = upgrade_sql()
     assert _list(sql, 'queue_controls', 'ck_queue_controls_queue') == (*OLD_QUEUES, 'backup')
-    assert changes.QUEUE_NAMES_0034 == TaskQueues.ALL
+    # a later revision appends its own queue (0037 ``media_analyse``)
+    assert TaskQueues.ALL[: len(changes.QUEUE_NAMES_0034)] == changes.QUEUE_NAMES_0034
     assert changes.QUEUE_NAMES_0033 == importlib.import_module(PROBE_QUEUE_MODULE).QUEUE_NAMES_0033
     assert TaskQueues.BACKUP == 'backup'
     assert QUEUE_PROFILE[TaskQueues.BACKUP] == 'core'
