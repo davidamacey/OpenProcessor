@@ -337,6 +337,9 @@ def test_the_downgrade_refuses_while_a_face_has_no_detection_and_up_down_up_is_t
     engine = pg.engine('owner')
     cfg = migrate.alembic_config()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # the schema at head, before any downgrade: the refused one below still takes the later
+        # revisions down (each runs in its own transaction) before 0031's guard stops it
+        before = _snapshot(conn)
         key = photo(conn, world['a'], 'l9-down-face')
         face = _face(conn, world, key, landmarks=None, det_score=None)
         with engine.connect() as connection:
@@ -344,8 +347,12 @@ def test_the_downgrade_refuses_while_a_face_has_no_detection_and_up_down_up_is_t
             with pytest.raises(Exception, match=FACES_WITHOUT_DETECTION_SENTENCE[:40]):
                 command.downgrade(cfg, BASE_HEAD)
             connection.rollback()
-        conn.execute('DELETE FROM faces WHERE face_key = %s', (face,))
-        before = _snapshot(conn)
+        # the guard reads every face of the database, and the module's earlier tests leave faces drawn
+        # without a detection: remove them all, as the refusal tells the operator to
+        deleted = conn.execute(
+            'DELETE FROM faces WHERE landmarks IS NULL OR det_score IS NULL RETURNING face_key'
+        ).fetchall()
+        assert (face,) in deleted
         with engine.connect() as connection:
             cfg.attributes['connection'] = connection
             command.downgrade(cfg, BASE_HEAD)
