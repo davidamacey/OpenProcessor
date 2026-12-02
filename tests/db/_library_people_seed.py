@@ -110,7 +110,7 @@ class PeopleWorld:
 
             async def put(session: AsyncSession) -> int:
                 new = NewPhoto(
-                    uuid.uuid4().hex, os.urandom(16), os.urandom(32), f'p/{n}.jpg',
+                    uuid.uuid4().hex, os.urandom(16), os.urandom(32), f'source/p/{n}.jpg',
                     10, 4000, 3000, 1, 'gpu', 'upload',
                 )  # fmt: skip
                 return next(iter((await insert_photos(session, self.project, [new])).values()))
