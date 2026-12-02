@@ -133,14 +133,14 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
         calls.events.append('bytes_left')
         return world['bytes_left']
 
-    async def reserve_for_project(_project_id: Any, incoming: int) -> None:
+    async def precheck_project(_project_id: Any, incoming: int) -> None:
         calls.events.append(f'reserve {incoming}')
         if world['over_quota']:
             raise AccountRefusalError(413, 'quota_exceeded')
 
     monkeypatch.setattr(ingest_router.quota, 'project_bytes_left', project_bytes_left)
     monkeypatch.setattr(ingest_router, 'current_project_id', uuid.uuid4)
-    monkeypatch.setattr(uploaded_ingest.quota, 'reserve_for_project', reserve_for_project)
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', precheck_project)
     monkeypatch.setattr(uploaded_ingest, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr('src.routers.curation._project_deps.get_project_registry', Registry)
     monkeypatch.setattr('src.services.config_store.get_config_store', Store)

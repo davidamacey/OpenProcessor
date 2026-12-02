@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 SESSION = cast('AsyncSession', None)  # the fake repositories ignore the session
 GB = 1_000_000_000
+MB = 1_000_000
 MINE, OTHER = uuid.uuid4(), uuid.uuid4()
 
 
@@ -40,6 +41,7 @@ class Store:
     counters: dict[uuid.UUID, int] = field(default_factory=dict)
     quotas: dict[int, int | None] = field(default_factory=dict)
     locked: list[int] = field(default_factory=list)
+    elsewhere_reads: int = 0
 
 
 @pytest.fixture
@@ -47,7 +49,9 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     held = Store()
 
     @asynccontextmanager
-    async def tx(_reason: str) -> AsyncIterator[None]:
+    async def tx(reason: str) -> AsyncIterator[None]:
+        if reason == 'quota other projects':
+            held.elsewhere_reads += 1
         yield None
 
     async def owned_project_ids(_s: Any, user_key: int) -> frozenset[uuid.UUID]:
@@ -159,43 +163,74 @@ async def test_the_upload_check_names_the_bytes_the_owner_has_left(store: Store)
     assert await quota.project_bytes_left(uuid.uuid4()) == 0  # nobody owns it: it takes nothing
 
 
-# --- the check under the lock ------------------------------------------------------------------
+# --- the check at keep ---------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_batch_that_would_pass_the_quota_is_refused_with_413_and_the_row_was_locked(
+async def test_the_early_check_refuses_a_batch_past_the_quota_without_locking(
     store: Store,
 ) -> None:
     store.owners = {MINE: 7}
     store.counters = {MINE: 185 * 10**6}
     store.quotas = {7: 200 * 10**6}
-    await quota.reserve_or_refuse(SESSION, 7, 15 * 10**6)  # exactly at the quota
+    await quota.precheck_project(MINE, 15 * 10**6)  # exactly at the quota
     with pytest.raises(AccountRefusalError) as refused:
-        await quota.reserve_or_refuse(SESSION, 7, 15 * 10**6 + 1)
+        await quota.precheck_project(MINE, 15 * 10**6 + 1)
     assert (refused.value.status, refused.value.code) == (413, 'quota_exceeded')
-    assert store.locked == [7, 7]
+    assert store.locked == []  # the lock is the insert transaction's, not the early check's
 
 
 @pytest.mark.asyncio
-async def test_a_person_without_a_limit_is_never_refused_and_never_locked(store: Store) -> None:
+async def test_the_early_check_never_refuses_a_person_without_a_limit_and_refuses_an_unowned_project(
+    store: Store,
+) -> None:
     store.owners = {MINE: 7}
     store.counters = {MINE: 10**15}
-    await quota.reserve_or_refuse(SESSION, 7, 10**15)
+    store.quotas = {7: None}
+    await quota.precheck_project(MINE, 10**15)
+    with pytest.raises(AccountRefusalError, match='413'):
+        await quota.precheck_project(uuid.uuid4(), 1)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_that_would_pass_the_quota_is_not_admitted_and_the_row_was_locked(
+    store: Store,
+) -> None:
+    """Fifteen megabytes each against 200 with 184 used: the first fits, the next two do not; a 1 MB one after
+    them fits exactly (each photo is judged on what the admitted ones already add)."""
+    store.owners = {MINE: 7}
+    store.counters = {MINE: 184 * 10**6}
+    store.quotas = {7: 200 * 10**6}
+    admitted = await quota.admit(SESSION, MINE, [15 * MB, 15 * MB, 15 * MB, 1 * MB])
+    assert admitted == [True, False, False, True]
+    assert store.locked == [7]
+
+
+@pytest.mark.asyncio
+async def test_a_person_with_no_limit_is_admitted_whole_and_never_locked(store: Store) -> None:
+    store.owners = {MINE: 7}
+    store.quotas = {7: None}
+    assert await quota.admit(SESSION, MINE, [10**12, 10**12]) == [True, True]
     assert store.locked == []
 
 
 @pytest.mark.asyncio
-async def test_the_keep_of_a_project_checks_its_owner_and_refuses_an_unowned_project(
+async def test_the_usage_at_admit_is_this_project_plus_the_owners_other_projects(
     store: Store,
 ) -> None:
-    store.owners = {MINE: 7}
-    store.counters = {MINE: 9}
-    store.quotas = {7: 10}
-    await quota.reserve_for_project(MINE, 1)
-    with pytest.raises(AccountRefusalError, match='413'):
-        await quota.reserve_for_project(MINE, 2)
-    with pytest.raises(AccountRefusalError, match='413'):
-        await quota.reserve_for_project(uuid.uuid4(), 1)
+    store.owners = {MINE: 7, OTHER: 7}
+    store.counters = {MINE: 100 * MB, OTHER: 90 * MB}
+    store.quotas = {7: 200 * MB}
+    assert await quota.admit(SESSION, MINE, [10 * MB, 1]) == [
+        True,
+        False,
+    ]  # 190 + 10 = 200, then one over
+    assert store.elsewhere_reads == 1
+
+
+@pytest.mark.asyncio
+async def test_a_project_nobody_owns_admits_nothing(store: Store) -> None:
+    assert await quota.admit(SESSION, uuid.uuid4(), [1, 2]) == [False, False]
 
 
 # --- the keep of an upload ---------------------------------------------------------------------
@@ -236,7 +271,7 @@ async def test_a_refused_batch_is_kept_nowhere_and_the_check_sees_the_whole_batc
         raise AccountRefusalError(413, 'quota_exceeded')
 
     _Client.kept = 0
-    monkeypatch.setattr(uploaded_ingest.quota, 'reserve_for_project', refuse)
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', refuse)
     monkeypatch.setattr(uploaded_ingest, 'current_project_id', lambda: MINE)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', _Client)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', lambda k: Path('/s') / k)
@@ -259,7 +294,7 @@ async def test_a_photo_that_failed_before_the_keep_is_not_counted(
         asked.append(incoming)
         raise AccountRefusalError(413, 'quota_exceeded')
 
-    monkeypatch.setattr(uploaded_ingest.quota, 'reserve_for_project', reserve)
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', reserve)
     monkeypatch.setattr(uploaded_ingest, 'current_project_id', lambda: MINE)
     refused = {0: IngestResult(status='failed', image_path='x', error='taken')}
     with pytest.raises(AccountRefusalError):

@@ -103,9 +103,10 @@ async def ingest_uploaded(
     ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
     records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
 
-    The owner's quota is checked first, under a lock of the owner's row: a batch that would pass it is
-    refused whole (413 ``quota_exceeded``, :class:`~src.services.accounts.AccountRefusalError`) and nothing
-    is kept. Every landed byte counts, a repeat of a stored photo too: the check cannot know which are repeats.
+    The owner's quota is checked first: a batch that would pass it is refused whole (413 ``quota_exceeded``,
+    :class:`~src.services.accounts.AccountRefusalError`) and nothing is kept. Every landed byte counts there, a
+    repeat of a stored photo too: the check cannot know which are repeats. The guarantee is the check of each
+    photo in the transaction that stores it (:func:`src.services.accounts.quota.admit`).
 
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
@@ -113,7 +114,7 @@ async def ingest_uploaded(
     refused = refused or {}
     live = [p for position, p in enumerate(request.photos) if position not in refused]
     if live:
-        await quota.reserve_for_project(current_project_id(), sum(p.size for p in live))
+        await quota.precheck_project(current_project_id(), sum(p.size for p in live))
     kept = await _keep(request, live) if live else []
     files: list[PhotoFile] = []
     paths: list[str] = []

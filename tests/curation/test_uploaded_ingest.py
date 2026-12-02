@@ -102,7 +102,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def reserve(_project: Any, _incoming: int) -> None:
         return None  # the quota is tests/auth/test_quota.py's
 
-    monkeypatch.setattr(uploaded_ingest.quota, 'reserve_for_project', reserve)
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', reserve)
     monkeypatch.setattr(uploaded_ingest, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'key_path', lambda k: Path('/s') / k)

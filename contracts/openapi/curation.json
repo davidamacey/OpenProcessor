@@ -67371,7 +67371,7 @@
             "bytes_left": 152000000000,
             "fraction": 0.24,
             "quota_bytes": 200000000000,
-            "sentence": "You have used 48 GB of your 200 GB.",
+            "sentence": "48 GB of 200 GB used",
             "used_bytes": 48000000000
           }
         ],

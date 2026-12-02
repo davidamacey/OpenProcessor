@@ -30,6 +30,8 @@ ERROR_KIND_NO_EMBEDDED_JPEG = 'no_embedded_jpeg'
 # the RAW, or the TIFF, is no picture any decoder opens. The file stays as it is; nothing is guessed.
 ERROR_KIND_UNDECODABLE_PICTURE = 'undecodable_picture'
 ERROR_KIND_BULK_INDEX = 'bulk_index'
+# The owner's quota has no room for the stored original; the batch before it was within the quota.
+ERROR_KIND_QUOTA_EXCEEDED = 'quota_exceeded'
 ERROR_KIND_BLUR = 'blur_failed'
 # The engine or the database could not take the photo now; nothing is wrong with the file.
 ERROR_KIND_ENGINE_UNAVAILABLE = 'engine_unavailable'

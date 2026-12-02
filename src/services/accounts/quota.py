@@ -9,11 +9,9 @@ Three questions, one rule each:
 * what is used and what is left, for the account screen, the upload dialog and the administrator
   (:func:`usage`);
 * what the front may read of one body (:func:`project_bytes_left`, the answer of ``upload_check``);
-* whether a batch may be kept (:func:`reserve_or_refuse`, :func:`reserve_for_project`): the person's
-  ``users`` row is locked, the usage read again and the whole batch refused when it would pass.
-
-The lock lives as long as the transaction it is taken in, so the guarantee is that of that transaction:
-see :func:`reserve_or_refuse`.
+* whether a batch may be kept: :func:`precheck_project` refuses the whole batch early (413, nothing kept) and
+  :func:`admit`, called in the transaction that inserts the photo rows, is the guarantee: it locks the person's
+  ``users`` row and admits photo by photo, so twenty uploads at once never pass the quota.
 """
 
 from __future__ import annotations
@@ -29,6 +27,7 @@ from src.services.accounts.credentials import credential_tx
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,23 +104,47 @@ async def project_bytes_left(project_id: uuid.UUID) -> int | None:
         return (await _usage_in(session, owner)).bytes_left
 
 
-async def reserve_or_refuse(session: AsyncSession, owner: int, incoming_bytes: int) -> None:
-    """Inside the caller's transaction: lock the owner's ``users`` row, read the usage again and refuse with
-    413 ``quota_exceeded`` when ``incoming_bytes`` more would pass the quota. A person with no limit is not
-    locked. The lock is the transaction's: it is released with the commit that writes the bytes (the counter
-    moves in the same transaction as the photo row), so a caller that checks in one transaction and writes in
-    another leaves a gap between the two."""
-    limit = await account_usage.lock_limit(session, owner)
-    if limit is None:
-        return
-    if not fits(limit, await _used(session, owner), incoming_bytes):
-        raise AccountRefusalError(413, 'quota_exceeded')
-
-
-async def reserve_for_project(project_id: uuid.UUID, incoming_bytes: int) -> None:
-    """:func:`reserve_or_refuse` for the owner of a project, in a short transaction of its own."""
-    async with credential_tx('quota keep') as session:
+async def precheck_project(project_id: uuid.UUID, incoming_bytes: int) -> None:
+    """The fast path before a batch is kept: 413 ``quota_exceeded`` when the owner's usage plus the batch passes
+    the quota, with nothing locked. It spares the keep and the engine a batch that cannot stay; it is not the
+    guarantee, :func:`admit` is (the usage moves after this transaction ends)."""
+    async with credential_tx('quota precheck') as session:
         owner = await project_members.owner_key_of(session, project_id)
         if owner is None:
             raise AccountRefusalError(413, 'quota_exceeded')
-        await reserve_or_refuse(session, owner, incoming_bytes)
+        limit = await account_usage.limit_of(session, owner)
+        if limit is None or limit.quota_bytes is None:
+            return
+        if not fits(limit.quota_bytes, await _used(session, owner), incoming_bytes):
+            raise AccountRefusalError(413, 'quota_exceeded')
+
+
+async def admit(session: AsyncSession, project_id: uuid.UUID, sizes: Sequence[int]) -> list[bool]:
+    """Inside the transaction that inserts the photo rows of a project (its counter moves in the same
+    transaction): which of ``sizes`` stay within the owner's quota, each judged on the usage plus what the
+    admitted ones before it add.
+
+    A person with a quota has their ``users`` row locked (``FOR UPDATE``, released by the transaction's end) before
+    the usage is read, so two transactions of one owner never both pass the same bytes; a person with no limit is
+    not locked. The row is the actor's own (the policy of ``users``): an upload by anyone else, a service key,
+    sees no row and is left to :func:`precheck_project`. In a project transaction only this project's counter is
+    visible, so the owner's other projects are read in a short second session; an owner of one project opens
+    none. A project nobody owns admits nothing."""
+    owner = await project_members.owner_key_of(session, project_id)
+    if owner is None:
+        return [False] * len(sizes)
+    limit = await account_usage.lock_limit(session, owner)
+    if limit is None:
+        return [True] * len(sizes)
+    here = (await account_usage.uploaded_bytes(session, [project_id])).get(project_id, 0)
+    elsewhere = (await project_members.owned_project_ids(session, owner)) - {project_id}
+    used = here
+    if elsewhere:
+        async with credential_tx('quota other projects') as other:
+            used += sum((await account_usage.uploaded_bytes(other, list(elsewhere))).values())
+    admitted: list[bool] = []
+    for size in sizes:
+        fit = fits(limit, used, size)
+        admitted.append(fit)
+        used += size if fit else 0
+    return admitted

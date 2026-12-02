@@ -1,8 +1,9 @@
 """The quota on PostgreSQL (db tier, pending the wave run): usage is the stored originals of the owned projects, an
 erase lowers it, a folder photo is not counted, and twenty keeps at once never pass the quota.
 
-The keep transaction is written as the product must write it: the check and the photo row in one transaction,
-so the row lock taken by ``reserve_or_refuse`` is released by the commit that moves the counter. Each runs as the
+The keep transaction is written as the product writes it (``ingest_index.store_new_photos``): the person acts, and
+the admission and the photo row share one transaction, so the row lock taken by ``quota.admit`` is released by
+the commit that moves the counter. Each runs as the
 application role through the bound engine.
 """
 
@@ -18,8 +19,8 @@ from _accounts_rows import person
 from _research_seed import make_project
 from sqlalchemy import text
 
-from src.db.session import async_session_factory, project_tx
-from src.services.accounts import AccountRefusalError, quota
+from src.db.session import async_session_factory, bind_user_actor, project_tx
+from src.services.accounts import quota
 
 
 if TYPE_CHECKING:
@@ -50,19 +51,17 @@ def owned(pg) -> Any:
 
 
 async def _keep(project: uuid.UUID, owner: int, size: int, key: str | None = None) -> int | None:
-    """One keep: the check and the photo row in one transaction; the photo key, or ``None`` when refused."""
-    try:
+    """One keep as the product writes it: the person acts, and the admission and the photo row share one
+    transaction; the photo key, or ``None`` when the quota has no room."""
+    with bind_user_actor(owner):
         async with async_session_factory()() as session, project_tx(session, project):
-            await quota.reserve_or_refuse(session, owner, size)
+            if not (await quota.admit(session, project, [size]))[0]:
+                return None
             row = await session.execute(
                 INSERT,
                 {'project': project, 'key': key or f'{STORE}{uuid.uuid4().hex}', 'size': size},
             )
             return int(row.scalar_one())
-    except AccountRefusalError as refused:
-        if (refused.status, refused.code) != (413, 'quota_exceeded'):
-            raise
-        return None
 
 
 @pytest.mark.asyncio
@@ -79,6 +78,24 @@ async def test_twenty_keeps_at_once_end_at_the_quota_and_never_past_it(owned: An
             'SELECT coalesce(sum(size_bytes), 0) FROM photos WHERE project_id = %s', (project,)
         ).fetchone()
     assert row == (found.used_bytes,)  # the counter is the truth only if it agrees with the rows
+
+
+@pytest.mark.asyncio
+async def test_keeps_into_two_projects_of_one_owner_share_one_quota(owned: Any, pg) -> None:
+    project, owner = owned
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        second = make_project(conn, f'qt2-{uuid.uuid4().hex[:8]}')
+        conn.execute(
+            "INSERT INTO project_members (project_id, user_key, role) VALUES (%s, %s, 'owner')",
+            (second, owner),
+        )
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(_keep(project if n % 2 else second, owner, 15 * MB))
+            for n in range(20)
+        ]
+    assert len([t for t in tasks if t.result() is not None]) == 13
+    assert (await quota.usage(owner)).used_bytes == 195 * MB
 
 
 @pytest.mark.asyncio
