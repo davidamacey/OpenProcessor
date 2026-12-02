@@ -4,6 +4,8 @@ import {
   getPlayback,
   getTrackVideos,
   getVideo,
+  getVideoMoments,
+  getVideoPeople,
   getVideoTrack,
   moveTracks,
   postPlayback,
@@ -61,6 +63,20 @@ describe('video routes', () => {
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify({ mode: 'remux' }));
     expect(new Headers(init.headers).get('content-type')).toBe('application/json');
+  });
+});
+
+describe('moments and people routes', () => {
+  it('reads the moments of one video for the words, and its people', async () => {
+    await getVideoMoments('i 1', 'kids on the beach');
+    await getVideoPeople('i 1');
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/i%201/moments',
+    );
+    expect(call(0).url.searchParams.get('q')).toBe('kids on the beach');
+    expect(call(1).url.pathname).toBe(
+      '/curation/projects/holiday/library/videos/i%201/people',
+    );
   });
 });
 

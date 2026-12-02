@@ -5,10 +5,13 @@
    * pick, reject, trash, faces, zoom). The arrows and `[` `]` step through the context; Escape
    * closes. The pictures are the served preview; the placeholder is the grey of the box until
    * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
-   * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture.
+   * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture. A video opens
+   * in its pane (the player, its analysis, moments and people) in place of the picture; the zoom,
+   * face and text acts belong to a flat picture and are not offered for it.
    */
   import { onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { page } from '$app/state';
   import { displayPath } from '$components/library/bundles/bundleView';
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
@@ -16,6 +19,7 @@
   import DrawFace from '$components/library/viewer/DrawFace.svelte';
   import DrawFaceDialog from '$components/library/viewer/DrawFaceDialog.svelte';
   import type { Box } from '$components/library/viewer/drawBox';
+  import VideoPane from '$components/library/video/VideoPane.svelte';
   import LookUpPanel from '$components/library/viewer/LookUpPanel.svelte';
   import PanoramaView from '$components/library/viewer/PanoramaView.svelte';
   import TextLayer from '$components/library/viewer/TextLayer.svelte';
@@ -32,6 +36,7 @@
   import { plural } from '$lib/format/plural';
   import { ACT_LABELS } from '$lib/library/bulkActions';
   import { reachForCount, stripPadding } from '$lib/library/filmstripWindow';
+  import { isVideoDetail } from '$lib/library/mediaKind';
   import { PictureLoad } from '$lib/library/pictureLoad.svelte';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
@@ -115,6 +120,15 @@
   const sphere = $derived(
     viewer.status === 'ready' && !!detail?.panorama && !panoramaFailed,
   );
+  // A video is shown by its pane; what the zoom, the faces and the text act on is a flat picture.
+  const video = $derived(viewer.status === 'ready' && !!detail && isVideoDetail(detail));
+  const flat = $derived(!sphere && !video);
+  // The words of the search the video was opened from: its moments are listed and opened at.
+  const searchWords = $derived(
+    page.url.searchParams.get('context') === 'search'
+      ? page.url.searchParams.get('q')
+      : null,
+  );
   const pictureUrl = $derived(
     detail ? resolveApiUrl(displayPath(detail, showOriginal)) : '',
   );
@@ -185,7 +199,7 @@
     },
     // The look-up, text, face and zoom buttons of the toolbar are hidden below md: the menu holds
     // them. The look-up asks about the whole picture, so a sphere has it; the rest act on a flat one.
-    ...(narrow.current && lookupAvailable
+    ...(narrow.current && lookupAvailable && !video
       ? [
           {
             id: 'look-up',
@@ -195,7 +209,7 @@
           },
         ]
       : []),
-    ...(narrow.current && !sphere
+    ...(narrow.current && flat
       ? [
           {
             id: 'draw-face',
@@ -205,7 +219,7 @@
           },
         ]
       : []),
-    ...(narrow.current && !sphere && hasText
+    ...(narrow.current && flat && hasText
       ? [
           {
             id: 'select-text',
@@ -215,7 +229,7 @@
           },
         ]
       : []),
-    ...(narrow.current && !sphere
+    ...(narrow.current && flat
       ? [
           {
             id: 'zoom-in',
@@ -277,7 +291,7 @@
     const t = e.target;
     if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (document.querySelector('[role=dialog][data-dialog=edit]')) return;
-    if (sphere) return;
+    if (!flat) return;
     if (e.key === '+' || e.key === '=') zoomBy(STEP);
     else if (e.key === '-') zoomBy(-STEP);
     else if (e.key === '0') zoom = 1;
@@ -332,7 +346,7 @@
         </p>
       {/if}
     </div>
-    {#if !sphere}
+    {#if flat}
       <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
         <Button
           variant="ghost"
@@ -375,7 +389,7 @@
       data-testid="viewer-favourite"
       onclick={() => onact('favourite')}
     />
-    {#if !sphere}
+    {#if flat}
       <Button
         variant="ghost"
         icon="faces"
@@ -405,7 +419,7 @@
         onclick={() => (drawing = !drawing)}
       />
     {/if}
-    {#if hasText && !sphere}
+    {#if hasText && flat}
       <Button
         variant="ghost"
         icon="type"
@@ -417,7 +431,7 @@
         onclick={() => (showText = !showText)}
       />
     {/if}
-    {#if lookupAvailable}
+    {#if lookupAvailable && !video}
       <Button
         variant="ghost"
         icon="look-up"
@@ -489,6 +503,10 @@
           >
             <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
           </div>
+        {:else if video}
+          {#key detail.image_id}
+            <VideoPane imageId={detail.image_id} q={searchWords} />
+          {/key}
         {:else if detail.panorama && !panoramaFailed}
           {#key detail.image_id}
             <div

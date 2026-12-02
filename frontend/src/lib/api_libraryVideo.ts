@@ -1,9 +1,10 @@
 /**
  * The library's video routes (`{prefix}/library/videos/...`): one video, its route on the map, the
- * videos recorded along a track, the playback plan with the request that starts a prepared
- * version, and the tracks' trash (a video goes to the trash as a photo does). Wire models are the
- * generated `contracts/ts/libraryWire.ts`. The bytes themselves (`file`, `remux`, `hls/...`) are
- * never fetched here: the player requests the served `url`.
+ * moments a search matched and the people seen in it, the videos recorded along a track, the
+ * playback plan with the request that starts a prepared version, and the tracks' trash (a video
+ * goes to the trash as a photo does). Wire models are the generated
+ * `contracts/ts/libraryWire.ts`. The bytes themselves (`file`, `remux`, `hls/...`) are never
+ * fetched here: the player requests the served `url`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
@@ -13,6 +14,8 @@ import type {
   PlaybackRequest,
   TrackVideos,
   VideoDetail,
+  VideoMoments,
+  VideoPeople,
   VideoTrack,
 } from '$contracts/ts/libraryWire';
 
@@ -33,6 +36,31 @@ export function getVideoTrack(
 ): Promise<VideoTrack> {
   return apiFetch<VideoTrack>(
     `${scoped()}/library/videos/${id(imageId)}/track`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/moments?q=`: the spans of this video the words match, best first. */
+export function getVideoMoments(
+  imageId: string,
+  q: string,
+  signal?: AbortSignal,
+): Promise<VideoMoments> {
+  return apiFetch<VideoMoments>(
+    `${scoped()}/library/videos/${id(imageId)}/moments${qs({ q })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/videos/{image_id}/people`: the people seen in this video, with the spans. */
+export function getVideoPeople(
+  imageId: string,
+  signal?: AbortSignal,
+): Promise<VideoPeople> {
+  return apiFetch<VideoPeople>(
+    `${scoped()}/library/videos/${id(imageId)}/people`,
     {},
     signal,
   );
