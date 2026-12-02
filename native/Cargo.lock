@@ -2767,7 +2767,6 @@ dependencies = [
  "op_media",
  "op_storage",
  "prometheus-client",
- "regex",
  "reqwest",
  "rustix",
  "serde",

@@ -196,21 +196,25 @@ async fn the_safe_id_rule_is_pythons_first_value_checked_and_replaced_when_it_fa
     .await;
 }
 
+/// The public address and one extra origin; the loopback ports are the defaults.
+const CONFIGURED: [(&str, &str); 2] = [
+    ("OP_PUBLIC_URL", "https://photos.example.test:5184"),
+    ("OP_EXTRA_ORIGINS", "http://localhost:5173"),
+];
+
 #[tokio::test]
 async fn an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_route() {
     bounded(
         "an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_route",
         async {
             let (stub, _control) = start_stub().await;
-            let front = start_front(stub, &[]).await;
+            let front = start_front(stub, &CONFIGURED).await;
             for origin in [
+                "https://photos.example.test:5184",
                 "http://localhost:5184",
-                "https://127.0.0.1",
-                "http://host.docker.internal:4603",
-                "http://192.168.1.20:5184",
-                "http://10.0.0.5",
-                "http://172.16.3.4:80",
-                "http://172.31.255.255:1",
+                "http://127.0.0.1:4603",
+                "http://[::1]:5184",
+                "http://localhost:5173",
             ] {
                 let answer = send(
                     request(&front, "GET", "/live")
@@ -237,13 +241,20 @@ async fn an_allowed_origin_gets_credentials_and_the_exposed_headers_on_an_owned_
 }
 
 #[tokio::test]
-async fn an_origin_outside_the_private_networks_gets_no_cors_headers() {
+async fn an_origin_that_is_not_configured_gets_no_cors_headers() {
     bounded(
-        "an_origin_outside_the_private_networks_gets_no_cors_headers",
+        "an_origin_that_is_not_configured_gets_no_cors_headers",
         async {
             let (stub, _control) = start_stub().await;
-            let front = start_front(stub, &[]).await;
+            let front = start_front(stub, &CONFIGURED).await;
             for origin in [
+                "http://192.168.1.20:5184",
+                "http://10.0.0.5",
+                "http://172.16.3.4:80",
+                "http://host.docker.internal:4603",
+                "http://localhost:9999",
+                "https://127.0.0.1",
+                "https://photos.example.test",
                 "https://evil.example",
                 "http://172.32.0.1",
                 "http://172.15.0.1",
@@ -441,7 +452,7 @@ async fn a_handler_that_panics_is_a_500_with_the_error_body_and_the_server_goes_
                     .route("/boom", get(boom))
                     .route("/fine", get(|| async { "fine" }))
                     .with_state(state.clone()),
-                &op_api::cors::origin_pattern().unwrap(),
+                &settings.origins,
             );
             let front = start_front_with(settings, Some(router)).await;
             let broken = send(

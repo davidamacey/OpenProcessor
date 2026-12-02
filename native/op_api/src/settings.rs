@@ -23,6 +23,7 @@ use op_storage::durable::{SETTINGS_KEYS, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
 
+use crate::cors::AllowedOrigins;
 use crate::forward::trusted::TrustedSpec;
 use crate::photo_path::land::LandSettings;
 use crate::upload::PyCallSettings;
@@ -143,6 +144,8 @@ pub struct ApiSettings {
     pub upstream: Upstream,
     /// The peers whose forwarded address and scheme are believed.
     pub trusted_fronts: TrustedSpec,
+    /// The origins CORS allows.
+    pub origins: AllowedOrigins,
     /// The address the front binds.
     pub listen: SocketAddr,
     /// Requests in flight at once before the 503 (the probes are exempt).
@@ -215,9 +218,14 @@ impl ApiSettings {
                 key: TRUSTED_FRONTS,
                 reason: e.to_string(),
             })?;
+        let origins = AllowedOrigins::from_env(env).map_err(|e| SettingsError::Invalid {
+            key: e.key,
+            reason: e.reason,
+        })?;
         Ok(Self {
             upstream,
             trusted_fronts,
+            origins,
             listen,
             concurrency_limit: count(env, CONCURRENCY_LIMIT, Self::DEFAULT_MAX_CONNECTIONS)?,
             max_connections: count(env, MAX_CONNECTIONS, Self::DEFAULT_MAX_CONNECTIONS)?,

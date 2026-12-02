@@ -21,8 +21,6 @@ use crate::upload::PyCall;
 /// Why the front could not be built. Each message names the setting to change.
 #[derive(Debug)]
 pub enum BuildError {
-    /// The CORS origin pattern does not compile (a test rules this out).
-    Cors(regex::Error),
     /// The durable store cannot be opened.
     Storage(StorageError),
     /// A local store whose landing folder is not inside it: keeping an upload would copy it.
@@ -41,7 +39,6 @@ pub enum BuildError {
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Cors(e) => write!(f, "the CORS origin pattern does not compile: {e}"),
             Self::Storage(e) => e.fmt(f),
             Self::LandingOutsideStore { store, landing } => write!(
                 f,
@@ -58,7 +55,6 @@ impl fmt::Display for BuildError {
 impl Error for BuildError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Cors(e) => Some(e),
             Self::Storage(e) => Some(e),
             Self::ExifTool(e) => Some(e),
             Self::PyCall(e) => Some(e),

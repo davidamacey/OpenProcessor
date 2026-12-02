@@ -23,7 +23,6 @@ op_local_file = { path = "../op_local_file" }
 op_media = { path = "../op_media" }
 op_storage = { path = "../op_storage" }
 prometheus-client = { workspace = true }
-regex = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
 rustix = { workspace = true, features = ["fs"] }
 serde = { workspace = true, features = ["derive"] }
