@@ -70,7 +70,8 @@ private final class QRCameraController: UIViewController, AVCaptureMetadataOutpu
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    let session = session
+    // `startRunning` blocks, so it runs off the main thread; the session is only touched there and here.
+    nonisolated(unsafe) let session = session
     DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
   }
 
@@ -84,12 +85,16 @@ private final class QRCameraController: UIViewController, AVCaptureMetadataOutpu
     view.layer.sublayers?.forEach { $0.frame = view.bounds }
   }
 
-  func metadataOutput(
+  /// Called on the main queue (`setMetadataObjectsDelegate(_, queue: .main)`).
+  nonisolated func metadataOutput(
     _ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection
   ) {
-    guard !delivered,
-      let code = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue
-    else { return }
+    let code = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue
+    MainActor.assumeIsolated { deliver(code) }
+  }
+
+  private func deliver(_ code: String?) {
+    guard !delivered, let code else { return }
     delivered = true
     onCode?(code)
   }

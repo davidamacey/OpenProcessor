@@ -46,12 +46,12 @@ final class AppModel {
   private(set) var cacheIssue: String?
   private(set) var core: Core?
 
-  @ObservationIgnored let settings: DeviceSettings
-  @ObservationIgnored let environment: AppEnvironment
+  let settings: DeviceSettings
+  let environment: AppEnvironment
   private var server: URL?
   private var libraryHint: String?
   private var librarySlug: String?
-  @ObservationIgnored private let cancel = CancelToken()
+  private let cancel = CancelToken()
 
   init(environment: AppEnvironment) {
     self.environment = environment
