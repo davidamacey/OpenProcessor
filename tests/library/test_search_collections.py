@@ -36,7 +36,7 @@ def _rules(monkeypatch: pytest.MonkeyPatch) -> None:
     meanings_off(monkeypatch)
     small_profile(monkeypatch)
 
-    async def prepared(terms: Any, _encoder: Any) -> search._Prepared:
+    async def prepared(_s: Any, _p: Any, terms: Any, _encoder: Any) -> search._Prepared:
         """The words as typed and a space that needs no text tower: only the word list runs."""
         return search._Prepared(search._words_of(terms.q), cast('Any', object()), None, None)
 
