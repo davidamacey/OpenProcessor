@@ -64,10 +64,18 @@ def _request(world: RecordWorld, target: Any, **more: Any) -> SendToProjectReque
 
 
 async def _library(world: RecordWorld) -> None:
+    """The source library: three photos, each with the ``photo_state`` row a library's ingest folds for it
+    (a library photo always has one, and the clauses of a send read it: a photo without one is not in view)."""
     await world.project('lib', ['car', 'truck'])
     await world.add_image('lib', seed=1, items=[CAR, TRUCK])
     await world.add_image('lib', seed=2, items=[CAR])
     await world.add_image('lib', seed=3, items=[TRUCK])
+    library = _id(world, 'lib')
+    keys = [
+        r[0] for r in sql(world.pg, 'SELECT photo_key FROM photos WHERE project_id = %s', library)
+    ]
+    async with async_session_factory()() as session, project_tx(session, library):
+        await store_photo_states(session, library, keys)
 
 
 @pytest.mark.asyncio
@@ -97,13 +105,6 @@ async def test_a_trashed_photo_named_by_id_is_left_out_and_counted_a_hidden_one_
     await _library(world)
     await world.project('cars', ['car', 'truck'])
     library = _id(world, 'lib')
-    # ``photo_state`` is a library's: the production ingest folds it for library projects only, and
-    # this world's projects are workspace rows, so fold the three photos with the production writer
-    keys = [
-        r[0] for r in sql(world.pg, 'SELECT photo_key FROM photos WHERE project_id = %s', library)
-    ]
-    async with async_session_factory()() as session, project_tx(session, library):
-        await store_photo_states(session, library, keys)
     assert sql(world.pg, 'SELECT count(*) FROM photo_state WHERE project_id = %s', library) == [
         (3,)
     ]
