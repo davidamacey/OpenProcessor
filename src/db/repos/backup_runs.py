@@ -329,8 +329,8 @@ R14_PENDING_VERIFY_SQL: Final = (
     "AND x.status IN ('succeeded', 'partial') AND x.forgotten_at IS NULL "
     'ORDER BY x.run_key DESC LIMIT 1) r WHERE r.verify IS NULL'
 )
-"""R14, each target's newest finished backup when no check has been written for it (``ix_backup_runs_target``):
-the tick starts one check per such run."""
+"""R14, each target's newest finished backup when no check has been written for it (the partial index
+``ix_backup_runs_points``, whose predicate is the statement's): the tick starts one check per such run."""
 R15_LAST_PRUNE_SQL: Final = _PER_TARGET.format(
     columns=RUN_COLUMNS, where="x.kind = 'prune' AND x.status = 'succeeded'", order='x.run_key DESC'
 )
