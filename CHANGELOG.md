@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- **A video goes through the photo trash and the photo erase.** `POST {L}/videos/trash` and `POST {L}/videos/restore` are gone: a video is moved with `POST {L}/photos/trash` and `/restore`, listed in `GET {L}/trash` among the photos (its tile carries `media_kind`), and erased with them, with its frames, faces, captions, highlight, embedded tracks, the vectors of its frames and its derived files, and the tombstone of a source-folder original. `TrashPage` loses `videos` and `n_videos`, `kind=video` is refused, and `TrashEmptyResponse.n_photos` counts the photos apart from `n_videos`. GPX tracks keep their own trash.
+
 ### Added
 
 - **The wire fields of the video re-scope exist before the lanes that fill them.** `VideoDetail` gains `objects` (class name, words and spans, at most 50) and `transcript` (state and words); `VideoMoment.why` gains `object`; a `speech` caption track names its `speakers`; `VideoAnalysis.eta_words` says how long is left; the queues answer carries a `video_backlog` (`videos_done`, `videos_total`, `eta_s`, words); the library settings gain the `video_transcript` switch (off); `PhotoDetail.media_kind`, the neighbour `before_kinds`/`after_kinds`, the tile's `analysis_words` and the filter's `media_kind` let the viewer and the Videos list tell videos from photos (the filter refuses until the query serves it). Every field is defaulted, so nothing written before them changes. The albums, places, facets and folders models moved from `library_organise` to `library_browse` (no wire change).

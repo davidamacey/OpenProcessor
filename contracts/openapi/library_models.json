@@ -14126,7 +14126,7 @@
       },
       "MediaTrashRequest": {
         "additionalProperties": false,
-        "description": "``POST {L}/videos/trash`` and ``/restore``, ``POST {L}/tracks/trash`` and ``/restore``.",
+        "description": "``POST {L}/tracks/trash`` and ``/restore``.",
         "examples": [
           {
             "dry_run": false,
@@ -29602,6 +29602,7 @@
           },
           "n_videos": {
             "default": 0,
+            "description": "Videos among the items the trash holds, counted apart from `n_photos`.",
             "title": "N Videos",
             "type": "integer"
           }
@@ -29730,6 +29731,7 @@
           },
           "n_videos": {
             "default": 0,
+            "description": "Videos among the items the trash holds, counted apart from `n_photos`.",
             "title": "N Videos",
             "type": "integer"
           }
@@ -29754,7 +29756,6 @@
         "examples": [
           {
             "n_tracks": 0,
-            "n_videos": 0,
             "next_cursor": null,
             "photos": [
               {
@@ -29786,8 +29787,7 @@
             "total": 1,
             "total_capped": false,
             "total_unknown": false,
-            "tracks": [],
-            "videos": []
+            "tracks": []
           }
         ],
         "properties": {
@@ -29795,12 +29795,6 @@
             "default": 0,
             "description": "Trashed GPS tracks, capped at 10,001.",
             "title": "N Tracks",
-            "type": "integer"
-          },
-          "n_videos": {
-            "default": 0,
-            "description": "Trashed videos (the tab counts), capped at 10,001.",
-            "title": "N Videos",
             "type": "integer"
           },
           "next_cursor": {
@@ -29850,14 +29844,6 @@
             },
             "title": "Tracks",
             "type": "array"
-          },
-          "videos": {
-            "description": "Filled for `kind=video`.",
-            "items": {
-              "$ref": "#/components/schemas/TrashVideoTile"
-            },
-            "title": "Videos",
-            "type": "array"
           }
         },
         "required": [
@@ -29866,9 +29852,7 @@
           "total_capped",
           "total_unknown",
           "photos",
-          "videos",
           "tracks",
-          "n_videos",
           "n_tracks",
           "retention_days"
         ],
@@ -29901,10 +29885,9 @@
           },
           "kind": {
             "default": "photo",
-            "description": "The kind listed; a photo list is the default.",
+            "description": "The kind listed: photos (videos are photos) or GPS tracks; photos by default.",
             "enum": [
               "photo",
-              "video",
               "track"
             ],
             "title": "Kind",
@@ -30240,70 +30223,6 @@
           "days_left"
         ],
         "title": "TrashTrackTile",
-        "type": "object"
-      },
-      "TrashVideoTile": {
-        "additionalProperties": false,
-        "description": "A video in the trash: the file's name (never its storage key) and the days it has left.",
-        "examples": [
-          {
-            "days_left": 12,
-            "duration_s": 12.5,
-            "file_name": "IMG_0042.MOV",
-            "start_utc": "2026-05-01T09:30:00",
-            "trashed_at": "2026-11-01T10:00:00",
-            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-          }
-        ],
-        "properties": {
-          "days_left": {
-            "title": "Days Left",
-            "type": "integer"
-          },
-          "duration_s": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration S"
-          },
-          "file_name": {
-            "title": "File Name",
-            "type": "string"
-          },
-          "start_utc": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Start Utc"
-          },
-          "trashed_at": {
-            "title": "Trashed At",
-            "type": "string"
-          },
-          "video_id": {
-            "title": "Video Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "video_id",
-          "file_name",
-          "start_utc",
-          "duration_s",
-          "trashed_at",
-          "days_left"
-        ],
-        "title": "TrashVideoTile",
         "type": "object"
       },
       "UnderstandQuery": {

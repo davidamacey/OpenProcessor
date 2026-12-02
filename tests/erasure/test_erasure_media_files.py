@@ -1,8 +1,9 @@
 """The files of an erased video (lane L-V4, chapter 4).
 
 A video read in place from a source folder is never touched (the row goes, and a tombstone keeps it from
-coming back); a video the project owns (an upload copy) is removed; the motion clip of a Live Photo is a
-member of its still and goes with the still's own erase: it is no ``library_videos`` row.
+coming back); a video the project owns (an upload copy) is removed, both through the photo's own erase (a
+video is a photo, chapter 14); the motion clip of a Live Photo is a member of its still and goes with the
+still's own erase: it is no ``library_videos`` row.
 """
 
 from __future__ import annotations
@@ -21,19 +22,6 @@ from src.services.erasure import files, runner
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
-
-PROJECT_KEY = 7
-SLUG = 'cars'
-SHA = 'ab' * 32
-
-
-def test_only_a_file_the_project_owns_has_an_entry() -> None:
-    upload = f'source/project_state/{SLUG}/uploads/set/a.mov'
-    original = f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}'
-    assert files.owned_entries(
-        [upload, original, 'source/clips/b.mov', upload], PROJECT_KEY, SLUG
-    ) == [f'upload:{upload}', f'original:{original}']
-    assert files.owned_entries(['source/clips/b.mov'], PROJECT_KEY, SLUG) == []
 
 
 @pytest.fixture
@@ -124,34 +112,15 @@ def test_a_live_photos_clip_goes_with_its_still_and_is_no_video_row(
 def test_a_video_read_in_place_is_never_touched_and_an_upload_copy_is_removed(
     pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from types import SimpleNamespace
-
-    from _library_media_trash_seed import media_world
+    from _library_media_trash_seed import media_world, trash_photos
 
     from src.services.erasure import media
-    from src.services.library import media_trash
 
     world = media_world(pg, 'inplace')
     monkeypatch.setattr(media, 'start_cache_reap', AsyncMock(return_value=True))
-
-    async def fingerprint(keys: list[str]) -> list[Any]:
-        return [SimpleNamespace(sha256='cd' * 32) for _ in keys]
-
-    front.fingerprint = fingerprint
-    monkeypatch.setattr(media, 'get_photo_path_client', lambda: front)
+    trash_photos(world.project, world.photo_keys)
 
     async def scenario() -> None:
-        from src.db.session import async_session_factory
-
-        async with async_session_factory()() as session:
-            await media_trash.move_media(
-                session,
-                world.project,
-                'video',
-                [str(i) for i in world.video_ids],
-                trash=True,
-                dry_run=False,
-            )
         async with asyncio.timeout(120):
             await runner.erase_photos(
                 _job(pg, world.project),

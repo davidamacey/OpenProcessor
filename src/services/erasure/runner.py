@@ -45,6 +45,7 @@ from src.db.repos import (
     erasure as repo,
     erasure_kept,
     erasure_text,
+    library_media_trash as media_rows,
     privacy_purges,
     storage_tree_links,
 )
@@ -57,7 +58,10 @@ from src.db.session import async_session_factory, deployment_tx
 from src.domain.storage_keys import is_quarantinable
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import catalogue, copies, files, kept, media
-from src.services.erasure.catalogue import vector_delete_statement
+from src.services.erasure.catalogue import (
+    vector_delete_statement,
+    video_frame_vector_delete_statement,
+)
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
@@ -77,6 +81,7 @@ CHUNK = 1_000
 ACTOR = 'erasure_runner'
 REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
 PHOTO_COUNTS = ('photos', 'items', 'faces', 'files', 'videos', 'tracks', 'track_points')
+"""``videos`` counts the videos among the ``photos`` (a video is a photo row); ``tracks`` are GPX tracks."""
 PERSON_COUNTS = ('persons', 'faces', 'faces_unassigned', 'files', 'operations', 'smart_albums')
 RENDER_SWEEP = 'library_render_sweep'
 """Chapter 5's job kind (lane L-C4b); started by name only when registered."""
@@ -123,6 +128,7 @@ class ErasureResult:
     n_files: int
     kept_for_models: KeptForModels
     n_videos: int = 0
+    """The videos among ``n_photos`` (a video is a photo row); the served answer counts them apart."""
     n_tracks: int = 0
     n_track_points: int = 0
 
@@ -143,15 +149,26 @@ async def open_row(
         return await repo.open_job(session, job_id, project_id, subject_kind, **subject)
 
 
-def _vector_keys(target: str, rows: repo.ChunkRows) -> tuple[int, ...]:
-    """The subject keys of a space's vectors among the chunk's rows, by the space's target."""
-    return {
+def _vector_delete(
+    project: ProjectRow,
+    target: str,
+    space: str,
+    rows: repo.ChunkRows,
+    videos: media_rows.VideosOfChunk,
+) -> tuple[str, tuple[int, ...]]:
+    """The delete of one space's vectors for the chunk and the keys it takes: by the space's target, the
+    chunk's item, box, face or photo keys; a ``video_frame`` space by the keys of the chunk's videos,
+    whose frame keys the statement reads from ``video_frames``."""
+    if target == 'video_frame':
+        return video_frame_vector_delete_statement(project.lock_key, space), videos.photo_keys
+    keys = {
         'item': rows.item_keys,
         'item_text': rows.item_keys,
         'box': rows.box_keys,
         'face': rows.face_keys,
         'frame': rows.photo_keys,
     }[target]
+    return vector_delete_statement(project.lock_key, target, space), keys
 
 
 async def _chunk_keys(
@@ -172,9 +189,9 @@ async def _chunk_keys(
 
 async def _erase_rows(
     session: AsyncSession, project: ProjectRow, keys: list[int], *, tombstone: bool = True
-) -> tuple[repo.ChunkRows, list[str]]:
+) -> tuple[repo.ChunkRows, list[str], media_rows.VideosOfChunk]:
     """Steps (c) to (h) of a chunk whose photos are locked: the rows go, the file entries are
-    returned for the pending list. A photo whose original sits in a source folder leaves a tombstone
+    returned for the pending list, and the videos among the photos with their embedded points. A photo whose original sits in a source folder leaves a tombstone
     (owner ruling M13) so a rescan does not bring it back; an import undo leaves none. With the
     library's ``quarantine`` setting on, such a photo's original is also moved aside, never deleted."""
     quarantine = tombstone and (await read_values(session, project.id)).quarantine
@@ -193,13 +210,10 @@ async def _erase_rows(
     await lock_items(session, await item_keys_of_photos(session, keys))
     links = files.link_entries(await storage_tree_links.paths_of(session, project.id, keys))
     rows = await repo.chunk_rows(session, project.id, keys)
+    videos = await media_rows.videos_among(session, project.id, rows.photo_keys)
     spaces = await repo.vector_spaces(session, project.id)
     await repo.delete_vectors(
-        session,
-        [
-            (vector_delete_statement(project.lock_key, target, space), _vector_keys(target, rows))
-            for target, space in spaces
-        ],
+        session, [_vector_delete(project, target, space, rows, videos) for target, space in spaces]
     )
     await repo.delete_explicit(session, project.id, rows)
     await store_states(session, project.id, delete_photos=keys)
@@ -215,7 +229,7 @@ async def _erase_rows(
         quarantine=quarantine,
         held_elsewhere=held,
     )
-    return rows, [*links, *entries]
+    return rows, [*links, *entries], videos
 
 
 async def _held_elsewhere(
@@ -260,13 +274,15 @@ async def _photo_chunk(
             if kept_n:
                 await repo.finish_chunk(session, project.id, row.id, counts, [])
             return dataclasses.replace(row, counts=counts), more
-        rows, entries = await _erase_rows(
+        rows, entries, videos = await _erase_rows(
             session, project, keys, tombstone=not isinstance(subject, ImportPhotos)
         )
         for name, n in (
             ('photos', len(rows.photo_keys)),
             ('items', len(rows.item_keys)),
             ('faces', len(rows.face_keys)),
+            ('videos', len(videos.photo_keys)),
+            ('track_points', videos.n_track_points),
         ):
             counts[name] = counts.get(name, 0) + n
         await repo.finish_chunk(session, project.id, row.id, counts, entries)
@@ -383,16 +399,17 @@ async def erase_photos(
             await copies.finish_pending(job_id, project_id, _erase_copy_chunk)
         row = await _settle(job_id, project, row, reach_copies=reach_copies)
         if isinstance(subject, TrashedBefore) and reach_copies:
-            row = await media.erase_media_chunks(project, row, subject.watermark)
+            row = await media.erase_track_chunks(project, row, subject.watermark)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
             row = await _settle(job_id, project, row, reach_copies=reach_copies)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
-        if isinstance(subject, TrashedBefore) and reach_copies:
-            await media.start_cache_reap(job_id)
-    return await _result(job_id)
+    result = await _result(job_id)
+    if result.n_videos:
+        await media.start_cache_reap(job_id)
+    return result
 
 
 def added(counts: Mapping[str, int], **moves: int) -> dict[str, int]:
@@ -635,7 +652,7 @@ def _photo_keys(params: Mapping[str, Any]) -> tuple[int, ...]:
 def job_result(result: ErasureResult) -> dict[str, Any]:
     """The stored ``result`` of the job (``TrashEmptyJobResult``)."""
     return TrashEmptyJobResult(
-        n_photos=result.n_photos,
+        n_photos=result.n_photos - result.n_videos,
         n_items=result.n_items,
         n_faces=result.n_faces,
         n_videos=result.n_videos,

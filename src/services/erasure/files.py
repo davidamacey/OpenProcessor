@@ -70,12 +70,6 @@ def _owned(key: str, project_key: int, project_slug: str) -> list[str]:
     return []
 
 
-def owned_entries(keys: Iterable[str], project_key: int, project_slug: str) -> list[str]:
-    """The ``original:`` and ``upload:`` entries of the files among ``keys`` that the project owns (a
-    video's file, for one): each once, in a stable order. A file read in place has none."""
-    return list(dict.fromkeys(e for key in keys for e in _owned(key, project_key, project_slug)))
-
-
 def _sidecar(key: str) -> list[str]:
     """The exported sidecar of a photo under a root (one key rule, :func:`sidecar_relative`); a photo
     that is not under a root has none."""
