@@ -391,8 +391,8 @@ _STORED_BY_RUN = (
     '(SELECT g.reason FROM vector_gaps g WHERE g.space_id = :space '
     'AND g.subject_key = i.item_key) AS gap_reason '
     'FROM photos p LEFT JOIN items i ON i.photo_key = p.photo_key '
-    'WHERE p.project_id = :project AND p.image_id = ANY(CAST(:ids AS uuid[])) '
-    'AND p.ingest_run_tag = :run '
+    "WHERE p.project_id = :project AND p.media_kind = 'photo' "
+    'AND p.image_id = ANY(CAST(:ids AS uuid[])) AND p.ingest_run_tag = :run '
     'AND NOT EXISTS (SELECT 1 FROM ingest_source_files f '
     "WHERE f.source_id = :source AND f.image_id = replace(p.image_id::text, '-', '') "
     "AND f.status = 'done')) t "
