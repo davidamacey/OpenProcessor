@@ -10,7 +10,7 @@
 
 namespace op::video_engine {
 
-namespace v1 = ::op::video_engine::v1;
+// The contract's package is op.video_engine.v1, so its messages are op::video_engine::v1::*.
 
 // A window closes at this much media time or this many stills, whichever comes first. The same
 // numbers as WINDOW_MAX_S and WINDOW_MAX_FRAMES in src/domain/video_analysis.py.

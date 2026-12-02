@@ -65,9 +65,17 @@ add_library(op_video_grpc STATIC ${OP_VE_GEN_GRPC})
 target_link_libraries(op_video_grpc PUBLIC op_video_proto gRPC::grpc++)
 
 # -- core (no NVIDIA or GStreamer header) ---------------------------------------------------------
-add_library(op_video_core INTERFACE)
-target_include_directories(op_video_core INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(op_video_core INTERFACE op_video_proto)
+find_package(nlohmann_json 3.11 REQUIRED)
+
+add_library(op_video_core STATIC
+  src/core/box_math.cpp
+  src/core/refusal.cpp
+  src/core/still_schedule.cpp
+  src/core/track_state.cpp
+  src/core/window_builder.cpp)
+target_include_directories(op_video_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(op_video_core PUBLIC op_video_proto PRIVATE nlohmann_json::nlohmann_json)
+op_ve_strict(op_video_core)
 
 # -- DeepStream parts -----------------------------------------------------------------------------
 if(OP_VE_PIPELINE)
@@ -92,13 +100,19 @@ if(OP_VE_TESTS)
   find_package(GTest REQUIRED)
   include(GoogleTest)
 
-  # Discovery runs at test time, so a build without a GPU never executes a test binary.
+  # Discovery runs at test time, so a build without a GPU never executes a test binary. Tests get
+  # -Werror but not clang-tidy: its optional-access check cannot see through ASSERT_TRUE.
   function(op_ve_test name)
     add_executable(${name} ${ARGN})
     target_link_libraries(${name} PRIVATE GTest::gtest_main)
-    op_ve_strict(${name})
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
   endfunction()
+
+  op_ve_test(op_video_core_tests tests/core_window_test.cpp tests/core_track_test.cpp)
+  target_link_libraries(op_video_core_tests PRIVATE op_video_core)
+  target_compile_definitions(op_video_core_tests PRIVATE
+                             OP_VE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 
   if(OP_VE_PIPELINE)
     op_ve_test(op_video_parser_tests tests/parser_test.cpp)

@@ -1,0 +1,74 @@
+# Synthetic recorded meta (the --record-meta form): 1 fps, 1920x1080, every frame inferred.
+# Target 900001 (person) 0-5 s, ended by the tracker at 8 s; target 77 (car) 50-65 s, ended
+# at 66 s (window 2); target 5 (dog) from 62 s, live at end of stream; a face of 900001 at 2 s.
+{"ref": "clip-a", "t": 0.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [100, 100, 200, 400], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 1.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [101, 100, 200, 400], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 2.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [102, 100, 200, 400], "conf": 0.9}, {"id": null, "parent": 900001, "gie": 2, "class": 0, "ltwh": [150, 120, 40, 40], "conf": 0.8}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 3.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [103, 100, 200, 400], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 4.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [104, 100, 200, 400], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 5.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 900001, "parent": null, "gie": 1, "class": 0, "ltwh": [105, 100, 200, 400], "conf": 0.9}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 6.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 7.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 8.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [900001], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 9.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 10.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 11.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 12.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 13.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 14.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 15.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 16.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 17.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 18.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 19.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 20.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 21.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 22.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 23.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 24.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 25.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 26.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 27.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 28.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 29.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 30.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 31.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 32.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 33.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 34.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 35.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 36.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 37.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 38.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 39.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 40.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 41.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 42.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 43.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 44.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 45.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 46.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 47.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 48.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 49.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 50.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 51.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 52.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 53.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 54.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 55.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 56.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 57.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 58.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 59.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 60.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 61.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 62.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}, {"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 63.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}, {"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 64.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}, {"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 65.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 77, "parent": null, "gie": 1, "class": 2, "ltwh": [800, 500, 300, 150], "conf": 0.7}, {"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 66.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [77], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 67.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [77], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 68.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 69.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
+{"ref": "clip-a", "t": 70.0, "w": 1920, "h": 1080, "inferred": true, "still": "none", "objects": [{"id": 5, "parent": null, "gie": 1, "class": 16, "ltwh": [400, 600, 100, 80], "conf": 0.6}], "terminated": [], "host_bytes": 0, "decode_errors": 0}
