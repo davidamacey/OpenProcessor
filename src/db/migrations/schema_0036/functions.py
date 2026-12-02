@@ -38,13 +38,16 @@ CREATE FUNCTION op_actor_is_system() RETURNS boolean
 # https://www.postgresql.org/docs/18/ddl-rowsecurity.html). The definer function reads the index itself and does
 # what the policy does for this read: it answers only the system actor in deployment scope (the policy's first
 # branch), so no person can ask whether an email has an account. The caller joins the key (an equality of
-# bigint, which is leakproof). The pattern of ``schema_0024/definer_reads.py``.
+# bigint, which is leakproof). The pattern of ``schema_0024/definer_reads.py``. PL/pgSQL, not SQL: the functions
+# are made before the tables, and a SQL body is checked against the catalogue when it is created.
 USER_KEY_BY_EMAIL_SQL = """
 CREATE FUNCTION op_user_key_by_email(wanted text) RETURNS bigint
-  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT u.user_key FROM users u
-  WHERE (SELECT op_scope_is_deployment() AND op_actor_is_system())
-    AND lower(u.email) = lower(wanted) $$
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  RETURN (SELECT u.user_key FROM users u
+          WHERE (SELECT op_scope_is_deployment() AND op_actor_is_system())
+            AND lower(u.email) = lower(wanted));
+END $$
 """
 
 # The rules of INTERFACE section 7. The built-in library (``projects.reserved``) belongs to the install owner,
