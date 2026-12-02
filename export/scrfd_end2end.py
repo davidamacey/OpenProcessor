@@ -231,6 +231,9 @@ def append_end2end(model: onnx.ModelProto) -> onnx.ModelProto:
     )
     graph.node.extend(builder.nodes)
     graph.initializer.extend(builder.initializers)
+    # The patched model's shape hints predate its Reshape change (scores hinted [n, 1]); once the outputs
+    # that declared the right shapes are gone, onnxruntime would read the hints and refuse the Transpose.
+    del graph.value_info[:]
     _prune(model)
     onnx.checker.check_model(model)
     return model
