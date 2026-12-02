@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -154,3 +155,71 @@ def test_the_served_counts_of_an_erase_keep_the_videos_apart_from_the_photos() -
     )
     served = runner.job_result(result)
     assert (served['n_photos'], served['n_videos']) == (3, 2)
+
+
+# --- step 4: clean-up, statistics, the report and the exclusion rules ---------------------------
+
+
+def test_a_video_has_no_exclusion_view_of_its_own() -> None:
+    import dataclasses
+
+    from src.db.queries.library_filter import exclusions
+    from src.services.library.exclusion_filters import ViewFilter
+
+    assert 'videos' not in {f.name for f in dataclasses.fields(ViewFilter)}
+    assert not hasattr(exclusions, 'video_view_clauses')
+    view = ViewFilter(where=('s.favourite',))
+    (clause,) = view.on('v.photo_key')
+    assert clause.startswith('v.photo_key IN (SELECT s.photo_key FROM photo_state s WHERE ')
+    assert ViewFilter().on('v.photo_key') == ()
+
+
+def test_a_tracks_video_follows_the_date_rule_through_its_photo_row() -> None:
+    from src.db.queries.item_filter.scope import Binder
+    from src.db.queries.library_filter.exclusions import track_view_clauses
+    from src.db.queries.library_filter.objects import LibraryScope
+    from src.domain.library_visibility import ActiveRule
+
+    scope = LibraryScope(project_id=uuid.UUID(int=3), location_policy='store')
+    rule = ActiveRule(1, 'date_range', 'hide', {'from': '2019-06-01', 'to': '2019-06-02'})
+    (clause,) = track_view_clauses([rule], scope, Binder(prefix='xt'))
+    assert 'vs.taken_local < CAST(' in clause
+    assert "interval '1 day'" in clause
+    assert 'capture' not in clause
+
+
+def test_the_large_video_list_and_the_statistics_read_a_videos_trash_from_its_photo() -> None:
+    from src.db.repos import library_cleanup, library_statistics
+
+    cleanup = str(library_cleanup._VIDEOS)
+    assert 'JOIN photo_state s ON s.photo_key = v.photo_key' in cleanup
+    assert 's.trashed_at IS NULL' in cleanup
+    assert 'v.trashed_at' not in cleanup
+    assert 'JOIN photo_state' in str(library_statistics.VIDEOS_SQL)
+    assert "media_kind = 'photo'" in str(library_statistics.PHOTO_BYTES_SQL)
+
+
+def test_the_statistics_count_a_shown_video_once_as_a_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import datetime as dt
+    from types import SimpleNamespace
+
+    from src.db.repos import library_statistics as repo
+    from src.services.library import settings, statistics
+
+    async def months(*_a: Any) -> Any:
+        return [(dt.date(2019, 6, 1), 10), (dt.date(2020, 1, 1), 5)]
+
+    async def one(value: Any) -> Any:
+        return value
+
+    monkeypatch.setattr(repo, 'shown_photos_per_month', months)
+    monkeypatch.setattr(repo, 'shown_video_count', lambda *_a: one(4))
+    monkeypatch.setattr(repo, 'photo_bytes', lambda *_a: one(repo.PhotoBytes(1, 2)))
+    monkeypatch.setattr(repo, 'file_roles', lambda *_a: one(repo.FileRoles(0, 0)))
+    monkeypatch.setattr(repo, 'video_totals', lambda *_a: one(repo.VideoTotals(6, 600)))
+    monkeypatch.setattr(repo, 'added_per_day', lambda *_a: one([]))
+    monkeypatch.setattr(settings, 'read_values', lambda *_a: one(SimpleNamespace(time_zone=None)))
+    body = asyncio.run(statistics.compute(None, None))  # type: ignore[arg-type]
+    assert (body['n_photos'], body['n_videos'], body['bytes_videos']) == (11, 6, 600)

@@ -383,14 +383,14 @@ async def list_videos(session: AsyncSession, project_id: uuid.UUID, query: PageQ
         total = (
             Total(carried['total'], carried['total_capped'], carried['total_unknown'])
             if carried
-            else await video_total(session, project_id, view.videos, view.params)
+            else await video_total(session, project_id, view.on('v.photo_key'), view.params)
         )
         rows = await videos_page(
             session,
             project_id,
             after=None if state is None else state.after,
             limit=query.limit + 1,
-            view=view.videos,
+            view=view.on('v.photo_key'),
             view_params=view.params,
         )
     kept, next_cursor = split_rows(rows, VIDEO_SORT, query.limit, total.as_wire())

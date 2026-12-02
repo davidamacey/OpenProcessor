@@ -4,7 +4,6 @@ tests, pending the wave run)."""
 
 from __future__ import annotations
 
-import json
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -84,15 +83,33 @@ async def test_a_place_or_an_album_whose_photos_are_all_hidden_is_not_suggested(
     assert ('album', 'Juneempty') in said
 
 
-def _video(world: dict[str, Any], name: str, taken_local: str | None) -> str:
-    capture = None if taken_local is None else json.dumps({'taken_local': taken_local})
-    (video_id,) = _sql(
-        world['pg'],
-        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture) '
-        'VALUES (%s, %s, %s, 1, %s::jsonb) RETURNING video_id',
-        world['project'], f'ck-{name}', f'v/{name}', capture,
-    )[0]  # fmt: skip
-    return str(video_id)
+async def _video(world: dict[str, Any], name: str, taken_local: str | None) -> str:
+    """A video is a photo of the video kind, dated in its ``photo_state``, with its stream facts; its wire
+    id is the photo's ``image_id``."""
+    from _library_gf_seed import library_photos
+
+    pg, project = world['pg'], world['project']
+    (key,) = await library_photos(project, 1)
+    _sql(
+        pg,
+        "UPDATE photos SET media_kind = 'video', storage_key = %s WHERE photo_key = %s",
+        f'v/{name}',
+        key,
+    )
+    _sql(
+        pg,
+        "UPDATE photo_state SET media_kind = 'video', taken_local = %s WHERE photo_key = %s",
+        taken_local,
+        key,
+    )
+    _sql(
+        pg,
+        'INSERT INTO library_videos (project_id, photo_key, content_key, path, size_bytes) '
+        'VALUES (%s, %s, %s, %s, 1)',
+        project, key, f'ck-{name}', f'v/{name}',
+    )  # fmt: skip
+    ((image_id,),) = _sql(pg, 'SELECT image_id FROM photos WHERE photo_key = %s', key)
+    return str(image_id)
 
 
 async def _video_names(project: uuid.UUID) -> tuple[set[str], int | None]:
@@ -107,9 +124,9 @@ async def test_a_date_rule_leaves_a_video_out_of_the_video_list_and_its_detail_o
     world: dict[str, Any],
 ) -> None:
     project = world['project']
-    first = _video(world, 'first.mp4', '2019-06-01T10:00:00')
-    _video(world, 'fifth.mp4', '2019-06-05T10:00:00')
-    _video(world, 'undated.mp4', None)
+    first = await _video(world, 'first.mp4', '2019-06-01T10:00:00')
+    await _video(world, 'fifth.mp4', '2019-06-05T10:00:00')
+    await _video(world, 'undated.mp4', None)
     assert await _video_names(project) == ({'first.mp4', 'fifth.mp4', 'undated.mp4'}, 3)
     await _june_first(world)
     assert await _video_names(project) == ({'fifth.mp4', 'undated.mp4'}, 2)
