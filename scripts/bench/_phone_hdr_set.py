@@ -46,6 +46,7 @@ HDR_KINDS: Final = ('gain_map', 'pq', 'hlg')
 SDR_KIND: Final = 'none'
 USER_AGENT: Final = 'openprocessor-phone-kit/1.0 (public test sample fetch)'
 FETCH_TIMEOUT_SECONDS: Final = 120.0
+MAX_REDIRECTS: Final = 5
 
 
 class SampleError(RuntimeError):
@@ -155,15 +156,20 @@ def verify_folder(folder: Path, samples: Sequence[Sample] = SAMPLES) -> list[str
 
 
 def download(url: str) -> bytes:
-    """One public file over HTTPS (bounded; a failed status raises)."""
-    answer = httpx.get(
-        url,
-        headers={'User-Agent': USER_AGENT},
-        timeout=FETCH_TIMEOUT_SECONDS,
-        follow_redirects=True,
-    )
-    answer.raise_for_status()
-    return answer.content
+    """One public file over HTTPS (bounded; a failed status raises). A redirect is followed by hand, at most
+    ``MAX_REDIRECTS`` of them (the client itself follows none: ``Response.next_request``,
+    https://www.python-httpx.org/api/#response); the bytes are checked against the pinned hash by the caller."""
+    with httpx.Client(
+        headers={'User-Agent': USER_AGENT}, timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False
+    ) as client:
+        request = client.build_request('GET', url)
+        for _ in range(MAX_REDIRECTS + 1):
+            answer = client.send(request)
+            if answer.next_request is None:
+                answer.raise_for_status()
+                return answer.content
+            request = answer.next_request
+    raise SampleError(f'{url} redirected more than {MAX_REDIRECTS} times')
 
 
 def fetch_samples(
