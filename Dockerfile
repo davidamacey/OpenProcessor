@@ -321,6 +321,8 @@ FROM runtime-base AS media
 COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
 COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
 COPY --chown=appuser:appuser src/ ./src/
+# src/domain/accepted_formats.py reads the one table of accepted file types at import
+COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 # The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
 # that the worker imports nothing else from scripts/.
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/

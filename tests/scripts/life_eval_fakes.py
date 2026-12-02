@@ -163,6 +163,12 @@ class LateStack(Stack):
         self.build_after_end = True  # False: that build started during the ingest, before it ended
         self.member_cap: int | None = None  # a memory holds this many photos (the product's 24)
         self.add_ignored = False  # the product filters every photo a person adds
+        self.marked: set[str] = (
+            set()
+        )  # ids the product counts as utility: a mark, never new to a saved memory
+        self.counted_extra: set[str] = (
+            set()
+        )  # ids of photos the manifest keeps out that the product counts
 
     def _album(self, k: int) -> set[str]:
         held = {
@@ -174,6 +180,11 @@ class LateStack(Stack):
         }
         held -= self.flagged
         return (held | self.extra.get(k, set())) - self.drop - self.late_missing_from_album
+
+    def _pool(self, k: int) -> set[str]:
+        """What the product offers a memory of series ``k``: the album and the photos it counts that the manifest keeps out."""
+        own = {self._id(p['file']) for p in self.photos if p['series'] == k}
+        return self._album(k) | (self.counted_extra & own & self.ingested)
 
     def _late_ids(self) -> set[str]:
         return {self._id(p['file']) for p in self.photos if p['group'] == 'late'}
@@ -205,7 +216,7 @@ class LateStack(Stack):
         m = self.memories[mid]
         if m.get('kind') == 'rediscover':
             return  # its own producer rebuilds it
-        pool = self._album(m['k'])
+        pool = self._pool(m['k']) - self.marked
         if m['state'] == 'suggested':
             m['members'] = self._cap(pool)
         else:
@@ -241,10 +252,13 @@ class LateStack(Stack):
             return {'memories': cards, 'next_cursor': None}
         if path.endswith('/candidates'):
             m = self._memory(path.split('/')[3])
-            pool = sorted(self._album(m['k']) - m['members'])
+            pool = sorted(self._pool(m['k']) - m['members'])
             return {
                 'memory_id': path.split('/')[3],
-                'photos': [{'image_id': i} for i in pool],
+                'photos': [
+                    {'image_id': i, 'mark': 'screenshot' if i in self.marked else None}
+                    for i in pool
+                ],
                 'next_cursor': None,
             }
         if path.startswith('/library/memories/'):
@@ -288,7 +302,7 @@ class LateStack(Stack):
                 m['members'] |= added
                 m['n_added'] = m.get('n_added', 0) + len(added)
             elif path.endswith('/refresh') and not self.refresh_does_nothing:
-                pool = self._album(m['k']) - m['members'] - m['removed']
+                pool = self._pool(m['k']) - self.marked - m['members'] - m['removed']
                 room = (
                     None if self.member_cap is None else max(0, self.member_cap - len(m['members']))
                 )

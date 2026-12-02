@@ -1818,11 +1818,8 @@ out (`scripts/bench/utility_rule.py`, `library_eval_utility.py --recall 0.98`); 
 186 of 189 utility photos (0.984, Wilson 95 % 0.954-0.995) and 3.6 % of the ordinary photos (91 of 2,521,
 2.9-4.4 %). The truth is the public set above with the labelled photos below 0.1665 judged by eye (an Open Images
 label such as Whiteboard often only means a board is somewhere in a classroom). The three it misses are
-screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame). Fireworks carries the cut of the event-meaning research for both image models, 0.1740 on PE and
-0.2045 on MobileCLIP2-S2, fitted on public Commons event groups; held out, 28 of 28 events it matched were
-right (Wilson 0.88 to 1.00). The same number also lists single photos under Fireworks, which that research
-did not measure. The other event things stay at the encoder's general limit, and four of them (picnic,
-sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
+screenshots, two of them below the search floor. Only `pets` has a guard (a detected cat, dog, bird or horse in a box of at least 5 % of the frame).
+On MobileCLIP2-S2 receipts are listed at 0.3144, documents at 0.2888 and whiteboards at 0.2991, the lowest cosine reaching precision 0.90 on the tuning half of the labelled photos on the library's stored vectors (held out 9 of 9, 23 of 23 and 19 of 21 listed photos right); screenshots stay at 0.25 because their refit reached 0.884. Event things stay at the encoder's general limit: the one cut the event-meaning research fitted (Fireworks) is withdrawn until it is refitted on the vectors the product stores, and four kinds (picnic, sightseeing, sports match, winter sport) could not be measured on public data. The set is copied into the
 library's own document the first time the build runs, only when the library's image model can be scored
 with it. An unedited copy is saved again from the shipped set when a release changes it; the library then
 finds its things again once (a full pass over its photos). A copy a person edited is left alone.
