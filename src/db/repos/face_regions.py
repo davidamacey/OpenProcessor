@@ -39,7 +39,7 @@ PHOTOS_PAGE = text(
        coalesce(l.state, 'pending') AS ledger
 FROM photos p
 LEFT JOIN analysis_ledger l ON l.photo_key = p.photo_key AND l.kind = 'face_detector'
-WHERE p.project_id = :project AND p.photo_key > :after
+WHERE p.project_id = :project AND p.media_kind = 'photo' AND p.photo_key > :after
 ORDER BY p.photo_key LIMIT :limit"""
 )
 FACES = text(

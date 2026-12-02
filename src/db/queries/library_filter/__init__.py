@@ -32,6 +32,7 @@ from src.db.queries.library_filter import (
     folders,
     location,
     media,
+    media_kind,
     objects,
     people,
     place,
@@ -109,6 +110,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
     'media': LibraryFamily(media.FIELDS, media.clauses, media.condition, media.RULE_FIELDS),
+    'media_kind': LibraryFamily(
+        media_kind.FIELDS, media_kind.clauses, media_kind.condition, media_kind.RULE_FIELDS
+    ),
     'place': LibraryFamily(
         place.FIELDS, place.clauses, place.condition, place.RULE_FIELDS, place.FACETS
     ),
@@ -149,12 +153,7 @@ REGISTRY_RULE_FIELDS = (
 
 # family -> the filter fields it will answer; the lane named beside each fills it and deletes its
 # entry in the commit that compiles the field (a read-only table: a family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {
-        # the media-kind term of the videos list (lane L-VI1c)
-        'video_kind': ('media_kind',),
-    }
-)
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)
