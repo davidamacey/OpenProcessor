@@ -171,6 +171,7 @@ const LIBRARY_FILTER_KEYS = [
   'size_min_bytes',
   'size_max_bytes',
   'colour',
+  'media_kind',
 ];
 
 /** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,
@@ -639,6 +640,8 @@ const FRONT_ROUTES = new Set<string>(
 const PENDING_ROUTES: Array<{ route: string; lane: string; chapter: number }> = [
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
+  { route: 'GET /library/videos/*/moments', lane: 'L-VSR', chapter: 14 },
+  { route: 'GET /library/videos/*/people', lane: 'L-VFT', chapter: 14 },
 ];
 const PENDING = new Map(PENDING_ROUTES.map((p) => [p.route, p]));
 const pendingSeen = new Set<string>();
