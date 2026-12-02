@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Status | Registered 2026-11-29 before any score was read. Part E (event meanings) scored 2026-11-30 on both encoders; Part P (photo meanings), the vector check against the stack and the PEC numbers wait for the stack window |
-| Decision | Part E: **fireworks adopted** on both encoders (cut 0.1740 on PE, 0.2045 on MobileCLIP); the other seven measurable event meanings keep the phrase floor (the bar was missed); four kinds are parked as not measurable on public data. Part P: none yet |
+| Status | Registered 2026-11-29 before any score was read. Part E scored 2026-11-30; Part P and the vector check scored in the stack window; decided 2026-12-01 (see Decision) |
+| Decision | Part E: **withdrawn by the vector check**. Fireworks was adopted on 30 Nov (cut 0.1740 on PE, 0.2045 on MobileCLIP), but the registered vector check failed on both encoders (section 2.6), so by the stop rule of section 1.5 no event cut ships: every event meaning keeps the phrase floor, and the commit that wrote the fireworks cut is reverted. Follow-up: refit the event cuts on the product-stored vectors (kept in `artifacts_local/research/ch10_RQ7/stored/`) before any event cut ships. Part P: **not adopted**: the lane card's step P needs a passed vector check, which failed; the union `keep_out` also misses its own bar (3.7 percent of ordinary photos kept out against 1.0 percent), screenshot misses its precision bar, and slide and the settings are not measurable (section 2.7). No row of `examples/meanings/default.json` changes |
 | Feeds | chapter 10 lane L-MF (the threshold rows of `examples/meanings/default.json`) |
 | Code | `scripts/research/event_meanings/` (`vectors.py`, `score_groups.py`, `judge_sheets.py`, exact pins in `requirements.txt`), tests in `tests/research_scripts/test_event_meanings.py` |
 | Raw outputs | `artifacts_local/research/ch10_RQ7/` (private; never tracked) |
@@ -152,11 +152,11 @@ encoders (`groups_without_vectors` 0). The split is the registered one: 438 tune
 average at the time of writing: 27 (shared host). Raw output: `artifacts_local/research/ch10_RQ7/report.json`. The
 table below is the output of `score_groups.py table --report report.json`, unedited.
 
-**What did not run.** Part P (the photo meanings, the utility `keep_out` cuts), the vector check against the stack's
-stored vectors, and the PEC numbers (no album on disk, licence request with the owner). The vector check is a stop
-rule of the registration (section 1.5), so every number here holds only as far as the research venv's vectors equal
-the stack's; that is not yet shown. The GPU minutes of the vectors step were not read back from the raw outputs for
-this note, so the 40-minute stop rule is not confirmed here either (the vector files are dated 00:26 to 00:28).
+**What did not run on 30 Nov.** Part P, the vector check and the PEC numbers; the first two ran in the stack window on
+1 Dec (sections 2.5 to 2.7). The vector check is a stop rule of the registration (section 1.5) and it failed, so the
+Part E numbers below hold only for the research venv's vectors, not for the product's. The GPU minutes of the vectors
+step were not read back from the raw outputs, so the 40-minute stop rule is not confirmed (the vector files are dated
+00:26 to 00:28).
 
 ### 2.1 Part E: what the sweep decided
 
@@ -238,26 +238,85 @@ sports_match and 30 of winter_sport, under the 40-group floor).
 - The loose Commons names matter: beach_day is 16 confirmed groups of 60 and its floor matches 17 PE events, 11 of
   them not confirmed beach days. A larger pool of confirmed groups, not another threshold, is what these kinds need.
 
-### 2.4 Decision
+### 2.4 Decision (30 Nov; Part E fireworks withdrawn 1 Dec, see 2.6)
 
 Against section 1.5, Part E:
 
 | Meaning | PE | MobileCLIP |
 |---|---|---|
-| fireworks | adopted, cut 0.1740 | adopted, cut 0.2045 |
+| fireworks | passed the bar on the research vectors, then withdrawn by the vector check (2.6): floor kept | passed the bar on the research vectors, then withdrawn by the vector check (2.6): floor kept |
 | beach_day, christmas, dinner, festival, graduation, party, swimming | missed: floor kept, L-MF writes nothing | missed: floor kept, L-MF writes nothing |
 | picnic, sightseeing, sports_match, winter_sport | not measurable on public data: floor kept, listed for a later chapter | same |
 
-### 2.5 Waiting for the stack window
+### 2.5 What ran in the stack window (1 Dec 2026)
 
-- **Part P, every row** (themes and settings on COCO captions, utility photo numbers and `keep_out` cuts on the
-  judged chapter 7 truth): no number exists yet, so there is no decision for the photo meanings. They keep today's
-  behaviour until it runs.
-- **The vector check** (50 shared COCO photos, cosine at least 0.999 each): the Part E decision for fireworks stands
-  only if it passes; if it fails the registered stop rule applies and the fireworks cuts are not written.
-- **The PEC numbers** (the owner's licence request): not part of the bar, nothing to decide.
-- **Replay on the stack's libraries:** the held-out events here are Commons groups built by the registration, not the
-  product's own event builder, so the cuts have not been seen on a library.
+Raw outputs: `artifacts_local/research/ch10_RQ7/part_p/` (`part_p_themes_pe.json`, `part_p_themes_mobileclip.json`,
+`part_p_utility_mobileclip.json`), `vector_check.json` and `vector_check_summary.json`. The PEC numbers did not run
+(no album on disk, licence request with the owner; not part of the bar).
+
+### 2.6 The vector check failed: Part E is withdrawn
+
+The registered check: the product-stored vectors of 50 shared COCO photos against the PyTorch vectors the cuts were
+fitted on, cosine at least 0.999 for each photo, else the run stops (section 1.5).
+
+| Encoder | Minimum | Median | Photos below 0.999 | Result |
+|---|---:|---:|---:|---|
+| `pe_core_l14_336@1` | 0.9924 | 0.99930 | 19 of 50 | failed |
+| `mobileclip2_s2@2` | 0.9984 | 0.99997 | 1 of 50 | failed (one photo below the bar) |
+
+Nothing is below 0.99 on either encoder, but the registration has no tolerance: each photo must reach 0.999. The
+fireworks cuts were fitted on the research vectors, so they do not carry to the product's vectors as registered.
+Decision for Part E: **withdrawn by the vector check**. Every event meaning keeps the phrase floor.
+Follow-up: refit the event cuts on the product-stored vectors (in `artifacts_local/research/ch10_RQ7/stored/`)
+before any event cut ships.
+
+### 2.7 Part P results and the adoption rule
+
+The rules applied, quoted from the registration (section 1.5) and the lane card (step P of
+`chapters/10_lanes/L-MF_meanings_followups.md`):
+
+- Photo meanings: adopted when held-out precision is at least 0.90 on at least 20 held-out positive photos.
+  Utility `keep_out` cuts follow the tool's recall rule (fitted on the tune half for recall 0.98; held-out recall and
+  the share of negatives kept out reported). The L-MF card holds the union of the four cuts to at most 1.0 percent
+  extra ordinary photos kept out (the `keep_out_union` row).
+- Step P runs only if both hold: this note's Decision adopts at least one Part P row, **and the registered vector
+  check passed**. A row marked "floor kept" gets nothing; an existing entry is replaced only where the note says
+  "replace". Data rows only, no code.
+
+Utility photo numbers on MobileCLIP, fitted on the tune half at precision 0.90 and read on the held-out half:
+
+| Meaning | Fitted cut | Held-out precision at the cut | Held-out positives | Against the bar |
+|---|---:|---|---:|---|
+| screenshot | 0.2571 | 0.884 (38 of 43) | 64 | misses the 0.90 precision bar |
+| receipt | 0.3144 | 1.000 (9 of 9) | 29 | meets it, on 9 hits |
+| document | 0.2888 | 1.000 (23 of 23) | 72 | meets it |
+| whiteboard | 0.2991 | 0.905 (19 of 21) | 31 | meets it, narrowly |
+| slide | | | | not measurable: no judged slide class in the truth |
+
+The phrase floor's held-out precision is 0.77 (screenshot), 0.64 (receipt), 0.68 (document) and 0.68 (whiteboard).
+The union `keep_out` cut of 0.1971 holds held-out recall at 184 of 189 and keeps out 93 of 2,521 ordinary photos (3.7
+percent), against the 1.0 percent bar of the card: **not adopted**.
+
+Themes and settings on COCO caption truth: sunset on MobileCLIP has 15 held-out positives (under 20, not adoptable);
+forest has no threshold reaching the precision bar; water on MobileCLIP reaches 0.1452 at precision 0.907 (98 of 108,
+208 positives) but that is the sweep's floor value, not a fitted cut, so it is no gain over the floor; food, city,
+nature and indoor are not measurable (`scripts/bench/meaning_truth.py` has no caption-truth definition for them).
+
+Outcome per meaning:
+
+| Meaning (MobileCLIP) | Outcome |
+|---|---|
+| screenshot photo | not adopted: precision 0.884 under 0.90 |
+| receipt, document, whiteboard photo | meet the precision bar, but **not adopted**: step P's gate needs the vector check, which failed; the note does not say "replace" either, so the existing entries stay |
+| union `keep_out` | not adopted: 3.7 percent against 1.0 percent |
+| slide, food, city, nature, indoor (both encoders where stated) | not measurable: phrase floor kept |
+| sunset, forest, water | not adopted: too few positives, no threshold, floor value |
+
+PE has no Part P row in the registered list besides food, city, nature and indoor, none of which is measurable.
+
+Decision for Part P: **not adopted**. No row of `examples/meanings/default.json` changes. The per-meaning rows of
+receipt, document and whiteboard may be proposed again after the vector check passes (refit on the product-stored
+vectors), together with a replacement note for their existing entries.
 
 ## 3. Reproduce
 
