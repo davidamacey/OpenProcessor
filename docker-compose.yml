@@ -1044,7 +1044,6 @@ services:
       - path: ./.env
         required: false
     environment:
-      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}

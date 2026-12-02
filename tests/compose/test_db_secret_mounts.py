@@ -84,12 +84,12 @@ OTHER_HOLDERS = {'postgres'}
 READERS: dict[str, set[str]] = {
     'vector': {'src/db/engine.py'},
     'owner': {
-        'scripts/db/migrate.py',
         'src/db/roles.py',
+        'src/db/schema_upgrade.py',
         'src/services/backup/runs.py',
     },
     'super': {
-        'scripts/db/migrate.py',
+        'src/db/schema_upgrade.py',
         'src/services/backup/dump_restore.py',
         'src/services/backup/swap.py',
     },

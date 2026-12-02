@@ -90,6 +90,8 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'open-vocab-worker',
         'cluster-worker',
         'library-worker',
+        'backup-worker',
+        'backup-verify-db',
         'media-remux-worker',
         'media-transcode-worker',
         'library-render',
