@@ -255,3 +255,56 @@ def test_a_refused_identity_is_no_longer_excluded_and_the_input_is_left_alone() 
     kept = refs.without_refused(photos, {'Frei Otto': 'why'})
     assert [p['excluded'] for p in kept] == [False, True]
     assert photos[0]['excluded'] is True
+
+
+# ------------------------------------------------------------------ an identity whose photos do not show the person
+
+
+def not_shown(**over: Any) -> dict[str, Any]:
+    base = {
+        'identity': 'Frei Otto',
+        'not_shown': 'his Commons photos are buildings; no face of him is in them',
+        'verified_by': 'haiku judge wf_x and the coordinator',
+        'verified_on': '2026-12-02',
+    }
+    return base | over
+
+
+def test_a_not_shown_entry_has_a_reason_and_no_face(tmp_path: Path) -> None:
+    loaded = refs.load(reference_file(tmp_path, not_shown()))
+    assert (loaded['Frei Otto'].not_shown or '').startswith('his Commons photos are buildings')
+    assert (loaded['Frei Otto'].path, loaded['Frei Otto'].box) == (None, None)
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        {'not_shown': ''},
+        {'not_shown': '  '},
+        {'path': 'Frei Otto/1.jpg', 'box': OWN_BOX},
+        {'verified_by': ''},
+    ],
+)
+def test_a_not_shown_entry_without_a_reason_or_with_a_face_is_refused(
+    tmp_path: Path, bad: dict[str, Any]
+) -> None:
+    with pytest.raises(refs.ReferencesError):
+        refs.load(reference_file(tmp_path, not_shown(**bad)))
+
+
+def test_a_not_shown_identity_is_refused_with_its_reason_and_maps_nobody(tmp_path: Path) -> None:
+    images = [(f'Frei Otto/{i}.jpg', 'Frei Otto', [(OWN_BOX, OWN)]) for i in range(3)]
+    faces = extraction(tmp_path, images)
+    photos = photos_of('Frei Otto', [path for path, _, _ in images])
+    curated = refs.load(reference_file(tmp_path, not_shown()))
+    boxes, refused = refs.boxes_by_references(faces, photos, curated)
+    assert set(boxes.values()) == {None}
+    assert 'not shown' in refused['Frei Otto']
+    assert 'buildings' in refused['Frei Otto']
+
+
+def test_the_curated_file_round_trips_faces_and_not_shown_entries(tmp_path: Path) -> None:
+    both = refs.load(reference_file(tmp_path, entry(), not_shown()))
+    out = tmp_path / 'out.json'
+    refs.dump(both.values(), out)
+    assert refs.load(out) == both

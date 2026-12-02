@@ -231,3 +231,48 @@ def test_apply_gives_the_manifests_the_verified_boxes_and_names_the_refused(
         assert set(manifest['references']['refused']) == {'Prabowo Subianto'}
         assert len(manifest['references']['sha256']) == 64
     assert set(summary) == set(review.MANIFESTS)
+
+
+# ------------------------------------------------------------------ not_shown
+
+
+def test_not_shown_with_a_reason_is_written_as_a_refusal_even_when_the_proposal_is_weak(
+    tmp_path: Path,
+) -> None:
+    faces = anna_and_prabowo(tmp_path)
+    rows = judged(
+        faces,
+        anna='verified',
+        prabowo='not_shown',
+    )
+    rows[1]['reason'] = 'the folder holds Lula, not Prabowo'
+    merged, problems = review.validate(faces, rows, {}, 'wf_1', TODAY, stem_titles(faces))
+    assert problems == []
+    assert merged['Prabowo Subianto'].not_shown == 'the folder holds Lula, not Prabowo'
+    assert merged['Prabowo Subianto'].path is None
+    assert merged['Anna Berg'].not_shown is None
+
+
+def test_not_shown_without_a_reason_is_a_problem(tmp_path: Path) -> None:
+    faces = anna_and_prabowo(tmp_path)
+    _, problems = review.validate(
+        faces,
+        judged(faces, anna='mixed', prabowo='not_shown'),
+        {},
+        'wf_1',
+        TODAY,
+        stem_titles(faces),
+    )
+    assert len(problems) == 1
+    assert 'needs a reason' in problems[0]
+
+
+def test_the_judge_question_and_the_rules_offer_not_shown(tmp_path: Path) -> None:
+    faces = anna_and_prabowo(tmp_path)
+    images, out = tmp_path / 'img', tmp_path / 'out'
+    commons_images(images, faces)
+    review.write_sheets(refs.propose(faces, ['Anna Berg'], stem_titles(faces)), images, out)
+    row = json.loads((out / 'template.jsonl').read_text().splitlines()[0])
+    assert row['reason'] is None
+    assert 'not_shown' in (out / 'rules.txt').read_text()
+    assert 'not_shown' in json.loads((out / 'judge_jobs.json').read_text())[0]['question']

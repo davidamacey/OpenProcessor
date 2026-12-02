@@ -11,7 +11,8 @@ The coordinator runs a Haiku judge over the sheets; nothing here opens a model.
 each under its Commons file title), ``template.jsonl`` (one line per identity: the proposed ``path`` and ``box``, the
 evidence, ``verdict`` and ``override`` left null), ``rules.txt`` and ``judge_jobs.json`` (one job per sheet:
 ``identity``, ``sheet``, ``question``). A judge workflow like ``plan_hub/tools/setv_judge`` reads the jobs, looks at
-each sheet and writes ``verdict`` (``verified``, ``mixed``, ``wrong_person``) into that identity's template line.
+each sheet and writes ``verdict`` (``verified``, ``mixed``, ``wrong_person`` or ``not_shown`` with a ``reason``) into that identity's
+template line.
 
     python -I scripts/bench/identity_references_review.py validate --faces <commons_faces.npz> \
         --filled <sheets dir>/template.jsonl --images <commons_faces folder> \
@@ -19,7 +20,8 @@ each sheet and writes ``verdict`` (``verified``, ``mixed``, ``wrong_person``) in
 
 adds the ``verified`` lines to the curated file (created when absent). A weak proposal (see
 ``identity_references.propose``) is added only when its line carries an ``override`` sentence that says why the face is
-right anyway. Then stamp a prepared work folder (its manifests get the verified boxes and ``references``):
+right anyway. ``not_shown`` (the photos do not show the person: buildings, artworks, memorabilia) is written with
+its reason as a deliberate refusal: the gate lists the identity under ``identities_refused`` with that reason. Then stamp a prepared work folder (its manifests get the verified boxes and ``references``):
 
     python -I scripts/bench/identity_references_review.py apply --work <dir> --faces <commons_faces.npz> \
         --references <identity_references.json>
@@ -94,6 +96,7 @@ def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dic
                     'weak': p.weak,
                     'verdict': None,
                     'override': None,
+                    'reason': None,
                 }
             )
         )
@@ -103,6 +106,7 @@ def write_sheets(proposals: list[refs.Proposal], images: Path, out: Path) -> dic
     (out / 'rules.txt').write_text(
         f'verdict: {", ".join(refs.VERDICTS)}\n{refs.QUESTION}\n'
         'override: a sentence, only for a proposal marked weak that is right anyway\n'
+        'reason: a sentence, required with not_shown (the identity is then refused with it)\n'
     )
     return {'sheets': len(proposals)}
 
@@ -131,6 +135,15 @@ def validate(
         where = f'line {number} ({who})'
         if verdict not in refs.VERDICTS:
             problems.append(f'{where}: verdict must be one of {", ".join(refs.VERDICTS)}')
+            continue
+        if verdict == 'not_shown':
+            reason = row.get('reason')
+            if not (isinstance(reason, str) and reason.strip()):
+                problems.append(f'{where}: not_shown needs a reason sentence')
+            else:
+                merged[str(who)] = refs.Reference(
+                    str(who), None, None, verified_by, today.isoformat(), None, reason.strip()
+                )
             continue
         if verdict != 'verified':
             continue

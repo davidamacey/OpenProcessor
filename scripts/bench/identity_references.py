@@ -84,11 +84,13 @@ GENERIC_NAME_WORDS = frozenset(
     ]
 )
 SHEET_FACES = 8  # crops on a review sheet: the reference and the linked faces most like it
-VERDICTS = ('verified', 'mixed', 'wrong_person')
+VERDICTS = ('verified', 'mixed', 'wrong_person', 'not_shown')
 QUESTION = (
     'The first crop (REFERENCE) is the proposed face of the identity; the others are faces linked to it. '
     'verified: every crop shows one and the same person, clearly. mixed: the crops show different people. '
-    'wrong_person: the reference is not a face, or is a different person from most of the crops.'
+    'wrong_person: the reference is not a face, or is a different person from most of the crops. '
+    "not_shown: the identity's photos do not show the person at all (buildings, artworks, memorabilia, "
+    'another person throughout); then also write a one-sentence reason.'
 )
 CURATED_VERSION = 1
 
@@ -99,14 +101,18 @@ class ReferencesError(ValueError):
 
 @dataclass(frozen=True)
 class Reference:
-    """One verified reference face: ``path`` is the photo's ``file`` in the stored extraction."""
+    """One verified reference face: ``path`` is the photo's ``file`` in the stored extraction.
+
+    An identity whose photos do not show the person has ``not_shown`` (the reason) and no face: it is refused
+    on purpose, with that reason."""
 
     identity: str
-    path: str
-    box: tuple[float, float, float, float]
+    path: str | None
+    box: tuple[float, float, float, float] | None
     verified_by: str
     verified_on: str
     note: str | None = None
+    not_shown: str | None = None
 
 
 @dataclass
@@ -129,38 +135,53 @@ class Proposal:
 # ------------------------------------------------------------------ the curated file
 
 
-def _problem(entry: Any, number: int) -> tuple[Reference | None, str | None]:
-    where = f'entry {number}'
-    if not isinstance(entry, dict):
-        return None, f'{where}: not an object'
-    who = entry.get('identity')
-    if not isinstance(who, str) or not who.strip():
-        return None, f'{where}: identity is missing'
-    where = f'{where} ({who})'
-    path, by = entry.get('path'), entry.get('verified_by')
-    if not isinstance(path, str) or not path:
-        return None, f'{where}: path (the photo in the stored extraction) is missing'
-    if not isinstance(by, str) or not by.strip():
-        return None, f'{where}: verified_by is missing; nobody vouched for this face'
-    try:
-        date.fromisoformat(str(entry.get('verified_on')))
-    except ValueError:
-        return None, f'{where}: verified_on must be a date (YYYY-MM-DD)'
-    box = entry.get('box')
+def _box_problem(box: Any) -> str | None:
     if (
         not isinstance(box, list)
         or len(box) != 4
         or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in box)
         or not (0.0 <= box[0] < box[2] <= 1.0 and 0.0 <= box[1] < box[3] <= 1.0)
     ):
-        return (
-            None,
-            f'{where}: box must be [x1, y1, x2, y2] inside 0..1, left of right and top of bottom',
-        )
-    note = entry.get('note')
-    return Reference(
-        who, path, (box[0], box[1], box[2], box[3]), by, str(entry['verified_on']), note
-    ), None
+        return 'box must be [x1, y1, x2, y2] inside 0..1, left of right and top of bottom'
+    return None
+
+
+def _entry_head(entry: Any, number: int) -> tuple[tuple[str, str, str, str] | None, str | None]:
+    """(identity, verified_by, verified_on, where) of an entry, or the problem with its common fields."""
+    where = f'entry {number}'
+    if not isinstance(entry, dict):
+        return None, f'{where}: not an object'
+    who, by = entry.get('identity'), entry.get('verified_by')
+    if not isinstance(who, str) or not who.strip():
+        return None, f'{where}: identity is missing'
+    where = f'{where} ({who})'
+    if not isinstance(by, str) or not by.strip():
+        return None, f'{where}: verified_by is missing; nobody vouched for this entry'
+    try:
+        date.fromisoformat(str(entry.get('verified_on')))
+    except ValueError:
+        return None, f'{where}: verified_on must be a date (YYYY-MM-DD)'
+    return (who, by, str(entry['verified_on']), where), None
+
+
+def _problem(entry: Any, number: int) -> tuple[Reference | None, str | None]:
+    head, problem = _entry_head(entry, number)
+    if head is None:
+        return None, problem
+    who, by, on, where = head
+    note, path, box = entry.get('note'), entry.get('path'), entry.get('box')
+    if 'not_shown' in entry:
+        reason = entry['not_shown']
+        if not isinstance(reason, str) or not reason.strip():
+            return None, f'{where}: not_shown needs a reason sentence'
+        if path or box:
+            return None, f'{where}: an identity that is not shown has no path or box'
+        return Reference(who, None, None, by, on, note, reason.strip()), None
+    if not isinstance(path, str) or not path:
+        return None, f'{where}: path (the photo in the stored extraction) is missing'
+    if (problem := _box_problem(box)) or not isinstance(box, list):
+        return None, f'{where}: {problem}'
+    return Reference(who, path, (box[0], box[1], box[2], box[3]), by, on, note), None
 
 
 def load(path: Path) -> dict[str, Reference]:
@@ -191,8 +212,11 @@ def dump(references: Iterable[Reference], path: Path) -> None:
     rows = [
         {
             'identity': r.identity,
-            'path': r.path,
-            'box': list(r.box),
+            **(
+                {'not_shown': r.not_shown}
+                if r.not_shown
+                else {'path': r.path, 'box': list(r.box or ())}
+            ),
             'verified_by': r.verified_by,
             'verified_on': r.verified_on,
             **({'note': r.note} if r.note else {}),
@@ -325,14 +349,19 @@ def propose(faces_file: Path, identities: Iterable[str], titles: dict[str, str])
 
 
 def _reference_row(ext: Extraction, ref: Reference) -> tuple[int | None, str | None]:
-    rows = ext.rows_of.get(ref.path)
+    if ref.not_shown:
+        return None, f'not shown: {ref.not_shown}'
+    path, box = ref.path, ref.box
+    if path is None or box is None:
+        return None, f'the reference of {ref.identity} has no face'
+    rows = ext.rows_of.get(path)
     if rows is None:
-        return None, f'the reference photo {ref.path} is not in the stored extraction'
-    best = max(rows, key=lambda r: et.iou(ext.box[r].tolist(), ref.box), default=None)
-    if best is None or et.iou(ext.box[best].tolist(), ref.box) < MIN_REF_IOU:
-        return None, f'the reference box matches no detected face in {ref.path}'
+        return None, f'the reference photo {path} is not in the stored extraction'
+    best = max(rows, key=lambda r: et.iou(ext.box[r].tolist(), box), default=None)
+    if best is None or et.iou(ext.box[best].tolist(), box) < MIN_REF_IOU:
+        return None, f'the reference box matches no detected face in {path}'
     if ext.score[best] < REF_MIN_SCORE:
-        return None, f'the reference face in {ref.path} is below the detector score {REF_MIN_SCORE}'
+        return None, f'the reference face in {path} is below the detector score {REF_MIN_SCORE}'
     return best, None
 
 
