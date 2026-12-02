@@ -72,6 +72,7 @@ from scripts.bench._eval_api import HttpApi
 from scripts.bench._video_set_v_input import load_set_v
 from scripts.bench.library_eval_encoder_switch import scan_run
 from scripts.datasets._video_set_v_core import DATA_ROOT_ENV
+from scripts.lib import api_auth
 
 
 if TYPE_CHECKING:
@@ -172,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--project', help='the library project (one encoder per run)')
     ap.add_argument('--work', type=Path, help='the work folder (pictures and reports of the run)')
     ap.add_argument('--api', default='http://localhost:4603')
+    api_auth.add_api_key_argument(ap)
     ap.add_argument('--set-v', type=Path, help="set V's manifest (DV14's video_set_v.json)")
     ap.add_argument(
         '--data-root', type=Path,
@@ -284,11 +286,14 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
     if not (args.project and args.work):
         ap.error('--row needs --project and --work')
     args.work.mkdir(parents=True, exist_ok=True)
-    api = api or HttpApi(args.api, args.project)
+    # a run on stand-ins (a test) names no key; a run against the API needs the person's
+    needs_key = not (api and fetch) or bool(args.reference_project)
+    headers = api_auth.headers_for(args.api, args) if needs_key else None
+    api = api or HttpApi(args.api, args.project, headers=headers)
     measurements = json.loads(args.measurements.read_text()) if args.measurements else {}
     return Ctx(
         api=api,
-        fetch=fetch or HttpFetcher(args.api, args.project),
+        fetch=fetch or HttpFetcher(args.api, args.project, headers=headers),
         set_v=load_set_v(args.set_v, args.data_root or _env_root()) if args.set_v else None,
         work=args.work,
         ffmpeg=args.ffmpeg,
@@ -314,7 +319,9 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         ingest_root=args.ingest_root,
         store_root=args.store_root,
         answers=args.answers,
-        ref_api=HttpApi(args.api, args.reference_project) if args.reference_project else None,
+        ref_api=HttpApi(args.api, args.reference_project, headers=headers)
+        if args.reference_project
+        else None,
         reference_map=reference_path_of(args.work, args.reference_project)
         if args.reference_project
         else None,

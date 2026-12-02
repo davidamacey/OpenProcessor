@@ -185,6 +185,7 @@ NO_PERSON_KEY = {
     'scripts/codegen/csrf_cases.py': 'builds cross-site cases offline, calls no API',
     'scripts/bench/_accounts_rows_access.py': 'the accounts kit signs people in itself (EK13)',
     'scripts/bench/_accounts_rows_creds.py': 'the accounts kit signs people in itself (EK13)',
+    'scripts/bench/phone_eval.py': 'sends the phone key of --key-file, the credential the phone rows act as',
     'scripts/bench/suite_probes.py': 'takes the client its caller made with the key',
     'scripts/validation/validate_models_lib.py': 'holds api_post, which sends the key',
 }

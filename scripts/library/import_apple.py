@@ -55,7 +55,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench._eval_api import HttpApi
+from scripts.lib import api_auth
 from scripts.library import _apple_pairing as pairing, _import_common as common
 from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
 from scripts.library.import_takeout import DEFAULT_MAX_UNPACKED_BYTES, _check_archives, _free_bytes
@@ -609,6 +609,7 @@ def build_parser() -> argparse.ArgumentParser:
         help='bring hidden photos in as archived (by default they are skipped and counted)',
     )
     parser.add_argument('--api-base', default='http://localhost:4603', help='the API address')
+    api_auth.add_api_key_argument(parser)
     parser.add_argument('--report', type=Path, help='write the report as JSON here')
     parser.add_argument('--timeout', type=float, default=120.0, help='seconds for one API call')
     parser.add_argument(
@@ -660,7 +661,9 @@ def run(
     entries, albums = gathered
     api: common.ImportApi | None = None
     if not args.dry_run:
-        api = (api_factory or HttpApi)(args.api_base, args.project, args.timeout)
+        api = (api_factory or common.http_api_factory(args))(
+            args.api_base, args.project, args.timeout
+        )
     try:
         photos = collect(api, entries, report)
     except common.UploadError as exc:

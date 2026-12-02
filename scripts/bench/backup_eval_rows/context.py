@@ -24,8 +24,10 @@ DONE = 'completed'
 class GlobalApi(HttpApi):
     """The deployment-wide routes (``/curation/...``, no project), with the kit's timeout and 503 retry."""
 
-    def __init__(self, base_url: str, timeout: float = 60.0) -> None:
-        super().__init__(base_url, '', timeout)
+    def __init__(
+        self, base_url: str, timeout: float = 60.0, headers: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(base_url, '', timeout, headers=headers)
         self._prefix = API_PREFIX
 
 
@@ -55,6 +57,9 @@ class Ctx:
     bad_targets: dict[str, str]
     selected: list[str]
     options: Options
+    headers: dict[str, str] | None = (
+        None  # the person's key header, for the calls a row makes itself
+    )
     shared: dict[str, Any] = field(default_factory=dict)
 
     def target(self, name: str) -> TargetSpec:
