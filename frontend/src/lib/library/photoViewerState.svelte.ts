@@ -24,6 +24,7 @@ import {
   covers,
   fill,
   heldFromRead,
+  kindHeld,
   stripIds,
   type Held,
 } from '$lib/library/neighbourWindow';
@@ -215,8 +216,11 @@ export class PhotoViewerState {
 
   /** Keeps a read, and the window of every other photo in it unless one held fills a strip better. */
   #keep(id: string, read: Held): void {
+    // The route does not say what the photo it was read for is; a window that lists it does, and
+    // otherwise it is taken for a photo, the kind most of a library is.
+    const kind = kindHeld(id, this.#held.values()) ?? 'photo';
     this.#held.set(id, read);
-    for (const [other, derived] of around(id, read)) {
+    for (const [other, derived] of around(id, kind, read)) {
       const held = this.#held.get(other);
       if (!held || fill(derived) >= fill(held)) this.#held.set(other, derived);
     }

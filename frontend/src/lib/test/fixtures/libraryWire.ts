@@ -22,6 +22,7 @@ export function photoTile(id: string, over: Partial<PhotoTile> = {}): PhotoTile 
     motion_url: null,
     panorama: null,
     media_kind: 'photo',
+    analysis_words: null,
     duration_s: null,
     duration_words: null,
     preview_url: null,
@@ -79,6 +80,7 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     storage_tree_template: '{yyyy}/{yyyy}-{MM}-{dd}/{filename}',
     health_check_minutes: 60,
     health_check_share: 0.05,
+    video_transcript: false,
     revision: 1,
     ...over,
   };

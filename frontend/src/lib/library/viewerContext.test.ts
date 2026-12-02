@@ -49,6 +49,7 @@ describe('the whole filter of a list rides in the address', () => {
       size_min_bytes: null,
       size_max_bytes: null,
       colour: null,
+      media_kind: null,
     },
   };
 
