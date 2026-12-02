@@ -110,8 +110,14 @@ def install_object_front(
     """A local store under ``tmp_path`` (``OP_STORAGE_URL``) and a front over ``objects``; every
     caller of ``get_photo_path_client`` gets the front and the bound project has ``project_key``."""
     from src.clients import photo_path
+    from src.services.accounts import quota
     from src.services.curation import ingest_index, object_ingest
 
+    async def unlimited(_session: object, _project: object, sizes: list[int]) -> list[bool]:
+        return [True] * len(sizes)
+
+    # the owner has no quota: the commit's admission reads the project's owner from the database
+    monkeypatch.setattr(quota, 'admit', unlimited)
     store_dir = tmp_path / 'store'
     store_dir.mkdir()
     monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_dir}')
