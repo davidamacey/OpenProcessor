@@ -203,6 +203,10 @@ into a new one. A move between two 0.6.x releases and a re-run of the same versi
 affected. There is no downgrade of the schema: the upgrade takes a restore point first
 (`./openprocessor backup now`), so you can go back with `backup restore`.
 
+The restore point is made by the `backup` command of the install being upgraded. Every release that can
+upgrade in place (0.7.0 and later) has it; a release whose command line has no `backup` would stop at that
+step before changing anything.
+
 ## What lives where
 
 | Data | Where | In the installer's backup? |
