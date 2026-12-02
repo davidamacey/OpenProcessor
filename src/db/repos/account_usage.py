@@ -1,6 +1,9 @@
 """What each person owns, for the administrator's list: libraries, the bytes they uploaded and the folders
 they may ingest from (chapter 13 statements A4, A16, A17).
 
+The quota check reads one person's row by its primary key (:func:`limit_of`) and takes an advisory lock
+(:func:`lock_quota`).
+
 Page-wise: one statement each for a whole page of people, never one per person. They read the owner
 members on ``ix_project_members_user``, the counter slots of ``project_data_sizes`` on its primary key and
 ``user_source_roots`` on its primary key. Photo counts come from the kept project summaries
@@ -12,9 +15,10 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
-from src.db.models.accounts import ProjectMember, UserSourceRoot
+from src.config.advisory_locks import ACCOUNT_QUOTA
+from src.db.models.accounts import ProjectMember, User, UserSourceRoot
 from src.db.models.projects import Project
 from src.db.size_counters import UPLOADED_ORIGINALS
 
@@ -93,6 +97,32 @@ async def uploaded_bytes(
         .group_by(ProjectDataSize.project_id)
     )
     return {project_id: int(total) for project_id, total in result.all()}
+
+
+LOCK_QUOTA = text(
+    f'SELECT pg_advisory_xact_lock({ACCOUNT_QUOTA}, hashtext(CAST(:user AS text)))'  # nosec B608  an int constant
+)
+
+
+class Limit(NamedTuple):
+    """The quota of a person; ``quota_bytes`` ``None`` is no limit."""
+
+    quota_bytes: int | None
+
+
+async def limit_of(session: AsyncSession, user_key: int) -> Limit | None:
+    """The quota of a person by the primary key of ``users``; ``None`` when there is no such person."""
+    row = (
+        await session.execute(select(User.quota_bytes).where(User.user_key == user_key))
+    ).one_or_none()
+    return None if row is None else Limit(row[0])
+
+
+async def lock_quota(session: AsyncSession, user_key: int) -> None:
+    """Take the transaction-long advisory lock of one person's quota (``ACCOUNT_QUOTA``): whoever checks that
+    person's quota in a transaction that stores their originals waits for the transaction before it. Needs no
+    table, so it works for every actor, a service key's too."""
+    await session.execute(LOCK_QUOTA, {'user': str(user_key)})
 
 
 async def source_roots_of(session: AsyncSession, user_keys: list[int]) -> dict[int, list[str]]:

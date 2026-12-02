@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from fastapi import FastAPI
 from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
+from src.core.auth import refusal_response
 from src.core.disk_space import require_disk_space
 from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
@@ -26,6 +28,7 @@ from src.routers.curation import _common
 from src.routers.curation._project_deps import install_project_exception_handlers
 from src.routers.internal import ingest as ingest_router
 from src.routers.internal.ingest import router
+from src.services.accounts import AccountRefusalError
 from src.services.curation import uploaded_ingest
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 
@@ -67,7 +70,13 @@ def calls() -> Calls:
 @pytest.fixture
 def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
     """Knobs a test can turn: the project status, what ``keep`` answers, whether the front is down."""
-    world: dict[str, Any] = {'status': 'active', 'keep_errors': {}, 'front_down': False}
+    world: dict[str, Any] = {
+        'status': 'active',
+        'keep_errors': {},
+        'front_down': False,
+        'bytes_left': None,
+        'over_quota': False,
+    }
 
     class Registry:
         stale = False
@@ -120,6 +129,19 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
     async def get_ingest_service(_registry: Any, _recipe: Any = None) -> object:
         return object()
 
+    async def project_bytes_left(_project_id: Any) -> int | None:
+        calls.events.append('bytes_left')
+        return world['bytes_left']
+
+    async def precheck_project(_project_id: Any, incoming: int) -> None:
+        calls.events.append(f'reserve {incoming}')
+        if world['over_quota']:
+            raise AccountRefusalError(413, 'quota_exceeded')
+
+    monkeypatch.setattr(ingest_router.quota, 'project_bytes_left', project_bytes_left)
+    monkeypatch.setattr(ingest_router, 'current_project_id', uuid.uuid4)
+    monkeypatch.setattr(uploaded_ingest.quota, 'precheck_project', precheck_project)
+    monkeypatch.setattr(uploaded_ingest, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr('src.routers.curation._project_deps.get_project_registry', Registry)
     monkeypatch.setattr('src.services.config_store.get_config_store', Store)
     monkeypatch.setattr(ingest_router, 'slug_for_key', slug_for_key)
@@ -141,6 +163,7 @@ async def client(fake_world: dict[str, Any]):
     app.dependency_overrides[require_disk_space] = lambda: None
     app.dependency_overrides[_common._registry_dep] = lambda: object()
     app.exception_handler(EngineUnavailableError)(engine_unavailable_response)
+    app.exception_handler(AccountRefusalError)(lambda _r, exc: refusal_response(exc))
     install_project_exception_handlers(app)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url='http://test'
@@ -175,6 +198,32 @@ async def test_the_key_of_a_known_slug(client: httpx.AsyncClient) -> None:
     answer = await client.post(f'/internal/ingest/v1/projects/{SLUG}/upload_check')
     assert answer.status_code == 200
     assert answer.json() == {'project_key': PROJECT_KEY, 'bytes_left': None}
+
+
+@pytest.mark.asyncio
+async def test_the_check_names_the_bytes_the_owner_has_left(
+    client: httpx.AsyncClient, fake_world: dict[str, Any]
+) -> None:
+    fake_world['bytes_left'] = 1234
+    answer = await client.post(f'/internal/ingest/v1/projects/{SLUG}/upload_check')
+    assert answer.json() == {'project_key': PROJECT_KEY, 'bytes_left': 1234}
+
+
+@pytest.mark.asyncio
+async def test_a_batch_over_the_quota_is_413_and_nothing_is_kept(
+    client: httpx.AsyncClient, fake_world: dict[str, Any], calls: Calls
+) -> None:
+    fake_world['over_quota'] = True
+    answer = await client.post(
+        '/internal/ingest/v1/uploaded', json=body(photo(0, 'a'), photo(1, 'b'))
+    )
+    assert answer.status_code == 413
+    assert answer.json()['detail']['error'] == 'quota_exceeded'
+    assert calls.events == [
+        'lookup',
+        'reserve 20',
+    ]  # the check is the first thing after the binding
+    assert calls.keep_keys == []
 
 
 @pytest.mark.asyncio
@@ -290,7 +339,7 @@ async def test_the_project_lookup_session_is_closed_before_keep_is_called(
     client: httpx.AsyncClient, calls: Calls
 ) -> None:
     await client.post('/internal/ingest/v1/uploaded', json=body(photo(0, 'a')))
-    assert calls.events == ['lookup', 'keep', 'ingest']
+    assert calls.events == ['lookup', 'reserve 10', 'keep', 'ingest']
 
 
 @pytest.mark.asyncio

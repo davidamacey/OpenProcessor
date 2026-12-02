@@ -159,6 +159,7 @@ _SESSION = {
         '/curation/account',
         '/curation/account/sessions',
         '/curation/account/activity',
+        '/curation/account/usage',
     ),
     **_routes('session', 'PATCH', '/curation/account'),
     **_routes(

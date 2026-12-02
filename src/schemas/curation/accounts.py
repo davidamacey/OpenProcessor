@@ -717,7 +717,7 @@ class UsageView(LibraryResponse):
         quota_bytes=200_000_000_000,
         bytes_left=152_000_000_000,
         fraction=0.24,
-        sentence='You have used 48 GB of your 200 GB.',
+        sentence='48 GB of 200 GB used',
     )
 
     used_bytes: int = Field(ge=0)

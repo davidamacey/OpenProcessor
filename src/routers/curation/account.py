@@ -43,8 +43,9 @@ from src.schemas.curation.accounts import (
     PinSet,
     PinUnlock,
     SessionPage,
+    UsageView,
 )
-from src.services.accounts import AccountRefusalError, account, pin
+from src.services.accounts import AccountRefusalError, account, pin, quota
 from src.services.curation.list_cursor import CursorError
 
 
@@ -190,6 +191,21 @@ async def account_activity(principal: PrincipalDep, page: PageQ) -> AuditPage:
     except CursorError as exc:
         raise cursor_refused(exc) from exc
     return audit_page(found, name_subject=False)
+
+
+@global_router.get(
+    '/account/usage', response_model=UsageView, tags=['account'], dependencies=[SessionOnly]
+)
+async def account_usage(principal: PrincipalDep) -> UsageView:
+    """What this person has uploaded of the space they may use, with the sentence to show."""
+    found = await quota.usage(_person(principal))
+    return UsageView(
+        used_bytes=found.used_bytes,
+        quota_bytes=found.quota_bytes,
+        bytes_left=found.bytes_left,
+        fraction=found.fraction,
+        sentence=found.sentence,
+    )
 
 
 def _elevation(state: pin.Elevation) -> ElevationView:

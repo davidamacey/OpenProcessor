@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
-from src.config.project_context import current_project, current_project_key
+from src.config.project_context import current_project, current_project_id, current_project_key
 from src.config.projects import CORE_SLUG
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
@@ -23,6 +23,7 @@ from src.routers.curation._common_models import CurationBatchIngestResponse, bat
 from src.routers.curation._project_deps import bind_path_project
 from src.schemas.curation.internal_ingest import CoreBatch, ProjectKeyAnswer, UploadedRequest
 from src.services import core_ingest_adapter as core
+from src.services.accounts import quota
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.projects.store import slug_for_key
 
@@ -39,8 +40,12 @@ async def upload_check() -> ProjectKeyAnswer:
     """The front's call before it reads an upload's body: the project key of a slug, for a person
     who may upload to it. 401, 403 and 404 ``project_not_found`` come from ``authenticate`` and the
     binding, as for every project route, and the front relays them before a byte is stored.
-    ``bytes_left`` is ``None`` (no limit) until the quota lane fills it."""
-    return ProjectKeyAnswer(project_key=current_project_key())
+    ``bytes_left`` is what the project's owner may still upload (``None``: no limit); the front stops a
+    body at it and the keep of ``uploaded`` is the authority."""
+    return ProjectKeyAnswer(
+        project_key=current_project_key(),
+        bytes_left=await quota.project_bytes_left(current_project_id()),
+    )
 
 
 async def bind_uploaded_project(request: Request, body: UploadedRequest) -> None:

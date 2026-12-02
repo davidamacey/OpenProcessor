@@ -67368,6 +67368,74 @@
         "title": "UnmappedModelClass",
         "type": "object"
       },
+      "UsageView": {
+        "additionalProperties": false,
+        "description": "``GET /account/usage``.",
+        "examples": [
+          {
+            "bytes_left": 152000000000,
+            "fraction": 0.24,
+            "quota_bytes": 200000000000,
+            "sentence": "48 GB of 200 GB used",
+            "used_bytes": 48000000000
+          }
+        ],
+        "properties": {
+          "bytes_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes Left"
+          },
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used over the quota; null without a limit.",
+            "title": "Fraction"
+          },
+          "quota_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: no limit.",
+            "title": "Quota Bytes"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "used_bytes": {
+            "minimum": 0.0,
+            "title": "Used Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_bytes",
+          "quota_bytes",
+          "bytes_left",
+          "fraction",
+          "sentence"
+        ],
+        "title": "UsageView",
+        "type": "object"
+      },
       "UserSelf": {
         "additionalProperties": false,
         "description": "The signed-in person, as the screens need them.",
@@ -72628,6 +72696,49 @@
           }
         },
         "summary": "Revoke Session",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
+    "/curation/account/usage": {
+      "get": {
+        "description": "What this person has uploaded of the space they may use, with the sentence to show.",
+        "operationId": "account_usage_curation_account_usage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Account Usage",
         "tags": [
           "Projects",
           "account"
