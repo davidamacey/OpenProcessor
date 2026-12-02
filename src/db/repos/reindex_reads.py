@@ -175,7 +175,12 @@ def total_sql(target: Target) -> str:
             'AND state = ANY(CAST(:states AS text[]))'
         )
     if target is Target.FRAME:
-        return 'SELECT coalesce(sum(n), 0) FROM sum_photos_now WHERE project_id = :project'
+        # the page visits stills only: take the project's videos (``ix_library_videos_recent``) off the total
+        return (
+            'SELECT greatest(coalesce(sum(n), 0) - (SELECT count(*) FROM library_videos v '
+            'WHERE v.project_id = :project AND v.photo_key IS NOT NULL), 0) '
+            'FROM sum_photos_now WHERE project_id = :project'
+        )
     msg = f'a space of target {target.value} is not filled from the record'
     raise ValueError(msg)
 

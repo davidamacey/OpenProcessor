@@ -84,3 +84,11 @@ async def test_the_rerun_lists_keep_stills_only(call) -> None:
     await call(sink, uuid.uuid4())
     [statement] = sink.statements
     assert STILLS in statement
+
+
+def test_the_frame_reindex_total_counts_only_what_the_page_visits() -> None:
+    frame = reindex_reads.total_sql(Target.FRAME)
+    assert 'sum_photos_now' in frame
+    assert 'FROM library_videos v WHERE v.project_id = :project' in frame
+    assert 'library_videos' not in reindex_reads.total_sql(Target.ITEM)
+    assert 'library_videos' not in reindex_reads.total_sql(Target.BOX)
