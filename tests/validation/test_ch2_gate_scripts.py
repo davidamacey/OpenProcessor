@@ -96,6 +96,7 @@ CH5_PLAN_TESTS = SCRIPTS / 'ch5_plan_tests.txt'
 CH8_PLAN_TESTS = SCRIPTS / 'ch8_plan_tests.txt'
 CH9_PLAN_TESTS = SCRIPTS / 'ch9_plan_tests.txt'
 CH10_PLAN_TESTS = SCRIPTS / 'ch10_plan_tests.txt'
+CH11_PLAN_TESTS = SCRIPTS / 'ch11_plan_tests.txt'
 CH13_PLAN_TESTS = SCRIPTS / 'ch13_plan_tests.txt'
 
 
@@ -113,9 +114,11 @@ def test_the_shipped_plan_list_is_valid() -> None:
     assert 'tests/db/test_folder_plans.py' in ch9
     ch10 = seed.read_plan_tests(CH10_PLAN_TESTS)
     assert 'tests/db/test_understand_plans.py' in ch10
+    ch11 = seed.read_plan_tests(CH11_PLAN_TESTS)
+    assert 'tests/db/test_backup_plans.py' in ch11
     ch13 = seed.read_plan_tests(CH13_PLAN_TESTS)
     assert 'tests/db/test_accounts_plans.py' in ch13
-    lists = [set(names), set(ch4), set(ch5), set(ch8), set(ch9), set(ch10), set(ch13)]
+    lists = [set(names), set(ch4), set(ch5), set(ch8), set(ch9), set(ch10), set(ch11), set(ch13)]
     assert all(not a & b for i, a in enumerate(lists) for b in lists[i + 1 :])
     # every plan-test module is on a list a gate runs at size (a count would break each time a lane adds one)
     plan_modules = {f'tests/db/{f.name}' for f in (ROOT / 'tests/db').glob('test_*_plans.py')}

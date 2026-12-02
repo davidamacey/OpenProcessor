@@ -151,7 +151,7 @@ The management CLI works in a checkout (`./openprocessor`, or the shim
 `./scripts/openprocessor.sh`) and in an installed directory. Subcommands:
 `start`, `stop`, `restart [service]`, `logs [service] [-f]`, `status`,
 `health`, `models [status|install [--only GROUP]|repair]`, `export`,
-`download`, `profile`, `test`, `curation [up|down|logs|status]`, `db backup|restore|verify`, `faces purge [--dry-run|--yes]`,
+`download`, `profile`, `test`, `curation [up|down|logs|status]`, `backup init|now|list|verify|restore|target|recovery-sheet|maintenance`, `faces purge [--dry-run|--yes]`,
 `ocr purge [--dry-run|--yes]`, `user service-keys [--rotate] [--service NAME]`, `identity-text purge --project SLUG [--dry-run|--yes]`, `clean`, `update`, `sample coco [--full]`, `config show`, `gpu plan`,
 `vlm list|status|use <id>|apply|probe|key set <slug>`, `train-mode on|off`,
 `upgrade`, `repair`, `uninstall`, `setup`, `version`. `profile`, `test`

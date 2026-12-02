@@ -25,6 +25,7 @@ use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landin
 
 use crate::cors::AllowedOrigins;
 use crate::forward::trusted::TrustedSpec;
+use crate::middleware::maintenance::MaintenanceSettings;
 use crate::photo_path::land::LandSettings;
 use crate::upload::PyCallSettings;
 
@@ -178,6 +179,8 @@ pub struct ApiSettings {
     pub py_call: PyCallSettings,
     /// The fetch of object-store photos.
     pub land: LandSettings,
+    /// The maintenance file and the rules for what a restore refuses.
+    pub maintenance: MaintenanceSettings,
 }
 
 impl ApiSettings {
@@ -241,6 +244,7 @@ impl ApiSettings {
             photo_path_blocking: count(env, PHOTO_PATH_BLOCKING, default_blocking())?,
             py_call: PyCallSettings::from_env(env)?,
             land: LandSettings::from_env(env)?,
+            maintenance: MaintenanceSettings::from_env(env)?,
         })
     }
 }

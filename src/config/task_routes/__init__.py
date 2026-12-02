@@ -10,6 +10,7 @@ from src.config.task_routes import (
     b2_embedding,
     b4_fanout,
     b4_project,
+    backup,
     clustering,
     families_a,
     families_b,
@@ -56,6 +57,7 @@ from src.config.task_routes import (
 
 _MODULES = (
     infra,
+    backup,
     periodic,
     families_a,
     families_b,
@@ -113,6 +115,8 @@ def _collect() -> dict[str, str]:
 
 
 ROUTES: dict[str, str] = _collect()
+NON_JOB_TASKS: frozenset[str] = backup.NON_JOB_TASKS
+"""Tasks on a job queue that have no job kind on purpose (each module says why)."""
 
 
 def celery_task_routes() -> dict[str, dict[str, str]]:
@@ -120,4 +124,4 @@ def celery_task_routes() -> dict[str, dict[str, str]]:
     return {name: {'queue': queue} for name, queue in ROUTES.items()}
 
 
-__all__ = ['ROUTES', 'celery_task_routes']
+__all__ = ['NON_JOB_TASKS', 'ROUTES', 'celery_task_routes']

@@ -69,6 +69,9 @@ def test_default_selection_contains_no_db_test() -> None:
         text=True,
         check=False,
     )
+    output = result.stdout + result.stderr
+    # Under xdist this usage error reaches the run only as `assert not crashitem` on the first test.
+    assert 'lack @pytest.mark.db' not in output, output
     selected = [ln for ln in result.stdout.splitlines() if '::' in ln]
     assert selected == []
     assert 'deselected' in result.stdout

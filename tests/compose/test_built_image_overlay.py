@@ -9,7 +9,7 @@ def test_built_overlay_has_no_source_mounts_or_builds() -> None:
     files = ('docker/test/compose.yml', 'docker/test/compose.built.yml')
     cfg = render({'OP_TEST_IMAGE_TAG': 'x1'}, *files)
     for name, svc in cfg.items():
-        if name in {'postgres', 'valkey'}:
+        if name in {'postgres', 'valkey', 'backup-verify-db'}:
             continue
         assert 'build' not in svc, name
         assert svc['image'].endswith(':x1'), name

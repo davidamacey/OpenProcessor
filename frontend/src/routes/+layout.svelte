@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Root layout: only what every route shares, project-scoped or not —
-   * global CSS, the toast host, the step-up dialog, the blocking error for an unreachable
+   * global CSS, the toast host, the step-up dialog, the maintenance screen, the blocking error for an unreachable
    * project list, and the global `project.*` event stream. The sign-in gate is the root load
    * (`+layout.ts`); the sign-in and setup pages are public and render without a session. The app shell
    * (top bar, nav, sidebar, every project-scoped store) lives in
@@ -16,6 +16,7 @@
   import ReauthDialog from '$components/account/ReauthDialog.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { SessionInfo } from '$lib/api_account';
+  import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
 
@@ -88,3 +89,7 @@
   {/if}
   <Toast />
 {/if}
+
+<!-- Outside the branch above: while the server is offline for a restore even the project list
+     refuses, and the person must see the maintenance screen, not that failure. -->
+<MaintenanceScreen />

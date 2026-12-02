@@ -16,7 +16,7 @@ scripts/lib/env_generator.sh
 scripts/lib/config_models.sh
 scripts/lib/uint8_config_heal.sh
 scripts/lib/cli_core.sh
-scripts/lib/cli_db.sh
+scripts/lib/cli_backup.sh
 scripts/lib/cli_dev.sh
 scripts/lib/cli_gpu.sh
 scripts/lib/download.sh

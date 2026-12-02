@@ -75,6 +75,10 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
         .merge(uploads)
         .merge(limited)
         .with_state(state.clone());
+    let public = middleware::maintenance::apply(
+        public,
+        &middleware::maintenance::Gate::new(&settings.maintenance),
+    );
     let internal = photo_path::router(&state);
     let pool = std::sync::Arc::clone(&state.exiftool);
     let tracks_pool = std::sync::Arc::clone(&state.tracks_pool);

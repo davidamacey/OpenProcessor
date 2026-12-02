@@ -129,6 +129,18 @@ GLOBAL_ROUTES = frozenset(
         ('GET', f'{API}/admin/users/{{user_id}}/sessions'),
         ('POST', f'{API}/admin/users/{{user_id}}/sessions/revoke'),
         ('GET', f'{API}/admin/audit'),
+        # one install has one maintenance state and one set of backup targets (chapter 11
+        # INTERFACE section 7: "all on the global curation router, prefix /curation, no project")
+        ('GET', f'{API}/maintenance'),
+        ('GET', f'{API}/backup'),
+        ('PATCH', f'{API}/backup/targets/{{target_id}}'),
+        ('GET', f'{API}/backup/targets/{{target_id}}/runs'),
+        ('GET', f'{API}/backup/targets/{{target_id}}/restore_points'),
+        ('POST', f'{API}/backup/targets/{{target_id}}/run'),
+        ('POST', f'{API}/backup/targets/{{target_id}}/verify'),
+        ('POST', f'{API}/backup/restore'),
+        ('POST', f'{API}/backup/restore/undo'),
+        ('POST', f'{API}/backup/restore/discard_previous'),
     }
 )
 

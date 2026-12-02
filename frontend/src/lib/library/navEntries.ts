@@ -195,6 +195,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'server',
   },
   {
+    id: 'backup',
+    label: 'Backup',
+    path: '/library/backup',
+    icon: 'rotate-ccw',
+    group: 'server',
+  },
+  {
     id: 'jobs',
     label: 'Jobs',
     path: '/library/jobs',

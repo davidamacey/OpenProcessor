@@ -44,6 +44,16 @@ DISK_FREE_RATIO = Gauge(
 )
 
 
+# The finish time of each backup target's newest restore point (Unix seconds); the monitoring profile alerts on a
+# value that stops moving. Set by the beat tick (``services/backup/schedule.py``) in whichever child runs it.
+BACKUP_LAST_SUCCESS = Gauge(
+    'op_backup_last_success_timestamp',
+    'Unix time the newest restore point of a backup target finished.',
+    labelnames=('target',),
+    multiprocess_mode='livemostrecent',
+)
+
+
 def render_metrics() -> tuple[bytes, str]:
     """Render the metrics exposition payload.
 

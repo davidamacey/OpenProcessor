@@ -115,7 +115,9 @@ def section(pg) -> dict[str, Any] | None:
 
 
 def tick() -> dict[str, Any]:
-    return run_periodic('gpu_arbiter', gpu_arbiter.tick())
+    ran = run_periodic('gpu_arbiter', gpu_arbiter.tick())
+    assert ran is not None  # a tick is skipped only while the install is in maintenance
+    return ran
 
 
 def test_a_scoped_claim_stops_its_service_and_is_confirmed(world) -> None:

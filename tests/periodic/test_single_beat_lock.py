@@ -71,3 +71,45 @@ def test_a_live_lock_connection_is_left_alone(settings) -> None:
         assert isinstance(conn, psycopg.Connection)
     finally:
         conn.close()
+
+
+def test_the_lock_lives_on_the_postgres_database_not_the_live_one(settings) -> None:
+    """A restore renames the live database and ends its sessions; a lock there would end beat, and with it the
+    tick that sends a stalled restore on (``backup_maintenance``)."""
+    info = conninfo_to_dict(beat_lock.conninfo(settings))
+    assert info['dbname'] == 'postgres'
+
+
+def test_the_lock_outlasts_the_end_of_every_session_on_the_live_database(pg, settings) -> None:
+    from sqlalchemy import text
+
+    conn = beat_lock.acquire(settings)
+    admin = pg.engine('super', isolation_level='AUTOCOMMIT')
+    try:
+        with admin.connect() as sql_conn:
+            sql_conn.execute(
+                text(
+                    'SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity '
+                    'WHERE datname = :name AND pid <> pg_backend_pid()'
+                ),
+                {'name': settings.name},
+            )
+        lost: list[str] = []
+        beat_lock.check_alive(conn, on_lost=lambda: lost.append('exit'))
+        assert lost == []
+        with pytest.raises(beat_lock.BeatAlreadyRunningError):
+            beat_lock.acquire(settings)
+    finally:
+        conn.close()
+        admin.dispose()
+
+
+def test_two_installs_on_one_server_hold_their_own_beat_lock(settings) -> None:
+    from dataclasses import replace
+
+    first = beat_lock.acquire(settings)
+    try:
+        other = beat_lock.acquire(replace(settings, name=f'{settings.name}_other_install'))
+        other.close()
+    finally:
+        first.close()

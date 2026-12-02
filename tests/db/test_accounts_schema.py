@@ -30,7 +30,7 @@ TABLES = (
     'users', 'user_sessions', 'api_keys', 'passkeys', 'auth_flows', 'project_members',
     'user_source_roots', 'audit_events',
 )  # fmt: skip
-PREVIOUS_HEAD = '0032_understanding_indexes'
+PREVIOUS_HEAD = '0034_library_backup'
 _FLOW = (
     "INSERT INTO auth_flows (kind, expires_at, return_to) VALUES ('passkey_sign_in', "
     "now() + interval '5 minutes', %s)"

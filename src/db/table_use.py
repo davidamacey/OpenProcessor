@@ -45,6 +45,16 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the loop routes (status, metrics), the budget gate',
         'W2.3a',
     ),
+    'backup_runs': (
+        'the backup, verify, prune and restore jobs and the reconcile (lanes L-BK, L-VF, L-SC, L-RS)',
+        'the backup routes, the schedule tick and the verify (lanes L-BK, L-SC, L-VF)',
+        'chapter 11',
+    ),
+    'backup_targets': (
+        'the backup target settings route and the CLI target commands (lanes L-BK, L-CLI)',
+        'the backup routes, the schedule tick and every backup job (lanes L-BK, L-SC)',
+        'chapter 11',
+    ),
     'cluster_activation_events': (
         '4F activation transaction',
         'the cluster serving routes, cluster_fill, the assist loop',

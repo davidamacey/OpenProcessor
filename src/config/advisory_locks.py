@@ -1,7 +1,8 @@
 """Postgres advisory-lock classes: the first key of ``pg_advisory_lock(class, obj)``.
 
 One place so two sections never pick the same number. ``BEAT`` and ``MIGRATE`` are session
-locks on a direct connection; the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
+locks on a direct connection (``BEAT`` on the cluster's ``postgres`` database, its object the live
+database's ``hashtext`` name, so a restore's swap of the live database does not end beat); the others are ``pg_try_advisory_xact_lock(class, obj)`` taken
 by a periodic task body, ``obj`` being the project's ``lock_key`` or 0.
 """
 
@@ -17,7 +18,7 @@ CLUSTER_REFRESH = 14
 REAPER = 16
 NEAR_DUP_RESCORE = 17
 UPLOAD_SWEEP = 18
-DB_BACKUP = 19
+BACKUP_SCHEDULE = 20
 PROJECT_SIZE_RECONCILE = 21
 # 30 to 39 are chapter 4's (the library), 60 to 69 chapter 5's.
 LIBRARY_TRASH_EXPIRE = 30
@@ -81,8 +82,12 @@ ACCOUNT_DELETE = 96
 # pg_try_advisory_xact_lock(90, <project lock_key>): the hourly tick that starts the nightly health check of one
 # library project (chapter 9; the job itself is one at a time by its exclusive group).
 LIBRARY_HEALTH_NIGHTLY = 90
-# pg_advisory_xact_lock(97, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
+# pg_advisory_xact_lock(98, hashtext(<user key>)): every check of a person's quota in the transaction that stores their
 # uploaded originals (chapter 13), so two uploads of one owner never both pass the same bytes. An advisory lock, not a
 # lock of the person's row, because a project transaction of a service key cannot see that row and a row lock would
 # block the person's sign-in for the length of the transaction.
 ACCOUNT_QUOTA = 98
+# pg_try_advisory_lock(110, hashtext(<live database name>)), a session lock on the cluster's ``postgres`` database (the one database a restore never
+# renames, so the lock outlives the swap): one restore executor per install at a time across every worker, host and the command line
+# (chapter 11). It ends with the executor's connection, also when the worker is killed.
+RESTORE_SWAP = 110

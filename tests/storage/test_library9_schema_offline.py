@@ -184,12 +184,11 @@ def test_each_check_inside_a_new_table_is_the_plans(table: str, name: str) -> No
     assert name in plan.NAMED_CHECKS
 
 
-def test_the_queue_list_is_frozen_and_equals_the_queues_the_build_declares() -> None:
-    assert (
-        tables.QUEUE_NAMES_0031
-        == TaskQueues.ALL
-        == plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue']
-    )
+def test_the_queue_list_is_frozen_and_is_the_queues_the_build_declared_then() -> None:
+    """A queue added later widens the check in its own revision (0034 holds ``backup``), so the frozen list
+    is a prefix of what the build declares now."""
+    assert plan.TABLE_CHECKS['queue_controls', 'ck_queue_controls_queue'] == tables.QUEUE_NAMES_0031
+    assert TaskQueues.ALL[: len(tables.QUEUE_NAMES_0031)] == tables.QUEUE_NAMES_0031
 
 
 def test_an_import_item_names_exactly_one_subject() -> None:

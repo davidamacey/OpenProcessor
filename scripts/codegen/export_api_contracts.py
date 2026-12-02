@@ -93,6 +93,7 @@ LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.accounts',
     'src.schemas.curation.admin_accounts',
     'src.schemas.curation.library_locked',
+    'src.schemas.curation.backup',
 )
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')

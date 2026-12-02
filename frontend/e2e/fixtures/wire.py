@@ -707,3 +707,48 @@ def elevation(**over: Any) -> dict[str, Any]:
 
 def usage_view(**over: Any) -> dict[str, Any]:
     return library_model('UsageView', **over)
+
+
+# -- backup and maintenance (`src/schemas/curation/backup.py`) --
+
+
+def backup_target(**over: Any) -> dict[str, Any]:
+    """One ``BackupTarget`` of ``GET /backup``; an override key the contract lacks raises."""
+    return library_model('BackupTarget', **over)
+
+
+def restore_point(**over: Any) -> dict[str, Any]:
+    """One ``RestorePoint`` of ``GET /backup/targets/{id}/restore_points``."""
+    return library_model('RestorePoint', **over)
+
+
+def backup_run(**over: Any) -> dict[str, Any]:
+    """One ``BackupRun`` of ``GET /backup/targets/{id}/runs``."""
+    return library_model('BackupRun', **over)
+
+
+def maintenance_state(level: str = 'off', **over: Any) -> dict[str, Any]:
+    """The served ``MaintenanceState``: open (``off``) with empty words, or at ``level``."""
+    if level == 'off':
+        quiet = {
+            'reason': None,
+            'run_id': None,
+            'step': 0,
+            'steps_total': 0,
+            'label': '',
+            'message': '',
+            'since': None,
+        }
+        return library_model('MaintenanceState', **{'level': 'off', **quiet, **over})
+    return library_model('MaintenanceState', **{'level': level, **over})
+
+
+def kept_database(**over: Any) -> dict[str, Any]:
+    """The ``KeptDatabase`` of ``GET /backup`` after a restore."""
+    return library_model('KeptDatabase', **over)
+
+
+def maintenance_refusal(state: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """What every refused request answers while the server is in maintenance: a 503 whose body
+    carries the served state (the pattern of ``src/core/maintenance.py``)."""
+    return 503, {'detail': state['message'], 'error': 'maintenance', 'maintenance': state}
