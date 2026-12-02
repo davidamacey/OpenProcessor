@@ -11,6 +11,7 @@ const shot = (i: number): TimelineShot => ({
   motion: { from: [0, 0, 1, 1], to: [0, 0, 1, i / 10 + 0.5] },
   chapter_title: i === 0 ? 'Arrival' : null,
   caption: `c${i}`,
+  clip: null,
 });
 const doc = (music: TimelineDocument['music'] = null): TimelineDocument => ({
   version: 1,

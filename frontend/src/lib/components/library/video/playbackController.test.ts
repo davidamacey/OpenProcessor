@@ -58,6 +58,12 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   probe_types: [probe({ key: 'original' })],
   has_track: true,
   track_id: 't1',
+  analysis: null,
+  poster_url: null,
+  storyboard_url: null,
+  captions: [],
+  trim: null,
+  highlight: null,
   ...over,
 });
 
@@ -96,6 +102,7 @@ function make(
 ): PlaybackController {
   return new PlaybackController({
     video,
+    imageId: 'v1',
     api: { get: r.get, post: r.post },
     env: probeEnv,
     player: () => ({ reload: r.reload }),

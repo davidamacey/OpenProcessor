@@ -18,6 +18,11 @@ const QUALITY_VALUES = ['low', 'ok'];
 /** A path inside the library, from the project root: `/library`, `/library/albums/abc`. */
 export type LibraryPath = `/library${string}`;
 
+/** The Videos list: the library narrowed to one media kind. L-VI1a's list filters accept
+ *  `media_kind` (chapter 14); `LibraryFilter` of the contract does not name it until that lane
+ *  has merged, so the one place that adds it is here. */
+export const VIDEOS_ONLY = { ...NO_FILTER, media_kind: 'video' } as LibraryFilter;
+
 /** The app path of `path` in the active project (or `slug`), for `resolve()` and `goto()`. */
 export function libraryHref(path: LibraryPath, slug?: string): string {
   return projectHref(path, slug);

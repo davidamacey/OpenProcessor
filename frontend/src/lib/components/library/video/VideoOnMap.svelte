@@ -28,15 +28,18 @@
 
   interface Props {
     video: VideoDetail;
+    /** The item's `image_id`, the id of every video route (the address of the page). */
+    imageId: string;
     /** The served words for where the position comes from, once the route is read (the page shows them as a chip). */
     source?: string | null;
   }
-  let { video, source = $bindable(null) }: Props = $props();
+  let { video, imageId, source = $bindable(null) }: Props = $props();
 
   let player = $state<VideoPlayer>();
   let frame: HTMLElement;
   const controller = new PlaybackController({
     video: untrack(() => video),
+    imageId: untrack(() => imageId),
     player: () => player,
   });
   const mapMeta = new MapMetaStore();
@@ -61,7 +64,7 @@
     const ctrl = (routeCtrl = new AbortController());
     route = { status: 'loading', track: null, error: null };
     try {
-      const got = await getVideoTrack(video.video_id, ctrl.signal);
+      const got = await getVideoTrack(imageId, ctrl.signal);
       if (ctrl.signal.aborted) return;
       route = { status: 'ready', track: got, error: null };
       source = got.source_label;
