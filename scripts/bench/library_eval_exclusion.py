@@ -27,9 +27,11 @@ that measures false exclusion.
 (``identity_references.py``) as ``main_box``, never the face nearest the centre, and stamps the manifest with
 the references file's hash and the identities it refused (no verified reference, or the photos do not show the
 person). Scoring refuses a manifest without the stamp (exit 8); a refused identity is not excluded and its
-photos are scored as ordinary kept photos; its name and reason are in ``identities_refused``. The only centre
-face left is ``photo_records``' own ``main_box``/``face_side_px`` and the eligibility cut that reads it
-(``identity_eligibility``): they pick which identities enter the kit, and nothing is scored from them.
+photos are scored as ordinary kept photos; its name and reason are in ``identities_refused``.
+
+Known limit: the eligibility cut (``identity_eligibility``) still reads the face nearest the centre
+(``photo_records``). That only changes which identities enter the sample, never a score; scoring and the
+reference strips read the curated references only.
 
 Scoring needs the truth file (``--truth``, schema in ``exclusion_truth.py``, made with
 ``exclusion_truth_sheets.py``): what each photo really shows. Without it the run is refused (exit 8): the
@@ -305,7 +307,11 @@ def identity_eligibility(path: Path) -> dict[str, str | None]:
 
     Eligible means at least ``MIN_GATED_FACES`` main faces through the person gate and a group of at
     least ``MIN_PERSON_FACES`` of them linked at ``GROUPING_FLOOR`` (connected components, one face
-    per photo, as the product groups)."""
+    per photo, as the product groups).
+
+    Known limit: the faces counted are the ones nearest the photo centre, not the curated references' faces.
+    That only changes which identities enter the sample (a bystander-led identity may pass or fail wrongly);
+    it never changes a score, and the strips and scoring read the curated references only."""
     z = np.load(path)
     n = len(z['files'])
     row, _ = ft.main_face(z['face_img'], z['box'], n)
