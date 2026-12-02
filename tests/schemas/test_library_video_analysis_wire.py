@@ -300,7 +300,7 @@ def test_a_motion_playback_is_the_playback_plan_of_a_clip_with_the_still_it_belo
 def test_the_analysis_numbers_are_the_interface_defaults() -> None:
     from src.domain import video_analysis as n
 
-    assert (n.SAMPLE_EVERY_S, n.MAX_FRAMES_PER_VIDEO) == (1.0, 3600)
+    assert (n.SAMPLE_EVERY_S, n.MAX_FRAMES_PER_VIDEO) == (2.0, 900)  # RV2, option B
     assert (n.STORYBOARD_EVERY_S, n.STORYBOARD_MAX_TILES, n.STORYBOARD_TILE_WIDTH_PX) == (
         2.0,
         200,

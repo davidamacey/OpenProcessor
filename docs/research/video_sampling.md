@@ -186,31 +186,29 @@ of that on each encoder.
 6. **The two encoders disagree on the plain cadence**: PE puts uniform 4 s within 0.02 of its best, MobileCLIP puts
    it 0.024 away and prefers 1 s; uniform 2 s misses the bar by 0.0015 on PE and 0.0016 on MobileCLIP.
 
-## Decision (final, with one choice left to the coordinator)
+## Decision (final)
 
-The bars hold on both encoders for exactly one card arm, TransNetV2 shots plus uniform 4 s. They do not hold for any
-plain uniform arm, which is a disagreement of two thousandths to a hundredth that the 55 queries cannot resolve (the intervals
-are about +-0.04). The coordinator chooses between:
+The coordinator took option B on 2 December 2026 (the owner's standing rule: recommendation plus standards):
 
-- **A. The bar as written:** `SAMPLE_EVERY_S = 4.0` plus the middle frame of every TransNetV2 shot (a second
-  model on every video; 21.6 frames per minute).
-- **B. Recommended:** `SAMPLE_EVERY_S = 2.0`, no scene rule (30.3 frames per minute). It misses the bar by 0.0015 on
-  PE and 0.0016 on MobileCLIP, has intervals that contain zero on both encoders, needs no second model, and is the
-  hedge for per-frame faces and text (D4), which this truth does not test. It costs 40 percent more frames than A and
-  is a deviation from the card's mechanical rule, which is why it is not written as final here.
-
-Both options share:
-
-- Scene rule: none besides A's shots. No uniform-plus-scene-change arm beats uniform 2 s on either encoder, so the
-  "first frame after each scene change" of `INTERFACE.md` D3 has no support and is dropped.
+- `SAMPLE_EVERY_S = 2.0`, no scene rule, `MAX_FRAMES_PER_VIDEO = 900`, poster = the frame with the best library
+  quality in the first third. The constants are in `src/domain/video_analysis.py`, pinned by a test.
+- Why B: the arms are inside the noise (about 0.04 on 55 queries) on both encoders; B misses the bar by 0.0015 on each
+  (its intervals contain zero); it needs no second model on every video; and it hedges per-frame faces and text (D4),
+  which this truth does not test.
+- Option A, the bar as written, was `SAMPLE_EVERY_S = 4.0` plus the middle frame of each TransNetV2 shot (the only card
+  arm within 0.02 of the best on both encoders: 0.702 PE and 0.672 MobileCLIP, 21.6 frames per minute). It stays the
+  fallback if the gate's moment row fails at 2 s.
+- Scene rule: none. No uniform-plus-scene-change arm beats uniform 2 s on either encoder, so the "first frame after
+  each scene change" of `INTERFACE.md` D3 is dropped. No scene distance was measured into a constant:
+  `SEGMENT_COSINE_DISTANCE` does not exist in the product code and is not set by this run (the scene thresholds here
+  were quantiles of consecutive-sample distance, written as results only).
 - `MAX_FRAMES_PER_VIDEO = 900`: on the uniform 4 s arm a cap of 100 frames changes recall by -0.002 (PE) and -0.004
   (MobileCLIP), a cap of 200 by -0.006 and -0.009; only a cap of 50 loses span coverage (0.974). Set V has no video
-  over 15 minutes, so a cap above 200 is a cost choice, not a measurement; 900 is one hour at 4 s and longer videos
-  widen the step (at 2 s, 900 is 30 minutes).
-- Poster rule: the frame with the best library quality in the first third. It removes black and empty first frames;
-  its win over the first frame is not significant (13 to 10, 14 ties, p = 0.68, judged by the lane model, blind).
-- A video floor is not needed on this evidence: the cosines used here had no floor applied, and the product floor
-  was not part of the comparison.
+  over 15 minutes, so a cap above 200 is a cost choice, not a measurement. At 2 s, 900 frames is 30 minutes of full
+  density; longer videos widen the step.
+- Poster rule: it removes black and empty first frames; its win over the first frame is not significant (13 to 10,
+  14 ties, p = 0.68, judged by the lane model, blind).
+- A video floor is not needed on this evidence: no floor was applied to the cosines here.
 
 Raw outputs: the run folder's `work/pe/` and `work/mc/` (`queries.json`, `rows.json`, `results.json`,
 `score_table.txt`), `work/pe/poster/` (sheets, key, answers) and `work/shots/`.
