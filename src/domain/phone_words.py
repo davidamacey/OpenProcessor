@@ -50,6 +50,21 @@ REFUSAL_WORDS: Final[dict[str, str]] = {
     'quota_exceeded': 'There is not enough space left in your allowance for this file.',
 }
 REFUSAL_CODES: Final[tuple[str, ...]] = tuple(REFUSAL_WORDS)
+FORGET_BODY: Final = (
+    'This library stops backing up this phone and its key is ended. The photos already backed up '
+    'stay in the library. To back up again, connect the phone again.'
+)
+CONNECT_HELP: Final = 'Open the Cropwright app on your iPhone and scan this code'
+CONNECT_COPY_HELP: Final = 'Or type the address and library in the app'
+FEED_HELD: Final = (
+    'New changes are reaching phones late: the server has had a transaction open for {seconds} seconds. '
+    'It clears when that transaction ends.'
+)
+
+
+def feed_held_words(seconds: int) -> str:
+    """The sentence of the Phones list while the feed is held back for ``seconds``."""
+    return FEED_HELD.format(seconds=seconds)
 
 
 def not_seen_words(days: int) -> str:

@@ -73,6 +73,7 @@
         variant="primary"
         icon="qr-code"
         data-testid="phones-connect"
+        disabled={!page}
         onclick={() => (connecting = true)}
       >
         Connect a phone
@@ -129,12 +130,13 @@
   {/if}
 </PageShell>
 
-{#if connecting}
-  <ConnectPhoneDialog onclose={() => (connecting = false)} />
+{#if connecting && page}
+  <ConnectPhoneDialog words={page.words} onclose={() => (connecting = false)} />
 {/if}
-{#if forgetting}
+{#if forgetting && page}
   <ForgetPhoneDialog
     device={forgetting}
+    words={page.words}
     onforgot={forgot}
     onclose={() => (forgetting = null)}
   />

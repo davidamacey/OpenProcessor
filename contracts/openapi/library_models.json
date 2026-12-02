@@ -18748,7 +18748,12 @@
             "next_cursor": null,
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "words": {
+              "connect_copy_help": "Or type the address and library in the app",
+              "connect_help": "Open the Cropwright app on your iPhone and scan this code",
+              "forget_body": "This library stops backing up this phone and its key is ended. The photos already backed up stay in the library. To back up again, connect the phone again."
+            }
           }
         ],
         "properties": {
@@ -18805,6 +18810,9 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "words": {
+            "$ref": "#/components/schemas/PhoneScreenWords"
           }
         },
         "required": [
@@ -18813,10 +18821,46 @@
           "total_capped",
           "total_unknown",
           "devices",
+          "words",
           "feed_lag_s",
           "feed_sentence"
         ],
         "title": "PhoneDevices",
+        "type": "object"
+      },
+      "PhoneScreenWords": {
+        "additionalProperties": false,
+        "description": "The sentences the Phones page and its two dialogs show beyond a phone's own state words (the page\ndecides none of them).",
+        "examples": [
+          {
+            "connect_copy_help": "Or type the address and library in the app",
+            "connect_help": "Open the Cropwright app on your iPhone and scan this code",
+            "forget_body": "This library stops backing up this phone and its key is ended. The photos already backed up stay in the library. To back up again, connect the phone again."
+          }
+        ],
+        "properties": {
+          "connect_copy_help": {
+            "description": "The line under the code, for typing it in the app.",
+            "title": "Connect Copy Help",
+            "type": "string"
+          },
+          "connect_help": {
+            "description": "The line above the connect code.",
+            "title": "Connect Help",
+            "type": "string"
+          },
+          "forget_body": {
+            "description": "What forgetting a phone does, shown in the forget question.",
+            "title": "Forget Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forget_body",
+          "connect_help",
+          "connect_copy_help"
+        ],
+        "title": "PhoneScreenWords",
         "type": "object"
       },
       "PhotoAlong": {
@@ -30544,7 +30588,7 @@
             "type": "string"
           },
           "result": {
-            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but its file is not stored.",
+            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, or the photo is in the trash.",
             "enum": [
               "kept",
               "missing",

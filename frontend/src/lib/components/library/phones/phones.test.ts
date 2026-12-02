@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
-import type { PhoneDevice } from '$contracts/ts/libraryWire';
+import type { PhoneDevice, PhoneScreenWords } from '$contracts/ts/libraryWire';
 
 const getPhoneDevices = vi.fn();
 const forgetPhoneDevice = vi.fn();
@@ -46,6 +46,11 @@ const device = (over: Partial<PhoneDevice> = {}): PhoneDevice => ({
   state_label: 'Stuck on three photos',
   ...over,
 });
+const words: PhoneScreenWords = {
+  forget_body: 'Served: forgetting ends the key and keeps the photos.',
+  connect_help: 'Served: scan this with the app',
+  connect_copy_help: 'Served: or type the address in the app',
+};
 const devices = (list: PhoneDevice[], over: Record<string, unknown> = {}) => ({
   devices: list,
   next_cursor: null,
@@ -54,6 +59,7 @@ const devices = (list: PhoneDevice[], over: Record<string, unknown> = {}) => ({
   total_unknown: false,
   feed_lag_s: 0,
   feed_sentence: null,
+  words,
   ...over,
 });
 const click = (el: Element | null) => {
@@ -166,6 +172,7 @@ describe('the Phones page', () => {
     const root = mountUi(PhonesPage);
     await settle();
     click(root.querySelector('[data-testid="phone-forget"]'));
+    expect(document.body.textContent).toContain(words.forget_body);
     const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(
       (b) => b.textContent?.trim() === 'Forget phone',
     );
@@ -178,10 +185,21 @@ describe('the Phones page', () => {
 });
 
 describe('ForgetPhoneDialog', () => {
+  it('asks the served question and holds no sentence of its own', () => {
+    mountUi(ForgetPhoneDialog, {
+      device: device(),
+      words,
+      onforgot: vi.fn(),
+      onclose: vi.fn(),
+    });
+    expect(document.body.textContent).toContain(words.forget_body);
+    expect(document.body.textContent).not.toContain('its key is ended');
+  });
+
   it('shows the served refusal and keeps the phone when forgetting fails', async () => {
     forgetPhoneDevice.mockRejectedValue(new Error('The key service is down'));
     const onforgot = vi.fn();
-    mountUi(ForgetPhoneDialog, { device: device(), onforgot, onclose: vi.fn() });
+    mountUi(ForgetPhoneDialog, { device: device(), words, onforgot, onclose: vi.fn() });
     const confirm = [...document.querySelectorAll('[role="dialog"] button')].find(
       (b) => b.textContent?.trim() === 'Forget phone',
     );
@@ -203,15 +221,14 @@ describe('ConnectPhoneDialog', () => {
       value: { writeText },
       configurable: true,
     });
-    mountUi(ConnectPhoneDialog, { onclose: vi.fn() });
+    mountUi(ConnectPhoneDialog, { words, onclose: vi.fn() });
     await settle();
     expect(document.querySelector('[data-testid="connect-qr"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="connect-server"]')?.textContent).toBe(
       payload.server_url,
     );
-    expect(document.body.textContent).toContain(
-      'Open the Cropwright app on your iPhone and scan this code',
-    );
+    expect(document.body.textContent).toContain(words.connect_help);
+    expect(document.body.textContent).toContain(words.connect_copy_help);
     const success = vi.spyOn(toastStore, 'success');
     click(document.querySelector('[data-testid="connect-copy"]'));
     await settle();
@@ -221,7 +238,7 @@ describe('ConnectPhoneDialog', () => {
 
   it('shows the served failure instead of a code', async () => {
     getPhoneConnect.mockRejectedValue(new Error('No public address is set'));
-    mountUi(ConnectPhoneDialog, { onclose: vi.fn() });
+    mountUi(ConnectPhoneDialog, { words, onclose: vi.fn() });
     await settle();
     expect(document.querySelector('[data-testid="connect-qr"]')).toBeNull();
     expect(document.body.textContent).toContain('No public address is set');

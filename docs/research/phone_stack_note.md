@@ -114,7 +114,7 @@ on the Mac, runs `phone/ios/scripts/test.sh` or `screens.sh` there (timeout 1,80
 `artifacts_local/reports/lanes/<lane>/mac/`, and cleans in a trap on both ends: the clone, the lane's simulators, its locks, and (when no other lane builds) every simulator and its data,
 DerivedData and the Xcode, SwiftPM and cargo caches of that user. One build per lane (a lock), two lanes at once at most (two slots). The Mac side refuses to run as any user but the build user;
 it never reaches another account or the Photos library. `mac_build.sh --check-clean` prints `CLEAN` or `DIRTY ...` (exit 0 or 1): the gate row after a run.
-The scripts the lanes write must create simulators named with `$OP_SIM_PREFIX` and keep DerivedData in `$OP_DERIVED_DATA`, results in `$OP_RESULTS_DIR`, and nothing elsewhere.
+The scripts the lanes write must create simulators named with the simulator prefix the Mac build tool puts in its environment, keep DerivedData in the DerivedData folder it names, results in the results folder it names, and nothing elsewhere.
 Exit codes: the command's own; 90 lane already building, 91 no free slot, 92 wrong user, 93 not clean afterwards, 94 clone not unpacked, 124 timeout.
 Its offline test (a fake ssh and a fake `xcrun` that run the Mac side in a temporary home) covers: refusals, dry run, a good run, a failing command, timeout, interrupt, a busy lane, a stale lock, full slots,
 a lane beside a running one, a wrong user, and "Photos library untouched"; it was seen failing when the cleanup or the caller's trap was removed.

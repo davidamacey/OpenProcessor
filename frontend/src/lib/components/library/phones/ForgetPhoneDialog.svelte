@@ -1,17 +1,18 @@
 <script lang="ts">
   /** "Forget this phone": one question, the phone's name, and the server's refusal if it fails. */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
-  import type { PhoneDevice } from '$contracts/ts/libraryWire';
+  import type { PhoneDevice, PhoneScreenWords } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { forgetPhoneDevice } from '$lib/api_libraryPhones';
-  import { PHONE_WORDS } from './phoneWords';
 
   interface Props {
     device: PhoneDevice;
+    /** The served sentences of the page (`PhoneDevices.words`). */
+    words: PhoneScreenWords;
     onforgot: (device: PhoneDevice) => void;
     onclose: () => void;
   }
-  let { device, onforgot, onclose }: Props = $props();
+  let { device, words, onforgot, onclose }: Props = $props();
 
   let busy = $state(false);
   let failure = $state('');
@@ -40,7 +41,7 @@
   onconfirm={() => void forget()}
   oncancel={onclose}
 >
-  <p>{PHONE_WORDS.forgetBody}</p>
+  <p>{words.forget_body}</p>
   {#if failure}
     <p class="text-danger-text" role="alert" data-testid="forget-failure">{failure}</p>
   {/if}

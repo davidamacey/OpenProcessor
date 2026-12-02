@@ -9,16 +9,17 @@
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { PhoneConnect } from '$contracts/ts/libraryWire';
+  import type { PhoneConnect, PhoneScreenWords } from '$contracts/ts/libraryWire';
   import { getPhoneConnect } from '$lib/api_libraryPhones';
   import { qrDrawing } from '$lib/library/qrMatrix';
   import { toastStore } from '$stores/toast.svelte';
-  import { PHONE_WORDS } from './phoneWords';
 
   interface Props {
+    /** The served sentences of the page (`PhoneDevices.words`). */
+    words: PhoneScreenWords;
     onclose: () => void;
   }
-  let { onclose }: Props = $props();
+  let { words, onclose }: Props = $props();
 
   let connect = $state<PhoneConnect | null>(null);
   let failure = $state<unknown>(null);
@@ -67,7 +68,7 @@
   {:else if !connect || !drawing}
     <div data-testid="connect-loading"><Skeleton lines={4} /></div>
   {:else}
-    <p class="mb-3 text-body text-fg-2">{PHONE_WORDS.connectHelp}</p>
+    <p class="mb-3 text-body text-fg-2">{words.connect_help}</p>
     <div class="mx-auto mb-3 w-56 max-w-full rounded-card border border-line-strong p-2">
       <svg
         viewBox="-2 -2 {drawing.size + 4} {drawing.size + 4}"
@@ -100,7 +101,7 @@
         </dd>
       </div>
     </dl>
-    <p class="mb-3 text-meta text-fg-3">{PHONE_WORDS.connectCopyHelp}</p>
+    <p class="mb-3 text-meta text-fg-3">{words.connect_copy_help}</p>
   {/if}
   <div class="flex justify-end gap-2">
     {#if connect}

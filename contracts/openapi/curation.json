@@ -4174,6 +4174,70 @@
         "title": "Automations",
         "type": "object"
       },
+      "BackupCheckAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "state": "absent"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "BackupCheckAnswer",
+        "type": "object"
+      },
+      "BackupCheckRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/check``: which of these does the library hold. Planning only.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CheckItem"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "BackupCheckRequest",
+        "type": "object"
+      },
       "BakeoffComparison": {
         "properties": {
           "common_classes": {
@@ -8413,6 +8477,64 @@
           "keywords_read"
         ],
         "title": "CaptureWire",
+        "type": "object"
+      },
+      "CheckItem": {
+        "additionalProperties": false,
+        "description": "One asset the phone asks about: its own handle and the id it computed from the file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id"
+        ],
+        "title": "CheckItem",
+        "type": "object"
+      },
+      "CheckResult": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "state": "absent"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "state": {
+            "description": "`present` is a plan, never a proof: only verify allows a deletion.",
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "state"
+        ],
+        "title": "CheckResult",
         "type": "object"
       },
       "ChipAlternative": {
@@ -16297,6 +16419,126 @@
           "n_boxes"
         ],
         "title": "DetectorView",
+        "type": "object"
+      },
+      "DeviceReport": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/phone/devices/{device_id}``: what the app reports after a run.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0.0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "The switches the app reports.",
+            "maxProperties": 32,
+            "propertyNames": {
+              "maxLength": 40
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "waiting": {
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "backed_up",
+          "waiting",
+          "failed"
+        ],
+        "title": "DeviceReport",
         "type": "object"
       },
       "DirectUploadFileRequest": {
@@ -41309,6 +41551,413 @@
         "title": "PersonSubject",
         "type": "object"
       },
+      "PhoneConfig": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/config``: what the app needs after it is connected.",
+        "examples": [
+          {
+            "cache_cap_default_bytes": 2000000000,
+            "check_max_items": 1000,
+            "feed_kinds": [
+              "photo.v1",
+              "album.v1",
+              "album_member.v1"
+            ],
+            "page_size": 1000,
+            "refusals": {
+              "photo_withheld": "This photo is not available to phones."
+            },
+            "upload_base_url": "https://photos.example.org:4617/phone/v1/uploads/",
+            "upload_max_bytes": 419430400,
+            "verify_max_items": 500
+          }
+        ],
+        "properties": {
+          "cache_cap_default_bytes": {
+            "description": "The default cap of the phone's picture cache.",
+            "minimum": 0.0,
+            "title": "Cache Cap Default Bytes",
+            "type": "integer"
+          },
+          "check_max_items": {
+            "minimum": 1.0,
+            "title": "Check Max Items",
+            "type": "integer"
+          },
+          "feed_kinds": {
+            "items": {
+              "enum": [
+                "photo.v1",
+                "album.v1",
+                "album_member.v1"
+              ],
+              "type": "string"
+            },
+            "title": "Feed Kinds",
+            "type": "array"
+          },
+          "page_size": {
+            "description": "Marks of one kind in a page of the feed.",
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "refusals": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The served sentence of each refusal code the app shows.",
+            "title": "Refusals",
+            "type": "object"
+          },
+          "upload_base_url": {
+            "description": "Where the app sends uploads; never the request host.",
+            "title": "Upload Base Url",
+            "type": "string"
+          },
+          "upload_max_bytes": {
+            "minimum": 1.0,
+            "title": "Upload Max Bytes",
+            "type": "integer"
+          },
+          "verify_max_items": {
+            "minimum": 1.0,
+            "title": "Verify Max Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upload_base_url",
+          "upload_max_bytes",
+          "check_max_items",
+          "verify_max_items",
+          "feed_kinds",
+          "page_size",
+          "cache_cap_default_bytes",
+          "refusals"
+        ],
+        "title": "PhoneConfig",
+        "type": "object"
+      },
+      "PhoneConnect": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/connect``: what the web page draws as a QR code. No credential is in it.",
+        "examples": [
+          {
+            "library": "holiday",
+            "server_url": "https://photos.example.org"
+          }
+        ],
+        "properties": {
+          "library": {
+            "description": "The library slug.",
+            "title": "Library",
+            "type": "string"
+          },
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "library"
+        ],
+        "title": "PhoneConnect",
+        "type": "object"
+      },
+      "PhoneDevice": {
+        "additionalProperties": false,
+        "description": "One phone of the library, as the Phones page and the app list it.",
+        "examples": [
+          {
+            "app_version": "1.0.0",
+            "backed_up": 18240,
+            "created_at": "2026-11-01T08:00:00Z",
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "failed": 0,
+            "last_backup_at": "2026-11-30T21:40:11Z",
+            "last_seen_at": "2026-11-30T21:40:12Z",
+            "name": "Anna's iPhone",
+            "os_version": "18.2",
+            "platform": "ios",
+            "settings": {
+              "include_videos": true,
+              "upload_on_cellular": false
+            },
+            "state": "backed_up",
+            "state_label": "Backed up",
+            "waiting": 12
+          }
+        ],
+        "properties": {
+          "app_version": {
+            "title": "App Version",
+            "type": "string"
+          },
+          "backed_up": {
+            "minimum": 0.0,
+            "title": "Backed Up",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Backup At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "os_version": {
+            "title": "Os Version",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "settings": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "state": {
+            "enum": [
+              "backed_up",
+              "waiting",
+              "failing",
+              "not_seen"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "description": "Served words for the state, e.g. \"Not seen for 9 days\".",
+            "title": "State Label",
+            "type": "string"
+          },
+          "waiting": {
+            "minimum": 0.0,
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "device_id",
+          "name",
+          "platform",
+          "os_version",
+          "app_version",
+          "created_at",
+          "last_seen_at",
+          "last_backup_at",
+          "backed_up",
+          "waiting",
+          "failed",
+          "last_error",
+          "settings",
+          "state",
+          "state_label"
+        ],
+        "title": "PhoneDevice",
+        "type": "object"
+      },
+      "PhoneDevices": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/devices``, most recently seen first.",
+        "examples": [
+          {
+            "devices": [
+              {
+                "app_version": "1.0.0",
+                "backed_up": 18240,
+                "created_at": "2026-11-01T08:00:00Z",
+                "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+                "failed": 0,
+                "last_backup_at": "2026-11-30T21:40:11Z",
+                "last_seen_at": "2026-11-30T21:40:12Z",
+                "name": "Anna's iPhone",
+                "os_version": "18.2",
+                "platform": "ios",
+                "settings": {
+                  "include_videos": true,
+                  "upload_on_cellular": false
+                },
+                "state": "backed_up",
+                "state_label": "Backed up",
+                "waiting": 12
+              }
+            ],
+            "feed_lag_s": 0,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "words": {
+              "connect_copy_help": "Or type the address and library in the app",
+              "connect_help": "Open the Cropwright app on your iPhone and scan this code",
+              "forget_body": "This library stops backing up this phone and its key is ended. The photos already backed up stay in the library. To back up again, connect the phone again."
+            }
+          }
+        ],
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneDevice"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "feed_lag_s": {
+            "description": "Seconds the feed is held back by a transaction left open on the server; 0 when none.",
+            "minimum": 0.0,
+            "title": "Feed Lag S",
+            "type": "integer"
+          },
+          "feed_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when the feed is held back; else null.",
+            "title": "Feed Sentence"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "words": {
+            "$ref": "#/components/schemas/PhoneScreenWords"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "devices",
+          "words",
+          "feed_lag_s",
+          "feed_sentence"
+        ],
+        "title": "PhoneDevices",
+        "type": "object"
+      },
+      "PhoneScreenWords": {
+        "additionalProperties": false,
+        "description": "The sentences the Phones page and its two dialogs show beyond a phone's own state words (the page\ndecides none of them).",
+        "examples": [
+          {
+            "connect_copy_help": "Or type the address and library in the app",
+            "connect_help": "Open the Cropwright app on your iPhone and scan this code",
+            "forget_body": "This library stops backing up this phone and its key is ended. The photos already backed up stay in the library. To back up again, connect the phone again."
+          }
+        ],
+        "properties": {
+          "connect_copy_help": {
+            "description": "The line under the code, for typing it in the app.",
+            "title": "Connect Copy Help",
+            "type": "string"
+          },
+          "connect_help": {
+            "description": "The line above the connect code.",
+            "title": "Connect Help",
+            "type": "string"
+          },
+          "forget_body": {
+            "description": "What forgetting a phone does, shown in the forget question.",
+            "title": "Forget Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forget_body",
+          "connect_help",
+          "connect_copy_help"
+        ],
+        "title": "PhoneScreenWords",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -65772,6 +66421,138 @@
           "pending"
         ],
         "title": "VectorRefresh",
+        "type": "object"
+      },
+      "VerifyAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "ref": "9d2f6c0a41",
+                "result": "kept"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyOutcome"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "VerifyAnswer",
+        "type": "object"
+      },
+      "VerifyItem": {
+        "additionalProperties": false,
+        "description": "One asset whose copy the phone wants proved: the SHA-256 of its file.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "ref": "9d2f6c0a41",
+            "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Ref",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "image_id",
+          "sha256"
+        ],
+        "title": "VerifyItem",
+        "type": "object"
+      },
+      "VerifyOutcome": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "ref": "9d2f6c0a41",
+            "result": "kept"
+          }
+        ],
+        "properties": {
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "result": {
+            "description": "`kept`: held, the same bytes, the file is stored. `missing`: not in the library. `different`: held under this id with other bytes. `not_stored`: held, but not a copy to rely on: its file is not stored, or the photo is in the trash.",
+            "enum": [
+              "kept",
+              "missing",
+              "different",
+              "not_stored"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "result"
+        ],
+        "title": "VerifyOutcome",
+        "type": "object"
+      },
+      "VerifyRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/backup/verify``: prove the stored copies before the phone deletes anything.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "ref": "9d2f6c0a41",
+                "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VerifyItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "VerifyRequest",
         "type": "object"
       },
       "VerifyResult": {
@@ -97764,6 +98545,615 @@
         "tags": [
           "Curation",
           "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/backup/check": {
+      "post": {
+        "description": "Which of up to 1,000 files the library holds, by the content id the phone computed: `present` or\n`absent` for each, in the order asked. `present` is a plan, never a proof; only verify lets a phone\ndelete.",
+        "operationId": "post_backup_check_curation_projects__project__library_phone_backup_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCheckAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Backup Check",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/backup/verify": {
+      "post": {
+        "description": "Prove the stored copies of up to 500 files: `kept` only when the library holds the photo, its\nSHA-256 equals the phone's and the stored original is there; else `missing`, `different` or\n`not_stored`. 503 `image_engine_unavailable` when the front cannot be asked.",
+        "operationId": "post_backup_verify_curation_projects__project__library_phone_backup_verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Backup Verify",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/config": {
+      "get": {
+        "description": "What the app needs once it is connected: the upload address (from the server's settings, never the\nrequest's `Host`), the size limits, the feed kinds and page size, the default cache cap and the\nserved sentence of every refusal it may show.",
+        "operationId": "get_phone_config_curation_projects__project__library_phone_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Config",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/connect": {
+      "get": {
+        "description": "The server address and the library slug, the payload of the QR code the web page draws. It holds no\ncredential: the app connects through the sign-in flow.",
+        "operationId": "get_phone_connect_curation_projects__project__library_phone_connect_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneConnect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Connect",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/devices": {
+      "get": {
+        "description": "The phones of the library, most recently seen first, each with served words for its state, and\na served sentence while the feed is held back by a transaction left open on the server.",
+        "operationId": "get_phone_devices_curation_projects__project__library_phone_devices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Devices",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/devices/{device_id}": {
+      "delete": {
+        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.",
+        "operationId": "delete_phone_device_curation_projects__project__library_phone_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Phone Device",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      },
+      "put": {
+        "description": "A phone registers itself or reports after a run: its counts, switches and last error. Only the\nkey the phone connected with may write its row (404 `device_not_found` for any other).",
+        "operationId": "put_phone_device_curation_projects__project__library_phone_devices__device_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDevice"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Phone Device",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/members/{role}": {
+      "get": {
+        "description": "The photo's Live Photo clip (`motion`) or edited copy (`edited`) as stored, answering one `Range`,\nonly while the photo is in the phone's view.",
+        "operationId": "get_phone_member_curation_projects__project__library_phone_photos__image_id__members__role__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "motion",
+                "edited"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Member",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/original": {
+      "get": {
+        "description": "The stored original, byte for byte (never a re-encode), answering one `Range` (`206`, `416`), only\nwhile the photo is in the phone's view. A video plays from this route by byte ranges.",
+        "operationId": "get_phone_original_curation_projects__project__library_phone_photos__image_id__original_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Original",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/preview": {
+      "get": {
+        "description": "The photo's 1600 px preview (a video's poster), only while the photo is in the phone's view.",
+        "operationId": "get_phone_preview_curation_projects__project__library_phone_photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Preview",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/photos/{image_id}/thumbnail": {
+      "get": {
+        "description": "The photo's thumbnail (the library's own, written once and kept), only while the photo is in the\nphone's view.",
+        "operationId": "get_phone_thumbnail_curation_projects__project__library_phone_photos__image_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Longest edge of the thumbnail, in pixels.",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 256,
+              "description": "Longest edge of the thumbnail, in pixels.",
+              "maximum": 512,
+              "minimum": 32,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Thumbnail",
+        "tags": [
+          "Curation",
+          "Phone"
         ]
       }
     },
