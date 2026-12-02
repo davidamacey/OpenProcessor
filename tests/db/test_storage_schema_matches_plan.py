@@ -84,11 +84,7 @@ def test_every_foreign_key_of_a_new_table_is_covered_by_an_index_unless_it_point
         "  AND (x.indpred IS NULL OR pg_get_expr(x.indpred, x.indrelid) = '(' || a.attname || ' IS NOT NULL)'))",
         (sorted(plan.TABLES_NOW),),
     ).fetchall()
-    # ``users`` is a catalogue here as well: a person is never deleted (a deleted row is a tombstone), so the
-    # attribution keys that point at it are never scanned by a delete and need no index of their own
-    uncovered = sorted(
-        (t, c) for t, c, ref in rows if ref not in ('analysers', 'claim_kinds', 'users')
-    )
+    uncovered = sorted((t, c) for t, c, ref in rows if ref not in ('analysers', 'claim_kinds'))
     assert uncovered == []
 
 
