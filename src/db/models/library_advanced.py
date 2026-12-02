@@ -590,6 +590,7 @@ class IdentityTextPolicy(Base):
 
     __tablename__ = 'identity_text_policies'
     __table_args__ = (
+        fk_index('identity_text_policies', 'updated_by_user_key', partial=True),
         check('mode', in_list('mode', IDENTITY_TEXT_MODES)),
         check('raw_retention_days', 'raw_retention_days IS NULL OR raw_retention_days >= 1'),
     )

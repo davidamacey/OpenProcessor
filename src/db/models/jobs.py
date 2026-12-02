@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
+from src.db.models.storage_common import fk_index
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, Xid8, check, in_list
 from src.domain import job_states
 
@@ -53,6 +54,7 @@ _FINISHED = in_list('status', tuple(sorted(job_states.TERMINAL)))
 class Job(Base):
     __tablename__ = 'jobs'
     __table_args__ = (
+        fk_index('jobs', 'requested_by_user_key', partial=True),
         check('status', in_list('status', job_states.STATUSES)),
         check('max_attempts', 'max_attempts BETWEEN 1 AND 10'),
         check('pause_reason', in_list('pause_reason', PAUSE_REASONS)),

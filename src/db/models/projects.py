@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.accounts import user_key_column
+from src.db.models.storage_common import fk_index
 from src.db.types import NOW, UUIDV7, check, in_list
 
 
@@ -52,6 +53,7 @@ class ProjectSlug(Base):
 class Project(Base):
     __tablename__ = 'projects'
     __table_args__ = (
+        fk_index('projects', 'created_by_user_key', partial=True),
         check('status', in_list('status', PROJECT_STATUSES)),
         check('pre_delete_status', in_list('pre_delete_status', PRE_DELETE_STATUSES)),
         check('kind', in_list('kind', PROJECT_KINDS)),

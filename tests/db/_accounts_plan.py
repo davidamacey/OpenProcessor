@@ -23,14 +23,27 @@ UNIQUE_CONSTRAINTS = {
     'uq_auth_flows_token_sha256', 'uq_audit_events_id',
 }  # fmt: skip
 
+# the user delete (a foreign key to users): the referencing rows are found by the column (schema_0036/seams.py)
+USER_DELETE_INDEXES = {
+    'ix_projects_created_by_user_key', 'ix_jobs_requested_by_user_key', 'ix_claims_actor_user_key',
+    'ix_config_documents_updated_by_user_key', 'ix_assist_loop_runs_created_by_user_key',
+    'ix_assist_loop_reviews_reviewer_user_key', 'ix_identity_text_policies_updated_by_user_key',
+}  # fmt: skip
 # indexes with a WHERE (the statement each serves is in schema_0036/indexes.py)
 PARTIAL_INDEXES = {
-    'uq_users_email', 'uq_users_oidc', 'uq_users_owner', 'uq_project_members_owner',
-    'ix_user_sessions_user_seen', 'ix_api_keys_user_created', 'ix_api_keys_job',
-    'ix_users_delete_after', 'ix_api_keys_service_live', 'ix_api_keys_job_expiry',
+    'uq_users_email',
+    'uq_users_oidc',
+    'uq_users_owner',
+    'uq_project_members_owner',
+    'ix_user_sessions_user_seen',
+    'ix_api_keys_user_created',
+    'ix_api_keys_job',
+    'ix_users_delete_after',
+    'ix_api_keys_service_live',
+    'ix_api_keys_job_expiry',
     'ix_auth_flows_setup_user',  # A9: supersede a person's open setup links
     'ix_photo_state_locked',  # A13: the locked list of a library, on the timeline order
-}  # fmt: skip
+} | USER_DELETE_INDEXES
 PLAIN_INDEXES = {
     'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_audit_events_at',
     'ix_audit_events_subject', 'ix_audit_events_kind', 'ix_user_sessions_expires',

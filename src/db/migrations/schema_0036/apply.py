@@ -18,7 +18,7 @@ def upgrade_all() -> None:
     op.execute(functions.AUDIT_TRIGGER_SQL)
     for statement in (*indexes.UNIQUE_INDEXES, *indexes.INDEXES):
         op.execute(statement)
-    for statement in seams.upgrade_statements():
+    for statement in (*seams.upgrade_statements(), *seams.index_statements()):
         op.execute(statement)
     for statement in locked.PHOTO_STATE_STATEMENTS:
         op.execute(statement)
