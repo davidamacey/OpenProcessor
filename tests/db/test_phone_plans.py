@@ -54,6 +54,14 @@ S8_FLOOR = (
 )
 
 
+# --- lane L-UP: the device an upload names ---------------------------------------------------------------
+
+UP_DEVICE = (
+    'SELECT device_key, credential_ref FROM phone_devices '
+    'WHERE project_id = %(project)s AND device_id = %(device)s'
+)
+
+
 @pytest.fixture(scope='module')
 def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
     """A library of :data:`MARK_ROWS` marks (one in ten a tombstone), :data:`PHOTO_ROWS` photos and
@@ -144,3 +152,10 @@ def test_s8_the_prune_walks_the_tombstone_index_and_sets_the_floor_by_key(phone_
     assert 'Seq Scan on phone_sync_marks' not in prune, prune
     floor = _phone_plan(conn, project, S8_FLOOR, {'horizon': '9000'})
     assert 'Conflict Arbiter Indexes: pk_phone_sync_floors' in floor, floor
+
+
+def test_up_the_device_of_an_upload_is_found_by_its_wire_id_key(phone_seed) -> None:
+    conn, project, _device = phone_seed
+    found = _phone_plan(conn, project, UP_DEVICE, {'device': uuid.uuid4()})
+    assert 'uq_phone_devices_device_id' in found, found
+    assert 'Seq Scan on phone_devices' not in found, found
