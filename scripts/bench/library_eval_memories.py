@@ -80,7 +80,11 @@ has to catch those. The rules are made as
 the exclusion evaluation makes them (``exclude_identities``): every person the identity's own face of the truth
 file (``--truth-jsonl``) is linked to at least ``MIN_PERSON_FACES`` times gets a rule, so a person split in two is
 ruled twice and a bystander at the photo's centre never decides; the result reports per identity how its faces
-split (``identity_persons``). A manifest without the main face boxes is refused: re-run ``--prepare``.
+split (``identity_persons``). The main box of a photo is the face of its identity's verified reference
+(``identity_references.py``: a curated file, never a guess): ``--prepare`` needs ``--references``, an identity
+with no verified reference is refused by name (``identities_refused``, not excluded, not scored), and a manifest
+without the main face boxes or made without the references (``identity_references_review.py apply`` stamps an
+older one) is refused: re-run ``--prepare``.
 
 Then it saves the library's memories profile (``PUT {L}/memories_profiles/default``) with the most the model
 allows new memories per day and period memories, and the least ``selection.photos`` that lets the period
@@ -129,6 +133,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench import (
     exclusion_truth as et,
     exclusion_truth_sheets as sheets,
+    identity_references as refs,
     memories_placed_truth as pt,
 )
 from scripts.bench._eval_api import (
@@ -919,6 +924,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='the stored face extraction (default: <commons>/commons_faces.npz)',
     )
+    ap.add_argument(
+        '--references',
+        type=Path,
+        help='--prepare: the curated identity_references.json (identity_references_review.py)',
+    )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument(
         '--fill', type=Path, help='the COCO val2017 image folder (face-free fill photos)'
@@ -983,11 +993,28 @@ def print_rows(result: dict[str, Any]) -> None:
 
 
 def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
-    if not (args.commons and args.utility and args.fill and args.fill_annotations and args.work):
-        ap.error('--prepare needs --commons, --utility, --fill, --fill-annotations and --work')
+    if not (
+        args.commons
+        and args.utility
+        and args.fill
+        and args.fill_annotations
+        and args.work
+        and args.references
+    ):
+        ap.error(
+            '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
+        )
     faces = args.faces or args.commons / 'commons_faces.npz'
     if not faces.is_file():
         ap.error(f'--prepare needs the stored face extraction: {faces} is missing (pass --faces)')
+    try:
+        curated = refs.load(args.references)
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
+    records = photo_records(faces)
+    main_boxes, refused = refs.boxes_by_references(
+        faces, [{**r, 'path': r['file']} for r in records], curated
+    )
     try:
         manifest = prepare(
             args.commons,
@@ -998,7 +1025,7 @@ def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             args.series,
             args.seed,
             identity_eligibility(faces),
-            {r['file']: r['main_box'] for r in photo_records(faces)},
+            main_boxes,
         )
     except SampleTooSmallError as exc:
         print(f'not prepared: {exc}')
@@ -1006,12 +1033,15 @@ def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except BelowFramingSampleError as exc:
         print(f'not prepared: {exc}')
         return EXIT_BELOW_FRAMING_SAMPLE
+    refs.stamp(manifest, args.references, refused)
+    (args.work / 'manifest.json').write_text(json.dumps(manifest))
     print(
         json.dumps(
             {
                 'series': manifest['series'],
                 'photos': len(manifest['photos']),
                 'identities_dropped': manifest['identities_dropped'],
+                'identities_refused': refused,
             }
         )
     )
@@ -1019,10 +1049,20 @@ def _prepare_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     return 0
 
 
+def require_verified_references(manifest: dict[str, Any]) -> dict[str, str]:
+    """The identities refused for want of a verified reference; a manifest not made from the curated
+    references stops the run."""
+    try:
+        return refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        refuse(str(bad))
+
+
 def _suspects_step(ap: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     if not (args.work and args.faces and args.out):
         ap.error('--suspects needs --work, --faces (the stored face extraction) and --out')
     manifest = json.loads((args.work / 'manifest.json').read_text())
+    require_verified_references(manifest)
     found = sheets.faces_by_file(args.faces)
     faces = {p['file']: found.get(p['path'], []) for p in manifest['photos'] if p.get('path')}
     suspects = pt.read_suspects(args.work)
@@ -1066,6 +1106,7 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
     client = api or HttpApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     manifest = json.loads((args.work / 'manifest.json').read_text())
     require_main_boxes(manifest['photos'])
+    refused = require_verified_references(manifest)
     try:
         identity_truth = et.load_truth(
             args.truth_jsonl, manifest['photos'], lambda f: et.oriented_size(args.work / f)
@@ -1083,11 +1124,15 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
     if not args.score_only:
         group_people(client, JOB_TIMEOUT_SECONDS)
     persons, identity_persons, not_grouped = exclude(
-        client, manifest['photos'], JOB_TIMEOUT_SECONDS, identity_truth
+        client,
+        refs.without_refused(manifest['photos'], refused),
+        JOB_TIMEOUT_SECONDS,
+        identity_truth,
     )
     # An identity with no person is not excluded: its photos are ordinary photos for the rest of the run.
     photos = [
-        {**p, 'excluded': False} if p['identity'] in not_grouped else p for p in manifest['photos']
+        {**p, 'excluded': False} if p['identity'] in not_grouped else p
+        for p in refs.without_refused(manifest['photos'], refused)
     ]
     if not args.score_only:
         numbers, reach = profile_numbers(
@@ -1105,6 +1150,7 @@ def _run_step(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Writer
     result, code = score(client, photos, persons, truth)
     pt.write_suspects(args.work, [pt.Suspect(**s) for s in result['suspects']])
     result['identity_persons'] = identity_persons
+    result['identities_refused'] = refused
     result['identities_not_grouped'] = {who: identity_persons[who] for who in sorted(not_grouped)}
     scored = len(identity_persons) - len(not_grouped)
     result['excluded_identities_scored'] = scored

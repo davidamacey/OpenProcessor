@@ -1363,10 +1363,17 @@ product's own routes, for one image encoder at a time. It builds on the memories
 
 ```bash
 .venv/bin/python -I scripts/bench/library_eval_memories_life.py --prepare --work <dir> \
-  --commons <commons_faces> --utility <utility_photos> --fill <coco val2017> --fill-annotations <instances.json>
+  --commons <commons_faces> --utility <utility_photos> --fill <coco val2017> --fill-annotations <instances.json> \
+  --references <identity_references.json>
 .venv/bin/python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
   --ingest-root <path of the work folder as the API sees it> --row all
 ```
+
+The kit maps each excluded Commons identity to its person by a reference face that a person or a judge has checked,
+never by a guess: `--references` is the curated `identity_references.json`
+(`scripts/bench/identity_references_review.py` makes review sheets of the proposed faces, validates the judged
+sheets into the file and stamps an older work folder with `apply`). An identity with no verified reference is
+refused by name (`identities_refused`), is not excluded and is not scored.
 
 `--bars` prints every bar before anything is scored. The rows are `albums` (an album of an entry holds the entry's
 eligible photos and nothing foreign; `--window plain` scores the same albums against the entry's own window),

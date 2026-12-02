@@ -6,14 +6,14 @@
     # year, edge photos and five utility photos a person adds by hand
     python -I scripts/bench/library_eval_memories_life.py --prepare --work <dir> \
         --commons <commons_faces dir> --utility <utility_photos dir> \
-        --fill <coco val2017 images> --fill-annotations <instances_val2017.json> [--series 45] [--seed 0]
+        --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
+        --references <identity_references.json> [--series 45] [--seed 0]
 
     # one project per image encoder (PE, MobileCLIP): every row through the product's own routes
     python -I scripts/bench/library_eval_memories_life.py --project <slug> --work <dir> \
         [--api http://localhost:4603] --ingest-root <path of --work seen by the API> \
         [--row albums|late|named|twins|rediscover|leaks|all] [--window default|plain] \
-        --truth-jsonl <identity truth of the photos> [--placed-truth <validated truth file>] \
-        [--faces <commons_faces.npz>]
+        --truth-jsonl <identity truth of the photos> [--placed-truth <validated truth file>]
 
 Rows (chapter file ``8_memories.md`` section 5), each with its bar registered below before anything is scored:
 
@@ -25,9 +25,11 @@ Rows (chapter file ``8_memories.md`` section 5), each with its bar registered be
     leaks       no excluded identity and no utility photo in anything the product makes, except what a person added
 
 The exclusion rules come from the identity truth (``--truth-jsonl``: the identity's own face box decides the
-person). ``--faces`` at scoring maps each named identity (``name_people``) to its person by the face most of its
-photos hold (``memories_placed_truth.identity_main_boxes``), not by the face nearest the photo's centre; without
-it the manifest's centre-face boxes are used and the run says so (``identity_to_person``).
+person). Each named identity (``name_people``) maps to its person by its verified reference face
+(``identity_references.py``: a curated file, never a guess). The work folder must be made from it
+(``library_eval_memories.py --prepare --references``, or ``identity_references_review.py apply`` on an older folder,
+which also rewrites the life manifest's boxes); a manifest without the stamp is refused with exit 8, and an
+identity with no verified reference is not excluded, so its rows are not scored.
 
 The leak rows (``rediscover``, ``leaks``) follow chapter 5's verified-truth design (``memories_placed_truth``): a placed
 photo of an excluded identity or with a utility label is only a SUSPECT, and it is a leak when ``--placed-truth <file>``
@@ -1031,36 +1033,13 @@ def score_row(name: str, run: Run) -> list[dict[str, Any]]:
     return scored
 
 
-def identity_boxes(args: argparse.Namespace) -> dict[str, list[float] | None] | None:
-    """The identities' own face boxes by reference (``pt.identity_main_boxes``) when ``--faces`` names the stored
-    extraction; None keeps the manifest's centre-face boxes, which map an identity to the wrong person when a
-    bystander sits at the centre of most of its photos."""
-    if args.faces is None:
-        return None
-    if not args.faces.is_file():
-        refuse(f'--faces {args.faces} is not a file: the identities cannot be mapped to people')
-    photos = json.loads((args.work / LIFE_MANIFEST).read_text())['photos']
-    return pt.identity_main_boxes(args.faces, photos)
-
-
 def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
     truth = load_truth(args.placed_truth)
     identity_truth = load_identity_truth(args)
     client = api or LifeApi(args.api, args.project, headers=api_auth.headers_for(args.api, args))
     print(json.dumps(registered()))
-    boxes = identity_boxes(args)
-    print(
-        json.dumps(
-            {'identity_to_person': 'reference_faces' if boxes is not None else 'centre_face'}
-        )
-    )
     run = prepare_run(
-        client,
-        args.work,
-        args.ingest_root or str(args.work),
-        HOURS[args.window],
-        identity_truth,
-        boxes,
+        client, args.work, args.ingest_root or str(args.work), HOURS[args.window], identity_truth
     )
     run.truth = truth
     rows: list[dict[str, Any]] = []

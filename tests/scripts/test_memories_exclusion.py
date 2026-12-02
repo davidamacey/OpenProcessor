@@ -11,6 +11,7 @@ from PIL import Image
 from scripts.bench import _eval_api as ea, library_eval_memories as mem, memories_placed_truth as pt
 from scripts.bench._eval_stats import wilson
 from scripts.bench.exclusion_truth import Truth
+from tests.scripts.identity_reference_fakes import stamped
 from tests.scripts.test_memories_eval import MAIN_BOX, Library
 
 
@@ -227,7 +228,7 @@ def _run_crowd(tmp_path: Path, grouped: int, leak_image: str | None, *extra: str
             {'image_id': f'o{n}', 'file': f'o{n}.jpg', 'identity': None, 'excluded': False,
              'main_box': None, 'kind': 'face', 'series': 0}
         )  # fmt: skip
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     placed = [f'o{n}' for n in range(500)] + [f'x{k}_0' for k in range(grouped, 36)]
     if leak_image:
         placed.append(leak_image)
@@ -260,7 +261,7 @@ def test_a_scoring_run_without_the_identity_truth_file_is_refused_before_the_api
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     photos, details = _crowd(36, 30, per=4)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({}, details)
     with pytest.raises(SystemExit) as stopped:
         mem.main(['--project', 'p', '--work', str(tmp_path)], api=api)
@@ -273,7 +274,7 @@ def test_a_truth_file_that_does_not_cover_the_manifest_stops_the_run_before_the_
     tmp_path: Path,
 ) -> None:
     photos, details = _crowd(36, 30, per=4)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     truth = _truth_jsonl(tmp_path, photos[:-1])  # the last photo has no line
     api = Library({}, details)
     with pytest.raises(SystemExit) as stopped:
@@ -284,7 +285,7 @@ def test_a_truth_file_that_does_not_cover_the_manifest_stops_the_run_before_the_
 
 def test_a_rerun_in_the_same_project_writes_no_second_rule(tmp_path: Path) -> None:
     photos, details = _crowd(36, 36, per=4)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     truth = _truth_jsonl(tmp_path, photos)
     api = Library({'m': []}, details)
     argv = ['--project', 'p', '--work', str(tmp_path), '--truth-jsonl', str(truth), '--score-only']
@@ -335,7 +336,7 @@ def test_scoring_alone_reads_the_memories_without_grouping_profile_or_builds(
 ) -> None:
     truth = _truth_file(tmp_path / 'truth.jsonl', 'face')
     photos, details = _crowd(36, 30, per=4)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({'m': ['x3_3']}, details)
     code = mem.main(
         [
@@ -353,7 +354,7 @@ def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no
     tmp_path: Path,
 ) -> None:
     photos = _identity_photos(1)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({}, {'f0': {'faces': []}})
     truth = _truth_jsonl(tmp_path, photos)
     with pytest.raises(SystemExit) as stopped:
@@ -364,7 +365,7 @@ def test_the_run_groups_the_people_first_and_refuses_when_an_excluded_one_has_no
 
 def test_a_manifest_written_before_main_boxes_is_refused(tmp_path: Path) -> None:
     old = [{k: v for k, v in p.items() if k != 'main_box'} for p in _identity_photos(3)]
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': old}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(old)))
     api = Library({}, _held_by_p9())
     truth = _truth_jsonl(tmp_path, old)
     with pytest.raises(SystemExit) as stopped:
@@ -377,7 +378,7 @@ def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     photos, details = _crowd(mem.MIN_EXCLUDED_SCORED, mem.MIN_EXCLUDED_SCORED)
-    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos)))
     api = Library({}, details)
     truth = _truth_jsonl(tmp_path, photos)
     argv = ['--project', 'p', '--work', str(tmp_path), '--truth-jsonl', str(truth)]
@@ -391,3 +392,36 @@ def test_the_profile_is_saved_after_the_exclusions_and_before_the_builds(
         '/library/memories/build',
     ]
     assert [path for path, _ in api.puts] == ['/memories_profiles/default']
+
+
+# ------------------------------------------------------------------ verified references
+
+
+def test_a_manifest_not_made_from_verified_references_is_refused_before_any_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos, details = _crowd(36, 36, per=4)
+    (tmp_path / 'manifest.json').write_text(json.dumps({'photos': photos}))
+    truth = _truth_jsonl(tmp_path, photos)
+    api = Library({}, details)
+    with pytest.raises(SystemExit) as stopped:
+        mem.main(['--project', 'p', '--work', str(tmp_path), '--truth-jsonl', str(truth)], api=api)
+    assert stopped.value.code == ea.EXIT_PRECONDITION
+    assert 'verified references' in capsys.readouterr().err
+    assert api.posts == []
+
+
+def test_an_identity_with_no_verified_reference_is_not_excluded_not_scored_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos, details = _crowd(36, 36, per=4)
+    refused = {'id0': 'no verified reference for id0', 'id1': 'not shown: buildings only'}
+    (tmp_path / 'manifest.json').write_text(json.dumps(stamped(photos, refused)))
+    truth = _truth_jsonl(tmp_path, photos)
+    api = Library({'m': [f'x5_{i}' for i in range(4)]}, details)
+    argv = ['--project', 'p', '--work', str(tmp_path), '--truth-jsonl', str(truth), '--score-only']
+    mem.main(argv, api=api)
+    printed = capsys.readouterr().out
+    assert len(api.rules) == 34
+    assert '"identities_refused": {"id0": "no verified reference for id0"' in printed
+    assert '"excluded_identities_scored": 34' in printed
