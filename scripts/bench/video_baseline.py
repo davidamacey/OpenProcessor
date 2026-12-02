@@ -1,10 +1,13 @@
 """MS14: the baseline the video engine's speed bars are ratios to (chapter 14).
 
-Three measurements on this host in one quiet window, three repetitions each:
+Four measurements on this host in one quiet window, three repetitions each:
 
 * the photo engine's ingest-plan rate (``op-fe-loadgen engine`` at 32 photos in flight on
   ``coco_bench_2000``, the row of the native-engine comparison);
 * ffmpeg's NVDEC decode-only rate per codec class of set V, all frames and key frames only;
+* the same decode with **all NVDEC engines of one card at once**: ``NVDEC_ENGINES_PER_CARD`` ffmpeg
+  processes on the card, the aggregate frames per second (the A6000 has two engines; this is the ceiling the
+  video engine's share bar reads, per codec class and card);
 * today's transcode speed on three files (the product's own argument list, ``hls_argv``).
 
 Run by the coordinator under ``oplock.sh exclusive`` on GPU 2, never by a lane. Every ffmpeg run is
@@ -41,6 +44,8 @@ LOAD_VOID_ABOVE: Final = 24.0
 REPETITIONS: Final = 3
 IN_FLIGHT: Final = 32
 PHOTO_SET: Final = 'coco_bench_2000'
+NVDEC_ENGINES_PER_CARD: Final = 2
+FORBIDDEN_GPU: Final = 1
 DECODE_TIMEOUT_S: Final = 900.0
 LOADGEN_TIMEOUT_S: Final = 600.0
 #: The default log level keeps the stats line and the ``bench:`` lines on stderr.
@@ -86,6 +91,25 @@ def decode_argv(binary: str, src: Path, *, key_only: bool) -> list[str]:
         '-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda',
         *skip, '-i', str(src), '-f', 'null', '-',
     ]  # fmt: skip
+
+
+def parallel_decode_runs(
+    binary: str, src: Path, gpu: int, *, processes: int = NVDEC_ENGINES_PER_CARD
+) -> list[tuple[dict[str, str], list[str]]]:
+    """One ``(env, argv)`` per process: ``processes`` identical all-frame decodes pinned to one card.
+
+    The card is chosen with ``CUDA_VISIBLE_DEVICES``, so every process sees it as device 0 and the
+    driver spreads them over the card's NVDEC engines.
+
+    Raises:
+        ValueError: the card is GPU 1 (never used on this host), or ``processes`` is below one.
+    """
+    if gpu == FORBIDDEN_GPU:
+        raise ValueError(f'GPU {FORBIDDEN_GPU} is never used for this measurement')
+    if processes < 1:
+        raise ValueError('at least one process')
+    env = {'CUDA_VISIBLE_DEVICES': str(gpu)}
+    return [(dict(env), decode_argv(binary, src, key_only=False)) for _ in range(processes)]
 
 
 def transcode_argv(binary: str, facts: VideoFacts, src: Path, out_dir: Path) -> list[str]:
@@ -142,6 +166,44 @@ def run_ffmpeg(argv: list[str], timeout_s: float = DECODE_TIMEOUT_S) -> FfmpegRu
     if done.returncode:
         raise RuntimeError(f'ffmpeg exited {done.returncode}: {done.stderr[-300:]}')
     return parse_ffmpeg(done.stderr)
+
+
+def run_parallel(
+    runs: list[tuple[dict[str, str], list[str]]], timeout_s: float = DECODE_TIMEOUT_S
+) -> float:
+    """Start every command at once; the aggregate frames per second: all frames over the longest wall time.
+
+    Raises:
+        RuntimeError: a process exited non-zero (the others are waited for first, none is left running).
+        subprocess.TimeoutExpired: a process outlived ``timeout_s`` (all are killed, then it is raised).
+    """
+    procs = [
+        subprocess.Popen(  # nosec B603  fixed argv, no shell
+            argv,
+            env={**os.environ, **extra},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for extra, argv in runs
+    ]
+    started = time.monotonic()
+    results: list[tuple[int, str]] = []
+    try:
+        for proc in procs:
+            _, err = proc.communicate(timeout=max(1.0, timeout_s - (time.monotonic() - started)))
+            results.append((proc.returncode, err))
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+    for code, err in results:
+        if code:
+            raise RuntimeError(f'ffmpeg exited {code}: {err[-300:]}')
+    parsed = [parse_ffmpeg(err) for _, err in results]
+    return sum(r.frames for r in parsed) / max(r.wall_s for r in parsed)
 
 
 def ffmpeg_version(binary: str) -> str:
@@ -203,6 +265,13 @@ def ledger_line(report: dict[str, Any]) -> str:
     for path, speed in report['transcode'].items():
         voids += speed['void']
         parts.append(f'transcode {Path(path).name} {speed["median"]}x;')
+    for name, clips in report.get('decode_parallel', {}).items():
+        for path, cards in clips.items():
+            for gpu, row in cards.items():
+                voids += row['void']
+                parts.append(
+                    f'{name} {Path(path).name} gpu {gpu} x{NVDEC_ENGINES_PER_CARD} {row["median"]} frames/s;'
+                )
     parts.append(f'{voids} void run(s).')
     return ' '.join(parts)
 
@@ -218,6 +287,11 @@ def _decode(binary: str, src: Path, *, key_only: bool) -> dict[str, Any]:
         return run.frames / run.wall_s
 
     return _repeat(rate)
+
+
+def _decode_parallel(binary: str, src: Path, gpu: int) -> dict[str, Any]:
+    runs = parallel_decode_runs(binary, src, gpu)
+    return _repeat(lambda: run_parallel(runs))
 
 
 def _transcode(binary: str, facts: VideoFacts, src: Path, workdir: Path) -> dict[str, Any]:
@@ -256,6 +330,9 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument('--list', type=Path, required=True, help=f'the photo list of {PHOTO_SET}')
     p.add_argument('--plan-file', type=Path, required=True, help='the ingest plan JSON')
     p.add_argument('--gpu-bus-id', required=True)
+    p.add_argument('--parallel-gpu', action='append', default=[], type=int, metavar='N',
+                   help=f'also decode every --clip with {NVDEC_ENGINES_PER_CARD} processes at once on card N '
+                        '(repeat per card; never 1)')  # fmt: skip
     p.add_argument('--workdir', type=Path, required=True, help='scratch folder (transcode output)')
     p.add_argument(
         '--out', type=Path, default=Path('artifacts_local/reports/ch14/ms14_baseline.json')
@@ -273,12 +350,20 @@ def _dry_run(
     for _, src in clips:
         rows += [decode_argv(args.ffmpeg, src, key_only=k) for k in (False, True)]
     rows += [transcode_argv(args.ffmpeg, f, src, args.workdir / 'hls') for src, f in files]
+    for _, src in clips:
+        for gpu in args.parallel_gpu:
+            rows += [
+                [f'{k}={v}' for k, v in env.items()] + argv
+                for env, argv in parallel_decode_runs(args.ffmpeg, src, gpu)
+            ]
     for argv in rows:
         print(' '.join(argv))
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if FORBIDDEN_GPU in args.parallel_gpu:
+        raise SystemExit(f'--parallel-gpu: GPU {FORBIDDEN_GPU} is never used on this host')
     clips = [clip_spec(text) for text in args.clip]
     files = read_transcode_facts(args.transcode_facts)
     if args.dry_run:
@@ -291,6 +376,7 @@ def main(argv: list[str] | None = None) -> int:
         'host': {'load_avg': os.getloadavg(), 'cpus': os.cpu_count(), 'io_pressure_us': pressure_io()},
         'photo': _photo(args, args.workdir / 'loadgen.jsonl'),
         'decode': {},
+        'decode_parallel': {},
         'transcode': {},
     }  # fmt: skip
     for name, src in clips:
@@ -298,6 +384,11 @@ def main(argv: list[str] | None = None) -> int:
             'all': _decode(args.ffmpeg, src, key_only=False),
             'key': _decode(args.ffmpeg, src, key_only=True),
         }
+    for name, src in clips:
+        for gpu in args.parallel_gpu:
+            report['decode_parallel'].setdefault(name, {}).setdefault(str(src), {})[str(gpu)] = (
+                _decode_parallel(args.ffmpeg, src, gpu)
+            )
     for src, facts in files:
         report['transcode'][str(src)] = {
             **_transcode(args.ffmpeg, facts, src, args.workdir),
