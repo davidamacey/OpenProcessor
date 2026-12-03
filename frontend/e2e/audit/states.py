@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import account_views
+import admin_views
 import backup_views
 import baseline
 import browse_views
@@ -1443,6 +1444,7 @@ def all_views() -> list[View]:
         + running_views.build()
         + prints_views.build()
         + backup_views.build()
+        + admin_views.build()
         + account_views.build()
     )
 
