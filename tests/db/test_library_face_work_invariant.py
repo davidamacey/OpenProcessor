@@ -1,7 +1,9 @@
-"""Every path that adds a photo to a library writes its two face ledger rows in the same transaction
-(INTERFACE section 7, the M7 ruling), so the hidden set of a person rule names every photo not yet
-checked for faces through the open rows of the ledger and never reads the library for a missing
-one. The paths are pinned offline by ``tests/library/test_library_photo_writers.py``:
+"""Every path that adds a photo to a library writes its face ledger rows in the same transaction
+(INTERFACE section 7, the M7 ruling as amended for videos): a still gets ``face_detector`` and
+``face_grouping``, a video gets ``face_detector`` and its ``face_grouping`` row when its analysis
+finishes, so the hidden set of a person rule names every photo not yet checked for faces through the
+open rows of the ledger and never reads the library for a missing one. The paths are pinned offline by
+``tests/library/test_library_photo_writers.py``:
 
 - library ingest (``commit_group`` -> ``store_new_photos``), with and without the engine's library
   answer;
@@ -58,9 +60,11 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 DETECTOR = ('det-a', '1')
 CONTEXT = FoldContext(FoldSettings(DETECTOR[0], DEFAULT_PRECEDENCE), lambda _readings: None)
 
-# The photos of the library missing either face row (the primary key of analysis_ledger per photo).
+# The stills of the library missing either face row (the primary key of analysis_ledger per photo); a video
+# has only its detector row until its analysis finishes.
 _MISSING = text(
-    'SELECT count(*) FROM photos p WHERE p.project_id = :p AND (SELECT count(*) FROM analysis_ledger l '
+    "SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.media_kind = 'photo' "
+    'AND (SELECT count(*) FROM analysis_ledger l '
     "WHERE l.photo_key = p.photo_key AND l.kind IN ('face_detector', 'face_grouping')) < 2"
 )
 _ROWS = text(
@@ -201,11 +205,12 @@ def test_no_write_path_leaves_a_library_photo_without_its_face_rows(library: Any
     assert (photos, missing) == (2, 0)
 
 
-def test_a_registered_video_leaves_both_face_rows_and_its_analysis_row_pending(
+def test_a_registered_video_leaves_its_detector_and_analysis_rows_pending_and_no_grouping_row(
     library: Any,
 ) -> None:
     """The registration of a video goes through the same insert: the video is a library photo of kind
-    ``video`` with a state of that kind, its facts, its capture row and its ledger rows ``pending``."""
+    ``video`` with a state of that kind, its facts, its capture row, and ``face_detector`` and ``video_analysis``
+    ledger rows ``pending``; its ``face_grouping`` row comes when its analysis finishes (D-F2-2)."""
     from datetime import UTC, datetime
 
     from src.db.repos.library_videos import NewVideo
@@ -249,7 +254,6 @@ def test_a_registered_video_leaves_both_face_rows_and_its_analysis_row_pending(
     )
     assert [(k, s) for k, s in states if k != 'capture_parser'] == [
         ('face_detector', 'pending'),
-        ('face_grouping', 'pending'),
         ('video_analysis', 'pending'),
     ]
     [(kind, state_kind, facts)] = asyncio.run(
@@ -263,3 +267,52 @@ def test_a_registered_video_leaves_both_face_rows_and_its_analysis_row_pending(
         )
     )
     assert (kind, state_kind, facts) == ('video', 'video', 1)
+
+
+def test_an_unanalysed_video_is_still_refused_by_a_person_rule_and_is_no_missing_still(
+    library: Any,
+) -> None:
+    """The fail-closed half of the video rule: with no grouping row, the video's open ``face_detector`` row
+    keeps the fail-closed test (``unprocessed()``) true, and ``_MISSING`` is about stills only."""
+    from datetime import UTC, datetime
+
+    from src.db.queries.item_filter.scope import Binder
+    from src.db.queries.library_filter.exclusions import ExclusionSql
+    from src.db.queries.library_filter.objects import LibraryScope
+    from src.db.repos.library_videos import NewVideo
+    from src.domain.capture_metadata import CaptureMetadata
+    from src.services.library.video.register import VideoToRegister, register_videos
+
+    content = ContentRef.of_bytes(b'face-work-clip-closed')
+    row = NewVideo(
+        content_key='source/media/closed.mp4', path='source/media/closed.mp4', size_bytes=content.size,
+        duration_s=5.0, codec='avc1', width=1280, height=720, capture=None, has_track=False,
+        start_utc=datetime(2023, 10, 10, tzinfo=UTC), end_utc=None, container='mov',
+        codec_string='avc1.640028', audio_codec=None, bit_depth=8, transfer=None,
+        frame_rate=30.0, rotation_deg=0, tracks_reader='t',
+    )  # fmt: skip
+
+    async def _register() -> None:
+        async with async_session_factory()() as session, project_tx(session, library.record.id):
+            await register_videos(
+                session,
+                library.record.id,
+                library.record.lock_key or 0,
+                [
+                    VideoToRegister(
+                        row.path, '/m/closed.mp4', row, CaptureMetadata(exif_status='ok'), content
+                    )
+                ],
+                source='test',
+                policy='store',
+            )
+
+    asyncio.run(_register())
+    unprocessed = ExclusionSql(LibraryScope(project_id=library.record.id), Binder()).unprocessed()
+    refused_sql = text(
+        'SELECT count(*) FROM photo_state s WHERE s.project_id = :p AND ' + unprocessed
+    )  # nosec B608  constant fragment
+    [(refused,)] = asyncio.run(_read(refused_sql, library.record.id))
+    assert refused == 1
+    [(missing,)] = asyncio.run(_read(_MISSING, library.record.id))
+    assert missing == 0

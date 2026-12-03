@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -19,6 +20,7 @@ from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.core.exceptions import RequestRejectedError
 from src.db.models.analysis import ANALYSER_KINDS
+from src.db.repos import library_stage_runs
 from src.db.session import async_session_factory
 from src.domain import queue_words as words
 from src.schemas.curation.library_running import StageRunRequest
@@ -622,3 +624,38 @@ async def test_the_people_count_after_a_run_is_the_rows_the_job_leaves(env) -> N
         s for s in (await call(service.read_queues, project)).stages if s.stage == 'people'
     )
     assert after.n_missing == 0  # the failed row stays failed and is not counted as waiting
+
+
+class _Rows:
+    def __init__(self, rows: list[SimpleNamespace], scalar: int = 0) -> None:
+        self._rows, self._scalar = rows, scalar
+
+    def __iter__(self) -> object:
+        return iter(self._rows)
+
+    def scalar_one(self) -> int:
+        return self._scalar
+
+
+class _StageSession:
+    """Answers the grouped open-rows read, then the video count (the two statements ``open_counts`` sends)."""
+
+    def __init__(self, open_rows: list[SimpleNamespace], videos: int) -> None:
+        self._answers = [_Rows(open_rows), _Rows([], videos)]
+
+    def execute(self, _statement: object, _params: object) -> _Rows:
+        return self._answers.pop(0)
+
+
+def test_the_people_stage_counts_a_video_waiting_for_its_faces_once() -> None:
+    rows = [SimpleNamespace(kind='face_grouping', state='pending', n=3)]
+    session: Any = _StageSession(rows, 4)
+    counts = library_stage_runs.open_counts(session, uuid.uuid4(), ['geocoder', 'face_grouping'])
+    assert counts[('face_grouping', 'pending')] == 7
+
+
+def test_a_stage_without_the_people_kind_reads_no_video_count() -> None:
+    rows = [SimpleNamespace(kind='geocoder', state='pending', n=2)]
+    session: Any = _StageSession(rows, 9)
+    counts = library_stage_runs.open_counts(session, uuid.uuid4(), ['geocoder'])
+    assert counts == {('geocoder', 'pending'): 2}

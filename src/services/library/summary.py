@@ -32,7 +32,8 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import FilterScope
 
 #: Coverage key -> the ledger kind that counts it. A key is served only for a kind whose row every
-#: photo of a library gets at ingest (``INTERFACE.md`` 3.4).
+#: photo of a library gets at ingest (``INTERFACE.md`` 3.4); a video's ``face_grouping`` row comes when its
+#: analysis finishes, so its people count adds the videos still waiting for their faces.
 COVERAGE_KINDS: Final[dict[str, str]] = {'faces': 'face_detector', 'people': 'face_grouping'}
 
 
@@ -108,8 +109,9 @@ async def library_summary(session: AsyncSession, scope: FilterScope) -> LibraryS
     videos, tracks = await _videos_and_tracks(session, scope)
     open_rows = await reads.open_ledger_counts(session, project, sorted(COVERAGE_KINDS.values()))
     coverage: dict[str, CoverageCount] = {}
+    unanalysed = await reads.videos_waiting_for_faces(session, project)
     for key, kind in COVERAGE_KINDS.items():
-        pending = open_rows.get((kind, 'pending'), 0)
+        pending = open_rows.get((kind, 'pending'), 0) + (unanalysed if key == 'people' else 0)
         failed = open_rows.get((kind, 'failed'), 0)
         coverage[key] = CoverageCount(
             done=max(stored - pending - failed, 0), pending=pending, failed=failed

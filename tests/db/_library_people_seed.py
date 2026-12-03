@@ -7,7 +7,9 @@ machine edges, a person's confirm and reject claims, names, merges and a running
 
 :func:`seed_people` is the plan tests' library: 100,000 faces (one per photo) with ``face_state`` and
 edges, 2,000 persons with ten reference faces each, a ``face_grouping`` ledger row on every photo
-(one in a hundred ``pending``) and more than a million ``done`` rows of other kinds, beside another
+(one in a hundred ``pending``), 50,000 registered videos not analysed yet (a ``face_detector`` row ``pending``
+and no grouping row) and 200 analysed ones (a grouping row ``pending``, half with their face tracks) and more
+than a million ``done`` rows of other kinds, beside another
 project of 200,000 photos with faces, states, edges and ledger rows of its own; the library's face
 vector table (the product's DDL, one 512-wide vector per face) and finished erasures of both
 projects beside one running forget; one ``INSERT ... SELECT`` per kind of row, then ``ANALYZE``; no
@@ -279,6 +281,10 @@ PERSONS = 2_000
 REFERENCE_FACES = 10
 PENDING_EVERY = 100
 NEIGHBOUR_PHOTOS = 200_000
+VIDEO_BACKLOG = 50_000
+"""Registered videos not analysed yet: a ``face_detector`` row ``pending`` and no ``face_grouping`` row."""
+ANALYSED_VIDEOS = 200
+"""Videos whose analysis finished: a ``face_grouping`` row ``pending``, half with their face tracks made."""
 OTHER_KINDS = ('detector', 'encoder', 'face_detector', 'text_reader', 'capture_parser')
 
 
@@ -381,6 +387,48 @@ def _ledger(conn: Any, project: uuid.UUID, ids: dict[str, int], kinds: Sequence[
         )
 
 
+def _videos(conn: Any, project: uuid.UUID, ids: dict[str, int]) -> None:
+    """The library's videos: :data:`VIDEO_BACKLOG` registered and unanalysed, then :data:`ANALYSED_VIDEOS` at the
+    highest keys (the people work list's window), each with a grouping row and one in two with its tracks."""
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source, media_kind) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), "
+        "'hex'), 'v/' || n, 10, 640, 480, 1, 'gpu', 'test', 'video' FROM generate_series(1, %s) AS n "
+        'ORDER BY n',
+        (project, VIDEO_BACKLOG + ANALYSED_VIDEOS),
+    )
+    numbered = (
+        'SELECT photo_key, project_id, row_number() OVER (ORDER BY photo_key) AS rn FROM photos '
+        "WHERE project_id = %(p)s AND media_kind = 'video'"
+    )
+    args = {
+        'p': project,
+        'detector': ids['detector'],
+        'grouping': ids['face_grouping'],
+        'n': VIDEO_BACKLOG,
+    }
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        "SELECT photo_key, project_id, 'face_detector', %(detector)s, "
+        f"CASE WHEN rn > %(n)s THEN 'done' ELSE 'pending' END FROM ({numbered}) v ORDER BY photo_key",
+        args,
+    )
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        f"SELECT photo_key, project_id, 'face_grouping', %(grouping)s, 'pending' FROM ({numbered}) v "
+        'WHERE rn > %(n)s ORDER BY photo_key',
+        args,
+    )
+    conn.execute(
+        'INSERT INTO video_face_tracks (project_id, photo_key, track_no, start_s, end_s, '
+        'exemplar_face_key, n_faces) SELECT v.project_id, v.photo_key, 1, 0, 2, f.face_key, 1 '
+        f'FROM ({numbered}) v JOIN (SELECT face_key, row_number() OVER (ORDER BY face_key) AS fr FROM '
+        '(SELECT face_key FROM faces WHERE project_id = %(p)s ORDER BY face_key LIMIT 300) q) f '
+        'ON f.fr = v.rn - %(n)s WHERE v.rn > %(n)s AND v.rn %% 2 = 0 ORDER BY v.photo_key',
+        args,
+    )
+
+
 def _face_vectors(conn: Any, project: uuid.UUID, app_role: str) -> str:
     """The library's face vector table, made by the product's DDL, one vector per face."""
     from src.db import vector_ddl
@@ -434,6 +482,7 @@ def seed_people(conn: Any, *, app_role: str) -> PeopleSeed:
         _faces_and_people(conn, p, ids, persons)
     _ledger(conn, project, ids, OTHER_KINDS)
     _ledger(conn, other, ids, OTHER_KINDS[:3])
+    _videos(conn, project, ids)
     table = _face_vectors(conn, project, app_role)
     first_person = conn.execute(
         "SELECT min(entity_key) FROM entities WHERE project_id = %s AND kind = 'person'", (project,)
@@ -441,7 +490,7 @@ def seed_people(conn: Any, *, app_role: str) -> PeopleSeed:
     _erasures(conn, [project, other], [first_person])
     analyse(
         conn, 'photos', 'faces', 'face_state', 'entities', 'entity_state', 'entity_edges',
-        'analysis_ledger', 'analysers', 'erasure_jobs', table,
+        'analysis_ledger', 'analysers', 'erasure_jobs', 'video_face_tracks', table,
     )  # fmt: skip
 
     def keys(sql: str) -> list[int]:

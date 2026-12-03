@@ -18,6 +18,7 @@ from src.db.repos import video_frames as repo
 from src.db.repos.analysers import (
     LedgerEntry,
     face_detector_analyser,
+    face_grouping_analyser,
     photo_text_analyser,
     record_ledger,
     renditions_analyser,
@@ -248,6 +249,7 @@ class _Db:
             )
             video = await video_analyser(session)
             faces = faces_on(self.values)
+            grouping = await face_grouping_analyser(session) if faces else None
             await record_ledger(
                 session,
                 self._project,
@@ -259,6 +261,12 @@ class _Db:
                         self.face_analyser,
                         'done' if faces else 'skipped',
                         None if faces else 'faces_disabled',
+                    ),
+                    # the video's faces exist now: its grouping row opens here, never at registration
+                    *(
+                        [LedgerEntry(photo_key, 'face_grouping', grouping, 'pending')]
+                        if grouping is not None
+                        else []
                     ),
                     *(
                         [LedgerEntry(photo_key, 'renditions', analysers['renditions'], 'done')]

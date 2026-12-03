@@ -1182,3 +1182,17 @@ def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(wo
         'erasure_jobs',
         'ix_erasure_jobs_project_id',
     )
+
+
+def test_v41_the_videos_waiting_for_faces_walk_the_open_ledger_and_probe_each_photo_by_key(
+    world,
+) -> None:
+    """V41: the open ``face_detector`` rows through ``ix_analysis_ledger_open``, each row's photo by ``pk_photos``
+    for its ``media_kind`` (the people count of a video before its analysis has a grouping row)."""
+    from src.db.repos import library_photo_reads as reads
+
+    conn, params = world
+    sql = psycopg_style(reads.VIDEO_FACES_WAITING_SQL)
+    bound = {**params, 'project': params['p']}
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')

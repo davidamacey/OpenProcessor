@@ -470,7 +470,8 @@ async def store_new_photos(
 
     On a bound library each stored photo gets its ``face_detector`` and ``face_grouping`` ledger
     rows ``pending`` here, in the caller's transaction: this is the one product path that adds a
-    photo to a library (``tests/library/test_library_photo_writers.py`` pins its callers)."""
+    photo to a library (``tests/library/test_library_photo_writers.py`` pins its callers). A video
+    gets ``face_detector`` only; its ``face_grouping`` row comes when its analysis finishes."""
     every: list[PhotoIdentity] = [*rows, *unframed]
     await lock_imohashes(session, project, sorted({r.imohash.hex() for r in every}))
     held = await photos_by_sha256(session, project, [r.content_sha256 for r in every])
@@ -496,7 +497,9 @@ async def store_new_photos(
     fresh = [r for r in fresh if r.image_id not in over_quota]
     stored = await insert_photos(session, project, fresh)
     if stored and is_library():
-        await record_ledger(session, project, await pending_face_work(session, stored.values()))
+        kinds = {r.image_id: r.media_kind for r in fresh}
+        media_kinds = {key: kinds[image_id] for image_id, key in stored.items()}
+        await record_ledger(session, project, await pending_face_work(session, media_kinds))
     raced = {r.image_id for r in fresh if r.image_id not in stored}
     return PhotoStore(
         stored=stored,

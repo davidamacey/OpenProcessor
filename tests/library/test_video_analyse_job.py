@@ -5,6 +5,7 @@ wave run)."""
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from typing import Any
 
@@ -526,3 +527,62 @@ async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal
     monkeypatch.setattr(analyse_ports, 'start_job_or_busy', refuse)
     with pytest.raises(RuntimeError):
         await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+
+
+class _Session:
+    def __init__(self) -> None:
+        self.ledger: list[Any] = []
+
+    def session(self) -> Any:
+        @contextlib.asynccontextmanager
+        async def _open() -> Any:
+            yield object()
+
+        return _open()
+
+
+async def _finish(monkeypatch: pytest.MonkeyPatch, *, faces: bool) -> list[Any]:
+    ctx = _Session()
+
+    async def analyser(_session: Any, *_a: Any) -> int:
+        return 5
+
+    async def no_finish(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def record(_session: Any, _project: Any, entries: Any) -> int:
+        ctx.ledger = list(entries)
+        return len(ctx.ledger)
+
+    for name in (
+        'renditions_analyser',
+        'signals_analyser',
+        'video_analyser',
+        'face_grouping_analyser',
+    ):
+        monkeypatch.setattr(analyse_ports, name, analyser)
+    monkeypatch.setattr(analyse_ports.repo, 'finish_video', no_finish)
+    monkeypatch.setattr(analyse_ports, 'record_ledger', record)
+    monkeypatch.setattr(analyse_ports, 'faces_on', lambda _values: faces)
+    db = analyse_ports._Db(ctx, PROJECT, IMAGE, 1, 1, object())  # type: ignore[arg-type]
+    await db.finish_video(42, None, None, 'gpu')
+    return ctx.ledger
+
+
+@pytest.mark.asyncio
+async def test_a_finished_video_opens_its_grouping_row_when_its_faces_were_detected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = await _finish(monkeypatch, faces=True)
+    states = {(e.kind, e.state) for e in ledger}
+    assert ('face_detector', 'done') in states
+    assert ('face_grouping', 'pending') in states
+
+
+@pytest.mark.asyncio
+async def test_a_finished_video_of_a_faceless_library_writes_no_grouping_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = await _finish(monkeypatch, faces=False)
+    assert {(e.kind, e.state) for e in ledger} >= {('face_detector', 'skipped')}
+    assert 'face_grouping' not in {e.kind for e in ledger}
