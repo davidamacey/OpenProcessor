@@ -51,10 +51,9 @@ from src.domain.video_transcript import (
     REASON_TOO_LARGE,
     REASON_UPLOADING,
     TAG,
-    SpeechCue,
-    SpeechRefusedError,
-    speech_cues,
+    speech_track,
 )
+from src.domain.webvtt import CaptionRefusedError
 from src.services.jobs.bound import bound_job_project
 from src.services.library.video import ffmpeg, job_common, transcript_link
 
@@ -64,6 +63,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.clients.opentranscribe import OpenTranscribeClient
+    from src.domain.webvtt import Cue
     from src.tasks.runtime.context import JobContext
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ class Db(Protocol):
         video: repo.VideoRow,
         speech: repo.SpeechRow,
         vtt: str,
-        cues: tuple[SpeechCue, ...],
+        cues: tuple[Cue, ...],
         language: str | None,
     ) -> None:
         """Write the track's file (when it has cues), replace its cues and set the ledger ``done``."""
@@ -265,14 +265,13 @@ async def _read(
     captions = await client.captions(speech.external_ref)
     if captions is Captions.NOT_READY:
         return {'waiting': 'the captions are not ready'}
-    vtt = '' if captions is Captions.NONE else captions
     try:
-        cues = speech_cues(vtt) if vtt else ()
-    except SpeechRefusedError as refused:
+        track = speech_track('' if captions is Captions.NONE else captions)
+    except CaptionRefusedError as refused:
         await ports.db.set_ledger(video.photo_key, 'done' if done else 'failed', REASON_FAILED)
         return {'failed': refused.reason}
-    await ports.db.store_track(video, speech, vtt, cues, info.language)
-    return {'stored': len(cues)}
+    await ports.db.store_track(video, speech, track.vtt, track.cues, info.language)
+    return {'stored': len(track.cues)}
 
 
 async def _step(
@@ -386,16 +385,16 @@ class _Db:
         video: repo.VideoRow,
         speech: repo.SpeechRow,
         vtt: str,
-        cues: tuple[SpeechCue, ...],
+        cues: tuple[Cue, ...],
         language: str | None,
     ) -> None:
         if cues:
             key = captions_key(self._project_key, video.image_id, speech.caption_key)
             await asyncio.to_thread(self._store.write_atomic, key, vtt.encode())
         rows = repo.CueRows(
-            [c.seq for c in cues],
-            [c.start_s for c in cues],
-            [c.end_s for c in cues],
+            list(range(len(cues))),
+            [c.start_ms / 1000 for c in cues],
+            [c.end_ms / 1000 for c in cues],
             [c.text for c in cues],
             [c.speaker for c in cues],
         )

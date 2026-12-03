@@ -25,7 +25,7 @@ from src.services.library.video import ffmpeg, transcript_job as job
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from src.domain.video_transcript import SpeechCue
+    from src.domain.webvtt import Cue
 
 PROJECT = uuid.UUID(int=7)
 IMAGE = uuid.UUID(int=9)
@@ -55,7 +55,7 @@ class FakeDb:
     speech: repo.SpeechRow | None = None
     ledger_writes: list[tuple[str, str | None]] = field(default_factory=list)
     stored: list[tuple[int, str | None]] = field(default_factory=list)
-    track_cues: tuple[SpeechCue, ...] = ()
+    track_cues: tuple[Cue, ...] = ()
     track_vtt: str = ''
 
     async def video(self, image_id: uuid.UUID) -> repo.VideoRow | None:
@@ -80,7 +80,7 @@ class FakeDb:
         video: repo.VideoRow,
         speech: repo.SpeechRow,
         vtt: str,
-        cues: tuple[SpeechCue, ...],
+        cues: tuple[Cue, ...],
         language: str | None,
     ) -> None:
         self.stored.append((len(cues), language))
