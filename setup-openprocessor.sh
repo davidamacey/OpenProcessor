@@ -2457,50 +2457,31 @@ wait_http() {
     done
 }
 
+# The readiness the front reports to a client on the docker network (GET /ready, a public route: docs at
+# src/routers/health.py). Standard library only: the api-py runtime image has no OpenCV or NumPy, and
+# the inference routes need an API key the installer does not hold. A 503 names the services that are down.
 _API_PROBE_PY='
-import json, sys, urllib.request, uuid
-import cv2, numpy as np
-base = sys.argv[4]
-img = np.full((320, 320, 3), 200, np.uint8)
-cv2.rectangle(img, (40, 40), (280, 280), (30, 30, 30), 4)
-cv2.putText(img, "OPENPROCESSOR", (20, 170), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
-jpg = cv2.imencode(".jpg", img)[1].tobytes()
-def call(path, data=None, ctype=None):
-    req = urllib.request.Request(base + path, data=data, headers={"Content-Type": ctype} if ctype else {})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read() or b"{}")
-def upload(path):
-    b = uuid.uuid4().hex
-    body = (f"--{b}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"p.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() + jpg + f"\r\n--{b}--\r\n".encode()
-    return call(path, body, f"multipart/form-data; boundary={b}")
-fails = []
-served_dim = 0
-for path in ["/detect", "/embed/image", "/ocr/predict"] + (["/faces/detect"] if sys.argv[3] == "1" else []):
-    try:
-        r = upload(path)
-        if path == "/embed/image":
-            served_dim = len(r.get("embedding") or [])
-    except Exception as e:
-        fails.append(f"{path}: {e}")
+import json, sys, urllib.error, urllib.request
+base = sys.argv[1]
 try:
-    r = call("/embed/text", json.dumps({"text": "a photo"}).encode(), "application/json")
-    n = len(r.get("embedding") or [])
-    if n == 0 or n != served_dim:
-        fails.append(f"/embed/text: {n} dims, the served image encoder gives {served_dim}")
+    with urllib.request.urlopen(base + "/ready", timeout=60) as r:
+        code, raw = r.status, r.read()
+except urllib.error.HTTPError as e:
+    code, raw = e.code, e.read()
 except Exception as e:
-    fails.append(f"/embed/text: {e}")
-if sys.argv[1] == "1":
-    try:
-        h = call("/curation/health")
-        ok = h.get("status") == "ok" or (
-            h.get("status") == "degraded" and h["triton"].get("reachable")
-            and (h.get("vlm", {}).get("reachable") or sys.argv[2] == "0"))
-        if not ok:
-            fails.append("/curation/health: " + json.dumps(h)[:300])
-    except Exception as e:
-        fails.append(f"/curation/health: {e}")
-print("\n".join(fails) if fails else "all functional probes passed")
-sys.exit(1 if fails else 0)
+    print(f"/ready: {e}")
+    sys.exit(1)
+try:
+    body = json.loads(raw or b"{}")
+except ValueError:
+    body = {}
+down = [n for n, v in (body.get("services") or {}).items() if isinstance(v, dict) and v.get("ok") is False]
+status = body.get("status")
+if code == 200 and status == "ready":
+    print("the API answers /ready: ready")
+    sys.exit(0)
+print("/ready: HTTP " + str(code) + ", status " + str(status) + (", not ok: " + " ".join(down) if down else ""))
+sys.exit(1)
 '
 
 # run_health -- every check in plan 6.1 for the selected tiers
@@ -2531,8 +2512,7 @@ run_health() {
     else
         fails+=("triton not ready: ./openprocessor logs triton-server")
     fi
-    # The VLM loads for minutes on a cold start; the functional probe below
-    # requires it reachable, so wait for it first.
+    # The VLM loads for minutes on a cold start: wait for it before the verdict below.
     if _has_tier vlm; then
         vp="$(read_env_var "$ENV_FILE" VLM_PORT)"
         vlm_repo="$(read_env_var "$ENV_FILE" VLM_MODEL)"
@@ -2554,11 +2534,8 @@ run_health() {
     elif (( api_rc != 0 )); then
         fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
     else
-        local cur=0 vlm_on=0 faces_on=1
-        _has_tier curation && cur=1; model_setup_faces_enabled || faces_on=0
-        { _has_tier vlm || [[ -n "${OP_VLM_URL:-}" ]]; } && vlm_on=1
-        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on" "http://api:8000"; then
-            fails+=("API functional probes failed: ./openprocessor logs api-py")
+        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "http://api:8000"; then
+            fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
         fi
     fi
     if _has_tier segmenter; then
