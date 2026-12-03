@@ -58,6 +58,9 @@ class VideoFile:
     )
     live_clip: str | None = None  # live_still: the file name of its clip
     container: str = 'mp4'
+    audio_codec: str | None = (
+        None  # ffprobe's name of the sound (``aac``, ``pcm_s16le``); ``None`` is silent
+    )
     derive_op: str = ''  # the derive builder of a derived file (``speech``, ``phone_h264``, ...)
     fps: float = 30.0
     caption_truth: tuple[
@@ -150,6 +153,7 @@ def _video_file(entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: s
         refusal_code=entry.get('expected_refusal'),
         live_clip=live_clip,
         container=Path(entry['path']).suffix.lstrip('.').lower() or 'mp4',
+        audio_codec=facts.get('audio_codec'),
         derive_op=entry.get('derive', {}).get('op', ''),
         fps=float(facts.get('fps', 30.0)),
         caption_truth=_clip_cues(entry, by_id),

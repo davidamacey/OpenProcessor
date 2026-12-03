@@ -797,26 +797,34 @@ def test_help_lists_the_search_and_people_rows(capsys: pytest.CaptureFixture[str
 
 
 @pytest.mark.parametrize(
-    ('cls', 'container', 'profile', 'mode'),
+    ('cls', 'container', 'audio', 'profile', 'mode'),
     [
-        ('h264_1080p', 'mp4', 'chrome', 'direct'),
-        ('h264_1080p', 'mp4', 'firefox', 'direct'),
-        ('hevc_4k_10bit', 'mp4', 'chrome', 'direct'),
-        ('hevc_4k_10bit', 'mp4', 'firefox', 'transcode'),
+        ('h264_1080p', 'mp4', 'aac', 'chrome', 'direct'),
+        ('h264_1080p', 'mp4', 'aac', 'firefox', 'direct'),
+        ('hevc_4k_10bit', 'mp4', 'aac', 'chrome', 'direct'),
+        ('hevc_4k_10bit', 'mp4', 'aac', 'firefox', 'transcode'),
         # a .mov is served as video/mp4 (the same ISO base media boxes): a browser that decodes the codec plays it
-        ('hevc_4k_10bit', 'mov', 'safari', 'direct'),
-        ('h264_1080p', 'mov', 'chrome', 'direct'),
-        ('av1', 'mp4', 'safari', 'transcode'),
-        ('av1', 'mp4', 'firefox', 'direct'),
-        ('prores', 'mov', 'chrome', 'transcode'),
-        ('prores', 'mov', 'safari', 'transcode'),
+        ('hevc_4k_10bit', 'mov', 'aac', 'safari', 'direct'),
+        ('h264_1080p', 'mov', 'mp3', 'chrome', 'direct'),
+        # sound no browser decodes in MP4 (PCM) is re-encoded in a copy of the picture
+        ('h264_1080p', 'mov', 'pcm_s16le', 'chrome', 'remux'),
+        ('h264_1080p', 'mov', 'pcm_s16le', 'safari', 'remux'),
+        ('hevc_4k_10bit', 'mov', 'pcm_s16le', 'firefox', 'transcode'),
+        ('av1', 'mp4', 'aac', 'safari', 'transcode'),
+        ('av1', 'mp4', 'aac', 'firefox', 'direct'),
+        ('prores', 'mov', None, 'chrome', 'transcode'),
+        ('prores', 'mov', None, 'safari', 'transcode'),
+        # chapter 14 accepts ISO base media only: WebM, Ogg and Matroska files have no container stored
+        ('vp8_480p', 'webm', 'vorbis', 'chrome', 'none'),
+        ('theora_480p', 'ogv', 'vorbis', 'firefox', 'none'),
+        ('h264_1080p', 'mkv', 'ac3', 'safari', 'none'),
     ],
 )
 def test_expected_mode_per_codec_class_and_browser(
-    cls: str, container: str, profile: str, mode: str
+    cls: str, container: str, audio: str | None, profile: str, mode: str
 ) -> None:
     prof = next(p for p in ve_rows_play.PROFILES if p.name == profile)
-    assert ve_rows_play.expected_mode(cls, container, prof) == mode
+    assert ve_rows_play.expected_mode(cls, container, prof, audio) == mode
 
 
 def test_a_probe_is_supported_when_its_codec_family_is_decoded() -> None:
@@ -831,6 +839,25 @@ def test_a_probe_is_supported_when_its_codec_family_is_decoded() -> None:
     assert ve_rows_play.probe_support(firefox, probes) == ['transcode']
     assert ve_rows_play.content_type_family('video/mp4; codecs="av01.0.08M.08"') == 'av1'
     assert ve_rows_play.content_type_family('video/mp4') is None
+
+
+def test_a_probe_with_sound_no_browser_decodes_in_mp4_is_not_supported() -> None:
+    def probe(key: str, audio: str | None) -> dict[str, Any]:
+        return {
+            'key': key,
+            'video': {'content_type': 'video/mp4; codecs="avc1.640028"'},
+            'audio': None if audio is None else {'content_type': f'audio/mp4; codecs="{audio}"'},
+        }
+
+    chrome = ve_rows_play.PROFILES[0]
+    probes = [
+        probe('original', 'pcm_s16le'),
+        probe('remux', 'mp4a.40.2'),
+        probe('transcode', None),
+        probe('extra', 'mp4a.6B'),
+        probe('opus', 'opus'),
+    ]
+    assert ve_rows_play.probe_support(chrome, probes) == ['remux', 'transcode', 'extra', 'opus']
 
 
 def _probe(key: str, codec: str) -> dict[str, Any]:
@@ -875,10 +902,7 @@ def test_playback_row_fails_a_direct_play_the_browser_cannot_decode(tmp_path: Pa
         if r['bar'] == ve_bars.PLAYBACK_MODE_WRONG.name
     )
     assert row['verdict'] == 'fail'
-    assert (
-        row['cases'] == ['hevc_4k_10bit/firefox', 'hevc_4k_10bit/safari']
-        or 'hevc_4k_10bit/firefox' in row['cases']
-    )
+    assert row['cases'] == ['a.mp4/firefox']
 
 
 def _sdr_ctx(
