@@ -77,7 +77,10 @@ async def test_understand_detects_and_understand_in_is_told(
         ('Xiaomi shots of Ben', 'en'),
         ('Ana en la playa el verano pasado', 'es'),
         ('Léa au parc avec Anna', 'fr'),
-        ('Berlin im Schnee mit dem Hund', 'de'),
+        ('Berlin im Schnee', 'de'),
+        ('Ben mit Hund', 'de'),
+        ('Léa au parc', 'fr'),
+        ('photos of Ben', 'en'),
         ('Ben mit dem Hund am Strand', 'de'),
         ('photos de mon chien au parc', 'fr'),
     ],
@@ -100,4 +103,4 @@ def test_the_names_of_the_library_do_not_vote_for_the_language_of_a_sentence(
     ctx = qs.Context(dt.date(2026, 7, 15), qs.load_words('en'))
     values = settings.LibraryValues(search_languages=('es', 'fr', 'de', 'pt', 'zh'))
     voting = qs.without_names(sentence, vocab, ctx)
-    assert understand._sentence_language(values, voting) == code
+    assert understand._sentence_language(values, sentence, voting) == code

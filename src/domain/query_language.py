@@ -110,6 +110,27 @@ def query_language(text: str, chosen: Iterable[str]) -> Detected:
     return Detected(code, chosen=code in allowed)
 
 
+def _english_leads(text: str) -> bool:
+    """Whether English is Lingua's best language of a short ``text`` (the values are sorted best first,
+    README 11.3): the detector is sure of English, not merely not sure of another language."""
+    values = _detector(_band(text)).compute_language_confidence_values(text)
+    return values[0].language.iso_code_639_1.name.lower() == ENGLISH
+
+
+def query_language_without_names(text: str, rest: str, chosen: Iterable[str]) -> Detected:
+    """The language of ``text`` when the names the library holds (``text`` minus ``rest``) do not vote:
+    ``rest`` is read in their place. One or two words are all Lingua can say little about (README: very short
+    text), so a rest that long answers English only when English leads it (``shots of``); where the detector
+    is merely unsure (``im Schnee``) the names do not make a foreign sentence English, and ``text`` is read
+    whole."""
+    found = query_language(rest, chosen)
+    if found.code != ENGLISH or len(split(rest)) > SHORT_WORDS:
+        return found
+    if not set(chosen) or not _LETTER.search(rest) or _english_leads(rest):
+        return found
+    return query_language(text, chosen)
+
+
 def warm_detector() -> None:
     """Load the detector models before the first search (the first call of Lingua builds them)."""
     for band in MIN_DISTANCE:

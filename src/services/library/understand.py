@@ -22,7 +22,7 @@ from src.domain import query_sentence as qs
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
-from src.domain.query_language import ENGLISH, query_language
+from src.domain.query_language import ENGLISH, query_language, query_language_without_names
 from src.domain.understand_words import WORDS
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibraryFilter
@@ -272,8 +272,15 @@ async def understand_in(
     return await _understand(session, project_id, q, language)
 
 
-def _sentence_language(values: settings.LibraryValues, sentence: str) -> str:
-    found = query_language(sentence, values.search_languages)
+def _sentence_language(
+    values: settings.LibraryValues, sentence: str, without_names: str | None = None
+) -> str:
+    """The code of the words file the sentence is read in; ``without_names`` is the sentence with the names
+    the library holds taken out, which stand in for it where it is read for a language."""
+    if without_names is None or without_names == sentence:
+        found = query_language(sentence, values.search_languages)
+    else:
+        found = query_language_without_names(sentence, without_names, values.search_languages)
     return found.code if found.chosen else ENGLISH
 
 
@@ -312,7 +319,7 @@ async def _understand(
             # the names the library holds are read first (in English: a name has no plural), so that
             # they do not vote for a language
             voting = qs.without_names(q.q, qs.Vocabulary(names_by_kind, pairs), ctx)
-            language = _sentence_language(values, voting)
+            language = _sentence_language(values, q.q, voting)
             if language != ENGLISH:
                 words = qs.load_words(language)
                 ctx = replace(ctx, words=words)
