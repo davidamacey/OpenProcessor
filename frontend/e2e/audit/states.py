@@ -34,6 +34,7 @@ import people_settings_views
 import prints_views
 import project_views
 import running_views
+import sharing_views
 import stacks_views
 import things_views
 import tidy_views
@@ -1440,6 +1441,7 @@ def all_views() -> list[View]:
         + viewer9_views.build()
         + running_views.build()
         + prints_views.build()
+        + sharing_views.build()
     )
 
 
