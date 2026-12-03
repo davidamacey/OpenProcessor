@@ -13,6 +13,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 
 /**
  * The "Back up now" button. From Android 14 it is a user-initiated data transfer job, which the system starts at once
@@ -24,6 +28,7 @@ import androidx.work.workDataOf
 object BackupNow {
   const val JOB_ID = 1701
   private const val WORK_NAME = "backup-now"
+  private const val POLL_MS = 3000L
 
   /** Whether the system took the request. False when the app is not in a state that lets the job start. */
   fun start(
@@ -35,6 +40,26 @@ object BackupNow {
     } else {
       expedite(context, network)
       true
+    }
+
+  /**
+   * Whether a "Back up now" run is scheduled or running. A job has no listener, so on Android 14 and later this asks the
+   * scheduler every few seconds for as long as the Backup screen collects it; on 11 to 13 WorkManager reports it.
+   */
+  fun running(context: Context): Flow<Boolean> =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      flow {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        while (true) {
+          emit(scheduler.getPendingJob(JOB_ID) != null)
+          delay(POLL_MS)
+        }
+      }
+    } else {
+      WorkManager
+        .getInstance(context)
+        .getWorkInfosForUniqueWorkFlow(WORK_NAME)
+        .map { infos -> infos.any { !it.state.isFinished } }
     }
 
   private fun schedule(

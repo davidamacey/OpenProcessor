@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.davidamacey.cropwright.backup.BackupTab
 import io.github.davidamacey.cropwright.ui.connect.ConnectContent
 import io.github.davidamacey.cropwright.ui.connect.LibraryChoiceContent
 import io.github.davidamacey.cropwright.ui.connect.QrScannerScreen
@@ -49,7 +50,7 @@ fun RootScreen(model: AppModel) {
     }
 
     Phase.Ready -> {
-      MainTabs(settings = { SettingsScreen(model) })
+      MainTabs(backup = { BackupTab(model) }, settings = { SettingsScreen(model) })
     }
   }
 }

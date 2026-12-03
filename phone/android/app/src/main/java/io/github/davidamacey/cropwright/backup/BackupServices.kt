@@ -12,6 +12,7 @@ import io.github.davidamacey.cropwright.support.SecretAccount
 import io.github.davidamacey.cropwright.ui.root.AppEnvironment
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
 
 // One DataStore per file for the whole process (the delegate is the documented way to hold that rule).
@@ -87,6 +88,25 @@ object BackupServices {
       )
     return BackupSession(controller, RunLog(File(env.paths.data(library), "run_log.json"))) { access(context) }
   }
+
+  /** What the Backup screen shows, over the core the app has open. */
+  fun model(
+    context: Context,
+    env: AppEnvironment,
+    core: CoreInterface,
+    library: String,
+    scope: CoroutineScope,
+  ) = BackupModel(
+    core = core.backup(),
+    folders = folders(context),
+    library = MediaStoreLibrary(context),
+    runLog = RunLog(File(env.paths.data(library), "run_log.json")),
+    access = { access(context) },
+    running = BackupNow.running(context),
+    start = { BackupNow.start(context, UploadNetwork.of(env.settings.current())) },
+    scope = scope,
+    io = env.io,
+  )
 
   /** The access, asked of the system now (never kept). */
   fun access(context: Context): BackupAccess =
