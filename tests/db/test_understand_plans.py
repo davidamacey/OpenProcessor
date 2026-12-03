@@ -27,6 +27,7 @@ JOB_ROWS = 200_000
 JOBS_WITH_RESULT = 2_000
 
 PEOPLE = 2_000
+FACES_PER_PERSON = 5
 ALBUMS = 200
 KEYWORDS = 600
 TOWNS = 500
@@ -50,7 +51,7 @@ def seeded_conn(pg):
     import psycopg
     from _plan_seed import analyse
     from _research_seed import make_project
-    from _storage_seed import analyser
+    from _storage_seed import BOX, analyser
 
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
@@ -58,6 +59,7 @@ def seeded_conn(pg):
         project = make_project(conn, f'u10-{uuid.uuid4().hex[:8]}')
         other = make_project(conn, f'u10-{uuid.uuid4().hex[:8]}')
         det = analyser(conn)
+        faces_by = analyser(conn, 'face_detector', 'scrfd')
         conn.execute('SET session_replication_role = replica')
         for owner, base in ((project, 0), (other, 10_000_000)):
             conn.execute(
@@ -115,6 +117,22 @@ def seeded_conn(pg):
                     "'active', 1 + entity_key %% 50, 1, now() FROM e",
                     {'p': owner, 'k': kind, 'a': det, 'n': count},
                 )
+        for owner, base in ((project, 0), (other, 10_000_000)):
+            # every person holds faces on photos of the library: a hide rule's probe reads them by person
+            conn.execute(
+                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
+                "SELECT %(p)s, %(b)s + g, gen_random_uuid(), %(a)s, %(box)s::real[], '{0,0,0,0,0,0,0,0,0,0}', 0.9 "
+                'FROM generate_series(1, %(n)s) g',
+                {'p': owner, 'b': base, 'a': faces_by, 'box': BOX, 'n': PEOPLE * FACES_PER_PERSON},
+            )
+            conn.execute(
+                'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+                "SELECT f.face_key, f.project_id, e.entity_key, 'assigned' FROM faces f JOIN ("
+                'SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS i FROM entity_state '
+                "WHERE project_id = %(p)s AND kind = 'person') e "
+                'ON e.i = (f.photo_key - %(b)s - 1) / %(per)s WHERE f.project_id = %(p)s',
+                {'p': owner, 'b': base, 'per': FACES_PER_PERSON},
+            )
         conn.execute(
             'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, '
             "admin1_name, lat, lon, population, dataset_version) SELECT %(base)s + g, 'Town ' || g, "
@@ -135,7 +153,7 @@ def seeded_conn(pg):
         conn.execute('VACUUM (ANALYZE) jobs')
         analyse(
             conn, 'photo_capture', 'photo_state', 'photo_places', 'geo_places', 'entities',
-            'entity_state', 'project_classes', 'jobs',
+            'entity_state', 'project_classes', 'jobs', 'faces', 'face_state',
         )  # fmt: skip
         yield conn, project
 
@@ -185,12 +203,13 @@ PHOTOS_PER_PROJECT = CAPTURE_ROWS // 2
 
 
 def _photo_places_rows_read(found: str) -> int:
-    """The rows the plan's nodes on ``photo_places`` really returned or threw away, over all loops."""
+    """The rows the plan's nodes on ``photo_places`` really returned or threw away, over all loops (a node the
+    plan never ran read none)."""
     total, loops = 0, 0
     for line in found.splitlines():
         if '(cost=' in line:
             loops = 0
-            if ' on photo_places' in line:
+            if ' on photo_places' in line and '(never executed)' not in line:
                 actual = re.search(r'actual[^)]*rows=([\d.]+) loops=(\d+)', line)
                 assert actual, line
                 loops = int(actual.group(2))
