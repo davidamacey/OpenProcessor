@@ -185,6 +185,23 @@ def test_ft_the_list_of_a_map_area_with_a_date_range_reads_an_index(planner) -> 
     assert 'Seq Scan on photo_state' not in found, found
 
 
+def assert_project_led_index_scan(
+    conn: Any, params: dict[str, Any], statement: str, table: str, *, or_index: str = ''
+) -> None:
+    """The plan property, not an index name: ``table`` is read by an index scan whose condition leads with
+    ``project_id`` (``uq_photos_image_id`` and ``ix_photos_project_photo`` both do, and the planner may pick
+    either), or by ``or_index`` where the statement has a second good path (a BRIN on a date), and never by
+    a sequential scan."""
+    found = explain(conn, statement, params, project=params['p'])
+    scans = rf'Index (Only )?Scan using \S+ on {table}\b|Bitmap Index Scan on \S+'
+    led = re.search(scans, found) and re.search(r'Index Cond: \(project_id = ', found)
+    assert led or (or_index and or_index in found), (
+        f'no project-led index scan on {table}:\n{found}'
+    )
+    assert f'Seq Scan on {table}' not in found, found
+    assert f'Parallel Seq Scan on {table}' not in found, found
+
+
 def test_s1_the_snapshot_is_read_by_its_primary_key(planner) -> None:
     from src.db.repos.library_statistics import SNAPSHOT_SQL
 
@@ -202,7 +219,7 @@ def test_s1_the_photo_bytes_use_the_project_index_and_no_sequential_scan(planner
         .replace(':uploaded', "'store/%%'")
         .replace(':folders', "'source_root/%%'")
     )
-    assert_plan(conn, params, statement, 'photos', 'ix_photos_')
+    assert_project_led_index_scan(conn, params, statement, 'photos')
 
 
 def test_s1_the_heatmap_reads_the_last_365_days_through_an_index(planner) -> None:
@@ -214,7 +231,9 @@ def test_s1_the_heatmap_reads_the_last_365_days_through_an_index(planner) -> Non
         .replace(':since', "now() - interval '365 days'")
         .replace(':zone', "'Europe/Lisbon'")
     )
-    assert_plan(conn, params, statement, 'photos', 'ix_photos_')
+    assert_project_led_index_scan(
+        conn, params, statement, 'photos', or_index='ix_photos_created_brin'
+    )
 
 
 def test_s1_the_motion_and_raw_counts_use_the_project_index(planner) -> None:
@@ -1049,7 +1068,7 @@ def test_h1_the_photo_count_uses_the_project_index(planner) -> None:
     from src.db.repos.library_health import H1_COUNT_SQL
 
     conn, params = planner
-    assert_plan(conn, params, _health(H1_COUNT_SQL), 'photos', 'ix_photos_')
+    assert_project_led_index_scan(conn, params, _health(H1_COUNT_SQL), 'photos')
 
 
 def test_h2_the_open_findings_page_reads_the_open_index_newest_first(planner) -> None:
