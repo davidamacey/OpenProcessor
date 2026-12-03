@@ -421,7 +421,11 @@ function errorOf(res: Response, url: string, body: unknown): ApiError {
     maintenanceListener?.(maintenance);
     return new MaintenanceError(url, body, maintenance, requestId);
   }
-  return new ApiError(res.status, url, body, undefined, requestId);
+  const err = new ApiError(res.status, url, body, undefined, requestId);
+  const wait = res.headers.get('Retry-After');
+  err.retryAfterSeconds =
+    wait !== null && /^\d+$/.test(wait.trim()) ? Number(wait) : null;
+  return err;
 }
 
 type AttemptResult<T> = { value: T } | { error: unknown; retryAfterMs: number | null };
