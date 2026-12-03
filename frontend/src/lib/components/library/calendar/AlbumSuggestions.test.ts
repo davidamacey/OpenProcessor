@@ -172,4 +172,16 @@ describe('AlbumSuggestions', () => {
     expect(rows(el)).toHaveLength(2);
     expect(el.querySelector('[data-testid="suggestions-more"]')).toBeNull();
   });
+
+  it('says how many suggestions the server holds beside Show more', async () => {
+    getCalendarAlbums.mockResolvedValueOnce({
+      ...page([card('a1', 'One')], 'c2'),
+      total: 5,
+    });
+    const el = mountUi(AlbumSuggestions);
+    await settle();
+    expect(el.querySelector('[data-testid="show-more-count"]')!.textContent).toContain(
+      'Showing 1 of 5 album suggestions',
+    );
+  });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { getCalendarAccounts } from '$lib/api_libraryCalendar';
 import Page from './+page.svelte';
 
 vi.mock('$lib/api_libraryCalendar', () => ({
@@ -30,5 +32,24 @@ describe('Calendars page loading', () => {
     expect(el.querySelector('header')!.querySelectorAll('[role="status"]')).toHaveLength(
       2,
     );
+  });
+});
+
+describe('Calendars page words', () => {
+  it('names the calendar file or link, not its format, and the missing Google setup in plain words', async () => {
+    vi.mocked(getCalendarAccounts).mockResolvedValueOnce({
+      accounts: [],
+      google_client_configured: false,
+      labels: { decided_by: {} },
+    } as never);
+    const el = mountUi(Page);
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+    expect(el.querySelector('[data-testid="add-ics"]')!.textContent!.trim()).toBe(
+      'Add a calendar file or link',
+    );
+    const note = el.querySelector('[data-testid="google-not-configured"]')!.textContent!;
+    expect(note).not.toContain('ICS');
+    expect(note).not.toContain('client file');
   });
 });

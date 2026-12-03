@@ -29,4 +29,38 @@ describe('AccountList row', () => {
     expect(name.parentElement!.className).not.toContain('flex-1');
     expect(name.parentElement!.parentElement!.className).toContain('flex-wrap');
   });
+
+  const account = (status: string) =>
+    ({
+      account_id: 'a1',
+      provider: 'google',
+      display_name: 'Family',
+      status,
+      sources_enabled: 1,
+      last_sync_at: null,
+    }) as unknown as CalendarAccount;
+  const props = (status: string) => ({
+    accounts: [account(status)],
+    syncing: null,
+    onsync: vi.fn(),
+    onreconnect: vi.fn(),
+    ondisconnect: vi.fn(),
+    onchanged: vi.fn(),
+  });
+
+  it('names the act of the calendars button: Choose calendars', () => {
+    const el = mountUi(AccountList, props('active'));
+    const btn = el.querySelector('[data-testid="account-sources-toggle"]')!;
+    expect(btn.textContent!.trim()).toBe('Choose calendars');
+  });
+
+  it('gives the reason Sync now is off through the button, so a touch screen shows it too', () => {
+    const el = mountUi(AccountList, props('needs_reauth'));
+    const sync = el.querySelector<HTMLButtonElement>('[data-testid="account-sync"]')!;
+    expect(sync.getAttribute('aria-disabled')).toBe('true');
+    expect(sync.getAttribute('title')).toBe(
+      'Reconnect this account before it can be read',
+    );
+    expect(sync.parentElement!.querySelector('.btn-reason')).not.toBeNull();
+  });
 });

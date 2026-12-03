@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Calendars: connect Google Calendar or add an ICS calendar, see what is connected and whether
+   * Calendars: connect Google Calendar or add a calendar file or link, see what is connected and whether
    * it works, switch an account's calendars on and off, make albums from calendar entries, review
    * the matches between calendar entries and events, and disconnect. What is shown, in what state and with which count is the server's.
    */
@@ -40,7 +40,7 @@
   const empty = $derived(status === 'ready' && accounts.length === 0);
   const needsReconnect = $derived(accounts.filter((a) => a.status === 'needs_reauth'));
   // One primary act: the banner's or the empty state's, else the header's. It is the act that
-  // works: Connect Google, or Add an ICS calendar while Google sign-in is not set up.
+  // works: Connect Google, or Add a calendar file or link while Google sign-in is not set up.
   const headerPrimary = $derived(needsReconnect.length === 0);
 
   async function load(signal?: AbortSignal, quiet = false): Promise<void> {
@@ -110,7 +110,7 @@
     data-testid="add-ics"
     onclick={() => (dialog = { kind: 'ics' })}
   >
-    Add an ICS calendar
+    Add a calendar file or link
   </Button>
 {/snippet}
 
@@ -136,8 +136,8 @@
     >
       <Icon name="info" size={16} class="mt-0.5" />
       <span>
-        Google sign-in is not set up on this server. Ask whoever runs it to add the Google
-        client file. ICS calendars work without it.
+        Google sign-in is not set up on this server. Ask whoever runs it to set it up.
+        Calendar files and links work without it.
       </span>
     </p>
   {/if}

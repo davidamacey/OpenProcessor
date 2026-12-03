@@ -43,11 +43,11 @@
 </script>
 
 <Modal
-  label="Add an ICS calendar"
+  label="Add a calendar file or link"
   onclose={busy ? undefined : onclose}
   data-testid="ics-dialog"
 >
-  <h2 class="mb-3 text-title font-semibold text-fg-1">Add an ICS calendar</h2>
+  <h2 class="mb-3 text-title font-semibold text-fg-1">Add a calendar file or link</h2>
   <form class="flex flex-col gap-3" onsubmit={add}>
     <Segmented
       label="Where the calendar is"
@@ -60,7 +60,7 @@
     />
     {#if way === 'file'}
       <label class="block text-body">
-        <span class="mb-1 block text-meta text-fg-2">ICS file</span>
+        <span class="mb-1 block text-meta text-fg-2">Calendar file (.ics)</span>
         <input
           class="input w-full"
           type="file"
@@ -74,7 +74,7 @@
       </label>
     {:else}
       <label class="block text-body">
-        <span class="mb-1 block text-meta text-fg-2">Link to an ICS calendar</span>
+        <span class="mb-1 block text-meta text-fg-2">Link to a calendar</span>
         <input
           class="input w-full"
           type="url"

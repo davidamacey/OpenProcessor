@@ -9,8 +9,8 @@ import type { IconName } from '$components/ui/iconRegistry';
 
 export const PROVIDER_LABELS: Record<string, string> = {
   google: 'Google Calendar',
-  ics_file: 'ICS file',
-  ics_url: 'ICS link',
+  ics_file: 'Calendar file',
+  ics_url: 'Calendar link',
   caldav: 'CalDAV calendar',
 };
 
