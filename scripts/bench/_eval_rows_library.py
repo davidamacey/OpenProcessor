@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _eval_wire_ch9 as wire
-from scripts.bench._eval_api import ingest, paged, refuse, wait_job
+from scripts.bench._eval_api import ingest, paged, refuse, scan_folder_source, wait_job
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import apply_faults, read_manifest, repair_faults
 
@@ -26,6 +26,10 @@ SAVED_QUERIES = (
     'red car', 'people at a table',
 )  # fmt: skip
 SAVED_FIRST = 50
+FOLDERS_SET = 'folders'
+FOLDERS_TREE = 'tree'  # the set's folder under its work folder (``make_folders``)
+FOLDERS_SOURCE = 'completeness-folders'
+SCAN_OK = ('completed', 'completed_with_errors')
 LISTED_NAMES_MAX = 40  # a folder with at most this many photos is also checked name by name
 EDIT_CLASSES = ('edit_pair', 'edit_vs_own_frame')
 CUT_SHARE = 0.95
@@ -47,15 +51,36 @@ def served_tree(api: Api, start: str) -> dict[str, int]:
     return seen
 
 
+def scan_folders_set(run: Run) -> str:
+    """Put the folders set into the library as a folder source the way a person does, and answer the key
+    prefix the tree serves for it (``source/<root>/<path>/``, ends in ``/``).
+
+    The tree lists photos read from a folder source under that source's name; uploaded photos sit under one
+    node "Uploads", so the set has to come in as a source or the tree holds none of it. A run that ended
+    without storing the set stops the row (``refuse``)."""
+    name = run.folder_source or FOLDERS_SOURCE
+    scan = scan_folder_source(
+        run.api, name, f'{run.root}/{FOLDERS_SET}/{FOLDERS_TREE}', run.timeout
+    )
+    if scan['status'] not in SCAN_OK:
+        refuse(
+            f'the scan of the folders set ended {scan["status"]}: {scan.get("error") or scan["progress"]}'
+        )
+    roots = [n['path'] for n in wire.folder_children(run.api, '') if n['name'] == name]
+    if len(roots) != 1:
+        refuse(f'the folder tree lists {len(roots)} top-level nodes named {name!r}, not one')
+    return str(roots[0])
+
+
 def row_folders(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    truth = read_manifest(run.work, 'folders')['truth']
-    prefix = run.folder_prefix
+    truth = read_manifest(run.work, FOLDERS_SET)['truth']
+    base = scan_folders_set(run)
 
     def served(rel: str) -> str:
-        return f'{prefix}/{rel}' if prefix else rel
+        return f'{base}{rel}/'
 
     expected = {served(k): v for k, v in truth['counts'].items() if v > 0}
-    seen = served_tree(run.api, prefix)
+    seen = served_tree(run.api, base)
     count_diffs = sum(seen.get(p) != expected.get(p) for p in expected.keys() | seen.keys())
     by_served = {served(k): k for k in truth['counts']}
     list_diffs = 0

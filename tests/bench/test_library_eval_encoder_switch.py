@@ -146,7 +146,7 @@ def test_prepare_activates_the_profile_before_the_box_edit(tmp_path: Any, monkey
         return RECORD
 
     monkeypatch.setattr(les, 'prepare_edit', edit)
-    monkeypatch.setattr(les, 'scan_run', lambda _a, _f: {'progress': {}})
+    monkeypatch.setattr(les, 'scan_folder_source', lambda _a, _n, _f, _t: {'progress': {}})
     monkeypatch.setattr(les, 'unreadable_failures', lambda _r: [])
     les.run_prepare(object(), tmp_path / 's.json', tmp_path, str(tmp_path), 'vehicles')
     assert order == ['activate', 'edit']

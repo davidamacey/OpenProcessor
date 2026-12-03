@@ -19,6 +19,7 @@ from scripts.bench import (
     _eval_wire_ch9 as wire,
     library_eval_completeness as kit,
 )
+from scripts.bench._eval_api import EXIT_PRECONDITION
 from tests.scripts._completeness_fakes import FakeApi
 
 
@@ -70,78 +71,133 @@ def test_the_gate_bars_are_the_numbers_of_the_chapter_file() -> None:
 FILES = {'a/1.jpg': 'a', 'a-b/2.jpg': 'a-b', 'a/x/3.jpg': 'a/x', 'a/x/4.jpg': 'a/x'}
 
 
-def folders_world(
-    tmp_path: Path, *, naive_prefix: bool = False, count_off: str | None = None
-) -> Any:
-    counts = sets.folder_counts(FILES, ['a/e'])
-    tree = sets.WorkTree(tmp_path / 'work')
-    tree.write(
-        json.dumps(
-            {
-                'files': [{'path': f'tree/{f}'} for f in FILES],
-                'truth': {'file_folders': FILES, 'counts': counts, 'folders': list(counts)},
-            }
-        ).encode(),
-        'folders',
-        sets.MANIFEST_NAME,
-    )
-    ids = {f: f'id-{i}' for i, f in enumerate(FILES)}
+BASE = 'source/data/folders/tree/'  # a folder source over /data/folders/tree: the tree's key prefix for it
 
-    def below(folder: str) -> list[str]:
-        if naive_prefix:
-            return [f for f in FILES if f.startswith(folder)]
-        return [f for f in FILES if f.startswith(folder + '/')]
 
-    def children(params: dict[str, Any], **_: str) -> dict[str, Any]:
+class FoldersWorld(FakeApi):
+    """The library as the product serves it: a folder source's photos appear in the tree only once the source
+    has been registered and run; the top level always lists the node "Uploads" (600 uploaded photos)."""
+
+    def __init__(self, tmp_path: Path, *, naive_prefix: bool, count_off: str | None) -> None:
+        super().__init__()
+        counts = sets.folder_counts(FILES, ['a/e'])
+        tree = sets.WorkTree(tmp_path / 'work')
+        tree.write(
+            json.dumps(
+                {
+                    'files': [{'path': f'tree/{f}'} for f in FILES],
+                    'truth': {'file_folders': FILES, 'counts': counts, 'folders': list(counts)},
+                }
+            ).encode(),
+            'folders',
+            sets.MANIFEST_NAME,
+        )
+        self.source: str | None = None
+        self.ran = False
+        self.scan_status = 'completed'
+        self.naive_prefix, self.count_off = naive_prefix, count_off
+        self.ids = {f: f'id-{i}' for i, f in enumerate(FILES)}
+        self.on(
+            'GET',
+            '/ingest/sources',
+            lambda _p: {
+                'items': []
+                if self.source is None
+                else [{'source_id': 's1', 'folder': '/data/folders/tree', 'name': self.source}]
+            },
+        )
+        self.on('POST', '/ingest/sources', self.make_source)
+        self.on('POST', '/ingest/sources/{sid}/run', self.run_source)
+        self.on(
+            'GET',
+            '/ingest/bulk/{rid}',
+            lambda _p, rid: {'status': self.scan_status, 'progress': {}},
+        )
+        self.on('GET', wire.FOLDERS, self.children)
+        self.on(
+            'GET',
+            wire.BUCKETS,
+            lambda p: {
+                'buckets': [{'key': '2021'}] if self.below(p['folder']) else [],
+                'undated_count': 0,
+            },
+        )
+        self.on(
+            'GET',
+            wire.TIMELINE_PHOTOS,
+            lambda p: {
+                'photos': [{'image_id': self.ids[f]} for f in self.below(p['folder'])],
+                'next_cursor': None,
+            },
+        )
+        by_id = {v: k for k, v in self.ids.items()}
+        self.on('GET', wire.PHOTO, lambda _p, key: {'file_name': by_id[key].rsplit('/', 1)[-1]})
+
+    def make_source(self, body: dict[str, Any]) -> dict[str, Any]:
+        assert body['folder'] == '/data/folders/tree'  # the API's path of the set, not the script's
+        self.source = body['name']
+        return {'source_id': 's1'}
+
+    def run_source(self, _body: dict[str, Any], sid: str) -> dict[str, Any]:
+        self.ran = True
+        return {'run_id': 'r1'}
+
+    def below(self, folder: str) -> list[str]:
+        rel = folder.removeprefix(BASE)  # 'a/' (ends in '/'), or '' for the source itself
+        if not self.ran or not folder.startswith(BASE):
+            return []
+        if self.naive_prefix:
+            return [f for f in FILES if f.startswith(rel.removesuffix('/'))]
+        return [f for f in FILES if f.startswith(rel)]
+
+    def children(self, params: dict[str, Any], **_: str) -> dict[str, Any]:
         base = params.get('path', '')
-        names = sorted(
-            {f[len(base) + bool(base) :].split('/')[0] for f in FILES if f.startswith(base)}
+        if base == '':
+            roots = [{'name': 'Uploads', 'path': 'store/', 'count': 600, 'has_children': False}]
+            if self.source is not None:
+                roots.insert(
+                    0,
+                    {
+                        'name': self.source,
+                        'path': BASE,
+                        'count': len(FILES) * self.ran,
+                        'has_children': self.ran,
+                    },
+                )
+            return self.page(roots)
+        rel = base.removeprefix(BASE)
+        names = (
+            sorted(
+                {
+                    f[len(rel) :].split('/')[0]
+                    for f in FILES
+                    if f.startswith(rel) and '/' in f[len(rel) :]
+                }
+            )
+            if self.ran
+            else []
         )
         nodes = []
         for name in names:
-            path = f'{base}/{name}'.strip('/')
-            if not below(path):
-                continue
-            n = len(below(path)) + (1 if count_off == path else 0)
-            nodes.append(
-                {
-                    'name': name,
-                    'path': path,
-                    'count': n,
-                    'count_capped': False,
-                    'count_unknown': False,
-                    'has_children': any(
-                        o.startswith(path + '/') for o in {v for v in FILES.values() if v != path}
-                    ),
-                }
+            path = f'{base}{name}/'
+            n = len(self.below(path)) + (1 if self.count_off == f'{rel}{name}' else 0)
+            deeper = any(
+                o.startswith(f'{rel}{name}/') and '/' in o[len(rel) + len(name) + 1 :]
+                for o in FILES
             )
-        return {'folders': nodes, 'next_cursor': None, 'total': len(nodes)}
+            nodes.append({'name': name, 'path': path, 'count': n, 'has_children': deeper})
+        return self.page(nodes)
 
-    api = FakeApi()
-    api.on('GET', wire.FOLDERS, children)
-    api.on(
-        'GET',
-        wire.BUCKETS,
-        lambda p: {
-            'buckets': [{'key': '2021'}] if below(p['folder']) else [],
-            'undated_count': 0,
-        },
-    )
-    api.on(
-        'GET',
-        wire.TIMELINE_PHOTOS,
-        lambda p: {
-            'photos': [{'image_id': ids[f]} for f in below(p['folder'])],
-            'next_cursor': None,
-        },
-    )
-    by_id = {v: k for k, v in ids.items()}
-    api.on(
-        'GET',
-        wire.PHOTO,
-        lambda _p, key: {'file_name': by_id[key].rsplit('/', 1)[-1], 'folder': FILES[by_id[key]]},
-    )
-    return api
+    @staticmethod
+    def page(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+        full = [{'count_capped': False, 'count_unknown': False, **n} for n in nodes]
+        return {'folders': full, 'next_cursor': None, 'total': len(full)}
+
+
+def folders_world(
+    tmp_path: Path, *, naive_prefix: bool = False, count_off: str | None = None
+) -> FoldersWorld:
+    return FoldersWorld(tmp_path, naive_prefix=naive_prefix, count_off=count_off)
 
 
 def test_folders_row_passes_on_a_right_tree(tmp_path: Path) -> None:
@@ -151,6 +207,24 @@ def test_folders_row_passes_on_a_right_tree(tmp_path: Path) -> None:
     assert (by['folder_count_differences']['k'], by['folder_count_differences']['n']) == (0, 3)
     assert by['folder_count_differences']['verdict'] == 'pass'
     assert (by['folder_list_differences']['k'], by['folder_list_differences']['n']) == (0, 3)
+
+
+def test_folders_row_makes_the_folder_source_from_the_apis_path_and_runs_it_once(
+    tmp_path: Path,
+) -> None:
+    world = folders_world(tmp_path)
+    rows.row_folders(make_run(world, tmp_path), relaxed('folders'))
+    assert world.source == rows.FOLDERS_SOURCE
+    assert world.ran
+    assert world.paths('POST').count('/ingest/sources/s1/run') == 1
+
+
+def test_folders_row_stops_when_the_scan_did_not_store_the_set(tmp_path: Path) -> None:
+    world = folders_world(tmp_path)
+    world.scan_status = 'failed'
+    with pytest.raises(SystemExit) as stopped:
+        rows.row_folders(make_run(world, tmp_path), relaxed('folders'))
+    assert stopped.value.code == EXIT_PRECONDITION
 
 
 def test_folders_row_sees_one_count_that_is_off(tmp_path: Path) -> None:

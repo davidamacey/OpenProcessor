@@ -275,6 +275,25 @@ def run_job(api: Api, path: str, body: dict[str, Any], timeout: float) -> str:
     return wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
 
 
+def scan_folder_source(api: Api, name: str, folder: str, timeout: float) -> dict[str, Any]:
+    """Register the folder source ``name`` over ``folder`` (a path the API reads; found again by its folder),
+    run it and wait for its bulk run to end; the run's answer (``status``, ``progress``).
+
+    ``timeout`` bounds the wait; a run still live at the deadline stops the run (``refuse``)."""
+    listed = api.get('/ingest/sources')['items']
+    source = next((s for s in listed if s.get('folder') == folder), None)
+    if source is None:
+        source = api.post('/ingest/sources', {'name': name, 'backend': 'folder', 'folder': folder})
+    started = api.post(f'/ingest/sources/{source["source_id"]}/run', {})
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        run: dict[str, Any] = api.get(f'/ingest/bulk/{started["run_id"]}')
+        if run['status'] in TERMINAL:
+            return run
+        time.sleep(JOB_POLL_SECONDS)
+    refuse(f'the scan of {folder} did not end within {timeout:.0f} s')
+
+
 def group_people(api: Api, timeout: float) -> None:
     """Run a full people-grouping run of the library and wait for it (``POST {L}/people/grouping/runs``).
 
