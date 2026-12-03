@@ -242,6 +242,13 @@ def test_the_dump_uses_the_images_of_the_install_not_the_new_ones(
     assert done.returncode == 0, done.stderr[-2000:]
     log = (shimmed.state / 'run_env.log').read_text()
     assert 'run OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in log
+    # the queue consumer started for the dump is the old release's too, not the exported new image
+    ups = (shimmed.state / 'up_env.log').read_text().splitlines()
+    dump_ups = [ln for ln in ups if ' valkey ' in ln or ' backup-worker ' in ln]
+    assert dump_ups, ups
+    assert all(
+        'OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in ln for ln in dump_ups
+    ), dump_ups
 
 
 def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(

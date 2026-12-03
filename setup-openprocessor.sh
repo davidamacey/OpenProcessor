@@ -615,12 +615,12 @@ postgres_holds_data() {
 
 # pre_upgrade_cli ARGS... -- the running install's server half (`scripts.backup.cli`) in a one-off
 # backup-worker container: `--no-deps`, so db-migrate is never started (the point is of the data as the
-# running release left it, before any schema change), and the images are the ones the install's own .env
-# names, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_API_IMAGE the caller exported for the new release.
+# running release left it, before any schema change). Its images are the ones the install's own .env names:
+# dump_database_before_upgrade runs in an environment with every exported image variable removed.
 # The backup tables live in the database, so only the code that matches that schema may read them:
 # the new image has not migrated them yet.
 pre_upgrade_cli() {
-    ( unset OP_IMAGE_TAG OP_IMAGE_REPO OP_API_IMAGE; dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@" )
+    dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@"
 }
 
 # take_restore_point -- the restore point of the database, taken by the running install before the upgrade.
@@ -657,6 +657,11 @@ take_restore_point() {
 # the upgrade.
 dump_database_before_upgrade() {
     [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
+    # Every compose call below (postgres, valkey, the backup-worker the dump runs in) must take its images
+    # from the install's own .env, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_*_IMAGE the caller exported for
+    # the new release: a new image against the old schema stops the upgrade (schema_not_current).
+    local v
+    while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep -E '^OP_(IMAGE_TAG|IMAGE_REPO|[A-Z_]+_IMAGE)$' || true)
     local started=0 existed=0 rc=0
     if [[ -z "$(dc ps -q postgres 2>/dev/null)" ]]; then
         [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] && existed=1
