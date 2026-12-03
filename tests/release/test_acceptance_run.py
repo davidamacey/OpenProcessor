@@ -1055,3 +1055,59 @@ def test_ingest_folder_fails_at_the_timeout_when_the_run_never_finishes(fake, tm
     assert proc.returncode == 1
     assert ph['status'] == 'fail'
     assert 'not finished within 2s' in ph['message']
+
+
+def _upgrade_install(tmp_path: Path) -> Path:
+    """An install dir with a recorded version and a CLI that refuses the v9.9.9 upgrade as the product does."""
+    inst = tmp_path / 'inst'
+    (inst / '.install').mkdir(parents=True)
+    (inst / '.install' / 'state.json').write_text('{\n  "version": "v1.2.3",\n  "x": 1\n}\n')
+    cli = inst / 'openprocessor'
+    cli.write_text(
+        '#!/bin/bash\n'
+        'if [[ " $* " == *" v9.9.9 "* ]]; then\n'
+        '  echo "this version cannot upgrade in place; export your datasets and import them"\n'
+        '  exit 1\n'
+        'fi\n'
+    )
+    cli.chmod(0o755)
+    return inst
+
+
+def _backup_routes(taken_at: str | None) -> dict:
+    points = [] if taken_at is None else [{'run_id': 'r1', 'taken_at': taken_at}]
+    return {
+        ('GET', '/health'): (200, {'status': 'healthy'}),
+        ('GET', '/curation/backup'): (200, {'targets': [{'target_id': 't1'}]}),
+        ('GET', '/curation/backup/targets/t1/restore_points'): (200, {'points': points}),
+    }
+
+
+def _upgrade(fake, tmp_path, taken_at):
+    inst = _upgrade_install(tmp_path)
+    return run(
+        fake(_backup_routes(taken_at)), tmp_path, '--only', 'installer_upgrade',
+        '--install-dir', str(inst), '--upgrade-version', 'v1.2.3',
+    )  # fmt: skip
+
+
+def test_the_upgrade_phase_passes_when_a_restore_point_is_newer_than_its_start(fake, tmp_path):
+    _proc, data = _upgrade(fake, tmp_path, '2999-01-01T00:00:00.123456Z')
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'pass', ph
+
+
+def test_the_upgrade_phase_fails_when_the_newest_restore_point_is_older_than_its_start(
+    fake, tmp_path
+):
+    _proc, data = _upgrade(fake, tmp_path, '2020-01-01T00:00:00Z')
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'fail', ph
+    assert 'restore point' in ph['message']
+
+
+def test_the_upgrade_phase_fails_when_there_is_no_restore_point_at_all(fake, tmp_path):
+    _proc, data = _upgrade(fake, tmp_path, None)
+    ph = by_name(data)['installer_upgrade']
+    assert ph['status'] == 'fail', ph
+    assert 'restore point' in ph['message']
