@@ -69,6 +69,7 @@ from scripts.bench import (
     _eval_understand_data as data,
     _eval_understand_day as day_pin,
     _eval_wire_ch9 as wire,
+    identity_references as refs,
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
@@ -1031,7 +1032,14 @@ def prepare_library(args: argparse.Namespace) -> int:
     sets = data.load_sets(vocabulary=args.vocabulary)
     faces = args.faces or args.commons / 'commons_faces.npz'
     eligibility = identity_eligibility(faces)
-    boxes = {r['file']: r['main_box'] for r in photo_records(faces)}
+    try:
+        curated = refs.load(args.references)
+    except refs.ReferencesError as bad:
+        print(str(bad), file=sys.stderr)
+        return EXIT_PRECONDITION
+    boxes, refused = refs.boxes_by_references(
+        faces, [{**r, 'path': r['file']} for r in photo_records(faces)], curated
+    )
     fill = mem.fill_paths(args.fill, args.fill_annotations, args.seed)
     rows = mem.read_labels(args.commons / 'labels.jsonl')
     plan, _ = mem.plan_library(
@@ -1059,9 +1067,15 @@ def prepare_library(args: argparse.Namespace) -> int:
             commons_root=args.commons, commons_rows=rows, eligibility=eligibility, main_boxes=boxes,
             meaning_names=_meaning_names(), taken=mem.taken, write_tags=exif.set_tags, seed=args.seed,
         )  # fmt: skip
+    refs.stamp(manifest, args.references, refused)
+    (args.work / 'understand_manifest.json').write_text(json.dumps(manifest))
     print(
         json.dumps(
-            {'photos': len(manifest['photos']), 'vocabulary_check': manifest['vocabulary_check']}
+            {
+                'photos': len(manifest['photos']),
+                'identities_refused': refused,
+                'vocabulary_check': manifest['vocabulary_check'],
+            }
         )
     )
     return 0 if manifest['vocabulary_check']['ok'] else mismatch_code()
@@ -1089,6 +1103,11 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     when it exists, is ingested too, as photos of kind ``lookup``."""
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
+    try:
+        refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        print(str(bad), file=sys.stderr)
+        return EXIT_PRECONDITION
     client = api or HttpApi(
         args.api,
         args.project[0],
@@ -1208,6 +1227,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='the stored face extraction (default: <commons>/commons_faces.npz)',
     )
+    ap.add_argument(
+        '--references',
+        type=Path,
+        help='--prepare: the curated identity_references.json (identity_references_review.py)',
+    )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
@@ -1280,10 +1304,15 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         ap.error('--work is required')
     if args.prepare:
         if not (
-            args.commons and args.utility and args.fill and args.fill_annotations and args.geotagged
+            args.commons
+            and args.utility
+            and args.fill
+            and args.fill_annotations
+            and args.geotagged
+            and args.references
         ):
             ap.error(
-                '--prepare needs --commons, --utility, --fill, --fill-annotations and --geotagged'
+                '--prepare needs --commons, --utility, --fill, --fill-annotations, --geotagged and --references'
             )
         return prepare_library(args)
     if not args.project:

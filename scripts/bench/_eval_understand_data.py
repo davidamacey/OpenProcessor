@@ -517,15 +517,28 @@ def write_library(
 def name_persons(api: Any, manifest: dict[str, Any]) -> dict[str, Any]:
     """Give each identity's person its name from ``person_names`` (``PATCH {L}/people/{id}``).
 
-    The person of an identity is the one its main faces vote for (``main_face_person`` of the exclusion kit). An
-    identity with no person is listed in ``not_grouped``; two identities that land on one person are listed in
-    ``clashes`` and the later name is not written. A person that already has the name is left alone.
+    An identity's face is its curated reference (``identity_references``), never the face nearest the centre of a
+    crowd photo: the manifest must carry the references stamp, and an identity the references refused (no verified
+    reference, or none of its photos shows it) is listed in ``not_in_library`` and never named. The person of an
+    identity is the one its reference faces vote for (``main_face_person`` of the exclusion kit), not the person in
+    the most photos: that would name a co-subject. An identity with no person is listed in ``not_grouped``; two
+    identities that land on one person are listed in ``clashes`` and the later name is not written. A person that
+    already has the name is left alone.
     """
+    from scripts.bench import identity_references as refs
     from scripts.bench.library_eval_exclusion import main_face_person
 
+    refused = refs.require_stamp(manifest)
     named: dict[str, str] = {}
-    report: dict[str, Any] = {'named': 0, 'not_grouped': [], 'clashes': []}
+    report: dict[str, Any] = {
+        'named': 0,
+        'not_in_library': refused,
+        'not_grouped': [],
+        'clashes': [],
+    }
     for identity, name in sorted(manifest['person_names'].items()):
+        if identity in refused:
+            continue
         faces = [
             p for p in manifest['photos'] if p.get('identity') == identity and p.get('image_id')
         ]

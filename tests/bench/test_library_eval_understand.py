@@ -13,6 +13,7 @@ from scripts.bench import (
     _eval_fake_endpoint as fake,
     _eval_understand_data as data,
     _eval_understand_day as day_mod,
+    identity_references as refs,
     library_eval_understand as lu,
 )
 
@@ -565,7 +566,9 @@ def test_every_row_that_scores_has_a_registered_bar_and_the_stubs_are_not_built(
 def test_build_binds_the_one_project_not_the_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / 'understand_manifest.json').write_text(json.dumps({'photos': []}))
+    (tmp_path / 'understand_manifest.json').write_text(
+        json.dumps({'photos': [], 'references': {'refused': {}}})
+    )
     bound: list[Any] = []
 
     class Recorder:
@@ -832,3 +835,68 @@ def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_
     assert 'not measurable: 67 of 100 servable' in out
     assert '"servable_subset_rate": 0.64' in out
     assert '"S2": {"people": ["Tina Fey"]}' in out
+
+
+# ------------------------------------------------------------------ naming people from curated references
+
+
+def reference_manifest(refused: dict[str, str]) -> dict[str, Any]:
+    box = [0.1, 0.1, 0.3, 0.3]
+    photos = [
+        {'file': f'{who}{n}.jpg', 'identity': who, 'image_id': f'{who}{n}', 'main_box': box}
+        for who in ('Anna', 'Bob')
+        for n in range(3)
+    ]
+    return {
+        'person_names': {'Anna': 'Anna', 'Bob': 'Bob'},
+        'photos': photos,
+        'references': {'file': 'refs.json', 'sha256': 'x', 'refused': refused},
+    }
+
+
+def photo_routes() -> dict[str, Any]:
+    routes: dict[str, Any] = {
+        f'/library/photos/{who}{n}': {
+            'faces': [{'box': [0.1, 0.1, 0.3, 0.3], 'person_id': f'p{who}'}]
+        }
+        for who in ('Anna', 'Bob')
+        for n in range(3)
+    }
+    routes |= {
+        f'/library/people/p{who}': {'name': 'unnamed', 'revision': 1} for who in ('Anna', 'Bob')
+    }
+    return routes
+
+
+def test_naming_refuses_a_manifest_not_made_from_curated_references() -> None:
+    manifest = reference_manifest({})
+    del manifest['references']
+    with pytest.raises(refs.ReferencesError):
+        data.name_persons(FakeApi(photo_routes()), manifest)
+
+
+def test_an_identity_the_references_refused_is_listed_and_never_named() -> None:
+    api = FakeApi(photo_routes())
+    report = data.name_persons(api, reference_manifest({'Bob': 'no verified reference for Bob'}))
+    assert report['not_in_library'] == {'Bob': 'no verified reference for Bob'}
+    assert report['named'] == 1
+    assert [path for path, _ in api.calls if path == '/library/people/pAnna'] != []
+    assert not any('pBob' in path or 'Bob' in path for path, _ in api.calls)
+
+
+def test_prepare_needs_the_curated_references() -> None:
+    with pytest.raises(SystemExit) as exc:
+        lu.main(
+            ['--prepare', '--work', 'w', '--commons', 'c', '--utility', 'u', '--fill', 'f',
+             '--fill-annotations', 'a', '--geotagged', 'g']
+        )  # fmt: skip
+    assert exc.value.code == 2
+
+
+def test_build_refuses_a_manifest_without_the_references_stamp_before_any_ingest(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps({'photos': []}))
+    api = FakeApi({})
+    assert lu.main(['--build', '--project', 'p', '--work', str(tmp_path)], api) == 8
+    assert api.calls == []
