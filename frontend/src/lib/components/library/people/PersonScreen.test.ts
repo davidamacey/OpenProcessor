@@ -5,18 +5,21 @@ import { mountUi } from '$lib/test/mountUi';
 import { visit } from '$lib/test/pageState.svelte';
 import PersonScreen from '$lib/components/library/people/PersonScreen.svelte';
 
+type Arrived = (nav: { from: { url: URL } | null }) => void;
+const arrived: Arrived[] = [];
+
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
-  afterNavigate: vi.fn(),
   beforeNavigate: vi.fn(),
+  afterNavigate: (cb: Arrived) => arrived.push(cb),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$app/state', async () => await import('$lib/test/pageState.svelte'));
-vi.mock('$lib/api_libraryPeople', () => ({
+vi.mock('$lib/api_libraryPeople', async (importActual) => ({
+  ...(await importActual<typeof import('$lib/api_libraryPeople')>()),
   getPerson: vi.fn(),
   patchPerson: vi.fn(),
   getPersonFaces: vi.fn(),
-  FACES_PAGE_LIMIT: 60,
 }));
 import { getPerson, getPersonFaces } from '$lib/api_libraryPeople';
 
@@ -34,19 +37,37 @@ const person: Person = {
   age_years: null,
 };
 
+const face = (n: number) => ({
+  face_id: `f${n}`,
+  image_id: `i${n}`,
+  thumbnail_url: `/t/${n}`,
+  score: 0.9,
+  state: 'confirmed',
+  quality: 0.8,
+});
+const faceCount = { total: 3, total_capped: false, total_unknown: false };
+
 beforeEach(() => {
+  arrived.length = 0;
+  sessionStorage.clear();
   visit('/p/default/library/people/p1?tab=faces');
   vi.mocked(getPerson).mockResolvedValue(person);
-  vi.mocked(getPersonFaces).mockResolvedValue({
-    faces: [],
-    next_cursor: null,
-    total: 0,
-    total_capped: false,
-    total_unknown: false,
-  } as never);
+  vi.mocked(getPersonFaces).mockImplementation(((
+    _id: string,
+    q: { cursor: string | null },
+  ) =>
+    Promise.resolve(
+      q.cursor === null
+        ? { faces: [face(1), face(2)], next_cursor: 'c2', ...faceCount }
+        : { faces: [face(3)], next_cursor: null, ...faceCount },
+    )) as never);
+  // A click on a link must not navigate jsdom; the router does that in the app.
+  document.addEventListener('click', preventNavigation);
 });
 
+const preventNavigation = (e: Event) => e.preventDefault();
 afterEach(() => {
+  document.removeEventListener('click', preventNavigation);
   document.body.textContent = '';
 });
 
@@ -89,5 +110,25 @@ describe('PersonScreen', () => {
     await settle();
     expect(document.querySelector('[role=dialog]')).toBeNull();
     expect(document.activeElement).toBe(q('person-menu'));
+  });
+
+  it('back from the viewer, puts focus on the face whose photo was opened, reading on to its page', async () => {
+    mountUi(PersonScreen, { personId: 'p1' });
+    await settle();
+    document.querySelector<HTMLElement>('[data-testid=faces-more]')!.click();
+    await settle();
+    document.querySelector<HTMLElement>('[data-image-id="i3"] a')!.click();
+    document.body.textContent = '';
+
+    // The person's page is mounted again, and told it came back from the viewer while the person
+    // is still being read: the faces tab is not on the page yet.
+    mountUi(PersonScreen, { personId: 'p1' });
+    arrived[arrived.length - 1]!({
+      from: { url: new URL('http://localhost/p/default/library/photo/i3') },
+    });
+    await settle();
+    await settle();
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector('[data-image-id="i3"] a'));
   });
 });

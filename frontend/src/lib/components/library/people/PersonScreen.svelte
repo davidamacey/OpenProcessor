@@ -28,6 +28,7 @@
   import { plural } from '$lib/format/plural';
   import { birthText } from '$lib/components/library/people/birthText';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { SearchReturn } from '$lib/library/searchReturn.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -54,6 +55,8 @@
   let renaming = $state(false);
   let editingBirth = $state(false);
   let forgetting = $state(false);
+  let facesEl = $state<HTMLElement | null>(null);
+  const viewerReturn = new SearchReturn(() => facesEl);
   /** The shown tab is empty: its card carries the one primary act, the header acts are plain. */
   let tabEmpty = $state(false);
 
@@ -222,9 +225,10 @@
         bind:empty={tabEmpty}
       />
     {:else}
-      <div class="min-h-0 flex-1 overflow-y-auto pt-4">
+      <div class="min-h-0 flex-1 overflow-y-auto pt-4" bind:this={facesEl}>
         <PersonFaces
           {person}
+          {viewerReturn}
           bind:empty={tabEmpty}
           onchanged={() => void store.load(true)}
           oncover={setCover}
