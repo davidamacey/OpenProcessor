@@ -34,7 +34,12 @@ vi.mock('$lib/api_projects', async (orig) => ({
           (!f.selectable || p.selectable) &&
           (p.slug.includes(q) || p.display_name.toLowerCase().includes(q)),
       );
-      return { projects: hit.slice(0, f.limit ?? hit.length), total: hit.length };
+      const limit = f.limit ?? hit.length;
+      return {
+        projects: hit.slice(0, limit),
+        total: hit.length,
+        next_cursor: hit.length > limit ? 'next' : null,
+      };
     },
   ),
 }));
