@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import backup_views
 import baseline
 import browse_views
 import calendar_views
@@ -1413,6 +1414,7 @@ def all_views() -> list[View]:
         + viewer9_views.build()
         + running_views.build()
         + prints_views.build()
+        + backup_views.build()
     )
 
 
