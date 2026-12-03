@@ -26,7 +26,7 @@ from _plan_seed import analyse
 from _sharing_rows import Library, grant, group, group_member, library, link, link_session, partner
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import people_directory, share_directory as directory, user_groups
+from src.db.repos import people_directory, share_directory as directory, share_forget, user_groups
 
 
 pytestmark = [pytest.mark.db]
@@ -364,3 +364,10 @@ def test_s19_the_people_directory_reads_by_key_and_public_id_and_stops_at_its_li
     _no_scan(by_key + by_id, 'users')
     search = _system_plan(world, people_directory.search_active_stmt('al', 20))
     assert search.startswith('Limit'), search
+
+
+def test_the_statements_that_forget_a_person_are_planned_without_jit(world) -> None:
+    """Each statement names a column no index leads with (B15 owns indexes), so each reads its table once per
+    person deleted, in the daily deletion tick; ``app_explain`` fails a plan that is JIT-compiled."""
+    for statement in share_forget.clear_person_stmts(world['alice']):
+        assert _system_plan(world, statement).startswith('Update on')
