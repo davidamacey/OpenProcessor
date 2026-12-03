@@ -358,7 +358,7 @@ class BackupControllerTest {
     }
 
   @Test
-  fun afterTheUploadsThePhotoIsDescribedWithItsFavouriteFolderAndCaptureInstant() =
+  fun afterTheUploadsThePhotoIsDescribedWithItsFavouriteAndFolderAndNoCaptureTimeOrPlace() =
     runTest {
       library.volumes["external_primary"] =
         FakeLibrary.Volume(
@@ -374,8 +374,11 @@ class BackupControllerTest {
       assertEquals(ref(1), description.localRef)
       assertEquals(true, description.favourite)
       assertEquals(listOf("Camera"), description.albums)
-      assertEquals("2023-11-03T08:26:40Z", description.takenUtc)
+      // The file carries its own time and place; the phone's DATE_TAKEN is a guess and must not override it.
+      assertNull(description.takenUtc)
+      assertNull(description.takenLocal)
       assertNull(description.latitude)
+      assertNull(description.longitude)
       assertEquals(1, report.described)
     }
 

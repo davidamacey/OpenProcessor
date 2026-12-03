@@ -48,7 +48,7 @@ data class RunReport(
   val failed: Int = 0,
   /** Assets the core marked as deleted from the phone in this run. */
   val deleted: ULong = 0UL,
-  /** Photos whose favourite flag, folder and capture time the server took (or already held). */
+  /** Photos whose favourite flag and folder the server took (or already held). */
   val described: Int = 0,
   /** The network or the person's switches did not allow uploads, or the connection was lost during the run. */
   val offline: Boolean = false,
@@ -277,15 +277,16 @@ class BackupController(
   private fun toKind(kind: MediaKind) = if (kind == MediaKind.Image) ResourceKind.PHOTO else ResourceKind.VIDEO
 
   /**
-   * What the phone knows of a photo that is on the server: its favourite flag, its folder as an album and its capture
-   * instant. The place stays in the uploaded file, which was read unredacted.
+   * What the phone knows of a photo that is on the server and the file does not say: its favourite flag and its folder
+   * as an album. The capture time and the place stay in the uploaded file, which the server reads: DATE_TAKEN guesses
+   * the time zone when the file has no offset and would override the file's own time.
    */
   private fun description(item: MediaItem) =
     AssetDescription(
       localRef = AssetRef.of(item),
       takenLocal = null,
       offsetMinutes = null,
-      takenUtc = if (item.takenMillis > 0) Instant.ofEpochMilli(item.takenMillis).toString() else null,
+      takenUtc = null,
       latitude = null,
       longitude = null,
       altitudeM = null,
