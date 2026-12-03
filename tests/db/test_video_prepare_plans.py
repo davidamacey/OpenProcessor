@@ -3,7 +3,10 @@
 Read against the library the G0a plan test builds, through its ``planner`` fixture, as the application role under
 row-level security (``_app_plan.app_explain``): the statements are the repository's own text. Today's pick and a
 highlight are seeded for every video of the project in a transaction that is rolled back, so the planner reads the
-real size of the tables.
+real size of the tables. The library's videos are made videos in ``photos`` and ``photo_state`` (the shared seed
+registers their ``library_videos`` rows on photos of kind ``photo``, so the statements' ``media_kind = 'video'``
+matches nothing and the planner reads an empty set), and the featured log is spread over 600 days, a few photos a
+day, as a year and a half of picks is: a day's pick is a handful of rows, not every video of the library.
 """
 
 from __future__ import annotations
@@ -35,9 +38,16 @@ def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
     project = base['p']
     with conn.transaction(force_rollback=True):
         with seed.unchecked_loading(conn):
+            for table in ('photo_state', 'photos'):
+                conn.execute(
+                    f"UPDATE {table} SET media_kind = 'video' WHERE photo_key IN "  # nosec B608  fixed names
+                    '(SELECT photo_key FROM library_videos WHERE project_id = %s)',
+                    (project,),
+                )
             conn.execute(
                 'INSERT INTO featured_log (project_id, featured_on, photo_key) '
-                "SELECT project_id, (now() AT TIME ZONE 'UTC')::date, photo_key FROM library_videos WHERE project_id = %s",
+                "SELECT project_id, (now() AT TIME ZONE 'UTC')::date - (row_number() OVER (ORDER BY photo_key) %% 600)::int, "
+                'photo_key FROM library_videos WHERE project_id = %s',
                 (project,),
             )
             conn.execute(
@@ -46,7 +56,7 @@ def _seeded_plan(planner: Any, statement: Any, extra: dict[str, Any]) -> str:
                 'FROM library_videos WHERE project_id = %s',
                 (project,),
             )
-        conn.execute('ANALYZE featured_log, video_highlights')
+        conn.execute('ANALYZE featured_log, video_highlights, photo_state, photos')
         rows = app_explain(
             conn,
             'EXPLAIN ' + sql_of(statement),
