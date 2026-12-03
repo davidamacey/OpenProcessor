@@ -66,6 +66,9 @@ describe('AlbumSuggestions', () => {
     getCalendarAlbums.mockReturnValue(new Promise(() => {}));
     const el = mountUi(AlbumSuggestions);
     expect(el.querySelector('[data-testid="suggestions-loading"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-testid="suggestions-loading-row"]')).toHaveLength(
+      3,
+    );
   });
 
   it('renders each suggestion as the server worded it, with a capped count', async () => {

@@ -146,13 +146,21 @@ describe('TodayCard', () => {
   it('lays the memories out by the room they have, not three to a row at tablet width', async () => {
     getToday.mockResolvedValue(served());
     const el = mountUi(TodayCard);
-    expect(el.querySelector('[data-testid="today-loading"]')!.className).toContain(
-      'auto-grid',
-    );
+    expect(el.querySelector('[data-testid="today-loading"] .auto-grid')).not.toBeNull();
     await settle();
     const list = el.querySelector('[data-testid="today-memories"]')!;
     expect(list.className).toContain('auto-grid');
     expect(list.className).not.toContain('grid-cols-3');
+  });
+
+  it('the loading state has the shape of the card: memory rows with a cover, then the strip', () => {
+    getToday.mockReturnValue(new Promise(() => {}));
+    const el = mountUi(TodayCard);
+    expect(el.querySelectorAll('[data-testid="today-loading-memory"]')).toHaveLength(3);
+    expect(
+      el.querySelector('[data-testid="today-loading-memory"] .size-16'),
+    ).not.toBeNull();
+    expect(el.querySelector('[data-testid="today-loading-strip"]')).not.toBeNull();
   });
 
   it('a birthday link is a 24 px target, 44 px on touch', async () => {

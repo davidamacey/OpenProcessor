@@ -81,7 +81,18 @@
 >
   <div data-testid="album-suggestions">
     {#if status === 'loading'}
-      <div data-testid="suggestions-loading"><Skeleton lines={3} /></div>
+      <ul class="flex flex-col gap-2" data-testid="suggestions-loading">
+        {#each [0, 1, 2] as n (n)}
+          <li
+            class="flex items-center gap-3 rounded-card bg-surface-2 p-3"
+            data-testid="suggestions-loading-row"
+          >
+            <Skeleton block class="size-14 shrink-0" />
+            <Skeleton lines={3} class="min-w-0 flex-1" />
+            <Skeleton block class="h-8 w-28 shrink-0" />
+          </li>
+        {/each}
+      </ul>
     {:else if status === 'failed'}
       <ErrorState
         title="The album suggestions did not load"

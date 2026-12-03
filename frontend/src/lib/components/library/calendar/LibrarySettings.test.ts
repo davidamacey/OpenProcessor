@@ -54,6 +54,14 @@ describe('LibrarySettings fields', () => {
     expect(el.textContent).toContain('Holiday region code');
   });
 
+  it('the loading state shows each section with its fields, not three bars', () => {
+    getLibrarySettings.mockReturnValueOnce(new Promise(() => {}));
+    const el = mountUiSettings();
+    expect(el.querySelectorAll('[data-testid="settings-loading-section"]')).toHaveLength(
+      4,
+    );
+  });
+
   it('Save holiday settings says why it waits', async () => {
     const el = mountUiSettings();
     await settle();

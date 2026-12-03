@@ -78,10 +78,23 @@
 
     <div id="today-body" class="mt-3" hidden={store.folded}>
       {#if store.status === 'loading'}
-        <div class="auto-grid [--grid-min:20rem]" data-testid="today-loading">
-          <Skeleton block class="h-16" />
-          <Skeleton block class="h-16" />
-          <Skeleton block class="h-16" />
+        <div data-testid="today-loading">
+          <div class="auto-grid [--grid-min:20rem]">
+            {#each [0, 1, 2] as n (n)}
+              <div class="flex items-center gap-3" data-testid="today-loading-memory">
+                <Skeleton block class="size-16 shrink-0" />
+                <Skeleton lines={2} class="min-w-0 flex-1" />
+              </div>
+            {/each}
+          </div>
+          <div class="mt-4 flex flex-col gap-2" data-testid="today-loading-strip">
+            <Skeleton lines={1} class="w-40" />
+            <div class="flex gap-3">
+              {#each [0, 1, 2] as n (n)}
+                <Skeleton block class="h-32 w-40 shrink-0" />
+              {/each}
+            </div>
+          </div>
         </div>
       {:else if store.status === 'failed'}
         <ErrorState

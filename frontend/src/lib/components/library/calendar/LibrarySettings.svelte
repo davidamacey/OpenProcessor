@@ -178,9 +178,13 @@
 
   {#if status === 'loading'}
     <div data-testid="settings-loading" class="flex flex-col gap-6">
-      <Skeleton lines={3} />
-      <Skeleton lines={3} />
-      <Skeleton lines={3} />
+      {#each [0, 1, 2, 3] as n (n)}
+        <div class="flex flex-col gap-2" data-testid="settings-loading-section">
+          <Skeleton lines={1} class="w-40" />
+          <Skeleton block class="h-9 w-full max-w-sm" />
+          <Skeleton block class="h-9 w-full max-w-sm" />
+        </div>
+      {/each}
     </div>
   {:else if status === 'failed' || !settings}
     <ErrorState

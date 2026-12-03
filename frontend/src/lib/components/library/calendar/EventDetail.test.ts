@@ -47,6 +47,17 @@ beforeEach(() => {
   setScopedPrefix('/curation/projects/holiday');
 });
 
+describe('EventDetail loading', () => {
+  it('has the shape of the page: the title bar, the cover, a photo grid and the note', () => {
+    getEvent.mockReturnValue(new Promise(() => {}));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    expect(el.querySelector('[data-testid="title-skeleton"]')).not.toBeNull();
+    expect(
+      el.querySelectorAll('[data-testid="event-loading-photos"] [role="status"]'),
+    ).toHaveLength(4);
+  });
+});
+
 describe('EventDetail back link', () => {
   const back = (el: HTMLElement) =>
     el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]');
