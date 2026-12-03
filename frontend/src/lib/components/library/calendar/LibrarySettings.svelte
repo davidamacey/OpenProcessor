@@ -274,6 +274,7 @@
           class="input w-full max-w-sm touch:min-h-11"
           type="text"
           list="time-zone-options"
+          placeholder="Europe/Lisbon"
           autocomplete="off"
           value={settings.time_zone ?? ''}
           disabled={busy}
@@ -302,7 +303,8 @@
           {/each}
         </datalist>
         <span class="mt-1 block text-caption text-fg-3">
-          Decides when a day starts for memories.
+          Decides when a day starts for memories. Start typing a city, for example
+          Europe/Lisbon, and pick it from the list. Leave empty to use this computer's.
         </span>
       </label>
     </Section>
@@ -355,11 +357,12 @@
         />
         <form class="flex flex-col gap-3" onsubmit={saveHoliday}>
           <label class="block text-body">
-            <span class="mb-1 block text-meta text-fg-2">Holiday country</span>
+            <span class="mb-1 block text-meta text-fg-2">Holiday country code</span>
             <input
               class="input w-32 touch:min-h-11"
               type="text"
               maxlength="2"
+              placeholder="PT"
               autocomplete="off"
               bind:value={country}
               oninput={() => (country = country.toUpperCase())}
@@ -368,11 +371,11 @@
             <span class="mt-1 block text-meta text-fg-2">
               {country.length === 2
                 ? regionName(country)
-                : 'Two letters, for example PT. Leave empty for no holidays.'}
+                : 'The two-letter country code, for example PT for Portugal. Leave empty for no holidays.'}
             </span>
           </label>
           <label class="block text-body">
-            <span class="mb-1 block text-meta text-fg-2">Holiday region</span>
+            <span class="mb-1 block text-meta text-fg-2">Holiday region code</span>
             <input
               class="input w-48 touch:min-h-11"
               type="text"
@@ -382,7 +385,7 @@
               data-testid="setting-holiday-subdivision"
             />
             <span class="mt-1 block text-meta text-fg-2">
-              Optional. For holidays that only apply in one region.
+              Optional. The region's code, for holidays that only apply in one region.
             </span>
           </label>
           <div>
@@ -392,7 +395,7 @@
               class="touch:min-h-11"
               loading={busy}
               disabled={!dirty}
-              title={dirty ? undefined : 'Change the country or region first'}
+              disabledReason="Change the country or the region first."
               data-testid="save-holidays"
             >
               Save holiday settings
