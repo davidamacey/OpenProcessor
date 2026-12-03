@@ -104,6 +104,8 @@ def _hidden(scope: LibraryScope) -> query.HiddenList:
 
 _HIDDEN = _hidden(_scope(2))
 _COUNTS, _DATE_COUNT = Binder(prefix='xr'), Binder(prefix='xd')
+_YEARLY = ActiveRule(_RULE_KEYS[2], 'annual_date', 'hide', {'month': 6, 'day': 5, 'span_days': 0})
+_YEARLY_COUNT = Binder(prefix='xy')
 """The binders of the rule-count cases (``rule_counts_sql`` binds its values through them)."""
 
 
@@ -123,6 +125,10 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
      _built(rule_counts_sql(_rules(2), _scope(2), _COUNTS), _COUNTS.params)),
     ('rule count of a date rule', 'ix_photo_state_taken',
      _built(rule_counts_sql(_rules(2)[1:], _scope(2), _DATE_COUNT), _DATE_COUNT.params)),
+    # the day's end is a plain column of a lateral subquery: ``day + interval`` is not leakproof, so as a qual
+    # under row-level security it would be a filter over a scan, not a range of the timeline index
+    ('rule count of a yearly date rule', 'ix_photo_state_taken',
+     _built(rule_counts_sql((_YEARLY,), _scope(2), _YEARLY_COUNT), _YEARLY_COUNT.params)),
     ('visible photo keys of 200', 'pk_photo_state',
      _built(subset_sql(_VIEW.where), {**_VIEW.params})),
     ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {'keys': _RULE_KEYS})),
