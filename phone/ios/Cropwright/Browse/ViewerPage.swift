@@ -1,0 +1,223 @@
+import AVKit
+import Observation
+import OPPhoneCore
+import SwiftUI
+
+/// Hears the core's download progress on whatever thread it runs on.
+private final class ProgressRelay: TransferListener, Sendable {
+  let handler: @Sendable (UInt64, UInt64?) -> Void
+
+  init(handler: @escaping @Sendable (UInt64, UInt64?) -> Void) { self.handler = handler }
+
+  func progress(doneBytes: UInt64, totalBytes: UInt64?) { handler(doneBytes, totalBytes) }
+}
+
+/// One photo of the viewer: its preview, and the downloads the person starts (the stored original, a
+/// video, a Live Photo's clip). Videos and clips play from the downloaded file: the server serves no
+/// signed media addresses yet, and the player cannot be given the bearer header.
+@MainActor
+@Observable
+final class PageModel {
+  enum Preview {
+    case loading
+    case ready(UIImage)
+    case failed(String)
+  }
+
+  enum Transfer: Equatable {
+    case idle
+    case running(Double?)
+    case failed(String)
+  }
+
+  let imageId: String
+  let photo: Photo?
+  /// What shows until the preview arrives: the thumbnail if it is in memory, else the ThumbHash.
+  let standIn: UIImage?
+  private(set) var preview: Preview = .loading
+  private(set) var original: UIImage?
+  private(set) var transfer: Transfer = .idle
+  private(set) var player: AVPlayer?
+  private(set) var sizeBytes: UInt64?
+  private let viewer: ViewerModel
+  private var token = CancelToken()
+
+  init(viewer: ViewerModel, imageId: String) {
+    self.viewer = viewer
+    self.imageId = imageId
+    let held = try? viewer.hub.reader.photo(imageId: imageId)
+    photo = held
+    standIn = viewer.hub.loader.cached(imageId, .thumbnail) ?? PictureMaking.placeholder(held?.thumbhash)
+  }
+
+  func loadPreview() async {
+    switch await viewer.hub.loader.image(imageId, kind: .preview) {
+    case .image(let image): preview = .ready(image)
+    case .failed(let sentence): preview = .failed(sentence)
+    case .gone: viewer.remove(imageId)
+    case .skipped: break
+    }
+  }
+
+  /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
+  func loadSize() async {
+    sizeBytes = try? await viewer.info(for: imageId).fileSizeBytes
+  }
+
+  func showOriginal() async {
+    guard let file = await download(.original) else { return }
+    original = await PictureMaking.downsampled(path: file.path)
+    if original == nil { transfer = .failed(String(localized: "This picture could not be read.")) }
+  }
+
+  /// Play a video, or a Live Photo's clip, from its downloaded file.
+  func play(_ part: MediaPart) async {
+    guard let file = await download(part) else { return }
+    let player = AVPlayer(url: URL(fileURLWithPath: file.path))
+    self.player = player
+    player.play()
+  }
+
+  func stop() {
+    player?.pause()
+    player = nil
+  }
+
+  func cancelTransfer() { token.cancel() }
+
+  func leave() {
+    token.cancel()
+    stop()
+  }
+
+  private func download(_ part: MediaPart) async -> OriginalFile? {
+    token = CancelToken()
+    transfer = .running(nil)
+    let relay = ProgressRelay { [weak self] done, total in
+      Task { @MainActor in self?.progressed(done, total) }
+    }
+    do {
+      let file = try await viewer.hub.browse.original(imageId: imageId, part: part, listener: relay, cancel: token)
+      transfer = .idle
+      return file
+    } catch PhoneError.gone {
+      viewer.remove(imageId)
+    } catch PhoneError.cancelled {
+      transfer = .idle
+    } catch {
+      transfer = .failed(BrowseWords.sentence(for: error))
+    }
+    return nil
+  }
+
+  private func progressed(_ done: UInt64, _ total: UInt64?) {
+    guard case .running = transfer else { return }
+    transfer = .running(total.map { Double(done) / Double(max($0, 1)) })
+  }
+}
+
+struct ViewerPage: View {
+  @State private var page: PageModel
+
+  init(viewer: ViewerModel, imageId: String) {
+    _page = State(initialValue: PageModel(viewer: viewer, imageId: imageId))
+  }
+
+  var body: some View {
+    ZStack(alignment: .bottom) {
+      picture
+      controls
+        .padding()
+        .frame(maxWidth: .infinity)
+        .background(.ultraThinMaterial)
+    }
+    .task { await page.loadPreview() }
+    .task { await page.loadSize() }
+    .onDisappear { page.leave() }
+  }
+
+  @ViewBuilder private var picture: some View {
+    if let player = page.player {
+      VideoPlayer(player: player)
+    } else if let original = page.original {
+      still(original)
+    } else if case .ready(let image) = page.preview {
+      still(image)
+    } else if let standIn = page.standIn {
+      still(standIn)
+    } else {
+      Color.clear
+    }
+  }
+
+  private func still(_ image: UIImage) -> some View {
+    Image(uiImage: image)
+      .resizable()
+      .scaledToFit()
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .accessibilityLabel(Text(verbatim: page.photo?.alt ?? ""))
+      .accessibilityIdentifier("viewer.picture")
+  }
+
+  @ViewBuilder private var controls: some View {
+    VStack(spacing: 8) {
+      if case .failed(let sentence) = page.preview {
+        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.failure")
+      }
+      switch page.transfer {
+      case .running(let fraction):
+        running(fraction)
+      case .failed(let sentence):
+        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.transfer.failure")
+        actions
+      case .idle:
+        actions
+      }
+    }
+  }
+
+  private func running(_ fraction: Double?) -> some View {
+    HStack {
+      ProgressView(value: fraction) {
+        Text("Downloading")
+      }
+      Button("Cancel") { page.cancelTransfer() }
+        .accessibilityIdentifier("viewer.cancel")
+    }
+  }
+
+  @ViewBuilder private var actions: some View {
+    HStack {
+      if page.player != nil {
+        Button("Stop", systemImage: "stop.fill") { page.stop() }
+          .accessibilityIdentifier("viewer.stop")
+      } else {
+        switch page.photo?.media {
+        case .video:
+          Button("Play video", systemImage: "play.fill") { Task { await page.play(.original) } }
+            .accessibilityIdentifier("viewer.play")
+        case .live:
+          Button("Play Live Photo", systemImage: "livephoto.play") { Task { await page.play(.motion) } }
+            .accessibilityIdentifier("viewer.live")
+        case .photo, .none:
+          EmptyView()
+        }
+        if page.photo?.media != .video, page.original == nil { originalButton }
+      }
+    }
+    .buttonStyle(.bordered)
+  }
+
+  private var originalButton: some View {
+    Button {
+      Task { await page.showOriginal() }
+    } label: {
+      if let bytes = page.sizeBytes {
+        Text("Show original (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))")
+      } else {
+        Text("Show original")
+      }
+    }
+    .accessibilityIdentifier("viewer.original")
+  }
+}
