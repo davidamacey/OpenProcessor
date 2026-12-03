@@ -6,8 +6,8 @@ Two sets are planted into ``manifest.json`` (and the photo files of the library 
 - ``add_hires``: a few high-resolution public photos (the ``commons_hires`` folder) as one extra series. The ``prints``
   row needs ``PRINT_PHOTOS`` photos whose long side reaches ``PRINT_LONG_SIDE_MIN`` px (the size ladder), and the
   memories kit's sets (``commons_faces``, COCO, utility) hold none. ``plan_of`` puts them into the album.
-- ``plant_person``: the ``eligibility`` row needs a person with ``PERSON_PHOTOS`` photos in one of the largest
-  memories. The identity with the most photos gets ``PERSON_PHOTOS`` of them capture times inside the largest series
+- ``plant_person``: the ``eligibility`` row needs a person with ``PERSON_PHOTOS`` photos in one memory (the row finds
+  that memory by the person, whatever its size rank). The identity with the most photos gets ``PERSON_PHOTOS`` of them capture times inside the largest series
   (``mem.taken`` places a series), so they land in that series' memory.
 """
 

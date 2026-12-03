@@ -11,8 +11,9 @@ photo's own shape that fits, centred, and the page colour shows around it. Every
 fills its box, whose shape equals the crop's within 0.5 percent (the layout's rule; the program refuses
 more).
 
-The ladder side a slot's crop is asked at (``INTERFACE.md`` fact 4) is read here too, so the job asks the
-engine for exactly the file a slot needs.
+The long side a slot's crop is asked at is read here too, so the job asks the engine for exactly the file a
+slot needs: a rung of the ladder (``INTERFACE.md`` fact 4) for a page of a document, exactly the print's own
+pixels for a print file (the file is the product, so its pixels are its size in inches times 300).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.domain.print_geometry import (
     PPI_OK,
+    exact_side,
     inches,
     ladder_side,
     level_of,
@@ -68,6 +70,8 @@ class SlotNeed:
     box_mm: Box
     crop: tuple[float, float, float, float]
     fit: str
+    exact: bool = False
+    """A print file: asked at its exact pixels, not at a rung of the ladder."""
 
     @property
     def file(self) -> str:
@@ -95,8 +99,9 @@ def _pages(layout: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
     return pages
 
 
-def slot_needs(layout: Mapping[str, Any]) -> list[SlotNeed]:
-    """Every slot of the layout in page order, with the photo and crop it shows.
+def slot_needs(layout: Mapping[str, Any], *, exact: bool = False) -> list[SlotNeed]:
+    """Every slot of the layout in page order, with the photo and crop it shows (``exact``: the layout is a
+    set of print files, see ``SlotNeed.exact``).
 
     Raises:
         LayoutShapeError: a slot has no photo, box or crop.
@@ -117,6 +122,7 @@ def slot_needs(layout: Mapping[str, Any]) -> list[SlotNeed]:
                     box_mm=_box(slot.get('box_mm'), f'{where} box'),
                     crop=_box(slot.get('crop'), f'{where} crop'),
                     fit=str(slot.get('fit', 'fill')),
+                    exact=exact,
                 )
             )
     return needs
@@ -146,19 +152,20 @@ def _shown_mm(need: SlotNeed, size: tuple[int, int]) -> float:
     return max(shown[2] - shown[0], shown[3] - shown[1])
 
 
-def ladder_px(need: SlotNeed, size: tuple[int, int]) -> int:
-    """The long side the engine is asked for: the lowest ladder rung that holds 300 ppi in the slot, or all
-    of the crop's own pixels when it holds fewer (the same rule as the layout's resolution)."""
+def asked_px(need: SlotNeed, size: tuple[int, int]) -> int:
+    """The long side the engine is asked for: the lowest ladder rung that holds 300 ppi in the slot (exactly
+    300 ppi for a print file), or all of the crop's own pixels when it holds fewer."""
     crop_w, crop_h = _crop_pixels(need, size)
     needed = math.ceil(inches(_shown_mm(need, size)) * PPI_OK - _EDGE)
-    return ladder_side(needed, round(max(crop_w, crop_h)))
+    side = exact_side if need.exact else ladder_side
+    return side(needed, round(max(crop_w, crop_h)))
 
 
 def resolution(need: SlotNeed, size: tuple[int, int]) -> tuple[float, str]:
     """The ppi the slot prints at and its level: the crop's own pixels, capped by what is asked of the engine
     (it never enlarges), over the picture's long side on paper."""
     crop_w, crop_h = _crop_pixels(need, size)
-    pixels = min(max(crop_w, crop_h), ladder_px(need, size))
+    pixels = min(max(crop_w, crop_h), asked_px(need, size))
     ppi = ppi_of(pixels, inches(_shown_mm(need, size)))
     return round(ppi, 1), level_of(ppi)
 

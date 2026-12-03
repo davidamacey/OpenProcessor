@@ -239,6 +239,12 @@ class FakePrints:
             f'img{i}' for i in range(299, -1, -1)
         ]  # the album's own order, not the capture order
 
+    def _decoys(self) -> dict[str, range]:
+        """Memories larger than ``m1`` that hold no one (the ``decoys`` fault says how many), by id."""
+        return {
+            f'd{n}': range(100 + 40 * n, 140 + 40 * n) for n in range(self.faults.get('decoys', 0))
+        }
+
     # -- reads
     def get(self, path: str, **params: Any) -> Any:
         more = self._more_get(path)
@@ -251,8 +257,18 @@ class FakePrints:
                                for size in PAGE_SIZES.values()],
             },
             '/library/memories': {
-                'memories': [{'memory_id': 'm1', 'kind': 'event', 'title': MEMORY['title']}],
+                'memories': [
+                    {'memory_id': mid, 'kind': 'event', 'title': MEMORY['title']}
+                    for mid in [*self._decoys(), 'm1']
+                ],
                 'next_cursor': None,
+            },
+            **{
+                f'/library/memories/{mid}': {
+                    'title': 'Decoy', 'title_source': 'generated',
+                    'chapters': [{'title': 'One', 'photos': [{'image_id': f'img{j}'} for j in photos]}],
+                }
+                for mid, photos in self._decoys().items()
             },
             '/library/memories/m1': {
                 'title': MEMORY['title'], 'title_source': 'generated',
@@ -323,6 +339,7 @@ class FakePrints:
     def create(self, body: dict[str, Any]) -> dict[str, str]:
         print_id = f'doc{len(self.documents)}'
         source = body['source']
+        self.created.append(source)
         if body['kind'] == 'calendar':
             pages = self._calendar_pages(body['options'])
         elif body['kind'] in ('contact_sheet', 'collage'):
@@ -1119,6 +1136,16 @@ def test_a_planted_eligibility_fault_is_counted_by_its_bar(
 ) -> None:
     k, _api = _kit(tmp_path, **{fault: True})
     assert _by(rows_eligibility.row_eligibility(k))[bar]['k'] > 0
+
+
+@needs_font
+def test_the_book_is_made_from_the_memory_that_holds_the_planted_person_not_a_large_one(
+    tmp_path: Path,
+) -> None:
+    k, api = _kit(tmp_path, decoys=4)  # four memories of 40 photos with no one in them: m1 has 24
+    rows = _by(rows_eligibility.row_eligibility(k))
+    assert {name: rows[name]['k'] for name in rows}['eligibility_not_stale'] == 0
+    assert api.created == [{'memory_id': 'm1'}]
 
 
 @needs_font

@@ -224,28 +224,54 @@ def test_the_slots_are_listed_in_page_order_with_safe_file_names() -> None:
     ]
 
 
-def _need(box: list[float], crop: list[float], fit: str = 'fill') -> render_document.SlotNeed:
+def _need(
+    box: list[float], crop: list[float], fit: str = 'fill', *, exact: bool = False
+) -> render_document.SlotNeed:
     layout = {'pages': [_page([_slot('s', 1, box, crop, fit)])]}
-    return render_document.slot_needs(layout)[0]
+    return render_document.slot_needs(layout, exact=exact)[0]
 
 
 def test_the_crop_is_asked_at_the_lowest_ladder_rung_that_holds_300_ppi() -> None:
     # a 216 mm side is 8.5 inches: 2,551 pixels at 300 ppi, so the 3,000 rung
     need = _need([-3.0, -3.0, 213.0, 147.0], [0.0, 0.0, 1.0, 1.0])
-    assert render_document.ladder_px(need, (6000, 4000)) == 3000
-    assert render_document.ladder_px(need, (3200, 2400)) == 3000
+    assert render_document.asked_px(need, (6000, 4000)) == 3000
+    assert render_document.asked_px(need, (3200, 2400)) == 3000
 
 
 def test_the_crop_is_never_asked_above_the_pixels_the_photo_has() -> None:
     need = _need([-3.0, -3.0, 213.0, 147.0], [0.0, 0.0, 0.5, 1.0])
     # half of a 1,000 pixel wide photo is 500 pixels: the lowest rung holds them
-    assert render_document.ladder_px(need, (1000, 400)) == 600
+    assert render_document.asked_px(need, (1000, 400)) == 600
 
 
 def test_the_ladder_of_a_whole_slot_follows_the_photo_inside_the_box() -> None:
     # 2:1 photo in a 100 x 80 mm box: shown 100 mm = 3.94 in = 1,181 px: the 1,200 rung
     need = _need([20.0, 20.0, 120.0, 100.0], [0.0, 0.0, 1.0, 1.0], fit='whole')
-    assert render_document.ladder_px(need, (4000, 2000)) == 1200
+    assert render_document.asked_px(need, (4000, 2000)) == 1200
+
+
+@pytest.mark.parametrize(
+    ('mm', 'pixels'),
+    [
+        ((100.0, 150.0), 1772),
+        ((130.0, 180.0), 2126),
+        ((200.0, 300.0), 3544),
+        ((152.4, 101.6), 1800),
+    ],
+)
+def test_a_print_is_asked_at_its_size_in_inches_times_300_not_at_a_rung(
+    mm: tuple[float, float], pixels: int
+) -> None:
+    need = _need([0.0, 0.0, max(mm), min(mm)], FULL, exact=True)
+    assert render_document.asked_px(need, (6000, 4000)) == pixels
+    ppi, level = render_document.resolution(need, (6000, 4000))
+    assert (round(ppi), level) == (300, 'ok')
+
+
+def test_a_print_is_never_asked_above_the_pixels_the_photo_has() -> None:
+    need = _need([0.0, 0.0, 150.0, 100.0], [0.0, 0.0, 0.5, 1.0], exact=True)
+    assert render_document.asked_px(need, (1000, 400)) == 500  # half of 1,000: its own pixels
+    assert render_document.resolution(need, (1000, 400))[1] == 'low'
 
 
 def test_the_resolution_is_the_crops_own_pixels_over_the_pictures_size_on_paper() -> None:
@@ -660,6 +686,23 @@ def test_prints_are_tagged_and_packed_with_stored_entries_named_by_file_and_size
     assert manifest['n_files'] == 3
     assert [f['size'] for f in manifest['files']] == ['4x6_in', '5x7_in', '4x6_in']
     assert 'GPS' not in json.dumps(manifest)
+
+
+def test_metric_prints_are_cut_at_their_exact_pixels_and_a_book_still_at_its_rung(
+    world: World,
+) -> None:
+    world.media, world.kind = 'zip', 'prints'
+    world.layout = {
+        'pages': [
+            _page([_slot('s1', k, [0.0, 0.0, w, h], FULL)], page_id=f'p{k}', trim_mm=[h, w], bleed_mm=0.0)
+            for k, (w, h) in enumerate([(150.0, 100.0), (180.0, 130.0), (300.0, 200.0)], start=1)
+        ]
+    }  # fmt: skip
+    world.n_photos = 3
+    _run(world)
+    sides = {image: {c.max_side for c in cuts} for image, cuts in world.engine_calls}
+    # 300 mm is 3,543.3 px at 300 ppi: asked a whole pixel up so the slot is never under 300 ppi
+    assert sides == {f'{1:032x}': {1772}, f'{2:032x}': {2126}, f'{3:032x}': {3544}}
 
 
 def test_a_re_export_keeps_the_pdf_document_id_of_the_print() -> None:
