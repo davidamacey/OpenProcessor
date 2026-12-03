@@ -1105,3 +1105,33 @@ def test_a_cargo_build_mounts_the_registry_cache_locked() -> None:
         )
     ]
     assert not bad, f'registry cache mount without sharing=locked in {bad}'
+
+
+_VIDEO_ENGINE = 'docker/video-engine/Dockerfile'
+
+
+def _video_engine_runtime_run() -> str:
+    return ' '.join(rest for kind, rest in _stages(_VIDEO_ENGINE)[-1] if kind == 'RUN')
+
+
+@pytest.mark.parametrize('pkg', ['build-essential', 'cmake', 'g++', 'gcc', 'linux-libc-dev'])
+def test_video_engine_runtime_purges_dev_packages(pkg: str) -> None:
+    run = _video_engine_runtime_run()
+    assert re.search(
+        rf'(?:apt-get|dpkg)\b[^&|;]*\bpurge\b[^&|;]*(?<![\w+-]){re.escape(pkg)}(?![\w+-])', run
+    ), f'{_VIDEO_ENGINE}: the runtime stage must purge {pkg}'
+
+
+def test_video_engine_runtime_drops_the_deepstream_samples_tree() -> None:
+    assert re.search(r'rm -rf\s+\S*deepstream-[\d.]+/samples\b', _video_engine_runtime_run())
+
+
+def test_video_engine_engine_reads_nothing_under_deepstream_samples() -> None:
+    for path in (REPO_ROOT / 'native/video_engine').rglob('*'):
+        if path.suffix in {'.cpp', '.hpp', '.txt', '.yml', '.sh'} and path.is_file():
+            assert 'deepstream/samples' not in path.read_text(errors='ignore'), str(path)
+
+
+@pytest.mark.parametrize('pkg', ['anyio', 'certifi'])
+def test_video_engine_runtime_pins_fixed_python_packages(pkg: str) -> None:
+    assert re.search(rf'pip3 install\b[^&|;]*\b{pkg}==', _video_engine_runtime_run())
