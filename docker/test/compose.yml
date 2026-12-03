@@ -246,6 +246,8 @@ services:
       dockerfile: docker/frame-engine/Dockerfile
       additional_contexts:
         contracts_json: ../../contracts/json
+      args:
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-frame-engine:latest
     command: ["--pipeline", "stub", "--stub-decode", "--stub-mode-file", "/verify-data/fake_engine_mode"]
     environment:
