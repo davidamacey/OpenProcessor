@@ -240,8 +240,9 @@ def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_
 
 
 UTILITY_MEANINGS = 10
-UTILITY_MEMBER_EVERY = 20
-"""One photo in 20 is a member of each utility meaning (the shape ``test_meanings_plans`` seeds)."""
+UTILITY_MEMBER_EVERY = 200
+"""One photo in 200 is a member of each of the ten utility meanings (a screenshot, a document, a receipt...): five
+photos in a hundred are utility photos, as in a library people shoot rather than scan."""
 
 
 def _rule_plan(conn: Any, project: Any, field: str, value: bool) -> str:
@@ -318,13 +319,21 @@ def utility_library(pg):
 
 
 @pytest.mark.parametrize('value', [True, False])
-def test_utility_probes_the_photos_memberships_by_the_subject_index(
+def test_utility_reads_the_memberships_of_the_utility_meanings_by_index(
     utility_library, value: bool
 ) -> None:
+    """The utility test is one sub-plan of the rule (an ``OR`` with the metadata flag keeps it from becoming a
+    join). The planner hashes it: the memberships of the few utility meanings are read once through an index
+    of ``membership_state`` instead of being probed photo by photo. Either way the work is bounded by the
+    utility members and the page walks the timeline index; nothing is read in sequence."""
     conn, project = utility_library
     plan = _rule_plan(conn, project, 'utility', value)
     assert 'ix_photo_state_taken' in plan, plan
-    _assert_probes_by_index(plan, 'ix_membership_state_subject|pk_membership_state')
+    assert re.search(
+        r'Index (Only )?Scan using (ix_membership_state_\w+|pk_membership_state)', plan
+    ), plan
+    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'Seq Scan on membership_state' not in plan, plan
 
 
 # --- J1: the queues page, the claim and the reaper (lane L-JB) ---------------------------------
