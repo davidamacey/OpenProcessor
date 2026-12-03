@@ -34,7 +34,8 @@ protocol LibraryReader: Sendable {
   func assets(in scope: BackupScope) -> [LibraryAsset]
   /// The assets of the scope among these identifiers; identifiers of gone assets are left out.
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset]
-  /// The identifiers of every asset of the whole library the app can see.
+  /// The identifiers of every asset of the whole library the app can see, hidden ones included (a hidden
+  /// photo is not a deleted one).
   func allIdentifiers() -> [String]
 }
 
@@ -155,7 +156,9 @@ struct PhotoKitLibrary: LibraryReader {
 
   func allIdentifiers() -> [String] {
     var identifiers: [String] = []
-    PHAsset.fetchAssets(with: nil).enumerateObjects { asset, _, _ in identifiers.append(asset.localIdentifier) }
+    let options = PHFetchOptions()
+    options.includeHiddenAssets = true
+    PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in identifiers.append(asset.localIdentifier) }
     return identifiers
   }
 

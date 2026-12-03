@@ -4,12 +4,23 @@ import Synchronization
 
 @testable import Cropwright
 
-/// A photo library in memory: its access, its assets and its albums.
-final class FakeLibrary: LibraryReader {
+/// A photo library in memory: its access, its assets, its albums and its change history.
+final class FakeLibrary: LibraryReader, LibraryHistory {
+  struct Change {
+    let version: Int
+    var changed: Set<String> = []
+    var deleted: Set<String> = []
+  }
+
   struct State {
     var access: LibraryAccess = .full
     var assets: [LibraryAsset] = []
     var albums: [String: Set<String>] = [:]
+    var version = 0
+    var log: [Change] = []
+    /// Tokens older than this are past the history (`persistentChangeTokenExpired`).
+    var oldestReachable = 0
+    var scopeReads = 0
   }
 
   let state = Mutex(State())
@@ -26,6 +37,11 @@ final class FakeLibrary: LibraryReader {
   func requestAccess() async -> LibraryAccess { access() }
 
   func assets(in scope: BackupScope) -> [LibraryAsset] {
+    state.withLock { $0.scopeReads += 1 }
+    return members(of: scope)
+  }
+
+  private func members(of scope: BackupScope) -> [LibraryAsset] {
     state.withLock { state in
       switch scope {
       case .everything:
@@ -38,14 +54,50 @@ final class FakeLibrary: LibraryReader {
   }
 
   func assets(withIdentifiers identifiers: Set<String>, in scope: BackupScope) -> [LibraryAsset] {
-    assets(in: scope).filter { identifiers.contains($0.identifier) }
+    members(of: scope).filter { identifiers.contains($0.identifier) }
   }
 
   func allIdentifiers() -> [String] { state.withLock { $0.assets.map(\.identifier) } }
 
-  func add(_ asset: LibraryAsset) { state.withLock { $0.assets.append(asset) } }
+  /// Adds an asset and logs it in the history.
+  func add(_ asset: LibraryAsset) {
+    state.withLock {
+      $0.assets.append(asset)
+      $0.version += 1
+      $0.log.append(Change(version: $0.version, changed: [asset.identifier]))
+    }
+  }
 
-  func remove(_ identifier: String) { state.withLock { $0.assets.removeAll { $0.identifier == identifier } } }
+  /// Deletes an asset; `logged: false` leaves the history without it (as when the token expired).
+  func remove(_ identifier: String, logged: Bool = true) {
+    state.withLock {
+      $0.assets.removeAll { $0.identifier == identifier }
+      $0.version += 1
+      if logged { $0.log.append(Change(version: $0.version, deleted: [identifier])) }
+    }
+  }
+
+  /// The history no longer reaches any token taken before now.
+  func expireHistory() { state.withLock { $0.oldestReachable = $0.version + 1 } }
+
+  var scopeReads: Int { state.withLock { $0.scopeReads } }
+
+  func currentToken() throws -> Data { state.withLock { Data(String($0.version).utf8) } }
+
+  func changes(since token: Data) throws -> LibraryChanges {
+    guard let since = Int(String(decoding: token, as: UTF8.self)) else { throw ChangeHistoryFailure.unreadable }
+    return try state.withLock { state in
+      guard since >= state.oldestReachable else { throw ChangeHistoryFailure.expired }
+      var changes = LibraryChanges(token: Data(String(state.version).utf8))
+      for change in state.log where change.version > since {
+        changes.changed.subtract(change.deleted)
+        changes.deleted.formUnion(change.deleted)
+        changes.deleted.subtract(change.changed)
+        changes.changed.formUnion(change.changed)
+      }
+      return changes
+    }
+  }
 }
 
 extension LibraryAsset {
@@ -83,18 +135,27 @@ final class StubCoreFolder {
   }
 }
 
-/// A backup controller over a fake library and the core's stub.
+/// A backup controller over a fake library, the core's stub and a defaults suite of its own.
 @MainActor
 final class BackupRig {
   let library: FakeLibrary
   let stub: StubCoreFolder
+  let defaults: UserDefaults
+  let history: ChangeHistory
   let controller: BackupController
+  private let suite: String
 
   init(_ assets: [LibraryAsset] = [], access: LibraryAccess = .full, scenario: StubScenario = .full) throws {
     library = FakeLibrary(assets, access: access)
     stub = try StubCoreFolder(scenario)
+    (defaults, suite) = makeDefaults()
+    history = ChangeHistory(history: library, defaults: defaults, library: "family")
     controller = BackupController(
-      parts: BackupParts(backup: stub.core.backup(), scanner: LibraryScanner(reader: library)))
+      parts: BackupParts(backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history))
+  }
+
+  deinit {
+    defaults.removePersistentDomain(forName: suite)
   }
 
   var backup: Backup { stub.core.backup() }

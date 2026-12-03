@@ -14,6 +14,7 @@ enum BackupTrigger: Equatable, Sendable {
 struct BackupParts {
   let backup: Backup
   let scanner: LibraryScanner
+  let history: ChangeHistory
   var clock: @Sendable () -> Date = { Date() }
 }
 
@@ -57,7 +58,7 @@ final class BackupController {
     }
     phase = .running
     do {
-      try await list()
+      try await list(parts.history.read())
       phase = .finished
     } catch {
       phase = .failed(AppModel.sentence(for: error))
@@ -71,8 +72,35 @@ final class BackupController {
 
   // MARK: Listing
 
-  private func list() async throws {
-    let listing = await parts.scanner.scan(scope)
+  /// Lists what changed since the saved token, or the whole scope, into the core, records what the
+  /// phone deleted, and saves the token only once the core holds all of it.
+  private func list(_ read: ChangeHistory.Read) async throws {
+    let backup = parts.backup
+    let nowMs = LibraryScanner.milliseconds(parts.clock())
+    switch read {
+    case .fullScan(let token):
+      try await give(await parts.scanner.scan(scope))
+      // Under limited access an asset the app cannot see is not a deleted one.
+      if access == .full {
+        let present = Array(await parts.scanner.allReferences().keys)
+        try await Self.offMain { _ = try backup.reconcilePresent(allLocalRefs: present, nowMs: nowMs) }
+      }
+      parts.history.save(token)
+    case .changes(let changes):
+      if changes.albumsChanged && scope != .everything {
+        try await give(await parts.scanner.scan(scope))
+      } else {
+        try await give(await parts.scanner.scan(changes.changed, in: scope))
+      }
+      if access == .full && !changes.deleted.isEmpty {
+        let deleted = changes.deleted.map(LibraryScanner.localRef(of:))
+        try await Self.offMain { _ = try backup.phoneDeleted(localRefs: deleted, nowMs: nowMs) }
+      }
+      parts.history.save(changes.token)
+    }
+  }
+
+  private func give(_ listing: Listing) async throws {
     let backup = parts.backup
     let resources = listing.resources
     try await Self.offMain { _ = try backup.list(resources: resources) }
