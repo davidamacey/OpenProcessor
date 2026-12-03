@@ -103,7 +103,7 @@ _vlm_own_mib() {
     local gpu="$1" cid pids apps idx
     cid="$(dc ps -q vlm 2>/dev/null | head -1)"
     [[ -n "$cid" ]] || { echo 0; return 0; }
-    pids="$(docker top "$cid" -eo pid 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ')"
+    pids="$(docker top "$cid" -eo pid 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ' || true)"
     [[ -n "${pids// /}" ]] || { echo 0; return 0; }
     apps="$(nvidia-smi --query-compute-apps=pid,gpu_uuid,used_gpu_memory --format=csv,noheader,nounits 2>/dev/null || true)"
     idx="$(nvidia-smi --query-gpu=index,uuid --format=csv,noheader 2>/dev/null || true)"

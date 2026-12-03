@@ -17,6 +17,7 @@
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
 #                       prints created/present, `pause-remove` deletes it
 #   <service>_container present -> `compose ps -q <service>` prints a container id
+#   top_fail            container names (one per line) whose `docker top` fails, as for a restarting one
 #                       (vlm_container: its `docker top` pids come from own_pids;
 #                       api_container: the running API container)
 #   device_mib          the number `compose exec ... psql` answers for a device_mib_measured query
@@ -325,7 +326,12 @@ case "${1:-}" in
         ;;
     ps) shift; cmd_ps "$@" ;;
     top)
-        # `docker top <c> -eo pid`: the container's host pids from $SHIM_STATE/own_pids
+        # `docker top <c> -eo pid`: the container's host pids from $SHIM_STATE/own_pids;
+        # top_fail lists the containers it refuses (a crash-looping one is not running)
+        if [[ -f "${state}/top_fail" ]] && grep -qxF -- "${2:-}" "${state}/top_fail"; then
+            echo "Error response from daemon: container ${2} is not running" >&2
+            exit 1
+        fi
         echo PID
         cat "${state}/own_pids" 2>/dev/null || true
         ;;

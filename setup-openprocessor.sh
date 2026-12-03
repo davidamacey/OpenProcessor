@@ -773,7 +773,9 @@ gpu_own_usage() {
     command -v nvidia-smi >/dev/null 2>&1 || return 0
     local cid pids="" apps idx
     for cid in $(docker ps -q --filter "label=com.docker.compose.project=${OP_PROJECT}" 2>/dev/null); do
-        pids+=" $(docker top "$cid" -eo pid 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ')"
+        # A container between two restarts has no process table: `docker top` fails, and under
+        # pipefail that must not end the whole count.
+        pids+=" $(docker top "$cid" -eo pid 2>/dev/null | awk 'NR > 1 { print $1 }' | tr '\n' ' ' || true)"
     done
     [[ -n "${pids// /}" ]] || return 0
     apps="$(nvidia-smi --query-compute-apps=pid,gpu_uuid,used_gpu_memory --format=csv,noheader,nounits 2>/dev/null || true)"
