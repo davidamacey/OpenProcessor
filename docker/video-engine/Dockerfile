@@ -67,18 +67,24 @@ FROM ${DS_BASE} AS runtime
 # headers (39 CRITICAL, dpkg-purged past libc6-dev's dependency because `apt-get purge --auto-remove`
 # of the -dev chain would also pull GStreamer runtime libraries); the samples/ tree (NVIDIA demo
 # .onnx models; the engine's configs are copied from native/video_engine/configs, none read samples/);
-# Nsight Systems CLI (a profiler with a Go binary carrying a stdlib CVE); and fixed anyio and certifi.
+# Nsight Systems CLI (a profiler with a Go binary carrying a stdlib CVE); the Python packages of the
+# base's Triton tooling the C++ engine never imports (fastapi and starlette, virtualenv with its
+# python-discovery and filelock, setuptools with its vendored wheel and jaraco.context); apt and its
+# libraries upgraded to the fixed noble-updates build; and fixed anyio and certifi.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        libprometheus-cpp-core1.0=1.0.2-2build2 \
        libprometheus-cpp-pull1.0=1.0.2-2build2 \
+    && apt-get install -y --no-install-recommends --only-upgrade \
+       apt=2.8.4ubuntu0.1 apt-utils=2.8.4ubuntu0.1 libapt-pkg6.0t64=2.8.4ubuntu0.1 \
     && apt-get purge -y build-essential cmake cmake-data g++ gcc make \
     && dpkg --purge --force-depends linux-libc-dev \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /root/.cache/gstreamer-1.0 /var/cache/gstreamer-1.0 \
     && rm -rf /opt/nvidia/deepstream/deepstream-9.2/samples \
        /usr/local/cuda-13.2/NsightSystems-cli-* \
+    && pip3 uninstall -y --break-system-packages fastapi starlette virtualenv python-discovery filelock setuptools \
     && pip3 install --no-cache-dir --break-system-packages anyio==4.14.2 certifi==2026.10.18 \
     && groupadd --system --gid 10001 engine \
     && useradd --system --uid 10001 --gid engine --groups video --no-create-home \
