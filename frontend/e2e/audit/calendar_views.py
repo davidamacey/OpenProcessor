@@ -264,6 +264,12 @@ def build() -> list[Any]:
                 '[data-testid=album-mode-toggle]',
                 press('album-mode-toggle', '[data-testid=album-mode-sync]'),
             ),
+            State(
+                'add-photos',
+                album_page,
+                '[data-testid=add-to-album]',
+                press('add-to-album', '[data-testid=add-photo-check]'),
+            ),
             State('loading', album_held(fail=False), '[data-testid=smart-album-loading]'),
             State(
                 'failed',
