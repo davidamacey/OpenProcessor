@@ -2381,6 +2381,23 @@ setup_cropwright() {
     log_success "Cropwright configured on ${OP_CROPWRIGHT_BIND}:${OP_CROPWRIGHT_PORT}"
 }
 
+# --- 7.1 Loopback origins ---
+# set_loopback_ports -- the API accepts sign-in and writes from http://127.0.0.1:<port> only for the
+# ports of OP_LOOPBACK_PORTS (default 4603,5184). The ports chosen here (a conflict or --port-base
+# moves them) are the API's and, with the cropwright tier, Cropwright's; a value the user set stays.
+set_loopback_ports() {
+    local api cw ports
+    api="$(read_env_var "$ENV_FILE" API_PORT || true)"
+    [[ "$api" =~ ^[0-9]+$ ]] || api=4603
+    ports="$api"
+    if _has_tier cropwright; then
+        cw="$(read_env_var "$ENV_FILE" OP_CROPWRIGHT_PORT || true)"
+        [[ "$cw" =~ ^[0-9]+$ ]] || cw=5184
+        ports+=",${cw}"
+    fi
+    env_set_default OP_LOOPBACK_PORTS "$ports"
+}
+
 # --- 6.1 Health ---
 _health_host() {
     if [[ "$OP_BIND_ADDRESS" == 0.0.0.0 ]]; then echo 127.0.0.1; else echo "$OP_BIND_ADDRESS"; fi
@@ -3732,6 +3749,7 @@ do_install() {
         choose_cropwright_access
         setup_cropwright
     fi
+    set_loopback_ports
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
