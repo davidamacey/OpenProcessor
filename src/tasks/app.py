@@ -72,6 +72,7 @@ TASK_MODULES = (
     'src.tasks.library_print_export',
     'src.tasks.library_print',
     'src.tasks.phone',
+    'src.tasks.share_people',
 )
 
 

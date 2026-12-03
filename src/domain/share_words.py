@@ -107,3 +107,10 @@ def expiry_label(days: int) -> str:
     if days == 365:
         return '1 year'
     return f'{days} days'
+
+
+PEOPLE_NO_SHARE_WORDS: Final = (
+    'No library is shared with you yet, so there is no one to match this person with.'
+)
+PEOPLE_FACE_SPACE_WORDS: Final = 'The libraries shared with you were set up with another face model, so their people cannot be compared with yours.'
+PEOPLE_MATCH_LABEL: Final = 'Look for this person in the libraries shared with you'

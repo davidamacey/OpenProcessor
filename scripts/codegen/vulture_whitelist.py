@@ -405,8 +405,6 @@ _.PartnerCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 r
 _.PartnerEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
 _.PartnerShares  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
 _.SharedPartners  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
-_.PersonLinks  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
-_.ShareOptout  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SP (chapter 15); entry removed by that lane
 _.RemoteAccess  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EX (chapter 15); entry removed by that lane
 _.SharedCopy  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-CP (chapter 15); entry removed by that lane
 _.DETAILS_WORDS  # src/domain/share_words.py: the details choices' words: first caller lane L-AL (chapter 15); entry removed by that lane
@@ -452,3 +450,4 @@ _.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change 
 _.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
 _.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
 _.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane
+_.linked_names  # src/services/sharing/people.py: the recipient's own names for the persons of a shared photo: first caller lane L-SV (chapter 15); entry removed by that lane

@@ -23,10 +23,21 @@ import pytest
 from _accounts_rows import person
 from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
-from _sharing_rows import Library, grant, group, group_member, library, link, link_session, partner
+from _sharing_rows import (
+    Library,
+    bulk_photos,
+    entity,
+    grant,
+    group,
+    group_member,
+    library,
+    link,
+    link_session,
+    partner,
+)  # fmt: skip
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import share_directory as directory
+from src.db.repos import person_links, share_directory as directory
 
 
 pytestmark = [pytest.mark.db]
@@ -319,3 +330,194 @@ def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world)
     partner_plan = _system_plan(world, directory.partner_by_id_stmt(world['lib'].project))
     assert 'uq_partner_shares_partner_id' in partner_plan, partner_plan
     _no_scan(album + partner_plan, 'album_shares', 'partner_shares', 'projects')
+
+
+PERSONS = 20_000
+LINKS_ASKED = 50
+
+
+ALBUM_PHOTOS = 30_000
+ALBUM_MEMBERS = 1_000
+
+
+def _shared_album(conn: Any, project: Any) -> int:
+    """A library of ``ALBUM_PHOTOS`` photos, each with one face that a person owns, and an album of the first ``ALBUM_MEMBERS``."""
+    photos = bulk_photos(conn, project, ALBUM_PHOTOS)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+        'SELECT photo_key, project_id, 1, now() FROM photos WHERE photo_key = ANY(%s)',
+        (photos,),
+    )
+    album = entity(conn, project)
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, position) '
+        "SELECT %s, %s, 'photo', photo_key, 'human', photo_key FROM photos WHERE photo_key = ANY(%s)",
+        (album, project, photos[:ALBUM_MEMBERS]),
+    )
+    analyser = (
+        conn.execute(
+            "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('face_detector', 'plan-people', '1', %s) "
+            'ON CONFLICT DO NOTHING RETURNING analyser_id',
+            ('c' * 64,),
+        ).fetchone()
+        or conn.execute("SELECT analyser_id FROM analysers WHERE name = 'plan-people'").fetchone()
+    )
+    conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score, side_px) '
+        "SELECT %s, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', array_fill(0.5::real, ARRAY[10]), 0.9, 80 "
+        'FROM photos WHERE photo_key = ANY(%s)',
+        (project, analyser[0], photos),
+    )
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+        "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f "
+        "JOIN (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS n FROM entities WHERE project_id = %s AND kind = 'person') p "
+        'ON p.n = 1 + mod(f.face_key, 1000) WHERE f.project_id = %s',
+        (project, project),
+    )
+    return album
+
+
+@pytest.fixture(scope='module')
+def people_world(world):
+    """The recipient's library and the library shared with them, each with the persons of a library of
+    thousands, every one of the recipient's linked and accepted to one of the owner's; one in ten of the owner's
+    never shared."""
+    conn, lib = world['conn'], world['lib']
+    owner = library(conn, 'plan-people-owner')
+    conn.execute('SET session_replication_role = replica')
+    for project in (lib.project, owner.project):
+        conn.execute(
+            "WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, 'person' "
+            'FROM generate_series(1, %s) RETURNING entity_key, project_id) '
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+            "SELECT entity_key, project_id, 'person', 'p' || entity_key, 'active', 1, now() FROM e",
+            (project, PERSONS),
+        )
+    conn.execute(
+        'INSERT INTO person_links (project_id, person_entity_key, other_project_id, other_person_entity_id, state) '
+        "SELECT %s, m.entity_key, %s, o.entity_id, 'accepted' FROM "
+        "(SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS n FROM entities WHERE project_id = %s AND kind = 'person') m "
+        "JOIN (SELECT entity_id, row_number() OVER (ORDER BY entity_key) AS n FROM entities WHERE project_id = %s AND kind = 'person') o USING (n)",
+        (lib.project, owner.project, lib.project, owner.project),
+    )
+    conn.execute(
+        'INSERT INTO person_share_optouts (project_id, person_entity_key) SELECT project_id, entity_key '
+        "FROM entities WHERE project_id = %s AND kind = 'person' AND mod(entity_key, 10) = 0",
+        (owner.project,),
+    )
+    album = _shared_album(conn, owner.project)
+    conn.execute('RESET session_replication_role')
+    analyse(
+        conn, 'entities', 'entity_state', 'person_links', 'person_share_optouts', 'photos',
+        'photo_state', 'membership_state', 'faces', 'face_state',
+    )  # fmt: skip
+    asked = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_id FROM entities WHERE project_id = %s AND kind = %s LIMIT %s',
+            (owner.project, 'person', LINKS_ASKED),
+        ).fetchall()
+    ]
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_key FROM entities WHERE project_id = %s AND kind = %s LIMIT %s',
+            (owner.project, 'person', LINKS_ASKED),
+        ).fetchall()
+    ]
+    return {**world, 'owner': owner, 'asked': asked, 'keys': keys, 'album': album}
+
+
+def _scoped_plan(world: dict[str, Any], statement: Any, project: Any) -> str:
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    return _plan(world, str(compiled), dict(compiled.params), project=project)
+
+
+def test_s17_the_names_of_linked_persons_read_the_link_index_of_the_other_library(
+    people_world,
+) -> None:
+    lib: Library = people_world['lib']
+    statement = person_links.NAMES_OF_LINKED.bindparams(
+        p=lib.project, other=people_world['owner'].project, ids=people_world['asked']
+    )
+    found = _scoped_plan(people_world, statement, lib.project)
+    assert 'ix_person_links_other' in found, found
+    _no_scan(found, 'person_links', 'entity_state')
+
+
+def test_s17_the_persons_nobody_kept_out_are_read_by_key_and_by_the_opt_out_index(
+    people_world,
+) -> None:
+    owner: Library = people_world['owner']
+    statement = person_links._SHAREABLE.bindparams(p=owner.project, keys=people_world['keys'])
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'pk_entities' in found, found
+    assert 'pk_person_share_optouts' in found or 'ix_person_share_optouts_person' in found, found
+    _no_scan(found, 'entities', 'person_share_optouts')
+
+
+def test_s17_the_links_of_a_person_read_the_person_index(people_world) -> None:
+    lib: Library = people_world['lib']
+    statement = person_links.LINKS_OF_PERSON.bindparams(
+        p=lib.project, person=people_world['keys'][0]
+    )
+    found = _scoped_plan(people_world, statement, lib.project)
+    assert 'ix_person_links_person' in found, found
+    _no_scan(found, 'person_links')
+
+
+def test_s17_the_persons_of_a_shared_album_are_read_by_the_album_members_and_their_faces(
+    people_world,
+) -> None:
+    owner: Library = people_world['owner']
+    rule = (
+        's.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'",
+    )  # fmt: skip
+    statement = person_links.persons_in_albums_stmt(rule).bindparams(
+        p=owner.project, albums=[people_world['album']], states=['assigned', 'confirmed']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'Index Scan using ix_membership_state' in found or 'pk_membership_state' in found, found
+    _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state')
+
+
+def test_s17_a_persons_of_wire_ids_and_a_decision_read_the_person_keys(people_world) -> None:
+    lib: Library = people_world['lib']
+    ids = people_world['asked']
+    found = _scoped_plan(
+        people_world, person_links._PERSON_KEYS.bindparams(p=lib.project, ids=ids), lib.project
+    )
+    assert 'uq_entities_entity_id' in found, found
+    _no_scan(found, 'entities')
+    decide = _scoped_plan(
+        people_world,
+        person_links._DECIDE.bindparams(
+            p=lib.project,
+            person=people_world['keys'][0],
+            link=1,
+            to='accepted',
+            from_states=['proposed'],
+        ),
+        lib.project,
+    )
+    assert 'ix_person_links_person' in decide, decide
+    _no_scan(decide, 'person_links')
+
+
+def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(people_world) -> None:
+    owner: Library = people_world['owner']
+    rule = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
+    person = (
+        people_world['conn']
+        .execute(
+            'SELECT person_entity_key FROM face_state WHERE project_id = %s LIMIT 1',
+            (owner.project,),
+        )
+        .fetchone()[0]
+    )
+    statement = person_links.photo_of_person_stmt(rule).bindparams(
+        p=owner.project, albums=[people_world['album']], person=person, states=['assigned']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')

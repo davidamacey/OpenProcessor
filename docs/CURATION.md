@@ -2572,3 +2572,17 @@ stack (refused while the API answers); `backup restore --offline --fresh` rebuil
 stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
 and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
 (back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).
+
+## The same person in a shared library
+
+When a library is shared with you (an album), a person of your own library may be the same person as one in the
+owner's library. `POST {L}/people/{person_id}/links/find` queues the job `share_people_match` for that person
+(409 `job_busy` while it runs). It looks only at people with a face in a photo you already see through a share,
+in libraries made with the same face model, and proposes the best match at the same cosine the people service
+uses to place a face (0.45). `GET {L}/people/{person_id}/links` lists what was found: the state, the owner of the
+other library and a picture of a photo that share shows. It never carries the other person's name, id or a score,
+and the owner's library holds no row and shows the owner nothing about your people. `POST .../links/{link_id}/accept`
+says it is the same person: in photos of that library shared with you the person carries *your* name for them.
+`POST .../refuse` says it is not (the pair is not proposed again) and `DELETE .../links/{link_id}` undoes either
+answer. `PUT {L}/people/{person_id}/share_optout` marks a person of your own library never-share: they are never
+proposed and every link to them ends at once. Nothing is renamed and no face moves.

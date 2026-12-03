@@ -45754,6 +45754,145 @@
         "title": "PersonCard",
         "type": "object"
       },
+      "PersonLink": {
+        "additionalProperties": false,
+        "description": "A person of my library that may be the same as one of a library shared with me. It carries the\nstate, my own person and a picture from the share; never a score, a name or id of the other\nlibrary's person, or a face box.",
+        "examples": [
+          {
+            "active": false,
+            "created_at": "2026-12-01T09:30:00Z",
+            "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "owner_name": "Sam",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_name": "Mum",
+            "state": "proposed"
+          }
+        ],
+        "properties": {
+          "active": {
+            "description": "Accepted, the other person is not opted out and is under no rule: names are shared.",
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "crop_url": {
+            "description": "A picture of a photo the share shows, under the share's own prefix.",
+            "title": "Crop Url",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "owner_name": {
+            "description": "Whose library the proposal comes from.",
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The recipient's own person.",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recipient's own name for that person.",
+            "title": "Person Name"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "accepted",
+              "refused"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "state",
+          "person_id",
+          "person_name",
+          "owner_name",
+          "crop_url",
+          "active",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "PersonLink",
+        "type": "object"
+      },
+      "PersonLinks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/{person_id}/links``.",
+        "examples": [
+          {
+            "links": [
+              {
+                "active": false,
+                "created_at": "2026-12-01T09:30:00Z",
+                "crop_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+                "owner_name": "Sam",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "person_name": "Mum",
+                "state": "proposed"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/PersonLink"
+            },
+            "maxItems": 500,
+            "title": "Links",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: why there is nothing to propose (another face space, no share).",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "links",
+          "sentence"
+        ],
+        "title": "PersonLinks",
+        "type": "object"
+      },
       "PersonPatch": {
         "additionalProperties": false,
         "examples": [
@@ -68375,6 +68514,26 @@
           "password"
         ],
         "title": "SetupPasswordRequest",
+        "type": "object"
+      },
+      "ShareOptout": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/people/{person_id}/share_optout``: a person never proposed and never named in a share.",
+        "examples": [
+          {
+            "never_share": true
+          }
+        ],
+        "properties": {
+          "never_share": {
+            "title": "Never Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "never_share"
+        ],
+        "title": "ShareOptout",
         "type": "object"
       },
       "SharedAlbumDeleteLine": {
@@ -112465,6 +112624,293 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/people/{person_id}/links": {
+      "get": {
+        "description": "The links this person may have to a person of a library shared with you: each carries the owner, the\nstate and a picture of a photo that share shows, never a name or score of the other person. `sentence`\nsays why there is nothing to propose.",
+        "operationId": "get_person_links_curation_projects__project__library_people__person_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Person Links",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/find": {
+      "post": {
+        "description": "Queue the search for this person in the libraries shared with you. 409 `job_busy` while it runs.",
+        "operationId": "find_person_links_curation_projects__project__library_people__person_id__links_find_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Person Links",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}": {
+      "delete": {
+        "description": "Undo an accept or a refusal: the link is a proposal again and your name is no longer shown.",
+        "operationId": "undo_person_link_curation_projects__project__library_people__person_id__links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}/accept": {
+      "post": {
+        "description": "Say the person is the same: your name for them is shown in photos of that library shared with you.",
+        "operationId": "accept_person_link_curation_projects__project__library_people__person_id__links__link_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/links/{link_id}/refuse": {
+      "post": {
+        "description": "Say the person is not the same: the pair is not proposed again.",
+        "operationId": "refuse_person_link_curation_projects__project__library_people__person_id__links__link_id__refuse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refuse Person Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people/{person_id}/photos": {
       "get": {
         "description": "The photos that hold a face of the person (a merged person lists the photos of the person it\nwas merged into), newest first, narrowed by any other filter term. `bucket` is empty: it is one\nlist.",
@@ -113106,6 +113552,68 @@
         "tags": [
           "Curation",
           "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/share_optout": {
+      "put": {
+        "description": "Mark a person of this library never-share (or take the mark off): they are never proposed to anyone and\nevery link to them ends at once.",
+        "operationId": "put_share_optout_curation_projects__project__library_people__person_id__share_optout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareOptout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Share Optout",
+        "tags": [
+          "Sharing"
         ]
       }
     },
