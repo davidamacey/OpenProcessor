@@ -74,7 +74,7 @@ command that set that login no longer exists and the installer no longer creates
   `fullchain.pem` and `privkey.pem` at `secrets/tls` so the Cropwright port speaks https, or put a
   TLS-terminating reverse proxy in front, for anything beyond a trusted network.
 - The monitoring UIs keep no login of their own; they stay on loopback unless you publish them.
-  Never port-forward any OpenProcessor port to the public internet; put a reverse proxy with its own
+  Never port-forward any OpenProcessor port to the public internet; put a reverse proxy with
   authentication in front for anything wider.
 
 ### Release checksums are integrity, not authenticity
