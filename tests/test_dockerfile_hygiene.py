@@ -282,6 +282,23 @@ def test_export_target_carries_the_toolchain_and_the_seed() -> None:
     assert 'models/' in stage
 
 
+def test_export_target_puts_the_cuda_runtime_wheel_on_the_loader_path() -> None:
+    """The PE text-engine parity gate runs the plan through Polygraphy's ``TrtRunner``, which loads the
+    CUDA runtime from ``LD_LIBRARY_PATH`` (``libcudart.so*``; Polygraphy 0.53 ``cuda.py``) or the CUDA 12
+    wheel folder. The CUDA 13 wheels keep ``libcudart.so.13`` in ``site-packages/nvidia/cu13/lib``
+    (NVIDIA CUDA wheels), which neither finds on its own."""
+    envs = [rest for kind, rest in _named_stages()['export'] if kind == 'ENV']
+    paths = [
+        value
+        for env in envs
+        for key, _, value in [env.partition('=')]
+        if key.strip() == 'LD_LIBRARY_PATH'
+    ]
+    assert paths, 'the export stage sets no LD_LIBRARY_PATH'
+    wheel_lib = '/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib'
+    assert wheel_lib in paths[-1].strip('"').split(':')
+
+
 @pytest.mark.parametrize('rel', _dockerfiles())
 def test_no_image_builds_a_second_python_environment(rel: str) -> None:
     """One Ultralytics version means one environment: the YOLO11 export runs in the main one."""

@@ -286,6 +286,9 @@ COPY --chown=appuser:appuser models/ /opt/openprocessor/model_repo_seed/
 
 # The export scripts run as `python /app/export/x.py` (sys.path[0] is export/) and import `src.*`.
 ENV PYTHONPATH=/app
+# The CUDA runtime comes from the nvidia-cuda-runtime wheel (libcudart.so.13). Polygraphy's TrtRunner, the
+# parity gate of the PE text engine, finds it only through LD_LIBRARY_PATH (`libcudart.so*`).
+ENV LD_LIBRARY_PATH=/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib
 
 USER appuser
 
