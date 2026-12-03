@@ -20,11 +20,26 @@ UPLOAD_FILES_DEFAULT: Final = 200
 UPLOAD_BYTES_DEFAULT: Final = 2 * GIB
 SHARE_ZIP_KEEP_HOURS: Final = 24
 SESSION_DAYS: Final = 7
+SESSION_MAX_PER_LINK: Final = 500
+"""Live visitor sessions a link keeps; the oldest is deleted when a new one would pass it."""
+LINK_COOKIE_PREFIX: Final = '__Host-op_link_'
+"""A link visitor's cookie is ``__Host-op_link_<link_id>``: one per link, so two links open in one browser keep
+their own sessions. ``Secure``, ``HttpOnly``, ``SameSite=Strict``, ``Path=/``, no ``Domain``."""
+
+SHARE_NOT_FOUND_WORDS: Final = 'This link or share is not available.'
+"""The one sentence of the one 404 of every share route: it never says which of the causes it was."""
+SHARE_EXPIRED_WORDS: Final = 'This link has expired. Ask the person who sent it for a new one.'
 
 KEEP: Final = 'keep'
 COARSE: Final = 'coarse'
 DROP: Final = 'drop'
 STRIP: Final = 'strip'
+
+
+def link_cookie_name(link_id: str) -> str:
+    """The cookie of the link with this wire id (the canonical lower-case form of a UUID)."""
+    return f'{LINK_COOKIE_PREFIX}{link_id}'
+
 
 VIEWER: Final = 'viewer'
 CONTRIBUTOR: Final = 'contributor'

@@ -443,8 +443,12 @@ _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chap
 _.NotificationOutbox  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-EM (chapter 15); entry removed by that lane
 _.PersonShareOptout  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SP (chapter 15); entry removed by that lane
 _.ShareContribution  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-GU (chapter 15); entry removed by that lane
-_.ShareGrant  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
 _.ShareGrantExit  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
 _.ShareLinkPhoto  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SL (chapter 15); entry removed by that lane
-_.ShareLinkSession  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SG (chapter 15); entry removed by that lane
-_.UserGroupMember  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-UG (chapter 15); entry removed by that lane
+_.set_link_cookie  # src/core/auth.py: the one builder of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
+_.clear_link_cookie  # src/core/auth.py: the one remover of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
+_.link_by_key  # src/services/sharing/credentials.py: the open route's lookup of a link by its key: first caller lane L-SL (chapter 15); entry removed by that lane
+_.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change and a rotated key end a link's sessions: first caller lane L-SL (chapter 15); entry removed by that lane
+_.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
+_.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
+_.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane

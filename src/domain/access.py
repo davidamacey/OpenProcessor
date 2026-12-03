@@ -117,9 +117,13 @@ AUDIT_OUTCOMES: Final[tuple[str, ...]] = get_args(AuditOutcome)
 
 # --- route classes -------------------------------------------------------------------------
 
-RouteClass = Literal['public', 'session', 'member', 'user', 'inference', 'admin', 'internal']
+RouteClass = Literal[
+    'public', 'session', 'member', 'user', 'inference', 'admin', 'internal', 'link', 'shared'
+]
 ROUTE_CLASSES: Final[tuple[str, ...]] = get_args(RouteClass)
-"""Every route of the app is in exactly one (``ROUTE_ACCESS`` in ``src/routers/_access.py``)."""
+"""Every route of the app is in exactly one (``ROUTE_ACCESS`` in ``src/routers/_access.py``). ``link`` is a
+link visitor's route (the cookie of the path's link, nothing else); ``shared`` is a signed-in person's route
+to an album or a library shared with them (a cookie session, or a key with the library scopes)."""
 
 PROBE_ROUTES: Final[tuple[str, ...]] = ('/live', '/ready', '/health', '/metrics')
 """Public, no credential: the compose healthcheck, ``scripts/lib/api_ready.sh`` and Prometheus call
@@ -162,10 +166,13 @@ CLASS_SCOPES: Final[dict[str, tuple[str, ...]]] = {
     'inference': ('inference',),
     'admin': ('admin',),
     'internal': ('upload',),
+    'link': (),
+    'shared': ('library.read', 'library.write'),
 }
 """The scopes a key needs, per class: a member route needs the one of its kind (library reads
 ``library.read``, library writes ``library.write``, workspaces ``curation.*``, the front's upload
-``upload``); a cookie session has every scope its role allows."""
+``upload``); a cookie session has every scope its role allows. A ``link`` route takes no key at all, and a
+``shared`` route takes a key with the library scope of its method."""
 
 # --- credentials and lifetimes -------------------------------------------------------------
 
