@@ -94,6 +94,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: Cropwright finds your own server on your home network to back up your photos.
         NSCameraUsageDescription: Cropwright reads the QR code on your server's Phones page to connect to it.
+        NSPhotoLibraryUsageDescription: Cropwright backs up your photos and videos, unchanged, to your own server.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
   CropwrightTests:
