@@ -100,6 +100,7 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> dict[str
     )
     out = {'polls': 0, 'violations': 0, 'off_open': 0, 'killed_at_step': 0, 'finished': 0}
     killed = False
+    seen = False  # the restore has written its maintenance file: only then is its absence the end
     clock = ctx.stack.clock
     deadline = clock.monotonic() + ctx.options.restore_seconds
     while clock.monotonic() < deadline:
@@ -109,13 +110,16 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> dict[str
         observe(out, names, before, after)
         reached = journal_step(after)
         if after is None:
-            out['finished'] = int(killed)  # a restore that ended before the step cannot test it
-            if killed or out['polls']:
+            if seen:
+                out['finished'] = int(killed)  # a restore that ended before the step cannot test it
                 break
-        elif not killed and reached is not None and reached >= step:
-            ctx.stack.kill_worker()
-            killed = True
-            out['killed_at_step'] = int(reached == step)
+            # no file yet: the job has not started, and a restore started now would be refused (409)
+        else:
+            seen = True
+            if not killed and reached is not None and reached >= step:
+                ctx.stack.kill_worker()
+                killed = True
+                out['killed_at_step'] = int(reached == step)
         clock.sleep(WATCH_SECONDS)
     return out
 

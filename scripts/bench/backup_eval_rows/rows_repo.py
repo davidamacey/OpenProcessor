@@ -210,7 +210,12 @@ def upload_during_run(ctx: Ctx, ref: dict[str, Any]) -> tuple[set[str], set[str]
             uploaded.add(sha)
             if seed % ERASE_EVERY == 0:
                 ctx.papi.post(wire.TRASH, {'selection': {'image_ids': [image_id]}})
-                ctx.papi.post(wire.TRASH_EMPTY, {})
+                # the route needs the count the person saw: read it first (a dry run), then confirm it
+                dry = ctx.papi.post(wire.TRASH_EMPTY, {'dry_run': True})
+                count = (
+                    int(dry['n_photos']) + int(dry.get('n_videos', 0)) + int(dry.get('n_tracks', 0))
+                )
+                ctx.papi.post(wire.TRASH_EMPTY, {'confirm_count': count})
                 erased.add(sha)
         clock.sleep(UPLOAD_PACE_SECONDS)
     return uploaded, erased
