@@ -31,8 +31,8 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
     python -I scripts/bench/library_eval_understand.py --walk-sheet --out <file.csv>
 
 Every bar is in ``ROW_BARS``, written before anything is scored (``--bars`` prints them). A run first checks
-the vocabulary RQ1's sets were written against and the stack's day against the sets' library day (exit 3 on a
-mismatch). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
+the vocabulary RQ1's sets were written against (exit 3 on a mismatch) and reads the sets' expected date spans at
+the day the stack serves (the product has no way to pin "now"; ``_eval_understand_day``). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
 or a recorder that cannot be trusted.
 
 Chips are compared by kind and value, by name (RQ1's ids are not the library's): a person, place, album or meaning
@@ -53,9 +53,9 @@ import statistics
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -67,6 +67,7 @@ from scripts.bench import (
     _eval_fake_endpoint as fake,
     _eval_languages as languages,
     _eval_understand_data as data,
+    _eval_understand_day as day_pin,
     _eval_wire_ch9 as wire,
 )
 from scripts.bench._eval_api import (
@@ -417,13 +418,14 @@ class Ctx:
     languages_captions: Path | None = None
     languages_sample: int = languages.DEFAULT_SAMPLE
     names: Matcher = field(default_factory=Matcher)
+    day: dict[str, Any] = field(default_factory=dict)
 
     @property
     def vocab(self) -> dict[str, Any]:
         return self.sets.vocabulary
 
 
-def mismatch(message: str) -> None:
+def mismatch(message: str) -> NoReturn:
     print(message, file=sys.stderr)
     raise SystemExit(EXIT_TOO_FEW)
 
@@ -433,14 +435,7 @@ def check_preconditions(ctx: Ctx) -> None:
     check = data.compare_vocabulary(ctx.vocab, data.live_held(ctx.api, ctx.vocab), ctx.sets)
     if not check['ok']:
         mismatch(f'the sets were written against another library: {json.dumps(check)}')
-    yesterday = fetch_understood(ctx.api, 'yesterday')['chips']
-    day = data_day(ctx.vocab['library_day'], 1)
-    if not any(
-        c['kind'] == 'date' and (c['filter'].get('taken_from') or '')[:10] == day for c in yesterday
-    ):
-        mismatch(
-            f"the stack's day is not the sets' library day {ctx.vocab['library_day']}: 'yesterday' is not {day}"
-        )
+    pin_day(ctx)
     ctx.names.make_of = {fold(c['model']): fold(c['make']) for c in ctx.vocab['cameras']}
     ctx.names.person = {
         p['person_id']: p['name'] for p in paged(ctx.api, '/library/people', 'people', named=True)
@@ -450,10 +445,19 @@ def check_preconditions(ctx: Ctx) -> None:
     }
 
 
-def data_day(library_day: str, days_before: int) -> str:
-    from datetime import date, timedelta
-
-    return str(date.fromisoformat(library_day) - timedelta(days=days_before))
+def pin_day(ctx: Ctx) -> None:
+    """Read the sentences' expected date spans at the day the stack serves (the product has no way to pin "now").
+    The questions carry no expected chips here (their parses are L-Q2's own file), so they are left as they are."""
+    day = day_pin.stack_day(fetch_understood(ctx.api, 'yesterday')['chips'])
+    if day is None:
+        mismatch("the stack served no date for 'yesterday': the day of the library cannot be read")
+    sentences, moved = day_pin.rebase_rows(ctx.sets.sentences, ctx.vocab, day)
+    ctx.sets = replace(ctx.sets, sentences=sentences)
+    ctx.day = {
+        'library_day': ctx.vocab['library_day'],
+        'stack_day': day.isoformat(),
+        **moved,
+    }
 
 
 def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
@@ -961,6 +965,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
         )  # fmt: skip
         if uses_understanding:
             check_preconditions(ctx)
+            print(json.dumps({'project': project, 'day': ctx.day}))
         for name in chosen:
             rows = (
                 row_not_built(name)

@@ -1,0 +1,1 @@
+tests/bench/test_library_eval_understand.py::test_a_stack_on_another_day_than_the_sets_exits_3	gone: the kit no longer refuses on another day; it reads the sets' date spans at the stack's day, tested by test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing and test_a_relative_date_span_is_read_at_the_stacks_day in the same file (lane c-kit10)

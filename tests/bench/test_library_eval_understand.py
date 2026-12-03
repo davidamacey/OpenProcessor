@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,7 @@ import pytest
 from scripts.bench import (
     _eval_fake_endpoint as fake,
     _eval_understand_data as data,
+    _eval_understand_day as day_mod,
     library_eval_understand as lu,
 )
 
@@ -544,45 +546,6 @@ def test_a_mismatch_of_the_library_and_the_sets_exits_3() -> None:
     assert exc.value.code == 3
 
 
-def test_a_stack_on_another_day_than_the_sets_exits_3() -> None:
-    held_api = {
-        '/library/people': {
-            'people': [
-                {'person_id': 'u1', 'name': 'Anna'},
-                {'person_id': 'u2', 'name': 'Tina Fey'},
-            ],
-            'next_cursor': None,
-        },
-        '/library/albums': {
-            'albums': [{'album_id': 'a', 'title': 'Alps hike'}],
-            'next_cursor': None,
-        },
-        '/library/keywords': {'keywords': [{'name': 'pizza'}], 'next_cursor': None},
-        '/library/search/suggest': lambda q: {'items': [{'kind': 'place', 'label': q}]},
-        '/library/facets': lambda camera_model, **_: {
-            'fields': {
-                'camera_model': [{'value': m, 'label': m, 'count': 1} for m in camera_model]
-            },
-            'values_total': {'camera_model': len(camera_model)},
-        },
-        lu.UNDERSTAND: lambda q, **_: answer(
-            [
-                chip(
-                    'date',
-                    'Mon',
-                    'yesterday',
-                    {'taken_from': '2026-11-28', 'taken_to': '2026-11-28'},
-                )
-            ]
-        ),
-    }
-    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': []}], [], [])
-    ctx = lu.Ctx(FakeApi(held_api), 'p', None, sets, {})  # type: ignore[arg-type]
-    with pytest.raises(SystemExit) as exc:
-        lu.check_preconditions(ctx)
-    assert exc.value.code == 3
-
-
 # ------------------------------------------------------------------ the sheet and the bars
 
 
@@ -711,3 +674,86 @@ def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None
         'place:admin1:US.CA',
     )
     assert lu.served_keys(answer([region]), names()) == [('place', 'california')]
+
+
+# ------------------------------------------------------------------ the stack's day
+
+
+def date_row(text: str, span: str) -> dict[str, Any]:
+    return {'id': 'D', 'text': text, 'chips': [{'kind': 'date', 'value': span}], 'words': []}
+
+
+def test_a_relative_date_span_is_read_at_the_stacks_day() -> None:
+    vocab = real_sets().vocabulary  # library day 2026-07-15
+    rows = [
+        date_row('photos from yesterday', '2026-07-14..2026-07-14'),
+        date_row('photos from 2 days ago', '2026-07-13..2026-07-13'),
+        date_row('cats taken last winter', '2025-12-01..2026-02-28'),
+        date_row('photos from June 2018', '2018-06-01..2018-06-30'),
+    ]
+    got, report = day_mod.rebase_rows(rows, vocab, dt.date(2026, 12, 3))
+    assert [r['chips'][0]['value'] for r in got] == [
+        '2026-12-02..2026-12-02',
+        '2026-12-01..2026-12-01',
+        '2025-12-01..2026-02-28',
+        '2018-06-01..2018-06-30',
+    ]
+    assert report == {'date_spans_moved': 4, 'date_spans_kept_as_written': 0}
+
+
+def test_a_span_the_date_rules_do_not_produce_is_kept_and_counted() -> None:
+    vocab = real_sets().vocabulary
+    got, report = day_mod.rebase_rows(
+        [date_row('photos from yesterday', '1999-01-01..1999-01-01')], vocab, dt.date(2026, 12, 3)
+    )
+    assert got[0]['chips'][0]['value'] == '1999-01-01..1999-01-01'
+    assert report == {'date_spans_moved': 0, 'date_spans_kept_as_written': 1}
+
+
+def test_the_stacks_day_is_the_day_after_its_yesterday() -> None:
+    yesterday = chip(
+        'date', '2 Dec 2026', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'}
+    )
+    assert day_mod.stack_day([yesterday]) == dt.date(2026, 12, 3)
+    assert day_mod.stack_day([]) is None
+
+
+def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing() -> None:
+    api = live_api({}, set())
+    api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
+        [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
+    )
+    sets = data.Sets(
+        real_sets().vocabulary, [date_row('yesterday', '2026-07-14..2026-07-14')], [], []
+    )
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    lu.check_preconditions(ctx)
+    assert ctx.sets.sentences[0]['chips'][0]['value'] == '2026-12-02..2026-12-02'
+    assert ctx.day == {
+        'library_day': '2026-07-15',
+        'stack_day': '2026-12-03',
+        'date_spans_moved': 1,
+        'date_spans_kept_as_written': 0,
+    }
+
+
+def test_pinning_the_day_leaves_questions_without_expected_chips_alone() -> None:
+    api = FakeApi(
+        {
+            lu.UNDERSTAND: lambda q, **_: answer(
+                [
+                    chip(
+                        'date',
+                        'x',
+                        'yesterday',
+                        {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'},
+                    )
+                ]
+            )
+        }
+    )
+    sets = real_sets()
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    lu.pin_day(ctx)
+    assert ctx.sets.questions == sets.questions
+    assert ctx.day['stack_day'] == '2026-12-03'
