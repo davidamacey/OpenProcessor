@@ -107,13 +107,27 @@ def test_prepare_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(mem, 'main', fake_prepare)
     args = kit.build_parser().parse_args(
         ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a']
+         '--fill-annotations', 'a', '--references', 'r.json']
     )  # fmt: skip
     assert kit.prepare(args) == 0
+    assert calls[0][calls[0].index('--references') + 1] == 'r.json'
     first = (tmp_path / 'plan.json').read_text()
     assert kit.prepare(args) == 0
     assert len(calls) == 1
     assert (tmp_path / 'plan.json').read_text() == first
+
+
+def test_prepare_without_references_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
+            '--fill-annotations', 'a']  # fmt: skip
+    with pytest.raises(SystemExit):
+        kit.main(argv)
+    assert (
+        '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
+        in capsys.readouterr().err
+    )
 
 
 def test_prepare_passes_the_memories_kits_failure_on(
@@ -122,7 +136,7 @@ def test_prepare_passes_the_memories_kits_failure_on(
     monkeypatch.setattr(mem, 'main', lambda argv: 3)
     args = kit.build_parser().parse_args(
         ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a']
+         '--fill-annotations', 'a', '--references', 'r.json']
     )  # fmt: skip
     assert kit.prepare(args) == 3
     assert not (tmp_path / 'plan.json').exists()

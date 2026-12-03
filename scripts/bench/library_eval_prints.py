@@ -113,6 +113,7 @@ def prepare(args: argparse.Namespace) -> int:
                 '--prepare', '--work', str(library), '--commons', str(args.commons),
                 '--utility', str(args.utility), '--fill', str(args.fill),
                 '--fill-annotations', str(args.fill_annotations),
+                '--references', str(args.references),
                 '--series', str(args.series), '--seed', str(args.seed),
             ]
         )  # fmt: skip
@@ -150,6 +151,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--api', default='http://localhost:4603')
     api_auth.add_api_key_argument(ap)
     ap.add_argument('--commons', type=Path, help='the commons_faces folder')
+    ap.add_argument(
+        '--references',
+        type=Path,
+        help='--prepare: the curated identity_references.json (identity_references_review.py)',
+    )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
@@ -242,9 +248,16 @@ def main(argv: list[str] | None = None, api: Prints | None = None) -> int:
     args = ap.parse_args(argv)
     if args.prepare and not args.row:
         if not (
-            args.work and args.commons and args.utility and args.fill and args.fill_annotations
+            args.work
+            and args.commons
+            and args.utility
+            and args.fill
+            and args.fill_annotations
+            and args.references
         ):
-            ap.error('--prepare needs --work, --commons, --utility, --fill and --fill-annotations')
+            ap.error(
+                '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
+            )
         return prepare(args)
     if not (args.project and args.work and (args.row or args.library)):
         ap.error('a run needs --project, --work and --row or --library')
