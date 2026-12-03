@@ -294,7 +294,9 @@ Prometheus 4604, Grafana 4605, Loki 4606,
 MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
-The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).
+Every route except the public ones (probes, docs assets, sign-in) needs a signed-in account
+or an API key; see `src/core/auth.py` and `src/routers/_access.py`. This is not hardening for
+the open internet: do not expose the API. See [SECURITY.md](SECURITY.md).
 
 ## Key documents
 
