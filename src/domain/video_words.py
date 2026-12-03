@@ -51,6 +51,13 @@ CAPTION_SOURCE_WORDS: Final[dict[str, str]] = {
     'speech': 'Speech recognised on this server',
 }
 
+CAPTION_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'caption_too_large': 'This subtitle file is too large to use (the limit is 2 MB).',
+    'caption_too_many_cues': 'This subtitle file has too many lines to use (the limit is 20,000).',
+    'caption_unreadable': 'This subtitle file could not be read as SRT or WebVTT.',
+    'caption_empty': 'This subtitle file has no words in it.',
+}
+
 CLIP_SOURCE_WORDS: Final[dict[str, str]] = {
     'trim': 'The part you kept',
     'highlight': 'The highlight',
