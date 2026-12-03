@@ -979,9 +979,15 @@ def _checked_photos(conn: Any, project: uuid.UUID, base: int) -> None:
 
 @seeded('library_health_findings')
 def _health_findings(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Findings of a library: three in five are files that are not in it, one in five an original gone missing,
+    one in five a leftover generated file; they lie under four roots. Half are open, a quarter dismissed, a
+    quarter resolved. A run that sees one root again resolves that root's findings of one kind, a part of the
+    table."""
     conn.execute(
         'INSERT INTO library_health_findings (project_id, kind, path, dismissed_at, resolved_at) '
-        "SELECT %(p)s, 'unknown_file', 'source/photos/' || g, "
+        "SELECT %(p)s, (ARRAY['unknown_file', 'unknown_file', 'unknown_file', 'missing_original', "
+        "'orphan_derived'])[1 + g %% 5], "
+        "'source/' || (ARRAY['photos', 'archive', 'phone', 'scans'])[1 + (g / 4) %% 4] || '/' || g, "
         'CASE WHEN g %% 4 = 1 THEN now() END, CASE WHEN g %% 4 = 2 THEN now() END '
         'FROM generate_series(1, %(n)s) g',
         {'p': project, 'n': HEALTH_FINDINGS},
