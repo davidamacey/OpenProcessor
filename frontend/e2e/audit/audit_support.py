@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import importlib
+import json
 import sys
 from pathlib import Path
 
@@ -57,3 +58,21 @@ def serve_site(page, pages: dict[str, str]) -> None:
             route.fulfill(status=404, content_type='application/json', body='{}')
 
     page.route(f'{SITE}/**', handle)
+
+
+def view_of(states, view_id: str):
+    """The registered view `view_id`."""
+    return {v.id: v for v in states.all_views()}[view_id]
+
+
+def served_read(page, states, view_id: str, state: str, path: str) -> tuple[int, object]:
+    """What `path` answers (status, JSON body) in `state` of `view_id`, on the fixture origin."""
+    serve_site(page, {'/': '<main>fixture</main>'})
+    page.goto(f'{SITE}/')
+    stub = states.load('harness.stub').Stub(page)
+    view_of(states, view_id).state(state).serve(stub)
+    status, body = page.evaluate(
+        'async (p) => { const r = await fetch(p); return [r.status, await r.text()]; }',
+        f'{stub.api_prefix}{path}',
+    )
+    return status, json.loads(body) if body else None
