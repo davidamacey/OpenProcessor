@@ -7,8 +7,9 @@
 )]
 
 use op_phone_ffi::{
-    AssetDescription, CancelToken, Core, Directory, HintKind, HintPayload, HintReading, LabelScore,
-    LocalResource, PhoneError, PictureKind, ResourceKind, StubScenario, TitleDraft,
+    AssetDescription, CancelToken, Core, Directory, HintKind, HintPayload, HintReading, HttpHeader,
+    LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind, StubScenario, TitleDraft,
+    UploadAnswer,
 };
 use tempfile::TempDir;
 
@@ -355,4 +356,104 @@ async fn deletions_on_the_phone_are_marked_listed_and_forgotten_over_the_stub() 
 
     assert_eq!(backup.forget(vec!["L1".into()]).unwrap(), 1);
     assert!(backup.deleted_on_phone(None, 10).unwrap().items.is_empty());
+}
+
+#[tokio::test]
+async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_back_the_answer() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    core.set_credential(Some("op_test_0000_key".into()));
+    let backup = core.backup();
+    let file = dir.path().join("L1.jpg");
+    std::fs::write(&file, vec![5_u8; 2048]).unwrap();
+    backup
+        .list(vec![LocalResource {
+            local_ref: "L1".into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: 1,
+        }])
+        .unwrap();
+    let hashes = backup
+        .hash(
+            "L1".into(),
+            ResourceKind::Photo,
+            file.to_string_lossy().into_owned(),
+        )
+        .await
+        .unwrap();
+    backup.check(CancelToken::new()).await.unwrap();
+
+    let request = backup
+        .upload_request("L1".into(), ResourceKind::Photo, CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(request.method, "POST");
+    let header = |name: &str| {
+        request
+            .headers
+            .iter()
+            .find(|h| h.name.eq_ignore_ascii_case(name))
+            .map(|h| h.value.clone())
+    };
+    assert_eq!(header("OP-Role").as_deref(), Some("original"));
+    assert_eq!(header("OP-Sha256"), Some(hashes.sha256.clone()));
+    assert_eq!(header("OP-Local-Ref").as_deref(), Some("L1"));
+    assert_eq!(
+        header("Authorization").as_deref(),
+        Some("Bearer op_test_0000_key")
+    );
+
+    backup
+        .upload_started("L1".into(), ResourceKind::Photo)
+        .unwrap();
+    let refused = backup
+        .upload_answered(
+            "L1".into(),
+            ResourceKind::Photo,
+            413,
+            vec![],
+            br#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#.to_vec(),
+            100,
+        )
+        .unwrap();
+    let UploadAnswer::Refused {
+        code,
+        sentence,
+        retry_at,
+    } = refused
+    else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(code, "quota_exceeded");
+    assert_eq!(sentence.as_deref(), Some("Your library is full."));
+    assert!(retry_at > 100);
+    assert_eq!(backup.status().unwrap().failed, 1);
+
+    let accepted = backup
+        .upload_answered(
+            "L1".into(),
+            ResourceKind::Photo,
+            204,
+            vec![HttpHeader {
+                name: "OP-Image-Id".into(),
+                value: "srv-1".into(),
+            }],
+            vec![],
+            200,
+        )
+        .unwrap();
+    assert_eq!(
+        accepted,
+        UploadAnswer::Accepted {
+            image_id: "srv-1".into(),
+            result: String::new()
+        }
+    );
+    let error = backup
+        .upload_request("L2".into(), ResourceKind::Photo, CancelToken::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
 }

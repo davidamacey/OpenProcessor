@@ -62,7 +62,8 @@ pub use records::{
     AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig, DeletedAsset,
     DeletedPage, DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library,
     ListSummary, LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue,
-    StubScenario, SyncSummary, UploadPlan, UploadResult, UploadRole, VerifySummary,
+    StubScenario, SyncSummary, UploadAnswer, UploadPlan, UploadRequest, UploadResult, UploadRole,
+    VerifySummary,
 };
 
 uniffi::setup_scaffolding!();

@@ -277,7 +277,7 @@ fn a_failed_upload_waits_a_capped_backoff_and_the_wait_is_recorded() {
         "in flight is not planned again"
     );
 
-    let due = record_failure(&mut store, &a.key, 1000, "timeout").unwrap();
+    let due = record_failure(&mut store, &a.key, 1000, "offline", Some("timeout")).unwrap();
     assert_eq!(due, 1000 + 30);
     let row = uploads::get(store.conn(), &a.key).unwrap().unwrap();
     assert_eq!(
@@ -286,7 +286,7 @@ fn a_failed_upload_waits_a_capped_backoff_and_the_wait_is_recorded() {
     );
     assert!(plan_uploads(&store, 1029, 10).unwrap().is_empty());
     assert_eq!(plan_uploads(&store, 1030, 10).unwrap().len(), 1);
-    let due = record_failure(&mut store, &a.key, 1030, "timeout").unwrap();
+    let due = record_failure(&mut store, &a.key, 1030, "offline", Some("timeout")).unwrap();
     assert_eq!(due, 1030 + 60);
 
     assert_eq!(

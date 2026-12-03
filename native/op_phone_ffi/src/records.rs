@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use op_phone_core::backup::{
     CheckSummary as CoreCheck, DescribeSummary as CoreDescribe, Description,
+    UploadAnswer as CoreUploadAnswer, UploadRequest as CoreUploadRequest,
     VerifySummary as CoreVerify,
 };
 use op_phone_core::client::directory::{
@@ -25,6 +26,7 @@ use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
 
 use crate::PhoneError;
+use crate::browse_records::HttpHeader;
 
 /// What the stubbed server does (screens and tests).
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
@@ -351,6 +353,75 @@ impl From<Page<CoreDeleted>> for DeletedPage {
         Self {
             items: page.items.into_iter().map(Into::into).collect(),
             next: page.next,
+        }
+    }
+}
+
+/// The creation request of the shell's own upload session.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UploadRequest {
+    /// The upload service's address.
+    pub url: String,
+    /// The HTTP method.
+    pub method: String,
+    /// The headers to send: the upload's fields and the bearer.
+    pub headers: Vec<HttpHeader>,
+}
+
+impl From<CoreUploadRequest> for UploadRequest {
+    fn from(request: CoreUploadRequest) -> Self {
+        Self {
+            url: request.url,
+            method: request.method.to_owned(),
+            headers: request
+                .headers
+                .into_iter()
+                .map(|(name, value)| HttpHeader { name, value })
+                .collect(),
+        }
+    }
+}
+
+/// What the core made of a finished upload's answer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum UploadAnswer {
+    /// The server took the file; it is uploaded under this id.
+    Accepted {
+        /// The id the server filed it under.
+        image_id: String,
+        /// What the server did: `ingested`, `duplicate`, `member` or `orphan`.
+        result: String,
+    },
+    /// The server refused the file.
+    Refused {
+        /// The served error code.
+        code: String,
+        /// The served sentence, when there is one.
+        sentence: Option<String>,
+        /// Seconds since the epoch at which it may be tried again.
+        retry_at: i64,
+    },
+    /// The server failed; try again later.
+    Retry {
+        /// Seconds since the epoch at which it may be tried again.
+        retry_at: i64,
+    },
+}
+
+impl From<CoreUploadAnswer> for UploadAnswer {
+    fn from(answer: CoreUploadAnswer) -> Self {
+        match answer {
+            CoreUploadAnswer::Accepted { image_id, result } => Self::Accepted { image_id, result },
+            CoreUploadAnswer::Refused {
+                code,
+                sentence,
+                retry_at,
+            } => Self::Refused {
+                code,
+                sentence,
+                retry_at,
+            },
+            CoreUploadAnswer::Retry { retry_at } => Self::Retry { retry_at },
         }
     }
 }

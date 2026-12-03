@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use op_phone_core::backup::Backup as CoreBackup;
 use op_phone_core::store::assets::AssetKey;
+use op_phone_core::upload_answer::RawAnswer;
 use op_phone_core::wire::DeviceReport;
 
+use crate::browse_records::HttpHeader;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DescribeSummary, DeviceInfo,
-    DeviceStatus, FileHashes, ListSummary, LocalResource, ResourceKind, UploadPlan, UploadResult,
-    VerifySummary,
+    DeviceStatus, FileHashes, ListSummary, LocalResource, ResourceKind, UploadAnswer, UploadPlan,
+    UploadRequest, UploadResult, VerifySummary,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -109,19 +111,57 @@ impl Backup {
         Ok(self.inner.started(&key_of(local_ref, kind))?)
     }
 
-    /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.
-    pub fn upload_finished(
+    /// The creation request of the shell's own upload session for one resource in the queue: `POST`
+    /// to the served upload address, with the upload's fields as headers and the bearer. The
+    /// session adds its own protocol headers. `Failed` for a resource that is not in the queue.
+    pub async fn upload_request(
         &self,
         local_ref: String,
         kind: ResourceKind,
-        server_image_id: String,
-    ) -> Result<(), PhoneError> {
+        cancel: Arc<CancelToken>,
+    ) -> Result<UploadRequest, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
         Ok(self
             .inner
-            .uploaded(&key_of(local_ref, kind), &server_image_id)?)
+            .upload_request(&config, &key_of(local_ref, kind))?
+            .into())
     }
 
-    /// An attempt failed; returns the time (seconds since the epoch) it may start again.
+    /// The shell's session finished: hand over the answer's status, headers and body as they came
+    /// and the core decides: `Accepted` (the resource is uploaded under the server's id), `Refused`
+    /// (the served code and sentence and when to try again; a `digest_mismatch` sends the resource
+    /// back to be exported again) or `Retry`.
+    pub fn upload_answered(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        status: u16,
+        headers: Vec<HttpHeader>,
+        body: Vec<u8>,
+        now: i64,
+    ) -> Result<UploadAnswer, PhoneError> {
+        let refusals = self
+            .shared
+            .config_held()
+            .as_ref()
+            .map(|config| config.refusals.clone())
+            .unwrap_or_default();
+        let headers: Vec<(String, String)> = headers
+            .into_iter()
+            .map(|header| (header.name, header.value))
+            .collect();
+        let answer = RawAnswer {
+            status,
+            headers: &headers,
+            body: &body,
+        };
+        Ok(self
+            .inner
+            .upload_answered(&refusals, &key_of(local_ref, kind), &answer, now)?
+            .into())
+    }
+
+    /// An attempt failed without an answer of the server (the connection broke); returns the time (seconds since the epoch) it may start again.
     pub fn upload_failed(
         &self,
         local_ref: String,
