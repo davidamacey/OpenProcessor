@@ -125,7 +125,7 @@ def build() -> list[Any]:
             State(
                 'matches-failed',
                 held(r'/library/calendar/matches$', fail=True),
-                accounts,
+                '[data-testid=calendar-matches] [data-testid=error-state]',
                 expects_failures=True,
             ),
             State(
