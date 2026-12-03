@@ -615,12 +615,12 @@ postgres_holds_data() {
 
 # pre_upgrade_cli ARGS... -- the running install's server half (`scripts.backup.cli`) in a one-off
 # backup-worker container: `--no-deps`, so db-migrate is never started (the point is of the data as the
-# running release left it, before any schema change), and the images are the ones the install's own .env
-# names, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_API_IMAGE the caller exported for the new release.
+# running release left it, before any schema change). Its images are the ones the install's own .env names:
+# dump_database_before_upgrade runs in an environment with every exported image variable removed.
 # The backup tables live in the database, so only the code that matches that schema may read them:
 # the new image has not migrated them yet.
 pre_upgrade_cli() {
-    ( unset OP_IMAGE_TAG OP_IMAGE_REPO OP_API_IMAGE; dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@" )
+    dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@"
 }
 
 # take_restore_point -- the restore point of the database, taken by the running install before the upgrade.
@@ -649,6 +649,26 @@ take_restore_point() {
     return "$rc"
 }
 
+# handoff_to_release_installer STAGING -- an upgrade is run by the release's own installer, not by the copy
+# the install holds (which is the old one): when the verified setup-openprocessor.sh of STAGING differs from
+# this script, it is copied to a private temp dir and run in this one's place with the same arguments, the
+# release pinned and the consent already given. It is a bootstrap child (OP_BOOTSTRAP_*), so it removes the
+# temp dir when it ends. The install lock is released first: the child takes it again.
+handoff_to_release_installer() {
+    local staged="${1}/setup-openprocessor.sh" tmp
+    [[ -f "$staged" && -n "${_OP_SELF_PATH:-}" ]] || return 0
+    cmp -s "$staged" "$_OP_SELF_PATH" && return 0
+    [[ "$OP_DRY_RUN" == 1 ]] && return 0
+    tmp="$(mktemp -d)" || die "cannot make a temp dir for the release installer"
+    cp -p "$staged" "${tmp}/setup-openprocessor.sh" || { rm -rf "$tmp"; die "cannot copy the release installer"; }
+    log_info "handing the upgrade to the verified $(_short_ref "$INSTALL_REF") installer"
+    local -a extra=(--yes)
+    [[ "$RESOLVED_MODE" == release && -z "$OP_VERSION" ]] && extra+=(--version "$INSTALL_REF")
+    [[ -n "${_OP_LOCK_FD:-}" ]] && exec {_OP_LOCK_FD}>&-
+    OP_BOOTSTRAP_TMP="$tmp" OP_BOOTSTRAP_REF="$INSTALL_REF" OP_BOOTSTRAP_MODE="$RESOLVED_MODE" \
+        exec bash "${tmp}/setup-openprocessor.sh" "${_OP_ARGS[@]}" "${extra[@]}"
+}
+
 # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
 # (take_restore_point, to the default target) is the way back. A postgres that is running is used as it is.
 # Otherwise, when the data volume (or data dir) exists, postgres is started alone from the current files,
@@ -657,6 +677,11 @@ take_restore_point() {
 # the upgrade.
 dump_database_before_upgrade() {
     [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
+    # Every compose call below (postgres, valkey, the backup-worker the dump runs in) must take its images
+    # from the install's own .env, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_*_IMAGE the caller exported for
+    # the new release: a new image against the old schema stops the upgrade (schema_not_current).
+    local v
+    while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep -E '^OP_(IMAGE_TAG|IMAGE_REPO|[A-Z_]+_IMAGE)$' || true)
     local started=0 existed=0 rc=0
     if [[ -z "$(dc ps -q postgres 2>/dev/null)" ]]; then
         [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] && existed=1
@@ -3491,12 +3516,15 @@ do_install() {
         disk_preflight "$(tiers_close_dependencies "$OP_TIERS")"
         disk_checked=1
     fi
+    local upgrading=0
     if (( existing )) && [[ -n "$prev" && "$prev" != "$INSTALL_REF" && "$mode" != repair ]]; then
+        upgrading=1
         log_info "upgrade: $(_short_ref "$prev") -> $(_short_ref "$INSTALL_REF")"
         require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
     fi
     fetch_release_artifacts "$INSTALL_REF" "$RESOLVED_MODE" "${OP_DIR}/.install/staging"
     log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
+    (( upgrading )) && handoff_to_release_installer "${OP_DIR}/.install/staging"
     if (( existing )); then
         local bdir
         # The backup starts postgres with the CURRENT install's files and .env; only the library that
@@ -3946,6 +3974,7 @@ main() {
     trap '_op_on_signal INT 2' INT
     trap '_op_on_signal TERM 15' TERM
 
+    _OP_ARGS=("$@")
     parse_args "$@"
     if needs_bootstrap "${_OP_SELF_PATH:-}"; then
         bootstrap_reexec "$@"

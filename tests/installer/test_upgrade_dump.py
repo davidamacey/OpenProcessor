@@ -242,6 +242,13 @@ def test_the_dump_uses_the_images_of_the_install_not_the_new_ones(
     assert done.returncode == 0, done.stderr[-2000:]
     log = (shimmed.state / 'run_env.log').read_text()
     assert 'run OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in log
+    # the queue consumer started for the dump is the old release's too, not the exported new image
+    ups = (shimmed.state / 'up_env.log').read_text().splitlines()
+    dump_ups = [ln for ln in ups if ' valkey ' in ln or ' backup-worker ' in ln]
+    assert dump_ups, ups
+    assert all(
+        'OP_IMAGE_TAG=<unset> OP_IMAGE_REPO=<unset> OP_API_IMAGE=<unset>' in ln for ln in dump_ups
+    ), dump_ups
 
 
 def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(
@@ -256,3 +263,32 @@ def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(
     assert 'no backup place' in text
     assert 'backup init' in text
     assert _installed_version(shimmed.root / 'inst') == NEXT
+
+
+def _mark_release_installer(shimmed: Shimmed) -> None:
+    """Make the installer of the release about to be built differ from the one that runs: it says so when it runs."""
+    script = shimmed.release / 'raw' / RELEASE / 'setup-openprocessor.sh'
+    text = script.read_text()
+    assert '    parse_args "$@"\n' in text
+    script.write_text(
+        text.replace(
+            '    parse_args "$@"\n',
+            '    echo "RELEASE-INSTALLER-RAN" >&2\n    parse_args "$@"\n',
+            1,
+        )
+    )
+
+
+def test_an_upgrade_is_run_by_the_release_installer_not_the_installed_copy(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    shimmed.flag('postgres_container')
+    assert install(shimmed).returncode == 0
+    _mark_release_installer(shimmed)
+    _add_release(shimmed, tmp_path, NEXT)
+    done = install(shimmed, '--version', NEXT, '--yes')
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stderr.count('RELEASE-INSTALLER-RAN') == 1
+    assert 'handing the upgrade to the verified' in done.stderr + done.stdout
+    assert _installed_version(shimmed.root / 'inst') == NEXT
+    assert len(_backups(shimmed)) == 1

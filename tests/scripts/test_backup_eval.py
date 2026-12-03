@@ -272,9 +272,32 @@ def test_bars_stops_before_any_stack_is_touched(capsys: pytest.CaptureFixture[st
 
 def test_count_sql_names_every_table_once() -> None:
     assert (
-        snapshot.count_sql(['a', 'b'])
-        == 'SELECT \'a\', count(*) FROM "a" UNION ALL SELECT \'b\', count(*) FROM "b"'
+        snapshot.count_sql([('public', 'a'), ('public', 'b')])
+        == 'SELECT \'a\', count(*) FROM "public"."a" UNION ALL '
+        'SELECT \'b\', count(*) FROM "public"."b"'
     )
+
+
+def test_the_count_covers_every_schema_the_app_owns_and_keys_as_the_manifest_does() -> None:
+    from src.db import roles, vector_ddl
+
+    assert set(snapshot.APP_SCHEMAS) == {'public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA}
+    for schema in snapshot.APP_SCHEMAS:
+        assert f"'{schema}'" in snapshot.TABLES_SQL
+    sql = snapshot.count_sql([('public', 'a'), ('vec', 'b'), ('txt', 'c')])
+    assert 'SELECT \'a\', count(*) FROM "public"."a"' in sql
+    assert 'SELECT \'vec.b\', count(*) FROM "vec"."b"' in sql
+    assert 'SELECT \'txt.c\', count(*) FROM "txt"."c"' in sql
+
+
+def test_the_restore_writes_job_attempts_and_worker_capabilities_too() -> None:
+    assert {'job_attempts', 'worker_capabilities'} <= set(snapshot.RESTORE_WRITES)
+
+
+def test_a_library_without_a_projects_folder_has_no_originals_not_an_error() -> None:
+    cmd = snapshot.ORIGINALS_FIND.format(root='/nonexistent-root')
+    done = subprocess.run(['sh', '-c', cmd], capture_output=True, text=True, check=False)
+    assert (done.returncode, done.stdout) == (0, '')
 
 
 def test_the_hash_ignores_row_order_and_the_volatile_columns() -> None:
@@ -629,6 +652,16 @@ def test_the_worker_is_killed_once_at_the_step_and_the_watch_runs_until_the_jour
     assert got == {'polls': 4, 'violations': 0, 'off_open': 0, 'killed_at_step': 1, 'finished': 1}
 
 
+def test_no_maintenance_file_yet_is_not_the_end_of_the_restore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = [None, None, None, None, state(0), state(1), state(2), state(2), state(3), None, None]
+    watch = CrashWatch(files, [LIVE] * 8)
+    got = rows_crash.crash_once(watch_ctx(tmp_path, monkeypatch, watch), 2, 't1', POINT)
+    assert watch.kills == 1
+    assert (got['killed_at_step'], got['finished']) == (1, 1)
+
+
 def test_a_kill_after_the_step_was_passed_is_not_a_kill_at_the_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -891,6 +924,9 @@ def test_every_uploaded_key_in_the_dump_is_in_a_file_pass(
 ) -> None:
     world, ctx = bracket_world(tmp_path, monkeypatch)
     assert set(run_bracket(world, ctx, tmp_path, drop=set(), unreported=False).values()) == {'pass'}
+    # every erase confirmed the count the dry run gave (photos + videos + tracks), never an empty body
+    assert world.confirmed
+    assert set(world.confirmed) == {3}
 
 
 def test_a_key_missing_from_both_passes_fails_unless_it_was_erased_and_named(

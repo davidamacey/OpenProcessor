@@ -40,6 +40,7 @@
 #   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
 #   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
 #                       (otherwise it lists the default place `local`)
+#   up_env.log          written: the image variables the caller's environment passed to each `compose up`
 #   run_env.log         written: the image variables the caller's environment passed to each `compose run`
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
@@ -289,6 +290,8 @@ JSON
             ;;
         up)
             refuse compose up
+            printf 'up %s OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s\n' "${args[*]:-}" "${OP_IMAGE_TAG-<unset>}" \
+                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" >> "${state}/up_env.log"
             if [[ " ${args[*]:-} " == *" postgres "* && -e "${state}/pg_up_fail" ]]; then exit 1; fi
             # `up postgres` of a stopped postgres container starts it: `ps -q` lists it from now on
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then
