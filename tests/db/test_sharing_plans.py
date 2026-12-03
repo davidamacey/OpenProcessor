@@ -467,6 +467,24 @@ def test_s17_the_links_of_a_person_read_the_person_index(people_world) -> None:
     _no_scan(found, 'person_links')
 
 
+def test_s17_a_link_is_found_by_its_wire_id_through_an_index(people_world) -> None:
+    lib: Library = people_world['lib']
+    link_id, person = (
+        people_world['conn']
+        .execute(
+            'SELECT link_id, person_entity_key FROM person_links WHERE project_id = %s LIMIT 1',
+            (lib.project,),
+        )
+        .fetchone()
+    )
+    statement = person_links.LINK_OF_PERSON.bindparams(
+        p=lib.project, person=person, link_id=link_id
+    )
+    found = _scoped_plan(people_world, statement, lib.project)
+    assert 'uq_person_links_link_id' in found or 'ix_person_links_person' in found, found
+    _no_scan(found, 'person_links')
+
+
 def test_s17_the_persons_of_a_shared_album_are_read_by_the_album_members_and_their_faces(
     people_world,
 ) -> None:

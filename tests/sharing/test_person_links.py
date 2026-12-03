@@ -496,6 +496,22 @@ def test_the_owner_is_shown_no_link_and_nothing_of_the_recipients_persons(
     assert owners_view.links == []
 
 
+def test_a_links_wire_id_is_its_stored_uuid_and_a_malformed_id_is_not_found(
+    libraries: dict[str, Any],
+) -> None:
+    _match(libraries)
+    [only] = _list(libraries).links
+    stored = libraries['mine'].sql(
+        'SELECT link_id FROM person_links WHERE project_id = %s', libraries['mine'].project
+    )
+    assert [str(row[0]) for row in stored] == [only.link_id]
+    with pytest.raises(RequestRejectedError) as raised:
+        _decide(libraries, 'not-an-id', 'accepted')
+    assert raised.value.status_code == 404
+    _decide(libraries, only.link_id, 'accepted')
+    assert [x.state for x in _list(libraries).links] == ['accepted']
+
+
 def test_accepting_names_the_person_for_the_recipient_and_undoing_takes_the_name_away(
     libraries: dict[str, Any],
 ) -> None:

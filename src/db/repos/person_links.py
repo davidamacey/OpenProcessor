@@ -33,6 +33,7 @@ class LinkRow:
     """A link of one of the library's persons to a person of another library."""
 
     link_key: int
+    link_id: uuid.UUID
     other_project_id: uuid.UUID
     other_person_entity_id: uuid.UUID
     state: str
@@ -97,9 +98,18 @@ _IN_ALBUMS = (
     'AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states){rule}'
 )
 # What a person's links are (S17: ix_person_links_person).
+_LINK_COLUMNS = (
+    'link_key, link_id, other_project_id, other_person_entity_id, state, created_at, decided_at'
+)
 LINKS_OF_PERSON = text(
-    'SELECT link_key, other_project_id, other_person_entity_id, state, created_at, decided_at '
+    f'SELECT {_LINK_COLUMNS} '  # nosec B608  constant column list
     'FROM person_links WHERE project_id = :p AND person_entity_key = :person ORDER BY link_key'
+)
+# One link of a person by its wire id (uq_person_links_link_id); the project and the person are checked on
+# the row, so another person's link answers nothing.
+LINK_OF_PERSON = text(
+    f'SELECT {_LINK_COLUMNS} '  # nosec B608  constant column list
+    'FROM person_links WHERE link_id = :link_id AND project_id = :p AND person_entity_key = :person'
 )
 _PROPOSE = text(
     'INSERT INTO person_links (project_id, person_entity_key, other_project_id, other_person_entity_id, state) '
@@ -128,20 +138,32 @@ async def persons_in_albums(
     return {int(r.person_entity_key) for r in found}
 
 
+def _link_row(r: Any) -> LinkRow:
+    return LinkRow(
+        r.link_key,
+        r.link_id,
+        r.other_project_id,
+        r.other_person_entity_id,
+        r.state,
+        r.created_at,
+        r.decided_at,
+    )
+
+
 async def links_of_person(session: AsyncSession, project: uuid.UUID, person: int) -> list[LinkRow]:
     """Every link of the person, oldest first (S17)."""
     rows = await session.execute(LINKS_OF_PERSON, {'p': project, 'person': person})
-    return [
-        LinkRow(
-            r.link_key,
-            r.other_project_id,
-            r.other_person_entity_id,
-            r.state,
-            r.created_at,
-            r.decided_at,
-        )
-        for r in rows
-    ]
+    return [_link_row(r) for r in rows]
+
+
+async def link_of_person(
+    session: AsyncSession, project: uuid.UUID, person: int, link_id: uuid.UUID
+) -> LinkRow | None:
+    """The person's link with this wire id, or ``None`` when it is not theirs."""
+    row = (
+        await session.execute(LINK_OF_PERSON, {'p': project, 'person': person, 'link_id': link_id})
+    ).first()
+    return None if row is None else _link_row(row)
 
 
 async def propose(

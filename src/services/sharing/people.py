@@ -299,9 +299,6 @@ async def run_match_job(ctx: JobContext) -> dict[str, Any]:
 
 # --- a person's links: read, decide, never share ----------------------------------------------------------
 
-_LINK_NAMESPACE = uuid.UUID('6f1c0a52-3b7e-4c1f-9a0d-5e7b2c8d4f10')
-"""``person_links`` has no public id column, so a link's wire id is derived from the library and the row's key."""
-
 DECISION_FROM: dict[str, tuple[str, ...]] = {
     'accepted': ('proposed', 'refused'),
     'refused': ('proposed', 'accepted'),
@@ -314,10 +311,6 @@ AUDIT_OF = {
     'proposed': 'person_link_removed',
     'refused': 'person_link_removed',
 }
-
-
-def link_wire(project: uuid.UUID, link_key: int) -> str:
-    return str(uuid.uuid5(_LINK_NAMESPACE, f'{project}/{link_key}'))
 
 
 @dataclass(frozen=True)
@@ -395,7 +388,7 @@ async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> P
             share, photo = seen.crop if seen.crop else (None, None)
             shown.append(
                 PersonLink(
-                    link_id=link_wire(project, row.link_key),
+                    link_id=str(row.link_id),
                     state=row.state,
                     person_id=person_wire(person.person_id),
                     person_name=person.name,
@@ -424,8 +417,13 @@ async def decide_link(
     the same transaction. Nothing of any person or face changes."""
     async with async_session_factory()() as session, project_tx(session, project):
         person = await require_person(session, project, person_id)
-        mine = await links.links_of_person(session, project, person.entity_key)
-        found = next((r for r in mine if link_wire(project, r.link_key) == link_id), None)
+        found = None
+        try:
+            wanted = uuid.UUID(link_id)
+        except ValueError:
+            wanted = None
+        if wanted is not None:
+            found = await links.link_of_person(session, project, person.entity_key, wanted)
         if found is None:
             raise rejection(404, 'not_found', f'no link {link_id!r} for this person')
         if found.state == to_state:

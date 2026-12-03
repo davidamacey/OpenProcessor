@@ -370,6 +370,7 @@ class PersonLink(Base):
 
     __tablename__ = 'person_links'
     __table_args__ = (
+        UniqueConstraint('link_id', name='uq_person_links_link_id'),
         check('state', in_list('state', PERSON_LINK_STATES)),
         Index('ix_person_links_person', 'project_id', 'person_entity_key'),
         Index('ix_person_links_other', 'other_project_id', 'other_person_entity_id'),
@@ -377,6 +378,7 @@ class PersonLink(Base):
     )
 
     link_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    link_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
     project_id: Mapped[uuid.UUID] = project_column()
     person_entity_key: Mapped[int] = _entity()
     other_project_id: Mapped[uuid.UUID]
