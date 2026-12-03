@@ -349,7 +349,9 @@ trash them.
 Every video the folder scan finds or a person uploads is a library item: one photo of kind `video` (its `image_id`
 is its id in every route) with its stream facts. The clip of a Live Photo is never an item: it is a member of its
 still whichever of the two the scan meets first, and a clip registered before its still arrived is removed as an
-item (its derived files go, no tombstone, the file stays). A video whose facts give no size is refused
+item (its derived files go, no tombstone, the file stays). A clip and a still of one name are one Live Photo when they
+carry the same Apple `ContentIdentifier` (the still's maker note, the clip's `com.apple.quicktime.content.identifier`);
+two different identifiers are two files, and a pair with no identifier is matched by name and capture time as before. A video whose facts give no size is refused
 `video_unreadable` and counted in the scan's summary, with the sentence; a second file with the same bytes is
 counted as a duplicate. A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
 never downloads the whole file) beside the map of its GPS route, and the marker on the route moves with the
@@ -470,7 +472,7 @@ form and HEIC motion photos are not taken out yet.
 A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer
 opens it as a sphere: drag or use the arrow buttons to look around, scroll or the plus and minus to zoom, the full-screen button
 to fill the screen. If the picture cannot be shown as a sphere it is shown flat. Photos already in a library get their 360 flag
-the next time their metadata is read again (the capture reader is now `capture@4`).
+the next time their metadata is read again (the capture reader is now `capture@5`).
 
 ## Text on objects
 

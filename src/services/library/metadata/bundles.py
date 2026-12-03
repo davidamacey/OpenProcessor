@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.repos.library_files import (
     NewOrphan,
     NewPhotoFile,
+    content_identifiers_of,
     delete_orphans,
     insert_orphans,
     member_sizes,
@@ -159,16 +160,33 @@ def within_pair_window(member: str | None, photo: datetime | None) -> bool:
     )
 
 
+def confirms_pair(
+    member_id: str | None,
+    still_id: str | None,
+    member_taken: str | None,
+    still_taken: datetime | None,
+) -> bool:
+    """Whether a clip of the stem of a still is that still's Live Photo clip. Two content identifiers (Apple's
+    ``ContentIdentifier``, the key a Live Photo's still and clip share) decide it: equal pair, different do not,
+    whatever their capture times. When either file has none the clip is confirmed by its capture time
+    (:func:`within_pair_window`), as a pair of a camera that writes no identifier always was."""
+    if member_id is not None and still_id is not None:
+        return member_id == still_id
+    return within_pair_window(member_taken, still_taken)
+
+
 @dataclass(frozen=True)
 class MemberFile:
     """A file that may belong to a photo. ``taken_local`` is the capture time a motion or RAW member is
-    confirmed by; ``recipe`` is the parsed edit recipe of a ``recipe`` member."""
+    confirmed by; ``content_identifier`` is a motion member's Apple content identifier; ``recipe`` is the
+    parsed edit recipe of a ``recipe`` member."""
 
     role: str
     storage_key: str
     size_bytes: int
     taken_local: str | None = None
     recipe: dict[str, Any] | None = None
+    content_identifier: str | None = None
 
 
 @dataclass
@@ -242,16 +260,20 @@ async def link_members(
             }
         ),
     )
+    ids = (
+        await content_identifiers_of(session, sorted(set(chosen.values())))
+        if any(m.content_identifier for m in members if m.storage_key in chosen)
+        else {}
+    )
     files: list[NewPhotoFile] = []
     orphans: list[NewOrphan] = []
     for member in members:
         photo = chosen.get(member.storage_key)
-        if (
-            photo is not None
-            and member.role in _CONFIRMED_BY_TIME
-            and not within_pair_window(member.taken_local, times.get(photo))
-        ):
-            photo = None
+        if photo is not None and member.role in _CONFIRMED_BY_TIME:
+            still_id = ids.get(photo) if member.role == 'motion' else None
+            member_id = member.content_identifier if member.role == 'motion' else None
+            if not confirms_pair(member_id, still_id, member.taken_local, times.get(photo)):
+                photo = None
         if photo is not None:
             files.append(
                 NewPhotoFile(
@@ -317,12 +339,21 @@ async def adopt_clips(
         for clip in motion_candidates(storage_key):
             by_clip.setdefault(clip, photo_key)
     videos = await videos_by_content_key(session, project_id, sorted(by_clip))
-    times = await taken_local_of(session, sorted({by_clip[v.content_key] for v in videos}))
+    stills = sorted({by_clip[v.content_key] for v in videos})
+    times = await taken_local_of(session, stills)
+    ids = (
+        await content_identifiers_of(session, stills)
+        if any((v.capture or {}).get('content_identifier') for v in videos)
+        else {}
+    )
     adopted = [
         v
         for v in videos
-        if within_pair_window(
-            (v.capture or {}).get('taken_local'), times.get(by_clip[v.content_key])
+        if confirms_pair(
+            (v.capture or {}).get('content_identifier'),
+            ids.get(by_clip[v.content_key]),
+            (v.capture or {}).get('taken_local'),
+            times.get(by_clip[v.content_key]),
         )
     ]
     await record_photo_files(
