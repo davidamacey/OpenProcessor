@@ -46,7 +46,9 @@
     {/if}
   </div>
   <div class="min-w-0">
-    <p class="truncate text-body font-medium text-fg-1" {title}>{title}</p>
+    <p class="line-clamp-2 text-body font-medium break-words text-fg-1" {title}>
+      {title}
+    </p>
     <p class="text-meta text-fg-2 tabular-nums">{detail}</p>
   </div>
 </a>
