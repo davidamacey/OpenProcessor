@@ -58,7 +58,8 @@ for device in "${DEVICES[@]}"; do
     xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
     -destination "id=$udid" -derivedDataPath "$OP_DERIVED_DATA" \
     -resultBundlePath "$OP_RESULTS_DIR/screens-$tag.xcresult" \
-    -only-testing:CropwrightUITests/ScreenshotTests >"$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
+    -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BrowseScreenshotTests \
+    >"$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
   tail -8 "$OP_RESULTS_DIR/screens-$tag.log"
   echo "$device: $(find "$shots" -name '*.png' | wc -l | tr -d ' ') screenshots (exit $status)" \
     | tee -a "$OP_RESULTS_DIR/screens-summary.txt"
