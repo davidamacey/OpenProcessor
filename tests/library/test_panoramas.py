@@ -20,7 +20,7 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'pick': 'none', 'hidden': False, 'archived': False, 'trashed': False, 'located': False,
         'aspect': 2.0, 'thumbhash': None, 'locality': None, 'edited': False, 'live': False,
         'raw': False, 'stack_size': None, 'projection': None, 'media_kind': 'photo',
-        'duration_s': None,
+        'duration_s': None, 'preview_ready': False,
     }  # fmt: skip
     row.update(over)
     return row

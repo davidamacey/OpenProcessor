@@ -27,6 +27,7 @@ from src.services.library.video.transcode import INDEX_NAME
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -53,7 +54,7 @@ async def _view(
         return await lifecycle.view_of_video(session, project, image_id, mode)
 
 
-async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
+async def file_answer(key: str, *, retry: bool = False) -> PreparedFile:
     """The file ``key`` names when it exists, else the answer for a file that is not there.
 
     An object of a bucket store has no path: it is answered by its key alone (``path`` is ``None``).
@@ -71,17 +72,38 @@ async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
     return PreparedFile(path, key) if here else PreparedFile(None, retry=retry)
 
 
-async def remux_answer(
-    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, image_id: uuid.UUID
+async def _single_file_answer(
+    session_factory: async_sessionmaker[AsyncSession],
+    project: uuid.UUID,
+    image_id: uuid.UUID,
+    mode: str,
+    file_of: Callable[[str], str],
 ) -> PreparedFile | None:
-    """The remuxed MP4 once its row is ``ready``; ``None`` for a video this library does not hold."""
-    view = await _view(session_factory, project, image_id, 'remux')
+    view = await _view(session_factory, project, image_id, mode)
     if view is None:
         return None
     if view.state != 'ready' or view.playable_key is None:
         return PreparedFile(None)
-    folder = video_keys.playable_folder(current_project_key(), image_id, 'remux', view.playable_key)
-    return await _answer(video_keys.remux_file(folder))
+    folder = video_keys.playable_folder(current_project_key(), image_id, mode, view.playable_key)
+    return await file_answer(file_of(folder))
+
+
+async def remux_answer(
+    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, image_id: uuid.UUID
+) -> PreparedFile | None:
+    """The remuxed MP4 once its row is ``ready``; ``None`` for a video this library does not hold."""
+    return await _single_file_answer(
+        session_factory, project, image_id, 'remux', video_keys.remux_file
+    )
+
+
+async def preview_answer(
+    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, image_id: uuid.UUID
+) -> PreparedFile | None:
+    """The hover preview MP4 once its row is ``ready``; ``None`` for a video this library does not hold."""
+    return await _single_file_answer(
+        session_factory, project, image_id, 'preview', video_keys.preview_file
+    )
 
 
 async def hls_answer(
@@ -106,6 +128,6 @@ async def hls_answer(
     folder = video_keys.playable_folder(
         current_project_key(), image_id, 'transcode', view.playable_key
     )
-    return await _answer(
+    return await file_answer(
         video_keys.hls_file(folder, name), retry=view.state == 'preparing' and name != INDEX_NAME
     )

@@ -35,6 +35,7 @@ EXPECTED = {
     'sum_drift_check',
     'video_cache',
     'video_dispatch',
+    'video_prepare',
     'keyword_import',
     'library_person_assign',
     'library_trash_expire',
@@ -94,6 +95,10 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
 
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
     assert set(worker_app.conf.beat_schedule) == EXPECTED
+
+
+def test_the_video_prepare_tick_runs_every_ten_minutes() -> None:
+    assert build_schedule()['video_prepare']['schedule'] == 600.0
 
 
 def test_the_library_backup_tick_runs_every_ten_minutes() -> None:

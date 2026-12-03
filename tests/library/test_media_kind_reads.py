@@ -228,6 +228,13 @@ _put(
     'VIDEOS_AMONG_SQL',
 )
 _put(
+    _repo('video_prepare_reads'),
+    'video_aware',
+    'L-TP: the lists of the videos the app is about to show join library_videos, so a photo is never listed',
+    'TODAYS_PICK_SQL',
+    'BEST_HIGHLIGHTS_SQL',
+)
+_put(
     _repo('video_frames'),
     'video_aware',
     'L-VI2: the analysis job reads a registered video through its library_videos row',

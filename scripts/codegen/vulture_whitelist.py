@@ -369,7 +369,6 @@ _.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: most sampled frames in one 
 _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: share of damaged frames that refuses a window: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: most face crops kept per sampled frame: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: width of a face crop of a video face: first caller lane L-VI2 (chapter 14); entry removed by that lane
-_.LIBRARY_VIDEO_PREPARE  # src/config/advisory_locks.py: lock number of the prepare-ahead tick: first caller lane L-TP (chapter 14); entry removed by that lane
 _.AlbumShare  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
 _.GrantCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
 _.GrantEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane

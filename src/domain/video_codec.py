@@ -14,16 +14,19 @@ Standards: RFC 6381 section 3 (codec strings; ISO/IEC 14496-15 Annex E, where ``
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Final, Literal
 
 
 ProbeKey = Literal['original', 'remux', 'transcode']
 DecodingType = Literal['file', 'media-source']
+CodecFamily = Literal['h264', 'hevc', 'av1', 'vp9', 'prores']
 
 H264_FOURCCS = frozenset({'avc1', 'avc3'})
 HEVC_FOURCCS = frozenset({'hvc1', 'hev1'})
+AV1_FOURCCS = frozenset({'av01'})
+VP9_FOURCCS = frozenset({'vp09'})
 PRORES_FOURCCS = frozenset({'apch', 'apcn', 'apcs', 'apco', 'ap4h', 'ap4x'})
-_COPYABLE_FOURCCS = H264_FOURCCS | HEVC_FOURCCS | {'av01', 'vp09'}
+_COPYABLE_FOURCCS = H264_FOURCCS | HEVC_FOURCCS | AV1_FOURCCS | VP9_FOURCCS
 
 # MP4 audio codec strings every browser decodes (the forms the scan writes).
 BROWSER_AUDIO = frozenset(
@@ -31,12 +34,20 @@ BROWSER_AUDIO = frozenset(
 )
 REMUX_AUDIO = 'mp4a.40.2'  # what a remux encodes audio a browser cannot decode to
 
+#: The only codec this server encodes (INTERFACE fact 4): the RTX A6000 and the RTX 3080 Ti decode AV1 and HEVC but have
+#: no AV1 encoder, and every browser plays H.264, so every transcode, preview and clip is H.264.
+TRANSCODE_TARGET_FAMILY: Final[CodecFamily] = 'h264'
 TRANSCODE_VIDEO_STRING = 'avc1.640028'
 TRANSCODE_MIME = f'video/mp4; codecs="{TRANSCODE_VIDEO_STRING}, {REMUX_AUDIO}"'
 HLS_MIME = 'application/vnd.apple.mpegurl'
 TRANSCODE_BITRATE = 12_000_000
 TRANSCODE_MAX_LINES = 1080  # the shorter side: 1080p, portrait or landscape
 DEFAULT_FRAME_RATE = 30.0
+#: The hover preview (INTERFACE D9): a silent H.264 clip of this many seconds, at most this many pixels on the long
+#: side, at this bit rate (the cache bound's estimate of its size).
+PREVIEW_SECONDS: Final = 6
+PREVIEW_LONG_SIDE_PX: Final = 480
+PREVIEW_BITRATE: Final = 1_500_000
 
 _TRANSFER_FUNCTIONS = {'sdr': 'srgb', 'hlg': 'hlg', 'pq': 'pq'}
 _LABELS = {'av01': 'AV1', 'vp09': 'VP9'}
@@ -84,6 +95,21 @@ class ProbeSpec:
     decoding_type: DecodingType
     video: ProbeVideoSpec | None
     audio: ProbeAudioSpec | None
+
+
+def codec_family(facts: VideoFacts) -> CodecFamily | None:
+    """The decode class of the video stream: the family a browser's capability list names (H.264, HEVC, AV1,
+    VP9, ProRes); ``None`` for a codec the scan did not read or no browser profile names."""
+    code = facts.codec
+    if code in H264_FOURCCS:
+        return 'h264'
+    if code in HEVC_FOURCCS:
+        return 'hevc'
+    if code in AV1_FOURCCS:
+        return 'av1'
+    if code in VP9_FOURCCS:
+        return 'vp9'
+    return 'prores' if code in PRORES_FOURCCS else None
 
 
 def codec_label(facts: VideoFacts) -> str | None:
@@ -206,6 +232,20 @@ def transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
     if short <= TRANSCODE_MAX_LINES:
         return width, height
     scale = TRANSCODE_MAX_LINES / short
+    return _even(width * scale), _even(height * scale)
+
+
+def preview_size(facts: VideoFacts) -> tuple[int, int] | None:
+    """The size of the hover preview: the display size with the longer side at most
+    :data:`PREVIEW_LONG_SIDE_PX` (never enlarged), even-rounded; ``None`` when the size is unknown."""
+    size = display_size(facts)
+    if size is None:
+        return None
+    width, height = size
+    long = max(width, height)
+    if long <= PREVIEW_LONG_SIDE_PX:
+        return _even(width), _even(height)
+    scale = PREVIEW_LONG_SIDE_PX / long
     return _even(width * scale), _even(height * scale)
 
 

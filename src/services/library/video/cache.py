@@ -114,7 +114,8 @@ async def reap_orphans(session_factory: async_sessionmaker[AsyncSession], *, sto
     return cleared
 
 
-async def _total(session_factory: async_sessionmaker[AsyncSession]) -> int:
+async def bytes_in_use(session_factory: async_sessionmaker[AsyncSession]) -> int:
+    """Bytes of every prepared version of every project, preparing and ready alike."""
     async with session_factory() as session, deployment_tx(session, 'video cache size'):
         return await repo.total_bytes(session)
 
@@ -151,7 +152,7 @@ async def evict_over_bound(
 
     Does nothing while the total is at most ``cap_bytes``.
     """
-    before = total = await _total(session_factory)
+    before = total = await bytes_in_use(session_factory)
     evicted = kept = 0
     after: tuple[dt.datetime, int] | None = None
     target = int(cap_bytes * TARGET_FRACTION)

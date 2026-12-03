@@ -3,6 +3,7 @@
 - ``GET  {L}/videos/{image_id}/playback``          the plan for what the browser can play; writes nothing
 - ``POST {L}/videos/{image_id}/playback``          start or join the preparation of one mode
 - ``GET  {L}/videos/{image_id}/remux``             the remuxed MP4, ``206`` for a ``Range`` request
+- ``GET  {L}/videos/{image_id}/preview``           the silent hover-preview MP4, ``206`` for a ``Range`` request
 - ``GET  {L}/videos/{image_id}/hls/index.m3u8``    the HLS playlist (RFC 8216), a VOD list of every segment
 - ``GET  {L}/videos/{image_id}/hls/{name}``        ``init.mp4`` or one ``seg_NNNNN.m4s``
 
@@ -131,6 +132,22 @@ async def get_video_remux_route(image_id: str, request: Request) -> Response:
     original's file route. 404 until the version is ready."""
     wanted = wire_uuid('video', image_id)
     found = await prepared_files.remux_answer(async_session_factory(), current_project_id(), wanted)
+    return await _prepared_response(request, found, image_id, REMUX_MIME)
+
+
+@router.get(
+    '/library/videos/{image_id}/preview',
+    response_class=Response,
+    tags=_TAGS,
+    dependencies=_LIBRARY,
+)
+async def get_video_preview_route(image_id: str, request: Request) -> Response:
+    """The short silent clip a grid tile plays on hover, with byte ranges as the remux route. 404 until the
+    preview is ready (tiles carry `preview_url` only then)."""
+    wanted = wire_uuid('video', image_id)
+    found = await prepared_files.preview_answer(
+        async_session_factory(), current_project_id(), wanted
+    )
     return await _prepared_response(request, found, image_id, REMUX_MIME)
 
 

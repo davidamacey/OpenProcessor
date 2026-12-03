@@ -10,8 +10,6 @@ for good (the ledger row is ``failed``).
 
 from __future__ import annotations
 
-import asyncio
-import logging
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos.analysers import LedgerEntry, record_ledger
@@ -20,7 +18,7 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import TRANSCODE_BITRATE, VideoFacts
 from src.services.jobs.bound import bound_job_project
-from src.services.library.video import ffmpeg, job_common, transcode
+from src.services.library.video import ffmpeg, job_common, mp4_copy, transcode
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
 from src.services.periodic.runner import start_job_or_busy
 
@@ -31,8 +29,6 @@ if TYPE_CHECKING:
 
     from src.db.repos import video_playables as repo
     from src.tasks.runtime.context import JobContext
-
-logger = logging.getLogger(__name__)
 
 MODE: Final = 'analysis'
 REFUSAL: Final = 'video_codec'
@@ -48,14 +44,10 @@ def analysis_argv(facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool) -> li
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
-    hardware = nvdec and transcode.hardware_decodable(facts)
-    decode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] if hardware else []
-    rotated = (facts.rotation_deg or 0) in (90, 180, 270)
-    orient = ['-noautorotate', *(['-display_rotation', '0'] if rotated else [])]
+    hardware, source = transcode.source_options(facts, nvdec)
     return [
         '-y',
-        *decode,
-        *orient,
+        *source,
         *ffmpeg.input_args(facts.container, src),
         '-map', '0:v:0', '-an', '-sn', '-dn',
         *(['-noautoscale'] if hardware else []),
@@ -73,39 +65,17 @@ async def _convert(
     store: job_common.Store,
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
 ) -> dict[str, Any]:
-    final_key = video_keys.analysis_file(folder)
-    part_key = final_key + '.part'
     nvdec = await transcode.nvdec_proven(ctx)
-    async with job_common.source_file(store, playable.path, playable.source_state) as src:
-        part = store.reserve_path(part_key)
-        try:
-            progress = job_common.Progress(
-                ctx, playable.playable_key, lambda seconds: (seconds, job_common.path_bytes(part))
-            )
-            result = await asyncio.to_thread(
-                lambda: run_ffmpeg(
-                    analysis_argv(playable.facts, src, part, nvdec=nvdec),
-                    timeout_s=transcode.SOFT_LIMIT_S - transcode.LIMIT_MARGIN_S,
-                    on_progress=progress,
-                    cancelled=progress.stop_requested,
-                )
-            )
-            if not result.ok:
-                logger.warning(
-                    'analysis_copy_failed job_id=%s returncode=%s stderr=%s',
-                    ctx.job_id,
-                    result.returncode,
-                    result.stderr_tail[-500:],
-                )
-                raise job_common.failure(
-                    ffmpeg.classify(
-                        result.returncode, result.stderr_tail, result.timed_out, result.cancelled
-                    )
-                )
-            size = part.stat().st_size
-            await asyncio.to_thread(store.commit, part_key, final_key)
-        finally:
-            await asyncio.to_thread(job_common.drop_scratch_file, store, part)
+    size = await mp4_copy.write_mp4(
+        ctx,
+        playable,
+        store,
+        run_ffmpeg,
+        final_key=video_keys.analysis_file(folder),
+        argv_of=lambda src, part: analysis_argv(playable.facts, src, part, nvdec=nvdec),
+        timeout_s=transcode.SOFT_LIMIT_S - transcode.LIMIT_MARGIN_S,
+        label='analysis_copy',
+    )
     return {'bytes': size, 'ready_s': playable.facts.duration_s or 0.0}
 
 

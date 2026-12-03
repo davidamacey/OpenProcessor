@@ -16,7 +16,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
-from src.domain.video_codec import ProbeKey, VideoFacts, codec_label, needs_remux
+from src.domain.video_codec import (
+    TRANSCODE_TARGET_FAMILY,
+    ProbeKey,
+    VideoFacts,
+    codec_family,
+    codec_label,
+    needs_remux,
+)
 
 
 if TYPE_CHECKING:
@@ -99,6 +106,27 @@ def decide(
     if supported and all(key in failed for key in supported):
         return Decision('none', reason='all_failed')
     return Decision('none', reason='browser_cannot_play')
+
+
+def universal_version(facts: VideoFacts) -> Literal['none', 'remux', 'transcode']:
+    """The one prepared version every browser plays, for a version made ahead of any request.
+
+    A request names its browser; a version made ahead does not, so it is the one that plays everywhere:
+    H.264 (:data:`TRANSCODE_TARGET_FAMILY`, 8-bit, SDR). An H.264 file in a wrapper or with sound a browser
+    may refuse is copied (``remux``); HEVC, AV1, VP9, ProRes, 10-bit and HDR (Safari decodes no AV1, Firefox
+    no HEVC on most builds) are re-encoded (``transcode``, tone-mapped to SDR); a file already as plain as
+    that, and one the scan could not read as a video, need none.
+    """
+    if facts.container is None:
+        return 'none'
+    plain = (
+        codec_family(facts) == TRANSCODE_TARGET_FAMILY
+        and facts.bit_depth in (None, 8)
+        and facts.transfer not in ('hlg', 'pq')
+    )
+    if not plain:
+        return 'transcode'
+    return 'remux' if needs_remux(facts) else 'none'
 
 
 def _remux_refusal(facts: VideoFacts, workers: Workers, fits: Mapping[str, bool]) -> Reason | None:

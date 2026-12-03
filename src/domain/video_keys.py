@@ -18,16 +18,19 @@ from src.domain.wire_ids import to_wire
 VIDEO_KIND = 'video'
 #: The two preparations (the ``video_playables.mode`` values and the wire's ``PreparedMode``).
 PREPARED_MODES = ('remux', 'transcode')
-#: Every mode a folder may hold: the two preparations a person plays, and the ``analysis`` copy the video engine
-#: reads when NVDEC cannot decode the original (stored, never served; the preview of a later lane joins it).
-STORED_MODES = (*PREPARED_MODES, 'analysis')
+#: Every mode a folder may hold: the two preparations a person plays, the ``analysis`` copy the video engine reads when
+#: NVDEC cannot decode the original (stored, never served) and the ``preview`` a grid tile plays on hover (served by
+#: its own route, never chosen for playback).
+STORED_MODES = (*PREPARED_MODES, 'analysis', 'preview')
 ANALYSIS_NAME = 'analysis.mp4'
+PREVIEW_NAME = 'preview.mp4'
 REMUX_NAME = 'remux.mp4'
 #: What a client may ask of an HLS folder; the route checks a name against this before any key is built.
 HLS_NAME = re.compile(r'(?:init\.mp4|seg_[0-9]{5}\.m4s|index\.m3u8)')
 #: The encoder's own progress playlist: written by the job, never served.
 FFMPEG_PLAYLIST = 'ffmpeg.m3u8'
 STILLS_FOLDER = 'stills'
+STORYBOARD_FOLDER = 'storyboard'
 
 
 def still_name(t_s: float) -> str:
@@ -93,6 +96,11 @@ def analysis_file(folder: str) -> str:
     return _in_folder(folder, ANALYSIS_NAME)
 
 
+def preview_file(folder: str) -> str:
+    """The silent hover-preview MP4 inside a ``preview`` folder."""
+    return _in_folder(folder, PREVIEW_NAME)
+
+
 def still_file(project_key: int, image_id: uuid.UUID, t_s: float) -> str:
     """``store/projects/<key>/derived/video/<video id>/stills/<ms>.jpg``: the kept still of a sampled frame.
 
@@ -102,6 +110,24 @@ def still_file(project_key: int, image_id: uuid.UUID, t_s: float) -> str:
         store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id), STILLS_FOLDER),
         still_name(t_s),
     )
+
+
+def storyboard_folder(project_key: int, image_id: uuid.UUID) -> str:
+    """``store/projects/<key>/derived/video/<video id>/storyboard``: the sheets of one video's scrubbing previews."""
+    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(image_id), STORYBOARD_FOLDER)
+
+
+def storyboard_file(project_key: int, image_id: uuid.UUID, sheet: int) -> str:
+    """``store/projects/<key>/derived/video/<video id>/storyboard/<sheet>.jpg``: one sheet of 100 tiles.
+
+    The folder is under the video's own, so erasing the video removes its sheets (L-VI1b's root rule).
+
+    Raises:
+        ValueError: ``sheet`` is negative.
+    """
+    if sheet < 0:
+        raise ValueError(f'sheet number must not be negative: {sheet}')
+    return _in_folder(storyboard_folder(project_key, image_id), f'{sheet}.jpg')
 
 
 def hls_file(folder: str, name: str) -> str:

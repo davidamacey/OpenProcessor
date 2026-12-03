@@ -39,11 +39,14 @@ TILES_SQL = (
     'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
     'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection, '
     's.media_kind, lv.duration_s, lv.analysed_at IS NOT NULL AS analysed, '
-    'COALESCE(lv.analysed_to_s, 0) > 0 AS analysis_started, al.state AS analysis_state '
+    'COALESCE(lv.analysed_to_s, 0) > 0 AS analysis_started, al.state AS analysis_state, '
+    'vp.playable_key IS NOT NULL AS preview_ready '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
     'LEFT JOIN photo_capture pc ON pc.photo_key = s.photo_key '
     'LEFT JOIN library_videos lv ON lv.photo_key = s.photo_key '
+    'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.video_key = lv.video_key '
+    "AND vp.mode = 'preview' AND vp.state = 'ready' "
     "LEFT JOIN analysis_ledger al ON al.photo_key = s.photo_key AND al.kind = 'video_analysis' "
     'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
     'LEFT JOIN LATERAL (SELECT g.member_count FROM near_dup_runs r '
@@ -109,6 +112,7 @@ def _tile(
         duration_s=duration,
         duration_words=None if duration is None else format_duration(duration),
         analysis_words=_analysis_words(row, analysing_on=analysing_on),
+        preview_url=f'{prefix}/library/videos/{image_id}/preview' if row['preview_ready'] else None,
     )
 
 

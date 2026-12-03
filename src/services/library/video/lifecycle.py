@@ -22,6 +22,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_playables as repo
 from src.db.session import project_tx
 from src.domain import video_keys
+from src.domain.video_codec import PREVIEW_BITRATE, PREVIEW_SECONDS
 from src.services.jobs.service import start_job
 
 
@@ -37,12 +38,14 @@ RETRYABLE: Final = frozenset(
 )
 #: The size a transcode is assumed to take per second of video (a 12 Mbit/s stream).
 TRANSCODE_BYTES_PER_S: Final = 12_000_000 // 8
+#: The most a preview can take: its seconds at its bit rate (a video shorter than that takes less).
+PREVIEW_BYTES_MAX: Final = PREVIEW_SECONDS * PREVIEW_BITRATE // 8
 _GB: Final = 1024**3
 
 PlayableState = Literal['none', 'preparing', 'ready', 'failed']
 
 
-class _Store(Protocol):
+class Store(Protocol):
     def delete_prefix(self, prefix: str) -> int: ...
 
 
@@ -83,16 +86,22 @@ def cache_cap_bytes() -> int:
     return MediaSettings.from_env().cache_max_gb * _GB
 
 
-def refuse_size(facts: VideoFacts, mode: str, cap_bytes: int) -> bool:
-    """A version over half the cache bound is never started: it could evict everything else.
+def expected_bytes(facts: VideoFacts, mode: str) -> int:
+    """What a version of ``mode`` is expected to take in the cache.
 
-    A remux is about the size of the original; a transcode is estimated from the duration.
+    A remux is about the size of the original; a transcode is estimated from the duration; a preview is
+    its few seconds at the preview bit rate.
     """
     if mode == 'remux':
-        expected = facts.size_bytes or 0
-    else:
-        expected = int((facts.duration_s or 0.0) * TRANSCODE_BYTES_PER_S)
-    return expected > cap_bytes // 2
+        return facts.size_bytes or 0
+    if mode == 'preview':
+        return PREVIEW_BYTES_MAX
+    return int((facts.duration_s or 0.0) * TRANSCODE_BYTES_PER_S)
+
+
+def refuse_size(facts: VideoFacts, mode: str, cap_bytes: int) -> bool:
+    """A version over half the cache bound is never started: it could evict everything else."""
+    return expected_bytes(facts, mode) > cap_bytes // 2
 
 
 def _restartable(row: repo.PlayableRow) -> bool:
@@ -160,7 +169,7 @@ async def _new_attempt(
     mode: str,
     old: repo.PlayableRow | None,
     project_key: int,
-    store: _Store,
+    store: Store,
 ) -> int | None:
     """The key of a fresh row this call made, or ``None`` when another caller made or replaced it.
 
@@ -215,9 +224,13 @@ async def prepare(
     kind: str,
     *,
     project_key: int,
-    store: _Store,
+    store: Store,
+    cap_bytes: int | None = None,
 ) -> PlayableView:
     """Start or join the preparation of ``mode`` for ``source`` and answer its state.
+
+    ``cap_bytes`` is the cache bound the size rule reads; ``None`` reads ``OP_MEDIA_CACHE_MAX_GB`` (a job in a
+    media worker, which has no ``.env``, passes the bound its tick sent).
 
     A row that prepares or is ready is returned as it is (the repeat of a POST joins the job). A
     dead row, a retryable failure or an old failure is replaced by a new attempt. Nothing starts,
@@ -229,7 +242,7 @@ async def prepare(
     old = await _read(session_factory, project, source.video_key, mode)
     if old is not None and not _restartable(old):
         return _present(old)
-    if refuse_size(source.facts, mode, cache_cap_bytes()):
+    if refuse_size(source.facts, mode, cache_cap_bytes() if cap_bytes is None else cap_bytes):
         return replace(_present(old), refused=True)
     key = await _new_attempt(session_factory, project, source, mode, old, project_key, store)
     if key is not None:

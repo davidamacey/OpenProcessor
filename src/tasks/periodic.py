@@ -44,6 +44,7 @@ from src.services.periodic import (
     upload_sweep,
     video_cache,
     video_dispatch,
+    video_prepare,
 )
 from src.services.periodic.runner import run_periodic
 from src.services.phone import prune as phone_prune, reconcile as phone_reconcile
@@ -161,6 +162,12 @@ def video_cache_tick() -> None:
 def video_dispatch_tick() -> None:
     """Queue the video analysis jobs the engines have room for, fresh videos first."""
     run_periodic('video_dispatch', video_dispatch.tick())
+
+
+@app.task(name='op.periodic.video_prepare', **_TICK)
+def video_prepare_tick() -> None:
+    """Start the job that makes the video versions the app is about to show, ahead of any request."""
+    run_periodic('video_prepare', video_prepare.tick())
 
 
 @app.task(name='op.periodic.keyword_import', **_TICK)

@@ -53,6 +53,20 @@ async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words
     assert got.analysis.words == 'Waiting to be analysed.'
 
 
+async def test_the_storyboard_is_linked_only_once_a_whole_one_is_recorded(world: World) -> None:
+    assert (await _detail()).storyboard_url is None
+    world.video = video_row(
+        storyboard={'interval_s': 2.0, 'tile_w': 160, 'tile_h': 90, 'tiles': 50}
+    )
+    assert (await _detail()).storyboard_url is None  # half-written: no sheet keys
+    world.video = video_row(
+        storyboard={'interval_s': 2.0, 'tile_w': 160, 'tile_h': 90, 'tiles': 50, 'sheets': ['k']}
+    )
+    url = (await _detail()).storyboard_url
+    assert url is not None
+    assert url.endswith(f'/library/videos/{IMAGE_ID}/storyboard.vtt')
+
+
 async def test_a_ninety_degree_clip_is_taller_than_wide_and_says_so(world: World) -> None:
     world.video = video_row(rotation_deg=90)
     got = await _detail()

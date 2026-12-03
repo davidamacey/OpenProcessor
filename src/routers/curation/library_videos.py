@@ -3,6 +3,8 @@
 - ``GET {L}/videos/{image_id}``          the video's facts, the types the player tests and its track id
 - ``GET {L}/videos/{image_id}/file``     the original, ``206`` for a ``Range`` request (RFC 9110 section 14)
 - ``GET {L}/videos/{image_id}/track``    the GPS positions in seconds from the video's start
+- ``GET {L}/videos/{image_id}/storyboard.vtt``       the WebVTT track of the scrubbing previews (``#xywh=`` cues)
+- ``GET {L}/videos/{image_id}/storyboard/{sheet}``   one JPEG sheet of tiles (``<n>.jpg``)
 - ``GET {L}/tracks/{track_id}/videos``   the videos recorded along a track, by start time
 
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
@@ -21,6 +23,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory, project_tx
 from src.routers.curation._accel_send import send_stored_file
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
@@ -33,6 +36,7 @@ from src.schemas.curation.library_video import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
+from src.services.library.video import storyboard_files
 from src.services.library.video.detail import read_video_detail
 from src.services.library.video.files import CACHE_CONTROL, find_video_file
 from src.services.library.video.track import read_track_videos, read_video_track
@@ -136,3 +140,52 @@ async def get_track_videos_route(
     if found is None:
         raise missing('track', track_id)
     return found
+
+
+@router.get(
+    '/library/videos/{image_id}/storyboard.vtt',
+    response_class=Response,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_storyboard_route(image_id: str) -> Response:
+    """The scrubbing previews as a WebVTT metadata track: one cue per tile, its text the relative URL of the
+    sheet with the tile's `#xywh=` rectangle. 404 for an id this library does not hold (a locked or trashed
+    video included), and `playable_not_ready` until the previews were made."""
+    found = await storyboard_files.read(
+        async_session_factory(), current_project_id(), wire_uuid('video', image_id)
+    )
+    if found is None:
+        raise missing('video', image_id)
+    text = storyboard_files.track(found)
+    if text is None:
+        raise api_error(404, 'playable_not_ready', 'this video has no scrubbing previews yet')
+    return Response(
+        text, media_type=storyboard_files.VTT_MIME, headers={'Cache-Control': 'no-cache'}
+    )
+
+
+@router.get(
+    '/library/videos/{image_id}/storyboard/{sheet}',
+    response_class=Response,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_storyboard_sheet_route(image_id: str, sheet: str, request: Request) -> Response:
+    """One JPEG sheet of the storyboard (`<n>.jpg`, ten tiles by ten). 404 for a video this library does not
+    hold, for a name that is not one of its sheets and for a sheet the store no longer has."""
+    found = await storyboard_files.read(
+        async_session_factory(), current_project_id(), wire_uuid('video', image_id)
+    )
+    if found is None:
+        raise missing('video', image_id)
+    where = await storyboard_files.sheet(found, sheet)
+    if where is None or where.key is None:
+        raise api_error(404, 'playable_not_ready', 'this storyboard has no such sheet')
+    return send_stored_file(
+        request,
+        where.key,
+        where.path,
+        media_type=storyboard_files.SHEET_MIME,
+        headers={'Cache-Control': CACHE_CONTROL},
+    )
