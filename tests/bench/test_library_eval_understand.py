@@ -595,3 +595,29 @@ def test_every_row_that_scores_has_a_registered_bar_and_the_stubs_are_not_built(
         out = lu.row_not_built(row)
         assert out[0]['verdict'] == 'not_measured'
         assert out[0]['reason'].startswith('not built')
+
+
+# ------------------------------------------------------------------ the project of a build and of a row
+
+
+def test_build_binds_the_one_project_not_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps({'photos': []}))
+    bound: list[Any] = []
+
+    class Recorder:
+        def __init__(self, base_url: str, project: Any, **_: Any) -> None:
+            bound.append(project)
+            raise SystemExit(99)
+
+    monkeypatch.setattr(lu, 'HttpApi', Recorder)
+    with pytest.raises(SystemExit):
+        lu.main(['--build', '--project', 'slug', '--work', str(tmp_path)])
+    assert bound == ['slug']
+
+
+def test_build_refuses_more_than_one_project(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        lu.main(['--build', '--project', 'a', '--project', 'b', '--work', str(tmp_path)])
+    assert exc.value.code == 2

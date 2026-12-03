@@ -1046,7 +1046,10 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
     client = api or HttpApi(
-        args.api, args.project, timeout=args.timeout, headers=api_auth.headers_for(args.api, args)
+        args.api,
+        args.project[0],
+        timeout=args.timeout,
+        headers=api_auth.headers_for(args.api, args),
     )
     known = {p['file'] for p in manifest['photos']}
     for extra in (
@@ -1241,6 +1244,8 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         return prepare_library(args)
     if not args.project:
         ap.error('--build and the rows need --project')
+    if (args.build or args.build_languages or args.build_event_groups) and len(args.project) != 1:
+        ap.error('the builds take exactly one --project')
     if args.build_languages:
         return build_languages_library(args, api)
     if args.build_event_groups:
