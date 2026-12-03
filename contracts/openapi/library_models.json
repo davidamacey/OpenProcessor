@@ -21764,7 +21764,7 @@
             "type": "string"
           },
           "featured": {
-            "description": "This day in earlier years.",
+            "description": "Photos from earlier years, a new set each day.",
             "items": {
               "$ref": "#/components/schemas/FeaturedPhoto"
             },

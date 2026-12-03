@@ -57500,7 +57500,7 @@
             "type": "string"
           },
           "featured": {
-            "description": "This day in earlier years.",
+            "description": "Photos from earlier years, a new set each day.",
             "items": {
               "$ref": "#/components/schemas/FeaturedPhoto"
             },
@@ -96049,7 +96049,7 @@
     },
     "/curation/projects/{project}/library/today": {
       "get": {
-        "description": "Today's memories each with the reason it is shown, the photos of this day in earlier years, the\nbirthdays of the day, at most two albums the calendar suggests, and the newest memory still collecting.\nEvery part is checked against the library's rules when read.",
+        "description": "Today's memories each with the reason it is shown, the featured photos from earlier years, the\nbirthdays of the day, at most two albums the calendar suggests, and the newest memory still collecting.\nEvery part is checked against the library's rules when read.",
         "operationId": "get_today_curation_projects__project__library_today_get",
         "parameters": [
           {
