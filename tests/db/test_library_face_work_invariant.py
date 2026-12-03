@@ -316,3 +316,28 @@ def test_an_unanalysed_video_is_still_refused_by_a_person_rule_and_is_no_missing
     assert refused == 1
     [(missing,)] = asyncio.run(_read(_MISSING, library.record.id))
     assert missing == 0
+
+
+def test_forgetting_a_ledger_kind_deletes_that_kind_of_those_photos_only(library: Any) -> None:
+    """The statement of a re-analysis (``forget_ledger``): the named kind of the named photos goes, every
+    other row stays."""
+    from src.db.repos.analysers import forget_ledger
+
+    asyncio.run(
+        commit_group(
+            _service(),
+            [_prepared('forget-a', library.dims, None), _prepared('forget-b', library.dims, None)],
+        )
+    )
+    keys = [r[0] for r in asyncio.run(_read(text('SELECT photo_key FROM photos WHERE project_id = :p ORDER BY 1'), library.record.id))]  # fmt: skip
+
+    async def forget() -> int:
+        async with async_session_factory()() as session, project_tx(session, library.record.id):
+            return await forget_ledger(session, library.record.id, keys[:1], 'face_grouping')
+
+    assert asyncio.run(forget()) == 1
+    rows = asyncio.run(_read(_ROWS, library.record.id))
+    assert sorted((k, s, n) for k, s, n in rows) == [
+        ('face_detector', 'pending', 2),
+        ('face_grouping', 'pending', 1),
+    ]

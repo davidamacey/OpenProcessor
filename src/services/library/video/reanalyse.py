@@ -2,7 +2,9 @@
 
 The selection's videos go back to the start of their analysis: their frames, faces, text lines, vectors and
 object tracks are dropped, except a frame that holds a face a person confirmed (that decision stays, and the new
-analysis writes the frame again in place), their resume point is cleared and their ledger row set ``pending``.
+analysis writes the frame again in place), their resume point is cleared, their ledger row set ``pending`` and their face rows put back to the start:
+``face_detector`` ``pending`` and ``face_grouping`` forgotten (it is written again when the new analysis finishes,
+so a person rule never passes a video whose new faces are not placed).
 The dispatcher then queues them in its order; the answer is the job of the first of them, so the person sees it
 start. A video whose analysis job is running is left alone (it is being analysed now).
 """
@@ -14,12 +16,13 @@ from typing import TYPE_CHECKING, Final
 from src.config.project_context import current_project
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_dispatch_reads as reads
-from src.db.repos.analysers import LedgerEntry, record_ledger
+from src.db.repos.analysers import LedgerEntry, face_detector_analyser, forget_ledger, record_ledger
 from src.db.repos.video_frames import WindowSpaces, primary_spaces, reset_for_analysis
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
+from src.services import engine_inference
 from src.services.jobs.service import start_job
 from src.services.library import annotations as photo_acts, query
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
@@ -64,11 +67,22 @@ async def start(project: uuid.UUID, selection: LibrarySelection) -> JobRefWire:
             WindowSpaces(spaces[Target.VIDEO_FRAME], spaces.get(Target.FACE)),
         )
         analyser = await video_analyser(session)
+        detector = await face_detector_analyser(
+            session, engine_inference.face_spec(engine_inference.FACE_CONFIDENCE)
+        )
         await record_ledger(
             session,
             project,
-            [LedgerEntry(v.photo_key, ANALYSER_KIND, analyser, 'pending') for v in videos],
+            [
+                entry
+                for v in videos
+                for entry in (
+                    LedgerEntry(v.photo_key, ANALYSER_KIND, analyser, 'pending'),
+                    LedgerEntry(v.photo_key, 'face_detector', detector, 'pending'),
+                )
+            ],
         )
+        await forget_ledger(session, project, [v.photo_key for v in videos], 'face_grouping')
     first = videos[0]
     async with async_session_factory()() as session:
         started = await start_job(

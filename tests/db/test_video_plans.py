@@ -1196,3 +1196,12 @@ def test_v41_the_videos_waiting_for_faces_walk_the_open_ledger_and_probe_each_ph
     bound = {**params, 'project': params['p']}
     assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
     assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+
+
+def test_v42_the_ledger_rows_a_reanalysis_forgets_are_deleted_by_the_primary_key(world) -> None:
+    """V42: ``forget_ledger`` deletes ``(photo_key, kind)`` rows of a key set through ``pk_analysis_ledger``."""
+    from src.db.repos import analysers
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'kind': 'face_grouping', 'keys': params['videos']}
+    assert_plan(conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger')
