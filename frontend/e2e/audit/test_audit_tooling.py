@@ -669,6 +669,32 @@ def test_a_control_behind_an_open_dialog_is_skipped_not_failed(page):
     assert page.title() == 'inside'
 
 
+LOADING_COVER_PAGE = """
+<main>
+  <button id="link" style="position:absolute;left:10px;top:10px;width:90px;height:32px"
+    onclick="document.title='pressed'">Today link</button>
+  <div id="strip" data-testid="today-strip-loading"
+    style="position:absolute;left:0;top:0;width:200px;height:60px;background:#ccc">Loading</div>
+</main>
+<script>setTimeout(() => document.getElementById('strip').remove(), 300);</script>
+"""
+
+
+def test_a_control_under_a_loading_strip_is_pressed_once_the_strip_is_gone(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(LOADING_COVER_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert records['Today link']['skipped'] == ''
+    assert page.title() == 'pressed'
+
+
+def test_a_skipped_cover_names_the_element_that_covers(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(COVERED_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'covered by another element (div:' in records['Under the dialog']['skipped']
+
+
 NESTED_PAGE = """
 <main>
   <div role="dialog" aria-label="Viewer" style="padding:8px">

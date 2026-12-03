@@ -51,6 +51,8 @@ def load(module: str) -> Any:
 
 
 STATE_NAMES = ('full', 'empty', 'loading', 'failed', 'many')
+# The viewer's info panel sits beside the photo from this width (PhotoViewer's `infoBeside`).
+VIEWER_INFO_BESIDE_PX = 1024
 # States whose failed requests are the point of the picture.
 QUIET_STATES = frozenset({'loading', 'failed'})
 # `full` pages of the axe list that show a failure on purpose (a source file that is missing).
@@ -268,6 +270,7 @@ def _viewer_views() -> list[View]:
     data = load('library.stub_data')
     viewer = load('library.viewer_stub')
     photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
+    first_photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 0)}'
     image = '[data-testid=viewer-image]'
 
     def full(stub: Any) -> None:
@@ -325,8 +328,8 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('face-box').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     def info_open(page: Any) -> None:
-        # The panel is a column beside the picture at desktop width and closed at 430 px.
-        if page.viewport_size['width'] < 768:
+        # The panel is a column beside the picture from 1024 px and a closed drawer below it.
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('info-panel').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
@@ -334,7 +337,7 @@ def _viewer_views() -> list[View]:
         """Opens the edit dialog behind `button` of the info panel and waits for `wait`."""
 
         def run(page: Any) -> None:
-            if page.viewport_size['width'] < 768:
+            if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
                 page.get_by_test_id('viewer-info-toggle').click()
             page.get_by_test_id(button).click()
             page.get_by_test_id('edit-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -398,7 +401,7 @@ def _viewer_views() -> list[View]:
         )
 
     def text_form(page: Any) -> None:
-        if page.viewport_size['width'] < 768:
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('text-edit').click()
         page.get_by_test_id('text-form').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -466,6 +469,12 @@ def _viewer_views() -> list[View]:
                 State('loading', held(fail=False), '[data-testid=viewer-loading]'),
                 State('failed', held(fail=True), '[data-testid=error-state]'),
             ),
+        ),
+        # The first photo has no Previous: the arrow is off, and the viewer must still draw whole.
+        View(
+            'library-photo-first',
+            first_photo,
+            (State('full', full, '[data-testid=viewer-previous][aria-disabled=true]'),),
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
         View(
@@ -1342,7 +1351,7 @@ def _bundle_views() -> list[View]:
         page.get_by_text('Show edited').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     def info(page: Any) -> None:
-        if page.viewport_size['width'] < 768:
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('member-files').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
@@ -1477,6 +1486,6 @@ def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
         page.wait_for_timeout(SETTLE_MS)
     if state.reveal is not None:
         state.reveal(page)
-    if state.name != 'loading':
+    if not state.name.endswith('loading'):  # a held read never goes idle
         page.wait_for_load_state('networkidle', timeout=STEP_TIMEOUT_MS)
     return stub
