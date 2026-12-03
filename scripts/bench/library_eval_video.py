@@ -68,9 +68,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench._eval_api import HttpApi
+from scripts.bench._eval_api import HttpApi, scan_folder_source
 from scripts.bench._video_set_v_input import load_set_v
-from scripts.bench.library_eval_encoder_switch import scan_run
 from scripts.datasets._video_set_v_core import DATA_ROOT_ENV
 from scripts.lib import api_auth
 
@@ -273,8 +272,12 @@ def bars_table() -> list[dict[str, object]]:
     return [asdict(b) for b in BARS]
 
 
+RESCAN_SOURCE = 'video-eval'
+RESCAN_TIMEOUT_S = 600.0
+
+
 def _rescan(api: Any, folder: str) -> None:
-    scan_run(api, folder)
+    scan_folder_source(api, RESCAN_SOURCE, folder, RESCAN_TIMEOUT_S)
 
 
 def _env_root() -> Path | None:

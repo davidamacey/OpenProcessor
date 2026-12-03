@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -42,10 +41,10 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench._eval_api import (
     EXIT_BARS_MISSED,
     EXIT_PRECONDITION,
-    TERMINAL,
     HttpApi,
     paged,
     refuse,
+    scan_folder_source,
 )
 from scripts.lib import api_auth
 
@@ -53,13 +52,12 @@ from scripts.lib import api_auth
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from scripts.bench._eval_api import Api, Reader
+    from scripts.bench._eval_api import Reader
 
 UNREADABLE_NAME: Final = 'unreadable_g5.jpg'
 UNREADABLE_BYTES: Final = b'not a jpeg: injected by library_eval_encoder_switch.py\n'
 SOURCE_NAME: Final = 'g5-unreadable'
 RUN_TIMEOUT_S: Final = 600.0
-RUN_POLL_S: Final = 2.0
 LOOKUP_PAGE: Final = 100
 
 
@@ -176,29 +174,6 @@ def prepare_edit(api: Any) -> dict[str, Any]:
     return record
 
 
-def _source(api: Api, folder: str) -> dict[str, Any]:
-    listed = api.get('/ingest/sources')['items']
-    found = next((s for s in listed if s.get('folder') == folder), None)
-    if found is not None:
-        return dict(found)
-    created: dict[str, Any] = api.post(
-        '/ingest/sources', {'name': SOURCE_NAME, 'backend': 'folder', 'folder': folder}
-    )
-    return created
-
-
-def scan_run(api: Any, folder: str, timeout_s: float = RUN_TIMEOUT_S) -> dict[str, Any]:
-    """Run the folder's source and wait (bounded) for its bulk run to end; return the run."""
-    started = api.post(f'/ingest/sources/{_source(api, folder)["source_id"]}/run', {})
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        run: dict[str, Any] = api.get(f'/ingest/bulk/{started["run_id"]}')
-        if run['status'] in TERMINAL:
-            return run
-        time.sleep(RUN_POLL_S)
-    raise SystemExit(f'the scan did not end within {timeout_s:.0f} s')
-
-
 def find_row(api: Reader, record: Mapping[str, Any]) -> dict[str, Any] | None:
     """The region row of the recorded box (looked up by its photo)."""
     for row in paged(api, '/regions', 'items', limit=LOOKUP_PAGE, image_id=record['image_id']):
@@ -211,7 +186,7 @@ def run_prepare(api: Any, state: Path, source_dir: Path, api_folder: str, profil
     activate_profile(api, profile)
     record = prepare_edit(api)
     (source_dir / UNREADABLE_NAME).write_bytes(UNREADABLE_BYTES)
-    run = scan_run(api, api_folder)
+    run = scan_folder_source(api, SOURCE_NAME, api_folder, RUN_TIMEOUT_S)
     state.write_text(json.dumps({'edit': record, 'scan': run['progress']}, indent=2))
     print(
         f'edited box {record["crop_id"]} to {record["class_name"]!r}; scan progress {run["progress"]}'

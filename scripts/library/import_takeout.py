@@ -380,6 +380,17 @@ def collect(
     return photos, albums
 
 
+def import_library(
+    api: common.ImportApi | None, root: Path, year: re.Pattern[str], report: common.Report
+) -> tuple[dict[str, Photo], list[dict[str, Any]], bool]:
+    """One run over the Google Photos folder ``root``: ingest, pair, send. The answer is the photos by
+    image id, the items sent and whether every batch went (``True`` too on a dry run, ``api`` None)."""
+    photos, albums = collect(api, root, year, report)
+    items = build_items(photos, albums, report)
+    sent = True if api is None else common.send_batches(api, SOURCE, items, report)
+    return photos, items, sent
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--project', required=True, help='the library project slug')
@@ -437,13 +448,9 @@ def run(
         make = api_factory or common.http_api_factory(args)
         api = make(args.api_base, args.project, args.timeout)
     try:
-        photos, albums = collect(api, root, year, report)
+        _photos, _items, sent = import_library(api, root, year, report)
     except common.UploadError as exc:
         return common.fail(str(exc), EXIT_PRECONDITION)
-    items = build_items(photos, albums, report)
-    sent = True
-    if api is not None:
-        sent = common.send_batches(api, SOURCE, items, report)
     print(report.render())
     if args.report is not None:
         report.write(args.report)

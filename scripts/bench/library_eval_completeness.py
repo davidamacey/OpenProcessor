@@ -398,7 +398,7 @@ def run_rows(args: argparse.Namespace, api_for: Callable[[str], Any] | None = No
         )
         run = Run(
             api, project, sets.WorkTree(args.work), args.ingest_root or str(args.work),
-            args.timeout, args.folder_prefix, judged, args.import_kind,
+            args.timeout, args.folder_source, judged, args.import_kind,
         )  # fmt: skip
         for name in chosen:
             bars = bars_by_name(name)
@@ -482,7 +482,9 @@ def build_parser() -> argparse.ArgumentParser:
         '--ingest-root', help='where the API reads --work from (default: --work itself)'
     )
     parser.add_argument(
-        '--folder-prefix', default='', help='the source root name over folder paths'
+        '--folder-source',
+        default='',
+        help='the name of the folder source the folders row makes (default: completeness-folders)',
     )
     parser.add_argument('--import-kind', choices=['takeout', 'immich'], default='takeout')
     parser.add_argument(

@@ -11,8 +11,9 @@ from scripts.bench._eval_api import judge
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from scripts.bench._eval_api import Api, Bar
+    from scripts.bench._eval_api import Bar
     from scripts.bench._eval_sets_ch9 import WorkTree
+    from scripts.library._import_common import ImportApi
 
 
 class UnregisteredBarError(LookupError):
@@ -24,16 +25,16 @@ class Run:
     """One library (one ``--project``) being scored against the sets in ``work``.
 
     ``root`` is the path the API itself reads the work folder from (the stack's mount of ``--work``), which is
-    not always the path the script sees. ``folder_prefix`` is the source root's name under which the folder tree
-    shows folder-read photos. ``judge_verdicts`` is the vision judge's answer for the colour row.
+    not always the path the script sees. ``folder_source`` names the folder source the folders row makes over the
+    folders set (empty: the row's default name). ``judge_verdicts`` is the vision judge's answer for the colour row.
     """
 
-    api: Api
+    api: ImportApi
     project: str
     work: WorkTree
     root: str
     timeout: float
-    folder_prefix: str = ''
+    folder_source: str = ''
     judge_verdicts: dict[str, dict[str, bool]] | None = None
     import_kind: str = 'takeout'
 
