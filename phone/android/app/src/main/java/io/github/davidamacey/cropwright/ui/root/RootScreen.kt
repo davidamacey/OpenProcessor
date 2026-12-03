@@ -12,6 +12,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.davidamacey.cropwright.browse.AlbumsScreen
+import io.github.davidamacey.cropwright.browse.BrowseHost
+import io.github.davidamacey.cropwright.browse.TimelineScreen
 import io.github.davidamacey.cropwright.ui.connect.ConnectContent
 import io.github.davidamacey.cropwright.ui.connect.LibraryChoiceContent
 import io.github.davidamacey.cropwright.ui.connect.QrScannerScreen
@@ -49,7 +52,15 @@ fun RootScreen(model: AppModel) {
     }
 
     Phase.Ready -> {
-      MainTabs(settings = { SettingsScreen(model) })
+      model.core?.let { core ->
+        BrowseHost(core) { browse ->
+          MainTabs(
+            settings = { SettingsScreen(model) },
+            photos = { TimelineScreen(browse) },
+            albums = { AlbumsScreen(browse) },
+          )
+        }
+      }
     }
   }
 }
