@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from _fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
+from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
 
 from src.clients import opentranscribe as ot
 from src.config.env import EnvError

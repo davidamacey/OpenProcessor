@@ -445,5 +445,16 @@ _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.OpenTranscribeClient  # src/clients/opentranscribe.py: the connection's client: first caller is this lane's transcript link (L-OT, chapter 14); entry removed by that commit
-_.FILE_COMPLETED  # src/domain/video_transcript.py: OpenTranscribe's finished status: first caller is this lane's transcript job (L-OT, chapter 14); entry removed by that commit
-_.FILE_FAILED  # src/domain/video_transcript.py: OpenTranscribe's dead-end statuses: first caller is this lane's transcript job (L-OT, chapter 14); entry removed by that commit
+_.speech_cues  # src/domain/video_transcript.py: the cues of a transcript: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.transcript_view  # src/domain/video_transcript.py: the state a video's transcript shows: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.FILE_FINISHED  # src/domain/video_transcript.py: the statuses after which asking again changes nothing: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.LINK_RETRY_AFTER_S  # src/domain/video_transcript.py: the wait after a refused sign-in: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.LINK_STATES  # src/domain/video_transcript.py: the closed states of the connection: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.LINK_WRITE_EVERY_S  # src/domain/video_transcript.py: how often the link row is written: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.MAX_SPEAKERS  # src/domain/video_transcript.py: the speakers a track lists: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.REASONS  # src/domain/video_transcript.py: the closed ledger reasons: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.REFRESH_AFTER_S  # src/domain/video_transcript.py: when a transcript is read again: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.REFRESH_PER_PROJECT  # src/domain/video_transcript.py: the daily refresh bound: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.STUCK_AFTER_S  # src/domain/video_transcript.py: when a waiting file fails: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.SWEEP_BATCH  # src/domain/video_transcript.py: the sweep batch: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
+_.SWEEP_POLL_BUDGET_S  # src/domain/video_transcript.py: the sweep poll budget: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit

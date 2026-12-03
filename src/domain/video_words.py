@@ -39,6 +39,7 @@ MOMENT_WHY_WORDS: Final[dict[str, str]] = {
 TRANSCRIPT_STATE_WORDS: Final[dict[str, str]] = {
     'off': 'Transcripts are off for this library.',
     'not_connected': 'Transcripts: not connected.',
+    'no_audio': 'This video has no sound, so there is nothing to transcribe.',
     'waiting': 'Waiting to be transcribed.',
     'transcribing': 'Transcribing the speech.',
     'done': 'Transcribed.',
@@ -48,7 +49,7 @@ TRANSCRIPT_STATE_WORDS: Final[dict[str, str]] = {
 CAPTION_SOURCE_WORDS: Final[dict[str, str]] = {
     'embedded': 'Subtitles stored in the video',
     'sidecar': 'Subtitle file beside the video',
-    'speech': 'Speech recognised on this server',
+    'speech': 'Transcript from OpenTranscribe',
 }
 
 CLIP_SOURCE_WORDS: Final[dict[str, str]] = {
@@ -125,3 +126,41 @@ def backlog_words(done: int, total: int, eta_s: int | None) -> str:
     """``1,240 of 9,800 videos, about 6 hours left``: the jobs page's line for the analysis backlog."""
     line = f'{done:,} of {total:,} video{"" if total == 1 else "s"}'
     return line if eta_s is None else f'{line}, about {time_left_words(eta_s)} left'
+
+
+LINK_STATE_WORDS: Final[dict[str, str]] = {
+    'connected': 'Connected to OpenTranscribe.',
+    'not_configured': 'Transcripts: not connected. OpenTranscribe is not set up on this server.',
+    'unreachable': 'Transcripts: OpenTranscribe did not answer. The video is sent when it does.',
+    'refused': 'Transcripts: OpenTranscribe refused this server.',
+}
+"""The sentence for each state of the connection to OpenTranscribe (``domain/video_transcript.LINK_STATES``)."""
+
+LINK_CODE_WORDS: Final[dict[str, str]] = {
+    'missing_user': 'Transcripts: not connected. Set OP_TRANSCRIBE_USERNAME to the OpenTranscribe user for this server.',
+    'missing_login': "Transcripts: not connected. Set OP_TRANSCRIBE_PASSWORD to that user's password.",
+    'transcribe_login': 'Transcripts: OpenTranscribe refused the user name or password in OP_TRANSCRIBE_USERNAME and OP_TRANSCRIBE_PASSWORD.',
+    'transcribe_mfa': 'Transcripts: this OpenTranscribe user signs in with a second step. Use a user without it for this server.',
+    'transcribe_not_allowed': 'Transcripts: OpenTranscribe does not allow this user to transcribe files yet; see its legal and processing settings.',
+    'transcribe_url_remote': 'Transcripts: OP_TRANSCRIBE_URL must be on this server or your own network; it is not, so no sound is sent.',
+}
+"""The more exact sentence for a connection's refusal or missing setting (the code the sweep stores)."""
+
+TRANSCRIPT_REASON_WORDS: Final[dict[str, str]] = {
+    'uploading': 'Sending the sound to OpenTranscribe.',
+    'submitted': 'The sound is with OpenTranscribe, waiting for the transcript.',
+    'no_audio': 'This video has no sound, so there is nothing to transcribe.',
+    'locked': 'This video is in a locked folder, so its sound is not sent for a transcript.',
+    'not_connected': 'Waiting for OpenTranscribe to be connected.',
+    'too_large': 'The sound is larger than OpenTranscribe accepts.',
+    'not_allowed': 'OpenTranscribe does not allow this user to transcribe files yet.',
+    'ot_failed': 'OpenTranscribe could not transcribe this video.',
+    'ot_deleted': 'The file was deleted in OpenTranscribe before it was transcribed. Refresh the transcript to send it again.',
+    'ot_stuck': 'OpenTranscribe did not finish this video within two days. Refresh the transcript to send it again.',
+}
+"""One sentence per reason of a ``video_transcript`` ledger row (``domain/video_transcript.REASONS``)."""
+
+TRANSCRIPT_DONE_WORDS: Final[dict[str, str]] = {
+    'ot_deleted': 'Transcribed. The copy in OpenTranscribe was deleted, so speaker names here no longer update.',
+}
+"""A finished transcript with a note on its row."""

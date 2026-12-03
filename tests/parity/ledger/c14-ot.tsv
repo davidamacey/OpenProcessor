@@ -5,3 +5,4 @@ tests/research_scripts/test_speech_eval.py::test_real_time_factor_and_gpu_minute
 tests/research_scripts/test_speech_eval.py::test_pooled_ratio_weights_by_words_not_by_clip	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
 tests/research_scripts/test_speech_eval.py::test_bootstrap_interval_contains_the_point_and_is_seeded	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
 tests/research_scripts/test_speech_eval.py::test_group_by_window_uses_the_span_middle	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/schemas/test_library_video_rescope_wire.py::test_the_transcript_states_are_the_six_the_plan_names	python: tests/schemas/test_library_video_rescope_wire.py::test_the_transcript_states_are_the_seven_the_plan_names

@@ -47,7 +47,9 @@ VideoRefusal = Literal[
 ]
 MomentWhy = Literal['picture', 'text', 'caption', 'object']
 CaptionSource = Literal['embedded', 'sidecar', 'speech']
-TranscriptState = Literal['off', 'not_connected', 'waiting', 'transcribing', 'done', 'failed']
+TranscriptState = Literal[
+    'off', 'not_connected', 'no_audio', 'waiting', 'transcribing', 'done', 'failed'
+]
 ClipSource = Literal['trim', 'highlight']
 ClipState = Literal['none', 'waiting', 'running', 'done', 'failed']
 

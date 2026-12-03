@@ -195,6 +195,10 @@ class OpenTranscribeClient:
             raise TranscribeRefusedError('transcribe_login')
         raise self._error(response)
 
+    async def authenticate(self) -> None:
+        """Sign in when no token is cached (the sweep's check that the user and password are accepted)."""
+        await self._token()
+
     async def _token(self) -> str:
         return await self._cache.get() or await self._sign_in()
 

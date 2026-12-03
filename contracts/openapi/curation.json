@@ -77112,6 +77112,7 @@
             "enum": [
               "off",
               "not_connected",
+              "no_audio",
               "waiting",
               "transcribing",
               "done",
