@@ -111,7 +111,16 @@ def library_planner(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
             project = row[0]
         else:
             project = seed.seed_library_query(conn)
+            spread_sizes(conn)
         yield conn, project
+
+
+def spread_sizes(conn: Any) -> None:
+    """Give every photo of the table a file size between 0.2 and 10 MB. The seed writes ten bytes to each
+    photo, so a statement that filters on the size would see no photo match and the planner would be told
+    so by the statistics; a library's photos differ in size, and its neighbours' do too."""
+    conn.execute('UPDATE photos SET size_bytes = 200000 + (photo_key * 7919) % 9800000')
+    vacuum(conn, 'photos')
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.UUID) -> str:
