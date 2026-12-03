@@ -32,7 +32,7 @@ def test_purity_reports_the_minimum_over_tracks() -> None:
 def test_unlettered_boxes_stay_out_of_purity() -> None:
     got = te.track_purity([(1, 'A'), (1, None), (1, 'A')])
     assert got.overall == 1.0
-    assert got.n_lettered == 2
+    assert got.n_labelled == 2
 
 
 def test_an_iou_of_049_never_pairs_and_one_of_050_does() -> None:
@@ -116,7 +116,7 @@ def test_nearest_frame_is_within_one_frame_or_none() -> None:
 
 def test_a_box_takes_the_letter_it_overlaps_best_and_none_below_the_bar() -> None:
     judged = {'A': (0.0, 0.0, 0.5, 0.5), 'B': (0.5, 0.5, 1.0, 1.0)}
-    got = te.take_letters({1: (0.02, 0.0, 0.5, 0.5), 2: (0.7, 0.0, 1.0, 0.2)}, judged)
+    got = te.take_identities({1: (0.02, 0.0, 0.5, 0.5), 2: (0.7, 0.0, 1.0, 0.2)}, judged)
     assert got == {1: 'A', 2: None}
 
 
@@ -135,24 +135,44 @@ def test_rank_puts_the_purity_bar_first_then_identity_recall_then_cost() -> None
     ]
 
 
+def _truth_rows(
+    clip: str, t: float, box: list[float], label: str, size_px: float = 80.0
+) -> dict[str, object]:
+    return {
+        'clip': clip,
+        't_s': t,
+        'box': box,
+        'size_px': size_px,
+        'label': label,
+        'identity': None,
+        'scored': True,
+    }
+
+
+def _write_truth(path: Path, rows: list[dict[str, object]]) -> Path:
+    path.write_text(json.dumps({'schema': 2, 'min_face_px': 40.0, 'faces': rows}))
+    return path
+
+
 def _write_arm(tmp_path: Path, hyp_track: dict[float, int]) -> tuple[Path, Path, Path, Path]:
-    """One clip judged at 0 s, 2 s and 4 s with person A in the first two, and an arm that follows ``hyp_track``."""
+    """One clip judged at 0 s, 2 s and 4 s with person P1 in the first two, and an arm that follows ``hyp_track``."""
     truth_dir = tmp_path / 'truth'
-    truth_dir.mkdir()
+    truth_dir.mkdir(parents=True)
     frames = [
         {'t_s': 0.0, 'people': ['A']},
         {'t_s': 2.0, 'people': ['A']},
         {'t_s': 4.0, 'people': []},
     ]
     (truth_dir / 'c1.json').write_text(json.dumps({'frames': frames}))
-    letters = tmp_path / 'letters.json'
     box = [0.1, 0.1, 0.3, 0.4]
-    faces = [
-        {'clip': 'c1', 't_s': 0.0, 'box': box, 'letter': 'A'},
-        {'clip': 'c1', 't_s': 2.0, 'box': box, 'letter': 'A'},
-        {'clip': 'c1', 't_s': 4.0, 'box': [0.6, 0.6, 0.8, 0.9], 'letter': 'none'},
-    ]
-    letters.write_text(json.dumps({'schema': 1, 'faces': faces}))
+    letters = _write_truth(
+        tmp_path / 'truth_identities.json',
+        [
+            _truth_rows('c1', 0.0, box, 'P1'),
+            _truth_rows('c1', 2.0, box, 'P1'),
+            _truth_rows('c1', 4.0, [0.6, 0.6, 0.8, 0.9], 'not_face'),
+        ],
+    )
     dump = tmp_path / 'dump.jsonl'
     rows = []
     for t, track in hyp_track.items():
@@ -187,3 +207,145 @@ def test_an_arm_that_splits_a_person_over_two_tracks_counts_two_tracks_per_appea
     assert arm['purity'] == 1.0
     assert arm['tracks_per_appearance'] == 2.0
     assert arm['num_switches'] == 1
+
+
+def _two_person_clip(names: tuple[str, str]) -> list[te.JudgedFrame]:
+    """Two judged people; the second moment holds only the second one, and the arm tracks both without a slip."""
+    first, second = names
+    a, b = (0.1, 0.1, 0.3, 0.4), (0.5, 0.5, 0.8, 0.9)
+    return [
+        te.JudgedFrame('c', 0.0, {first: a, second: b}, {5: a, 6: b}),
+        te.JudgedFrame('c', 2.0, {second: b}, {6: b}),
+        te.JudgedFrame('c', 4.0, {first: a, second: b}, {5: a, 6: b}),
+    ]
+
+
+def test_identity_scores_do_not_depend_on_how_the_judges_numbered_the_people() -> None:
+    plain = te.identity_scores([te.accumulate_clip(_two_person_clip(('P1', 'P2')))])
+    swapped = te.identity_scores([te.accumulate_clip(_two_person_clip(('P2', 'P1')))])
+    assert plain == swapped
+    assert plain['idf1'] == pytest.approx(1.0)
+    assert plain['num_switches'] == 0
+
+
+def _write_two_person_arm(tmp_path: Path, names: tuple[str, str]) -> tuple[Path, Path, Path, Path]:
+    """Two people at three judged moments (the middle one shows only the second); the arm tracks both cleanly."""
+    truth_dir = tmp_path / 'truth'
+    truth_dir.mkdir(parents=True)
+    moments = [0.0, 2.0, 4.0]
+    (truth_dir / 'c1.json').write_text(
+        json.dumps({'frames': [{'t_s': t, 'people': []} for t in moments]})
+    )
+    first, second = names
+    a, b = [0.1, 0.1, 0.3, 0.4], [0.5, 0.5, 0.8, 0.9]
+    rows = []
+    for t in moments:
+        if t != 2.0:
+            rows.append(_truth_rows('c1', t, a, first))
+        rows.append(_truth_rows('c1', t, b, second))
+    identities = _write_truth(tmp_path / 'identities.json', rows)
+    dump = tmp_path / 'dump.jsonl'
+    out = []
+    for t in moments:
+        objs = (
+            [[te.FACES_GIE, 5, -1, te.FACE_CLASS, 100, 50, 300, 200, 0.9, 0.5]] if t != 2.0 else []
+        )
+        objs.append([te.FACES_GIE, 6, -1, te.FACE_CLASS, 500, 250, 800, 450, 0.9, 0.5])
+        out.append({'s': 0, 'pts': t, 'w': 1000, 'h': 500, 'o': objs})
+    dump.write_text('\n'.join(json.dumps(r) for r in out) + '\n')
+    result = tmp_path / 'result.jsonl'
+    result.write_text(
+        json.dumps({'type': 'file', 'index': 0, 'path': '/x/c1.mp4'}) + '\n'
+        + json.dumps({'type': 'run', 'face_path': 'F', 'interval': 1, 'media_s': 6.0, 'tracker': 't'}) + '\n'
+    )  # fmt: skip
+    return dump, result, identities, truth_dir
+
+
+def test_a_whole_arm_scores_the_same_whatever_numbers_the_judges_gave_the_people(
+    tmp_path: Path,
+) -> None:
+    plain = te.score_arm(*_write_two_person_arm(tmp_path / 'plain', ('P1', 'P2'))).as_json()
+    swapped = te.score_arm(*_write_two_person_arm(tmp_path / 'swapped', ('P2', 'P1'))).as_json()
+    assert plain == swapped
+    assert plain['idf1'] == pytest.approx(1.0)
+    assert plain['num_switches'] == 0
+    assert plain['purity'] == 1.0
+
+
+def _write_sized_arm(
+    tmp_path: Path, sizes: list[float], labels: list[str]
+) -> tuple[Path, Path, Path, Path]:
+    """One moment with four faces, side by side, of the given sizes and labels; the arm reports all four."""
+    truth_dir = tmp_path / 'truth'
+    truth_dir.mkdir(parents=True)
+    (truth_dir / 'c1.json').write_text(json.dumps({'frames': [{'t_s': 0.0, 'people': []}]}))
+    boxes = [
+        [0.0, 0.0, 0.2, 0.4],
+        [0.25, 0.0, 0.45, 0.4],
+        [0.5, 0.0, 0.7, 0.4],
+        [0.75, 0.0, 0.95, 0.4],
+    ]
+    rows = [
+        _truth_rows('c1', 0.0, b, lab, size)
+        for b, lab, size in zip(boxes, labels, sizes, strict=True)
+    ]
+    identities = _write_truth(tmp_path / 'identities.json', rows)
+    dump = tmp_path / 'dump.jsonl'
+    objs = [
+        [
+            te.FACES_GIE,
+            10 + i,
+            -1,
+            te.FACE_CLASS,
+            b[0] * 1000,
+            b[1] * 500,
+            b[2] * 1000,
+            b[3] * 500,
+            0.9,
+            0.5,
+        ]
+        for i, b in enumerate(boxes)
+    ]
+    dump.write_text(json.dumps({'s': 0, 'pts': 0.0, 'w': 1000, 'h': 500, 'o': objs}) + '\n')
+    result = tmp_path / 'result.jsonl'
+    result.write_text(
+        json.dumps({'type': 'file', 'index': 0, 'path': '/x/c1.mp4'}) + '\n'
+        + json.dumps({'type': 'run', 'face_path': 'F', 'interval': 1, 'media_s': 2.0, 'tracker': 't'}) + '\n'
+    )  # fmt: skip
+    return dump, result, identities, truth_dir
+
+
+def test_only_faces_of_40_px_or_more_are_scored_and_the_rest_are_ignored(tmp_path: Path) -> None:
+    # 40 px is scored, 39.9 px is an ignore region (its arm box is no false positive), `not_face` at 60 px is a
+    # false positive, `too_small_or_blurred` at 60 px is an ignore region
+    args = _write_sized_arm(
+        tmp_path, [40.0, 39.9, 60.0, 60.0], ['P1', 'P2', 'not_face', 'too_small_or_blurred']
+    )
+    arm = te.score_arm(*args).as_json()
+    assert arm['num_objects'] == 1
+    assert arm['num_false_positives'] == 1
+    assert arm['face_recall_n'] == 1
+    assert arm['ignore_regions'] == 2
+
+
+def test_the_arm_reports_the_share_of_each_class_above_and_below_40_px(tmp_path: Path) -> None:
+    args = _write_sized_arm(
+        tmp_path, [40.0, 39.9, 60.0, 20.0], ['P1', 'P2', 'not_face', 'too_small_or_blurred']
+    )
+    classes = te.score_arm(*args).as_json()['truth_classes']
+    assert (classes['ge_min'], classes['lt_min']) == (2, 2)
+    assert classes['identity'] == {
+        'ge_min': 1,
+        'lt_min': 1,
+        'share_of_ge_min': 0.5,
+        'share_of_lt_min': 0.5,
+    }
+    assert classes['not_face']['share_of_ge_min'] == 0.5
+    assert classes['too_small_or_blurred']['share_of_lt_min'] == 0.5
+
+
+def test_a_truth_file_of_another_schema_is_refused(tmp_path: Path) -> None:
+    old = tmp_path / 'letters.json'
+    old.write_text(json.dumps({'schema': 1, 'faces': []}))
+    with pytest.raises(ValueError, match='schema'):
+        te.read_truth(old)
