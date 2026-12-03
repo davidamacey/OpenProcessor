@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatDay, formatDayRange, formatInstant } from './date';
+import {
+  formatDay,
+  formatDayRange,
+  formatInstant,
+  formatMonth,
+  formatMonthDay,
+} from './date';
 
 describe('formatInstant', () => {
   it('writes an instant in the given locale and zone, not ISO', () => {
@@ -20,6 +26,15 @@ describe('formatInstant', () => {
   it('renders a dash for a missing value and the raw text when unparseable', () => {
     expect(formatInstant(null)).toBe('—');
     expect(formatInstant('yesterday')).toBe('yesterday');
+  });
+});
+
+describe('formatMonth and formatMonthDay', () => {
+  it('name a month, and a day of an unknown year, in the given locale', () => {
+    expect(formatMonth(3, 'en-US')).toBe('March');
+    expect(formatMonth(3, 'de-DE')).toBe('März');
+    expect(formatMonthDay(2, 29, 'en-US')).toBe('February 29');
+    expect(formatMonthDay(2, 29, 'en-GB')).toBe('29 February');
   });
 });
 

@@ -24,7 +24,9 @@ describe('BirthDateDialog', () => {
     const onsave = vi.fn().mockResolvedValue({ ok: true });
     const onclose = vi.fn();
     mountUi(BirthDateDialog, { birth: null, onsave, onclose });
-    expect(q<HTMLButtonElement>('birth-save')!.disabled).toBe(true);
+    const save = q<HTMLButtonElement>('birth-save')!;
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(save.title).toBe('Enter a day and choose a month first.');
     expect(q('birth-remove')).toBeNull();
     type('birth-day', '29');
     type('birth-month', '2');
