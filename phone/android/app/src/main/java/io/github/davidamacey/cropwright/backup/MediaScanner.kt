@@ -38,6 +38,8 @@ data class ScanReport(
   val listed: Long,
   val added: ULong,
   val changed: ULong,
+  /** The items listed in this run, so the run can describe them once they are on the server. */
+  val items: List<MediaItem> = emptyList(),
 )
 
 /**
@@ -54,6 +56,7 @@ class MediaScanner(
   suspend fun scan(scope: FolderScope): ScanReport =
     withContext(io) {
       var report = ScanReport(full = false, listed = 0, added = 0UL, changed = 0UL)
+      val seen = ArrayList<MediaItem>()
       for (volume in library.volumes()) {
         val version = library.version(volume) ?: continue
         // Read before the query: a change made while it runs is seen again by the next scan.
@@ -71,6 +74,7 @@ class MediaScanner(
               val chunk = rowsRead.filter(scope::contains)
               if (chunk.isEmpty()) continue
               val summary = core.list(chunk.map { resource(it) })
+              seen += chunk
               report =
                 report.copy(
                   listed = report.listed + chunk.size,
@@ -82,7 +86,36 @@ class MediaScanner(
         }
         generations.record(volume, VolumeMark(version, generation, scope.fingerprint()))
       }
-      report
+      report.copy(items = seen)
+    }
+
+  /**
+   * Tells the core which assets are gone from the phone. MediaStore never lists deletions, so this reads the whole
+   * library (every folder, not only the chosen ones: an unchosen folder is not a deleted one) and gives the core
+   * every reference; the core marks what it knows that is not among them. Returns how many resources were marked.
+   *
+   * It does nothing when the answer could be wrong: a volume that was scanned before is not mounted now (an SD card
+   * taken out), or the library answered nothing at all. The caller calls it only with full access: under "selected
+   * photos" an unseen asset is not a deleted one.
+   */
+  suspend fun markDeleted(nowMs: Long): ULong =
+    withContext(io) {
+      val mounted = library.volumes().toSet()
+      if (!mounted.containsAll(generations.volumes())) return@withContext 0UL
+      val present = HashSet<String>()
+      for (volume in mounted) {
+        for (kind in MediaKind.entries) {
+          library.items(volume, kind, null).use { rows ->
+            while (true) {
+              currentCoroutineContext().ensureActive()
+              val chunk = rows.next(CHUNK)
+              if (chunk.isEmpty()) break
+              chunk.mapTo(present) { AssetRef.of(it) }
+            }
+          }
+        }
+      }
+      if (present.isEmpty()) 0UL else core.reconcilePresent(present.toList(), nowMs)
     }
 
   private fun resource(item: MediaItem) =

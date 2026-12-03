@@ -28,6 +28,9 @@ class Generations(
 
   fun mark(volume: String): VolumeMark? = read()[volume]
 
+  /** The volumes a scan has seen. */
+  fun volumes(): Set<String> = read().keys
+
   fun record(
     volume: String,
     mark: VolumeMark,

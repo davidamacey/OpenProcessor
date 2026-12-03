@@ -79,6 +79,8 @@ object BackupServices {
       newCancel = env.newCancel,
       clock = { System.currentTimeMillis() / MILLIS },
       io = env.io,
+      device = env.device,
+      settings = { env.settings.current() },
     )
   }
 

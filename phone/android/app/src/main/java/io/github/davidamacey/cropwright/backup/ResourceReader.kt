@@ -7,8 +7,20 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** Why an original could not be copied; the code is what the core keeps and the Backup screen words. */
+enum class ExportProblem(
+  val code: String,
+) {
+  NoSpace("no_space"),
+  Unreadable("unreadable"),
+  NoAccess("no_access"),
+  Gone("gone"),
+  Changed("changed"),
+}
+
 /** An original that could not be copied out of the media store. */
 class ExportFailed(
+  val problem: ExportProblem,
   message: String,
   cause: Throwable? = null,
 ) : IOException(message, cause)
@@ -57,18 +69,24 @@ class ResourceReader(
       }
       folder.mkdirs()
       if (folder.usableSpace < item.size + FREE_MARGIN_BYTES) {
-        throw ExportFailed("not enough free space on the phone to copy ${item.size} bytes")
+        throw ExportFailed(ExportProblem.NoSpace, "not enough free space on the phone to copy ${item.size} bytes")
       }
       val part = File(folder, "${target.name}.part")
       try {
         copy(item, part)
-        if (!part.renameTo(target)) throw ExportFailed("the copy of item ${item.id} could not be put in place")
+        if (!part.renameTo(
+            target,
+          )
+        ) {
+          throw ExportFailed(ExportProblem.Unreadable, "the copy of item ${item.id} could not be put in place")
+        }
         target.setLastModified(stamp)
       } catch (error: IOException) {
-        throw error as? ExportFailed ?: ExportFailed("item ${item.id} cannot be read: ${error.message}", error)
+        throw error as? ExportFailed
+          ?: ExportFailed(ExportProblem.Unreadable, "item ${item.id} cannot be read: ${error.message}", error)
       } catch (error: SecurityException) {
         // Access to a picked photo expires; a revoked grant reads as a refusal, not as a missing file.
-        throw ExportFailed("the phone no longer lets the app read item ${item.id}", error)
+        throw ExportFailed(ExportProblem.NoAccess, "the phone no longer lets the app read item ${item.id}", error)
       } finally {
         part.delete()
       }

@@ -1,15 +1,24 @@
 package io.github.davidamacey.cropwright.backup
 
+import io.github.davidamacey.cropwright.core.AssetDescription
 import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.CheckSummary
+import io.github.davidamacey.cropwright.core.DescribeSummary
+import io.github.davidamacey.cropwright.core.DeviceInfo
+import io.github.davidamacey.cropwright.core.DevicePlatform
+import io.github.davidamacey.cropwright.core.DeviceStatus
 import io.github.davidamacey.cropwright.core.FileHashes
 import io.github.davidamacey.cropwright.core.ListSummary
 import io.github.davidamacey.cropwright.core.LocalResource
 import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.core.ResourceKind
 import io.github.davidamacey.cropwright.core.UploadPlan
 import io.github.davidamacey.cropwright.core.UploadResult
 import io.github.davidamacey.cropwright.core.UploadRole
+import io.github.davidamacey.cropwright.core.VerifySummary
+import io.github.davidamacey.cropwright.support.DeviceFacts
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -41,10 +50,16 @@ private val MOBILE = NetworkFacts(validated = true, metered = true, roaming = fa
  */
 class PlannerCore {
   val core: BackupInterface = mockk(relaxed = true)
-  private val toRead = mutableListOf<LocalResource>()
+  val toRead = mutableListOf<LocalResource>()
   private val due = mutableListOf<UploadPlan>()
+  private val backedOff = mutableSetOf<String>()
   val read = mutableMapOf<String, ByteArray>()
   val sent = mutableMapOf<String, ByteArray>()
+  val exportFailures = mutableListOf<Pair<String, String>>()
+  val uploadFailures = mutableListOf<String>()
+  val reconciled = mutableListOf<List<String>>()
+  val described = mutableListOf<AssetDescription>()
+  val reports = mutableListOf<DeviceInfo>()
   var checks = 0
   var uploadFails: PhoneException? = null
 
@@ -55,15 +70,23 @@ class PlannerCore {
         toRead += listed
         ListSummary(listed.size.toULong(), 0UL, 0UL)
       }
-    every { core.toExport(any()) } answers { toRead.take(firstArg<UInt>().toInt()) }
+    every { core.toExport(any(), any()) } answers
+      { toRead.filter { it.localRef !in backedOff }.take(secondArg<UInt>().toInt()) }
+    every { core.exportFailed(any(), any(), any(), any(), any()) } answers
+      {
+        exportFailures += firstArg<String>() to arg<String>(3)
+        backedOff += firstArg<String>()
+        1_700_000_100L
+      }
     coEvery { core.hash(any(), any(), any()) } answers
       {
         val ref = firstArg<String>()
         read[ref] = File(thirdArg<String>()).readBytes()
         val resource = toRead.first { it.localRef == ref }
         toRead.remove(resource)
-        due += UploadPlan(ref, resource.kind, UploadRole.ORIGINAL, resource.size, "id-$ref", "sha-$ref", null, 0u)
-        FileHashes("id-$ref", "sha-$ref", resource.size)
+        val size = resource.size ?: 0UL
+        due += UploadPlan(ref, resource.kind, UploadRole.ORIGINAL, size, "id-$ref", "sha-$ref", null, 0u)
+        FileHashes("id-$ref", "sha-$ref", size)
       }
     coEvery { core.check(any()) } answers
       {
@@ -71,6 +94,12 @@ class PlannerCore {
         CheckSummary(0UL, 0UL, 0UL)
       }
     every { core.dueUploads(any(), any()) } answers { due.take(secondArg<UInt>().toInt()) }
+    every { core.uploadFailed(any(), any(), any(), any()) } answers
+      {
+        uploadFailures += firstArg<String>()
+        due.removeAll { it.localRef == firstArg<String>() }
+        1_700_000_100L
+      }
     coEvery { core.tusUpload(any(), any(), any(), any(), any()) } answers
       {
         uploadFails?.let { throw it }
@@ -78,6 +107,23 @@ class PlannerCore {
         sent[ref] = File(thirdArg<String>()).readBytes()
         due.removeAll { it.localRef == ref }
         UploadResult("id-$ref", "ingested")
+      }
+    every { core.reconcilePresent(any(), any()) } answers
+      {
+        reconciled += firstArg<List<String>>()
+        0UL
+      }
+    coEvery { core.verify(any()) } returns VerifySummary(0UL, 0UL, 0UL, 0UL)
+    coEvery { core.describe(any(), any()) } answers
+      {
+        val batch = firstArg<List<AssetDescription>>()
+        described += batch
+        DescribeSummary(batch.size.toUInt(), 0u, 0u, 0u, 0u, emptyList())
+      }
+    coEvery { core.reportDevice(any(), any()) } answers
+      {
+        reports += firstArg<DeviceInfo>()
+        DeviceStatus("backed_up", "Backed up", 0u, 0u, 0u)
       }
   }
 }
@@ -110,6 +156,8 @@ class BackupControllerTest {
       newCancel = { token },
       clock = { 1_700_000_000L },
       io = io,
+      device = DeviceFacts("Pixel", "16", "0.1.0"),
+      settings = { DeviceSettingsValues() },
     )
   }
 
@@ -215,6 +263,147 @@ class BackupControllerTest {
       assertEquals(2, report.uploaded)
       assertEquals(1, report.failed)
       assertTrue(report.lastError.orEmpty().contains("cannot be read"))
+      // The core keeps the failure and its back-off; the run does not keep a list of its own.
+      assertEquals(listOf(ref(2) to "unreadable"), planner.exportFailures)
+    }
+
+  @Test
+  fun anAssetTheCoreKnowsButTheLibraryNoLongerHasIsAnExportFailureWithTheGoneCode() =
+    runTest {
+      addPhotos(1)
+      planner.toRead += LocalResource(AssetRef.of("external_primary", 99), ResourceKind.PHOTO, 1L, 10UL, 1L)
+
+      val report = controller(this).run()
+
+      assertEquals(1, report.uploaded)
+      assertEquals(listOf(AssetRef.of("external_primary", 99) to "gone"), planner.exportFailures)
+    }
+
+  @Test
+  fun anOriginalThatCannotBeCopiedAtUploadTimeIsAnUploadFailureTheCoreBacksOff() =
+    runTest {
+      addPhotos(1)
+      var calls = 0
+      val opener =
+        OriginalOpener { item ->
+          // the first open is the read for hashing; the second is the copy for the upload
+          if (++calls ==
+            2
+          ) {
+            throw java.io.IOException("gone")
+          } else {
+            java.io.ByteArrayInputStream(originals.bytes.getValue(item.id))
+          }
+        }
+
+      val report = controller(this, opener).run()
+
+      assertEquals(0, report.uploaded)
+      assertEquals(listOf(ref(1)), planner.uploadFailures)
+    }
+
+  @Test
+  fun afterAFullScanWithFullAccessTheCoreIsGivenEveryReferenceOfTheWholeLibrary() =
+    runTest {
+      library.volumes["external_primary"] =
+        FakeLibrary.Volume(
+          "v1",
+          10,
+          mutableListOf(FakeRow(photo(1), 1), FakeRow(video(2), 2), FakeRow(photo(3, folder = "Download/"), 3)),
+        )
+      listOf(1L, 2L, 3L).forEach { originals.bytes[it] = ByteArray(0) }
+
+      controller(this).run()
+
+      // The folder choice is empty here, but the rule is the same with one: all folders, all kinds.
+      assertEquals(setOf(ref(1), ref(2), ref(3)), planner.reconciled.single().toSet())
+    }
+
+  @Test
+  fun underSelectedPhotosAccessNoDeletionIsEverInferred() =
+    runTest {
+      addPhotos(1)
+      access = BackupAccess(MediaAccess.Partial, originals = true)
+
+      controller(this).run()
+
+      assertTrue(planner.reconciled.isEmpty())
+    }
+
+  @Test
+  fun aVolumeScannedBeforeThatIsNotMountedNowHidesItsAssetsSoNothingIsMarked() =
+    runTest {
+      addPhotos(1)
+      library.volumes["1234-ABCD"] =
+        FakeLibrary.Volume("sd", 5, mutableListOf(FakeRow(photo(5, volume = "1234-ABCD"), 1)))
+      originals.bytes[5] = ByteArray(0)
+      controller(this).run()
+      planner.reconciled.clear()
+
+      library.volumes.getValue("1234-ABCD").version = null
+      controller(this).run()
+
+      assertTrue(planner.reconciled.isEmpty())
+    }
+
+  @Test
+  fun anEmptyLibraryAnswerIsNotTakenForEveryAssetBeingDeleted() =
+    runTest {
+      library.volumes["external_primary"] = FakeLibrary.Volume("v1", 10)
+
+      controller(this).run()
+
+      assertTrue(planner.reconciled.isEmpty())
+    }
+
+  @Test
+  fun afterTheUploadsThePhotoIsDescribedWithItsFavouriteFolderAndCaptureInstant() =
+    runTest {
+      library.volumes["external_primary"] =
+        FakeLibrary.Volume(
+          "v1",
+          10,
+          mutableListOf(FakeRow(photo(1).copy(favourite = true, takenMillis = 1_699_000_000_000, size = 10), 1)),
+        )
+      originals.bytes[1] = ByteArray(10)
+
+      val report = controller(this).run()
+
+      val description = planner.described.single()
+      assertEquals(ref(1), description.localRef)
+      assertEquals(true, description.favourite)
+      assertEquals(listOf("Camera"), description.albums)
+      assertEquals("2023-11-03T08:26:40Z", description.takenUtc)
+      assertNull(description.latitude)
+      assertEquals(1, report.described)
+    }
+
+  @Test
+  fun theDeviceIsReportedAfterTheRunWithItsPlatformVersionsAndLastError() =
+    runTest {
+      addPhotos(1)
+      planner.uploadFails = PhoneException.Refused(413.toUShort(), "quota_exceeded", "The library is full.")
+
+      controller(this).run()
+
+      val info = planner.reports.single()
+      assertEquals(DevicePlatform.ANDROID, info.platform)
+      assertEquals("16", info.osVersion)
+      assertEquals("The library is full.", info.lastError)
+      assertEquals("2023-11-14T22:13:20Z", info.lastBackupAt)
+      assertTrue(info.settings.containsKey("wifi_only"))
+    }
+
+  @Test
+  fun nothingIsDescribedOrReportedWhenTheRunEndsOffline() =
+    runTest {
+      addPhotos(1)
+      network = MOBILE
+
+      controller(this).run()
+
+      assertTrue(planner.described.isEmpty())
+      assertTrue(planner.reports.isEmpty())
     }
 
   @Test
