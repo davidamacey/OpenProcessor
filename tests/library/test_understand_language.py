@@ -4,6 +4,7 @@ language. The database reads of ``understand`` itself are covered by ``test_sear
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import uuid
 from pathlib import Path
@@ -68,3 +69,38 @@ async def test_understand_detects_and_understand_in_is_told(
     assert await understand.understand(None, uuid.uuid4(), q) is answer  # type: ignore[arg-type]
     assert await understand.understand_in(None, uuid.uuid4(), q, 'es') is answer  # type: ignore[arg-type]
     assert seen == [None, 'es']
+
+
+@pytest.mark.parametrize(
+    ('sentence', 'code'),
+    [
+        ('Xiaomi shots of Ben', 'en'),
+        ('Ana en la playa el verano pasado', 'es'),
+        ('Léa au parc avec Anna', 'fr'),
+        ('Berlin im Schnee', 'de'),
+        ('Ben mit Hund', 'de'),
+        ('Léa au parc', 'fr'),
+        ('photos of Ben', 'en'),
+        ('Ben mit dem Hund am Strand', 'de'),
+        ('photos de mon chien au parc', 'fr'),
+    ],
+)
+def test_the_names_of_the_library_do_not_vote_for_the_language_of_a_sentence(
+    sentence: str, code: str
+) -> None:
+    pytest.importorskip('lingua')
+
+    def person(name: str) -> qs.Reading:
+        return qs.Reading('person', name, name.title(), 5, {'person': [name]})
+
+    vocab = qs.Vocabulary(
+        names={
+            'person': {n: [person(n)] for n in ('ben', 'ana', 'lea', 'anna')},
+            'place': {'berlin': [qs.Reading('place', 'l:1', 'Berlin', 5, {'place': ['l:1']})]},
+        },
+        cameras=[('Xiaomi', 'Mi 11')],
+    )
+    ctx = qs.Context(dt.date(2026, 7, 15), qs.load_words('en'))
+    values = settings.LibraryValues(search_languages=('es', 'fr', 'de', 'pt', 'zh'))
+    voting = qs.without_names(sentence, vocab, ctx)
+    assert understand._sentence_language(values, sentence, voting) == code

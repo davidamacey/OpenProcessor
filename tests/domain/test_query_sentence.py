@@ -581,3 +581,111 @@ def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
         _accounted(text, r)
         for chip in r.chips:
             _accounted(text, parsed(text, drop=[chip.chip_id]))
+
+
+# ------------------------------------------------------------------ the live c10 library's findings
+
+
+def _with_names(**kinds: dict[str, list[qs.Reading]]) -> qs.Vocabulary:
+    base = vocabulary()
+    return vocabulary(names={**base.names, **kinds})
+
+
+def _keyword(name: str, photos: int) -> tuple[str, qs.Reading]:
+    return name.lower(), read('keyword', name, name, photos, keyword=[name])
+
+
+def test_a_function_word_is_never_a_chip_even_when_a_keyword_has_its_name():
+    # the live library holds the file keyword "or" on 22 photos: "market or garden" made it a chip
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('or', 22), _keyword('night', 28), _keyword('friends', 12))
+    )
+    r = parsed('night or friends photos', vocab)
+    assert [c.shape for c in r.chips] == ['rule_any']
+    assert r.words == ()
+    assert 'keyword:or' not in [c.chip_id for c in parsed('market or garden', vocab).chips]
+
+
+def test_every_little_word_of_the_language_file_is_a_function_word():
+    vocab = _with_names(keyword=names('keyword', *(_keyword(w, 9) for w in ('at', 'on', 'the'))))
+    assert parsed('at on the', vocab).chips == ()
+
+
+def test_a_keyword_on_a_few_photos_is_a_word_not_a_chip():
+    # the live library holds 566 file keywords, about 50 of them ordinary words on 1 to 3 photos
+    # ("blue", "park", "bench"); the text search reads keywords too, so the word loses nothing
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('blue', 1), _keyword('park', 3), _keyword('garden', 5))
+    )
+    r = parsed('blue park garden', vocab)
+    assert shape(r) == [('keyword', 'keyword:garden')]
+    assert r.words == ('blue', 'park')
+
+
+def test_a_thin_keyword_leaves_the_span_to_the_class_of_the_same_name():
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('bench', 2)),
+        **{
+            'class': names(
+                'class', ('bench', read('class', 'bench', 'bench', class_name=['bench']))
+            )
+        },
+    )
+    chip = parsed('bench on Brandtow Strasse', vocab).chips[0]
+    assert (chip.chip_id, chip.alternatives) == ('class:bench', ())
+
+
+def test_a_keyword_on_enough_photos_still_outranks_the_class_of_the_same_name():
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('Cat', 26)),
+        **{'class': names('class', ('cat', read('class', 'cat', 'cat', class_name=['cat'])))},
+    )
+    assert parsed('cat', vocab).chips[0].chip_id == 'keyword:Cat'
+
+
+def test_a_thin_exact_keyword_does_not_hide_the_singular_one_with_the_photos():
+    # "cats" is a keyword on 1 photo, "Cat" on 26
+    vocab = _with_names(keyword=names('keyword', _keyword('cats', 1), _keyword('cat', 26)))
+    assert parsed('cats taken last winter', vocab).chips[0].chip_id == 'keyword:cat'
+
+
+def _galaxy() -> qs.Vocabulary:
+    return vocabulary(cameras=[('SAMSUNG', 'Galaxy S21'), ('Apple', 'iPhone 12')])
+
+
+def test_a_camera_that_is_an_everyday_word_reads_after_on_a_or_with_a():
+    # "Prague with a Galaxy", "donut on a Galaxy": the cue words of the live sets
+    for text in (
+        'Anna with a Galaxy',
+        'Anna on a Galaxy',
+        'Anna using a Galaxy',
+        'Anna using Galaxy',
+    ):
+        assert 'camera:galaxy' in [c.chip_id for c in parsed(text, _galaxy()).chips], text
+
+
+def test_the_everyday_word_without_a_camera_cue_stays_a_word():
+    for text in ('galaxy photos', 'Anna and a galaxy', 'the Milky Way galaxy'):
+        assert 'camera:galaxy' not in [c.chip_id for c in parsed(text, _galaxy()).chips], text
+
+
+# ------------------------------------------------------------------ names do not vote for a language
+
+
+def test_a_held_proper_name_is_taken_out_of_the_text_whose_language_is_asked():
+    # "Xiaomi shots of Ben" was read as German: the two names voted
+    vocab = vocabulary(cameras=[('Xiaomi', 'Mi 11')])
+    assert qs.without_names('Xiaomi shots of Ben', vocab, CTX) == 'shots of'
+    assert qs.without_names('Anna en la playa en Italy', vocab, CTX) == 'en la playa en'
+
+
+def test_a_word_typed_without_a_capital_is_no_proper_name():
+    vocab = vocabulary()
+    assert qs.without_names('ben at the beach', vocab, CTX) == 'ben at the beach'
+    assert qs.without_names('Ben Anna', vocab, CTX) == ''
+    assert qs.without_names('Ben at the beach', vocab, CTX) == 'at the beach'
+
+
+def test_an_everyday_word_camera_and_a_keyword_are_no_proper_name():
+    vocab = vocabulary(cameras=[('SAMSUNG', 'Galaxy S21')])
+    assert qs.without_names('Galaxy Pizza Garden', vocab, CTX) == 'Galaxy Pizza Garden'

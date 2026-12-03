@@ -53,15 +53,23 @@ from src.domain.query_sentence_text import (
     singular,
     split,
     typed,
+    without_little_words,
 )
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+KEYWORD_SUPPORT: Final = 5
+"""The fewest photos a keyword may hold and still be a chip. A library imports the keywords its files carry,
+many of them ordinary words on one to three photos (``blue``, ``park``, ``bench``); such a word would take the
+span of a class or leave a plain word as a one-photo filter. Below this the word goes to the text search,
+which reads keywords too (``src/db/queries/library_filter/text.py``), so no photo is lost. The floor of a
+faceted search's minimum document count (Elasticsearch ``min_doc_count``, Solr ``facet.mincount``)."""
 KIND_ORDER: Final = ('date', 'person', 'place', 'camera', 'album', 'keyword', 'class', 'meaning')
 
 __all__ = [
+    'KEYWORD_SUPPORT',
     'KIND_ORDER',
     'MAX_RUN',
     'MAX_WORDS',
@@ -93,6 +101,8 @@ __all__ = [
     'shipped_languages',
     'split',
     'warm_dates',
+    'without_little_words',
+    'without_names',
 ]
 
 
@@ -118,7 +128,11 @@ def _readings(
     before: Sequence[str],
 ) -> list[Reading]:
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
-    and meanings only."""
+    and meanings only. A lone function word of the language file (``or``, ``at``) reads as nothing: a
+    library can hold a keyword called ``or`` (the metadata of a file), and it must not take the word that
+    joins two chips."""
+    if len(run) == 1 and run[0] in words.function_words:
+        return []
     out: list[Reading] = []
     text = join_words(run)
     for kind in ('person', 'place'):
@@ -133,10 +147,33 @@ def _readings(
                 hits = [meaning] if meaning else []
             else:
                 hits = list(vocab.names.get(kind, {}).get(joined, []))
+                if kind == 'keyword':
+                    hits = [h for h in hits if h.photos >= KEYWORD_SUPPORT]
             if hits:
                 out += hits[:1]
                 break
     return out
+
+
+_NAMED_KINDS: Final = frozenset({'person', 'place', 'album', 'camera'})
+
+
+def without_names(text: str, vocab: Vocabulary, ctx: Context) -> str:
+    """``text`` minus the runs that name a person, place, album or camera of the library and are typed
+    with a capital on every word: the words that vote for a language (:mod:`src.domain.query_language`).
+    A name belongs to no language of the library (``Xiaomi shots of Ben`` was read as German), while a
+    lower-case run, a keyword and an everyday word that is also a camera (``galaxy``) are ordinary words."""
+    tokens = split(text)
+    words = [t.word for t in tokens]
+    cams = camera_index(vocab.cameras, ctx.words)
+    taken = [False] * len(words)
+    for s, e in candidates(words):
+        if any(taken[s:e]) or not all(t.typed[:1].isupper() for t in tokens[s:e]):
+            continue
+        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words, ())
+        if any(r.chip_kind in _NAMED_KINDS and not r.weak for r in readings):
+            taken[s:e] = [True] * (e - s)
+    return join_words(t.typed for t, gone in zip(tokens, taken, strict=True) if not gone)
 
 
 def _phrase_dates(

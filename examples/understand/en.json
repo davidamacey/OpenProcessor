@@ -42,7 +42,8 @@
   },
   "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
   "camera_cue_before": [
-    ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"]
+    ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"],
+    ["on", "a"], ["with", "a"], ["on", "an"], ["with", "an"], ["using", "a"], ["using", "an"], ["using"]
   ],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["es", "s"]

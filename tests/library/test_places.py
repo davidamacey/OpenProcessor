@@ -230,6 +230,25 @@ def test_a_cities_line_becomes_a_place_with_its_region_names() -> None:
     ]
 
 
+def test_a_neighbourhood_row_is_not_a_place_of_its_own() -> None:
+    """GeoNames lists the districts of a city as sections of a populated place (``PPLX``: "Paris 03
+    Temple", Rome's "Pigna"). Left in, the nearest row of a photo in the old town is always a district, so
+    a library never holds the city itself and a typed "Paris" or "Rome" names no place."""
+    section = _line(**{'0': '2973189', '1': 'Paris 03 Temple', '2': 'Paris 03 Temple', '7': 'PPLX'})
+    city = _line(**{'0': '2988507', '1': 'Paris', '2': 'Paris', '7': 'PPLC'})
+    rows = list(load.parse_cities(iter([section + '\n', city + '\n']), {}, {}, 'v'))
+    assert [(r[0], r[1]) for r in rows] == [(2988507, 'Paris')]
+
+
+def test_a_section_line_with_a_bad_shape_still_raises() -> None:
+    with pytest.raises(load.PlaceDataError, match='position'):
+        list(load.parse_cities(iter([_line(**{'4': '91', '7': 'PPLX'})]), {}, {}, 'v'))
+
+
+def test_the_stored_version_names_the_row_filter_so_a_reload_replaces_the_old_rows() -> None:
+    assert load.stored_version('geonames-2026-12-01') == 'geonames-2026-12-01+sections-out'
+
+
 @pytest.mark.parametrize(
     ('line', 'message'),
     [

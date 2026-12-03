@@ -13,6 +13,7 @@ search over the served filter and words.
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_search_reads as search_reads, library_vocabulary_reads as reads
@@ -21,7 +22,7 @@ from src.domain import query_sentence as qs
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
-from src.domain.query_language import ENGLISH, query_language
+from src.domain.query_language import ENGLISH, query_language, query_language_without_names
 from src.domain.understand_words import WORDS
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import LibraryFilter
@@ -235,11 +236,16 @@ def _wire_chip(chip: qs.ParsedChip, served: Mapping[str, Any]) -> QueryChip:
 
 
 def _answer(
-    sentence: str, parsed: qs.Parsed, served: Mapping[str, Any], *, dropped: bool
+    sentence: str,
+    parsed: qs.Parsed,
+    served: Mapping[str, Any],
+    language: qs.Words,
+    *,
+    dropped: bool,
 ) -> Understood:
     chips = [_wire_chip(c, served) for c in parsed.chips]
     unsure = not chips and not dropped
-    words = sentence.strip() if unsure else qs.join_words(parsed.words)
+    words = qs.without_little_words(sentence, language) if unsure else qs.join_words(parsed.words)
     return Understood(
         sentence=sentence,
         chips=chips,
@@ -266,9 +272,31 @@ async def understand_in(
     return await _understand(session, project_id, q, language)
 
 
-def _sentence_language(values: settings.LibraryValues, sentence: str) -> str:
-    found = query_language(sentence, values.search_languages)
+def _sentence_language(
+    values: settings.LibraryValues, sentence: str, without_names: str | None = None
+) -> str:
+    """The code of the words file the sentence is read in; ``without_names`` is the sentence with the names
+    the library holds taken out, which stand in for it where it is read for a language."""
+    if without_names is None or without_names == sentence:
+        found = query_language(sentence, values.search_languages)
+    else:
+        found = query_language_without_names(sentence, without_names, values.search_languages)
     return found.code if found.chosen else ENGLISH
+
+
+async def _read_names(
+    session: AsyncSession, project_id: uuid.UUID, sentence: str, words: qs.Words
+) -> tuple[search_reads.SuggestView, dict[str, dict[str, list[qs.Reading]]]]:
+    """The view rule and the vocabulary the runs of ``sentence`` hit, with the plural forms of ``words``."""
+    by_key = await _by_key(session, qs.candidate_names(sentence, words))
+    view_rows = await view_filter(session, project_id)
+    view = search_reads.SuggestView(
+        sorted(view_rows.hidden_persons), view_rows.where, view_rows.params
+    )
+    names_by_kind = await _vocabulary(
+        session, project_id, by_key, view, sorted(view_rows.hidden_classes)
+    )
+    return view, names_by_kind
 
 
 async def _understand(
@@ -277,17 +305,9 @@ async def _understand(
     loaded = await document.load_set()
     async with project_tx(session, project_id):
         values = await settings.read_values(session, project_id)
-        language = language or _sentence_language(values, q.q)
-        words = qs.load_words(language)
         served = _served(values.language)
-        by_key = await _by_key(session, qs.candidate_names(q.q, words))
-        view_rows = await view_filter(session, project_id)
-        view = search_reads.SuggestView(
-            sorted(view_rows.hidden_persons), view_rows.where, view_rows.params
-        )
-        names_by_kind = await _vocabulary(
-            session, project_id, by_key, view, sorted(view_rows.hidden_classes)
-        )
+        words = qs.load_words(language or ENGLISH)
+        view, names_by_kind = await _read_names(session, project_id, q.q, words)
         pairs = await reads.camera_pairs(session, project_id)
         ctx = qs.Context(
             settings.day_of(values),
@@ -295,8 +315,17 @@ async def _understand(
             southern=await _hemisphere(session, values.home_place),
             first_year=FIRST_YEAR,
         )
+        if language is None:
+            # the names the library holds are read first (in English: a name has no plural), so that
+            # they do not vote for a language
+            voting = qs.without_names(q.q, qs.Vocabulary(names_by_kind, pairs), ctx)
+            language = _sentence_language(values, q.q, voting)
+            if language != ENGLISH:
+                words = qs.load_words(language)
+                ctx = replace(ctx, words=words)
+                view, names_by_kind = await _read_names(session, project_id, q.q, words)
         vocab = qs.Vocabulary(
-            names_by_kind, pairs, _meaning_reader(loaded, language, values.language)
+            names_by_kind, pairs, _meaning_reader(loaded, language or ENGLISH, values.language)
         )
         named = qs.matched_cameras(q.q, vocab, ctx)
         seen = await reads.cameras_in_view(
@@ -307,4 +336,4 @@ async def _understand(
     kept = [p for p in pairs if p not in unseen]
     vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named)
     parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
-    return _answer(q.q, parsed, served, dropped=bool(q.drop))
+    return _answer(q.q, parsed, served, ctx.words, dropped=bool(q.drop))
