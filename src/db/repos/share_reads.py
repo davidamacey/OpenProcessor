@@ -243,3 +243,13 @@ async def liked_by_me(session: AsyncSession, share: int, photo: int) -> bool:
     return bool(
         (await session.execute(_LIKED_BY_ME, {'share': share, 'photo': photo})).scalar_one()
     )
+
+
+# --- the name a photo came with ----------------------------------------------------------------------------
+_FILE_NAME = text('SELECT source_identifier, storage_key FROM photos WHERE photo_key = :key')
+
+
+async def file_name_parts(session: AsyncSession, photo: int) -> tuple[str | None, str]:
+    """``(source_identifier, storage_key)`` of a photo by its primary key: what its own file name is made from."""
+    row = (await session.execute(_FILE_NAME, {'key': photo})).one()
+    return row.source_identifier, row.storage_key
