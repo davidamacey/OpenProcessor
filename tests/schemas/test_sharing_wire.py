@@ -348,14 +348,20 @@ def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> 
     from src.routers.curation._mounting import curation_scoped_routers, mount_sharing
     from src.routers.curation.sharing import account, link, owner, recipient
 
-    for router in (
-        owner.router,
-        recipient.router,
-        link.router,
-        account.router,
-        account.notifications_router,
-    ):
+    for router in (owner.router, recipient.router, link.router):
         assert not router.routes
+    # lane L-EM's routes: the person's email choices and the unsubscribe of an email
+    assert sorted(
+        (r.path, sorted(r.methods or ()))
+        for router in (account.router, account.notifications_router)
+        for r in router.routes
+        if isinstance(r, APIRoute)
+    ) == [
+        ('/account/notifications', ['GET']),
+        ('/account/notifications', ['PUT']),
+        ('/notifications/unsubscribe/{token}', ['GET']),
+        ('/notifications/unsubscribe/{token}', ['POST']),
+    ]
     # chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)" is the one sharing route so far
     assert [
         (r.path, sorted(r.methods or ()))
