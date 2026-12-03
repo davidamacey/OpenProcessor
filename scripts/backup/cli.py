@@ -25,18 +25,14 @@ import sys
 import time
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy.exc import IntegrityError
-
 from scripts.backup import gateway
 from scripts.lib import api_auth
 from src.clients import task_queue
 from src.clients.restic import CREDENTIAL_VARIABLES, RepositoryMissingError, ResticError
 from src.db.engine import run_with_engine
-from src.db.repos import backup_targets as targets_repo
-from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy
 from src.domain.maintenance import STEPS_TOTAL
-from src.services.backup import maintenance_writer, swap, targets
+from src.services.backup import command_line, maintenance_writer, swap, targets
 from src.services.projects.script_binding import bind_script_actor
 from src.utils import maintenance_state
 
@@ -131,11 +127,9 @@ def _credential_files(name: str) -> list[str]:
 
 
 def _all() -> list[TargetRow]:
-    async def read() -> list[TargetRow]:
-        async with async_session_factory()() as session, deployment_tx(session, _REASON):
-            return await targets_repo.list_all(session)
-
-    return asyncio.run(run_with_engine(read(), gateway.APPLICATION, one_shot=True))
+    return asyncio.run(
+        run_with_engine(command_line.list_targets(), gateway.APPLICATION, one_shot=True)
+    )
 
 
 def _write[T](work: Awaitable[T]) -> T:
@@ -143,16 +137,10 @@ def _write[T](work: Awaitable[T]) -> T:
 
 
 async def _insert(name: str, kind: str, repository: str) -> TargetRow:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        try:
-            return await targets_repo.insert(session, name, kind, repository)
-        except IntegrityError:
-            raise CliError(f'A backup place named {name!r} already exists.') from None
-
-
-async def _delete(name: str) -> bool:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        return await targets_repo.delete_by_name(session, name)
+    try:
+        return await command_line.add_target(name, kind, repository)
+    except command_line.TargetNameTakenError:
+        raise CliError(f'A backup place named {name!r} already exists.') from None
 
 
 def _open_or_create(row: TargetRow, *, create: bool) -> str:
@@ -214,7 +202,7 @@ def cmd_target_add(args: argparse.Namespace) -> int:
     try:
         outcome = _open_or_create(row, create=args.create)
     except CliError:
-        _write(_delete(args.name))
+        _write(command_line.remove_target(args.name))
         raise
     say(f'Backup place {args.name} added ({kind}): repository {outcome}.')
     say(
@@ -234,7 +222,7 @@ def cmd_target_list(_args: argparse.Namespace) -> int:
 
 
 def cmd_target_remove(args: argparse.Namespace) -> int:
-    if not _write(_delete(args.name)):
+    if not _write(command_line.remove_target(args.name)):
         raise CliError(f'There is no backup place {args.name!r}.')
     say(
         f'Backup place {args.name} removed from this server. Its repository and its password file '

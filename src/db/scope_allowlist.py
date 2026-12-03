@@ -29,6 +29,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.models.model_export_jobs',  # deployment-wide export jobs (no project) and the models they build
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools
+    'src.services.serving_router',  # which models each Triton server reports ready belongs to no project
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
     'src.services.library.points*',  # loads geo_points, deployment reference data

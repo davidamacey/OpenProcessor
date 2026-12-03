@@ -20,10 +20,9 @@ from scripts.curation._project_worker_utils import curation_api_prefix
 from scripts.lib import api_auth
 from scripts.lib.api_auth_httpx import ApiOnlyAuth
 from src.db.engine import run_with_engine
-from src.db.repos import backup_targets as targets_repo
-from src.db.session import async_session_factory, deployment_tx
+from src.db.session import async_session_factory
 from src.schemas.curation.backup import BackupVerifyRequest
-from src.services.backup import targets, verify
+from src.services.backup import command_line, targets, verify
 from src.services.jobs import status as job_status
 from src.services.projects.script_binding import bind_script_actor
 
@@ -123,8 +122,7 @@ class DirectGateway:
 
     def targets(self) -> list[Target]:
         async def read() -> list[Target]:
-            async with async_session_factory()() as session, deployment_tx(session, _REASON):
-                rows = await targets_repo.list_all(session)
+            rows = await command_line.list_targets()
             return [Target(str(r.target_id), r.name) for r in rows]
 
         return self._run(read())

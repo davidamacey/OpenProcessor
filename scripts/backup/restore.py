@@ -35,10 +35,8 @@ from src.clients.restic import ResticError
 from src.clients.storage.scratch import ScratchFolder
 from src.config.database import DatabaseSettings
 from src.db.engine import run_with_engine
-from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
-from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_words as words
-from src.services.backup import reconcile, restore, swap, targets
+from src.services.backup import command_line, reconcile, restore, swap, targets
 from src.services.projects.script_binding import bind_script_actor
 
 
@@ -90,22 +88,15 @@ def library_is_empty(estimates: Mapping[str, int]) -> bool:
     return estimates.get('photos', 0) <= 0
 
 
-async def _newest_point(target: TargetRow) -> RunRow | None:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        page = await runs_repo.points_page(session, target.target_key, runs_repo.FIRST_AFTER, 1)
-    return page[0] if page else None
-
-
 async def _point(target: TargetRow, wanted: str) -> RunRow:
     if wanted == LATEST:
-        point = await _newest_point(target)
+        point = await command_line.newest_point(target.target_key)
     else:
         try:
             run_id = uuid.UUID(wanted)
         except ValueError:
             raise RestoreRefusedError(f'{wanted!r} is not a restore point id.') from None
-        async with async_session_factory()() as session, deployment_tx(session, _REASON):
-            point = await runs_repo.point(session, target.target_key, run_id)
+        point = await command_line.point(target.target_key, run_id)
     if point is None:
         raise RestoreRefusedError(
             f'The backup place {target.name} holds no restore point {wanted}.'
@@ -119,9 +110,7 @@ async def choose(target_name: str, wanted: str, *, fresh: bool) -> Chosen:
     Raises:
         RestoreRefusedError: no such target or point, or ``fresh`` over a library that holds photos.
     """
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        rows = await targets_repo.list_all(session)
-        estimates = await runs_repo.table_estimates(session) if fresh else {}
+    rows, estimates = await command_line.targets_and_estimates(with_estimates=fresh)
     if fresh and not library_is_empty(estimates):
         raise RestoreRefusedError(words.RESTORE_FRESH_NOT_EMPTY)
     target = next((t for t in rows if t.name == target_name), None)
