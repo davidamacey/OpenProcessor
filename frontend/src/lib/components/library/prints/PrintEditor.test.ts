@@ -89,6 +89,8 @@ const doc = (over: Partial<PrintDocument> = {}): PrintDocument =>
     revision: 4,
     pages: [page('cover', 'single'), page('a', 'left'), page('b', 'right')],
     warnings: [],
+    warnings_total: 0,
+    warnings_note: null,
     output: null,
     ...over,
   }) as unknown as PrintDocument;
@@ -115,6 +117,27 @@ function viewWidth(width: number): void {
 }
 
 describe('PrintEditor', () => {
+  it('shows the served sentence when the document lists only its first warnings', async () => {
+    api.getPrint.mockResolvedValue(
+      doc({
+        warnings_total: 1638,
+        warnings_note: 'Showing the first 1,000 of 1,638 notes.',
+      }),
+    );
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    expect(q('warnings-note')!.textContent).toContain(
+      'Showing the first 1,000 of 1,638 notes.',
+    );
+  });
+
+  it('shows no note when the document lists all its warnings', async () => {
+    api.getPrint.mockResolvedValue(doc());
+    mountUi(PrintEditor, { printId: 'p1' });
+    await settle();
+    expect(q('warnings-note')).toBeNull();
+  });
+
   it('jumps to the page and photo an export link names', async () => {
     api.getPrint.mockResolvedValue(doc());
     mountUi(PrintEditor, { printId: 'p1' });

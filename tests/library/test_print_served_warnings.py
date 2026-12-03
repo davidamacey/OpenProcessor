@@ -56,6 +56,7 @@ def test_a_document_with_more_warnings_than_the_bound_serves_the_first_ones_and_
     assert isinstance(document, PrintDocument)
     assert len(document.warnings) == MAX_WARNINGS
     assert document.warnings_total == WARNINGS
+    assert document.warnings_note == 'Showing the first 1,000 of 1,638 notes.'
     assert document.warnings[0].page_id == 'page-0000'
     assert document.warnings[-1].page_id == f'page-{MAX_WARNINGS - 1:04d}'
 
@@ -63,6 +64,7 @@ def test_a_document_with_more_warnings_than_the_bound_serves_the_first_ones_and_
 def test_a_document_inside_the_bound_serves_all_and_the_same_count() -> None:
     document = served.served_document(_row(3), _standing(), None)
     assert len(document.warnings) == document.warnings_total == 3
+    assert document.warnings_note is None
 
 
 def _report(slots: int) -> dict[str, Any]:
@@ -99,3 +101,10 @@ def test_an_output_serves_the_count_of_its_report_and_the_old_report_its_own_len
     assert (len(out), total) == (MAX_WARNINGS, WARNINGS)
     out, total = served.output_warnings(_report(5))
     assert (len(out), total) == (5, 5)
+
+
+def test_a_capped_output_says_so_and_a_whole_one_does_not() -> None:
+    report = {**_report(MAX_WARNINGS), 'warnings_total': WARNINGS}
+    note = served.warnings_note(len(served.output_warnings(report)[0]), WARNINGS)
+    assert note == 'Showing the first 1,000 of 1,638 notes.'
+    assert served.warnings_note(5, 5) is None

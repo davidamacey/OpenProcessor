@@ -576,6 +576,7 @@ class PrintOutput(LibraryResponse):
         page_count=24,
         warnings=[sample(PrintWarning)],
         warnings_total=1,
+        warnings_note=None,
         file_url=f'{_LIB}/prints/{PRINT_ID}/output/file',
         created_at='2026-12-04T10:15:00Z',
     )
@@ -599,6 +600,10 @@ class PrintOutput(LibraryResponse):
         ge=0,
         description='How many warnings the export had; `warnings` holds the first ones when it had more '
         f'than {MAX_WARNINGS}.',
+    )
+    warnings_note: str | None = Field(
+        description='The served sentence to show under the list when `warnings` holds only the first ones; '
+        'null when it holds them all.'
     )
     file_url: str | None = Field(description='Null until `done`, and once the file is swept.')
     created_at: str
@@ -768,6 +773,7 @@ DOCUMENT_EXAMPLE: dict[str, Any] = {
         }
     ],
     'warnings_total': 1,
+    'warnings_note': None,
     'output': None,
 }
 
@@ -792,6 +798,10 @@ class PrintDocument(LibraryResponse):
         ge=0,
         description='How many warnings the document has; `warnings` holds the first ones when it has more '
         f'than {MAX_WARNINGS}. Each slot still carries its own resolution level.',
+    )
+    warnings_note: str | None = Field(
+        description='The served sentence to show with the warnings when `warnings` holds only the first ones; '
+        'null when it holds them all.'
     )
     output: PrintOutput | None = Field(
         description='The newest output; null before the first export.'

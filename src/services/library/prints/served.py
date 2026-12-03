@@ -117,6 +117,11 @@ def served_page(page: Mapping[str, Any], standing: Standing) -> PrintPage:
     )
 
 
+def warnings_note(shown: int, total: int) -> str | None:
+    """The served sentence for a warnings list cut at the bound, else ``None``."""
+    return print_words.warnings_capped(shown, total) if total > shown else None
+
+
 def served_warnings(
     layout: Mapping[str, Any], pages: list[PrintPage]
 ) -> tuple[list[PrintWarning], int]:
@@ -186,6 +191,7 @@ def served_output(
             'page_count': row.page_count,
             'warnings': [w.model_dump() for w in warnings],
             'warnings_total': warnings_total,
+            'warnings_note': warnings_note(len(warnings), warnings_total),
             'file_url': f'{base}/library/prints/{print_id}/output/file'
             if status == 'done'
             else None,
@@ -220,6 +226,7 @@ def served_document(
             'pages': [p.model_dump() for p in pages],
             'warnings': [w.model_dump() for w in warnings],
             'warnings_total': warnings_total,
+            'warnings_note': warnings_note(len(warnings), warnings_total),
             'output': (
                 None
                 if output is None

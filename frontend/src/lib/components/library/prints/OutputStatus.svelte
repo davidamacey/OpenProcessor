@@ -54,6 +54,11 @@
     {#each output.warnings as warning (warning.code + (warning.page_id ?? '') + (warning.slot_id ?? ''))}
       <p class="text-meta text-fg-2">{warning.sentence}</p>
     {/each}
+    {#if output.warnings_note}
+      <p class="text-meta text-fg-2" data-testid="export-warnings-note">
+        {output.warnings_note}
+      </p>
+    {/if}
     {#if stale}
       <p class="mt-2 text-body text-warn-text" data-testid="export-stale">
         This file was made before your last change. Export again to get the latest pages.

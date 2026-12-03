@@ -267,6 +267,11 @@ def stale_slots(pages: Sequence[int]) -> str:
     return f'Photos on {word} {where} can no longer be printed. Swap them first, then export again.'
 
 
+def warnings_capped(shown: int, total: int) -> str:
+    """The sentence under a warnings list that holds only the first ones."""
+    return f'Showing the first {shown:,} of {total:,} notes.'
+
+
 def too_large(pages: int, images: int, max_pages: int, max_images: int) -> str:
     """The refusal ``print_too_large``: more pages or pictures than one file can hold."""
     parts = []
