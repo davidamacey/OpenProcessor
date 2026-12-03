@@ -1060,3 +1060,21 @@ def test_the_store_root_the_kit_reads_is_where_the_compose_file_mounts_the_store
             if isinstance(v, str) and v.startswith('openprocessor-store:')
         }
         assert wire.STORE_ROOT_IN_STACK in mounted, service
+
+
+def test_roundtrip_stops_the_api_before_the_offline_restore_the_cli_refuses_while_it_answers(
+    tmp_path: Path,
+) -> None:
+    world = World()
+    rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
+
+    def at(match: Callable[[list[str]], bool]) -> int:
+        return next(i for i, c in enumerate(world.calls) if match(c))
+
+    def compose_verb(call: list[str], *verb: str) -> bool:
+        return call[:3] == ['docker', 'compose', '-p'] and call[4 : 4 + len(verb)] == list(verb)
+
+    up = at(lambda c: compose_verb(c, 'up'))
+    stop = at(lambda c: compose_verb(c, 'stop', wire.API_SERVICE))
+    restore = at(lambda c: c[0] == 'env' and 'restore' in c)
+    assert up < stop < restore

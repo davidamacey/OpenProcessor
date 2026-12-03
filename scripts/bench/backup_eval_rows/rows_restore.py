@@ -43,6 +43,8 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
     for name in ctx.selected:
         ctx.stack.down_with_volumes()
         ctx.stack.up()
+        # `backup restore --offline` is refused while the API answers (scripts/lib/cli_backup.sh)
+        ctx.stack.compose('stop', wire.API_SERVICE)
         ctx.stack.cli(
             'backup', 'restore', 'latest', '--offline', '--fresh', '--target', name, '--yes',
             timeout=ctx.options.restore_seconds,
