@@ -1,0 +1,119 @@
+"""The objects of a video (lane L-VOB, chapter 14): the page's classes with their spans, the Objects filter
+that lists videos beside photos, the facet that counts a video once per class.
+
+The offline groups run anywhere; the groups marked ``db`` need PostgreSQL and run at the stage 2 wave.
+A class is a name (the registry's spelling), never an index.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from _video_fakes import IMAGE_ID, World, install
+
+from src.db.repos.video_object_reads import ObjectTrack
+from src.domain import video_words
+from src.schemas.curation.library_video import VideoDetail
+from src.schemas.curation.library_video_analysis import MAX_OBJECTS_PER_VIDEO, MAX_SPANS_PER_VIDEO
+from src.services.library.video.detail import read_video_detail
+from src.services.library.video.objects import objects_of
+
+
+PROJECT = uuid.uuid4()
+
+
+def _track(no: int, name: str, start: float, end: float) -> ObjectTrack:
+    return ObjectTrack(501, no, name, start, end, start, 0.9)
+
+
+# --- the words and the field -------------------------------------------------------------------------
+
+
+def test_the_object_words_say_the_class_and_how_often() -> None:
+    assert video_words.object_words('dog', 3) == 'A dog, seen 3 times.'
+    assert video_words.object_words('dog', 1) == 'A dog, seen once.'
+    assert video_words.object_words('owl', 2) == 'An owl, seen 2 times.'
+    assert video_words.span_words(12.0, 20.4) == '0:12 to 0:20'
+
+
+def test_the_classes_are_most_seen_first_then_by_name_and_the_spans_in_time_order() -> None:
+    found = objects_of(
+        [
+            _track(1, 'car', 5.0, 9.0),
+            _track(2, 'dog', 8.0, 12.0),
+            _track(3, 'dog', 1.0, 4.0),
+            _track(4, 'bike', 0.0, 2.0),
+        ]
+    )
+    assert [o.class_name for o in found] == ['dog', 'bike', 'car']
+    assert found[0].words == 'A dog, seen 2 times.'
+    assert [(s.start_s, s.end_s, s.words) for s in found[0].spans] == [
+        (1.0, 4.0, '0:01 to 0:04'),
+        (8.0, 12.0, '0:08 to 0:12'),
+    ]
+
+
+def test_a_track_seen_in_one_frame_still_serves_a_span_that_ends_after_it_starts() -> None:
+    (only,) = objects_of([_track(1, 'dog', 20.0, 20.0)])
+    assert only.spans[0].end_s > only.spans[0].start_s
+
+
+def test_the_field_is_bounded_to_fifty_classes_and_two_hundred_spans() -> None:
+    many = objects_of([_track(i, f'class{i:03d}', float(i), i + 1.0) for i in range(80)])
+    assert len(many) == MAX_OBJECTS_PER_VIDEO
+    one = objects_of([_track(i, 'dog', float(i), i + 1.0) for i in range(300)])
+    assert len(one[0].spans) == MAX_SPANS_PER_VIDEO
+    assert one[0].words == 'A dog, seen 300 times.'
+
+
+def test_the_objects_hold_names_and_never_an_integer_class() -> None:
+    (found,) = objects_of([_track(1, 'dog', 1.0, 2.0)])
+    dumped = found.model_dump()
+    assert isinstance(dumped['class_name'], str)
+    assert set(dumped) == {'class_name', 'words', 'spans'}
+    assert not any(isinstance(v, int) and not isinstance(v, bool) for v in dumped.values())
+
+
+# --- the detail ----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> World:
+    return install(monkeypatch, World())
+
+
+async def _detail() -> VideoDetail:
+    found = await read_video_detail(None, PROJECT, IMAGE_ID, transcode_on=True)  # type: ignore[arg-type]
+    assert found is not None
+    return found
+
+
+@pytest.mark.asyncio
+async def test_the_detail_serves_the_objects_of_the_video(world: World) -> None:
+    world.object_tracks = [_track(1, 'dog', 1.0, 4.0), _track(2, 'dog', 8.0, 12.0)]
+    got = await _detail()
+    assert [o.class_name for o in got.objects] == ['dog']
+    assert got.objects[0].words == 'A dog, seen 2 times.'
+    VideoDetail.model_validate(got.model_dump())
+
+
+@pytest.mark.asyncio
+async def test_an_unanalysed_video_serves_no_objects_and_its_analysis_words_say_why(
+    world: World,
+) -> None:
+    got = await _detail()
+    assert got.objects == []
+    assert got.analysis is not None
+    assert got.analysis.words == 'Waiting to be analysed.'
+
+
+@pytest.mark.asyncio
+async def test_a_video_the_view_leaves_out_serves_no_objects_and_reads_no_tracks(
+    world: World,
+) -> None:
+    world.object_tracks = [_track(1, 'dog', 1.0, 4.0)]
+    world.in_view = False
+    assert (await _detail()).objects == []
+    assert 'objects' not in world.calls

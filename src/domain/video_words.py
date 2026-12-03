@@ -125,3 +125,15 @@ def backlog_words(done: int, total: int, eta_s: int | None) -> str:
     """``1,240 of 9,800 videos, about 6 hours left``: the jobs page's line for the analysis backlog."""
     line = f'{done:,} of {total:,} video{"" if total == 1 else "s"}'
     return line if eta_s is None else f'{line}, about {time_left_words(eta_s)} left'
+
+
+def span_words(start_s: float, end_s: float) -> str:
+    """A stretch of a video as clock words: ``0:12 to 0:20``."""
+    return f'{format_duration(start_s)} to {format_duration(end_s)}'
+
+
+def object_words(class_name: str, seen: int) -> str:
+    """What one class of object in a video says: ``A dog, seen once.``, ``An owl, seen 3 times.``"""
+    article = 'An' if class_name[:1].lower() in 'aeiou' else 'A'
+    count = 'once' if seen == 1 else f'{seen} times'
+    return f'{article} {class_name}, seen {count}.'

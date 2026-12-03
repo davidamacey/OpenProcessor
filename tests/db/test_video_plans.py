@@ -693,3 +693,37 @@ def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(wor
     assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
     assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, _own(reads.VIDEOS_AMONG_SQL), 'photos', 'pk_photos')
+
+
+def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(world) -> None:
+    """V27: the moments of an object search: ``project_id``, the class names and the keys by
+    ``ix_video_object_tracks_class``, never a scan of the tracks."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'names': ['car', 'dog'],
+        'keys': params['videos'],
+        'cap': reads.SPANS_MAX,
+    }
+    assert_plan(
+        conn, bound, named(reads.SPANS_SQL), 'video_object_tracks', 'ix_video_object_tracks_class'
+    )
+
+
+def test_v28_the_tracks_of_a_video_page_are_read_by_the_primary_key(world) -> None:
+    """V28: one video's tracks for its page, by ``pk_video_object_tracks`` under the project predicate."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'photo': params['video'],
+        'cap': reads.TRACKS_MAX,
+    }
+    assert_plan(
+        conn, bound, _own(reads.TRACKS_SQL), 'video_object_tracks', 'pk_video_object_tracks'
+    )

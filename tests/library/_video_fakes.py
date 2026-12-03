@@ -20,6 +20,7 @@ IMAGE_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
 def video_row(**over: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         'video_key': 1,
+        'photo_key': 501,
         'image_id': IMAGE_ID,
         'path': 'source/phone/IMG_0001.MOV',
         'source_state': 'present',
@@ -92,14 +93,22 @@ class World:
     covering: list[dict[str, Any]] = field(default_factory=list)
     points: list[dict[str, Any]] = field(default_factory=list)
     policy: str = 'store'
+    object_tracks: list[Any] = field(default_factory=list)
+    """The ``ObjectTrack`` rows of the video's tracker."""
+    in_view: bool = True
+    """Whether the library's view keeps the video (a hide rule or the locked folder leaves it out)."""
     calls: list[str] = field(default_factory=list)
     point_args: dict[str, Any] = field(default_factory=dict)
 
 
 def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     """Replace the reads of the detail and track services by ``world``."""
-    from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
-    from src.services.library.video import detail, track
+    from src.db.repos import (
+        library_video_reads as reads,
+        video_dispatch_reads as dispatch_reads,
+        video_object_reads,
+    )
+    from src.services.library.video import detail, objects, track
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         world.calls.append('video')
@@ -125,6 +134,16 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     async def analysis_row(*_a: Any) -> Any:
         return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
 
+    async def visible_photo_keys(_session: Any, _project: Any, keys: Any) -> list[int]:
+        world.calls.append('view')
+        return list(keys) if world.in_view else []
+
+    async def tracks_of_video(*_a: Any) -> list[Any]:
+        world.calls.append('objects')
+        return world.object_tracks
+
+    monkeypatch.setattr(objects, 'visible_photo_keys', visible_photo_keys)
+    monkeypatch.setattr(video_object_reads, 'tracks_of_video', tracks_of_video)
     monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
