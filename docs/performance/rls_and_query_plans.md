@@ -62,7 +62,8 @@ The estimate also changes. The inflated cost can cross the JIT thresholds (next 
   subquery with a `LIMIT`, which is not flattened) or bind them as parameters, and compare plain columns
   (`now() - interval` holds no column and is fine). A row comparison keyset `(a, b) > (:a, :b)` is checked
   operator by operator: on PostgreSQL 18 the ordering of `bigint`, `integer`, `timestamp`, `timestamptz`, `date`,
-  `uuid`, `real`, `boolean`, `text` and `xid8` is leakproof and that of `numeric` is not. Its estimate is the other
+  `uuid`, `real`, `double precision`, `boolean`, `text` and `xid8` is leakproof and that of `numeric` is not (an
+  album's `position` is `double precision` for that reason: a page after a cursor is an index range). Its estimate is the other
   risk: a comparison over more columns than the index holds was estimated at one row, and the planner chose a
   sequential scan of the whole table under a `LIMIT` (the clean-up page after a cursor). Write the page after a
   cursor as `a >= :a AND (a > :a OR b > :b)` over the index's own columns. The ratchet

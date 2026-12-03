@@ -14,7 +14,7 @@ A qual that is not becomes a filter over a scan. Two shapes did that in this tre
 * A row comparison keyset ``(a, b) > (:a, :b)``: the planner checks the comparison operator of each
   column pair, so it is an index condition only if every column's type has leakproof ordering
   operators. On PostgreSQL 18 ``bigint``, ``integer``, ``timestamp``, ``timestamptz``, ``date``,
-  ``uuid``, ``real``, ``boolean``, ``text`` and ``xid8`` do, ``numeric`` does not
+  ``uuid``, ``real``, ``double precision``, ``boolean``, ``text`` and ``xid8`` do, ``numeric`` does not
   (``tests/db/test_leakproof_operators.py`` reads the catalog). A keyset over more columns than the
   index holds can also be estimated at a single row, which turns a ``LIMIT`` page into a scan of
   the table (the clean-up page after a cursor). Write a page after a cursor as

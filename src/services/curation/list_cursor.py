@@ -13,8 +13,8 @@ from __future__ import annotations
 import base64
 import binascii
 import datetime as dt
-import decimal
 import json
+import math
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.keyset import CursorState, Segment, SortSpec, ValueKind, column_label
@@ -37,8 +37,6 @@ def encode_value(kind: ValueKind, value: Any) -> Any:
         return value.isoformat(timespec='microseconds')
     if kind == 'uuid':
         return to_wire(value)
-    if kind == 'numeric':
-        return str(value)
     return value
 
 
@@ -71,15 +69,15 @@ def decode_value(kind: ValueKind, raw: Any) -> Any:
             return to_uuid(raw)
         if kind == 'real':
             return float(raw)
-        if kind == 'numeric' and isinstance(raw, str):
-            number = decimal.Decimal(raw)
-            if number.is_finite():
+        if kind == 'double' and isinstance(raw, int | float) and not isinstance(raw, bool):
+            number = float(raw)
+            if math.isfinite(number):
                 return number
         elif kind in _SCALARS and _SCALARS[kind](raw):
             return raw
     except CursorError:
         raise
-    except (TypeError, ValueError, WireIdError, decimal.InvalidOperation) as exc:
+    except (TypeError, ValueError, WireIdError) as exc:
         msg = 'cursor value is not one this route served'
         raise CursorError(msg) from exc
     msg = 'cursor value is not one this route served'

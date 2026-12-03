@@ -1,6 +1,7 @@
 """Where photos go in an album's own order: a position between two neighbours, or a renumbering.
 
-A member's position is a float in the claim (``MemberChange``) and a ``numeric`` in ``membership_state``.
+A member's position is a float in the claim (``MemberChange``) and a ``double precision`` in ``membership_state``
+(a type whose ordering is leakproof, so a page after a cursor is an index range under row-level security).
 A move writes one position between the new neighbours (fractional indexing: Figma, "Realtime editing of
 ordered sequences"). Halving one gap again and again uses a float up after about fifty moves into the same
 place, and Figma's own answer to that is arbitrary-precision keys. Here the gap is opened instead, as
@@ -13,7 +14,6 @@ undo, and it costs at most one claim per member of the album.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 class Placement:
     """Where the moved photos go: the open interval between two positions (``None``: no bound)."""
 
-    low: Decimal | None
-    high: Decimal | None
+    low: float | None
+    high: float | None
 
 
 def positions_between(placement: Placement, count: int) -> list[float]:
@@ -41,16 +41,15 @@ def positions_between(placement: Placement, count: int) -> list[float]:
         ValueError: the interval is too narrow for a float to tell the positions apart.
     """
     low, high = placement.low, placement.high
-    if low is None and high is None:
-        return [float(i + 1) for i in range(count)]
-    if high is None:
-        return [float(low + i + 1) for i in range(count)]  # type: ignore[operator]
     if low is None:
-        return [float(high - count + i) for i in range(count)]
-    lo, hi = float(low), float(high)
-    step = (hi - lo) / (count + 1)
-    found = [lo + step * (i + 1) for i in range(count)]
-    if not lo < found[0] or not all(a < b for a, b in pairwise(found)) or not found[-1] < hi:
+        if high is None:
+            return [float(i + 1) for i in range(count)]
+        return [high - count + i for i in range(count)]
+    if high is None:
+        return [low + i + 1 for i in range(count)]
+    step = (high - low) / (count + 1)
+    found = [low + step * (i + 1) for i in range(count)]
+    if not low < found[0] or not all(a < b for a, b in pairwise(found)) or not found[-1] < high:
         msg = 'the space between these photos is used up'
         raise ValueError(msg)
     return found
@@ -72,7 +71,7 @@ async def placement_of(
 
 
 def renumbered(
-    order: Sequence[tuple[int, Decimal]], moved: Sequence[int], anchor: int | None
+    order: Sequence[tuple[int, float]], moved: Sequence[int], anchor: int | None
 ) -> dict[int, float]:
     """The new position of every photo whose position changes when ``moved`` (in the asked order) goes
     after ``anchor`` (``None``: to the front) in ``order``, the album's positioned members in their
@@ -84,7 +83,7 @@ def renumbered(
     at = rest.index(anchor) + 1 if anchor in rest else (0 if anchor is None else len(rest))
     final = [*rest[:at], *moved, *rest[at:]]
     old = dict(order)
-    return {key: float(i + 1) for i, key in enumerate(final) if old.get(key) != Decimal(i + 1)}
+    return {key: float(i + 1) for i, key in enumerate(final) if old.get(key) != i + 1}
 
 
 async def renumbering(

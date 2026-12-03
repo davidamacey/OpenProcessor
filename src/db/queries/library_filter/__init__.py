@@ -248,7 +248,7 @@ ORDERS: dict[str, Order] = {
     'album_position': Order(
         sort_spec(
             'album_position',
-            [SortKey('m.position', 'numeric', 'asc', nullable=True)],
+            [SortKey('m.position', 'double', 'asc', nullable=True)],
             tiebreak='m.subject_key',
             tiebreak_kind='bigint',
         ),

@@ -5,13 +5,16 @@ Every statement is captured from the code that runs it (``query.page_keys`` and 
 repository), then explained as the owner role with the planner at its defaults: the plan must name the
 index of the statement (``a|b``: either) and hold no sequential scan of a large table. An album page in the
 person's order must walk ``ix_membership_state_position`` with no sort node: the album is large, so a
-bounded in-memory sort is not an option. The album list walks ``ix_entity_state_list``.
+bounded in-memory sort is not an option. A page after a cursor deep in the album must hold the cursor as an
+index condition (the range starts at the cursor), not as a filter over the album read from its first
+member: that needs every operator of the keyset to be leakproof under row-level security
+(``tests/db/test_leakproof_operators.py``). The album list walks ``ix_entity_state_list``.
 """
 
 from __future__ import annotations
 
 import json
-from decimal import Decimal
+import re
 from typing import Any
 
 import _library_query_seed as seed
@@ -24,6 +27,7 @@ from sqlalchemy.engine import Engine
 from src.db.repos import library_albums as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
+from src.services.curation.list_cursor import cursor_for_row
 from src.services.library import query
 
 
@@ -31,6 +35,8 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('boun
 
 LARGE = {'photos', 'photo_state', 'membership_state', 'entity_state'}
 ALBUM_MEMBERS = 40_000
+DEEP = 36_000
+"""How many members precede the cursor of the deep page (nine tenths of the album)."""
 
 
 @pytest.fixture(scope='module')
@@ -50,7 +56,7 @@ def library(pg):
         conn.execute(
             'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, '
             "position) SELECT %s, project_id, 'photo', photo_key, 'human', "
-            '(random() * 1000000)::numeric FROM photo_state WHERE project_id = %s '
+            'random() * 1000000 FROM photo_state WHERE project_id = %s '
             'ORDER BY photo_key LIMIT %s',
             (album, project, ALBUM_MEMBERS),
         )
@@ -69,10 +75,37 @@ def _nodes(plan: dict[str, Any]):
         yield from _nodes(child)
 
 
+def _range_problems(name: str, nodes: list[dict[str, Any]], index: str, column: str) -> list[str]:
+    """The scans of ``index`` whose cursor comparison on ``column`` is not an index condition: a
+    comparison in the filter reads the album from its first member and drops the rows before the cursor
+    (the ``IS NOT NULL`` of the statement is no range)."""
+    problems = []
+    for n in nodes:
+        if n.get('Index Name') != index:
+            continue
+        cond = re.sub(rf'\(?"?{column}"? IS NOT NULL\)?', '', n.get('Index Cond', ''))
+        if column not in cond or column in n.get('Filter', ''):
+            problems.append(
+                f'{name}: the comparison on {column} is not an index condition of {index} '
+                f'(cond {n.get("Index Cond")!r}, filter {n.get("Filter")!r})'
+            )
+    return problems
+
+
 def _check(
-    conn: Any, name: str, index: str, statement: str, params: Any, *, sorts: bool
+    conn: Any,
+    project: Any,
+    name: str,
+    index: str,
+    statement: str,
+    params: Any,
+    *,
+    sorts: bool,
+    ranged: str | None,
 ) -> list[str]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = app_explain(
+        conn, 'EXPLAIN (FORMAT JSON) ' + statement, params, project=project
+    ).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     used = {n.get('Index Name') for n in nodes}
@@ -86,6 +119,8 @@ def _check(
     ]
     if not sorts:
         problems += [f'{name}: the plan sorts' for n in nodes if n['Node Type'] == 'Sort']
+    if ranged is not None:
+        problems += _range_problems(name, nodes, index, ranged)
     return problems
 
 
@@ -101,14 +136,17 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
             captured.append((label['name'], statement, parameters))
 
     event.listen(Engine, 'before_cursor_execute', capture)
-    expected: dict[str, tuple[str, bool]] = {}
+    expected: dict[str, tuple[str, bool, str | None]] = {}
 
     # ``sorts=True``: the album list re-sorts the 51 rows its limited inner query read from the index; a date
     # order over an album's photos is a top-N over the album's own members (the planner reads them by the
     # primary key of ``membership_state``), so its cost follows the album's size, never the library's.
-    async def step(name: str, index: str, call: Any, *, sorts: bool = False) -> Any:
+    # ``ranged``: a column the plan must hold in the index condition of the named index.
+    async def step(
+        name: str, index: str, call: Any, *, sorts: bool = False, ranged: str | None = None
+    ) -> Any:
         label['name'] = name
-        expected[name] = (index, sorts)
+        expected[name] = (index, sorts, ranged)
         return await call
 
     try:
@@ -124,6 +162,21 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
                 'album page after a cursor',
                 'ix_membership_state_position',
                 query.page_keys(session, scope, by_hand, cursor=first.next_cursor, limit=200),
+            )
+            deep = conn.execute(
+                'SELECT position, subject_key FROM membership_state WHERE entity_key = %s '
+                "AND subject_kind = 'photo' ORDER BY position, subject_key OFFSET %s LIMIT 1",
+                (album, DEEP),
+            ).fetchone()
+            assert deep is not None
+            deep_cursor = cursor_for_row(
+                query.build(scope, by_hand).sort, {'k0': deep[0], 'k1': deep[1]}
+            )
+            await step(
+                'album page after a cursor deep in the album',
+                'ix_membership_state_position',
+                query.page_keys(session, scope, by_hand, cursor=deep_cursor, limit=200),
+                ranged='position',
             )
             members = LibraryFilterSpec(album=album_id)
             await step(
@@ -185,7 +238,7 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
             await step(
                 'position after',
                 'ix_membership_state_position',
-                repo.position_after(session, album, Decimal(500000), 7, [1, 2, 3]),
+                repo.position_after(session, album, 500000.0, 7, [1, 2, 3]),
             )
             await step(
                 'the album in order for a renumbering',
@@ -202,6 +255,8 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
     ]
     for name, statement, parameters in captured:
         if name in expected:
-            index, sorts = expected[name]
-            problems += _check(conn, name, index, statement, parameters, sorts=sorts)
+            index, sorts, ranged = expected[name]
+            problems += _check(
+                conn, project, name, index, statement, parameters, sorts=sorts, ranged=ranged
+            )
     assert problems == []

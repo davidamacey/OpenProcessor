@@ -17,7 +17,6 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
-    Numeric,
     SmallInteger,
     UniqueConstraint,
     func,
@@ -180,7 +179,7 @@ class MembershipState(Base):
     subject_kind: Mapped[str] = mapped_column(primary_key=True)
     subject_key: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     source: Mapped[str]
-    position: Mapped[float | None] = mapped_column(Numeric())
+    position: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     weight: Mapped[float | None] = mapped_column(REAL)
 
 

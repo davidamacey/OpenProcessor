@@ -21,7 +21,6 @@ from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
-    import decimal
     import uuid
     from collections.abc import Mapping, Sequence
 
@@ -271,7 +270,7 @@ async def album_total(
 
 async def member_positions(
     session: AsyncSession, album: int, photo_keys: Sequence[int]
-) -> dict[int, decimal.Decimal | None]:
+) -> dict[int, float | None]:
     """The photos among ``photo_keys`` a person put in the album, with their positions (the primary
     key of ``membership_state``)."""
     wanted = sorted(set(photo_keys))
@@ -290,7 +289,7 @@ async def member_keys_after(session: AsyncSession, album: int, after: int, limit
 
 async def end_position(
     session: AsyncSession, album: int, end: str, moved: Sequence[int] = ()
-) -> decimal.Decimal | None:
+) -> float | None:
     """The position of the album's ``first`` or ``last`` member in the person's order, leaving out the
     photos ``moved``; ``None`` when no other member has one."""
     row = await session.execute(_ENDS[end], {'album': album, 'moved': sorted(set(moved))})
@@ -300,10 +299,10 @@ async def end_position(
 async def position_after(
     session: AsyncSession,
     album: int,
-    position: decimal.Decimal,
+    position: float,
     photo_key: int,
     moved: Sequence[int],
-) -> decimal.Decimal | None:
+) -> float | None:
     """The position of the first member after ``(position, photo_key)`` in the person's order,
     leaving out the photos ``moved``; ``None`` when it is the last."""
     row = await session.execute(
@@ -313,7 +312,7 @@ async def position_after(
     return row.scalar_one_or_none()
 
 
-async def members_in_order(session: AsyncSession, album: int) -> list[tuple[int, decimal.Decimal]]:
+async def members_in_order(session: AsyncSession, album: int) -> list[tuple[int, float]]:
     """Every member of the album that has a position, as ``(photo key, position)`` in the person's
     order. The whole album: only a renumbering reads it (one statement, ints only)."""
     rows = await session.execute(_IN_ORDER, {'album': album})

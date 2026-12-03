@@ -13,6 +13,7 @@ chapter 2's ``vector_index.search`` (its own plan tests).
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -26,11 +27,20 @@ from src.db.repos import exclusion_review as review, exclusion_sweep as sweep
 
 pytestmark = pytest.mark.db
 
-_PROBED = ('faces', 'face_state', 'exclusion_candidates', 'exclusion_audit', 'claims')
+_PROBED = (
+    'faces',
+    'face_state',
+    'photo_state',
+    'exclusion_candidates',
+    'exclusion_audit',
+    'claims',
+)
 _RULE = 910_000_001
 _STATES = ['assigned', 'confirmed']
 AUDITS = 3_000
 """Audit rows of the rule: one for every sweep it has had, so the history is long."""
+CROWD_FACES = 50_000
+"""Faces of the person whose photos the context probe looks for in the crowded case."""
 OTHER_DECISIONS = 50_000
 """Decisions of other persons beside the rule's person: the claims table is not the person's alone."""
 
@@ -45,8 +55,8 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
      _psycopg(sweep._SEEDS), {'limit': 201}),
     ('the prototype faces of a person', 'pk_entity_edges|entity_edges_pkey',
      _psycopg(sweep._PROTOTYPES), {'limit': 200}),
-    # a person with few faces: the planner starts from the person's faces (the person index) and tests
-    # each against the page's photos; with many it probes the capture-time range. Both are indexed.
+    # a person with few faces: the planner may start from the person's faces (the person index) and
+    # test each against the photo; the many-faces case below pins the capture-time range
     ('the photos with the person close by in time',
      'ix_photo_state_taken|ix_face_state_person_entity_key',
      _psycopg(sweep._CONTEXT_LINKED), {'window': 600}),
@@ -151,3 +161,57 @@ def test_each_sweep_statement_uses_its_index_and_never_scans_a_probed_table(
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in _PROBED:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
+
+
+@pytest.fixture(scope='module')
+def crowded(planner):
+    """The library's second person with ``CROWD_FACES`` own faces: half of the library's faces."""
+    conn, base = planner
+    person = conn.execute(
+        "SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'person' "
+        'ORDER BY entity_key OFFSET 1 LIMIT 1',
+        (base['p'],),
+    ).fetchone()[0]
+    conn.execute(
+        "UPDATE face_state SET person_entity_key = %s, person_state = 'assigned' WHERE face_key IN ("
+        'SELECT face_key FROM face_state WHERE project_id = %s ORDER BY face_key LIMIT %s)',
+        (person, base['p'], CROWD_FACES),
+    )
+    conn.execute('ANALYZE face_state')
+    return conn, {**base, 'person': person}
+
+
+def _nodes(plan: dict[str, Any]):
+    yield plan
+    for child in plan.get('Plans', []):
+        yield from _nodes(child)
+
+
+def test_a_person_with_many_faces_is_found_by_the_capture_time_range(crowded) -> None:
+    """As an ``EXISTS`` the statement let the planner start from the person's own faces
+    (``ix_face_state_person_entity_key``) and match them against the page's photos: cheap for a person
+    with few faces, a read of ``faces`` and ``photo_state`` whole for one with tens of thousands. The
+    probe must be per photo of the page whatever the person's size: ``taken_local`` an index condition of
+    ``ix_photo_state_taken`` (the window's bounds are two plain columns, not interval arithmetic over a
+    column, which is not leakproof and would be a filter), and the person's face in a photo found there
+    read by ``ix_faces_photo_key``."""
+    conn, params = crowded
+    rows = app_explain(
+        conn,
+        'EXPLAIN (FORMAT JSON) ' + _psycopg(sweep._CONTEXT_LINKED),
+        params,
+        project=params['p'],
+    ).fetchone()[0]
+    nodes = list(_nodes((rows if isinstance(rows, list) else json.loads(rows))[0]['Plan']))
+    ranges = [n for n in nodes if n.get('Index Name') == 'ix_photo_state_taken']
+    summary = [(n['Node Type'], n.get('Relation Name'), n.get('Index Name')) for n in nodes]
+    assert ranges, f'the capture-time range is not read: {summary}'
+    assert all('taken_local' in n.get('Index Cond', '') for n in ranges), [
+        (n.get('Index Cond'), n.get('Filter')) for n in ranges
+    ]
+    assert any(n.get('Index Name') == 'ix_faces_photo_key' for n in nodes), summary
+    assert not any(n.get('Index Name') == 'ix_face_state_person_entity_key' for n in nodes), summary
+    for table in _PROBED:
+        assert not any(
+            n['Node Type'] == 'Seq Scan' and n.get('Relation Name') == table for n in nodes
+        ), summary

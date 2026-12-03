@@ -23,14 +23,14 @@ if TYPE_CHECKING:
 Direction = Literal['asc', 'desc']
 Segment = Literal['v', 'n']
 ValueKind = Literal[
-    'timestamptz', 'timestamp', 'real', 'numeric', 'bigint', 'uuid', 'text', 'boolean'
+    'timestamptz', 'timestamp', 'real', 'double', 'bigint', 'uuid', 'text', 'boolean'
 ]
 
 _SQL_TYPE: dict[str, str] = {
     'timestamptz': 'timestamptz',
     'timestamp': 'timestamp',
     'real': 'real',
-    'numeric': 'numeric',
+    'double': 'double precision',
     'bigint': 'bigint',
     'uuid': 'uuid',
     'text': 'text',
