@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **A Live photo or Android motion photo whose clip a browser cannot open now plays in every browser.** The clip's stream facts are stored once, when it becomes a member of its photo (a scan, an adopted clip, an Android motion photo, a phone upload), in the new table `motion_clips`; `GET /library/photos/{image_id}/motion/playback` reads them instead of asking ExifTool on every request, and the new `POST` on the same path starts a remux or a transcode of the clip. The copy is a prepared copy keyed by the photo (`video_playables.photo_key` replaces `video_key`), counts against `OP_MEDIA_CACHE_MAX_GB`, is served by the video routes under the still's id, goes with the photo when it is erased, and is made ahead for today's Live photos. Revision `0037` is edited in place (it is unreleased): wipe and re-ingest, or re-create the database.
+
 ### Changed
 
 - **The shortest password is a setting, `OP_PASSWORD_MIN_LENGTH`, 8 to 64 and 8 by default** (it was fixed at 15); a value outside the range refuses the start, and a public install should raise it to 15. The common-password list is optional: with no `src/domain/common_passwords.txt` there is no blocklist and the API logs that once at start, instead of answering 503 `password_list_unavailable` (that code is gone). The gate kits give the people they make one generic password, `OP_TEST_PASSWORD` or `openprocessor-test`.
