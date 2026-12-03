@@ -4,18 +4,16 @@ preparation and every row against a fake API (lane EK12)."""
 from __future__ import annotations
 
 import calendar
-import datetime as dt
 import io
 import json
-import zipfile
 from pathlib import Path
 from typing import Any
 
-import holidays as holidays_lib
 import httpx
+import numpy as np
 import pytest
 from PIL import Image
-from test_print_rules import Plan, _real_font, build
+from test_print_rules import Plan, build
 
 from scripts.bench import (
     _print_eval_geometry as geo,
@@ -30,6 +28,18 @@ from scripts.bench import (
     library_eval_prints as kit,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
+from tests.scripts.prints_eval_fakes import (
+    BOOK_SHOP,
+    PRINTS_LIST_MAX,
+    PROFILE,
+    SHOP,
+    FakePrints,
+    _by_bar,
+    _cut,
+    _kit,
+    _original,
+    needs_font,
+)
 
 
 # ------------------------------------------------------------------ the bars, fixed before any row runs
@@ -126,546 +136,6 @@ def test_ordered_photos_are_a_subsequence_of_the_source() -> None:
     assert rows_book.in_order(['b', 'd'], ['a', 'b', 'c', 'd'])
     assert not rows_book.in_order(['d', 'b'], ['a', 'b', 'c', 'd'])
     assert not rows_book.in_order(['x'], ['a'])
-
-
-# ------------------------------------------------------------------ a fake API for the rows
-
-FONT = _real_font()
-needs_font = pytest.mark.skipif(
-    FONT is None, reason='no TrueType font on this host: pdfium needs one to extract text'
-)
-PROFILE: dict[str, Any] = {
-    'profile_id': 'office', 'title': 'Office', 'description': '', 'kinds': ['book', 'calendar', 'prints', 'collage', 'contact_sheet'], 'standard': 'pdf_x4',
-    'bleed_mm': 3 * 25.4 / 72, 'safe_mm': 5.0, 'gutter_mm': 0.0, 'page_size_ids': ['a4'], 'min_pages': 2,
-    'max_pages': 20, 'page_step': 1, 'cover_pages': 'none', 'first_page_side': 'any',
-    'source_url': None, 'checked_on': None,
-}  # fmt: skip
-SHOP: dict[str, Any] = {
-    **PROFILE, 'profile_id': 'shop', 'title': 'Shop', 'bleed_mm': 0.0, 'safe_mm': 5.0, 'gutter_mm': 6.0,
-    'page_size_ids': ['sq'], 'cover_pages': 'first_last', 'first_page_side': 'right',
-}  # fmt: skip
-BOOK_SHOP: dict[str, Any] = {
-    **SHOP, 'profile_id': 'book_shop', 'title': 'Book shop', 'min_pages': 24, 'max_pages': 100, 'page_step': 2,
-}  # fmt: skip
-PT_MM = (
-    25.4 / 72
-)  # the rules test's builder draws in points: a 210 x 216 pt trim box inside 3 pt of bleed
-PAGE_SIZES = {
-    'a4': {'page_size_id': 'a4', 'title': 'A4', 'width_mm': 210 * PT_MM, 'height_mm': 216 * PT_MM},
-    'sq': {
-        'page_size_id': 'sq',
-        'title': 'Square',
-        'width_mm': 216 * PT_MM,
-        'height_mm': 222 * PT_MM,
-    },
-}
-PRINT_SIZES = [
-    {'print_size_id': '4x6', 'title': '4 x 6 in', 'width_mm': 101.6, 'height_mm': 152.4},
-    {'print_size_id': '5x7', 'title': '5 x 7 in', 'width_mm': 127.0, 'height_mm': 177.8},
-]
-MEMORY = {'title': 'Summer in Lisbon', 'chapters': ['Alfama', 'Belem']}
-
-
-def _birthday_on(birth: dict[str, int], month: int, day: int, year: int) -> bool:
-    """29 February is shown on 28 February in a common year."""
-    if (birth['month'], birth['day']) == (2, 29) and not calendar.isleap(year):
-        return (month, day) == (2, 28)
-    return (birth['month'], birth['day']) == (month, day)
-
-
-def _page(
-    number: int,
-    role: str,
-    texts: list[str],
-    image_ids: tuple[str, ...] = (),
-    crops: dict[str, list[float]] | None = None,
-) -> dict[str, Any]:
-    return {
-        'page_id': f'pg{number}', 'role': role, 'trim_mm': [210.0, 216.0], 'bleed_mm': 1.0, 'safe_mm': 5.0,
-        'gutter_mm': 0.0, 'side': 'single',
-        'texts': [{'text_id': f't{number}_{i}', 'role': role, 'text': t, 'box_mm': [20, 10, 60, 20]} for i, t in enumerate(texts)],
-        'slots': [
-            {'slot_id': f's{number}_{i}', 'image_id': image_id, 'ppi': 300.0, 'ppi_level': 'ok',
-             'box_mm': [8, 30, 66, 68], 'crop': (crops or {}).get(image_id, [0, 0, 1, 1]), 'fit': 'fill',
-             'stale': False}
-            for i, image_id in enumerate(image_ids)
-        ],
-    }  # fmt: skip
-
-
-PRINTS_LIST_MAX = 50  # the maximum of GET {L}/library/prints in contracts/openapi/curation.json
-
-
-class FakePrints:
-    """The routes of INTERFACE section 11 over memory, with real PDFs made by the rules test's builder."""
-
-    def __init__(self, tmp_path: Path, **faults: Any) -> None:
-        self.tmp = tmp_path
-        self.faults = faults
-        self.documents: dict[str, dict[str, Any]] = {}
-        self.pdfs: dict[str, Path] = {}
-        self.created: list[dict[str, Any]] = []
-        self.photos: dict[str, dict[str, Any]] = {
-            f'img{i}': {'file_name': f'IMG_{i:04d}.jpg', 'capture': {'taken_local': f'2025-{i % 12 + 1:02d}-{i // 12 + 1:02d}T10:00:00'}, 'near_dup_group_id': None,
-                        'width': 4000, 'height': 3000, 'faces': []}
-            for i in range(300)
-        }  # fmt: skip
-        self.photos.update(faults.get('photos', {}))
-        for photo in self.photos.values():
-            if faults.get('faces'):
-                photo['faces'] = [{'box': [0.45, 0.45, 0.55, 0.6]}]
-            if 'photo_size' in faults:
-                photo['width'], photo['height'] = faults['photo_size']
-        self.profile_list = faults.get('profiles', [PROFILE])
-        self.country: str | None = 'PT'
-        self.excluded: set[str] = set()
-        self.outputs: dict[str, str] = {}
-        self.exports: list[str] = []
-        self.people: dict[str, dict[str, Any]] = {
-            f'p{n}': {
-                'person_id': f'p{n}',
-                'name': None,
-                'photo_count': 100 - n,
-                'birth_date': None,
-                'revision': 1,
-            }
-            for n in range(6)
-        }
-        for i in range(24):
-            self.photos[f'img{i}'].update(
-                {'person': 'p0', 'faces': [{'person_id': 'p0', 'box': [0.45, 0.45, 0.55, 0.6]}]}
-            )
-        self.album_order = [
-            f'img{i}' for i in range(299, -1, -1)
-        ]  # the album's own order, not the capture order
-
-    def _decoys(self) -> dict[str, range]:
-        """Memories larger than ``m1`` that hold no one (the ``decoys`` fault says how many), by id."""
-        return {
-            f'd{n}': range(100 + 40 * n, 140 + 40 * n) for n in range(self.faults.get('decoys', 0))
-        }
-
-    # -- reads
-    def get(self, path: str, **params: Any) -> Any:
-        more = self._more_get(path)
-        if more is not None:
-            return more
-        fixed = {
-            '/library/prints/profiles': {
-                'profiles': self.profile_list, 'default_profile_id': 'office', 'default_page_size_id': 'a4', 'print_sizes': PRINT_SIZES,
-                'page_sizes': [{**size, 'width_mm': size['width_mm'] + self.faults.get('size_off', 0.0)}
-                               for size in PAGE_SIZES.values()],
-            },
-            '/library/memories': {
-                'memories': [
-                    {'memory_id': mid, 'kind': 'event', 'title': MEMORY['title']}
-                    for mid in [*self._decoys(), 'm1']
-                ],
-                'next_cursor': None,
-            },
-            **{
-                f'/library/memories/{mid}': {
-                    'title': 'Decoy', 'title_source': 'generated',
-                    'chapters': [{'title': 'One', 'photos': [{'image_id': f'img{j}'} for j in photos]}],
-                }
-                for mid, photos in self._decoys().items()
-            },
-            '/library/memories/m1': {
-                'title': MEMORY['title'], 'title_source': 'generated',
-                'chapters': [
-                    {'title': t, 'photos': [{'image_id': f'img{j}'} for j in range(12 * i, 12 * i + 12)]}
-                    for i, t in enumerate(MEMORY['chapters'])
-                ],
-            },
-            '/library/albums': {'albums': [{'album_id': 'alb', 'title': kit_mod.KIT_ALBUM}], 'next_cursor': None},
-            '/library/albums/alb/photos': {
-                'photos': [{'image_id': i} for i in self.album_order], 'next_cursor': None
-            },
-            '/library/prints': {'prints': [{'print_id': p} for p in self.documents], 'next_cursor': None},
-        }  # fmt: skip
-        if path == '/library/prints' and params.get('limit', 50) > PRINTS_LIST_MAX:
-            raise AssertionError(
-                f'422: limit {params["limit"]} above the route maximum {PRINTS_LIST_MAX}'
-            )
-        if path in fixed:
-            return fixed[path]
-        if path.startswith('/library/photos/'):
-            return self.photos[path.rsplit('/', 1)[1]]
-        if path.startswith('/jobs/'):
-            return {'status': 'completed'}
-        if path.endswith('/output'):
-            document = self.documents[path.split('/')[3]]
-            warned = [
-                {'code': 'low_resolution', 'slot_id': s['slot_id']}
-                for p in document['pages']
-                for s in p['slots']
-            ]
-            return {
-                'status': 'done',
-                'media': 'zip' if document['kind'] == 'prints' else 'pdf',
-                'output_id': self.outputs.get(path.split('/')[3], 'o0'),
-                'warnings': warned if self.faults.get('warn_all') else [],
-            }
-        return self.documents[path.rsplit('/', 1)[1]]
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        more = self._more_post(path, body)
-        if more is not None:
-            return more
-        if path == '/library/prints':
-            return self.create(body)
-        return {'job_id': 'j-export'}
-
-    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> httpx.Response:
-        special = self._more_request(method, path)
-        if special is not None:
-            return special
-        assert body is not None
-        profile = next(p for p in self.profile_list if p['profile_id'] == body['profile_id'])
-        # the fake's rule: a selection with fewer photos than the profile's page minimum is too few
-        if len(body['source'].get('selection', {}).get('image_ids', [])) < profile['min_pages']:
-            if self.faults.get('accept_too_few'):
-                self.create(body)
-                return httpx.Response(202, json={})
-            return httpx.Response(
-                422, json={'detail': {'code': self.faults.get('code', 'print_too_few_photos')}}
-            )
-        return httpx.Response(202, json=self.create(body))
-
-    def get_bytes(self, path: str) -> bytes:
-        return self.pdfs[path.split('/')[3]].read_bytes()
-
-    # -- the documents
-    def create(self, body: dict[str, Any]) -> dict[str, str]:
-        print_id = f'doc{len(self.documents)}'
-        source = body['source']
-        self.created.append(source)
-        if body['kind'] == 'calendar':
-            pages = self._calendar_pages(body['options'])
-        elif body['kind'] in ('contact_sheet', 'collage'):
-            pages = self._files_pages(body)
-        elif body['kind'] == 'prints':
-            pages = []
-        elif 'memory_id' in source:
-            title = self.faults.get('title', MEMORY['title'])
-            chapters = [c for c in MEMORY['chapters'] if c != self.faults.get('drop_chapter')]
-            pages = [_page(1, 'title', [title])] + [
-                _page(2 + i, 'chapter', [c], tuple(f'img{j}' for j in range(12 * i, 12 * i + 12)))
-                for i, c in enumerate(chapters)
-            ]
-        else:
-            ids = self._source_ids(source)
-            if self.faults.get('shuffle'):
-                ids = ids[::-1]
-            crops = self.faults.get('crops')
-            pages = [
-                _page(1 + i, 'photos', [], (image_id,), crops)
-                for i, image_id in enumerate(ids[: self.faults.get('pages', 6)])
-            ]
-            for slot in (s for p in pages for s in p['slots']):
-                slot['ppi'] = self.faults.get('served_ppi', 300.0)
-                slot['ppi_level'] = self.faults.get('level', 'ok')
-        profile = next(p for p in self.profile_list if p['profile_id'] == body['profile_id'])
-        pages = self._by_profile(pages, profile)
-        document = {'print_id': print_id, 'kind': body['kind'], 'pages': pages}
-        self.documents[print_id] = document
-        texts = tuple(tuple(t['text'] for t in p['texts']) for p in pages)
-        plan = Plan(
-            real_font=FONT, pages=texts, bleed=profile['bleed_mm'] > 0, **self.faults.get('pdf', {})
-        )
-        if body['kind'] == 'prints':
-            path = self.tmp / f'{print_id}.zip'
-            self._zip_of(body, path)
-        else:
-            path = build(self.tmp, plan, f'{print_id}.pdf')
-        self.pdfs[print_id] = path
-        return {'print_id': print_id, 'job_id': f'j-{print_id}'}
-
-    # -- people, settings, calendars, exclusions (the rows calendar and eligibility)
-    def _more_get(self, path: str) -> Any:
-        if path == '/library/settings':
-            return {'holiday_country': self.country, 'revision': 1}
-        if path == '/library/people':
-            return {
-                'people': [
-                    {'person_id': p, 'photo_count': c['photo_count']}
-                    for p, c in self.people.items()
-                ],
-                'next_cursor': None,
-            }
-        if path.startswith('/library/people/'):
-            return self.people[path.rsplit('/', 1)[1]]
-        if (
-            path.startswith('/library/prints/')
-            and path.count('/') == 3
-            and path.rsplit('/', 1)[1] in self.documents
-        ):
-            return self._served(self.documents[path.rsplit('/', 1)[1]])
-        return None
-
-    def _served(self, document: dict[str, Any]) -> dict[str, Any]:
-        """The document as the product serves it: a slot of an excluded person is stale (the fault 'no_stale' skips that)."""
-        if not self.excluded or self.faults.get('no_stale'):
-            return document
-        pages = [
-            {
-                **p,
-                'slots': [
-                    {**s, 'stale': self.photos[s['image_id']].get('person') in self.excluded}
-                    for s in p['slots']
-                ],
-            }
-            for p in document['pages']
-        ]
-        return {**document, 'pages': pages}
-
-    def patch(self, path: str, body: dict[str, Any]) -> Any:
-        if path == '/library/settings':
-            if set(body) <= {'expected_revision'}:
-                raise AssertionError('422: an empty settings patch is refused')
-            self.country = body.get('holiday_country', self.country)
-            return {}
-        self.people[path.rsplit('/', 1)[1]].update(
-            {k: v for k, v in body.items() if k != 'expected_revision'}
-        )
-        return self.people[path.rsplit('/', 1)[1]]
-
-    def _more_post(self, path: str, body: dict[str, Any]) -> Any:
-        if path == '/library/exclusions':
-            self.excluded.add(body['subject']['person_id'])
-            return {'sweep_job_id': None}
-        if path.endswith('/relayout'):
-            if not self.faults.get('relayout_keeps'):
-                self.excluded_dropped = True
-                document = self.documents[path.split('/')[3]]
-                for page in document['pages']:
-                    page['slots'] = [
-                        s
-                        for s in page['slots']
-                        if self.photos[s['image_id']].get('person') not in self.excluded
-                    ]
-            return {'id': 'j-relayout'}
-        if path.endswith('/export'):
-            self.outputs[path.split('/')[3]] = f'o{len(self.outputs) + 1}{len(self.exports)}'
-            self.exports.append(path)
-            return {'job_id': 'j-export'}
-        return None
-
-    def _more_request(self, method: str, path: str) -> httpx.Response | None:
-        document = self.documents.get(path.split('/')[3]) if path.count('/') >= 3 else None
-        stale = (
-            bool(self.excluded)
-            and not self.faults.get('no_stale')
-            and document is not None
-            and any(
-                self.photos[s['image_id']].get('person') in self.excluded
-                for p in document['pages']
-                for s in p['slots']
-            )
-        )
-        if path.endswith('/export') and stale and not self.faults.get('export_goes_through'):
-            return httpx.Response(
-                422, json={'detail': {'code': 'print_stale_slots', 'pages': ['pg1']}}
-            )
-        if path.endswith('/export'):
-            return httpx.Response(202, json=self._more_post(path, {}))
-        if path.endswith('/output/file') and stale and not self.faults.get('file_served'):
-            return httpx.Response(410, json={'detail': {'code': 'print_output_stale'}})
-        if path.endswith('/output/file'):
-            return httpx.Response(200, content=b'a file')
-        return None
-
-    def _calendar_pages(self, options: dict[str, Any]) -> list[dict[str, Any]]:
-        """A cover and twelve month pages with the grid, holidays, birthdays and the month's photo, as the layout serves them."""
-        year, first = options['year'], options['start_month']
-        firstweekday = (
-            calendar.MONDAY
-            if self.faults.get('grid_off')
-            else {'monday': 0, 'sunday': 6}[options['week_starts']]
-        )
-        pages = [_page(0, 'cover', ['A year'])]
-        for i in range(12):
-            month, page_year = (first - 1 + i) % 12 + 1, year + (first - 1 + i) // 12
-            texts: list[dict[str, Any]] = [
-                {
-                    'text_id': f'm{i}',
-                    'role': 'month',
-                    'text': f'{calendar.month_name[month]} {page_year}',
-                    'box_mm': [8, 5, 60, 12],
-                }
-            ]
-            names: Any = (
-                holidays_lib.country_holidays(
-                    self.country, years=page_year, observed=False, language='en_US'
-                )
-                if self.country
-                else {}
-            )
-            for r, week in enumerate(
-                calendar.Calendar(firstweekday).monthdayscalendar(page_year, month)
-            ):
-                for c, day in enumerate(week):
-                    if not day:
-                        continue
-                    x0, y0 = 8 + c * 9, 30 + r * 7
-                    texts.append(
-                        {
-                            'text_id': f'd{i}_{day}',
-                            'role': 'day',
-                            'text': str(day),
-                            'box_mm': [x0, y0, x0 + 4, y0 + 3],
-                        }
-                    )
-                    if options['holidays'] and not self.faults.get('no_holidays'):
-                        texts.extend(
-                            {
-                                'text_id': f'h{i}_{day}',
-                                'role': 'holiday',
-                                'text': name,
-                                'box_mm': [x0, y0 + 3, x0 + 8, y0 + 6],
-                            }
-                            for name in names.get_list(dt.date(page_year, month, day))
-                        )
-                    if (
-                        options['birthdays'] or self.faults.get('birthdays_when_off')
-                    ) and not self.faults.get('no_birthdays'):
-                        for person in self.people.values():
-                            birth = person.get('birth_date')
-                            if birth and _birthday_on(birth, month, day, page_year):
-                                texts.append(
-                                    {
-                                        'text_id': f'b{i}_{day}',
-                                        'role': 'birthday',
-                                        'text': person['name'].split()[0],
-                                        'box_mm': [x0, y0 + 3, x0 + 8, y0 + 6],
-                                    }
-                                )
-            wanted = month if not self.faults.get('wrong_month_photo') else month % 12 + 1
-            image_id = next(
-                i2
-                for i2, ph in self.photos.items()
-                if int(ph['capture']['taken_local'][5:7]) == wanted
-            )
-            page = _page(1 + i, 'month', [], (image_id,))
-            page['texts'] = texts
-            pages.append(page)
-        return pages
-
-    # -- print files and sheets (the rows prints and sheets)
-    def _files_pages(self, body: dict[str, Any]) -> list[dict[str, Any]]:
-        """Contact-sheet pages (20 photos each, their file names and dates) or the collage's one page of tiles."""
-        ids = self._source_ids(body['source'])
-        if body['kind'] == 'contact_sheet':
-            ids = [
-                i for n, i in enumerate(ids) if not (self.faults.get('sheet_missing') and n == 5)
-            ]
-            if self.faults.get('sheet_unordered'):
-                ids[3], ids[4] = ids[4], ids[3]
-            pages = []
-            for p in range(0, len(ids), 20):
-                page = _page(p // 20 + 1, 'sheet', [], tuple(ids[p : p + 20]))
-                page['texts'] = [
-                    {'text_id': f'f{n}', 'role': role, 'text': text, 'box_mm': [5, 5, 20, 8]}
-                    for n, image_id in enumerate(ids[p : p + 20])
-                    for role, text in (
-                        ('file_name', self.photos[image_id]['file_name']),
-                        ('date', '' if self.faults.get('no_dates') else '1 January 2025'),
-                    )
-                ]
-                pages.append(page)
-            return pages
-        crop_loss = 0.15 if self.faults.get('collage_crop') else 0.0
-        tiles = 12 if self.faults.get('collage_gap') else 20
-        width, height = 16.02, 12.015 * (1 - crop_loss)
-        page = _page(1, 'photos', [], tuple(ids[:tiles]))
-        for n, slot in enumerate(page['slots']):
-            x0, y0 = 5 + (n % 4) * width, 5 + (n // 4) * height
-            slot['box_mm'] = [x0, y0, x0 + width, y0 + height]
-            slot['crop'] = [0, 0, 1, 1 - crop_loss]
-        return [page]
-
-    def _zip_of(self, body: dict[str, Any], path: Path) -> None:
-        """A zip with one JPEG per photo and size, at the 300 ppi pixel counts (a fault shortens, resizes or drops one)."""
-        sizes = [s for s in PRINT_SIZES if s['print_size_id'] in body['options']['size_ids']]
-        with zipfile.ZipFile(path, 'w') as pack:
-            for n, image_id in enumerate(body['source']['selection']['image_ids']):
-                for size in sizes:
-                    if self.faults.get('zip_short') and (n, size['print_size_id']) == (
-                        0,
-                        sizes[0]['print_size_id'],
-                    ):
-                        continue
-                    long_side, short_side = rows_files.expected_pixels(size)
-                    off = 10 if self.faults.get('wrong_pixels') else 0
-                    out = io.BytesIO()
-                    Image.new('RGB', (long_side + off, short_side), 'white').save(out, 'JPEG')
-                    pack.writestr(f'{image_id}_{size["print_size_id"]}.jpg', out.getvalue())
-
-    def _by_profile(
-        self, pages: list[dict[str, Any]], profile: dict[str, Any]
-    ) -> list[dict[str, Any]]:
-        """Covers, the first page's side, the gutter and the page size the profile asks (each fault of the fake undoes one)."""
-        if profile['cover_pages'] == 'first_last' and not self.faults.get('no_covers'):
-            pages = [_page(0, 'cover', ['A cover']), *pages, _page(99, 'back', [])]
-        size = PAGE_SIZES[profile['page_size_ids'][0]]
-        inner = 0
-        for page in pages:
-            page['trim_mm'] = [size['width_mm'], size['height_mm']]
-            page['safe_mm'] = profile['safe_mm']
-            if page['role'] in (
-                'cover',
-                'back',
-            ):  # the product serves covers as one sheet: no side, no gutter
-                page['gutter_mm'], page['side'] = 0.0, 'single'
-                continue
-            page['gutter_mm'] = profile['gutter_mm']
-            if profile['first_page_side'] == 'right':
-                page['side'] = (
-                    'right' if (inner % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
-                )
-            inner += 1
-        if self.faults.get('text_in_gutter'):
-            pages[0]['texts'] = [
-                {'text_id': 'g', 'role': 'title', 'text': 'x', 'box_mm': [0, 10, 8, 20]}
-            ]
-        return pages
-
-    def _source_ids(self, source: dict[str, Any]) -> list[str]:
-        if 'album_id' in source:
-            return list(self.album_order)
-        if 'selection' in source:
-            return sorted(
-                source['selection']['image_ids'],
-                key=lambda i: self.photos[i]['capture']['taken_local'],
-            )
-        return sorted(self.photos, key=lambda i: self.photos[i]['capture']['taken_local'])
-
-
-def _args(tmp_path: Path, **over: Any) -> Any:
-    from types import SimpleNamespace
-
-    base = {
-        'project': 'prj',
-        'work': tmp_path,
-        'crops': None,
-        'derived_root': None,
-        'prepare': False,
-        'score': False,
-    }
-    return SimpleNamespace(**{**base, **over})
-
-
-def _kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
-    api = FakePrints(tmp_path / 'fake', **faults)
-    api.tmp.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'plan.json').write_text(
-        json.dumps({'year': 2025, 'album_files': [], 'birth_dates': []})
-    )
-    return kit_mod.Kit(api, _args(tmp_path)), api
-
-
-def _by_bar(rows: list[dict[str, Any]]) -> dict[str, str]:
-    return {r['bar']: r['verdict'] for r in rows}
 
 
 # ------------------------------------------------------------------ the row book
@@ -1316,26 +786,29 @@ def test_pages_are_rendered_at_100_dpi(tmp_path: Path) -> None:
     assert (tmp_path / 'overview.png').is_file()
 
 
-def _flat_slot() -> tuple[dict[str, Any], dict[str, Any]]:
-    """The builder's one image (144 x 72 pt at 36, 100 from the bottom left) as a slot of a page with 3 pt bleed."""
-    page = {'trim_mm': [210 * PT_MM, 216 * PT_MM], 'bleed_mm': 3 * PT_MM}
-    slot = {'box_mm': [33 * PT_MM, 47 * PT_MM, 177 * PT_MM, 119 * PT_MM]}
-    return page, slot
-
-
-def test_a_slot_that_shows_its_crop_has_a_high_similarity_and_a_wrong_photo_a_low_one(
-    tmp_path: Path,
-) -> None:
-    pages = vision.render_pages(build(tmp_path), tmp_path / 'png')
-    page, slot = _flat_slot()
-    same = tmp_path / 'same.jpg'
-    same.write_bytes(Plan().image)
-    other = tmp_path / 'other.jpg'
+def test_the_reference_is_the_photos_crop_cut_from_its_oriented_original() -> None:
+    left_red = Image.new('RGB', (80, 40), (0, 0, 255))
+    left_red.paste((255, 0, 0), (0, 0, 40, 40))
+    exif = Image.Exif()
+    exif[0x0112] = (
+        6  # stored sideways: displayed turned a quarter to the right, the left half on top
+    )
     out = io.BytesIO()
-    Image.new('RGB', (600, 300), (10, 200, 10)).save(out, 'JPEG')
-    other.write_bytes(out.getvalue())
-    assert vision.slot_similarity(pages[0], slot, page, same) >= vision.SSIM_MIN
-    assert vision.slot_similarity(pages[0], slot, page, other) < vision.SSIM_MIN
+    left_red.save(out, 'JPEG', quality=100, exif=exif)
+    top = vision.reference_cut(out.getvalue(), [0.0, 0.0, 1.0, 0.5], (40, 20))
+    bottom = vision.reference_cut(out.getvalue(), [0.0, 0.5, 1.0, 1.0], (40, 20))
+    assert top.size == (40, 20)
+    assert np.asarray(top).mean() == pytest.approx(76, abs=12)  # grey of red
+    assert np.asarray(bottom).mean() == pytest.approx(29, abs=12)  # grey of blue
+
+
+def test_the_picture_a_slot_draws_is_compared_at_a_bounded_size_with_its_cut() -> None:
+    crop = [0.1, 0.2, 0.9, 0.8]
+    faithful = _cut('img3', crop)
+    assert vision.picture_similarity(faithful, _original('img3'), crop) >= vision.SSIM_MIN
+    assert vision.picture_similarity(_cut('img4', crop), _original('img3'), crop) < vision.SSIM_MIN
+    huge = faithful.resize((3000, 1500))
+    assert vision.picture_similarity(huge, _original('img3'), crop) >= vision.SSIM_MIN
 
 
 def _judged(path: Path, **change: Any) -> None:
@@ -1363,7 +836,11 @@ def test_prepare_renders_every_page_and_writes_the_template_the_judge_fills(tmp_
     )
     assert 'tofu' in template['rubric']
     mechanical = json.loads((root / 'mechanical.json').read_text())
-    assert mechanical['measured'] is False
+    assert mechanical['measured'] is True
+    assert (
+        len(mechanical['ssim']) == 24
+    )  # every photo slot of the two chapters, the title page has none
+    assert min(mechanical['ssim']) >= vision.SSIM_MIN
     assert mechanical['pages_per_minute'] > 0
     assert (root / 'doc0' / 'overview.png').is_file()
 
@@ -1390,12 +867,62 @@ def test_score_counts_defect_pages_good_pages_and_the_mechanical_result(tmp_path
     _judged(path)
     rows = _by(vision.vision_score(k))
     assert (rows['vision_defect_pages']['k'], rows['vision_pages_good']['k']) == (0, 3)
-    assert rows['vision_ssim_below_95']['verdict'] == 'not_measured'
+    assert (rows['vision_ssim_below_95']['k'], rows['vision_ssim_below_95']['n']) == (0, 24)
     _judged(
         path, rating='poor', answers={**{key: False for key, _ in vision.RUBRIC}, 'face_cut': True}
     )
     rows = _by(vision.vision_score(k))
     assert (rows['vision_defect_pages']['k'], rows['vision_pages_good']['k']) == (1, 2)
+
+
+def _shifted(image_id: str, crop: list[float]) -> Image.Image:
+    return _cut(image_id, [crop[0] + 0.4, crop[1], crop[2] + 0.4, crop[3]])
+
+
+def _other(image_id: str, crop: list[float]) -> Image.Image:
+    return _cut(f'img{int(image_id.removeprefix("img")) + 1}', crop)
+
+
+def _turned(image_id: str, crop: list[float]) -> Image.Image:
+    return _cut(image_id, crop).rotate(180)
+
+
+@needs_font
+@pytest.mark.parametrize('draw', [_shifted, _other, _turned])
+def test_a_slot_that_draws_another_cut_than_the_layout_asked_fails_the_ssim_bar(
+    tmp_path: Path, draw: Any
+) -> None:
+    k, _api = _kit(
+        tmp_path, picture=draw, crops={f'img{i}': [0.0, 0.0, 0.6, 1.0] for i in range(300)}
+    )
+    rows_book.row_book(k)
+    vision.vision_prepare(k)
+    mechanical = json.loads((tmp_path / 'vision' / 'prj' / 'mechanical.json').read_text())
+    assert mechanical['measured'] is True
+    assert max(mechanical['ssim']) < vision.SSIM_MIN
+    _judged(tmp_path / 'vision' / 'prj' / 'judgements.json')
+    row = _by(vision.vision_score(k))['vision_ssim_below_95']
+    assert (row['k'], row['n']) == (24, 24)
+    assert row['verdict'] == 'fail'
+
+
+@needs_font
+def test_a_pdf_with_fewer_pictures_than_slots_is_not_measured_and_says_why(tmp_path: Path) -> None:
+    k, _api = _kit(tmp_path, drop_picture=True)
+    rows_book.row_book(k)
+    vision.vision_prepare(k)
+    path = tmp_path / 'vision' / 'prj' / 'judgements.json'
+    mechanical = json.loads((tmp_path / 'vision' / 'prj' / 'mechanical.json').read_text())
+    assert mechanical['measured'] is False
+    assert '23 pictures' in mechanical['reason']
+    _judged(path)
+    row = _by(vision.vision_score(k))['vision_ssim_below_95']
+    assert row['verdict'] == 'not_measured'
+    assert '23 pictures' in row['reason']
+
+
+def test_the_kit_no_longer_reads_crop_files() -> None:
+    assert '--crops' not in kit.build_parser().format_help()
 
 
 @needs_font

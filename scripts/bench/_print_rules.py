@@ -13,7 +13,8 @@ Libraries and the pages read (pinned in ``requirements-test.txt``, test only, ne
 * pypdfium2 5.15.2 (Apache-2.0 or BSD-3-Clause), https://pypdfium2.readthedocs.io/en/stable/: the text page of
   each page (``PdfTextPage.get_text_range``) for rule 8.
 
-The module reads the PDF's dictionaries and stream bytes only: a picture is never decoded here.
+The rules read the PDF's dictionaries and stream bytes only; ``placed_pictures`` is the one function that decodes a
+picture (pikepdf's ``PdfImage``, https://pikepdf.readthedocs.io/en/latest/topics/images.html), for the vision check.
 """
 
 from __future__ import annotations
@@ -27,12 +28,14 @@ from typing import TYPE_CHECKING, Any
 
 import pikepdf
 import pypdfium2 as pdfium
-from pikepdf import Matrix, Pdf
+from pikepdf import Matrix, Pdf, PdfImage
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
     from pathlib import Path
+
+    from PIL import Image
 
 PDF_X4 = 'pdf_x4'
 PDF_PLAIN = 'pdf_plain'
@@ -77,9 +80,10 @@ class Finding:
 
 @dataclass(frozen=True)
 class ExpectedImage:
-    """An image the export placed, in drawing order: its crop file and the ppi the document served for its slot."""
+    """An image the export placed, in drawing order: the ppi the document served for its slot and, when the caller
+    has the file, the crop whose bytes the image's stream must equal (``None``: the ppi only)."""
 
-    crop: Path
+    crop: Path | None
     ppi: float
 
 
@@ -479,9 +483,11 @@ def _placed_images(
 
 
 def rule_7_images(path: Path, expected: Sequence[ExpectedImage]) -> list[Finding]:
-    """Every image's stream bytes equal its crop file's, and its placed size gives the ppi the document served within 1 percent.
+    """Every image's stream bytes equal its crop file's (when given), and its placed size gives the ppi the document
+    served within 1 percent.
 
-    ``expected`` lists the placed images in drawing order (pages in order, items in list order); the count must match.
+    ``expected`` lists the placed images in drawing order (pages in order, items in list order); the count must
+    match. What an image shows is the vision check's (``placed_pictures``): a delivered PDF has no crop files.
     """
     opened = _open(path)
     if isinstance(opened, Finding):
@@ -502,7 +508,8 @@ def rule_7_images(path: Path, expected: Sequence[ExpectedImage]) -> list[Finding
         for (number, image, width_pt, height_pt), want in zip(placed, expected, strict=True):
             where = _key(number, image)
             if (
-                hashlib.sha256(bytes(image.read_raw_bytes())).digest()
+                want.crop is not None
+                and hashlib.sha256(bytes(image.read_raw_bytes())).digest()
                 != hashlib.sha256(want.crop.read_bytes()).digest()
             ):
                 found.append(Finding(7, number, where, f'the stream differs from {want.crop.name}'))
@@ -510,6 +517,17 @@ def rule_7_images(path: Path, expected: Sequence[ExpectedImage]) -> list[Finding
             if ppi is None or abs(ppi - want.ppi) > PPI_TOLERANCE * want.ppi:
                 found.append(Finding(7, number, where, f'ppi {ppi} against the served {want.ppi}'))
         return found
+
+
+def placed_pictures(path: Path) -> Iterator[Image.Image]:
+    """The picture every placed image holds, decoded, in drawing order (nothing when the file cannot be opened)."""
+    opened = _open(path)
+    if isinstance(opened, Finding):
+        return
+    with opened as pdf:
+        for page in pdf.pages:
+            for image, _w, _h in _placed_images(page, page.obj.get('/Resources'), Matrix(), set()):
+                yield PdfImage(image).as_pil_image()
 
 
 def _measured_ppi(image: Any, width_pt: float, height_pt: float) -> float | None:
@@ -636,4 +654,5 @@ __all__ = [
     'image_pixels',
     'measured_ppis',
     'page_boxes_mm',
+    'placed_pictures',
 ]
