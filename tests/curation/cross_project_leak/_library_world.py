@@ -2,7 +2,8 @@
 
 A library route (``{L}`` = ``/curation/projects/{project}/library/...``) is swept against this
 project; a workspace project answers it ``409 project_not_library``. The library holds photos with
-their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity,
+their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity, the rule, phones,
+zip, look-up, finding and locked photo of ``_library_running_rows.py``,
 one smart album, one operation, one memory and one event (``_library_memory_rows.py``), a stack
 (``_library_stack_rows.py``), one music track and one render of the memory (``_library_world_create.py``),
 one print document with its output file (``_library_print_rows.py``),
@@ -24,6 +25,7 @@ from integration.ingest_fakes import jpeg_bytes
 
 from curation.cross_project_leak._library_memory_rows import seed_memory_and_event
 from curation.cross_project_leak._library_print_rows import seed_print_world
+from curation.cross_project_leak._library_running_rows import seed_running_world
 from curation.cross_project_leak._library_stack_rows import seed_library_stack
 from curation.cross_project_leak._library_today_rows import (
     seed_calendar_album,
@@ -39,7 +41,7 @@ from src.domain.wire_ids import to_wire
 
 
 LIBRARY_SLUG = 'shelf'
-LIBRARY_PHOTOS = 6
+LIBRARY_PHOTOS = 8
 EDITED_NAME = 'IMG_E0.jpg'
 
 
@@ -64,6 +66,15 @@ class LibraryWorld:
     print_id: str = ''
     print_page_id: str = ''
     print_slot_id: str = ''
+    rule_id: str = ''
+    device_id: str = ''
+    sync_device_id: str = ''
+    export_id: str = ''
+    lookup_job_id: str = ''
+    finding_id: str = ''
+    failed_job_id: str = ''
+    locked_image_id: str = ''
+    move_in_image_id: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role), and the
@@ -98,6 +109,14 @@ class LibraryWorld:
             'print_id': self.print_id,
             'print_page_id': self.print_page_id,
             'print_slot_id': self.print_slot_id,
+            'rule_id': self.rule_id,
+            'device_id': self.device_id,
+            'sync_device_id': self.sync_device_id,
+            'export_id': self.export_id,
+            'job_id': self.lookup_job_id,
+            'finding_id': self.finding_id,
+            'locked_image_id': self.locked_image_id,
+            'move_in_image_id': self.move_in_image_id,
         }
 
 
@@ -203,6 +222,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         seed_processed_photo(conn, project, keys[4])
         seed_first_photo_before_june(conn, keys[4])
         calendar_album_id = seed_calendar_album(conn, project)
+        running = seed_running_world(conn, project, LIBRARY_SLUG, keys, image_ids)
         group_id, stack_revision, settings_revision = seed_library_stack(conn, project, keys)
     return {
         'image_ids': tuple(image_ids),
@@ -216,6 +236,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         'stack_revision': stack_revision,
         'settings_revision': settings_revision,
         'calendar_album_id': calendar_album_id,
+        **running,
         **created,
     }
 

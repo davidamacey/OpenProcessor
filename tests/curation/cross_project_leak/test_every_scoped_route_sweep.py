@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -39,6 +40,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _route_helpers import api_routes
+from _signed_in import as_owner
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import (
@@ -57,6 +59,7 @@ from curation.cross_project_leak._foreign_witness import (
     other_rows_hidden,
     projects_of,
 )
+from curation.cross_project_leak._library_actors import ACTOR_HEADER, as_actor
 from curation.cross_project_leak._library_world import (
     LIBRARY_SLUG,
     LibraryWorld,
@@ -68,9 +71,12 @@ from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
     CALENDAR_ALBUM_ROUTES,
     EXPECTED_5XX,
+    LIBRARY_ACTORS,
     LIBRARY_NO_WRITE,
+    LIBRARY_PATHS,
     LIBRARY_PREFIX,
     LIBRARY_QUEUES_FIRST,
+    LIBRARY_REFUSED,
     LIBRARY_REQUESTS,
     NO_WRITE,
     PG_ROW_IDS,
@@ -503,6 +509,22 @@ def library_world(leak_env: LeakEnv) -> LibraryWorld:
     return seed_library_world(leak_env.pg_conninfo)
 
 
+def _json_documents(response: Any) -> Any:
+    """The body as JSON; a line stream (``application/jsonl``) as the list of its lines."""
+    if response.headers['content-type'].startswith('application/jsonl'):
+        return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+    return response.json()
+
+
+def _error_code(response: Any) -> str | None:
+    """The ``error`` of a served refusal (``{"detail": {"error": ...}}``), else ``None``."""
+    try:
+        detail = response.json().get('detail')
+    except ValueError:
+        return None
+    return detail.get('error') if isinstance(detail, dict) else None
+
+
 def _library_url(template: str, params: dict[str, str]) -> str:
     def _sub(match: re.Match[str]) -> str:
         name = match.group(1)
@@ -526,6 +548,10 @@ def _library_request(client: TestClient, method: str, template: str, world: Libr
     kwargs = make(params) if make is not None else {}
     if not kwargs and method not in ('GET', 'DELETE'):
         kwargs = {'json': {}}
+    # the body names the world's values by their own names; the path may take another one (LIBRARY_PATHS)
+    params = {**params, **{name: params[of] for name, of in LIBRARY_PATHS.get(key, {}).items()}}
+    if key in LIBRARY_ACTORS:
+        kwargs = {**kwargs, 'headers': {ACTOR_HEADER: LIBRARY_ACTORS[key]}}
     return client.request(method, _library_url(template, params), **kwargs)
 
 
@@ -540,22 +566,50 @@ def _cancel_queued(conninfo: str, project: uuid.UUID, kind: str) -> None:
 
 
 def test_every_library_route_stays_inside_the_library(
-    leak_env: LeakEnv, library_world: LibraryWorld
+    leak_env: LeakEnv, library_world: LibraryWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every ``{L}`` route answers the library world from the library alone: no workspace marker or
     URL in its answer, no 5xx, no 4xx (a valid request for every route), and a mutating route writes
     the library's rows and no other project's."""
+    from _content_fake import FrontCalls
+
+    from src.routers.curation import phone as phone_router
+    from src.services import engine_inference
     from src.services.projects.registry import get_project_registry
 
+    async def no_face_found(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {
+            'status': 'success',
+            'num_faces': 0,
+            'faces': [],
+            'embeddings': [],
+            'orig_shape': (200, 300),
+        }
+
+    # no engine and no front run here: a drawn box finds no face (the face is kept without a vector), and the
+    # phone's verify asks a front only for a copy whose bytes match
+    monkeypatch.setattr(engine_inference, 'detect_faces', no_face_found)
+    monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)
     record = get_project_registry().snapshot()[LIBRARY_SLUG]
     assert record.kind == 'library'
     conninfo = leak_env.pg_conninfo
     assert library_rows(conninfo, library_world.project)[0] > 0, 'the library world has no photos'
     routes = [(m, p) for m, p in _scoped_routes(leak_env.app) if _is_library((m, p[len(SCOPED) :]))]
     keys = {(m, p[len(SCOPED) :]) for m, p in routes}
-    stale = sorted((set(LIBRARY_REQUESTS) | set(LIBRARY_NO_WRITE) | CALENDAR_ALBUM_ROUTES) - keys)
+    stale = sorted(
+        (
+            set(LIBRARY_REQUESTS)
+            | set(LIBRARY_NO_WRITE)
+            | set(LIBRARY_ACTORS)
+            | set(LIBRARY_PATHS)
+            | set(LIBRARY_REFUSED)
+            | CALENDAR_ALBUM_ROUTES
+        )
+        - keys
+    )
     assert not stale, f'library entries for routes that no longer exist: {stale}'
     workspace_markers = [m for slug in SLUGS for m in _markers(slug)]
+    leak_env.app.dependency_overrides[as_owner] = as_actor
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     foreign = ForeignWitness.open(conninfo, leak_env.pg_app_conninfo, LIBRARY_SLUG)
     leaks: list[str] = []
@@ -569,6 +623,7 @@ def test_every_library_route_stays_inside_the_library(
         key = (method, template[len(SCOPED) :])
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
         before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)
+        asker_before = foreign.rows_of_asker() if method != 'GET' else {}
         response = _library_request(client, method, template, library_world)
         leaks.extend(foreign.scan(response, tag))
         leaks.extend(
@@ -578,21 +633,30 @@ def test_every_library_route_stays_inside_the_library(
             prefix = f'{API}/projects/{LIBRARY_SLUG}/'
             leaks.extend(
                 f'{tag}: served URL {u!r} is not under {LIBRARY_SLUG}'
-                for u in _served_urls(response.json())
+                for u in _served_urls(_json_documents(response))
                 if not u.startswith(prefix)
             )
-        if response.status_code >= 400:
-            leaks.append(f'{tag}: answered {response.status_code} {response.text[:200]}')
+        refused = LIBRARY_REFUSED.get(key)
+        if refused is not None:
+            code = _error_code(response)
+            if (response.status_code, code) != refused[:2]:
+                leaks.append(
+                    f'{tag}: answered {response.status_code} {response.text[:200]}, not the refusal '
+                    f'{refused[0]} {refused[1]} the world is excused with'
+                )
+        elif response.status_code >= 400:
+            leaks.append(f'{tag}: answered {response.status_code} {response.text[:500]}')
         if method == 'GET':
             continue
         if key in LIBRARY_QUEUES_FIRST:
             _cancel_queued(conninfo, library_world.project, LIBRARY_QUEUES_FIRST[key])
         writes += 1
         leaks.extend(foreign.unchanged(before[0], tag))
-        if (
-            library_rows(conninfo, library_world.project) == before[1]
-            and key not in LIBRARY_NO_WRITE
-        ):
+        wrote = (
+            library_rows(conninfo, library_world.project) != before[1]
+            or foreign.rows_of_asker() != asker_before
+        )
+        if not wrote and key not in LIBRARY_NO_WRITE and key not in LIBRARY_REFUSED:
             leaks.append(f'{tag}: mutating library route wrote nothing')
     assert not leaks, 'library route leak(s):\n' + '\n'.join(sorted(set(leaks)))
     assert writes > 0, 'the library has no write route in the sweep'
