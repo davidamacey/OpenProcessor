@@ -1,0 +1,124 @@
+//! The browse object: the library copy as pages, and the change signal.
+
+use std::sync::Arc;
+
+use op_phone_core::changes::{Observer, StoreChange as CoreChange};
+use op_phone_core::store::{Reader, albums, browse, photos};
+
+use crate::browse_records::{
+    Album, AlbumPage, MonthCount, Photo, PhotoPage, StoreChange, StoreObserver,
+};
+use crate::{PhoneError, Shared};
+
+/// What the screens read: months, the timeline, favourites, albums and their photos, from the phone's
+/// own copy through a read-only connection, so a read never waits for the sync engine.
+#[derive(uniffi::Object)]
+pub struct Browse {
+    shared: Arc<Shared>,
+}
+
+impl Browse {
+    pub(crate) fn new(shared: Arc<Shared>) -> Arc<Self> {
+        Arc::new(Self { shared })
+    }
+
+    fn read<T>(
+        &self,
+        read: impl FnOnce(&Reader) -> Result<T, op_phone_core::store::StoreError>,
+    ) -> Result<T, PhoneError> {
+        let reader: std::sync::MutexGuard<'_, Reader> = self
+            .shared
+            .reader
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Ok(read(&reader)?)
+    }
+}
+
+#[uniffi::export]
+impl Browse {
+    /// The months of the timeline with their photo counts, newest first; the undated photos are the
+    /// last entry, with month `""`.
+    pub fn months(&self) -> Result<Vec<MonthCount>, PhoneError> {
+        Ok(self
+            .read(|r| browse::months(r.conn()))?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// A page of the timeline photos of `month` (`YYYY-MM`, or `""` for the undated), newest first.
+    /// `limit` is held between 1 and 500; `after` is the `next` of the page before.
+    pub fn timeline_page(
+        &self,
+        month: String,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<PhotoPage, PhoneError> {
+        Ok(self
+            .read(|r| browse::timeline_page(r.conn(), &month, after.as_deref(), limit))?
+            .into())
+    }
+
+    /// A page of the favourites, newest first.
+    pub fn favourites_page(
+        &self,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<PhotoPage, PhoneError> {
+        Ok(self
+            .read(|r| browse::favourites_page(r.conn(), after.as_deref(), limit))?
+            .into())
+    }
+
+    /// A page of the albums by name.
+    pub fn albums_page(&self, after: Option<String>, limit: u32) -> Result<AlbumPage, PhoneError> {
+        Ok(self
+            .read(|r| browse::albums_page(r.conn(), after.as_deref(), limit))?
+            .into())
+    }
+
+    /// One album, `None` when it is not in the phone's copy.
+    pub fn album(&self, album_id: String) -> Result<Option<Album>, PhoneError> {
+        Ok(self
+            .read(|r| albums::get_album(r.conn(), &album_id))?
+            .map(Into::into))
+    }
+
+    /// A page of an album's photos in the album's own sort.
+    pub fn album_page(
+        &self,
+        album_id: String,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<PhotoPage, PhoneError> {
+        Ok(self
+            .read(|r| browse::album_page(r.conn(), &album_id, after.as_deref(), limit))?
+            .into())
+    }
+
+    /// One photo, `None` when it is not in the phone's copy.
+    pub fn photo(&self, image_id: String) -> Result<Option<Photo>, PhoneError> {
+        Ok(self
+            .read(|r| photos::get(r.conn(), &image_id))?
+            .map(Into::into))
+    }
+
+    /// The store's change counter: it goes up with every change the observer is told of. A screen
+    /// that appears later compares it with the one it last read.
+    pub fn version(&self) -> u64 {
+        self.shared.changes.version()
+    }
+
+    /// Replace the observer (`None` removes it). It is told of each change on the thread that made
+    /// it; see [`StoreObserver`].
+    pub fn set_observer(&self, observer: Option<Arc<dyn StoreObserver>>) {
+        let adapted: Option<Observer> = observer.map(|observer| {
+            let adapted: Observer = Arc::new(move |change: &CoreChange| {
+                observer.store_changed(StoreChange::from(change));
+            });
+            adapted
+        });
+        self.shared.changes.set_observer(adapted);
+    }
+}

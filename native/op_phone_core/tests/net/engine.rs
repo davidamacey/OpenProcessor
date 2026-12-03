@@ -9,6 +9,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use op_phone_core::cache::{Cache, Variant};
+use op_phone_core::changes::{Changes, StoreChange};
 use op_phone_core::client::CancelToken;
 use op_phone_core::engine::{SyncEngine, SyncError};
 use op_phone_core::feed::apply_page;
@@ -33,10 +34,27 @@ struct Feed {
 type Shared = Arc<Mutex<Feed>>;
 
 fn engine(store: Arc<Mutex<Store>>, url: &str, dir: &TempDir) -> (SyncEngine, Arc<Cache>) {
+    let (engine, cache, _) = engine_with_changes(store, url, dir);
+    (engine, cache)
+}
+
+fn engine_with_changes(
+    store: Arc<Mutex<Store>>,
+    url: &str,
+    dir: &TempDir,
+) -> (SyncEngine, Arc<Cache>, Arc<Changes>) {
     let cache = Arc::new(Cache::open(dir.path(), 1_000_000).unwrap());
+    let changes = Changes::new();
     (
-        SyncEngine::new(store, client_for(url), Arc::clone(&cache), kinds()),
+        SyncEngine::new(
+            store,
+            client_for(url),
+            Arc::clone(&cache),
+            Arc::clone(&changes),
+            kinds(),
+        ),
         cache,
+        changes,
     )
 }
 
@@ -254,4 +272,138 @@ async fn a_withdrawn_photo_leaves_the_store_and_its_cached_files_at_once() {
     assert_eq!(cache.used_bytes(), 0);
     let store = store.lock().unwrap();
     assert!(photos::get(store.conn(), "p5").unwrap().is_none());
+}
+
+async fn serve_stream(text: String) -> super::common::Server {
+    let text = Arc::new(text);
+    serve(
+        Router::new()
+            .route(
+                &route("phone/sync/stream"),
+                post(move || {
+                    let text = Arc::clone(&text);
+                    async move { body_of(vec![Ok(Bytes::from(text.as_str().to_owned()))]) }
+                }),
+            )
+            .route(
+                &route("phone/sync/ack"),
+                post(|| async { StatusCode::NO_CONTENT })
+                    .merge(delete(|| async { StatusCode::NO_CONTENT })),
+            ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_page_with_a_delete_line_bumps_the_version_once_names_the_id_and_the_files_are_gone_when_the_observer_runs()
+ {
+    let store = store_with(5);
+    let dir = TempDir::new().unwrap();
+    let delete_line =
+        r#"{"type":"photo.delete.v2","data":{"image_id":"p5"},"ack":"photo.v2:150:5:0"}"#;
+    let server = serve_stream(format!("{delete_line}\n{COMPLETE}\n")).await;
+    let (engine, cache, changes) = engine_with_changes(Arc::clone(&store), &server.url, &dir);
+    let thumb = cache.put(Variant::Thumbnail, "p5", b"t").unwrap().unwrap();
+    let seen: Arc<Mutex<Vec<(StoreChange, bool)>>> = Arc::default();
+    let (sink, probe) = (Arc::clone(&seen), thumb.clone());
+    changes.set_observer(Some(Arc::new(move |change: &StoreChange| {
+        sink.lock().unwrap().push((change.clone(), probe.exists()));
+    })));
+
+    engine.sync(&CancelToken::new()).await.unwrap();
+
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "one page, one change");
+    let (change, file_still_there) = &seen[0];
+    assert_eq!(change.withdrawn, ["p5"]);
+    assert!(change.photos && change.albums && !change.reset);
+    assert!(
+        !file_still_there,
+        "the cached file was removed before the observer ran"
+    );
+    assert_eq!(changes.version(), 1);
+}
+
+#[tokio::test]
+async fn an_observer_that_reads_the_store_inside_the_callback_does_not_deadlock() {
+    let store = store_with(5);
+    let dir = TempDir::new().unwrap();
+    let server = serve_stream(format!("{}\n{COMPLETE}\n", photo_line(6))).await;
+    let (engine, _, changes) = engine_with_changes(Arc::clone(&store), &server.url, &dir);
+    let reader = Arc::clone(&store);
+    let counted: Arc<Mutex<Option<u64>>> = Arc::default();
+    let sink = Arc::clone(&counted);
+    changes.set_observer(Some(Arc::new(move |_: &StoreChange| {
+        // The engine's store lock must be free here, or this blocks for ever.
+        let store = reader.lock().unwrap();
+        *sink.lock().unwrap() = Some(photos::count(store.conn()).unwrap());
+    })));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        engine.sync(&CancelToken::new()),
+    )
+    .await
+    .expect("the sync finished: the observer ran with no lock held")
+    .unwrap();
+    assert_eq!(*counted.lock().unwrap(), Some(2));
+}
+
+#[tokio::test]
+async fn pages_that_change_nothing_are_not_published_and_a_reset_is() {
+    let store = store_with(5);
+    let dir = TempDir::new().unwrap();
+    let server = serve_stream(format!("{COMPLETE}\n")).await;
+    let (engine, _, changes) = engine_with_changes(Arc::clone(&store), &server.url, &dir);
+    engine.sync(&CancelToken::new()).await.unwrap();
+    assert_eq!(changes.version(), 0, "a stream that held only its end line");
+
+    let reset_line = r#"{"type":"sync.reset.v1","data":{"reason":"pruned"}}"#;
+    let streams = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&streams);
+    let server = serve(
+        Router::new()
+            .route(
+                &route("phone/sync/stream"),
+                post(move || {
+                    let first = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+                    let text = if first {
+                        format!("{reset_line}\n")
+                    } else {
+                        format!("{COMPLETE}\n")
+                    };
+                    async move { body_of(vec![Ok(Bytes::from(text))]) }
+                }),
+            )
+            .route(
+                &route("phone/sync/ack"),
+                post(|| async { StatusCode::NO_CONTENT })
+                    .merge(delete(|| async { StatusCode::NO_CONTENT })),
+            ),
+    )
+    .await;
+    let (engine, _, changes) = engine_with_changes(Arc::clone(&store), &server.url, &dir);
+    let seen: Arc<Mutex<Vec<StoreChange>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    changes.set_observer(Some(Arc::new(move |c: &StoreChange| {
+        sink.lock().unwrap().push(c.clone());
+    })));
+    engine.sync(&CancelToken::new()).await.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].reset && seen[0].photos && seen[0].albums);
+}
+
+#[tokio::test]
+async fn the_engines_own_reset_is_published() {
+    let store = store_with(5);
+    let dir = TempDir::new().unwrap();
+    let server = serve_stream(String::new()).await;
+    let (engine, _, changes) = engine_with_changes(Arc::clone(&store), &server.url, &dir);
+    engine.reset(&CancelToken::new()).await.unwrap();
+    assert_eq!(changes.version(), 1);
+    assert!(
+        photos::get(store.lock().unwrap().conn(), "p5")
+            .unwrap()
+            .is_none()
+    );
 }

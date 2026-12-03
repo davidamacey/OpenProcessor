@@ -36,6 +36,13 @@ pub enum PhoneError {
     /// The caller cancelled.
     #[error("cancelled")]
     Cancelled,
+    /// The photo is not, or no longer, in the phone's copy of the library; the core asked the
+    /// server nothing.
+    #[error("the photo {image_id} is not in this phone's library")]
+    Gone {
+        /// The photo asked for.
+        image_id: String,
+    },
     /// Anything local: the store, a file, an answer that is not the contract's.
     #[error("{message}")]
     Failed {

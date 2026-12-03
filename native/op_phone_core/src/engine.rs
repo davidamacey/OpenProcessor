@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::cache::Cache;
 use crate::cancel::Cancelled;
+use crate::changes::Changes;
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::feed::{FeedError, LineSplitter, PageOutcome, apply_page};
 use crate::store::{Store, StoreError};
@@ -66,6 +67,7 @@ pub struct SyncEngine {
     store: Arc<Mutex<Store>>,
     client: ApiClient,
     cache: Arc<Cache>,
+    changes: Arc<Changes>,
     kinds: Vec<String>,
 }
 
@@ -76,12 +78,14 @@ impl SyncEngine {
         store: Arc<Mutex<Store>>,
         client: ApiClient,
         cache: Arc<Cache>,
+        changes: Arc<Changes>,
         kinds: Vec<String>,
     ) -> Self {
         Self {
             store,
             client,
             cache,
+            changes,
             kinds,
         }
     }
@@ -161,8 +165,14 @@ impl SyncEngine {
         if outcome.reset {
             report.reset = true;
             self.cache.clear().map_err(cache_failed)?;
+            // The store lock is released and the files are gone: the observer may read both.
+            self.changes.publish(true, true, true, Vec::new());
             self.client.drop_checkpoints(&self.kinds, cancel).await?;
             return Ok(true);
+        }
+        if outcome.photos || outcome.albums {
+            self.changes
+                .publish(outcome.photos, outcome.albums, false, outcome.withdrawn);
         }
         if outcome.horizon.is_some() {
             report.horizon.clone_from(&outcome.horizon);
@@ -199,6 +209,7 @@ impl SyncEngine {
             store.write(|tx| crate::store::clear_synced(tx))?;
         }
         self.cache.clear().map_err(cache_failed)?;
+        self.changes.publish(true, true, true, Vec::new());
         self.client.drop_checkpoints(&self.kinds, cancel).await?;
         Ok(())
     }

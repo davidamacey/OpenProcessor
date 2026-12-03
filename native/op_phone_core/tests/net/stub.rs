@@ -195,7 +195,13 @@ fn engine(scenario: Scenario) -> (SyncEngine, Arc<std::sync::Mutex<Store>>, Temp
     let dir = TempDir::new().unwrap();
     let cache = Arc::new(Cache::open(dir.path(), 1 << 20).unwrap());
     (
-        SyncEngine::new(Arc::clone(&store), stub(scenario), cache, kinds()),
+        SyncEngine::new(
+            Arc::clone(&store),
+            stub(scenario),
+            cache,
+            op_phone_core::changes::Changes::new(),
+            kinds(),
+        ),
         store,
         dir,
     )

@@ -11,7 +11,7 @@
 //! * Swift output, the xcframework's modulemap and `uniffi-bindgen-swift`:
 //!   <https://mozilla.github.io/uniffi-rs/latest/swift/uniffi-bindgen-swift.html>.
 //!
-//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Backup`], [`Hints`],
+//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Browse`], [`Backup`], [`Hints`],
 //! [`Titles`] and [`Cache`];
 //! [`Directory`] makes the calls that come before a library is chosen or after a device is
 //! forgotten; [`CancelToken`] stops a call.
@@ -23,6 +23,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod browse;
+mod browse_records;
 mod error;
 mod hints;
 mod records;
@@ -32,16 +34,22 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use op_phone_core::backup::Backup as CoreBackup;
 use op_phone_core::cache::{Cache as CoreCache, Variant};
+use op_phone_core::changes::Changes;
 use op_phone_core::client::http::HttpTransport;
 use op_phone_core::client::{ApiClient, CancelToken as CoreCancel, Credential, Transport};
 use op_phone_core::engine::SyncEngine as CoreEngine;
 use op_phone_core::hints::Hints as CoreHints;
 use op_phone_core::store::assets::AssetKey;
-use op_phone_core::store::{Store, photos};
+use op_phone_core::store::{Reader, Store, photos};
 use op_phone_core::stub::StubTransport;
 use op_phone_core::titles::Titles as CoreTitles;
 use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConfig};
 
+pub use browse::Browse;
+pub use browse_records::{
+    Album, AlbumPage, MonthCount, Photo, PhotoHdr, PhotoMedia, PhotoPage, StoreChange,
+    StoreObserver,
+};
 pub use error::PhoneError;
 pub use hints::{
     HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
@@ -90,6 +98,9 @@ impl CancelToken {
 /// What the objects of one open core share.
 struct Shared {
     store: Arc<Mutex<Store>>,
+    /// The read-only connection every browse read uses, so a read never waits for the sync engine.
+    reader: Mutex<Reader>,
+    changes: Arc<Changes>,
     client: ApiClient,
     cache: Arc<CoreCache>,
     config: Mutex<Option<PhoneConfig>>,
@@ -126,7 +137,9 @@ fn open_shared(
     client: ApiClient,
 ) -> Result<Arc<Core>, PhoneError> {
     std::fs::create_dir_all(data_dir).map_err(|e| records::failed(e.to_string()))?;
-    let store = Store::open(&Path::new(data_dir).join("phone.sqlite"))?;
+    let file = Path::new(data_dir).join("phone.sqlite");
+    let store = Store::open(&file)?;
+    let reader = Store::open_reader(&file)?;
     let cache = CoreCache::open(
         &Path::new(cache_dir).join("pictures"),
         cache_cap.unwrap_or(DEFAULT_CACHE_CAP),
@@ -134,6 +147,8 @@ fn open_shared(
     Ok(Arc::new(Core {
         shared: Arc::new(Shared {
             store: Arc::new(Mutex::new(store)),
+            reader: Mutex::new(reader),
+            changes: Changes::new(),
             client,
             cache: Arc::new(cache),
             config: Mutex::new(None),
@@ -193,9 +208,15 @@ impl Core {
                 Arc::clone(&self.shared.store),
                 self.shared.client.clone(),
                 Arc::clone(&self.shared.cache),
+                Arc::clone(&self.shared.changes),
                 APP_KINDS.iter().map(|k| (*k).to_owned()).collect(),
             ),
         })
+    }
+
+    /// The library copy as pages, and the change signal.
+    pub fn browse(&self) -> Arc<Browse> {
+        Browse::new(Arc::clone(&self.shared))
     }
 
     /// The backup run.
