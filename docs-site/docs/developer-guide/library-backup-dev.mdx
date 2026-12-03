@@ -1,0 +1,42 @@
+---
+sidebar_position: 17
+title: Backup and restore (developers)
+---
+
+# Backup, restore and maintenance mode, for developers
+
+Routers `backup.py` and `maintenance.py` (`src/routers/curation/`); services `src/services/backup/`
+(`restore.py`, `dump_restore.py`, `restore_files.py`, `post_restore.py`, `maintenance_writer.py`). The
+consumer of the `backup` queue is `backup-worker`; the terminal half is `scripts/backup/cli.py`.
+Backup targets belong to the install, so these routes sit outside `/curation/projects/{project}`. Behaviour in
+full: [`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md),
+sections "Maintenance mode", "Backup targets" and "Backup from the server's terminal".
+
+| Area | Routes |
+|---|---|
+| Targets | `GET /curation/backup`; `PATCH /curation/backup/targets/{target_id}` |
+| Runs | `GET /curation/backup/targets/{target_id}/runs`; `POST .../run`; `POST .../verify` |
+| Restore | `GET /curation/backup/targets/{target_id}/restore_points`; `POST /curation/backup/restore`; `POST /curation/backup/restore/undo`; `POST /curation/backup/restore/discard_previous` |
+| Maintenance | `GET /curation/maintenance` |
+
+## Rules a change must keep
+
+- **Served words.** State, sentence and colour (`tone`) of a target and run come from the server; the
+  screen decides none of them.
+- **No secrets on the API.** A target is created and its password set on the server only.
+- **One consistent copy.** Files, then the database under one snapshot, then the files again. A failure
+  to reach the place is a served reason (`target_missing`, `wrong_password`, `target_full`); photos erased
+  during a run make it `partial`.
+- **Verify by restoring.** Job `backup_verify` restores the dump on a separate scratch PostgreSQL (never
+  the live one), counts every table against the manifest and checks a 200-photo sample by hash. Failures
+  are `verify_mismatch`, `schema_too_new`, `not_enough_space`.
+- **Restore.** Job `backup_restore`: refuses with `restore_running`, `kept_database_exists`,
+  `backup_queue_paused`, `pooler_in_path`; confirmation is the point's `confirm_phrase` typed exactly
+  (422 otherwise). The point's database is restored beside the live one as `<name>_restore_<stamp>`,
+  migrated, checked, then switched by the restore executor; missing files come back from the point,
+  never overwriting an existing file. Undo and discard are the job `backup_restore_finish`.
+- **Maintenance is one file** on the state volume (`maintenance/state.json`), read by the front, the API,
+  every worker and every tick (at most once a second). `read_only` answers 503 `maintenance` to every
+  write with `Retry-After: 5`; `offline` answers 503 to everything but the health routes and
+  `GET /curation/maintenance`. An unreadable file counts as `offline` (fail closed).
+- Frontend: `frontend/src/routes/p/[project]/library/backup/` and the maintenance banner in the root layout.

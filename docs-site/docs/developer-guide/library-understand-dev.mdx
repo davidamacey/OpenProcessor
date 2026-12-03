@@ -1,0 +1,38 @@
+---
+sidebar_position: 15
+title: Sentence search and look-up (developers)
+---
+
+# Sentence search, other languages and look-up, for developers
+
+Routers: `library_understand.py` (chips and look-up; `src/routers/curation/`), `library_search.py`.
+Services in `src/services/library/` (`lookup.py`, `notes.py`). Routes are under
+`/curation/projects/{project}/library` (`{L}`). Behaviour in full:
+[`docs/CURATION.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/CURATION.md), sections
+"Search in a sentence", "Search in other languages", "What is this?".
+
+| Area | Routes |
+|---|---|
+| Chips | `GET {L}/search/understand` (`q` 1 to 500 characters; repeatable `drop` and `pick`, at most 20 each) answers the chips, the remaining `words`, the merged `filter` and, if nothing matched, `unsure` with a note |
+| Photos | `GET {L}/search` with that `filter` and `words`; a sentence and the same filter by hand give the same list |
+| Look-up | `POST {L}/photos/{image_id}/lookup` starts the job `library_lookup`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers `state`, `answer` (at most 400 characters), `caveat`, `model_label` |
+| Settings | `search_languages`, `search_language_options`, `search_translation`, `lookup_available` in `GET`/`PATCH {L}/settings` |
+
+## Rules a change must keep
+
+- **Parse by rules.** Every run of one to four words is tried, longest first, over the first 60 words;
+  ties are `alternatives` the caller resolves with `pick`. The parse is CPU work: it runs in a worker
+  thread. Language files are `examples/understand/<language>.json`; meaning labels are
+  `examples/meanings/labels.json`.
+- **A hidden thing is never a chip.** A person under a hide rule, a place, album or keyword no visible
+  photo holds, and a camera with no visible photo are not offered.
+- **Dates are the library's own day** (its time zone), never the host clock. `dateparser` fills in only
+  when confident.
+- **Look-up locality is checked at every press**: only a model on this host gets the picture; otherwise
+  409 with a served sentence (`vlm_external_not_acknowledged`, `vlm_not_configured`). A second press on
+  a running look-up is 409 `job_busy`. The job runs on the `interactive` queue; the answer lives in the
+  job result and is cleared after an hour.
+- **Translation** is text only, at most 200 characters, with a 2 second budget for the gate and the call
+  together; a miss searches the words as typed and the answer's `query_echo` says why.
+- **Language detection** uses Lingua; it adds about 290 MB to the API image.
+- Frontend: the search box under `frontend/src/routes/p/[project]/library/search`.

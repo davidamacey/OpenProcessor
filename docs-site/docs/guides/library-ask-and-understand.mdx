@@ -1,0 +1,44 @@
+---
+sidebar_position: 26
+title: Ask, look up and search in your language
+---
+
+# Ask, look up and search in your language
+
+Rules do the work; a model is used only where this page says so.
+
+## Type a sentence
+
+Type what you remember ("pizza in Italy 2019", "Anna at the beach last summer"). The search splits it
+into **chips**: a person, a place, a date, a camera, an album, a keyword, a kind of thing. Remove a chip
+and its words go back into the search, so nothing is hidden silently. Words no chip took are searched by
+meaning. "Anna or Ben" and "not" or "without" before a chip work too. No model is used for this.
+
+## What is this?
+
+Press **What is this?** on a photo to read what your own vision model says the main plant, animal or
+landmark is, with the model's name and a caveat (it is often wrong). The answer is shown once and never
+saved with the photo.
+
+## Other languages
+
+Search in Spanish, French, German, Portuguese or Chinese. Dates, months and seasons are understood in
+those languages. Words the search could not recognise are translated to English by your vision model,
+text only, so they can be searched. The library settings are `search_languages` and `search_translation`
+(`off`, `local`, `hosted_text_only`; default `local`). A one- or two-word foreign search is recognised
+less often than a sentence.
+
+## Privacy
+
+- A picture goes only to a model that runs on this computer (a service of this stack, the Docker host
+  or loopback). A model on another machine or a hosted one gets no picture, and the button is hidden.
+- Translation sends at most 200 characters of the words that were not chips. With `local` they go only
+  to a model on this computer; `hosted_text_only` also allows a model elsewhere, as text, never a
+  picture. Nothing typed or translated is logged.
+- Look-up answers are cleared within an hour.
+
+## Limits
+
+- No question-answering chat: a sentence becomes chips, it is not interpreted by a model.
+- Look-up needs an active vision model on this host.
+- Developer view: [Sentence search and look-up, for developers](../developer-guide/library-understand-dev.mdx).

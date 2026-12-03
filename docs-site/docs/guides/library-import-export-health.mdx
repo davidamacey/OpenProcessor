@@ -1,0 +1,48 @@
+---
+sidebar_position: 25
+title: Import, export and health
+---
+
+# Import, export and keep the library well
+
+## Bring a library in
+
+Imports are scripts you run next to the stack. Each uploads the photos through the normal upload
+route and then adds what the other service knew (capture time, place, description, favourite,
+albums). Run it again and nothing changes; a caption, date or place you set here is kept.
+
+| From | Script | What it reads |
+|---|---|---|
+| Google Takeout | `scripts.library.import_takeout` | the metadata files beside each photo; albums from folders |
+| Immich | `scripts.library.import_immich` | its API (an API key in a file); nothing is written to Immich |
+| Apple Photos / iCloud | `scripts.library.import_apple` | an iCloud Photos data copy (`--icloud`) or an `osxphotos` export of your Mac library (`--osxphotos`) |
+
+Each takes `--project`, `--dry-run` (pair and report only) and `--report`. The scripts send your API
+key from `--api-key` or the `OP_API_KEY` variable. An import is one operation you can undo. Apple
+Photos limits: hidden and Recently Deleted photos are skipped (hidden ones come in as archived with
+`--include-hidden`), memories, videos and the video half of a Live Photo are not imported, and a copy
+made with Advanced Data Protection holds no photos.
+
+## Take photos out
+
+- **Zip of a selection.** Up to 20,000 photos or 100 GB, with sidecars if you ask. Choose what happens
+  to the place: keep it, blur it, remove it, or "only the picture" (every tag removed). The original is
+  never changed. The file is kept 72 hours.
+- **Sidecars** for edited photos are written to the library's own folder, never beside your originals.
+- **Readable folder tree.** Optionally the library keeps a read-only tree of links to uploaded
+  originals, named by date, so other tools can browse them.
+- **Tags.** Rename a keyword in one step.
+
+## Keep it well
+
+- **Health report.** Each night the library checks for files in a watched folder it does not hold,
+  originals that are missing, and bytes that no longer match their checksum. It only reports; it never
+  repairs or deletes. Dismiss a finding to hide it.
+- **Statistics.** Photos, videos, bytes and photos added per day.
+- **Jobs.** A page of the library's background queues with pause, resume and clear failed.
+- **Face recognition** can be switched off per library, with a purge of what was stored.
+- **What leaves this host.** One page lists every way data could leave the machine (a model on
+  another computer, hosted memory titles, calendars, the map tile server, a bucket) and whether each
+  is on.
+
+Developer view: [Browse and tidy, for developers](../developer-guide/library-browse-dev.mdx).
