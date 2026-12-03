@@ -490,6 +490,17 @@ def test_a_missing_name_the_sets_use_is_a_mismatch_and_an_unused_one_is_not() ->
     assert data.compare_vocabulary(sets.vocabulary, held, sets)['ok']
 
 
+def test_a_keyword_the_library_spells_with_other_case_is_the_same_entry() -> None:
+    # the product keeps a file's own spelling ('Cat'); the snapshot's name is 'cat'; the chip compares folded
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    held.keywords = {k.capitalize() for k in held.keywords}
+    held.albums = {a.upper() for a in held.albums}
+    check = data.compare_vocabulary(sets.vocabulary, held, sets)
+    assert check['ok'], check
+    assert not data.rows_not_in_library(sets.vocabulary, held, sets.sentences)
+
+
 def test_an_extra_place_whose_name_is_a_word_of_a_text_is_a_mismatch() -> None:
     sets = data.Sets(VOCAB, [{**EXPECTED, 'text': 'photos of Paris', 'chips': []}], [], [])
     held = held_of_snapshot(VOCAB)
@@ -613,11 +624,13 @@ def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
 # ------------------------------------------------------------------ places and cameras as the product serves them
 
 
-def place_item(label: str, key: str) -> dict[str, Any]:
-    return {'kind': 'place', 'label': label, 'filter': {'place': [key]}}
+def live_api(places: dict[str, list[str]], models: set[str]) -> FakeApi:
+    """A library serving ``places`` by level (the names of ``GET {L}/places?level=``) and camera models."""
 
+    def served_places(level: str, **_: Any) -> Any:
+        rows = [{'key': f'{level}:{n}', 'name': n, 'photo_count': 3} for n in places.get(level, [])]
+        return {'level': level, 'places': rows, 'next_cursor': None}
 
-def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> FakeApi:
     def facets(fields: list[str], camera_model: list[str] | None = None, **_: Any) -> Any:
         shown = [m for m in sorted(models) if camera_model is None or m in camera_model]
         return {
@@ -630,33 +643,39 @@ def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> Fake
             '/library/people': {'people': [], 'next_cursor': None},
             '/library/albums': {'albums': [], 'next_cursor': None},
             '/library/keywords': {'keywords': [], 'next_cursor': None},
-            '/library/search/suggest': lambda q: {'items': suggest.get(q, [])},
+            '/library/places': served_places,
             '/library/facets': facets,
         }
     )
 
 
-def test_a_region_is_held_by_the_served_label_name_before_its_country_suffix() -> None:
+def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() -> None:
     snapshot = {
         **VOCAB,
         'places': [
             {'key': 'admin1:US.CA', 'kind': 'admin1', 'name': 'California'},
+            {'key': 'admin1:FR.11', 'kind': 'admin1', 'name': 'Ile-de-France'},
             {'key': 'locality:7', 'kind': 'locality', 'name': 'Paris'},
+            {'key': 'admin1:PT.14', 'kind': 'admin1', 'name': 'Algarve'},
+            {'key': 'locality:9', 'kind': 'locality', 'name': 'Tokyo'},
         ],
         'cameras': [],
     }
+    # the product serves the accented name; a city is served as its districts (Paris 03 Temple), never 'Paris';
+    # 'Algarve' is served at no level (its region is 'Faro'); a name at another level than the snapshot's counts
     api = live_api(
         {
-            'California': [
-                place_item('California, United States', 'admin1:US.CA'),
-                {'kind': 'keyword', 'label': 'California', 'filter': {'keyword': ['California']}},
-            ],
-            'Paris': [place_item('Paris 03 Temple', 'locality:2973189')],
+            'admin1': ['California', 'Île-de-France', 'Faro', 'Tokyo'],
+            'locality': ['Paris 03 Temple', 'Sakuragaokachō'],
         },
         set(),
     )
     held = data.live_held(api, snapshot)
-    assert held.places == {('admin1', 'California')}
+    assert held.places == {
+        ('admin1', 'California'),
+        ('admin1', 'Ile-de-France'),
+        ('locality', 'Tokyo'),
+    }
 
 
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:

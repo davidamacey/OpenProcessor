@@ -208,9 +208,16 @@ def required_entries(snapshot: Mapping[str, Any], sets: Sets) -> dict[str, set[A
     return need
 
 
+def _unheld(names: Iterable[str], held: Iterable[str]) -> list[str]:
+    """The ``names`` the ``held`` entries do not spell (compared folded: the product keeps a file's own
+    spelling of a keyword, 'Cat', where the snapshot has 'cat', and the chip compares them folded too)."""
+    held_folded = {fold(h) for h in held}
+    return sorted(n for n in names if fold(n) not in held_folded)
+
+
 def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> dict[str, Any]:
     """The check of the snapshot against what the library holds; ``ok`` is false on any required entry missing
-    or any held extra whose name is a word of a text."""
+    or any held extra whose name is a word of a text. People, albums and keywords compare by folded name."""
     need = required_entries(snapshot, sets)
     folded = [fold(t) for t in sets.texts]
     snap_people = {p['name'] for p in snapshot['people']}
@@ -220,10 +227,10 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
     snap_keywords = {k['name'] for k in snapshot['keywords']}
     snap_meanings = {m['name'] for m in snapshot['meanings']}
     missing: dict[str, list[Any]] = {
-        'people': sorted(need['people'] - held.people),
+        'people': _unheld(need['people'], held.people),
         'places': sorted(need['places'] - held.places),
-        'albums': sorted(need['albums'] - held.albums),
-        'keywords': sorted(need['keywords'] - held.keywords),
+        'albums': _unheld(need['albums'], held.albums),
+        'keywords': _unheld(need['keywords'], held.keywords),
         'meanings': sorted(need['meanings'] - held.meanings),
         'cameras': sorted(
             [
@@ -239,18 +246,18 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
         ),
     }
     unused = {
-        'people': len(snap_people - held.people - need['people']),
+        'people': len(_unheld(snap_people - need['people'], held.people)),
         'places': len(snap_places - held.places - need['places']),
         'cameras': len(snap_cameras - held.cameras),
-        'albums': len(snap_albums - held.albums - need['albums']),
-        'keywords': len(snap_keywords - held.keywords - need['keywords']),
+        'albums': len(_unheld(snap_albums - need['albums'], held.albums)),
+        'keywords': len(_unheld(snap_keywords - need['keywords'], held.keywords)),
         'meanings': len(snap_meanings - held.meanings - need['meanings']),
     }
     extras = {
-        'people': held.people - snap_people,
+        'people': set(_unheld(held.people, snap_people)),
         'places': {n for _, n in held.places - snap_places},
-        'albums': held.albums - snap_albums,
-        'keywords': held.keywords - snap_keywords,
+        'albums': set(_unheld(held.albums, snap_albums)),
+        'keywords': set(_unheld(held.keywords, snap_keywords)),
         'cameras': {md for _, md in held.cameras - snap_cameras},
     }
     in_text = {
@@ -603,10 +610,14 @@ def served_place_key(item: Mapping[str, Any]) -> str | None:
     return places[0] if places else None
 
 
+PLACE_LEVELS = ('country', 'admin1', 'locality')
+
+
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     """What the running library serves of the snapshot's names, by the product's own routes: the named people,
-    the albums, the keywords, the places by their served name (``place_name``: the product's ids are its own, the
-    snapshot's are RQ1's) and the cameras by the ``camera_model`` facet filtered to the model."""
+    the albums, the keywords, the places by the names ``GET {L}/places`` lists at any level (compared folded: the
+    product's ids are its own, the snapshot's are RQ1's, and its suggestions do not match an unaccented name) and
+    the cameras by the ``camera_model`` facet filtered to the model."""
     from scripts.bench._eval_api import paged
 
     held = Held(
@@ -617,18 +628,17 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         keywords={k['name'] for k in paged(api, '/library/keywords', 'keywords')},
         meanings={m['name'] for m in snapshot['meanings']},
     )
-    for place in snapshot['places']:
-        items = api.get('/library/search/suggest', q=place['name'])['items']
-        if any(
-            i['kind'] == 'place'
-            and fold(place_name(i['label'], served_place_key(i))) == fold(place['name'])
-            for i in items
-        ):
-            held.places.add((place['kind'], place['name']))
+    # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
+    served = {
+        fold(p['name'])
+        for level in PLACE_LEVELS
+        for p in paged(api, '/library/places', 'places', level=level)
+    }
+    held.places = {(p['kind'], p['name']) for p in snapshot['places'] if fold(p['name']) in served}
     for cam in snapshot['cameras']:
-        served = api.get(
+        facet = api.get(
             '/library/facets', fields=['camera_model'], camera_model=[cam['model']], limit=1
         )
-        if any(fold(v['value']) == fold(cam['model']) for v in served['fields']['camera_model']):
+        if any(fold(v['value']) == fold(cam['model']) for v in facet['fields']['camera_model']):
             held.cameras.add((cam['make'], cam['model']))
     return held
