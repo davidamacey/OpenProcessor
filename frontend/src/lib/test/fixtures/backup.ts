@@ -119,7 +119,8 @@ export function testOverview(over: Partial<BackupOverview> = {}): BackupOverview
     kept_database: null,
     maintenance: OPEN_SERVER,
     add_target_hint:
-      'Run ./openprocessor backup target add on the server to add a place.',
+      'To add a place to back up to, run this on the server with your own name and place.',
+    add_target_command: './openprocessor backup target add NAME --repository URL',
     time_zones: ['UTC', 'Europe/Lisbon'],
     ...over,
   };

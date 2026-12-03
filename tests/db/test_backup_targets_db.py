@@ -58,6 +58,7 @@ async def test_a_target_that_never_ran_is_served_with_its_defaults(
     assert mine.last_run is None
     assert served.kept_database is None
     assert served.time_zones
+    assert served.add_target_command == targets.ADD_TARGET_COMMAND
 
 
 async def test_the_overview_reads_each_targets_newest_run_and_restore_point(

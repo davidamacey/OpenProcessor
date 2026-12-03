@@ -517,3 +517,12 @@ def test_a_partial_run_names_at_most_five_and_counts_the_rest() -> None:
 def test_a_partial_run_with_no_recorded_names_still_says_it_is_partial() -> None:
     served = targets.run_wire(_run(status='partial', manifest=None))
     assert served.message == words.PARTIAL
+
+
+# --- how a target is added ----------------------------------------------------------------------------
+
+
+def test_the_command_served_for_adding_a_target_is_the_one_the_command_line_documents() -> None:
+    usage = Path('scripts/lib/cli_core.sh').read_text()
+    assert targets.ADD_TARGET_COMMAND.removeprefix('./openprocessor ') in usage
+    assert targets.ADD_TARGET_COMMAND not in targets.ADD_TARGET_HINT

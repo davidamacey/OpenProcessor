@@ -463,7 +463,9 @@ class BackupOverview(LibraryResponse):
         targets=[sample(BackupTarget)],
         kept_database=None,
         maintenance=sample(MaintenanceState),
-        add_target_hint='Run ./openprocessor backup target add on the server to add a place.',
+        add_target_hint='To add a place to back up to (another disk, a NAS, a bucket), run this on the '
+        'server with your own name and place. Passwords are never typed here.',
+        add_target_command='./openprocessor backup target add NAME --repository URL',
         time_zones=['UTC', 'Europe/Lisbon'],
     )
 
@@ -471,7 +473,10 @@ class BackupOverview(LibraryResponse):
     kept_database: KeptDatabase | None = None
     maintenance: MaintenanceState = Field(default_factory=MaintenanceState)
     add_target_hint: str = Field(
-        default='', description='Served command text for adding a target on the server.'
+        default='', description='Served sentence that says how a target is added on the server.'
+    )
+    add_target_command: str = Field(
+        default='', description='Served command line for adding a target, shown to copy.'
     )
     time_zones: list[str] = Field(default_factory=list, description='The names a schedule accepts.')
 

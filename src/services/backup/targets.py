@@ -53,9 +53,10 @@ if TYPE_CHECKING:
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
 
+ADD_TARGET_COMMAND = './openprocessor backup target add NAME --repository URL'
 ADD_TARGET_HINT = (
-    'To add a place to back up to (another disk, a NAS, a bucket), run '
-    '`./openprocessor backup target add` on the server. Passwords are never typed here.'
+    'To add a place to back up to (another disk, a NAS, a bucket), run this on the server '
+    'with your own name and place. Passwords are never typed here.'
 )
 BACKUP_SECRETS_DIR = Path('/run/secrets/op_backup')
 """The worker's read-only mount of ``secrets/backup``: ``<name>/repository_password`` and, for a bucket or a REST
@@ -297,6 +298,7 @@ async def overview(
         kept_database=kept_database_wire(newest, now_counts),
         maintenance=maintenance,
         add_target_hint=ADD_TARGET_HINT,
+        add_target_command=ADD_TARGET_COMMAND,
         time_zones=list(zone_names()),
     )
 

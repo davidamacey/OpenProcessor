@@ -418,6 +418,7 @@ export interface BackupOverview {
   kept_database: KeptDatabase | null;
   maintenance: MaintenanceState;
   add_target_hint: string;
+  add_target_command: string;
   time_zones: string[];
 }
 

@@ -150,7 +150,10 @@ def serve_backup(
             'targets': data.targets,
             'kept_database': data.kept,
             'maintenance': data.maintenance,
-            'add_target_hint': 'Run ./openprocessor backup target add on the server to add a place.',
+            'add_target_hint': (
+                'To add a place to back up to, run this on the server with your own name and place.'
+            ),
+            'add_target_command': './openprocessor backup target add NAME --repository URL',
             'time_zones': ['UTC', 'Europe/Lisbon', 'Asia/Tokyo'],
         }
 

@@ -3556,7 +3556,8 @@
         "description": "``GET /curation/backup``: every target, the kept database, and the maintenance state.",
         "examples": [
           {
-            "add_target_hint": "Run ./openprocessor backup target add on the server to add a place.",
+            "add_target_command": "./openprocessor backup target add NAME --repository URL",
+            "add_target_hint": "To add a place to back up to (another disk, a NAS, a bucket), run this on the server with your own name and place. Passwords are never typed here.",
             "kept_database": null,
             "maintenance": {
               "label": "Restoring your library",
@@ -3642,9 +3643,15 @@
           }
         ],
         "properties": {
+          "add_target_command": {
+            "default": "",
+            "description": "Served command line for adding a target, shown to copy.",
+            "title": "Add Target Command",
+            "type": "string"
+          },
           "add_target_hint": {
             "default": "",
-            "description": "Served command text for adding a target on the server.",
+            "description": "Served sentence that says how a target is added on the server.",
             "title": "Add Target Hint",
             "type": "string"
           },
@@ -3683,6 +3690,7 @@
           "kept_database",
           "maintenance",
           "add_target_hint",
+          "add_target_command",
           "time_zones"
         ],
         "title": "BackupOverview",
