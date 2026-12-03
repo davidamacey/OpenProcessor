@@ -31,8 +31,9 @@ impl From<Media> for PhotoMedia {
 /// How a photo file carries HDR, as the server read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PhotoHdr {
-    /// Standard dynamic range.
-    None,
+    /// Standard dynamic range (the server's `none`). Not named `None`: Swift reads `.none` of a
+    /// `PhotoHdr?` as `Optional.none`.
+    Sdr,
     /// An SDR picture with a gain map.
     GainMap,
     /// A PQ transfer characteristic.
@@ -44,7 +45,7 @@ pub enum PhotoHdr {
 impl From<HdrKind> for PhotoHdr {
     fn from(kind: HdrKind) -> Self {
         match kind {
-            HdrKind::Sdr => Self::None,
+            HdrKind::Sdr => Self::Sdr,
             HdrKind::GainMap => Self::GainMap,
             HdrKind::Pq => Self::Pq,
             HdrKind::Hlg => Self::Hlg,
