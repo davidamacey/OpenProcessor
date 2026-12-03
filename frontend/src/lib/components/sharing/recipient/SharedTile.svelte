@@ -57,6 +57,7 @@
       : ''} {chooseable ? '' : 'opacity-50'}"
     aria-label={pick ? `${label}${selected ? ', selected' : ''}` : label}
     aria-pressed={pick ? selected : undefined}
+    title={label}
     disabled={!chooseable}
     onclick={pick ? () => ontoggle?.() : onopen}
     data-testid="shared-photo"

@@ -114,7 +114,10 @@
   data-testid="shared-viewer"
 >
   <div class="flex shrink-0 items-center gap-2 pb-2 text-fg-1">
-    <span class="min-w-0 flex-1 truncate text-title font-semibold">
+    <span
+      class="min-w-0 flex-1 truncate text-title font-semibold"
+      title={photo ? photoLabel(photo) : undefined}
+    >
       {photo ? photoLabel(photo) : 'Photo'}
     </span>
     <Button

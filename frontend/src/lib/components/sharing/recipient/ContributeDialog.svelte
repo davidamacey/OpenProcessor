@@ -112,7 +112,7 @@
         multiple
         class="sr-only"
         tabindex="-1"
-        aria-hidden="true"
+        aria-label="Photos to add"
         onchange={choose}
         data-testid="contribute-input"
       />
