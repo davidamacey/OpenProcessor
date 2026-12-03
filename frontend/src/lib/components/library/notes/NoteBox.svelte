@@ -15,6 +15,7 @@
     value: string;
     maxLength?: number;
     label?: string;
+    /** What the note is for; the line that says when it saves always follows it. */
     help?: string;
     /** Writes the text (empty clears); false means it was not kept and the caller said why. */
     onsave: (text: string) => Promise<boolean>;
@@ -107,7 +108,8 @@
     data-testid="note-text"></textarea>
   <div class="flex flex-wrap items-baseline justify-between gap-x-3">
     <p id="{id}-help" class="text-caption text-fg-3">
-      {help ?? 'Saved when you leave the field. Press Ctrl+Enter to save now.'}
+      {help ? `${help} ` : ''}Saved when you leave the field. Press Ctrl+Enter to save
+      now.
     </p>
     <p class="text-caption text-fg-2" role="status" data-testid="note-state">
       {busy ? 'Saving' : kept ? 'Saved' : ''}
