@@ -18,11 +18,13 @@ reason ``tests/_signed_in.py`` has none either).
 import dataclasses
 import datetime as dt
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 
-from _signed_in import OWNER
-from fastapi import Request
+from _signed_in import OWNER, as_owner
+from fastapi import FastAPI, Request
 
+from src.core.auth import authenticate
 from src.db.session import system_actor
 from src.domain.account_records import SessionRecord
 from src.services.accounts import locked_access
@@ -74,3 +76,24 @@ async def as_actor(request: Request) -> AsyncIterator[None]:
                 yield
         else:
             yield
+
+
+@contextmanager
+def acting_as_actors(app: FastAPI) -> Iterator[None]:
+    """``as_actor`` signs in the requests of ``app`` in place of the owner sign-in, whichever way the app
+    was built. ``src.main.app`` is imported once per process: when another module imported it first, its
+    routes depend on the real ``authenticate`` (the autouse fixture overrides that with ``as_owner``) and an
+    override keyed ``as_owner`` is never looked up; an app made after the fixture patched ``create_app``
+    depends on ``as_owner`` itself. Both keys are overridden, and each is put back as it was."""
+    keys = (authenticate, as_owner)
+    before = {key: app.dependency_overrides[key] for key in keys if key in app.dependency_overrides}
+    for key in keys:
+        app.dependency_overrides[key] = as_actor
+    try:
+        yield
+    finally:
+        for key in keys:
+            if key in before:
+                app.dependency_overrides[key] = before[key]
+            else:
+                app.dependency_overrides.pop(key, None)

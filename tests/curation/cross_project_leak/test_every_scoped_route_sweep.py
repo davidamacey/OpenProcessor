@@ -40,7 +40,6 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _route_helpers import api_routes
-from _signed_in import as_owner
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import (
@@ -59,7 +58,7 @@ from curation.cross_project_leak._foreign_witness import (
     other_rows_hidden,
     projects_of,
 )
-from curation.cross_project_leak._library_actors import ACTOR_HEADER, as_actor
+from curation.cross_project_leak._library_actors import ACTOR_HEADER, acting_as_actors
 from curation.cross_project_leak._library_world import (
     LIBRARY_SLUG,
     LibraryWorld,
@@ -103,6 +102,7 @@ from curation.cross_project_leak._store_scope import (
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Iterator
     from pathlib import Path
 
     from curation.cross_project_leak._env_types import LeakEnv
@@ -509,6 +509,13 @@ def library_world(leak_env: LeakEnv) -> LibraryWorld:
     return seed_library_world(leak_env.pg_conninfo)
 
 
+@pytest.fixture
+def library_actors(leak_env: LeakEnv) -> Iterator[None]:
+    """The library routes' callers (a phone's key, a session with the locked folder open) for the test."""
+    with acting_as_actors(leak_env.app):
+        yield
+
+
 def _json_documents(response: Any) -> Any:
     """The body as JSON; a line stream (``application/jsonl``) as the list of its lines."""
     if response.headers['content-type'].startswith('application/jsonl'):
@@ -565,6 +572,7 @@ def _cancel_queued(conninfo: str, project: uuid.UUID, kind: str) -> None:
         )
 
 
+@pytest.mark.usefixtures('library_actors')
 def test_every_library_route_stays_inside_the_library(
     leak_env: LeakEnv, library_world: LibraryWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -609,7 +617,6 @@ def test_every_library_route_stays_inside_the_library(
     )
     assert not stale, f'library entries for routes that no longer exist: {stale}'
     workspace_markers = [m for slug in SLUGS for m in _markers(slug)]
-    leak_env.app.dependency_overrides[as_owner] = as_actor
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     foreign = ForeignWitness.open(conninfo, leak_env.pg_app_conninfo, LIBRARY_SLUG)
     leaks: list[str] = []
