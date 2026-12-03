@@ -108010,13 +108010,13 @@
             }
           },
           {
-            "description": "False (default): the open findings. True: every finding, the dismissed and resolved ones too (\"show all\").",
+            "description": "False: the open findings. True: every finding, the dismissed and resolved ones too.",
             "in": "query",
             "name": "closed",
             "required": false,
             "schema": {
               "default": false,
-              "description": "False (default): the open findings. True: every finding, the dismissed and resolved ones too (\"show all\").",
+              "description": "False: the open findings. True: every finding, the dismissed and resolved ones too.",
               "title": "Closed",
               "type": "boolean"
             }

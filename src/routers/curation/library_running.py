@@ -19,9 +19,9 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_running import (
     HealthDismissRequest,
+    HealthQuery,
     HealthReport,
     LibraryStatistics,
     Outbound,
@@ -33,7 +33,6 @@ from src.services.library.scope import require_library
 
 TAG = 'Library running'
 PAGE = 50
-PageParams = Annotated[PageQuery, Query()]
 LIBRARY = [Depends(require_library)]
 
 
@@ -66,21 +65,17 @@ async def get_library_outbound(session: DbSessionDep) -> Outbound:
 
 @router.get('/library/health_report', response_model=HealthReport, tags=[TAG], dependencies=LIBRARY)
 async def get_health_report(
-    session: DbSessionDep,
-    page: PageParams,
-    closed: Annotated[
-        bool,
-        Query(
-            description='False (default): the open findings. True: every finding, the dismissed and '
-            'resolved ones too ("show all").'
-        ),
-    ] = False,
+    session: DbSessionDep, page: Annotated[HealthQuery, Query()]
 ) -> HealthReport:
     """What the nightly check found, newest first, with the last run's time and whether it stopped at its
     time limit. A request reads stored findings and counts none."""
     try:
         return await health_report.read_report(
-            session, current_project_id(), everything=closed, cursor=page.cursor, limit=page.limit
+            session,
+            current_project_id(),
+            everything=page.closed,
+            cursor=page.cursor,
+            limit=page.limit,
         )
     except CursorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

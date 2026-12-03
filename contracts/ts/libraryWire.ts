@@ -1539,6 +1539,12 @@ export interface HealthFinding {
   closed_at: string | null;
 }
 
+export interface HealthQuery {
+  cursor: string | null;
+  limit: number;
+  closed: boolean;
+}
+
 export interface HealthReport {
   next_cursor: string | null;
   total: number;

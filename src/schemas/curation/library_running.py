@@ -22,6 +22,7 @@ from src.schemas.curation.library_organise import (
     CountedPage,
     LibraryResponse,
     LibraryWire,
+    PageQuery,
     collect_wire_models,
     example,
     page_example,
@@ -41,6 +42,17 @@ FINDING_ID = '4a6c8e02-1b3d-4f57-9a8c-3d5f7b9d1e78'
 
 
 # --- health report ----------------------------------------------------------------------
+
+
+class HealthQuery(PageQuery):
+    """``GET {L}/health_report``: the page query and whether the closed findings are listed too."""
+
+    model_config = example(cursor=None, limit=50, closed=False)
+
+    closed: bool = Field(
+        default=False,
+        description='False: the open findings. True: every finding, the dismissed and resolved ones too.',
+    )
 
 
 class HealthFinding(LibraryResponse):

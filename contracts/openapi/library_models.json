@@ -13709,6 +13709,47 @@
         "title": "HealthFinding",
         "type": "object"
       },
+      "HealthQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/health_report``: the page query and whether the closed findings are listed too.",
+        "examples": [
+          {
+            "closed": false,
+            "cursor": null,
+            "limit": 50
+          }
+        ],
+        "properties": {
+          "closed": {
+            "default": false,
+            "description": "False: the open findings. True: every finding, the dismissed and resolved ones too.",
+            "title": "Closed",
+            "type": "boolean"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "HealthQuery",
+        "type": "object"
+      },
       "HealthReport": {
         "additionalProperties": false,
         "description": "``GET {L}/health_report``: open findings, or the closed ones behind \"show all\".",
