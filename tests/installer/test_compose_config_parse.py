@@ -79,3 +79,16 @@ def test_network_names_match_the_real_config(tmp_path: Path) -> None:
         n['name'] for n in cfg['networks'].values()
     ]
     assert parse('compose_config_network_names', text) == ['opinst-test_triton_net']
+
+
+def test_an_external_network_is_not_one_this_stack_creates() -> None:
+    """A local overlay may attach a service to another project's network (the s3local test bucket);
+    Compose marks it `external`, and the key order inside a network is not stable."""
+    text = (
+        '{\n  "networks": {\n'
+        '    "s3gate": {\n      "name": "other_triton_net",\n      "ipam": {},\n      "external": true\n    },\n'
+        '    "triton_net": {\n      "name": "opinst-test_triton_net",\n      "ipam": {}\n    },\n'
+        '    "joined": {\n      "external": true,\n      "name": "joined_net"\n    }\n'
+        '  },\n  "services": {}\n}\n'
+    )
+    assert parse('compose_config_network_names', text) == ['opinst-test_triton_net']

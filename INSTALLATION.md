@@ -482,6 +482,11 @@ The upload store is the named volume `openprocessor-store` at `/data/store` (the
 Engine 26 or newer with a current Compose v2 (`volume.subpath`; the stack was checked with Compose 5.7). With `OP_DATA_DIR` set, the store is
 the folder `${OP_DATA_DIR}/store`, which must be owned by uid 1000 (the front and the engine run as it); the installer (`--data-dir`) and `./openprocessor start` create it that way.
 
+A service of your own may also join a network another project owns, declared `external: true`
+in `docker-compose.local.yml` (for example the network of an S3 test bucket in a second project). The
+installer's compose check lists only the networks this stack creates, and still requires exactly one,
+`<project>_triton_net`.
+
 Then `./openprocessor start` (or `make up`) recreates the services. Check the merged result with
 `docker compose -p <project> -f docker-compose.yml -f docker-compose.local.yml config`.
 

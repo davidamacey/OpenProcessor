@@ -141,6 +141,37 @@ def test_wrong_network_name_exits_3(shimmed: Shimmed) -> None:
     assert dry(shimmed).returncode == 3
 
 
+def _config_with_networks(networks: str) -> str:
+    return (
+        '{\n  "networks": {\n' + networks + '  },\n'
+        '  "services": {\n    "api": {\n      "container_name": "opinst-test-api"\n    }\n  }\n}\n'
+    )
+
+
+OWN_NETWORK = '    "triton_net": {\n      "name": "opinst-test_triton_net"\n    }'
+
+
+def test_an_external_network_of_a_local_overlay_is_allowed(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            OWN_NETWORK + ',\n    "s3gate": {\n      "name": "other_triton_net",\n'
+            '      "external": true\n    }\n'
+        ),
+    )
+    assert dry(shimmed).returncode == 0
+
+
+def test_a_second_network_the_stack_would_create_exits_3(shimmed: Shimmed) -> None:
+    shimmed.flag(
+        'config.json',
+        _config_with_networks(
+            OWN_NETWORK + ',\n    "extra": {\n      "name": "opinst-test_extra"\n    }\n'
+        ),
+    )
+    assert dry(shimmed).returncode == 3
+
+
 # --- ports -----------------------------------------------------------------------
 
 

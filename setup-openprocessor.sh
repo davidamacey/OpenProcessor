@@ -1725,12 +1725,17 @@ compose_config_container_names() {
     printf '%s\n' "$1" | sed -n -E 's/^[[:space:]]*"container_name":[[:space:]]*"([^"]+)".*/\1/p'
 }
 
-# compose_config_network_names JSON -> names of the top-level networks
+# compose_config_network_names JSON -> names of the top-level networks this stack creates. A network
+# with `external: true` (a local overlay attaching a service to another project's network, such as the
+# s3local test bucket) is only joined, never created or renamed by this stack, so it is not listed.
 compose_config_network_names() {
     printf '%s\n' "$1" | awk '
         /^  "networks": \{/ { inside = 1; next }
-        inside && /^  [}]/ { inside = 0 }
-        inside && /^      "name": "/ { sub(/^      "name": "/, ""); sub(/".*/, ""); print }
+        inside && /^  [}]/ { flush(); inside = 0 }
+        inside && /^    "[^"]+": \{/ { flush(); name = ""; external = 0; have = 1; next }
+        inside && /^      "name": "/ { name = $0; sub(/^      "name": "/, "", name); sub(/".*/, "", name) }
+        inside && /^      "external": true/ { external = 1 }
+        function flush() { if (have && !external && name != "") print name; have = 0 }
     '
 }
 
