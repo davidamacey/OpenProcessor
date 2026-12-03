@@ -14,8 +14,12 @@ key, so a reader sees a whole sheet or none.
 The grid (tile size, interval, count) is :func:`storyboard_files.layout`; the value recorded is that grid and the
 keys the job wrote, and the track a client reads is built from the value (``storyboard_files.recorded``), so a job
 that wrote fewer sheets than the grid needs records nothing and fails. A video that already has a storyboard is
-left alone. The key frames are decoded in software and an HDR video's tiles are not tone-mapped: a tile is a few
-pixels of a scrubbing preview, not a picture a person watches.
+left alone. The key frames are decoded in software. An HDR video's tiles are tone-mapped to SDR on the CPU
+(:func:`sheet_filter`): this job runs on the remux worker, which has no GPU, so the card's ``tonemap_cuda`` of the
+transcode is not available; ``tonemapx`` is jellyfin-ffmpeg's SIMD tone map, in the image the worker runs
+(``Dockerfile`` ``ffmpeg-fetch``; ``tests/docker/test_render_image_licence.py`` fails when a build lacks it). A build
+without ``tonemapx`` would use ``zscale`` + ``tonemap=mobius`` or ``hable`` (FFmpeg's software tone map example; it has no
+``bt2390`` curve).
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from src.services.library.job_scratch import STORE_ERRORS
 from src.services.library.video import ffmpeg, job_common
 from src.services.library.video.detail import video_facts
 from src.services.library.video.storyboard_files import Layout, layout, recorded
+from src.services.library.video.transcode import TONEMAP_OPTIONS, hdr_params
 
 
 if TYPE_CHECKING:
@@ -60,11 +65,16 @@ JPEG_QUALITY: Final = '5'
 _PART: Final = '.part'
 
 
-def sheet_filter(grid: Layout) -> str:
-    """The ``-vf`` chain of one sheet: one frame per tile slot, a tile, ten by ten to a sheet."""
+def sheet_filter(grid: Layout, facts: VideoFacts) -> str:
+    """The ``-vf`` chain of one sheet: one frame per tile slot, a tile, ten by ten to a sheet.
+
+    An HDR source is tagged first, and tone-mapped after the scale (``tonemapx`` maps 160 px tiles, not the decoded
+    key frame), so a tile looks SDR; an SDR source's chain has no colour step."""
+    hdr = hdr_params(facts)
+    tone_map = f'tonemapx=format=yuv420p:{TONEMAP_OPTIONS},' if hdr else ''
     return (
-        f'tpad=stop_mode=clone:stop_duration={TAIL_HOLD_S},'
-        f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass,scale={grid.tile_w}:{grid.tile_h},setsar=1,'
+        f'{hdr + "," if hdr else ""}tpad=stop_mode=clone:stop_duration={TAIL_HOLD_S},'
+        f'fps=fps=1/{grid.interval_s:.6f}:eof_action=pass,scale={grid.tile_w}:{grid.tile_h},{tone_map}setsar=1,'
         f'tile={STORYBOARD_SHEET_COLUMNS}x{STORYBOARD_SHEET_ROWS}'
     )
 
@@ -83,7 +93,7 @@ def storyboard_argv(facts: VideoFacts, grid: Layout, src: Path, out_dir: Path) -
         '-skip_frame', 'nokey',
         *ffmpeg.input_args(facts.container, src),
         '-map', '0:v:0', '-an', '-sn', '-dn',
-        '-vf', sheet_filter(grid),
+        '-vf', sheet_filter(grid, facts),
         '-fps_mode', 'passthrough', '-frames:v', str(grid.sheets),
         '-c:v', 'mjpeg', '-q:v', JPEG_QUALITY,
         '-f', 'image2', '-start_number', '0',
