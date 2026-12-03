@@ -317,7 +317,7 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
     done = asyncio.run(places_load.load(tmp_path))
     assert (done['version'], done['loaded'], done['removed']) == (
-        'test-2+sections-out',
+        'test-2+sections-of-no-town-out+districts-up',
         1,
         len(TOWNS),
     )
@@ -327,9 +327,9 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
         'SELECT country_geonames_id, country_code, part, ring, dataset_version '
         'FROM geo_country_shapes ORDER BY part, ring'
     ) == [
-        (SPAIN, 'ES', 0, 0, 'test-2+sections-out'),
-        (SPAIN, 'ES', 0, 1, 'test-2+sections-out'),
-        (SPAIN, 'ES', 1, 0, 'test-2+sections-out'),
+        (SPAIN, 'ES', 0, 0, 'test-2+sections-of-no-town-out+districts-up'),
+        (SPAIN, 'ES', 0, 1, 'test-2+sections-of-no-town-out+districts-up'),
+        (SPAIN, 'ES', 1, 0, 'test-2+sections-of-no-town-out+districts-up'),
     ]
     assert w.sql(
         'SELECT outline @> point(-8, 37), outline @> point(-6, 39) FROM geo_country_shapes '
@@ -368,3 +368,52 @@ def test_the_bench_lookup_names_the_country_the_job_would(w: PeopleWorld) -> Non
     labels = [(38.7, -9.1, 'PT'), (48.9, 2.4, 'FR'), (30.0, -40.0, 'PT'), (-62.0, 115.0, 'AQ')]
     with psycopg.connect(w.pg.conninfo('super'), autocommit=True) as conn:
         assert bench.lookup(conn, labels) == ['PT', 'FR', None, 'AQ']
+
+
+REAL_FR = (
+    # geonameId, name, lat, lon, feature code, admin1, admin2, admin3, admin4, population: rows of GeoNames cities500
+    (2988507, 'Paris', '48.85341', '2.3488', 'PPLC', '11', '75', '751', '75056', '2138551'),
+    (2973189, 'Paris 03 Temple', '48.8637', '2.3615', 'PPL', '11', '75', '751', '75056', '32179'),
+    (3013131, 'Paris 04 Hôtel-de-Ville', '48.8601', '2.3507', 'PPL', '11', '75', '751', '75056', '27332'),
+    (2988394, 'Paris 16 Passy', '48.8637', '2.2769', 'PPL', '11', '75', '751', '75056', '159386'),
+    (2990611, 'Neuilly-sur-Seine', '48.8846', '2.26965', 'PPL', '11', '92', '922', '92051', '61300'),
+    (2995469, 'Marseille', '43.29695', '5.38107', 'PPLA', '93', '13', '133', '13055', '877215'),
+    (7284883, 'Marseille 02', '43.29664', '5.37034', 'PPLA5', '93', '13', '133', '13055', '25779'),
+    (7284884, 'Marseille 03', '43.30257', '5.37583', 'PPLA5', '93', '13', '133', '13055', '45414'),
+)  # fmt: skip
+
+
+def _real_city(row: tuple[object, ...]) -> str:
+    gid, name, lat, lon, code, a1, a2, a3, a4, population = map(str, row)
+    fields = [gid, name, name, '', lat, lon, 'P', code, 'FR', '', a1, a2, a3, a4, population]
+    return '\t'.join([*fields, '', '', 'Europe/Paris', '2026-03-30'])
+
+
+def test_a_photo_in_a_district_is_held_by_its_city_and_the_city_is_listed(
+    w: PeopleWorld, tmp_path: Path
+) -> None:
+    """GeoNames files Paris's arrondissements as ``PPL`` and Marseille's as ``PPLA5``: the nearest row of a photo in a
+    city is a district, which held the photo and left the city out of every level of the place list."""
+    _data_set(tmp_path, [_real_city(r) for r in REAL_FR])
+    asyncio.run(places_load.load(tmp_path))
+    assert w.sql(
+        'SELECT geonames_id, parent_geonames_id FROM geo_places ORDER BY geonames_id'
+    ) == [
+        (2973189, 2988507), (2988394, 2988507), (2988507, None), (2990611, None),
+        (2995469, None), (3013131, 2988507), (7284883, 2995469), (7284884, 2995469),
+    ]  # fmt: skip
+    temple = _located(w, 1, 48.8640, 2.3610)
+    passy = _located(w, 2, 48.8630, 2.2780)
+    hotel_de_ville = _located(w, 3, 48.8598, 2.3512)
+    marseille = _located(w, 4, 43.2970, 5.3700)
+    suburb = _located(w, 5, 48.8850, 2.2700)
+    _run_batch(w, [temple, passy, hotel_de_ville, marseille, suburb], 'store')
+    for key in (temple, passy, hotel_de_ville):
+        assert _place(w, key) == (2988507, 'FR', '11', None, 'Paris')
+    assert _place(w, marseille) == (2995469, 'FR', '93', None, 'Marseille')
+    assert _place(w, suburb) == (2990611, 'FR', '11', None, 'Neuilly-sur-Seine')
+    towns = _list(w, level='locality', parent='admin1:FR.11')
+    assert [(p.key, p.name, p.photo_count) for p in towns.places] == [
+        ('locality:2988507', 'Paris', 3),
+        ('locality:2990611', 'Neuilly-sur-Seine', 1),
+    ]

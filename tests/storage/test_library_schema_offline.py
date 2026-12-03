@@ -17,6 +17,7 @@ import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
 import _motion_plan as motion
+import _place_parents_plan as place_parents
 import _video_plan as chapter14
 import pytest
 from _storage_render import create_table_columns, create_tables, statements
@@ -92,6 +93,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter9.ADDED_COLUMNS.get(table, ()),  # revision 0031 appends to some of these tables
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
             *motion.ADDED_COLUMNS.get(table, ()),  # and 0041 to the prepared copies
+            *place_parents.ADDED_COLUMNS.get(table, ()),  # and 0043 to geo_places
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
@@ -113,6 +115,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *chapter9.ADDED_COLUMNS.get(table, ()),
                 *chapter14.ADDED_COLUMNS.get(table, ()),
                 *motion.ADDED_COLUMNS.get(table, ()),
+                *place_parents.ADDED_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table

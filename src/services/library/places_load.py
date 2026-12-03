@@ -13,9 +13,13 @@ zip) is the readme's "Boundaries" format: a ``geoNameId`` and ``geoJSON`` header
 line per country, the country's geonameId and its GeoJSON ``Polygon`` or ``MultiPolygon``;
 ``countryInfo.txt`` gives each country's ISO code (column 0) beside its geonameId (column 16). Every
 ring of every polygon becomes a ``geo_country_shapes`` row (ring 0 the outer boundary, then its holes),
-which the place job uses for a position with no town in reach. The sections of a populated place
-(feature code ``PPLX``, a city's districts) are not loaded, so a photo in a city is placed at the city
-(:data:`SECTION_CODE`); ``geo_places.dataset_version`` is the fetched version plus that filter
+which the place job uses for a position with no town in reach. The districts of a city are loaded with the id
+of the town they belong to in ``parent_geonames_id`` (:func:`district_parents`), and the place job places a photo
+at that town: a photo in an arrondissement is held by Paris, and the district row still anchors the position
+(a photo in the 16th is nearer Passy than Neuilly's centre). GeoNames files some districts as towns (Paris's
+arrondissements are ``PPL``, Marseille's ``PPLA5``) and some as sections of a populated place (feature code
+``PPLX``, :data:`SECTION_CODE`: Lyon's arrondissements, Rome's "Pigna"); a section with no town is not loaded, so
+no photo is held by a neighbourhood. ``geo_places.dataset_version`` is the fetched version plus those steps
 (:func:`stored_version`). The data is CC BY 4.0 (credited in
 ``ATTRIBUTION.md``).
 
@@ -47,18 +51,22 @@ from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CITIES_COLUMNS = 19
 SECTION_CODE = 'PPLX'
-"""The GeoNames feature code of a section of a populated place (a district: Paris's "Paris 03 Temple",
-Rome's "Pigna"). A photo is placed at the nearest row of ``geo_places``; with the districts in, the nearest
-row in a city is always a district and the city's own row (``PPLC``, ``PPLA``, ``PPL``) is never held, so a
-typed city name names no place. The districts are not loaded; their photos take the city
-(https://www.geonames.org/export/codes.html)."""
-STORED_FILTER = 'sections-out'
+"""The GeoNames feature code of a section of a populated place (a neighbourhood: Rome's "Pigna", Lyon's
+"Lyon 02"). A photo is placed at the nearest row of ``geo_places``; a section is loaded only when
+:func:`district_parents` names the town it belongs to, so the nearest row is never a neighbourhood that
+holds the photo in place of its city (https://www.geonames.org/export/codes.html)."""
+SEAT_RANK = {'PPLC': 0, 'PPLA': 1, 'PPLA2': 2, 'PPLA3': 3, 'PPLA4': 4}
+"""The feature codes of the seat of an administrative unit, highest first: a capital, then the seat of a
+first-, second-, third- and fourth-order division (https://www.geonames.org/export/codes.html). ``PPLA4`` is the
+seat of the unit the ``admin4`` code names, so it is the lowest code that can be the seat of the unit
+:func:`district_parents` groups by; ``PPLA5`` (Marseille's arrondissements) is below it."""
+STORED_FILTER = 'sections-of-no-town-out+districts-up'
 MAX_ROWS = 2_000_000
 MAX_UNZIPPED_BYTES = 1 << 30
 MAX_RINGS = 500_000
@@ -68,8 +76,22 @@ _SHAPES_MEMBER = 'shapes_all_low.txt'
 _SHAPES_HEADER = 'geoNameId\tgeoJSON'
 
 GeoRow = tuple[
-    int, str, str, str, str | None, str | None, str | None, float, float, int | None, str
+    int,
+    str,
+    str,
+    str,
+    str | None,
+    str | None,
+    str | None,
+    float,
+    float,
+    int | None,
+    int | None,
+    str,
 ]
+"""``geo_places`` columns: id, name, ascii name, country, admin1 code, admin1 name, admin2 name, latitude,
+longitude, population, parent town id (``None``: not a district), version."""
+_Unit = tuple[str, str, str, str, str]
 ShapeRow = tuple[int, str, int, int, str, str]
 """``geo_country_shapes`` columns: country geonameId, ISO code, part, ring, outline text, version."""
 
@@ -97,12 +119,41 @@ def parse_names(text: str) -> dict[str, str]:
     return out
 
 
+def district_parents(units: Mapping[_Unit, Sequence[tuple[int, str]]]) -> dict[int, int]:
+    """``geonameId`` of a district to the id of its town, from the places of each ``admin4`` unit.
+
+    GeoNames gives every populated place the admin codes of the unit it lies in; ``admin4`` is the municipality
+    where the country fills it (France's commune, Germany's Gemeinde, Belgium's commune): Paris and its
+    arrondissements share ``FR.11.75.751.75056``, Marseille and its ten share ``FR.93.13.133.13055``. The town of
+    a unit is its place with the highest seat code (:data:`SEAT_RANK`); every other place of the unit is a
+    district of it. A unit with no seat code, or with two places of the highest one, names no town, so its places
+    stay as they are (nothing is guessed). A country that leaves ``admin4`` empty has no units, so no
+    district there is rolled up: the ``hierarchy`` file of the export (user-entered parent links) gave Paris 15
+    and 16 the wrong towns, Vanves and Neuilly, and covers 5,940 of 237,000 places, so it is not used.
+    ``units`` maps a unit to its ``(geonameId, feature code)`` pairs."""
+    out: dict[int, int] = {}
+    for members in units.values():
+        seats = [(SEAT_RANK[code], gid) for gid, code in members if code in SEAT_RANK]
+        if not seats:
+            continue
+        best = min(rank for rank, _ in seats)
+        top = [gid for rank, gid in seats if rank == best]
+        if len(top) != 1:
+            continue
+        out.update({gid: top[0] for gid, _ in members if gid != top[0]})
+    return out
+
+
 def parse_cities(
     lines: Iterator[str], admin1: Mapping[str, str], admin2: Mapping[str, str], version: str
 ) -> Iterator[GeoRow]:
-    """The ``geo_places`` rows of ``cities500.txt`` lines, but the sections of a populated place
-    (:data:`SECTION_CODE`). A row with a bad shape, coordinate or id raises :class:`PlaceDataError`,
-    a section's included; nothing else is skipped."""
+    """The ``geo_places`` rows of ``cities500.txt`` lines, each district with its town
+    (:func:`district_parents`), but the sections of a populated place (:data:`SECTION_CODE`) that have none. A
+    row with a bad shape, coordinate or id raises :class:`PlaceDataError`, a section's included; nothing else
+    is skipped. The whole file is read before the first row is yielded: a district's town can come after it."""
+    rows: list[GeoRow] = []
+    sections: set[int] = set()
+    units: dict[_Unit, list[tuple[int, str]]] = {}
     for number, line in enumerate(lines, 1):
         fields = line.rstrip('\n').split('\t')
         if number > MAX_ROWS:
@@ -117,14 +168,23 @@ def parse_cities(
         if not (-90 <= lat <= 90 and -180 <= lon <= 180) or not fields[8]:
             raise PlaceDataError(f'cities500 line {number}: no valid position or country')
         if fields[7] == SECTION_CODE:
-            continue
+            sections.add(geonames_id)
         country, a1, a2 = fields[8], fields[10] or None, fields[11] or None
         a1_name = admin1.get(f'{country}.{a1}') if a1 else None
         a2_name = admin2.get(f'{country}.{a1}.{a2}') if a1 and a2 else None
-        yield (
+        if fields[13]:
+            unit = (country, fields[10], fields[11], fields[12], fields[13])
+            units.setdefault(unit, []).append((geonames_id, fields[7]))
+        row: GeoRow = (
             geonames_id, fields[1], fields[2], country, a1, a1_name, a2_name,
-            lat, lon, population, version,
+            lat, lon, population, None, version,
         )  # fmt: skip
+        rows.append(row)
+    parents = district_parents(units)
+    for row in rows:
+        parent = parents.get(row[0])
+        if parent is not None or row[0] not in sections:
+            yield (*row[:10], parent, row[11])
 
 
 def parse_country_ids(text: str) -> dict[int, str]:

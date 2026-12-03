@@ -16,6 +16,7 @@ import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _motion_plan as motion
 import _phone_plan as phone
+import _place_parents_plan as place_parents
 import _prints_plan as prints
 import _video_plan as video14
 
@@ -393,6 +394,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *accounts.seamed(table, columns),
         *ADDED_COLUMNS_0037.get(table, ()),
         *motion.ADDED_COLUMNS.get(table, ()),
+        *place_parents.ADDED_COLUMNS.get(table, ()),  # 0043
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
