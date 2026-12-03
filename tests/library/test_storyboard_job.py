@@ -64,6 +64,32 @@ def test_the_key_frames_are_read_before_the_input_and_tiled_ten_by_ten() -> None
     assert '-an' in argv
 
 
+@pytest.mark.parametrize(
+    ('transfer', 'tag'),
+    [
+        ('pq', 'color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc'),
+        ('hlg', 'color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc'),
+    ],
+)
+def test_an_hdr_sheet_is_tagged_then_tone_mapped_on_the_cpu_after_the_scale(
+    transfer: str, tag: str
+) -> None:
+    facts = facts_of(transfer=transfer, bit_depth=10)
+    grid = layout(facts)
+    assert grid is not None
+    chain = value(job.storyboard_argv(facts, grid, SRC, OUT), '-vf').split(',')
+    assert chain[0] == f'setparams={tag}'
+    names = [f.split('=')[0] for f in chain]
+    assert (
+        names.index('scale') < names.index('tonemapx') < names.index('setsar') < names.index('tile')
+    )
+    tone_map = chain[names.index('tonemapx')]
+    assert tone_map.startswith('tonemapx=format=yuv420p:')
+    assert 't=bt709' in tone_map
+    assert 'tonemap=bt2390' in tone_map
+    assert 'tonemap_cuda' not in ','.join(chain)
+
+
 def test_a_long_video_widens_the_interval_in_the_fps_filter() -> None:
     facts = facts_of(duration_s=3 * 3600.0)
     grid = layout(facts)

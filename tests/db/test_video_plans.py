@@ -1182,3 +1182,41 @@ def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(wo
         'erasure_jobs',
         'ix_erasure_jobs_project_id',
     )
+
+
+def test_v41_the_videos_waiting_for_faces_walk_the_open_ledger_and_probe_each_photo_by_key(
+    world,
+) -> None:
+    """V41: the open ``face_detector`` rows through ``ix_analysis_ledger_open``, each row's photo by ``pk_photos``
+    for its ``media_kind`` (the people count of a video before its analysis has a grouping row)."""
+    from src.db.repos import library_photo_reads as reads
+
+    conn, params = world
+    sql = psycopg_style(reads.VIDEO_FACES_WAITING_SQL)
+    bound = {**params, 'project': params['p']}
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+
+
+def test_v42_the_ledger_rows_a_reanalysis_forgets_are_deleted_by_the_primary_key(world) -> None:
+    """V42: ``forget_ledger`` deletes ``(photo_key, kind)`` rows of a key set through ``pk_analysis_ledger``."""
+    from src.db.repos import analysers
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'kind': 'face_grouping', 'keys': params['videos']}
+    assert_plan(conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger')
+
+
+def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(world) -> None:
+    """V43: the face by its unique wire id, its photo by ``pk_photos`` and the kept still of its frame by
+    ``pk_video_frames`` (the crop route of a video face)."""
+    from src.db.repos import library_people_reads as reads
+
+    conn, params = world
+    face_id = conn.execute(
+        'SELECT face_id FROM faces WHERE face_key = %s', (params['faces'][0],)
+    ).fetchone()[0]
+    bound = {**params, 'id': face_id}
+    sql = psycopg_style(reads._FACE_FOR_CROP)
+    assert_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
+    assert_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')

@@ -5,6 +5,10 @@ wave run)."""
 
 from __future__ import annotations
 
+import contextlib
+import uuid
+from typing import Any
+
 import pytest
 from _video_analyse_fakes import (
     FakeCtx,
@@ -22,10 +26,12 @@ from _video_analyse_fakes import (
 
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
+from src.config.job_kinds import KINDS
 from src.db.repos.video_frames import WindowWrite
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import window_wait_bound_s
-from src.services.library.video import analyse_job
+from src.domain.wire_ids import to_wire
+from src.services.library.video import analyse_job, analyse_ports, storyboard_job
 from src.services.library.video.analyse_stills import StillFailure
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
@@ -458,3 +464,125 @@ async def test_the_result_names_the_media_seconds_the_jobs_page_rates_by() -> No
     assert isinstance(result, JobResult)
     assert result.result is not None
     assert result.result['media_s'] == 90.0
+
+
+class _Starts:
+    """Records what the follow-up start helper was asked, and answers busy for the kinds it is told."""
+
+    def __init__(self, busy: frozenset[str] = frozenset()) -> None:
+        self.busy = busy
+        self.calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def __call__(self, project: uuid.UUID | None, kind: str, key: str, **fields: Any) -> bool:
+        self.calls.append((kind, key, fields))
+        return kind not in self.busy
+
+
+PROJECT = uuid.UUID(int=1)
+IMAGE = uuid.UUID(int=2)
+
+
+@pytest.mark.asyncio
+async def test_a_second_run_of_one_video_at_one_version_queues_its_own_follow_ups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starts = _Starts()
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    first, second = uuid.UUID(int=10), uuid.UUID(int=11)
+    await analyse_ports._follow_ups(PROJECT, IMAGE, first)
+    await analyse_ports._follow_ups(PROJECT, IMAGE, second)
+    keys = [key for _kind, key, _fields in starts.calls]
+    assert len(keys) == len(set(keys))
+    assert all(str(first) in k for k in keys[: len(keys) // 2])
+    assert all(str(second) in k for k in keys[len(keys) // 2 :])
+
+
+@pytest.mark.asyncio
+async def test_the_storyboard_follows_the_analysis_with_the_same_scope_as_the_daily_catch_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starts = _Starts()
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    answer = await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+    assert storyboard_job.KIND in answer['queued']
+    by_kind = {kind: fields for kind, _key, fields in starts.calls}
+    assert by_kind[storyboard_job.KIND]['params'] == {'image_id': to_wire(IMAGE)}
+    assert KINDS[storyboard_job.KIND].exclusive_scope == 'image_id'
+    assert by_kind[storyboard_job.KIND]['parent_job_id'] == uuid.UUID(int=10)
+
+
+@pytest.mark.asyncio
+async def test_a_follow_up_met_by_a_live_job_is_named_busy_and_any_other_refusal_is_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    starts = _Starts(busy=frozenset({storyboard_job.KIND}))
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', starts)
+    answer = await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+    assert answer['busy'] == [storyboard_job.KIND]
+    assert storyboard_job.KIND not in answer['queued']
+
+    async def refuse(*_a: object, **_k: object) -> bool:
+        raise RuntimeError('rejected')
+
+    monkeypatch.setattr(analyse_ports, 'start_job_or_busy', refuse)
+    with pytest.raises(RuntimeError):
+        await analyse_ports._follow_ups(PROJECT, IMAGE, uuid.UUID(int=10))
+
+
+class _Session:
+    def __init__(self) -> None:
+        self.ledger: list[Any] = []
+
+    def session(self) -> Any:
+        @contextlib.asynccontextmanager
+        async def _open() -> Any:
+            yield object()
+
+        return _open()
+
+
+async def _finish(monkeypatch: pytest.MonkeyPatch, *, faces: bool) -> list[Any]:
+    ctx = _Session()
+
+    async def analyser(_session: Any, *_a: Any) -> int:
+        return 5
+
+    async def no_finish(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def record(_session: Any, _project: Any, entries: Any) -> int:
+        ctx.ledger = list(entries)
+        return len(ctx.ledger)
+
+    for name in (
+        'renditions_analyser',
+        'signals_analyser',
+        'video_analyser',
+        'face_grouping_analyser',
+    ):
+        monkeypatch.setattr(analyse_ports, name, analyser)
+    monkeypatch.setattr(analyse_ports.repo, 'finish_video', no_finish)
+    monkeypatch.setattr(analyse_ports, 'record_ledger', record)
+    monkeypatch.setattr(analyse_ports, 'faces_on', lambda _values: faces)
+    db = analyse_ports._Db(ctx, PROJECT, IMAGE, 1, 1, object())  # type: ignore[arg-type]
+    await db.finish_video(42, None, None, 'gpu')
+    return ctx.ledger
+
+
+@pytest.mark.asyncio
+async def test_a_finished_video_opens_its_grouping_row_when_its_faces_were_detected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = await _finish(monkeypatch, faces=True)
+    states = {(e.kind, e.state) for e in ledger}
+    assert ('face_detector', 'done') in states
+    assert ('face_grouping', 'pending') in states
+
+
+@pytest.mark.asyncio
+async def test_a_finished_video_of_a_faceless_library_writes_no_grouping_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = await _finish(monkeypatch, faces=False)
+    assert {(e.kind, e.state) for e in ledger} >= {('face_detector', 'skipped')}
+    assert 'face_grouping' not in {e.kind for e in ledger}

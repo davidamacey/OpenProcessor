@@ -294,6 +294,24 @@ async def record_ledger(
     )
 
 
+_FORGET = text(
+    'DELETE FROM analysis_ledger WHERE project_id = :project AND kind = :kind AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def forget_ledger(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int], kind: str
+) -> int:
+    """Delete the ``kind`` ledger rows of ``photo_keys`` (their primary key is ``(photo_key, kind)``): a
+    row that does not exist yet is the right state for work that has not started, and the number deleted."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        _FORGET, {'project': project_id, 'kind': kind, 'keys': sorted(set(photo_keys))}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
+
+
 _OPEN_OF_IMAGES = text(
     """
     SELECT l.photo_key, p.storage_key

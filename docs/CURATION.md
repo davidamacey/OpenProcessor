@@ -421,7 +421,11 @@ search or review queue. A person who leaves the picture and comes back is two tr
 of one frame are never one person (a photo's two faces are never one person either). A yes or a no on a face of a
 track applies to its exemplar, so to the whole track. A person in one track of a video makes the whole video theirs
 for exclusion rules and for what a created output may use, and a video stays out of created outputs while a person
-rule exists until its tracks are done. Forgetting a person removes every face of their tracks and their vectors.
+rule exists until its tracks are done. A video's people state is pending until its faces are grouped: a video has
+its face rows from registration (`face_detector`) and its grouping row once its analysis finishes, so the library's
+people count includes the videos still waiting for their faces, and analysing a video again puts it back to that
+start. A face's tile is cut from the kept still of the frame the face was found in, never from the video's poster.
+Forgetting a person removes every face of their tracks and their vectors.
 `GET /curation/projects/{project}/library/videos/{image_id}/people` lists the people of one video with the spans
 of their tracks.
 
@@ -913,6 +917,8 @@ interval widens for a video that would need more than 200 tiles). `GET /curation
 answers the WebVTT track the player reads, one cue per tile, each naming its rectangle on a sheet with `#xywh=`, and
 `GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
 answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
+The sheets are made when a video's analysis finishes (and again by the ten-minute catch-up below, for a video that has
+none), and an HDR video's tiles are tone-mapped to SDR so they look like the picture.
 
 A video's grid tile can play a short silent preview on hover: 6 seconds from the start of the video's highlight (one
 third into the video when it has none), 480 px on the long side, H.264 from the graphics card, HDR tone-mapped to SDR.
@@ -944,7 +950,9 @@ in a plain sentence. A track the file no longer has is removed with its WebVTT. 
 `GET /curation/projects/{project}/library/videos/{image_id}`; each `url` is
 `GET /curation/projects/{project}/library/videos/{image_id}/captions/{caption_id}.vtt` (`text/vtt`; 404 for a
 video in the trash or the locked folder, and for a track with no cue yet). A subtitle file's language is not
-guessed: a sidecar track has none, an embedded one has the language the stream names.
+guessed: a sidecar track has none, an embedded one has the language the stream names. Any subtitle stream of the
+file is a caption track, a camera's text track (a dashcam's GPS readout, say) included, and the player can turn it
+off; a camera's data stream that is not a subtitle stream (GoPro telemetry) is not one.
 
 ### Places of interest
 

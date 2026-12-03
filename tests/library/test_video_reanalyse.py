@@ -80,6 +80,31 @@ def test_the_dropped_frames_take_their_faces_text_and_vectors_with_them(
     assert log[-1].startswith('UPDATE library_videos')
 
 
+def test_a_reset_leaves_the_face_tracks_and_the_face_ledger_to_their_own_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A track of a kept frame (a confirmed face) stays: the reset touches neither ``video_face_tracks`` nor the
+    ledger. The ledger is put back by ``reanalyse.start`` (``face_detector`` pending, ``face_grouping`` forgotten),
+    and the people tick cannot read the kept track meanwhile because the video has no grouping row."""
+
+    async def delete_vectors(_s: Any, _k: int, _spaces: Any, _keys: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(video_frames, 'delete_vectors', delete_vectors)
+    log: list[str] = []
+    asyncio.run(
+        video_frames.reset_for_analysis(
+            _Session(log, [11], [91]),  # type: ignore[arg-type]
+            7,
+            [5],
+            video_frames.WindowSpaces(SPACE_FRAME, SPACE_FACE),  # type: ignore[arg-type]
+        )
+    )
+    assert not [
+        entry for entry in log if 'video_face_tracks' in entry or 'analysis_ledger' in entry
+    ]
+
+
 def test_a_reset_of_nothing_writes_nothing() -> None:
     log: list[str] = []
     assert (
@@ -93,7 +118,14 @@ def test_a_reset_of_nothing_writes_nothing() -> None:
 
 @pytest.fixture
 def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    seen: dict[str, Any] = {'reset': [], 'ledger': [], 'jobs': [], 'live': set(), 'videos': []}
+    seen: dict[str, Any] = {
+        'reset': [],
+        'ledger': [],
+        'forgotten': [],
+        'jobs': [],
+        'live': set(),
+        'videos': [],
+    }
 
     @contextlib.asynccontextmanager
     async def session() -> Any:
@@ -129,6 +161,13 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen['ledger'] += [(e.photo_key, e.kind, e.state) for e in entries]
         return len(entries)
 
+    async def detector(_s: Any, _spec: Any) -> int:
+        return 5
+
+    async def forget(_s: Any, _p: Any, keys: Any, kind: str) -> int:
+        seen['forgotten'].append((list(keys), kind))
+        return len(keys)
+
     async def start_job(_s: Any, kind: str, project: Any, **kw: Any) -> Any:
         seen['jobs'].append((kind, kw['params']))
         return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=77)))
@@ -147,6 +186,8 @@ def started(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(reanalyse, 'reset_for_analysis', reset)
     monkeypatch.setattr(reanalyse, 'video_analyser', analyser)
     monkeypatch.setattr(reanalyse, 'record_ledger', ledger)
+    monkeypatch.setattr(reanalyse, 'face_detector_analyser', detector)
+    monkeypatch.setattr(reanalyse, 'forget_ledger', forget)
     monkeypatch.setattr(reanalyse, 'start_job', start_job)
     monkeypatch.setattr(
         reanalyse, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(lock_key=9))
@@ -169,7 +210,13 @@ async def test_the_chosen_videos_are_reset_set_pending_and_the_first_is_started(
     started['videos'] = [_ref(3), _ref(4)]
     ref = await reanalyse.start(PROJECT, _selection())
     assert started['reset'] == [[3, 4]]
-    assert started['ledger'] == [(3, 'video_analysis', 'pending'), (4, 'video_analysis', 'pending')]
+    assert sorted(started['ledger']) == [
+        (3, 'face_detector', 'pending'),
+        (3, 'video_analysis', 'pending'),
+        (4, 'face_detector', 'pending'),
+        (4, 'video_analysis', 'pending'),
+    ]
+    assert started['forgotten'] == [([3, 4], 'face_grouping')]
     assert started['jobs'] == [
         ('library_video_analyse', {'image_id': to_wire(uuid.UUID(int=3)), 'priority': 'fresh'})
     ]

@@ -163,7 +163,9 @@ WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:fac
 ).bindparams(bindparam('faces', type_=_KEYS), bindparam('names', type_=ARRAY(Text())))
 # The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done'), less a video
 # whose tracks do not exist yet: the tracks job owns its row (pk_photos, then the primary key of
-# video_face_tracks) and places the exemplars before it says ``done``.
+# video_face_tracks) and places the exemplars before it says ``done``. A video's row exists only from the end
+# of its analysis, so the open rows are stills and the few videos between that end and their tracks job:
+# the unanalysed backlog is never read here.
 _PENDING = text(
     "SELECT l.photo_key FROM analysis_ledger l WHERE l.project_id = :p AND l.kind = 'face_grouping' "
     "AND l.state <> 'done' AND l.state = 'pending' AND l.photo_key > :after "
