@@ -21,6 +21,7 @@ import _phone_plan as phone
 import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
+import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
 import psycopg
@@ -351,6 +352,20 @@ TRIGGERS |= phone.TRIGGERS
 POLICIES |= phone.POLICIES
 UNPROTECTED |= phone.UNPROTECTED
 FOREIGN_KEYS |= phone.FOREIGN_KEYS
+
+# 0038: chapter 15's sharing tables, indexes, checks, limit triggers and policies (the share actor replaces
+# op_bind_scope in place)
+TABLES |= sharing.TABLES
+UNIQUE_CONSTRAINTS |= sharing.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= sharing.PARTIAL_INDEXES
+PLAIN_INDEXES |= sharing.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= sharing.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= sharing.NAMED_CHECKS
+FUNCTIONS |= sharing.FUNCTIONS
+TRIGGERS |= sharing.TRIGGERS
+POLICIES |= sharing.POLICIES
+UNPROTECTED |= sharing.UNPROTECTED
+FOREIGN_KEYS |= sharing.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')
