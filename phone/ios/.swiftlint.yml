@@ -1,0 +1,24 @@
+# SwiftLint (https://realm.github.io/SwiftLint/rule-directory.html); run by scripts/test.sh on the Mac build host.
+included:
+  - Cropwright
+  - CropwrightTests
+  - CropwrightUITests
+excluded:
+  - Generated
+line_length:
+  warning: 120
+  error: 140
+  ignores_urls: true
+  ignores_comments: true
+identifier_name:
+  min_length: 2
+  excluded: [id, ok, to]
+type_body_length:
+  warning: 300
+  error: 400
+file_length:
+  warning: 400
+  error: 600
+disabled_rules:
+  - trailing_comma
+  - opening_brace

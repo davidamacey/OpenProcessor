@@ -1,0 +1,6 @@
+Generated/
+Cropwright.xcodeproj/
+.derived/
+.results/
+*.xcresult
+DerivedData/
