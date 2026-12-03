@@ -36,7 +36,7 @@
   import { moveTracks, moveVideos } from '$lib/api_libraryVideo';
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
-  import { pluralTotal } from '$lib/format/count';
+  import { formatTotal, pluralTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
@@ -48,6 +48,8 @@
   let media = $state.raw<(TrashVideoTile | TrashTrackTile)[]>([]);
   /** The tab counts: photos from the last photo page, videos and tracks from every page. */
   let nPhotos = $state(0);
+  let nPhotosCapped = $state(false);
+  let nPhotosUnknown = $state(false);
   let nVideos = $state(0);
   let nTracks = $state(0);
   let total = $state(0);
@@ -67,7 +69,11 @@
       const page = await listTrash(null, signal, kind);
       photos = page.photos;
       media = kind === 'video' ? page.videos : page.tracks;
-      if (kind === 'photo') nPhotos = page.total;
+      if (kind === 'photo') {
+        nPhotos = page.total;
+        nPhotosCapped = page.total_capped;
+        nPhotosUnknown = page.total_unknown;
+      }
       nVideos = page.n_videos;
       nTracks = page.n_tracks;
       total = page.total;
@@ -174,7 +180,12 @@
 
   const shown = $derived(kind === 'photo' ? photos.length : media.length);
   const tabs = $derived([
-    { id: 'photo', label: 'Photos', icon: 'library' as const, count: nPhotos },
+    {
+      id: 'photo',
+      label: 'Photos',
+      icon: 'library' as const,
+      count: formatTotal(nPhotos, nPhotosCapped, nPhotosUnknown),
+    },
     { id: 'video', label: 'Videos', icon: 'video' as const, count: nVideos },
     { id: 'track', label: 'Tracks', icon: 'track' as const, count: nTracks },
   ]);

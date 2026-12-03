@@ -64,4 +64,23 @@ describe('TrashView', () => {
       'Show more photos',
     );
   });
+
+  it('the Photos tab badge reads the capped total as the header does, formatted', async () => {
+    listTrash.mockResolvedValue(
+      page({
+        total: 10000,
+        total_capped: true,
+        next_cursor: 'c2',
+        photos: [tile('p1')] as never,
+      }),
+    );
+    const el = mountUi(TrashView);
+    await settle();
+    expect(el.querySelector('header')!.textContent).toContain('10,000+ photos');
+    const tab = [...el.querySelectorAll('[role="tab"]')].find((t) =>
+      t.textContent?.includes('Photos'),
+    )!;
+    expect(tab.textContent).toContain('10,000+');
+    expect(tab.textContent).not.toContain('10000');
+  });
 });
