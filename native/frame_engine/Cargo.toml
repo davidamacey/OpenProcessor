@@ -66,7 +66,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 # The photo placeholder (`branches/derivatives.rs`): Evan Wallace's ThumbHash encoder, the reference
 # implementation's own Rust port (MIT; https://evanw.github.io/thumbhash/).
-thumbhash = "=0.1.0"
+thumbhash = { workspace = true }
 # CMYK TIFF ink samples, converted as Pillow converts them (`host/formats.rs`).
 tiff = { workspace = true }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -84,7 +84,7 @@ turbojpeg = { workspace = true, features = ["cmake", "require-simd"] }
 turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
-base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
+base64 = { workspace = true }
 http = "=1.5.0"
 hyper = { version = "=1.13.0", features = ["client", "http2"] }
 # `InMemory` and `LocalFileSystem` as the bucket in the store tests (the crate `op_storage` wraps).

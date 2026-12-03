@@ -1,5 +1,10 @@
 //! The store's file: WAL, the schema version and the tables.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "clippy.toml allows unwrap only inside #[test] functions; the helpers of the migration test panic on a broken fixture"
+)]
+
 use op_phone_core::store::schema::{CURRENT_VERSION, MIGRATIONS};
 use op_phone_core::store::{Store, StoreError};
 
@@ -134,4 +139,127 @@ fn a_hdr_word_the_contract_does_not_name_is_refused_by_the_table() {
         [],
     );
     assert!(bad.is_err());
+}
+
+/// A file at version 3 holding 50 hashed resources and 50 queued uploads.
+fn version_3_file(path: &std::path::Path) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    for script in &MIGRATIONS[..3] {
+        conn.execute_batch(script).unwrap();
+    }
+    for n in 0..50 {
+        conn.execute(
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms,
+                                       image_id, imohash, sha256, state, last_error)
+             VALUES (?1, 'photo', ?2, ?3, ?2, ?4, ?5, ?6, 'absent', 'old')",
+            rusqlite::params![
+                format!("L{n:03}"),
+                n,
+                1000 + n,
+                format!("id{n:03}"),
+                format!("imo{n:03}"),
+                format!("sha{n:03}")
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO uploads (local_ref, resource_kind, state, attempts, next_attempt_at, last_error)
+             VALUES (?1, 'photo', 'queued', ?2, ?3, 'later')",
+            rusqlite::params![format!("L{n:03}"), n % 4, 100 + n],
+        )
+        .unwrap();
+    }
+    conn.pragma_update(None, "user_version", 3).unwrap();
+    drop(conn);
+}
+
+#[test]
+fn a_version_3_file_with_hashes_and_queued_uploads_migrates_with_every_row_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    version_3_file(&path);
+
+    let store = Store::open(&path).unwrap();
+
+    assert_eq!(count(&store, "local_assets"), 50, "no resource lost");
+    assert_eq!(
+        count(&store, "uploads"),
+        50,
+        "no queued upload lost to a cascade"
+    );
+    let (sha, size, deleted, attempts_exported): (String, Option<i64>, Option<i64>, i64) = store
+        .conn()
+        .query_row(
+            "SELECT sha256, size, local_deleted_ms, export_attempts FROM local_assets
+             WHERE local_ref = 'L007'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (sha.as_str(), size, deleted, attempts_exported),
+        ("sha007", Some(1007), None, 0)
+    );
+    let queued: (i64, i64, String) = store
+        .conn()
+        .query_row(
+            "SELECT attempts, next_attempt_at, last_error FROM uploads WHERE local_ref = 'L007'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(queued, (3, 107, "later".to_owned()));
+    let broken: Vec<String> = store
+        .conn()
+        .prepare("PRAGMA foreign_key_check")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(broken.is_empty(), "{broken:?}");
+    let foreign: bool = store
+        .conn()
+        .pragma_query_value(None, "foreign_keys", |r| r.get(0))
+        .unwrap();
+    assert!(foreign, "foreign keys are back on after the migration");
+    // The cascade of a deleted resource still removes its upload.
+    store
+        .conn()
+        .execute("DELETE FROM local_assets WHERE local_ref = 'L007'", [])
+        .unwrap();
+    assert_eq!(count(&store, "uploads"), 49);
+    assert_new_shape(&store);
+}
+
+/// What a migrated file allows and which indexes it has.
+fn assert_new_shape(store: &Store) {
+    // A size of NULL is allowed now, and the new columns and indexes exist.
+    store
+        .conn()
+        .execute(
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, created_ms, state)
+             VALUES ('NEW', 'video', 1, 1, 'new')",
+            [],
+        )
+        .unwrap();
+    let indexes: Vec<String> = store
+        .conn()
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND tbl_name IN ('local_assets', 'uploads') ORDER BY name")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        indexes,
+        [
+            "local_assets_by_image",
+            "local_assets_by_state",
+            "local_assets_deleted",
+            "local_assets_export_failed",
+            "uploads_due",
+            "uploads_failed",
+        ]
+    );
 }

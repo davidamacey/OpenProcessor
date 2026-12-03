@@ -5,7 +5,7 @@
 //! turns feed lines into store writes and acks ([`feed`]), the planner that decides what to upload
 //! next ([`planner`]), the HTTP client with its retry and timeout rules ([`client`]), the sync
 //! engine ([`engine`]), the readings the phone sends ([`hints`]) and its title drafts ([`titles`], the
-//! wire types in [`wire_hints`]), the picture cache ([`cache`]) and the stub transport that answers
+//! wire types in [`wire_hints`]), the answer of an upload ([`upload_answer`]), the picture cache ([`cache`]), the change signal ([`changes`]), the ThumbHash decoder ([`placeholder`]) and the stub transport that answers
 //! with the contract's examples ([`stub`]). The foreign-function layer is the crate `op_phone_ffi`.
 #![forbid(unsafe_code)]
 
@@ -13,15 +13,18 @@ pub mod ack;
 pub mod backup;
 pub mod cache;
 pub mod cancel;
+pub mod changes;
 pub mod client;
 pub mod content_key;
 pub mod engine;
 pub mod feed;
 pub mod hints;
+pub mod placeholder;
 pub mod planner;
 pub mod store;
 pub mod stub;
 pub mod titles;
+pub mod upload_answer;
 pub mod wire;
 pub mod wire_hints;
 

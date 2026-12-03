@@ -7,6 +7,20 @@ use std::path::PathBuf;
 use super::{ApiClient, CancelToken, ClientError, Route};
 use crate::cache::{Cache, Variant};
 
+impl Variant {
+    /// The route that serves this file of `image_id`.
+    #[must_use]
+    pub fn route(self, image_id: &str) -> Route<'_> {
+        match self {
+            Self::Thumbnail => Route::Thumbnail(image_id),
+            Self::Preview => Route::Preview(image_id),
+            Self::Original => Route::Original(image_id),
+            Self::Motion => Route::Member(image_id, "motion"),
+            Self::Edited => Route::Member(image_id, "edited"),
+        }
+    }
+}
+
 impl ApiClient {
     /// The file of a picture of `image_id`.
     ///
@@ -25,11 +39,7 @@ impl ApiClient {
         if let Some(path) = cache.get(variant, image_id).map_err(cache_failed)? {
             return Ok(path);
         }
-        let route = match variant {
-            Variant::Thumbnail => Route::Thumbnail(image_id),
-            Variant::Preview => Route::Preview(image_id),
-        };
-        let bytes = self.call_bytes(route, cancel).await?;
+        let bytes = self.call_bytes(variant.route(image_id), cancel).await?;
         cache
             .put(variant, image_id, &bytes)
             .map_err(cache_failed)?

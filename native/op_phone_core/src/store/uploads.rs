@@ -51,8 +51,10 @@ pub struct UploadRow {
     pub attempts: u32,
     /// Seconds since the epoch before which it is not tried again.
     pub next_attempt_at: i64,
-    /// The last failure.
+    /// The last failure's sentence or text.
     pub last_error: Option<String>,
+    /// The last failure's code: `offline`, `server` or the server's refusal code.
+    pub last_code: Option<String>,
 }
 
 /// An upload that may start now.
@@ -97,7 +99,7 @@ pub fn enqueue(conn: &Connection, key: &AssetKey) -> Result<(), StoreError> {
 pub fn get(conn: &Connection, key: &AssetKey) -> Result<Option<UploadRow>, StoreError> {
     let row = conn
         .query_row(
-            "SELECT state, attempts, next_attempt_at, last_error FROM uploads
+            "SELECT state, attempts, next_attempt_at, last_error, last_code FROM uploads
              WHERE local_ref = ?1 AND resource_kind = ?2",
             params![key.local_ref, key.kind.as_str()],
             |row| {
@@ -106,23 +108,27 @@ pub fn get(conn: &Connection, key: &AssetKey) -> Result<Option<UploadRow>, Store
                     row.get::<_, u32>(1)?,
                     row.get::<_, i64>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             },
         )
         .optional()?;
-    row.map(|(state, attempts, next_attempt_at, last_error)| {
-        let state = UploadState::parse(&state).ok_or(StoreError::Unknown {
-            what: "upload state",
-            value: state,
-        })?;
-        Ok(UploadRow {
-            key: key.clone(),
-            state,
-            attempts,
-            next_attempt_at,
-            last_error,
-        })
-    })
+    row.map(
+        |(state, attempts, next_attempt_at, last_error, last_code)| {
+            let state = UploadState::parse(&state).ok_or(StoreError::Unknown {
+                what: "upload state",
+                value: state,
+            })?;
+            Ok(UploadRow {
+                key: key.clone(),
+                state,
+                attempts,
+                next_attempt_at,
+                last_error,
+                last_code,
+            })
+        },
+    )
     .transpose()
 }
 
@@ -144,7 +150,9 @@ pub fn set_state(conn: &Connection, key: &AssetKey, state: UploadState) -> Resul
     Ok(())
 }
 
-/// Record a failure: back to the queue, one more attempt, due after the back-off. Returns when.
+/// Record a failure: back to the queue, one more attempt, due after the back-off, with the code
+/// that names it (`offline`, `server` or the server's refusal code) and the sentence or text that
+/// goes with it. Returns when.
 ///
 /// # Errors
 ///
@@ -153,7 +161,8 @@ pub fn record_failure(
     conn: &Connection,
     key: &AssetKey,
     now: i64,
-    error: &str,
+    code: &str,
+    error: Option<&str>,
 ) -> Result<i64, StoreError> {
     let attempts: u32 = conn.query_row(
         "SELECT attempts FROM uploads WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -163,9 +172,10 @@ pub fn record_failure(
     let attempts = attempts.saturating_add(1);
     let due = now.saturating_add(backoff_secs(attempts));
     conn.execute(
-        "UPDATE uploads SET state = 'queued', attempts = ?3, next_attempt_at = ?4, last_error = ?5
+        "UPDATE uploads SET state = 'queued', attempts = ?3, next_attempt_at = ?4, last_code = ?5,
+                            last_error = ?6
          WHERE local_ref = ?1 AND resource_kind = ?2",
-        params![key.local_ref, key.kind.as_str(), attempts, due, error],
+        params![key.local_ref, key.kind.as_str(), attempts, due, code, error],
     )?;
     Ok(due)
 }
@@ -180,6 +190,7 @@ pub const DUE_SQL: &str =
          LEFT JOIN local_assets o ON o.local_ref = a.local_ref
                                  AND o.resource_kind IN ('photo', 'video')
          WHERE u.state = 'queued' AND u.next_attempt_at <= ?1 AND a.state = 'absent'
+           AND a.local_deleted_ms IS NULL
            AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
                 OR (o.image_id IS NOT NULL AND o.state <> 'server_deleted'))
          ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),
@@ -200,7 +211,7 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
+            row.get::<_, Option<i64>>(2)?,
             row.get::<_, Option<String>>(3)?,
             row.get::<_, Option<String>>(4)?,
             row.get::<_, u32>(5)?,
@@ -214,7 +225,7 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
             what: "resource kind",
             value: kind,
         })?;
-        let (Some(image_id), Some(sha256)) = (image_id, sha256) else {
+        let (Some(image_id), Some(sha256), Some(size)) = (image_id, sha256, size) else {
             continue;
         };
         let role = kind.role();

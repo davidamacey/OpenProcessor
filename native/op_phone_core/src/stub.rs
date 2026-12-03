@@ -202,6 +202,17 @@ impl StubTransport {
                     .collect();
                 Self::json(200, &json!({"items": items}))
             }
+            Route::PhotoDetail(image_id) => {
+                let mut detail = self.example("PhotoDetail");
+                detail["image_id"] = json!(image_id);
+                Self::json(200, &detail)
+            }
+            Route::Annotate => Self::json(200, &self.example("LibraryOpResponse")),
+            Route::Original(_) | Route::Member(..) => Response {
+                status: 200,
+                body: PICTURE.to_vec(),
+                retry_after: None,
+            },
             Route::Thumbnail(_) | Route::Preview(_) => Response {
                 status: 200,
                 body: PICTURE.to_vec(),
@@ -231,6 +242,15 @@ impl StubTransport {
         let response = match self.scenario {
             Scenario::Offline => return Err(TransportError("the stub server is offline".into())),
             Scenario::Refusing => self.refusal(),
+            Scenario::Full | Scenario::Empty
+                if matches!(request.route, Route::Original(_) | Route::Member(..)) =>
+            {
+                return Ok((
+                    200,
+                    None,
+                    ByteStream::Stub(VecDeque::from([PICTURE.to_vec()])),
+                ));
+            }
             Scenario::Full | Scenario::Empty => {
                 let mut lines: Vec<Value> = Vec::new();
                 if self.scenario == Scenario::Full {

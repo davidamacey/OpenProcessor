@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 3;
+pub const CURRENT_VERSION: u32 = 6;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -120,4 +120,79 @@ CREATE TABLE hint_queue (
     created_ms INTEGER NOT NULL,
     UNIQUE (image_id, kind, model)
 );
+";
+
+// Browse reads (chapter 16, PC16d): the sort keys as virtual generated columns
+// (https://www.sqlite.org/gencol.html: a VIRTUAL column can be added by ALTER TABLE and indexed), and
+// one index per read, each named for the query that needs it (`store/browse.rs`). Nothing is
+// rewritten: a virtual column holds no data, and the indexes fill from the rows already there.
+const V4: &str = "
+ALTER TABLE photos ADD COLUMN taken_sort TEXT GENERATED ALWAYS AS (ifnull(taken_local, '')) VIRTUAL;
+ALTER TABLE photos ADD COLUMN taken_month TEXT
+    GENERATED ALWAYS AS (substr(ifnull(taken_local, ''), 1, 7)) VIRTUAL;
+-- months and timeline_page
+CREATE INDEX photos_timeline ON photos (in_timeline, taken_month, taken_sort DESC, image_id DESC);
+-- favourites_page
+CREATE INDEX photos_favourite ON photos (taken_sort DESC, image_id DESC)
+    WHERE favourite = 1 AND in_timeline = 1;
+-- albums_page
+CREATE INDEX albums_by_name ON albums (name COLLATE NOCASE, album_id);
+-- album_page in the album's own order
+CREATE INDEX album_members_by_position ON album_members (album_id, position, image_id);
+";
+
+// The months list is the first thing a phone shows. SQLite marks every column before a virtual
+// generated column as used, so the `taken_month` column cannot make `months` a covering scan of a
+// table this wide; an expression index can. `taken_local` ends the key because the grouped
+// expression reads it: with it the scan is covering and needs no sort. The expression is the one
+// of `taken_month`, written out, and `MONTHS_SQL` spells it the same way.
+const V5: &str = "
+CREATE INDEX photos_months ON photos
+    (in_timeline, substr(ifnull(taken_local, ''), 1, 7), taken_local);
+";
+
+// Part B of the phone's backup (chapter 16, PC16d). `local_assets` is rebuilt (SQLite's 12-step
+// procedure, run with foreign keys off by `migrate.rs`, so the drop cannot cascade into `uploads`):
+// `size` becomes nullable because PhotoKit gives no size before iOS 27, and the table gains the
+// phone-deleted mark, the export back-off and the last failure code. Every row is copied; no hash is
+// lost and nothing is read again.
+const REBUILD_ASSETS: &str = "
+CREATE TABLE local_assets_rebuilt (
+    local_ref        TEXT NOT NULL,
+    resource_kind    TEXT NOT NULL CHECK (resource_kind IN (
+        'photo', 'video', 'paired_video', 'full_size_photo', 'full_size_video',
+        'adjustment_data', 'alternate_photo')),
+    modified_ms      INTEGER NOT NULL,
+    size             INTEGER,
+    created_ms       INTEGER NOT NULL,
+    image_id         TEXT,
+    imohash          TEXT,
+    sha256           TEXT,
+    state            TEXT NOT NULL CHECK (state IN (
+        'new', 'hashed', 'present', 'absent', 'uploaded', 'verified', 'server_deleted')),
+    last_error       TEXT,
+    local_deleted_ms INTEGER,
+    export_attempts  INTEGER NOT NULL DEFAULT 0,
+    export_due_at    INTEGER NOT NULL DEFAULT 0,
+    last_code        TEXT,
+    PRIMARY KEY (local_ref, resource_kind)
+) WITHOUT ROWID;
+INSERT INTO local_assets_rebuilt (local_ref, resource_kind, modified_ms, size, created_ms, image_id,
+                             imohash, sha256, state, last_error)
+    SELECT local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash, sha256,
+           state, last_error
+    FROM local_assets;
+DROP TABLE local_assets;
+ALTER TABLE local_assets_rebuilt RENAME TO local_assets;
+CREATE INDEX local_assets_by_state ON local_assets (state, created_ms);
+CREATE INDEX local_assets_by_image ON local_assets (image_id);
+-- deleted_on_phone
+CREATE INDEX local_assets_deleted ON local_assets (local_deleted_ms, local_ref)
+    WHERE local_deleted_ms IS NOT NULL;
+-- failures, export stage
+CREATE INDEX local_assets_export_failed ON local_assets (local_ref, resource_kind)
+    WHERE export_attempts > 0;
+ALTER TABLE uploads ADD COLUMN last_code TEXT;
+-- failures, upload stage
+CREATE INDEX uploads_failed ON uploads (local_ref, resource_kind) WHERE attempts > 0;
 ";

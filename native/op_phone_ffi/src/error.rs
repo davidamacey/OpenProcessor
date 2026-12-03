@@ -3,6 +3,7 @@
 use op_phone_core::backup::BackupError;
 use op_phone_core::cache::CacheError;
 use op_phone_core::client::ClientError;
+use op_phone_core::client::library::LibraryError;
 use op_phone_core::engine::SyncError;
 use op_phone_core::hints::HintError;
 use op_phone_core::store::StoreError;
@@ -36,6 +37,13 @@ pub enum PhoneError {
     /// The caller cancelled.
     #[error("cancelled")]
     Cancelled,
+    /// The photo is not, or no longer, in the phone's copy of the library; the core asked the
+    /// server nothing.
+    #[error("the photo {image_id} is not in this phone's library")]
+    Gone {
+        /// The photo asked for.
+        image_id: String,
+    },
     /// Anything local: the store, a file, an answer that is not the contract's.
     #[error("{message}")]
     Failed {
@@ -60,6 +68,17 @@ impl From<ClientError> for PhoneError {
             ClientError::Server { status } => Self::Server { status },
             ClientError::Cancelled => Self::Cancelled,
             ClientError::Protocol(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<LibraryError> for PhoneError {
+    fn from(error: LibraryError) -> Self {
+        match error {
+            LibraryError::Gone { image_id } => Self::Gone { image_id },
+            LibraryError::Client(error) => error.into(),
+            LibraryError::Store(error) => error.into(),
+            LibraryError::Cache(error) => error.into(),
         }
     }
 }
