@@ -16,7 +16,7 @@ def _open(stub, page, app_url, *, note, viewport=None):
     v = serve_viewer9(stub)
     first = v.viewer.lib.months[0].key
     if note:
-        v.motion_note[photo_id(first, 3)] = NOTE
+        v.motion[photo_id(first, 3)] = {'code': 'outside_file', 'note': NOTE}
     page.set_viewport_size(viewport or {'width': 1440, 'height': 900})
     page.goto(f'{app_url}{LIBRARY_URL}/photo/{photo_id(first, 3)}')
     return v

@@ -70,6 +70,7 @@ async def test_a_refused_motion_photo_is_served_with_its_sentence_and_others_wit
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.domain.motion_photo import REFUSAL_NOTES
+    from src.schemas.curation.library_organise import PhotoMotion
     from src.services.library import photo_detail
 
     answers = {1: 'no_ftyp', 2: None, 3: 'not_motion', 4: 'made_up'}
@@ -78,8 +79,13 @@ async def test_a_refused_motion_photo_is_served_with_its_sentence_and_others_wit
         return answers[key]
 
     monkeypatch.setattr(photo_detail.reads, 'motion_reason', reason)
-    got = [await photo_detail.motion_note_of(None, k) for k in answers]  # type: ignore[arg-type]
-    assert got == [REFUSAL_NOTES['no_ftyp'], None, None, None]
+    got = [await photo_detail.motion_of(None, k) for k in answers]  # type: ignore[arg-type]
+    assert got == [
+        PhotoMotion(code='no_ftyp', note=REFUSAL_NOTES['no_ftyp']),
+        None,
+        None,
+        None,
+    ]
 
 
 def test_the_read_asks_for_the_ledger_kind_the_job_writes() -> None:

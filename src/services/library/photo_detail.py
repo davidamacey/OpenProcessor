@@ -38,6 +38,7 @@ from src.schemas.curation.library_organise import (
     PhotoDetail,
     PhotoFaceWire,
     PhotoFileWire,
+    PhotoMotion,
     PhotoPersonWire,
     PhotoSignalWire,
     PhotoText,
@@ -248,9 +249,12 @@ async def _people_and_faces(
     ], wire
 
 
-async def motion_note_of(session: AsyncSession, photo_key: int) -> str | None:
-    """The sentence for a motion photo whose clip was refused (the check's code, read from the ledger)."""
-    return motion_note(await reads.motion_reason(session, photo_key))
+async def motion_of(session: AsyncSession, photo_key: int) -> PhotoMotion | None:
+    """The refusal of a motion photo whose clip was not taken: the check's code (read from the ledger) and its
+    sentence. ``None`` for no reason, for a photo with no video and for a code this build does not know."""
+    reason = await reads.motion_reason(session, photo_key)
+    note = motion_note(reason)
+    return None if note is None else PhotoMotion.model_validate({'code': reason, 'note': note})
 
 
 async def read_photo_detail(
@@ -326,7 +330,7 @@ async def read_photo_detail(
         excluded_by=await reasons_for_photo(session, project, photo_key),
         has_text_lines=has_text_lines,
         panorama=base['projection'],
-        motion_note=await motion_note_of(session, photo_key),
+        motion=await motion_of(session, photo_key),
     )
 
 

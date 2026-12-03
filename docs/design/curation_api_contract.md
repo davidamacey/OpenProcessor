@@ -3488,7 +3488,7 @@ a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`,
 A kept clip never carries the camera's position: the front rewrites it with ExifTool (`-Location:all=`, read back) before it keeps
 it, and a clip whose place cannot be removed is not kept (`location_remains`).
 
-`PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
+`PhotoDetail.motion` is `{code, note}`: the refusal code (`MotionRefusalCode` of `src/domain/motion_photo.py`) and its served sentence (`REFUSAL_NOTES`), null for every
 other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
 (Apple pairs and extracted clips alike), else null.
 
