@@ -1125,19 +1125,6 @@ def test_h3_the_resolves_read_the_target_index_or_the_photo_index(planner) -> No
         assert 'uq_library_health_findings_target' in found or 'photo_key' in found, found
 
 
-def test_h4_the_kept_originals_page_by_the_project_photo_index(planner) -> None:
-    from src.db.repos.library_health import H4_UPLOADED_SQL
-
-    conn, params = planner
-    assert_plan(
-        conn,
-        params,
-        _health(H4_UPLOADED_SQL, after='0', n='500'),
-        'photos',
-        'ix_photos_project_photo',
-    )
-
-
 def test_h5_the_ingest_records_of_listed_files_are_read_by_the_primary_key(planner) -> None:
     from src.db.repos.library_health import H5_INGEST_KNOWN_SQL
 

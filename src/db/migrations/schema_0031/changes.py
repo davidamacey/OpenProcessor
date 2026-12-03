@@ -90,6 +90,7 @@ DOWN_FACE_STATEMENTS: tuple[str, ...] = (
 DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'DROP INDEX ix_face_state_review',
     'DROP INDEX ix_photos_storage_key_c',
+    'DROP INDEX ix_photos_uploaded',
     'DROP INDEX ix_library_videos_size',
     'DROP INDEX ix_claims_face_confirmed',
     'DROP INDEX ix_photo_places_point',

@@ -38,7 +38,8 @@ one folder can hold a sibling's keys; PostgreSQL 18, 11.10 operator classes and 
 https://www.postgresql.org/docs/18/indexes-opclass.html, 23.2 collation support,
 https://www.postgresql.org/docs/18/collation.html, CREATE INDEX,
 https://www.postgresql.org/docs/18/sql-createindex.html); ``ix_photos_checked`` (H1 the next photos to
-check); ``uq_library_health_findings_target`` (H3 the idempotent upsert and the resolve),
+check); ``ix_photos_uploaded`` (H4 the kept originals in key order, partial on the statement's own
+predicate); ``uq_library_health_findings_target`` (H3 the idempotent upsert and the resolve),
 ``ix_library_health_open`` (H2 open findings) and ``ix_library_health_closed`` (H2b dismissed and
 resolved), both partial (https://www.postgresql.org/docs/18/indexes-partial.html);
 ``ix_person_details_pinned`` (PP1 pinned people first); ``ix_face_state_review`` (the review counts of the

@@ -48,6 +48,16 @@ INDEXES: tuple[str, ...] = (
     ),
     # H1 (lane L-HR): the next photos to check, never-checked first
     ('CREATE INDEX ix_photos_checked ON photos (project_id, checked_at NULLS FIRST, photo_key)'),
+    # H4 (lane L-HR): the photos whose original the product kept, ``WHERE project_id = :p AND photo_key > :after AND
+    # starts_with(storage_key, 'store/') ORDER BY photo_key LIMIT :n``. Partial on the statement's own predicate and
+    # in its own order: the page is a range of this index whatever share of the library was imported by copy (the
+    # statistics of ``storage_key`` are built in the column's collation, so no estimate of the prefix can be
+    # trusted to choose between this walk and a sort), and the index holds only the kept originals.
+    # https://www.postgresql.org/docs/18/indexes-partial.html
+    (
+        'CREATE INDEX ix_photos_uploaded ON photos (project_id, photo_key) '
+        "WHERE starts_with(storage_key, 'store/')"
+    ),
     # H3 (lane L-HR): the idempotent upsert and the resolve; ON CONFLICT names these four expressions
     (
         'CREATE UNIQUE INDEX uq_library_health_findings_target ON library_health_findings '
