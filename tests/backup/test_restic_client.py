@@ -174,6 +174,60 @@ def test_cat_config_and_init(h: Harness) -> None:
     assert init[init.index('--repository-version') + 1] == '2'
 
 
+# restic 0.20.0's real ``cat config --json`` output (artifacts of the 3 Dec gate, logs/ch11/c11_2_cat_config.log):
+# indented over several lines, not one JSON line.
+REAL_CAT_CONFIG = (
+    '{\n  "version": 2,\n  "id": "<repo id>",\n  "chunker_polynomial": "27c643bda84e7f"\n}'
+)
+
+
+def test_cat_config_reads_the_indented_multi_line_document_restic_prints(h: Harness) -> None:
+    h.play({'cat': {'stdout': [REAL_CAT_CONFIG]}})
+    config = h.client.cat_config(timeout_s=10)
+    assert (config.version, config.id) == (2, '<repo id>')
+
+
+def test_the_document_commands_accept_any_layout_of_their_json(h: Harness) -> None:
+    indented = json.dumps(
+        [{'id': 'aaaa1111bbbb2222', 'time': '2026-11-30T03:00:00.123456789+01:00', 'tags': ['op']}],
+        indent=2,
+    )
+    stats = json.dumps({'total_size': 5, 'total_file_count': 2, 'snapshots_count': 1}, indent=4)
+    made = json.dumps({'message_type': 'initialized', 'id': 'cd34'}, indent=2)
+    h.play(
+        {
+            'snapshots': {'stdout': [indented]},
+            'stats': {'stdout': [stats]},
+            'init': {'stdout': [made]},
+        }
+    )
+    assert [s.id for s in h.client.snapshots(timeout_s=10)] == ['aaaa1111bbbb2222']
+    assert h.client.stats(timeout_s=10).total_size == 5
+    assert h.client.init(timeout_s=10) == 'cd34'
+
+
+def test_forget_reads_its_document_then_the_prune_lines_that_follow(h: Harness) -> None:
+    group = json.dumps([{'keep': [{'id': 'k1'}], 'remove': [{'id': 'r1'}]}], indent=2)
+    h.play(
+        {
+            'forget': {
+                'stdout': [
+                    group,
+                    {'message_type': 'status', 'message': 'pruning'},
+                    {'message_type': 'summary'},
+                ]
+            }
+        }
+    )
+    got = h.client.forget(RetentionPolicy(14, 0, 0), prune=True, timeout_s=10)
+    assert (got.removed, got.kept_count) == (('r1',), 1)
+
+
+def test_the_json_lines_commands_still_stream_line_by_line(h: Harness) -> None:
+    h.play({'backup': {'stdout': [{'message_type': 'status', 'bytes_done': 1}, SUMMARY]}})
+    assert h.client.backup_paths(['/d'], tags=['op'], timeout_s=10).snapshot_id == SNAP
+
+
 # ---- exit codes ----------------------------------------------------------------------------------------------
 
 
@@ -296,7 +350,7 @@ def test_a_line_over_the_bound_is_refused_and_the_child_ended(
     monkeypatch.setattr(restic, 'MAX_LINE_BYTES', 1024)
     h.play({'cat': {'big_line': 5000, 'sleep': 60}})
     started = time.monotonic()
-    with pytest.raises(ResticFailedError, match='line over'):
+    with pytest.raises(ResticFailedError, match='over 1024 bytes'):
         h.client.cat_config(timeout_s=30)
     assert time.monotonic() - started < 10
 
@@ -358,7 +412,7 @@ def test_a_refused_line_signals_the_child_only_while_it_is_unreaped(
 ) -> None:
     monkeypatch.setattr(restic, 'MAX_LINE_BYTES', 1024)
     h.play({'cat': {'big_line': 5000, 'sleep': 60}})
-    with pytest.raises(ResticFailedError, match='line over'):
+    with pytest.raises(ResticFailedError, match='over 1024 bytes'):
         h.client.cat_config(timeout_s=30)
     assert group_signals == [(signal.SIGTERM, False)]
 
