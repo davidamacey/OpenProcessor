@@ -88,6 +88,7 @@ AuditKind = Literal[
     'oidc_claims_applied',
     'owner_setup',
     'rate_limited',
+    'device_forgotten',
 ]
 AUDIT_KINDS: Final[tuple[str, ...]] = get_args(AuditKind)
 """The closed list (``audit_events.kind``'s check). ``detail`` holds codes, counts and public ids,

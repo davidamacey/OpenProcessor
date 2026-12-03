@@ -2327,7 +2327,8 @@
               "source_roots_changed",
               "oidc_claims_applied",
               "owner_setup",
-              "rate_limited"
+              "rate_limited",
+              "device_forgotten"
             ],
             "title": "Kind",
             "type": "string"
@@ -2546,7 +2547,8 @@
                   "source_roots_changed",
                   "oidc_claims_applied",
                   "owner_setup",
-                  "rate_limited"
+                  "rate_limited",
+                  "device_forgotten"
                 ],
                 "type": "string"
               },

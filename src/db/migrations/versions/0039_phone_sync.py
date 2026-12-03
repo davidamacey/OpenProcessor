@@ -22,7 +22,7 @@ Assumed until chapter 13 joins this line (its ``users``, ``audit_events`` and ow
 ``int/ch16``): ``phone_connect_codes.user_key`` gains its foreign key to ``users(user_key)`` and its index,
 the table's policy becomes chapter 13's own-row policy
 (``(SELECT op_scope_is_deployment()) OR user_key = (SELECT op_scope_user())``), and the check of
-``audit_events.kind`` gains ``device_connected`` and ``device_forgotten``.
+``audit_events.kind`` gains ``device_forgotten`` (it is in ``access.AUDIT_KINDS``, from which ``0036_accounts`` builds the check).
 
 Official documentation read: PostgreSQL 18 CREATE TABLE, ALTER TABLE (``ADD CONSTRAINT ... NOT VALID``,
 https://www.postgresql.org/docs/18/sql-altertable.html), Row Security Policies

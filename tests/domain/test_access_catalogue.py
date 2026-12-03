@@ -49,6 +49,7 @@ AUDIT_LIST = [
     'oidc_claims_applied',
     'owner_setup',
     'rate_limited',
+    'device_forgotten',
 ]
 
 
