@@ -42,6 +42,17 @@
     }
   }
 
+  // A video opens from its track, so the track is where Back goes; a video the server serves no
+  // track for hangs under Places.
+  const back = $derived(
+    video?.track_id
+      ? {
+          label: 'Track',
+          href: libraryHref(`/library/tracks/${encodeURIComponent(video.track_id)}`),
+        }
+      : { label: 'Places', href: libraryHref('/library/places') },
+  );
+
   $effect(() => {
     const id = videoId;
     untrack(() => void load(id));
@@ -53,7 +64,7 @@
   <PageHeader
     title={video?.file_name ?? 'Video'}
     titleLoading={status === 'loading'}
-    back={{ label: 'All tracks', href: libraryHref('/library/places?view=tracks') }}
+    {back}
   >
     {#snippet meta()}
       {#if video?.codec_label}<Chip>{video.codec_label}</Chip>{/if}

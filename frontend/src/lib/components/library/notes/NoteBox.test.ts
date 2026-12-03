@@ -68,6 +68,14 @@ describe('NoteBox', () => {
     expect(el.textContent).toContain('Only you can see this');
   });
 
+  it('a help line of the caller keeps the line that says when the note saves', () => {
+    const { el } = render({ help: 'Only you can see this' });
+    const help = el.querySelector('[id$="-help"]')!.textContent!;
+    expect(help).toContain('Only you can see this');
+    expect(help).toContain('Saved when you leave the field');
+    expect(help).toContain('Ctrl+Enter');
+  });
+
   it('saves the trimmed text when the field is left, and offers Undo', async () => {
     const { area, onsave } = render();
     type(area, '  Grandma came, and Ana  ');

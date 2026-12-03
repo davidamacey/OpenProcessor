@@ -36,6 +36,7 @@ import things_views
 import today_views
 import trash_views
 import video_views
+from held_reads import degraded
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -60,11 +61,6 @@ _SHOWS_FAILURE = frozenset({'cluster-detail-source-missing', 'review-source-miss
 STEP_TIMEOUT_MS = 15_000
 SETTLE_MS = 800
 
-# Requests the app makes on every route before it shows anything; a loading or failed state keeps
-# them answering so the page itself mounts.
-_BOOTSTRAP = re.compile(
-    r'/projects$|/health$|/map(\?|$)|(thumbnail|region_thumbnail|preview|/source)(/|$|\?)'
-)
 # Routes that only redirect; they show no screen of their own.
 _REDIRECT_ONLY = frozenset({'/', '/[...legacy]', '/p/[project]'})
 
@@ -99,38 +95,6 @@ class View:
         return next((s for s in self.states if s.name == name), None)
 
 
-# What a failed list read says when a state names no sentence of its own: a cause and a next step,
-# as the backend's served errors do.
-LIST_FAILED = 'The list could not be read. Try again in a moment.'
-
-
-def _hold_api(stub: Any, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED) -> None:
-    """Every data request but the bootstrap ones waits forever (`loading`) or answers 500 with
-    `detail`. With `only`, just the reads whose path matches it do, the bootstrap ones too: the
-    screen whose own bootstrap read is the data (the project list) is held on it."""
-    body = json.dumps({'detail': detail})
-    pattern = re.compile(only) if only else None
-
-    def handle(route: Any) -> None:
-        path = urlparse(route.request.url).path
-        if (pattern.search(path) is None) if pattern else _BOOTSTRAP.search(path):
-            route.fallback()
-        elif fail:
-            route.fulfill(status=500, content_type='application/json', body=body)
-
-    stub.page.route(f'**{stub.api_prefix}/**', handle)
-
-
-def degraded(
-    serve: Serve, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED
-) -> Serve:
-    def run(stub: Any) -> None:
-        serve(stub)
-        _hold_api(stub, fail=fail, only=only, detail=detail)
-
-    return run
-
-
 # Screens whose own data is a bootstrap read: `loading` and `failed` hold that read (view id: path).
 _HELD_READS = {'projects': r'/projects$'}
 
@@ -146,8 +110,8 @@ def _from_axe_pages() -> list[View]:
         if reveal is None:
             only = _HELD_READS.get(view_id)
             states += [
-                State('loading', degraded(serve, fail=False, only=only)),
-                State('failed', degraded(serve, fail=True, only=only)),
+                State('loading', degraded(serve, fail=False, only=only, own_query=bool(only))),
+                State('failed', degraded(serve, fail=True, only=only, own_query=bool(only))),
             ]
         views.append(View(view_id, path, tuple(states)))
     return views

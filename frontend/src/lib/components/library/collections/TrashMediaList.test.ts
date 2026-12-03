@@ -51,4 +51,18 @@ describe('TrashMediaList', () => {
       '12 days left',
     );
   });
+
+  it('lets the time and the length or point count wrap instead of cutting them', () => {
+    const el = mountUi(TrashMediaList, {
+      kind: 'track',
+      rows: [track],
+      selected: new Set<string>(),
+      ontoggle: () => undefined,
+    });
+    const meta = [
+      ...el.querySelectorAll('[data-testid="trash-media-row"] span.block'),
+    ].find((s) => s.textContent?.includes('5 points'))!;
+    expect(meta.className).not.toContain('truncate');
+    expect(meta.className).toContain('break-words');
+  });
 });
