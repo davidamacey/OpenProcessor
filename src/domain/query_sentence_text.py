@@ -55,6 +55,13 @@ class Words:
     camera_cue_before: tuple[tuple[str, ...], ...]
     plural_suffixes: tuple[str, ...]
 
+    @property
+    def function_words(self) -> frozenset[str]:
+        """The words that only join or introduce the others (``at``, ``the``, ``or``, ``not``): the language
+        file's little, any and none words. A single one of them is never a chip, whatever a keyword or an
+        album of the library is called."""
+        return self.little | self.any_words | self.none_words
+
 
 @lru_cache(maxsize=8)
 def load_words(language: str) -> Words:

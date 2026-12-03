@@ -118,7 +118,11 @@ def _readings(
     before: Sequence[str],
 ) -> list[Reading]:
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
-    and meanings only."""
+    and meanings only. A lone function word of the language file (``or``, ``at``) reads as nothing: a
+    library can hold a keyword called ``or`` (the metadata of a file), and it must not take the word that
+    joins two chips."""
+    if len(run) == 1 and run[0] in words.function_words:
+        return []
     out: list[Reading] = []
     text = join_words(run)
     for kind in ('person', 'place'):

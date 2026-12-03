@@ -581,3 +581,31 @@ def test_every_word_of_200_generated_sentences_is_in_a_chip_or_in_the_words():
         _accounted(text, r)
         for chip in r.chips:
             _accounted(text, parsed(text, drop=[chip.chip_id]))
+
+
+# ------------------------------------------------------------------ the live c10 library's findings
+
+
+def _with_names(**kinds: dict[str, list[qs.Reading]]) -> qs.Vocabulary:
+    base = vocabulary()
+    return vocabulary(names={**base.names, **kinds})
+
+
+def _keyword(name: str, photos: int) -> tuple[str, qs.Reading]:
+    return name.lower(), read('keyword', name, name, photos, keyword=[name])
+
+
+def test_a_function_word_is_never_a_chip_even_when_a_keyword_has_its_name():
+    # the live library holds the file keyword "or" on 22 photos: "market or garden" made it a chip
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('or', 22), _keyword('night', 28), _keyword('friends', 12))
+    )
+    r = parsed('night or friends photos', vocab)
+    assert [c.shape for c in r.chips] == ['rule_any']
+    assert r.words == ()
+    assert 'keyword:or' not in [c.chip_id for c in parsed('market or garden', vocab).chips]
+
+
+def test_every_little_word_of_the_language_file_is_a_function_word():
+    vocab = _with_names(keyword=names('keyword', *(_keyword(w, 9) for w in ('at', 'on', 'the'))))
+    assert parsed('at on the', vocab).chips == ()
