@@ -29,6 +29,7 @@ from src.config.faces import faces_enabled
 from src.core import disk_space
 from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
+from src.db.session import system_actor
 from src.services import core_library
 from src.services.core_encoder import core_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
@@ -97,9 +98,10 @@ async def _probe_core_library() -> tuple[bool, str]:
     ``db-migrate`` step makes it). Not ready names what is missing; ``/live`` is unaffected."""
 
     async def check() -> str:
-        problem = await asyncio.wait_for(
-            core_library.core_library_problem(), timeout=_READY_PROBE_TIMEOUT_S
-        )
+        with system_actor('readiness probe'):  # /ready has no caller; the database refuses no actor
+            problem = await asyncio.wait_for(
+                core_library.core_library_problem(), timeout=_READY_PROBE_TIMEOUT_S
+            )
         if problem is not None:
             raise ProbeFailed(problem)
         return 'ok'
@@ -228,7 +230,8 @@ def _maintenance_entry() -> dict[str, Any]:
 
 
 async def _face_data_counts() -> FaceDataCounts:
-    return await asyncio.wait_for(stored_face_counts(), timeout=_READY_PROBE_TIMEOUT_S)
+    with system_actor('readiness probe'):
+        return await asyncio.wait_for(stored_face_counts(), timeout=_READY_PROBE_TIMEOUT_S)
 
 
 async def _faces_entry() -> dict[str, Any]:
