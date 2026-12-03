@@ -250,19 +250,50 @@ def test_pl3_the_photo_place_line_reads_the_landmark_by_primary_key(points_plann
     assert 'Seq Scan on geo_points' not in plan, plan
 
 
-def test_pl4_the_landmark_list_of_a_selective_filter_probes_photo_places_by_key(
-    library_planner,
+LOCATED_PHOTOS_PER_LANDMARK = ((4, 'ix_photo_state_favourite'), (500, 'ix_photo_places_point'))
+"""How many located photos share one landmark-named photo, and the index the cheaper start reads: a library
+shot at parks and sights names one located photo in four (the favourites are the smaller set to walk, then
+each is probed in ``photo_places`` by its key), one that names a landmark in 500 starts from the landmark index."""
+
+
+@pytest.fixture(
+    params=LOCATED_PHOTOS_PER_LANDMARK,
+    ids=[f'a landmark on one photo in {every}' for every, _ in LOCATED_PHOTOS_PER_LANDMARK],
+)
+def landmark_share(request, library_planner):
+    """``(connection, project, the index the plan starts from)``: one photo in ``every`` is named a landmark,
+    the statistics are read again, and the column is cleared when the test ends."""
+    every, start_index = request.param
+    conn, project = library_planner
+    conn.execute(
+        'UPDATE photo_places SET point_gers_id = md5((photo_key %% 200 + 1)::text)::uuid '
+        'WHERE project_id = %(p)s AND photo_key %% %(every)s = 0',
+        {'p': project, 'every': every},
+    )
+    analyse(conn, 'photo_places')
+    try:
+        yield conn, project, start_index
+    finally:
+        conn.execute(
+            'UPDATE photo_places SET point_gers_id = NULL WHERE project_id = %(p)s', {'p': project}
+        )
+        analyse(conn, 'photo_places')
+
+
+def test_pl4_the_landmark_list_of_a_selective_filter_reads_the_smaller_set_first(
+    landmark_share,
 ) -> None:
     """Statement PL4 (lane L-PL): the places list at level ``point``, under a filter that keeps few photos
-    (the favourites): it walks the photos' index and probes ``photo_places`` by primary key."""
+    (the favourites). The planner starts from the smaller of the two sets: the favourites when many photos
+    name a landmark, the landmark index when few do; neither reads a table in sequence."""
     from src.db.repos import library_place_reads
 
-    conn, project = library_planner
+    conn, project, start_index = landmark_share
     scope = LibraryScope(project_id=project, location_policy='store')
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(favourite=True)))
     sql = library_place_reads.places_sql('point', built.where, parent=None, after=False)
     plan = _explain(conn, sql, {**built.params, 'place_limit': 201})
-    assert 'ix_photo_state_favourite' in plan, plan
+    assert start_index in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'Seq Scan on photo_places' not in plan, plan
 

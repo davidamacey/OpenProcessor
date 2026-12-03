@@ -1,0 +1,1 @@
+tests/db/test_library9_stage3_plans.py::test_pl4_the_landmark_list_of_a_selective_filter_probes_photo_places_by_key	gone: renamed to test_pl4_the_landmark_list_of_a_selective_filter_reads_the_smaller_set_first (read at two shares of landmark-named photos)
