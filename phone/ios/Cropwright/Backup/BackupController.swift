@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 @preconcurrency import OPPhoneCore
+import Synchronization
 
 /// What starts a backup pass.
 enum BackupTrigger: Equatable, Sendable {
@@ -8,6 +9,20 @@ enum BackupTrigger: Equatable, Sendable {
   case appOpen
   /// The person pressed Back up now.
   case now
+  /// The system's app-refresh task: read the change history and hand over the uploads.
+  case refresh
+  /// The system's processing task (on power, with a network): a full scan of the scope.
+  case fullScan
+
+  /// Started by the system rather than by the person: in Low Power Mode it uploads nothing.
+  var isAutomatic: Bool { self == .refresh || self == .fullScan }
+}
+
+/// What the device report says about this iPhone besides the core's counts.
+struct DeviceFacts: Sendable {
+  let name: String
+  let osVersion: String
+  let appVersion: String
 }
 
 /// The parts a pass uses, so a test or stub mode swaps one of them.
@@ -19,7 +34,10 @@ struct BackupParts {
   let network: any NetworkWatch
   let settings: DeviceSettings
   let uploader: any Uploader
+  let describeQueue: DescribeQueue
+  let device: DeviceFacts
   var clock: @Sendable () -> Date = { Date() }
+  var lowPower: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
 }
 
 /// One backup pass: list the library into the core, export and hash what the core asks for, let the
@@ -32,18 +50,25 @@ final class BackupController {
     case idle
     case running
     case finished
+    /// Cancelled (the system ended its task, or the person cancelled it); what the core recorded stays.
+    case stopped
     case failed(String)
   }
 
   private(set) var access: LibraryAccess
   private(set) var phase: Phase = .idle
   private(set) var status: BackupStatus?
+  private(set) var lastFinished: Date?
   var scope: BackupScope = .everything
 
   let parts: BackupParts
   /// Which asset each reference stands for, from this pass's listings (the core keeps only references).
   private var identifiers: [String: String] = [:]
   private var wholeLibraryRead = false
+  /// The assets the change history listed in this pass (their description may have changed).
+  private var changedThisPass: Set<String> = []
+  private var progress: ((Int64) -> Void)?
+  private var reported: Int64 = 0
 
   init(parts: BackupParts) {
     self.parts = parts
@@ -56,8 +81,9 @@ final class BackupController {
   }
 
   /// One pass. A pass that is already running is not started twice; `cancel` stops it between steps
-  /// and ends the core's calls, and whatever the core recorded stays for the next pass.
-  func run(_ trigger: BackupTrigger, cancel: CancelToken = CancelToken()) async {
+  /// and ends the core's calls, and whatever the core recorded stays for the next pass. `progress` hears
+  /// the pass's share done, 0 to 100, never going back.
+  func run(_ trigger: BackupTrigger, cancel: CancelToken = CancelToken(), progress: ((Int64) -> Void)? = nil) async {
     guard phase != .running else { return }
     access = parts.scanner.reader.access()
     guard access.canRead else {
@@ -67,15 +93,34 @@ final class BackupController {
     phase = .running
     identifiers = [:]
     wholeLibraryRead = false
+    changedThisPass = []
+    self.progress = progress
+    reported = 0
     do {
-      try await list(parts.history.read())
+      try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read())
+      advance(to: 10)
       try await exportAndCheck(cancel)
-      try await upload(cancel)
+      advance(to: 60)
+      if !(trigger.isAutomatic && parts.lowPower()) { try await upload(cancel) }
+      advance(to: 75)
+      try await describe(cancel)
+      _ = try await parts.backup.verify(cancel: cancel)
+      advance(to: 90)
+      lastFinished = parts.clock()
       phase = .finished
     } catch {
-      phase = .failed(AppModel.sentence(for: error))
+      phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
     }
     refreshStatus()
+    if !cancel.isCancelled() { await report(cancel) }
+    advance(to: 100)
+    self.progress = nil
+  }
+
+  private func advance(to share: Int64) {
+    guard share > reported else { return }
+    reported = share
+    progress?(share)
   }
 
   func refreshStatus() {
@@ -102,7 +147,9 @@ final class BackupController {
       if changes.albumsChanged && scope != .everything {
         try await give(await parts.scanner.scan(scope))
       } else {
-        try await give(await parts.scanner.scan(changes.changed, in: scope))
+        let listing = await parts.scanner.scan(changes.changed, in: scope)
+        changedThisPass = Set(listing.identifiers.keys)
+        try await give(listing)
       }
       if access == .full && !changes.deleted.isEmpty {
         let deleted = changes.deleted.map(LibraryScanner.localRef(of:))
@@ -145,6 +192,7 @@ final class BackupController {
           ResourceKey(localRef: $0.localRef, kind: $0.kind)
         })
       for key in exported where !queued.contains(key) { parts.exporter.remove(key) }
+      advance(to: min(55, reported + 5))
     }
   }
 
@@ -227,59 +275,72 @@ final class BackupController {
   }
 }
 
-/// Holds the backup of the library the app is connected to, for the screens and for the system's calls
-/// that arrive with no screen open (the background session's events).
-@MainActor
-final class BackupCenter {
-  static let shared = BackupCenter()
+// MARK: Describe and report
 
-  private(set) var controller: BackupController?
-  private var session: UploadSession?
-  private var attached: ObjectIdentifier?
-  private var eventsFinished: (() -> Void)?
-  private lazy var path = PathWatch()
+extension BackupController {
+  /// The most assets PhotoKit is asked about at once for their descriptions.
+  static let describeBatch = 200
 
-  /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
-  /// for its uploads), opened after registering, closed at sign-out.
-  func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
-    guard let core, let library, environment.stub == nil else {
-      session?.cancelAll()
-      session = nil
-      controller = nil
-      attached = nil
-      return
+  /// Sends what PhotoKit knows of the assets whose files the server accepted since the last pass and of
+  /// the assets that changed in this one (the core skips those whose original is not on the server yet,
+  /// and the server keeps every field the person changed there).
+  fileprivate func describe(_ cancel: CancelToken) async throws {
+    let refs = Array(parts.describeQueue.pending().union(changedThisPass))
+    for start in stride(from: 0, to: refs.count, by: Self.describeBatch) where !cancel.isCancelled() {
+      let batch = Array(refs[start..<min(start + Self.describeBatch, refs.count)])
+      var assets: [String: String] = [:]
+      for ref in batch {
+        if let identifier = await identifier(of: ref) { assets[identifier] = ref }
+      }
+      let descriptions = await parts.scanner.describe(assets)
+      if !descriptions.isEmpty { _ = try await parts.backup.describe(descriptions: descriptions, cancel: cancel) }
+      parts.describeQueue.remove(batch)
     }
-    guard attached != ObjectIdentifier(core) else { return }
-    session?.cancelAll()
-    let backup = core.backup()
-    let reader = PhotoKitLibrary()
-    let exporter = ResourceExporter(
-      writer: reader,
-      folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
-        .appendingPathComponent(library, isDirectory: true))
-    let session = UploadSession(
-      ledger: CoreLedger(backup: backup), exporter: exporter,
-      onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } })
-    session.connect()
-    controller = BackupController(
-      parts: BackupParts(
-        backup: backup, scanner: LibraryScanner(reader: reader),
-        history: ChangeHistory(history: reader, folder: environment.paths.data(for: library)), exporter: exporter,
-        network: path, settings: settings, uploader: session))
-    self.session = session
-    attached = ObjectIdentifier(core)
   }
 
-  /// The system relaunched or woke the app for the upload session's events; `completion` is called on
-  /// the main queue once the session delivered them.
-  func backgroundEvents(identifier: String, completion: @escaping () -> Void) {
-    guard identifier == UploadSession.identifier, let session else { return completion() }
-    eventsFinished = completion
-    session.connect()
+  /// The device report after every pass: the switches, the last finished backup and the last error (the
+  /// core adds its counts). A report that does not arrive is sent again after the next pass.
+  fileprivate func report(_ cancel: CancelToken) async {
+    var lastError: String?
+    if case .failed(let sentence) = phase { lastError = String(sentence.prefix(500)) }
+    let info = DeviceInfo(
+      name: parts.device.name, platform: .ios, osVersion: parts.device.osVersion, appVersion: parts.device.appVersion,
+      lastBackupAt: lastFinished?.formatted(.iso8601), lastError: lastError, settings: parts.settings.reported())
+    _ = try? await parts.backup.reportDevice(info: info, cancel: cancel)
+  }
+}
+
+/// The assets whose files the server accepted and whose description waits for the next pass. A file
+/// beside the core's store: the upload session adds to it on its own queue, a pass reads and drains it.
+final class DescribeQueue: Sendable {
+  let file: URL
+  private let lock = Mutex(())
+
+  init(folder: URL) {
+    file = folder.appendingPathComponent("describe_pending", isDirectory: false)
   }
 
-  private func finishEvents() {
-    eventsFinished?()
-    eventsFinished = nil
+  func add(_ localRef: String) {
+    lock.withLock { _ in
+      var refs = read()
+      if refs.insert(localRef).inserted { write(refs) }
+    }
+  }
+
+  func pending() -> Set<String> {
+    lock.withLock { _ in read() }
+  }
+
+  func remove(_ localRefs: [String]) {
+    lock.withLock { _ in write(read().subtracting(localRefs)) }
+  }
+
+  private func read() -> Set<String> {
+    guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+    return Set(text.split(separator: "\n").map(String.init))
+  }
+
+  private func write(_ refs: Set<String>) {
+    try? refs.sorted().joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
   }
 }

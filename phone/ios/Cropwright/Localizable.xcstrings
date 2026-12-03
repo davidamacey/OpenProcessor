@@ -79,6 +79,17 @@
         }
       }
     },
+    "Backing up photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up photos"
+          }
+        }
+      }
+    },
     "Backup": {
       "extractionState": "manual",
       "localizations": {
@@ -394,6 +405,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan QR code"
+          }
+        }
+      }
+    },
+    "Sending this iPhone's new photos to your server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending this iPhone's new photos to your server"
           }
         }
       }

@@ -1,3 +1,4 @@
+import CoreLocation
 import CryptoKit
 import Foundation
 @preconcurrency import OPPhoneCore
@@ -24,6 +25,18 @@ struct LibraryAsset: Equatable, Sendable {
   let created: Date?
   let modified: Date?
   let kinds: [ResourceKind]
+}
+
+/// What PhotoKit tells about an asset for its description on the server. PhotoKit has no public
+/// caption and no capture time zone, so the description carries the instant, not the wall clock.
+struct AssetDetails: Equatable, Sendable {
+  let identifier: String
+  let created: Date?
+  let latitude: Double?
+  let longitude: Double?
+  let altitude: Double?
+  let favourite: Bool
+  let albums: [String]
 }
 
 /// The read side of the photo library: PhotoKit in the app, a fake in the tests and in stub mode.
@@ -78,6 +91,21 @@ struct LibraryScanner: Sendable {
       references[Self.localRef(of: identifier)] = identifier
     }
     return references
+  }
+
+  /// The core's descriptions of these assets (identifier to reference).
+  @concurrent func describe(_ assets: [String: String]) async -> [AssetDescription] {
+    guard !assets.isEmpty else { return [] }
+    return reader.details(of: Array(assets.keys)).compactMap { details in
+      assets[details.identifier].map { Self.description(of: details, ref: $0) }
+    }
+  }
+
+  static func description(of details: AssetDetails, ref: String) -> AssetDescription {
+    AssetDescription(
+      localRef: ref, takenLocal: nil, offsetMinutes: nil, takenUtc: details.created?.formatted(.iso8601),
+      latitude: details.latitude, longitude: details.longitude, altitudeM: details.altitude,
+      favourite: details.favourite, albums: details.albums, caption: nil)
   }
 
   static func localRef(of identifier: String) -> String {
@@ -160,6 +188,24 @@ struct PhotoKitLibrary: LibraryReader {
     options.includeHiddenAssets = true
     PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in identifiers.append(asset.localIdentifier) }
     return identifiers
+  }
+
+  func details(of identifiers: [String]) -> [AssetDetails] {
+    var found: [AssetDetails] = []
+    PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
+      var albums: [String] = []
+      PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil).enumerateObjects {
+        album, _, _ in
+        if let title = album.localizedTitle { albums.append(title) }
+      }
+      let location = asset.location
+      found.append(
+        AssetDetails(
+          identifier: asset.localIdentifier, created: asset.creationDate,
+          latitude: location?.coordinate.latitude, longitude: location?.coordinate.longitude,
+          altitude: location?.altitude, favourite: asset.isFavorite, albums: albums))
+    }
+    return found
   }
 
   private func collect(_ scope: BackupScope, options: PHFetchOptions?) -> [LibraryAsset] {

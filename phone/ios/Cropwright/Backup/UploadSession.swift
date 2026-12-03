@@ -118,17 +118,20 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   private let exporter: ResourceExporter
   private let clock: @Sendable () -> Date
   private let onEventsFinished: @Sendable () -> Void
+  private let onAccepted: @Sendable (ResourceKey) -> Void
   private let session = Mutex<URLSession?>(nil)
   private let bodies = Mutex<[Int: Data]>([:])
 
   init(
     ledger: any UploadLedger, exporter: ResourceExporter, clock: @escaping @Sendable () -> Date = { Date() },
-    onEventsFinished: @escaping @Sendable () -> Void = {}
+    onEventsFinished: @escaping @Sendable () -> Void = {},
+    onAccepted: @escaping @Sendable (ResourceKey) -> Void = { _ in }
   ) {
     self.ledger = ledger
     self.exporter = exporter
     self.clock = clock
     self.onEventsFinished = onEventsFinished
+    self.onAccepted = onAccepted
   }
 
   /// The session's configuration, the same at every launch (Apple: configure a recreated session as
@@ -237,7 +240,9 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     if error == nil, let response {
       let headers = response.allHeaderFields.map { HttpHeader(name: "\($0.key)", value: "\($0.value)") }
       let status = UInt16(clamping: response.statusCode)
-      _ = try? ledger.answered(key, status: status, headers: headers, body: body, now: now)
+      if case .accepted? = try? ledger.answered(key, status: status, headers: headers, body: body, now: now) {
+        onAccepted(key)
+      }
       exporter.remove(key)
       return
     }

@@ -56,6 +56,11 @@ struct ChangeHistory {
     }
   }
 
+  /// A full scan whatever is saved (the system's processing task, or a new scope).
+  func readAll() -> Read {
+    .fullScan(token: try? history.currentToken())
+  }
+
   func save(_ token: Data?) {
     guard let token else { return forget() }
     try? token.write(to: file, options: [.atomic])

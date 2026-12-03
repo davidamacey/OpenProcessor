@@ -59,6 +59,16 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
 
   func allIdentifiers() -> [String] { state.withLock { $0.assets.map(\.identifier) } }
 
+  func details(of identifiers: [String]) -> [AssetDetails] {
+    state.withLock { state in
+      state.assets.filter { identifiers.contains($0.identifier) }.map { asset in
+        AssetDetails(
+          identifier: asset.identifier, created: asset.created, latitude: 48.85, longitude: 2.35, altitude: 35,
+          favourite: true, albums: state.albums.filter { $0.value.contains(asset.identifier) }.keys.sorted())
+      }
+    }
+  }
+
   /// Adds an asset and logs it in the history.
   func add(_ asset: LibraryAsset) {
     state.withLock {
@@ -168,6 +178,15 @@ final class FakeUploader: Uploader {
   var keys: [ResourceKey] { sent.withLock { $0.map(\.key) } }
 }
 
+/// A switch a test flips and a part reads from any thread.
+final class Flag: Sendable {
+  private let value = Mutex(false)
+
+  var isOn: Bool { value.withLock { $0 } }
+
+  func set(_ on: Bool) { value.withLock { $0 = on } }
+}
+
 /// The core's stub (no server) in a folder of its own, removed when the rig goes.
 final class StubCoreFolder {
   let core: Core
@@ -196,6 +215,8 @@ final class BackupRig {
   let path = FakePath()
   let exporter: ResourceExporter
   let uploader: FakeUploader
+  let lowPower = Flag()
+  let describeQueue: DescribeQueue
   let controller: BackupController
   private let suite: String
 
@@ -206,10 +227,14 @@ final class BackupRig {
     history = ChangeHistory(history: library, folder: stub.folder.appendingPathComponent("data"))
     exporter = ResourceExporter(writer: writer, folder: stub.folder.appendingPathComponent("export"))
     uploader = FakeUploader(ledger: CoreLedger(backup: stub.core.backup()))
+    describeQueue = DescribeQueue(folder: stub.folder.appendingPathComponent("data"))
     controller = BackupController(
       parts: BackupParts(
         backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history, exporter: exporter,
-        network: path, settings: DeviceSettings(defaults: defaults), uploader: uploader))
+        network: path, settings: DeviceSettings(defaults: defaults), uploader: uploader,
+        describeQueue: describeQueue,
+        device: DeviceFacts(name: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0"),
+        lowPower: { [lowPower] in lowPower.isOn }))
   }
 
   deinit {
