@@ -134,9 +134,12 @@ def test_recent_runs_are_read_when_opened(stub, page, app_url):
 def test_no_target_says_how_to_add_one_in_the_served_words(stub, page, app_url, viewport):
     serve_backup(stub, states=())
     _open(page, app_url, viewport, ready='empty-state')
-    expect(page.get_by_test_id('empty-state')).to_contain_text(
-        'Run ./openprocessor backup target add on the server to add a place.'
+    empty = page.get_by_test_id('empty-state')
+    expect(empty).to_contain_text('run this on the server')
+    expect(page.get_by_test_id('add-target-command')).to_have_text(
+        './openprocessor backup target add NAME --repository URL'
     )
+    expect(empty.get_by_role('button', name='Copy the command')).to_be_visible()
     shot(page, 'backup-empty', widths=(viewport['width'],))
     stub.assert_fail_closed()
 
