@@ -17,7 +17,12 @@ from src.domain.library_visibility import ActiveRule, view_clauses
 
 PROJECT = uuid.uuid4()
 ALBUM = str(uuid.uuid4())
-SCOPE = LibraryScope(project_id=PROJECT, class_families={'car': (3, 4)}, location_policy='store')
+SCOPE = LibraryScope(
+    project_id=PROJECT,
+    class_families={'car': (3, 4)},
+    class_family_names={'car': ('car', 'sedan')},
+    location_policy='store',
+)
 
 
 def _rule(kind: str, subject: dict[str, Any], **extra: Any) -> ActiveRule:

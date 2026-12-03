@@ -1,10 +1,12 @@
-"""The objects family: the classes found in a photo, by name.
+"""The objects family: the classes found in a photo or a video, by name.
 
 A class name is turned into its family (the class and every class merged into it) once per request
-by :func:`src.db.repos.item_reads.resolve_scope`, one family per name (``LibraryScope.class_families``).
-A test is an ``EXISTS`` over the photo's ``items`` (``ix_items_photo_key``) joined to their
-``item_state`` (its primary key), so it is TRUE or FALSE, never NULL. A name the project's registry
-does not know has an empty family and matches no photo.
+by :func:`src.db.repos.item_reads.resolve_scope`, one family per name (``LibraryScope.class_families``
+as ids, ``LibraryScope.class_family_names`` as the registry's names). A test is an ``EXISTS`` over the
+photo's ``items`` (``ix_items_photo_key``) joined to their ``item_state`` (its primary key), or, for a
+video, over its object tracks (``pk_video_object_tracks``, which store the class by name), so it is
+TRUE or FALSE, never NULL. A name the project's registry does not know has an empty family and matches
+neither a photo nor a video.
 """
 
 from __future__ import annotations
@@ -37,18 +39,28 @@ RULE_FIELDS = (
 )
 
 
-# a photo's classes by the name of the class each merged class rolls into (a photo counts once per
-# class however many of its items hold it)
+# a photo's or video's classes by the name of the class each merged class rolls into (counted once per
+# class however many items or tracks hold it: the UNION drops a repeated name of one photo)
+_CLASSES_OF = (
+    'SELECT r.name AS name FROM items i '
+    'JOIN item_state st ON st.item_key = i.item_key '
+    'JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = st.class_id '
+    'JOIN project_classes r ON r.project_id = pc.project_id '
+    'AND r.class_id = COALESCE(pc.merged_into, pc.class_id) '
+    'WHERE i.photo_key = s.photo_key AND NOT r.deprecated '
+    'UNION '
+    'SELECT r.name FROM video_object_tracks v '
+    'JOIN project_classes pc ON pc.project_id = v.project_id AND pc.name = v.class_name '
+    'JOIN project_classes r ON r.project_id = pc.project_id '
+    'AND r.class_id = COALESCE(pc.merged_into, pc.class_id) '
+    'WHERE v.photo_key = s.photo_key AND v.project_id = s.project_id AND NOT r.deprecated'
+)
 FACETS = {
     'class_name': FacetSpec(
-        'r.name',
-        'r.name',
-        'JOIN items i ON i.photo_key = s.photo_key '
-        'JOIN item_state st ON st.item_key = i.item_key '
-        'JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = st.class_id '
-        'JOIN project_classes r ON r.project_id = pc.project_id '
-        'AND r.class_id = COALESCE(pc.merged_into, pc.class_id)',
-        'NOT r.deprecated',
+        'oc.name',
+        'oc.name',
+        f'CROSS JOIN LATERAL ({_CLASSES_OF}) oc',
+        'oc.name IS NOT NULL',
         distinct=True,
     )
 }
@@ -78,6 +90,9 @@ class LibraryScope(FilterScope):
     for, and the library's enabled exclusion rules, all read once per request."""
 
     class_families: Mapping[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
+    class_family_names: Mapping[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+    """The registry's names of each family's classes (the same classes as ``class_families``): a video's
+    object tracks store the class by name, so a video matches on these."""
     smart_album_rules: Mapping[str, Mapping[str, Any] | None] = dataclasses.field(
         default_factory=dict
     )
@@ -124,9 +139,15 @@ def _holds(name: str, scope: FilterScope, b: Binder) -> str:
     family = families[name]
     if not family:
         return 'FALSE'
+    names = scope.class_family_names.get(name) if isinstance(scope, LibraryScope) else None
+    if not names:
+        msg = f'class_name: the names of {name!r} were not resolved for this request'
+        raise ValueError(msg)
     return (
-        'EXISTS (SELECT 1 FROM items i JOIN item_state st ON st.item_key = i.item_key '
-        f'WHERE i.photo_key = s.photo_key AND st.class_id = ANY({b.bind(list(family), cast="integer[]")}))'  # nosec B608  constant fragments; values are bound
+        '(EXISTS (SELECT 1 FROM items i JOIN item_state st ON st.item_key = i.item_key '
+        f'WHERE i.photo_key = s.photo_key AND st.class_id = ANY({b.bind(list(family), cast="integer[]")})) '  # nosec B608  constant fragments; values are bound
+        'OR EXISTS (SELECT 1 FROM video_object_tracks v WHERE v.photo_key = s.photo_key '
+        f'AND v.project_id = s.project_id AND v.class_name = ANY({b.bind(list(names), cast="text[]")})))'  # nosec B608  constant fragments; values are bound
     )
 
 

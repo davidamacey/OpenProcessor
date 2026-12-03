@@ -716,3 +716,113 @@ def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_pr
     assert re.search(r'Index Cond: \(project_id = ', found), found
     assert 'Seq Scan on photos' not in found, found
     assert 'Seq Scan on photo_files' not in found, found
+
+
+def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(world) -> None:
+    """V27: the moments of an object search: ``project_id``, the class names and the keys by
+    ``ix_video_object_tracks_class``, never a scan of the tracks."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'names': ['car', 'dog'],
+        'keys': params['videos'],
+        'cap': reads.SPANS_MAX,
+    }
+    assert_plan(
+        conn, bound, named(reads.SPANS_SQL), 'video_object_tracks', 'ix_video_object_tracks_class'
+    )
+
+
+def test_v28_the_tracks_of_a_video_page_are_read_by_the_primary_key(world) -> None:
+    """V28: one video's tracks for its page, by ``pk_video_object_tracks`` under the project predicate."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'photo': params['video'],
+        'cap': reads.TRACKS_MAX,
+    }
+    assert_plan(
+        conn, bound, _own(reads.TRACKS_SQL), 'video_object_tracks', 'pk_video_object_tracks'
+    )
+
+
+def _class_list(world_params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The library's first page under ``class_name = ['car']``: the statement ``query.build`` composes."""
+    from src.db.queries.library_filter.objects import LibraryScope
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.services.library import query
+
+    scope = LibraryScope(
+        project_id=world_params['p'],
+        location_policy='store',
+        class_families={'car': (1,)},
+        class_family_names={'car': ('car',)},
+    )
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(class_name=('car',))))
+    sql, bound = built.statement(built.segments[0], None, 100)
+    return psycopg_style(sql), {**world_params, **bound}
+
+
+def _reads_tracks_by_index(found: str) -> None:
+    """The tracks are reached by their primary key (a probe per video) or by the class index (the class's
+    videos first), never by a scan of the table."""
+    assert 'pk_video_object_tracks' in found or 'ix_video_object_tracks_class' in found, found
+    assert 'Seq Scan on video_object_tracks' not in found, found
+    assert 'Parallel Seq Scan on video_object_tracks' not in found, found
+
+
+def test_v29_the_objects_filter_reads_a_videos_tracks_by_index_beside_the_photos_items(
+    world,
+) -> None:
+    """V29: ``class_name`` lists photos by their items and videos by their tracks (its statement is the
+    one ``query.build`` composes); the tracks are read by index and ``photo_state`` is never scanned."""
+    conn, params = world
+    sql, bound = _class_list(params)
+    found = explain(conn, sql, bound, project=params['p'])
+    _reads_tracks_by_index(found)
+    assert 'Seq Scan on photo_state' not in found, found
+
+
+def test_v30_the_class_facet_counts_the_tracks_of_each_listed_video_by_the_primary_key(
+    world,
+) -> None:
+    """V30: the class facet over the videos reads the classes of each photo from its items and its
+    tracks (``pk_video_object_tracks``), joined to the registry by its primary key."""
+    from src.db.queries.library_filter import facet_sql
+
+    conn, params = world
+    sql = psycopg_style(facet_sql('class_name', ["s.media_kind = 'video'"], limit_param='lim'))
+    assert_plan(conn, {**params, 'lim': 20}, sql, 'video_object_tracks', 'pk_video_object_tracks')
+
+
+def test_v31_a_class_rule_reads_the_videos_with_the_class_by_the_class_index(world) -> None:
+    """V31: the photos a hide-level class rule may cover include the videos with a track of the family's
+    names: ``ix_video_object_tracks_class``, one row per video (``DISTINCT``)."""
+    from src.db.queries.item_filter.scope import Binder
+    from src.db.queries.library_filter.exclusions import hidden_keys_sql
+    from src.db.queries.library_filter.objects import LibraryScope
+    from src.domain.library_visibility import ActiveRule
+
+    conn, params = world
+    scope = LibraryScope(
+        project_id=params['p'],
+        location_policy='store',
+        class_families={'car': (1,)},
+        class_family_names={'car': ('car',)},
+    )
+    rule = ActiveRule(rule_key=1, subject_kind='class', level='hide', subject={'class_name': 'car'})
+    b = Binder()
+    sql = psycopg_style(hidden_keys_sql([rule], scope, b))
+    assert_plan(
+        conn,
+        {**params, **b.params},
+        sql,
+        'video_object_tracks',
+        'ix_video_object_tracks_class',
+    )

@@ -21,6 +21,7 @@ SCOPE = LibraryScope(
     project_id=uuid.uuid4(),
     location_policy='store',
     class_families={'car': (3, 7), 'boat': ()},
+    class_family_names={'car': ('car', 'van'), 'boat': ()},
     person_keys={PERSON: 11},
 )
 # one valid value per value kind (the pick field takes its closed list)
@@ -177,7 +178,8 @@ def test_any_is_or_and_none_is_not_of_or() -> None:
 
 
 def test_every_condition_is_null_free() -> None:
-    """A condition is a bare NOT NULL flag, an EXISTS, or opens with a NOT NULL guard, so ``NOT``
+    """A condition is a bare NOT NULL flag, an EXISTS (or a parenthesised OR of two, the objects of a photo's
+    items and of a video's tracks), or opens with a NOT NULL guard, so ``NOT``
     never turns a NULL into a dropped photo (each family's own null rule; the database tier proves
     the counts). ``s.photo_key IN (SELECT <definer key function>(...))`` is the one membership shape:
     both sides are ``bigint NOT NULL`` keys (``photo_state`` and ``photo_search`` primary keys), so the
@@ -185,7 +187,7 @@ def test_every_condition_is_null_free() -> None:
     https://www.postgresql.org/docs/18/functions-subquery.html#FUNCTIONS-SUBQUERY-IN)."""
     guarded = re.compile(
         r'^\(?(NOT )?(\(?s\.taken_local IS NOT NULL|EXISTS|s\.(favourite|archived)$|'
-        r's\.pick = ANY|s\.lat IS (NOT )?NULL|\(EXISTS|\(FALSE|'
+        r's\.pick = ANY|s\.lat IS (NOT )?NULL|\(\(?EXISTS|\(FALSE|'
         r's\.photo_key IN \(SELECT public\.op_photos_matching\()'
     )
     for field, (_kind, ops) in SERVED.items():

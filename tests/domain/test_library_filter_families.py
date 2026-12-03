@@ -62,13 +62,36 @@ def test_a_box_uses_the_gist_expression_and_nothing_under_drop() -> None:
 
 
 def test_class_names_need_every_name_and_resolve_by_family() -> None:
-    scope = LibraryScope(project_id=PROJECT, class_families={'car': (3, 7), 'unicorn': ()})
+    scope = LibraryScope(
+        project_id=PROJECT,
+        class_families={'car': (3, 7), 'unicorn': ()},
+        class_family_names={'car': ('car', 'van'), 'unicorn': ()},
+    )
     (both,), b = _clauses('objects', LibraryFilterSpec(class_name=('car', 'unicorn')), scope)
     assert ' AND ' in both
     assert 'FALSE' in both
-    assert b.params == {'flt0': [3, 7]}
+    assert b.params == {'flt0': [3, 7], 'flt1': ['car', 'van']}
     none = FAMILIES['objects'].condition('class_name', 'contains_none', ['car'], scope, Binder())
-    assert none.startswith('NOT (EXISTS')
+    assert none.startswith('NOT ((EXISTS')
+
+
+def test_a_class_matches_a_video_by_the_names_of_its_family() -> None:
+    scope = LibraryScope(
+        project_id=PROJECT,
+        class_families={'car': (3, 7)},
+        class_family_names={'car': ('car', 'van')},
+    )
+    (held,), b = _clauses('objects', LibraryFilterSpec(class_name=('car',)), scope)
+    assert 'FROM video_object_tracks v WHERE v.photo_key = s.photo_key' in held
+    assert 'v.project_id = s.project_id' in held
+    assert 'v.class_name = ANY(CAST(:flt1 AS text[]))' in held
+    assert b.params['flt1'] == ['car', 'van']
+
+
+def test_a_family_whose_names_were_not_resolved_is_refused_not_matched_on_photos_alone() -> None:
+    scope = LibraryScope(project_id=PROJECT, class_families={'car': (3, 7)})
+    with pytest.raises(ValueError, match='names of'):
+        _clauses('objects', LibraryFilterSpec(class_name=('car',)), scope)
 
 
 def test_an_unresolved_class_name_is_refused() -> None:
