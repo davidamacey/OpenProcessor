@@ -211,15 +211,17 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
         conn.execute(
             'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
             'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, mod(p.photo_key, 50) = 0, '
-            '(1000 + p.photo_key)::text::xid8 FROM photos p ORDER BY p.photo_key'
+            '(1000 + p.photo_key)::text::xid8 FROM photos p WHERE p.project_id = %s ORDER BY p.photo_key',
+            (project,),
         )
         conn.execute(
             'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, wire2, deleted, sync_xid) '
             'SELECT m.project_id, 3, m.entity_key, m.subject_key, e.entity_id, p.image_id, false, '
             '(1000 + m.subject_key)::text::xid8 FROM membership_state m '
             'JOIN entities e ON e.entity_key = m.entity_key JOIN photos p ON p.photo_key = m.subject_key '
-            "WHERE m.subject_kind = 'photo' ORDER BY m.entity_key, m.subject_key LIMIT %s",
-            (FEED_MEMBER_MARKS,),
+            "WHERE m.project_id = %s AND m.subject_kind = 'photo' "
+            'ORDER BY m.entity_key, m.subject_key LIMIT %s',
+            (project, FEED_MEMBER_MARKS),
         )
         profile = make_profile(conn, project, 'near_dup_profile')
         runs = []
