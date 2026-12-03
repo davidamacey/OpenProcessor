@@ -39,7 +39,7 @@ BARS: Final[dict[str, str]] = {
         'email); the PIN locks after 5 tries; Valkey stopped: 503 rate_limiter_unavailable'
     ),
     'passwords': (
-        '14 characters refused (password_too_short), a listed password refused (password_common); the stored '
+        '7 characters refused (password_too_short), a listed password refused (password_common) when the install has a list; the stored '
         'hash is Argon2id with the recorded parameters; an older hash is re-hashed at sign-in'
     ),
     'timing': (

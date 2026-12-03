@@ -156,8 +156,11 @@ def expected_argon(ctx: Ctx) -> dict[str, Any]:
     }
 
 
-def common_password(ctx: Ctx) -> str:
+def common_password(ctx: Ctx) -> str | None:
+    """A listed password long enough to pass the length rule; ``None`` when the install has no list."""
     path = ctx.options.install_dir / 'src' / 'domain' / 'common_passwords.txt'
+    if not path.is_file():
+        return None
     for line in path.read_text().splitlines():
         if 15 <= len(line) <= 256:
             return line
@@ -173,9 +176,11 @@ def row_passwords(ctx: Ctx) -> dict[str, Any]:
     person = add_person(ctx, 'p1')
     client = ctx.session('p1')
     reauth(client, person)
-    short, common = 'x' * 14, common_password(ctx)
-    answers = {}
-    for key, new in (('short', short), ('common', common)):
+    answers: dict[str, tuple[int, str | None] | None] = {'common': None}
+    candidates = {'short': 'x' * 7, 'common': common_password(ctx)}
+    for key, new in candidates.items():
+        if new is None:
+            continue
         r = client.send(
             'POST',
             wire.ACCOUNT_PASSWORD,

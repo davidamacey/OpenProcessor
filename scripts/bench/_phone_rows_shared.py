@@ -38,6 +38,7 @@ from scripts.bench._phone_rows_device import (
     exchange,
     pkce_pair,
 )
+from scripts.bench._test_password import generic_password
 
 
 if TYPE_CHECKING:
@@ -209,7 +210,7 @@ def make_person(
         'creating the second person',
     ).json()
     token = str(made['setup_link']).rstrip('/').rsplit('/', 1)[-1].split('#')[-1].split('?')[0]
-    password = secrets.token_urlsafe(24)
+    password = generic_password()
     plain = httpx.Client(
         base_url=base, timeout=60.0, headers={'Origin': origin}, transport=transport
     )

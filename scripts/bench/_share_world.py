@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench import _share_planted as planted, _share_wire as w
 from scripts.bench._eval_api import refuse
+from scripts.bench._test_password import generic_password
 
 
 if TYPE_CHECKING:
@@ -119,7 +120,7 @@ def add_person(
         admin.send('POST', f'{ADMIN}/users', json={'email': email, 'display_name': name, 'role': role}),
         f'creating {name}',
     )  # fmt: skip
-    password = new_password()
+    password = generic_password()
     c = redeem(front, name, str(made.pick('setup_link')), password)
     me = need(c.send('GET', f'{AUTH}/session'), f'session of {name}')
     world.accounts[name] = {
