@@ -48,15 +48,6 @@ _TRACK_OF = text(
     'JOIN video_face_tracks t ON t.photo_key = f.photo_key AND t.track_no = f.track_no '
     'WHERE f.face_key = ANY(:faces) AND f.video_frame_key IS NOT NULL'
 ).bindparams(bindparam('faces', type_=ARRAY(BigInteger())))
-_MATES = text(
-    'SELECT f.face_key FROM video_face_tracks t '
-    'JOIN faces f ON f.photo_key = t.photo_key AND f.track_no = t.track_no '
-    'WHERE t.exemplar_face_key = ANY(:exemplars) AND f.face_key <> t.exemplar_face_key'
-).bindparams(bindparam('exemplars', type_=ARRAY(BigInteger())))
-_SPANS = text(
-    'SELECT t.photo_key, min(t.start_s) AS start_s, max(t.end_s) AS end_s, count(*) AS n_tracks '
-    'FROM video_face_tracks t WHERE t.exemplar_face_key = ANY(:exemplars) GROUP BY t.photo_key'
-).bindparams(bindparam('exemplars', type_=ARRAY(BigInteger())))
 
 
 async def video_faces(session: AsyncSession, photo_key: int) -> list[TrackFace]:
@@ -110,30 +101,9 @@ async def exemplars_of(session: AsyncSession, face_keys: Sequence[int]) -> dict[
     return {r.face_key: r.exemplar_face_key for r in rows}
 
 
-async def track_mates(session: AsyncSession, exemplars: Sequence[int]) -> list[int]:
-    """The other faces of the tracks the exemplars stand for (``ix_video_face_tracks_exemplar``, then
-    ``ix_faces_video_track``): the faces a person's purge removes with the exemplar."""
-    if not exemplars:
-        return []
-    rows = await session.execute(_MATES, {'exemplars': sorted(set(exemplars))})
-    return sorted(r.face_key for r in rows)
-
-
-async def spans_of_exemplars(
-    session: AsyncSession, exemplars: Sequence[int]
-) -> dict[int, tuple[float, float, int]]:
-    """Per video (``photo_key``) the first start, last end and number of the tracks the exemplars stand for."""
-    if not exemplars:
-        return {}
-    rows = await session.execute(_SPANS, {'exemplars': sorted(set(exemplars))})
-    return {r.photo_key: (r.start_s, r.end_s, r.n_tracks) for r in rows}
-
-
 __all__ = [
     'PEOPLE_VISIBLE',
     'exemplars_of',
     'replace_tracks',
-    'spans_of_exemplars',
-    'track_mates',
     'video_faces',
 ]

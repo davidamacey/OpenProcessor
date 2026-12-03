@@ -693,3 +693,37 @@ def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(wor
     assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
     assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, _own(reads.VIDEOS_AMONG_SQL), 'photos', 'pk_photos')
+
+
+def test_the_other_faces_of_a_purged_persons_tracks_are_read_by_the_exemplar_and_the_track_index(
+    world,
+) -> None:
+    """Pending the wave run: a person's purge reads the faces that share a track with the erased exemplars."""
+    from src.db.repos import erasure
+
+    conn, params = world
+    sql = _own(erasure._TRACK_MATES)
+    assert_plan(conn, params, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
+    assert_plan(conn, params, sql, 'faces', 'ix_faces_video_track')
+
+
+def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exemplar_state_by_key(
+    world,
+) -> None:
+    """Pending the wave run: ``GET {L}/videos/{image_id}/people`` and the exemplar of a face's track."""
+    from src.db.repos import video_face_tracks, video_people_reads
+
+    conn, params = world
+    spans = {**params, 'photo': params['video'], 'states': ['assigned', 'confirmed'], 'cap': 200}
+    assert_plan(
+        conn, spans, _own(video_people_reads._SPANS), 'video_face_tracks', 'pk_video_face_tracks'
+    )
+    track_of = {**params, 'faces': params['faces']}
+    assert_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
+    assert_plan(
+        conn,
+        track_of,
+        _own(video_face_tracks._TRACK_OF),
+        'video_face_tracks',
+        'pk_video_face_tracks',
+    )

@@ -18,11 +18,16 @@ from __future__ import annotations
 from fastapi import Depends
 
 from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.session import project_tx
 from src.routers.curation._common import router
+from src.routers.curation._library_ids import missing, wire_uuid
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import LibrarySelection
+from src.schemas.curation.library_video_analysis import VideoPeople
 from src.services.library.scope import require_library
 from src.services.library.video import reanalyse
+from src.services.library.video.people import read_video_people
 
 
 TAG = 'Library video analysis'
@@ -41,3 +46,21 @@ async def analyse_videos(body: LibrarySelection) -> JobRefWire:
     kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
     whose analysis is running is left alone; 422 when the selection has no video or more than 1,000."""
     return await reanalyse.start(current_project_id(), body)
+
+
+@router.get(
+    '/library/videos/{image_id}/people',
+    response_model=VideoPeople,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_people_route(image_id: str, session: DbSessionDep) -> VideoPeople:
+    """The people of one video with the spans of their face tracks, a person a hide rule names left out. A video
+    not yet analysed answers no one and says where its analysis stands; 404 for a video this library does not
+    show (trashed, in the shut locked folder or unknown)."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        found = await read_video_people(session, project, wire_uuid('video', image_id))
+    if found is None:
+        raise missing('video', image_id)
+    return found

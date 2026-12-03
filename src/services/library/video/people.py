@@ -1,0 +1,79 @@
+"""``GET {L}/videos/{image_id}/people``: the people of one video with the spans of their tracks, eligibility applied.
+
+A person is in a video when the exemplar of one of the video's face tracks is placed in them (``INTERFACE.md``
+section 8). A person a hide rule names, or a hidden person, is left out as the people list leaves them out; a video
+that is trashed or in the shut locked folder is not found. A video not yet analysed answers no one and the served
+sentence of where its analysis stands.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.config.video_engine import analysis_enabled
+from src.db.repos import (
+    library_video_reads as reads,
+    video_dispatch_reads as dispatch_reads,
+    video_people_reads as people_reads,
+)
+from src.domain.video_analysis import SAMPLE_EVERY_S
+from src.domain.video_words import span_words
+from src.schemas.curation.library_video_analysis import (
+    MAX_PEOPLE_PER_VIDEO,
+    MAX_SPANS_PER_VIDEO,
+    VideoPeople,
+    VideoPerson,
+    VideoPersonSpan,
+)
+from src.services.library.exclusion_filters import people_filter
+from src.services.library.people.listing import person_wire
+from src.services.library.video.detail import build_analysis
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def _span(track: people_reads.TrackSpan) -> VideoPersonSpan:
+    """A track's span; a face seen in one sample is seen for the sample's stretch (the wire span ends after it
+    starts)."""
+    end_s = max(track.end_s, track.start_s + SAMPLE_EVERY_S)
+    return VideoPersonSpan(
+        start_s=track.start_s, end_s=end_s, words=span_words(track.start_s, end_s)
+    )
+
+
+async def read_video_people(
+    session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID
+) -> VideoPeople | None:
+    """The people of the video, or ``None`` for a video this library does not show. The session is inside
+    ``project_tx``."""
+    video = await reads.video_by_image_id(session, project, image_id)
+    if video is None:
+        return None
+    spans = await people_reads.person_spans(
+        session, video['photo_key'], cap=MAX_SPANS_PER_VIDEO * MAX_PEOPLE_PER_VIDEO
+    )
+    view = await people_filter(session, project)
+    cards = {
+        p.entity_key: p
+        for p in await people_reads.persons_by_key(session, [s.person_key for s in spans])
+        if not p.hidden and p.entity_key not in view.hidden_persons
+    }
+    people = [
+        VideoPerson(
+            person_id=person_wire(card.person_id),
+            name=card.name,
+            cover_url=None,
+            spans=[_span(s) for s in spans if s.person_key == key][:MAX_SPANS_PER_VIDEO],
+        )
+        for key, card in cards.items()
+    ][:MAX_PEOPLE_PER_VIDEO]
+    note = ''
+    if not people:
+        row = await dispatch_reads.analysis_row(session, project, image_id)
+        analysis = None if row is None else build_analysis(row, on=analysis_enabled())
+        note = '' if analysis is None or analysis.state == 'done' else analysis.words
+    return VideoPeople(image_id=str(image_id), people=people, note=note)

@@ -109,6 +109,11 @@ ANALYSIS_TILE_WORDS: Final[dict[str, str]] = {
 """The short line a video tile shows while it has no analysis; a ``done`` video shows none."""
 
 
+def span_words(start_s: float, end_s: float) -> str:
+    """A stretch of a video as a clock reads it: ``0:12 to 0:20``."""
+    return f'{format_duration(start_s)} to {format_duration(end_s)}'
+
+
 def time_left_words(seconds: float) -> str:
     """A time left as a person says it: ``less than a minute``, ``2 minutes``, ``about 6 hours`` is the caller's
     ``about``; whole units, rounded up to the next minute below an hour and to the nearest hour above."""

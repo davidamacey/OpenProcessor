@@ -19,6 +19,7 @@ from library._video_people_world import VideoWorld
 from src.db.repos import person_faces
 from src.services.face_identity.assignment import assign_new_faces
 from src.services.library.video.face_tracks import write_tracks
+from src.services.library.video.people import read_video_people
 
 
 pytestmark = pytest.mark.db
@@ -217,3 +218,50 @@ def test_a_no_on_a_face_of_a_track_removes_the_person_from_the_track(v: VideoWor
         )
     assert v.w.state(faces[1]) == (person, 'confirmed')
     assert faces[0] not in v.states()
+
+
+# --- GET {L}/videos/{image_id}/people ---------------------------------------------------------------------------
+
+
+def _people_of(v: VideoWorld) -> Any:
+    v.w.sql(
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at, media_kind) '
+        "VALUES (%s, %s, 1, now(), 'video') ON CONFLICT (photo_key) DO UPDATE SET media_kind = 'video'",
+        v.video, v.w.project,
+    )  # fmt: skip
+    return v.w.run(lambda s: read_video_people(s, v.w.project, v.image_id))
+
+
+def test_a_persons_page_lists_the_video_with_the_span_of_each_track_and_leaves_a_hidden_person_out(
+    v: VideoWorld,
+) -> None:
+    person = v.w.person()
+    v.w.name(person, 'Ana')
+    for face in put_faces(v.w, [(look(0), 100 + i) for i in range(3)]):
+        v.w.assign(face, person)
+        v.w.prototype(face, person)
+    v.face(0.0, blend(look(0), look(5), 0.9), 1)
+    v.face(2.0, blend(look(0), look(5), 0.9), 1)
+    v.face(62.0, blend(look(0), look(6), 0.9), 2)
+    _tracks(v)
+    v.w.run(lambda s: assign_new_faces(s, v.w.project, [v.video]))
+    answer = _people_of(v)
+    assert answer is not None
+    (ana,) = answer.people
+    assert ana.name == 'Ana'
+    assert [(s.start_s, s.end_s, s.words) for s in ana.spans] == [
+        (0.0, 2.0, '0:00 to 0:02'),
+        (62.0, 64.0, '1:02 to 1:04'),
+    ]
+    v.w.sql('UPDATE entity_state SET hidden = true WHERE entity_key = %s', person)
+    assert _people_of(v).people == []
+
+
+def test_a_video_not_yet_tracked_answers_no_one_and_says_where_its_analysis_stands(
+    v: VideoWorld,
+) -> None:
+    answer = _people_of(v)
+    assert answer is not None
+    assert answer.people == []
+    v.w.sql('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', v.video)
+    assert _people_of(v) is None
