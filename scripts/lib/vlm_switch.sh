@@ -26,17 +26,32 @@ _vlm_host() {
     fi
 }
 
-# _vlm_api METHOD PATH [JSON_BODY] -> prints the response body; status 0 only
-# on 2xx (curl never sees a secret: none is sent to these routes)
+# _vlm_api METHOD PATH [JSON_BODY] -> prints the response body; status 0 only on 2xx.
+# The curation routes need the person's API key (chapter 13): OP_API_KEY, as for every script that
+# calls the API (INSTALLATION.md, "Scripts and your API key"). It reaches curl through a mode-600
+# header file, never argv, and is not sent in clear over http to an address that is not this machine.
 _vlm_api() {
-    local method="$1" path="$2" body="${3:-}" out code
+    local method="$1" path="$2" body="${3:-}" out hdr="" code host key="${OP_API_KEY:-}"
+    host="$(_vlm_host)"
     local -a args=(-sS -o "" -w '%{http_code}' --max-time 60 -X "$method")
+    if [[ -n "$key" ]]; then
+        if [[ "$host" != 127.* && "$host" != "::1" && "$host" != localhost ]]; then
+            log_error "OP_API_KEY is not sent in clear over http to ${host}; use this machine's loopback address"
+            return 1
+        fi
+        hdr="$(umask 077; mktemp)"
+        ( umask 077; printf 'Authorization: Bearer %s\n' "$key" > "$hdr" )
+        args+=(-H "@${hdr}")
+    fi
     out="$(mktemp)"
     args[2]="$out"
     [[ -n "$body" ]] && args+=(-H 'Content-Type: application/json' -d "$body")
-    code="$(curl "${args[@]}" "http://$(_vlm_host):${API_PORT}${path}" 2>/dev/null)" || code=000
+    code="$(curl "${args[@]}" "http://${host}:${API_PORT}${path}" 2>/dev/null)" || code=000
     cat "$out"
-    rm -f "$out"
+    rm -f "$out" ${hdr:+"$hdr"}
+    if [[ "$code" == 401 || "$code" == 403 ]]; then
+        log_error "the API refused the request (${code}): export OP_API_KEY=<an administrator's API key>"
+    fi
     [[ "$code" =~ ^2[0-9][0-9]$ ]]
 }
 

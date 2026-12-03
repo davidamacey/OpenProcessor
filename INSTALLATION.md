@@ -821,7 +821,7 @@ rm -rf cache/ logs/ outputs/ test_results/
 The command-line scripts that call the API (the library importers, the upload and bulk-ingest tools, the labelled-dataset
 import, the validation loaders and the evaluation kits) send your API key as `Authorization: Bearer`. Set it once in the
 shell, `export OP_API_KEY=<your key>` (or pass `--api-key`, which shows in the process list). A script without a key stops and
-names both ways. A plain `http://` address that is not this machine is refused unless you pass `--allow-insecure-http`.
+names both ways. `./openprocessor vlm` reads `OP_API_KEY` too (an administrator's key; it never goes in a command line). A plain `http://` address that is not this machine is refused unless you pass `--allow-insecure-http`.
 
 ---
 

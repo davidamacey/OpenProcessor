@@ -10,6 +10,7 @@
 #   http://127.0.0.1:<port>/...                -> canned healthy responses
 #                                                 ($SHIM_STATE/vlm_local.json: GET /curation/vlm/local,
 #                                                  probe_fail: POST .../probe answers 422,
+#                                                  api_key_required: /curation/* answers 401 without that key,
 #                                                  $SHIM_VLM_ROOT: the vLLM root at /v1/models,
 #                                                  $SHIM_STATE/health_down: refused,
 #                                                  api_not_ready: /health and /ready 503 (no Triton), the database ok
@@ -19,12 +20,13 @@
 set -u
 printf 'curl %s\n' "$*" >> "${SHIM_LOG:?}"
 state="${SHIM_STATE:?}"
-out="" wfmt="" url="" fail=0
+out="" wfmt="" url="" fail=0 sent_headers=""
 while (( $# > 0 )); do
     case "$1" in
         -o) out="$2"; shift 2 ;;
         -w) wfmt="$2"; shift 2 ;;
-        -H|-X|--max-time|--connect-timeout|--retry|--proto|--proto-redir|-d|--data) shift 2 ;;
+        -H) [[ "$2" == @* ]] && sent_headers+="$(cat "${2#@}" 2>/dev/null)"$'\n'; shift 2 ;;
+        -X|--max-time|--connect-timeout|--retry|--proto|--proto-redir|-d|--data) shift 2 ;;
         -f|-fsS|-fsSL|-sf|-sS) [[ "$1" == *f* ]] && fail=1; shift ;;
         -*) shift ;;
         *) url="$1"; shift ;;
@@ -51,7 +53,14 @@ case "$url" in
             exit 7
         fi
         path="/${url#http://*/}"
+        # api_key_required: every /curation route answers 401 unless the call sends this Bearer key
+        # (read from a header file, as the CLI sends it: a key in argv would show in $SHIM_LOG)
+        if [[ "$path" == /curation/* && -f "${state}/api_key_required" \
+            && "$sent_headers" != *"Authorization: Bearer $(cat "${state}/api_key_required")"* ]]; then
+            code=401; body='{"detail":"authentication required"}'; path=/_denied
+        fi
         case "$path" in
+            /_denied) ;;
             /v1/models) body="{\"data\": [{\"id\": \"local-vlm\", \"root\": \"${SHIM_VLM_ROOT:-}\"}]}" ;;
             /health|/ready)
                 if [[ -e "${state}/api_not_ready" ]]; then code=503
