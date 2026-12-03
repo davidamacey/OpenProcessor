@@ -13,7 +13,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library import LibraryVideo, MediaTrack
@@ -130,6 +130,17 @@ async def upsert_videos(
         ).returning(LibraryVideo.content_key, LibraryVideo.video_key)
         keys.update({r.content_key: int(r.video_key) for r in await session.execute(statement)})
     return keys
+
+
+async def set_storyboard(
+    session: AsyncSession, project_id: uuid.UUID, video_key: int, stored: dict[str, Any]
+) -> None:
+    """Record the grid and the sheet keys the storyboard job wrote (the primary key ``video_key``)."""
+    await session.execute(
+        update(LibraryVideo)
+        .where(LibraryVideo.video_key == video_key, LibraryVideo.project_id == project_id)
+        .values(storyboard=stored)
+    )
 
 
 async def delete_embedded_tracks(session: AsyncSession, video_keys: Sequence[int]) -> None:

@@ -130,3 +130,12 @@ def test_a_kept_still_is_a_file_under_the_videos_own_folder() -> None:
     assert key.startswith(video_keys.video_folder(7, image) + '/stills/')
     assert key.endswith('/000012346.jpg')
     assert video_keys.image_id_of(key) == image
+
+
+def test_a_storyboard_sheet_is_a_numbered_jpeg_in_the_storyboard_folder_of_its_video() -> None:
+    image = uuid.UUID(int=1)
+    folder = video_keys.storyboard_folder(7, image)
+    assert folder.startswith(video_keys.video_folder(7, image) + '/')
+    assert video_keys.storyboard_file(7, image, 12) == f'{folder}/12.jpg'
+    with pytest.raises(ValueError, match='sheet number'):
+        video_keys.storyboard_file(7, image, -1)

@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.library.video import analysis_copy, cache_job, preview_copy, remux, transcode
+from src.services.library.video import (
+    analysis_copy,
+    cache_job,
+    preview_copy,
+    remux,
+    storyboard_job,
+    transcode,
+)
 from src.tasks.runtime.register import register_job
 
 
@@ -26,3 +33,4 @@ async def _transcode(ctx: JobContext) -> dict[str, Any]:
 register_job('library_video_remux', remux.run)
 register_job('library_video_cache', cache_job.run)
 register_job('library_video_transcode', _transcode)
+register_job('library_video_storyboard', storyboard_job.run)
