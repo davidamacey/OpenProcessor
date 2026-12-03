@@ -518,14 +518,12 @@ repos:
         entry: swiftlint lint --strict --config phone/ios/.swiftlint.yml
         language: system
         files: ^phone/ios/.*\.swift$
-        exclude: ^phone/ios/Generated/
         stages: [manual]
       - id: swift-format
         name: swift-format lint (iPhone app)
         entry: swift-format lint --strict --configuration phone/ios/.swift-format
         language: system
         files: ^phone/ios/.*\.swift$
-        exclude: ^phone/ios/Generated/
         stages: [manual]
 
 # Global configuration
