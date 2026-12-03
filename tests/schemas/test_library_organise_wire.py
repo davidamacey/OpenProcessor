@@ -85,7 +85,9 @@ def test_an_unknown_field_is_refused(model: type[BaseModel]) -> None:
 def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
     # The frontend stubs use the example as the served answer, so it must not leave a field out.
     for item in _all_examples(model):
-        names = {f.alias or n for n, f in model.model_fields.items()}
+        names = {f.alias or n for n, f in model.model_fields.items()} | set(
+            model.model_computed_fields
+        )
         assert set(item) == names, f'{model.__name__}: missing {names - set(item)}'
 
 
