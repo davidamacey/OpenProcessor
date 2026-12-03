@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from fixtures.job_rows import make_project
 from test_installed_catchup import CATALOGUE, catalogue
 
@@ -27,7 +28,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 CATCH_UP = '0040_installed_catchup'
-HEAD = '0041_motion_clips'
+HEAD = ScriptDirectory.from_config(migrate.alembic_config()).get_current_head()
+"""The script head: the upgrade ends at whatever revision is newest, not at the one this file tests."""
 
 
 def _downgrade_to(pg: PgDatabase, revision: str) -> None:
