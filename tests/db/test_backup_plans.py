@@ -194,6 +194,17 @@ def test_r4_the_reconcile_upsert_is_one_insert_that_skips_what_exists(planner) -
     assert 'ON CONFLICT' in plan.upper() or 'Conflict' in plan, plan
 
 
+def test_r4_adopting_a_running_row_finds_it_by_its_run_id_not_by_a_scan(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn,
+        runs_repo.R4_ADOPT_POINTS_SQL.text,
+        {'target_key': _first_target_key(conn), 'points': '[]'},
+    )
+    assert 'Update on backup_runs' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
 def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_index(
     planner,
 ) -> None:

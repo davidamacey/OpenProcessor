@@ -6,7 +6,10 @@ point when it holds a dump (``db``) and a file pass made after it (the last pass
 run that stopped between the two is not. A point the index lacks is added by the unique ``(target_key,
 db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
 ``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
-recorded on its failed row, so they never become a point.
+recorded on its failed row, so they never become a point. The one exception is a row still ``running`` with no
+snapshot whose run the repository holds completely (its ``run:<id>`` tag): a restored database holds the run the
+dump was taken in as it was when the dump began, so that row is closed as the point it is, and a restored library
+lists the point it came from.
 
 Called by the prune after ``forget`` and by the restore after the swap. The listing is a restic call and holds no
 session; the database work opens its own deployment transaction.
