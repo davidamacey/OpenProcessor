@@ -20,16 +20,29 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.db.repos import library_people_reads as people_reads, person_faces, person_links as links
+from src.db.repos.accounts import user_by_key
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx, system_actor
 from src.domain.embedding_spaces import Target
 from src.domain.fold_face import chain_end
 from src.domain.person_identity import AUTO_COSINE
+from src.domain.share_words import (
+    PEOPLE_FACE_SPACE_WORDS,
+    PEOPLE_MATCH_LABEL,
+    PEOPLE_NO_SHARE_WORDS,
+)
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.sharing import PersonLink, PersonLinks
+from src.services.accounts import audit
 from src.services.face_identity.graph import reference_hits
 from src.services.face_identity.grouping import Decisions, face_vectors, read_decisions
 from src.services.jobs.bound import bound_job_project
+from src.services.jobs.service import start_job
 from src.services.library.memories.eligibility import shared_eligibility
+from src.services.library.people.listing import person_wire, require_person
+from src.services.rejections import rejection
 from src.services.sharing import credentials
 
 
@@ -38,6 +51,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.share_directory import AlbumShareRecord
+    from src.services.accounts.audit import AuditContext
     from src.tasks.runtime.context import JobContext
 
 
@@ -86,6 +101,7 @@ async def linked_names(
 SKIP_FACE_SPACE = 'face_space_differs'
 """The served reason of a library whose faces are not in the recipient's face space (its vectors cannot be compared)."""
 JOB_PARAM = 'person_id'
+KIND = 'share_people_match'
 
 
 class FaceSpaceDiffersError(Exception):
@@ -191,15 +207,17 @@ MAX_SHARE_PAGES = 20
 """The shares of a person are read a page at a time, at most this many pages (a bound, not a sort of the list)."""
 
 
-async def _albums_shared_with(user_key: int, own_library: uuid.UUID) -> dict[uuid.UUID, list[int]]:
-    """The albums shared with the person, by the library they are in (S3, one keyset page at a time)."""
-    found: dict[uuid.UUID, list[int]] = {}
+async def _albums_shared_with(
+    user_key: int, own_library: uuid.UUID
+) -> dict[uuid.UUID, list[AlbumShareRecord]]:
+    """The album shares of the person, by the library they are in (S3, one keyset page at a time)."""
+    found: dict[uuid.UUID, list[AlbumShareRecord]] = {}
     after: int | None = None
     for _ in range(MAX_SHARE_PAGES):
         page = await credentials.shares_of_person(user_key, after=after, limit=SHARE_PAGE)
         for shared in page:
             if shared.share.project_id != own_library:
-                found.setdefault(shared.share.project_id, []).append(shared.share.album_entity_key)
+                found.setdefault(shared.share.project_id, []).append(shared.share)
         if len(page) < SHARE_PAGE:
             break
         after = page[-1].share.share_key
@@ -237,7 +255,9 @@ async def match_person(
             if cancelled():
                 break
             try:
-                theirs = await _their_side(library, albums, mine_side.space)
+                theirs = await _their_side(
+                    library, [a.album_entity_key for a in albums], mine_side.space
+                )
             except FaceSpaceDiffersError:
                 result.skipped[str(library)] = SKIP_FACE_SPACE
                 continue
@@ -275,3 +295,176 @@ async def run_match_job(ctx: JobContext) -> dict[str, Any]:
             project, uuid.UUID(str(ctx.params[JOB_PARAM])), owner, cancelled=ctx.cancelled
         )
     return {'proposed': result.proposed, 'libraries': result.libraries, 'skipped': result.skipped}
+
+
+# --- a person's links: read, decide, never share ----------------------------------------------------------
+
+_LINK_NAMESPACE = uuid.UUID('6f1c0a52-3b7e-4c1f-9a0d-5e7b2c8d4f10')
+"""``person_links`` has no public id column, so a link's wire id is derived from the library and the row's key."""
+
+DECISION_FROM: dict[str, tuple[str, ...]] = {
+    'accepted': ('proposed', 'refused'),
+    'refused': ('proposed', 'accepted'),
+    'proposed': ('accepted', 'refused'),
+}
+"""The state each decision may start from: accept and refuse answer a proposal (and change an earlier answer);
+the undo puts an answered link back to a proposal."""
+AUDIT_OF = {
+    'accepted': 'person_link_accepted',
+    'proposed': 'person_link_removed',
+    'refused': 'person_link_removed',
+}
+
+
+def link_wire(project: uuid.UUID, link_key: int) -> str:
+    return str(uuid.uuid5(_LINK_NAMESPACE, f'{project}/{link_key}'))
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """What the recipient may see of a library shared with them, about one of its persons."""
+
+    owner_name: str
+    kept_in: bool
+    crop: tuple[uuid.UUID, uuid.UUID] | None
+    """The share and the photo of a picture of the person in a shared album, or ``None``."""
+
+
+async def _seen(
+    library: uuid.UUID, shares: Sequence[AlbumShareRecord], other_person: uuid.UUID
+) -> _Seen | None:
+    """The owner's name, whether the person is still open to sharing and one shared photo that shows them; ``None``
+    when the person is gone from that library."""
+    by_album = {s.album_entity_key: s.share_id for s in shares}
+    async with async_session_factory()() as session:
+        rule = await shared_eligibility(session, library)
+    async with async_session_factory()() as session, project_tx(session, library):
+        key = (await links.person_keys(session, library, [other_person])).get(other_person)
+        if key is None:
+            return None
+        kept_in = bool(await _offered(session, library, [key]))
+        photo = None
+        if by_album:
+            photo = await links.photo_of_person(
+                session, library, list(by_album), key, rule.where_shared, rule.params
+            )
+        owner = await owner_key_of(session, library)
+        user = None if owner is None else await user_by_key(session, owner)
+    crop = None if photo is None else (by_album[photo[0]], photo[1])
+    return _Seen(user.display_name if user else '', kept_in, crop)
+
+
+async def _sentence(
+    project: uuid.UUID, shared: dict[uuid.UUID, list[AlbumShareRecord]]
+) -> str | None:
+    """Why there is nothing to propose: no library is shared with the person, or every one has another face space."""
+    if not shared:
+        return PEOPLE_NO_SHARE_WORDS
+    async with async_session_factory()() as session, project_tx(session, project):
+        mine = await get_primary_space(session, project, Target.FACE)
+    for library in shared:
+        async with async_session_factory()() as session, project_tx(session, library):
+            theirs = await get_primary_space(session, library, Target.FACE)
+        if (
+            mine is not None
+            and theirs is not None
+            and theirs.model_version_id == mine.model_version_id
+        ):
+            return None
+    return PEOPLE_FACE_SPACE_WORDS
+
+
+async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> PersonLinks:
+    """``GET {L}/people/{person_id}/links``: the person's links, each with the recipient's own person, the owner of
+    the other library and a picture of a photo the share shows (a proposal with no such picture is not shown)."""
+    with system_actor('shared people: the links of a person'):
+        async with async_session_factory()() as session, project_tx(session, project):
+            person = await require_person(session, project, person_id)
+            rows = await links.links_of_person(session, project, person.entity_key)
+            owner = await owner_key_of(session, project)
+        shared = {} if owner is None else await _albums_shared_with(owner, project)
+        shown: list[PersonLink] = []
+        for row in rows:
+            seen = await _seen(
+                row.other_project_id,
+                shared.get(row.other_project_id, []),
+                row.other_person_entity_id,
+            )
+            if seen is None or (row.state == 'proposed' and seen.crop is None):
+                continue
+            share, photo = seen.crop if seen.crop else (None, None)
+            shown.append(
+                PersonLink(
+                    link_id=link_wire(project, row.link_key),
+                    state=row.state,
+                    person_id=person_wire(person.person_id),
+                    person_name=person.name,
+                    owner_name=seen.owner_name,
+                    crop_url=''
+                    if share is None or photo is None
+                    else f'{api_prefix}/shared/albums/{share}/photos/{to_wire(photo)}/thumbnail',
+                    active=row.state == 'accepted' and seen.kept_in,
+                    created_at=row.created_at.isoformat(),
+                    decided_at=None if row.decided_at is None else row.decided_at.isoformat(),
+                )
+            )
+        sentence = None if shown else await _sentence(project, shared)
+    return PersonLinks(links=shown, sentence=sentence)
+
+
+async def decide_link(
+    project: uuid.UUID,
+    person_id: str,
+    link_id: str,
+    to_state: str,
+    context: AuditContext,
+) -> None:
+    """Move one of the person's links to ``to_state`` (``DECISION_FROM`` says from which states); a link already
+    there stays, a link that is not the person's is 404. Accepting and undoing are written to the audit log in
+    the same transaction. Nothing of any person or face changes."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        person = await require_person(session, project, person_id)
+        mine = await links.links_of_person(session, project, person.entity_key)
+        found = next((r for r in mine if link_wire(project, r.link_key) == link_id), None)
+        if found is None:
+            raise rejection(404, 'not_found', f'no link {link_id!r} for this person')
+        if found.state == to_state:
+            return
+        moved = await links.decide(
+            session, project, person.entity_key, found.link_key, to_state, DECISION_FROM[to_state]
+        )
+        if moved:
+            await audit.record_in(
+                session,
+                AUDIT_OF[to_state],
+                'ok',
+                context,
+                subject_user_key=context.actor_user_key,
+                project_id=project,
+                detail={'person_id': person_wire(person.person_id), 'link_id': link_id},
+            )
+
+
+async def set_never_share(project: uuid.UUID, person_id: str, never_share: bool) -> None:
+    """``PUT {L}/people/{person_id}/share_optout``: mark the person never-share (every link to them ends at once:
+    a link is active only while the person has no mark) or take the mark off."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        person = await require_person(session, project, person_id)
+        await links.set_optout(session, project, person.entity_key, never_share=never_share)
+
+
+async def start_find(session: AsyncSession, project: uuid.UUID, person_id: str) -> JobRefWire:
+    """``POST {L}/people/{person_id}/links/find``: queue the proposals job for the person (409 ``job_busy`` while
+    one runs for the library); ``session`` has no transaction open."""
+    async with project_tx(session, project):
+        person = await require_person(session, project, person_id)
+    started = await start_job(
+        session,
+        KIND,
+        project,
+        params={JOB_PARAM: person_wire(person.person_id)},
+        requested_by='api',
+    )
+    return JobRefWire(
+        kind=KIND, kind_label=PEOPLE_MATCH_LABEL, id=str(started.job.id), label=PEOPLE_MATCH_LABEL
+    )

@@ -348,8 +348,8 @@ def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> 
     from src.routers.curation._mounting import curation_scoped_routers, mount_sharing
     from src.routers.curation.sharing import account, link, owner, recipient
 
+    # the owner's router holds the routes of its lanes (L-SP's people links first), so it is left out here
     for router in (
-        owner.router,
         recipient.router,
         link.router,
         account.router,
