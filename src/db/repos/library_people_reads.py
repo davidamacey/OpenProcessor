@@ -30,7 +30,7 @@ from src.config.advisory_locks import LIBRARY_PEOPLE_PINS
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
-from src.db.repos.video_face_tracks import PEOPLE_VISIBLE
+from src.db.repos.video_face_tracks import UNHELD_FACES
 from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
@@ -130,16 +130,13 @@ _ALBUMS_NAMING = text(
     'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
 ).bindparams(bindparam('patterns', type_=ARRAY(Text())))
 # The faces of the library and the faces no person holds, each counted to :cap (the count stops at
-# :cap rows, uq_faces_face_id with the project first; the unassigned ones by an anti-join on the
+# :cap rows, uq_faces_face_id with the project first; the unassigned ones through a left join on the
 # face_state primary key), so a status read never walks a library's faces.
 _FACES_TOTAL = text(
     'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
 )
 _FACES_UNASSIGNED = text(
-    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p '  # nosec B608  constant fragment
-    f'AND ({PEOPLE_VISIBLE}) AND NOT EXISTS ('
-    'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
-    'LIMIT :cap) AS bounded'
+    f'SELECT count(*) FROM (SELECT 1 FROM {UNHELD_FACES} LIMIT :cap) AS bounded'  # nosec B608  constant fragment
 ).bindparams(_STATES)
 # The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the distinct
 # photo keys of the same project-led index range, one pass over the project's faces: a join against the

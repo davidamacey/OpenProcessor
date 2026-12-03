@@ -214,7 +214,14 @@ STATEMENTS = (
 """The page's reads in the order ``get_cleanup`` runs them, each told apart by the table it reads."""
 
 
-async def test_every_cleanup_read_names_its_index_and_scans_no_large_table(library) -> None:
+async def test_every_cleanup_read_names_its_index_and_scans_no_large_table(
+    library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The duplicate-files count visits every file of the watched folders (20,000 here, about 200 ms on an idle
+    # host: the production budget's own edge, set from the gate's measure), so under the load of a test run it
+    # can cross 200 ms and the page serves ``count_unknown`` by design. This test proves the plans, which it
+    # asserts by name below, not the latency: the budget is lifted to a bound only a runaway statement misses.
+    monkeypatch.setattr(cleanup, 'CATEGORY_BUDGET_MS', 5_000)
     conn, project = library
     captured: list[tuple[str, Any]] = []
 

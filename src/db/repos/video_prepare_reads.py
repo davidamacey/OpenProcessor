@@ -9,7 +9,7 @@ missing and no statement runs per video. Statements and the index each uses (pla
 * ``todays_pick``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
   its primary key;
 * ``best_highlights``: ``ix_video_highlights_score`` ``(project_id, score DESC, photo_key DESC)``, read from the best
-  and stopped at the limit;
+  and stopped at the limit, each highlight's video looked up by key in a lateral subquery;
 * ``todays_live_clips``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
   its primary key, its ``motion_clips`` row by its primary key and its state by ``pk_photo_state`` (``media_kind =
   'photo'``: a Live still, never a video);
@@ -70,12 +70,17 @@ TODAYS_LIVE_SQL = text(
     f"WHERE f.project_id = :project AND f.featured_on = :day AND s.media_kind = 'photo' AND {_LIVE} "
     'ORDER BY f.photo_key LIMIT :n'
 )
+# A lateral subquery with its own LIMIT is never pulled up into the join, so the planner reads the highlights in the
+# order of their index and runs the per-video lookups for each, stopping at :n. As a plain four-table join the
+# redundant ``photo_key`` equalities lead it to estimate a handful of rows, and it then reads every highlight of the
+# project and sorts them (https://www.postgresql.org/docs/18/queries-table-expressions.html#QUERIES-LATERAL).
 BEST_HIGHLIGHTS_SQL = text(
+    'SELECT x.* FROM video_highlights h CROSS JOIN LATERAL ('
     f'SELECT {_COLUMNS}'  # nosec B608  constant fragments; values are bound
-    'FROM video_highlights h JOIN photo_state s ON s.photo_key = h.photo_key '
-    'JOIN photos ph ON ph.photo_key = h.photo_key JOIN library_videos v ON v.photo_key = h.photo_key '
-    f'WHERE h.project_id = :project AND {_LIVE} '
-    'ORDER BY h.score DESC, h.photo_key DESC LIMIT :n'
+    'FROM photo_state s JOIN photos ph ON ph.photo_key = s.photo_key '
+    'JOIN library_videos v ON v.photo_key = s.photo_key '
+    f'WHERE s.photo_key = h.photo_key AND {_LIVE} LIMIT 1) x '
+    'WHERE h.project_id = :project ORDER BY h.score DESC, h.photo_key DESC LIMIT :n'
 )
 
 
