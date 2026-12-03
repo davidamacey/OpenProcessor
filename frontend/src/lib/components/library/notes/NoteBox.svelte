@@ -5,7 +5,8 @@
    * kept; an empty text clears the note. A saved note offers Undo, which writes the text it
    * replaced. The count shows near the limit, and a refusal is shown as the server worded it.
    */
-  import { apiErrorText } from '$lib/api_errors';
+  import Button from '$components/ui/Button.svelte';
+  import { ApiError, apiErrorText } from '$lib/api_errors';
   import { formatCount } from '$lib/format/count';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -17,8 +18,17 @@
     help?: string;
     /** Writes the text (empty clears); false means it was not kept and the caller said why. */
     onsave: (text: string) => Promise<boolean>;
+    /** Reads the stored note again; offered beside a refusal that says the note changed. */
+    onreload?: () => void;
   }
-  let { value, maxLength = 2000, label = 'Note', help, onsave }: Props = $props();
+  let {
+    value,
+    maxLength = 2000,
+    label = 'Note',
+    help,
+    onsave,
+    onreload,
+  }: Props = $props();
 
   const UNDO_TTL_MS = 8000;
   const COUNT_FROM = 0.9;
@@ -26,6 +36,7 @@
   let draft = $derived(value);
   let busy = $state(false);
   let error = $state<string | null>(null);
+  let stale = $state(false);
   // The note on screen is the stored one: shown beside the help until the next keystroke.
   let kept = $state(false);
   const id = `note-${Math.random().toString(36).slice(2, 9)}`;
@@ -39,6 +50,7 @@
       return kept;
     } catch (e) {
       error = apiErrorText(e);
+      stale = e instanceof ApiError && e.status === 409;
       return false;
     }
   }
@@ -107,8 +119,21 @@
     {/if}
   </div>
   {#if error}
-    <p class="text-body text-danger-text" role="alert" data-testid="note-error">
-      {error}
-    </p>
+    <div class="flex flex-wrap items-center gap-2">
+      <p class="text-body text-danger-text" role="alert" data-testid="note-error">
+        {error}
+      </p>
+      {#if stale && onreload}
+        <Button
+          size="sm"
+          icon="refresh-cw"
+          class="touch:min-h-11"
+          data-testid="note-reload"
+          onclick={onreload}
+        >
+          Reload
+        </Button>
+      {/if}
+    </div>
   {/if}
 </div>

@@ -95,6 +95,17 @@ describe('EventDetail calendar entry', () => {
   });
 });
 
+describe('EventDetail note suggestion', () => {
+  it('has a heading saying where the suggested note comes from', async () => {
+    getEvent.mockResolvedValue(event({ note_suggestion: 'Bring the cake' }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    const bar = el.querySelector('[data-testid="note-suggestion"]')!;
+    expect(bar.textContent).toContain('From the calendar entry');
+    expect(bar.textContent).toContain('Bring the cake');
+  });
+});
+
 describe('EventDetail note', () => {
   it('shows the stored note and writes an edit against the revision it read', async () => {
     getEvent.mockResolvedValue(event({ note: 'Grandma came' }));

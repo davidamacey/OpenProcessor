@@ -224,7 +224,10 @@
             class="flex flex-wrap items-start justify-between gap-2 rounded-card bg-surface-2 p-3"
             data-testid="note-suggestion"
           >
-            <p class="min-w-0 break-words text-body text-fg-2">{event.note_suggestion}</p>
+            <div class="min-w-0">
+              <p class="text-meta font-medium text-fg-1">From the calendar entry</p>
+              <p class="break-words text-body text-fg-2">{event.note_suggestion}</p>
+            </div>
             <Button
               size="sm"
               class="touch:min-h-11"
@@ -236,7 +239,7 @@
             </Button>
           </div>
         {/if}
-        <NoteBox value={event.note ?? ''} onsave={saveNote} />
+        <NoteBox value={event.note ?? ''} onsave={saveNote} onreload={() => attempt++} />
       </div>
     </Section>
 
