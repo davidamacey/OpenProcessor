@@ -27,8 +27,13 @@ COLUMN_SLACK_MM = 0.5
 
 
 def settings_patch(kit: Kit, body: dict[str, Any]) -> dict[str, Any]:
-    """``PATCH {L}/settings`` against the current revision; the settings as served before the change."""
+    """``PATCH {L}/settings`` against the current revision; the settings as served before the change.
+
+    An empty ``body`` only reads (``GET {L}/settings``): the route refuses a patch that changes nothing.
+    """
     before = dict(kit.api.get('/library/settings'))
+    if not body:
+        return before
     kit.api.patch('/library/settings', {**body, 'expected_revision': before['revision']})
     return before
 

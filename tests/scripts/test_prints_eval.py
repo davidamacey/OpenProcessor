@@ -475,6 +475,8 @@ class FakePrints:
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
         if path == '/library/settings':
+            if set(body) <= {'expected_revision'}:
+                raise AssertionError('422: an empty settings patch is refused')
             self.country = body.get('holiday_country', self.country)
             return {}
         self.people[path.rsplit('/', 1)[1]].update(
