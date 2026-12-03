@@ -38,6 +38,7 @@ from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibrarySelection,
     PhotoDetail,
+    PhotoMotion,
     PhotoTile,
     TimelineLocateQuery,
     TimelinePhotosQuery,
@@ -459,3 +460,14 @@ def test_tile_and_detail_carry_the_panorama_kind_defaulting_to_null() -> None:
         )
         with pytest.raises(ValidationError):
             model.model_validate({**body, 'panorama': 'cylindrical'})
+
+
+def test_a_photo_detail_serves_its_motion_refusal_as_a_code_and_a_sentence_or_null() -> None:
+    from pydantic import ValidationError
+
+    assert PhotoDetail.model_validate(sample(PhotoDetail)).motion is None
+    assert 'motion_note' not in PhotoDetail.model_fields
+    refused = PhotoMotion.model_validate(sample(PhotoMotion))
+    assert (refused.code, refused.note.endswith('.')) == ('outside_file', True)
+    with pytest.raises(ValidationError):
+        PhotoMotion.model_validate({'code': 'made_up', 'note': 'x'})

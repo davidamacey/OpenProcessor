@@ -46680,17 +46680,16 @@
             "title": "Media Kind",
             "type": "string"
           },
-          "motion_note": {
+          "motion": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PhotoMotion"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "A sentence saying why the clip of a motion photo was not taken out of the file (a clip that lies outside the file, is not a video, is too large or is in a form not supported yet); null for every other photo.",
-            "title": "Motion Note"
+            "description": "Why the clip of a motion photo was not taken out of the file; null for every other photo."
           },
           "near_dup_group_id": {
             "anyOf": [
@@ -46828,7 +46827,7 @@
           "has_text_lines",
           "panorama",
           "media_kind",
-          "motion_note",
+          "motion",
           "hdr_kind",
           "hdr_label",
           "phone_hints"
@@ -47309,6 +47308,44 @@
           "meanings"
         ],
         "title": "PhotoMeanings",
+        "type": "object"
+      },
+      "PhotoMotion": {
+        "additionalProperties": false,
+        "description": "The refusal of a motion photo's clip, served on its detail.",
+        "examples": [
+          {
+            "code": "outside_file",
+            "note": "The motion clip is listed outside the file, so it was not taken out."
+          }
+        ],
+        "properties": {
+          "code": {
+            "description": "The check's refusal: a clip that lies outside the file, is not a video, is too large or is in a form not supported yet.",
+            "enum": [
+              "format_not_supported",
+              "bad_directory",
+              "outside_file",
+              "empty",
+              "too_large",
+              "no_ftyp",
+              "image_end",
+              "location_remains"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for `code`.",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "note"
+        ],
+        "title": "PhotoMotion",
         "type": "object"
       },
       "PhotoNeighbours": {

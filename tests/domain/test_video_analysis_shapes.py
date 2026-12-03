@@ -5,8 +5,11 @@ from __future__ import annotations
 import pytest
 
 from src.domain.video_analysis import (
+    MIN_SPAN_S,
+    SAMPLE_EVERY_S,
     SEGMENT_COSINE_DISTANCE,
     cosine_distance,
+    shown_span,
     still_shapes,
     window_wait_bound_s,
 )
@@ -55,3 +58,10 @@ def test_the_wait_bound_is_the_window_over_half_the_4k_bar_per_slot_plus_two_min
     assert window_wait_bound_s(16) == pytest.approx(60 * 16 / 4 + 120)
     assert window_wait_bound_s(1) == pytest.approx(60 / 4 + 120)
     assert window_wait_bound_s(0) == window_wait_bound_s(1)
+
+
+def test_a_served_span_is_at_least_one_sample_interval_long_and_a_longer_one_is_kept() -> None:
+    assert MIN_SPAN_S == SAMPLE_EVERY_S
+    assert shown_span(12.0, 12.0) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 12.5) == (12.0, 12.0 + SAMPLE_EVERY_S)
+    assert shown_span(12.0, 20.0) == (12.0, 20.0)

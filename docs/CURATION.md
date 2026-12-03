@@ -406,10 +406,12 @@ A typed search lists analysed videos beside photos in one ranked list. A video i
 (the sampled frames, ranked by the same text tower and the same floor as photos, in the library's encoder),
 by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file, or
 speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
-at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text` or
-`caption`, with the sentence). The library filter, a hidden or trashed video and the locked folder apply to videos
+at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text`, `caption`
+or `object`, with the sentence). A search for a class (the class chip, or the typed name of a class of the library) gives each video
+its `object` moment, the second the tracker saw the class best, unless another way of finding it ranks the video; a class that only a
+hide rule or a smart album names gives none. Every span served for a video, whatever found it, lasts at least one sample interval (2 seconds). The library filter, a hidden or trashed video and the locked folder apply to videos
 as to photos. `GET /curation/projects/{project}/library/videos/{image_id}/moments?q=` lists every matching span
-of one video, pictures first, then text, then captions; it answers 404 for a video the person may not see.
+of one video, pictures first, then text, then captions, then every stretch of the class the words name; it answers 404 for a video the person may not see.
 
 ### People in a video
 
@@ -503,7 +505,7 @@ box-level browse and clustering:
 A Pixel or Samsung motion photo (an Android Motion Photo: a JPEG with a short video inside it) behaves like an iPhone Live
 Photo: its tile plays the clip when the pointer rests on it. After each photo run the library takes the video out of the file, but
 only once its place in the file has been checked (it must end the file, start after the picture, and begin like a video). A file
-that fails the check is shown as a still, and its info panel says why in one sentence (`motion_note`). `GET /curation/projects/{project}/library/photos/{image_id}/motion/playback` says how to play a photo's clip for what the browser can play: a clip the browser opens is played from the photo's `motion` file, and one that needs a remux or a transcode (an HEVC clip in a browser without HEVC) is answered with that mode. The clip's stream facts are stored when it becomes a member of the photo (the scan, an adopted clip, an Android motion photo or a phone upload), so the plan needs no read of the file. `POST` to the same path with the mode starts the copy, or joins the one that is running; a copy is also made ahead for today's Live photos. The copy counts against the same cache bound as a video's, is served by the video routes under the still's id, and goes with the photo when it is erased. Samsung's own motion
+that fails the check is shown as a still, and its info panel says why in one sentence (`PhotoDetail.motion`: the refusal `code` and its `note`). `GET /curation/projects/{project}/library/photos/{image_id}/motion/playback` says how to play a photo's clip for what the browser can play: a clip the browser opens is played from the photo's `motion` file, and one that needs a remux or a transcode (an HEVC clip in a browser without HEVC) is answered with that mode. The clip's stream facts are stored when it becomes a member of the photo (the scan, an adopted clip, an Android motion photo or a phone upload), so the plan needs no read of the file. `POST` to the same path with the mode starts the copy, or joins the one that is running; a copy is also made ahead for today's Live photos. The copy counts against the same cache bound as a video's, is served by the video routes under the still's id, and goes with the photo when it is erased. Samsung's own motion
 form and HEIC motion photos are not taken out yet.
 
 A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer

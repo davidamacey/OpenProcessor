@@ -440,7 +440,6 @@ _.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 r
 _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
-_.spans_of_classes  # src/services/library/video/objects.py: the tracks of named classes over a key set, the moments of an object search: first caller lane L-VSR (chapter 14); entry removed by that lane
 _.NotificationOutbox  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-EM (chapter 15); entry removed by that lane
 _.PersonShareOptout  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SP (chapter 15); entry removed by that lane
 _.ShareContribution  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-GU (chapter 15); entry removed by that lane

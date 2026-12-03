@@ -195,6 +195,20 @@ def _object_tracks(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('project_classes')
+def _classes(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A registry of 5,000 classes: the ten the tracks name first, then numbered ones; ``dog`` (id 2) has two
+    classes merged into it."""
+    names = ','.join(f"'{n}'" for n in OBJECT_CLASSES)
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key, deprecated, merged_into) '
+        f'SELECT %(p)s, g, n, n, g >= 5000 - 2, CASE WHEN g >= 5000 - 2 THEN 2 END FROM ('  # nosec B608  constant names
+        f"SELECT g, CASE WHEN g < 10 THEN (ARRAY[{names}])[g + 1] ELSE 'class_' || g END AS n "
+        'FROM generate_series(0, 4999) g) c',
+        {'p': project},
+    )
+
+
 @seeded('video_captions')
 def _captions(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
@@ -1054,6 +1068,7 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
     assert_plan(
         conn, spans, _own(video_people_reads._SPANS), 'video_face_tracks', 'pk_video_face_tracks'
     )
+    assert_plan(conn, spans, _own(video_people_reads._SPANS), 'faces', 'pk_faces')
     track_of = {**params, 'faces': params['faces']}
     assert_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
     assert_plan(
@@ -1220,3 +1235,17 @@ def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(w
     sql = psycopg_style(reads._FACE_FOR_CROP)
     assert_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
     assert_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')
+
+
+def test_the_registry_class_of_typed_words_is_read_by_its_active_name_and_its_merged_classes_by_key(
+    world,
+) -> None:
+    """The registry statement of the object moments: the active class of a name by
+    ``uq_project_classes_active_name``, the classes merged into it by the registry's primary key."""
+    from src.db.repos import video_object_reads as reads
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'key': 'dog', 'cap': reads.FAMILY_MAX}
+    sql = named(reads.FAMILY_SQL)
+    assert_plan(conn, bound, sql, 'project_classes', 'uq_project_classes_active_name')
+    assert_plan(conn, bound, sql, 'project_classes', 'pk_project_classes')

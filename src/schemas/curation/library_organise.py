@@ -28,6 +28,7 @@ from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision,
 from src.domain.colours import index_of
 from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
+from src.domain.motion_photo import MotionRefusalCode
 from src.schemas.curation.phone_hints import PhotoHint
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
 
@@ -464,6 +465,21 @@ class PhotoFaceWire(LibraryResponse):
     name: str | None
 
 
+class PhotoMotion(LibraryResponse):
+    """The refusal of a motion photo's clip, served on its detail."""
+
+    model_config = example(
+        code='outside_file',
+        note='The motion clip is listed outside the file, so it was not taken out.',
+    )
+
+    code: MotionRefusalCode = Field(
+        description="The check's refusal: a clip that lies outside the file, is not a video, is too large or is "
+        'in a form not supported yet.'
+    )
+    note: str = Field(description='The served sentence for `code`.')
+
+
 class ExcludedBy(LibraryResponse):
     """An exclusion rule that covers a photo, served on its detail."""
 
@@ -508,7 +524,7 @@ class PhotoDetail(LibraryResponse):
         excluded_by=[sample(ExcludedBy)],
         has_text_lines=True,
         panorama=None,
-        motion_note=None,
+        motion=None,
         media_kind='photo',
         hdr_kind='gain_map',
         hdr_label=phone_words.HDR_KIND_WORDS['gain_map'],
@@ -556,11 +572,9 @@ class PhotoDetail(LibraryResponse):
     media_kind: MediaKind = Field(
         default='photo', description='`video` for a video file; the viewer opens the video page.'
     )
-    motion_note: str | None = Field(
+    motion: PhotoMotion | None = Field(
         default=None,
-        description='A sentence saying why the clip of a motion photo was not taken out of the file '
-        '(a clip that lies outside the file, is not a video, is too large or is in a form not '
-        'supported yet); null for every other photo.',
+        description='Why the clip of a motion photo was not taken out of the file; null for every other photo.',
     )
 
     hdr_kind: phone_words.HdrKind | None = Field(

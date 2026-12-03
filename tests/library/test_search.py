@@ -9,13 +9,13 @@ from typing import Any, cast
 import pytest
 
 from src.db.queries.library_filter.objects import LibraryScope
-from src.db.repos import video_moment_reads as moment_reads
+from src.db.repos import video_moment_reads as moment_reads, video_object_reads as object_reads
 from src.db.repos.vector_search import Hit
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_search import SearchQuery
 from src.services.library import query, search
 from src.services.library.search import above_floor, fuse_ranked, rank
-from src.services.library.video import moments
+from src.services.library.video import moments, objects
 from src.services.vector_index.search import SpaceHits
 
 
@@ -289,3 +289,116 @@ async def test_a_search_without_words_reads_no_video_arm(monkeypatch: pytest.Mon
         vector='[1]',
     )
     assert ranked.moments == {}
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def _stub_a_page(monkeypatch: pytest.MonkeyPatch, keys: list[int]) -> None:
+    """The page of ``keys`` as tiles under a scope that knows ``dog``; the tracks of video 7 hold a dog."""
+    from src.schemas.curation.library_organise import PhotoTile, sample
+
+    async def scope_for(*_a: Any) -> LibraryScope:
+        return LibraryScope(
+            project_id=PROJECT,
+            location_policy='store',
+            class_families={'dog': (1, 2), 'cat': (3,)},
+            class_family_names={'dog': ('dog', 'puppy'), 'cat': ('cat',)},
+        )
+
+    async def keyed_tiles_for(_s: Any, _scope: Any, found: list[int]) -> Any:
+        return [(k, PhotoTile(**sample(PhotoTile))) for k in found]
+
+    async def spans_of_classes(
+        _s: Any, _p: Any, found: list[int], names: list[str]
+    ) -> list[object_reads.ObjectTrack]:
+        assert sorted(names) == ['dog', 'puppy']
+        return [
+            object_reads.ObjectTrack(7, 1, 'dog', 3.0, 5.0, 4.0, 0.5),
+            object_reads.ObjectTrack(7, 2, 'puppy', 20.0, 22.0, 21.0, 0.8),
+        ]
+
+    async def family_names_of(_s: Any, _p: Any, words: str) -> tuple[str, ...]:
+        return ('dog', 'puppy') if words == 'dog' else ()
+
+    async def page_keys(*_a: Any, **_k: Any) -> Any:
+        return query.Page(keys, None)
+
+    async def count(*_a: Any) -> Any:
+        from src.domain.list_totals import Total
+
+        return Total.exact(len(keys))
+
+    async def collections(*_a: Any) -> list:
+        return []
+
+    monkeypatch.setattr(search, 'project_tx', lambda *a, **k: _Tx())
+    monkeypatch.setattr(search.timeline, 'scope_for', scope_for)
+    monkeypatch.setattr(search, 'keyed_tiles_for', keyed_tiles_for)
+    monkeypatch.setattr(objects, 'spans_of_classes', spans_of_classes)
+    monkeypatch.setattr(object_reads, 'family_names_of', family_names_of)
+    monkeypatch.setattr(query, 'page_keys', page_keys)
+    monkeypatch.setattr(query, 'count', count)
+    monkeypatch.setattr(search, 'collections_found', collections)
+
+
+@pytest.mark.asyncio
+async def test_a_class_chip_gives_each_video_tile_its_object_moment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_a_page(monkeypatch, [7, 5])
+    got = await search.search_library(
+        cast('Any', None), PROJECT, SearchQuery(class_name=['dog']), _ENCODER
+    )
+    video, photo = got.photos
+    assert video.moment is not None
+    assert (video.moment.why, video.moment.t_s) == ('object', 21.0), 'the best track of the family'
+    assert photo.moment is None
+
+
+@pytest.mark.asyncio
+async def test_a_typed_class_name_gives_each_video_of_the_ranked_page_its_object_moment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_a_page(monkeypatch, [7, 5])
+    prepared = search._Prepared('dog', cast('Any', PE), None, None)
+
+    async def prepare(*_a: Any, **_k: Any) -> Any:
+        return prepared
+
+    async def ranked_in(*_a: Any, **_k: Any) -> Any:
+        return search.Ranked([7, 5], {}, bounded=False), 'dog'
+
+    monkeypatch.setattr(search, '_prepare', prepare)
+    monkeypatch.setattr(search, '_ranked_in', ranked_in)
+    got = await search.search_library(cast('Any', None), PROJECT, SearchQuery(q='dog'), _ENCODER)
+    assert [(p.moment.why, p.moment.t_s) if p.moment else None for p in got.photos] == [
+        ('object', 21.0),
+        None,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_video_another_arm_placed_keeps_that_moment_and_other_words_read_no_class(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_a_page(monkeypatch, [7])
+    caption = moments.Span('caption', 1.0, 1.0, 2.0, 0.3)
+    prepared = search._Prepared('sale', cast('Any', PE), None, None)
+
+    async def prepare(*_a: Any, **_k: Any) -> Any:
+        return prepared
+
+    async def ranked_in(*_a: Any, **_k: Any) -> Any:
+        return search.Ranked([7], {}, bounded=False, moments={7: caption}), 'sale'
+
+    monkeypatch.setattr(search, '_prepare', prepare)
+    monkeypatch.setattr(search, '_ranked_in', ranked_in)
+    got = await search.search_library(cast('Any', None), PROJECT, SearchQuery(q='sale'), _ENCODER)
+    assert got.photos[0].moment is not None
+    assert got.photos[0].moment.why == 'caption'

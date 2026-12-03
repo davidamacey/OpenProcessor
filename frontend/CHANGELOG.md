@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The info panel's note on a motion photo whose clip was refused reads `photo.motion.note` (the detail's `motion_note` is gone; `motion` carries the refusal `code` as well).
+
 ### Added
 
 - The page's script policy is a content security policy hash (`kit.csp`), and the upload caps now come from `/runtime-config.js` instead of an inline script, because an inline script the container rewrites at start cannot have a build-time hash.

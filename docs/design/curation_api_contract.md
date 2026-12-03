@@ -3497,7 +3497,7 @@ clip itself (`direct`, the url is the member file route), or the mode a copy of 
 in the cache bound and goes with the photo. 404 for a photo this library does not hold, one in the locked folder while it is shut and
 one with no clip; a clip with no stored facts answers `unavailable` with the sentence "The clip of this photo could not be read."
 
-`PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
+`PhotoDetail.motion` is `{code, note}`: the refusal code (`MotionRefusalCode` of `src/domain/motion_photo.py`) and its served sentence (`REFUSAL_NOTES`), null for every
 other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
 (Apple pairs and extracted clips alike), else null.
 

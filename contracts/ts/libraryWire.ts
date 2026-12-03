@@ -2913,7 +2913,7 @@ export interface PhotoDetail {
   has_text_lines: boolean;
   panorama: string | null;
   media_kind: string;
-  motion_note: string | null;
+  motion: PhotoMotion | null;
   hdr_kind: string | null;
   hdr_label: string | null;
   phone_hints: PhotoHint[];
@@ -2981,6 +2981,11 @@ export interface PhotoMeanings {
 
 export interface PhotoMeaningsQuery {
   kind: string[] | null;
+}
+
+export interface PhotoMotion {
+  code: string;
+  note: string;
 }
 
 export interface PhotoNeighbours {

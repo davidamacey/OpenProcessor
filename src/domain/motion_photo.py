@@ -9,7 +9,7 @@ cap the job passes and the closed set of codes the front answers with.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, Literal, get_args
 
 
 MOTION_CLIP_MAX_BYTES: Final = 64 * 1024 * 1024
@@ -22,19 +22,19 @@ photo, or a refusal whose code is the reason), ``failed`` for a file it could no
 NOT_MOTION: Final = 'not_motion'
 """The code of a file that says nothing about a video: no finding."""
 
-REFUSAL_CODES: Final = frozenset(
-    {
-        'format_not_supported',
-        'bad_directory',
-        'outside_file',
-        'empty',
-        'too_large',
-        'no_ftyp',
-        'image_end',
-        'location_remains',
-    }
-)
-"""Every other code the front answers with when no clip is taken."""
+MotionRefusalCode = Literal[
+    'format_not_supported',
+    'bad_directory',
+    'outside_file',
+    'empty',
+    'too_large',
+    'no_ftyp',
+    'image_end',
+    'location_remains',
+]
+"""Every code the front answers with when no clip is taken (the one list: the wire's ``Literal`` and the set)."""
+
+REFUSAL_CODES: Final = frozenset(get_args(MotionRefusalCode))
 
 REFUSAL_NOTES: Final[dict[str, str]] = {
     'format_not_supported': 'This photo carries a motion clip in a form that is not supported yet, so it is shown as a still.',
@@ -46,7 +46,7 @@ REFUSAL_NOTES: Final[dict[str, str]] = {
     'image_end': 'The motion clip is listed inside the picture itself, so it was not taken out.',
     'location_remains': 'The motion clip carries the place where it was recorded and that place could not be removed, so the clip was not kept.',
 }
-"""The sentence the photo detail serves (``motion_note``) for each refusal code of the front."""
+"""The sentence the photo detail serves (``PhotoDetail.motion``) for each refusal code of the front."""
 
 
 def motion_note(reason: str | None) -> str | None:
