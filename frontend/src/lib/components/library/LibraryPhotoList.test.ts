@@ -94,3 +94,12 @@ describe('LibraryPhotoList help line', () => {
     expect(el.querySelector('[data-testid="list-help-open"]')).toBeNull();
   });
 });
+
+describe('LibraryPhotoList grid row', () => {
+  it('keeps a floor under the grid and scrubber so a tall card above cannot squeeze them to a sliver', async () => {
+    const el = mountList(false);
+    await settle();
+    const scrubber = el.querySelector('[data-testid="timeline-scrubber"]')!;
+    expect(scrubber.parentElement!.className).toMatch(/\bmin-h-96\b/);
+  });
+});

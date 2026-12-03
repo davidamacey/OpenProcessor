@@ -273,7 +273,7 @@
   {:else if store.buckets.length === 0}
     <div class="px-4 md:px-gutter">{@render empty()}</div>
   {:else}
-    <div class="flex min-h-0 flex-1">
+    <div class="flex min-h-96 flex-1">
       <PhotoGrid
         {store}
         bind:scroller
