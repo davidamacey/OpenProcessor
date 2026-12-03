@@ -13,5 +13,6 @@ mod common;
 mod directory;
 mod engine;
 mod hints;
+mod library;
 mod stub;
 mod tus;

@@ -202,6 +202,12 @@ impl StubTransport {
                     .collect();
                 Self::json(200, &json!({"items": items}))
             }
+            Route::PhotoDetail(image_id) => {
+                let mut detail = self.example("PhotoDetail");
+                detail["image_id"] = json!(image_id);
+                Self::json(200, &detail)
+            }
+            Route::Annotate => Self::json(200, &self.example("LibraryOpResponse")),
             Route::Thumbnail(_) | Route::Preview(_) => Response {
                 status: 200,
                 body: PICTURE.to_vec(),

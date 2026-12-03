@@ -28,6 +28,7 @@ pub mod directory;
 pub mod feed;
 pub mod hints;
 pub mod http;
+pub mod library;
 pub mod media;
 pub mod titles;
 pub mod tus;
@@ -108,6 +109,10 @@ pub enum Route<'a> {
     Thumbnail(&'a str),
     /// `GET {L}/phone/photos/{image_id}/preview`.
     Preview(&'a str),
+    /// `GET {L}/photos/{image_id}`: one photo's detail.
+    PhotoDetail(&'a str),
+    /// `POST {L}/photos/annotations`: the favourite act.
+    Annotate,
     /// `POST /curation/auth/device/token` (outside the library).
     DeviceToken,
     /// `GET /curation/auth/status` (outside the library, public).
@@ -132,7 +137,7 @@ pub enum Route<'a> {
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
-    pub const FIXED: [Route<'static>; 14] = [
+    pub const FIXED: [Route<'static>; 15] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -147,6 +152,7 @@ impl Route<'_> {
         Route::ForgetDevice,
         Route::Hints,
         Route::TitleDrafts,
+        Route::Annotate,
     ];
 
     /// The HTTP method.
@@ -160,12 +166,14 @@ impl Route<'_> {
             | Self::ImportBatch
             | Self::Hints
             | Self::TitleDrafts
+            | Self::Annotate
             | Self::DeviceToken => "POST",
             Self::SyncReset | Self::ForgetDevice => "DELETE",
             Self::PutDevice => "PUT",
             Self::Config
             | Self::Thumbnail(_)
             | Self::Preview(_)
+            | Self::PhotoDetail(_)
             | Self::AuthStatus
             | Self::TitleRequests { .. }
             | Self::ListProjects(_) => "GET",
@@ -211,6 +219,8 @@ impl Route<'_> {
             Self::Hints => format!("{base}/phone/hints"),
             Self::TitleRequests { .. } => format!("{base}/phone/title_requests"),
             Self::TitleDrafts => format!("{base}/phone/title_drafts"),
+            Self::PhotoDetail(id) => format!("{base}/photos/{id}"),
+            Self::Annotate => format!("{base}/photos/annotations"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),
             Self::Preview(id) => format!("{base}/phone/photos/{id}/preview"),
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),

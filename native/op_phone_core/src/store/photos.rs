@@ -87,6 +87,22 @@ pub fn get(conn: &Connection, image_id: &str) -> Result<Option<PhotoRow>, StoreE
     .transpose()
 }
 
+/// Set one photo's favourite flag; true when the photo is held.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn set_favourite(
+    conn: &Connection,
+    image_id: &str,
+    favourite: bool,
+) -> Result<bool, StoreError> {
+    Ok(conn.execute(
+        "UPDATE photos SET favourite = ?2 WHERE image_id = ?1",
+        params![image_id, favourite],
+    )? > 0)
+}
+
 /// How many photos the store holds.
 ///
 /// # Errors

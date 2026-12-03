@@ -155,3 +155,57 @@ async fn the_example_photos_thumbhash_decodes_through_the_interface() {
     let error = decode_thumbhash("not base64!".into()).unwrap_err();
     assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
 }
+
+#[tokio::test]
+async fn the_stub_core_answers_the_info_sheet_and_the_favourite_for_a_held_photo() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    let browse = core.browse();
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let before = browse.version();
+
+    let info = browse
+        .detail(PHOTO.into(), CancelToken::new())
+        .await
+        .unwrap();
+    assert_eq!(info.image_id, PHOTO);
+    assert_eq!(info.file_name, "IMG_0042.JPG");
+    assert_eq!(info.camera_model.as_deref(), Some("X-T3"));
+    assert_eq!(
+        info.place_label.as_deref(),
+        Some("Near Belém Tower, Lisbon, Portugal")
+    );
+    assert_eq!(info.albums[0].title, "Portugal 2019");
+    assert_eq!(info.text_ocr.as_deref(), Some("TAP Air Portugal"));
+    assert_eq!(info.phone_hints.len(), 1);
+
+    let photo = browse
+        .set_favourite(PHOTO.into(), true, CancelToken::new())
+        .await
+        .unwrap();
+    assert!(photo.favourite);
+    assert_eq!(browse.version(), before + 1);
+    assert_eq!(browse.favourites_page(None, 10).unwrap().photos.len(), 1);
+}
+
+#[tokio::test]
+async fn a_photo_the_core_does_not_hold_is_gone_without_a_request() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    let browse = core.browse();
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let detail = browse
+        .detail("nope".into(), CancelToken::new())
+        .await
+        .unwrap_err();
+    let favourite = browse
+        .set_favourite("nope".into(), true, CancelToken::new())
+        .await
+        .unwrap_err();
+    for error in [detail, favourite] {
+        assert!(
+            matches!(&error, PhoneError::Gone { image_id } if image_id == "nope"),
+            "{error:?}"
+        );
+    }
+}

@@ -20,10 +20,11 @@ use schemars::JsonSchema;
 use serde_json::{Map, Value};
 
 use crate::wire::{
-    AlbumMemberRow, AlbumRow, BackupCheckAnswer, BackupCheckRequest, DeviceConnectAnswer,
-    DeviceConnectRequest, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportBatchResult,
-    PhoneConfig, PhoneConnect, PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoRow,
-    SyncAckRequest, SyncLine, SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
+    AlbumMemberRow, AlbumRow, AnnotationsRequest, BackupCheckAnswer, BackupCheckRequest,
+    DeviceConnectAnswer, DeviceConnectRequest, DeviceReport, DeviceTokenRequest,
+    ImportBatchRequest, ImportBatchResult, LibraryOpResponse, PhoneConfig, PhoneConnect,
+    PhoneDevice, PhoneDevices, PhoneScreenWords, PhotoDetail, PhotoRow, SyncAckRequest, SyncLine,
+    SyncResetRequest, SyncStreamRequest, VerifyAnswer, VerifyRequest,
 };
 use crate::wire_hints::{
     HintBatch, HintBatchAnswer, HintItem, LabelsHintPayload, ScoreHintPayload, TextHintPayload,
@@ -51,6 +52,198 @@ const LINES_NOT_READ: &[(&str, &str)] = &[
     ("shared_album.set.v1", "as shared_album.v1"),
     ("shared_album_member.v1", "as shared_album.v1"),
     ("shared_album_member.delete.v1", "as shared_album.v1"),
+];
+
+/// Fields of the contract's models that the phone does not read (or, for a request, does not send),
+/// each with why: `(model, field, why)`. A contract field the phone lacks is allowed only when it is
+/// listed here; a listed field the phone does read, or that the contract no longer has, fails; a new
+/// field of the contract that is not listed still fails, so a server change is caught.
+const FIELDS_NOT_READ: &[(&str, &str, &str)] = &[
+    (
+        "PhotoDetail",
+        "excluded_by",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "faces",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "file_url",
+        "the phone reads pictures and originals through its own phone routes, never these web paths",
+    ),
+    (
+        "PhotoDetail",
+        "folder",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "has_text_lines",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "near_dup_group_id",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "preview_url",
+        "the phone reads pictures and originals through its own phone routes, never these web paths",
+    ),
+    (
+        "PhotoDetail",
+        "signals",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "source_state",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "PhotoDetail",
+        "track_id",
+        "the web viewer shows it; the info sheet does not",
+    ),
+    (
+        "CaptureWire",
+        "caption",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "exif_status",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "has_location",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "keywords_read",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "location",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "offset_source",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "orientation",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "parser",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "serial_suffix",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "software",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "time_precision",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "time_source",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "CaptureWire",
+        "title",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PlaceWire",
+        "admin1",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PlaceWire",
+        "country",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PlaceWire",
+        "locality",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PlaceWire",
+        "point",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PhotoFileWire",
+        "path",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PhotoAnnotations",
+        "archived",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PhotoAnnotations",
+        "hidden",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PhotoAnnotations",
+        "pick",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "PhotoAnnotations",
+        "trashed_at",
+        "the info sheet shows no more of this model than the fields it reads",
+    ),
+    (
+        "LibrarySelection",
+        "buckets",
+        "the phone sends no such field: it names photo ids and sets the favourite",
+    ),
+    (
+        "LibrarySelection",
+        "filter",
+        "the phone sends no such field: it names photo ids and sets the favourite",
+    ),
+    (
+        "AnnotationSet",
+        "archived",
+        "the phone sends no such field: it names photo ids and sets the favourite",
+    ),
+    (
+        "AnnotationSet",
+        "hidden",
+        "the phone sends no such field: it names photo ids and sets the favourite",
+    ),
+    (
+        "AnnotationSet",
+        "pick",
+        "the phone sends no such field: it names photo ids and sets the favourite",
+    ),
 ];
 
 /// One side of the comparison: a schema document and the table its `$ref`s name.
@@ -163,16 +356,49 @@ fn required_names(schema: &Value) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
+/// The name of the contract component a schema points at, through a nullable wrapper.
+fn component_name(schema: &Value) -> Option<String> {
+    if let Some(target) = schema.get("$ref").and_then(Value::as_str) {
+        return target.rsplit('/').next().map(str::to_owned);
+    }
+    for key in ["anyOf", "oneOf"] {
+        if let Some(options) = schema.get(key).and_then(Value::as_array) {
+            let live: Vec<&Value> = options
+                .iter()
+                .filter(|o| o.get("type").and_then(Value::as_str) != Some("null"))
+                .collect();
+            if let [only] = live.as_slice() {
+                return component_name(only);
+            }
+        }
+    }
+    None
+}
+
+fn listed_not_read(model: Option<&str>, field: &str) -> bool {
+    FIELDS_NOT_READ
+        .iter()
+        .any(|(m, f, _)| Some(*m) == model && *f == field)
+}
+
 fn compare_object(
     rust: (&Side, &Value),
     contract: (&Side, &Value),
     at: &str,
+    model: Option<&str>,
     out: &mut Vec<String>,
 ) {
     let (rs, ct) = (property_names(rust.1), property_names(contract.1));
     for name in ct.difference(&rs) {
+        if !listed_not_read(model, name) {
+            out.push(format!(
+                "{at}: the contract has `{name}`, the phone does not"
+            ));
+        }
+    }
+    for name in rs.iter().filter(|name| listed_not_read(model, name)) {
         out.push(format!(
-            "{at}: the contract has `{name}`, the phone does not"
+            "{at}: `{name}` is listed as not read, but the phone has it"
         ));
     }
     for name in rs.difference(&ct) {
@@ -198,6 +424,7 @@ fn compare_object(
 }
 
 fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut Vec<String>) {
+    let model = component_name(contract.1);
     let (rschema, cschema) = (
         strip_null(rust.0, rust.1),
         strip_null(contract.0, contract.1),
@@ -210,7 +437,13 @@ fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut
         for tag in keys {
             match (rv.get(tag), cv.get(tag)) {
                 (Some(r), Some(c)) => {
-                    compare_object((rust.0, r), (contract.0, c), &format!("{at}[{tag}]"), out);
+                    compare_object(
+                        (rust.0, r),
+                        (contract.0, c),
+                        &format!("{at}[{tag}]"),
+                        None,
+                        out,
+                    );
                 }
                 (None, _) if LINES_NOT_READ.iter().any(|(word, _)| word == tag) => {}
                 (None, _) => out.push(format!(
@@ -231,7 +464,13 @@ fn compare(rust: (&Side, &Value), contract: (&Side, &Value), at: &str, out: &mut
         return;
     }
     match rk.as_str() {
-        "object" => compare_object((rust.0, rschema), (contract.0, cschema), at, out),
+        "object" => compare_object(
+            (rust.0, rschema),
+            (contract.0, cschema),
+            at,
+            model.as_deref(),
+            out,
+        ),
         "array" => {
             if let (Some(ri), Some(ci)) = (rschema.get("items"), cschema.get("items")) {
                 compare((rust.0, ri), (contract.0, ci), &format!("{at}[]"), out);
@@ -272,6 +511,9 @@ fn pairs() -> Vec<(&'static str, (Side, Value))> {
         ("BackupCheckAnswer", rust_schema::<BackupCheckAnswer>()),
         ("VerifyRequest", rust_schema::<VerifyRequest>()),
         ("VerifyAnswer", rust_schema::<VerifyAnswer>()),
+        ("PhotoDetail", rust_schema::<PhotoDetail>()),
+        ("AnnotationsRequest", rust_schema::<AnnotationsRequest>()),
+        ("LibraryOpResponse", rust_schema::<LibraryOpResponse>()),
         ("PhoneConfig", rust_schema::<PhoneConfig>()),
         ("PhoneConnect", rust_schema::<PhoneConnect>()),
         (
@@ -307,7 +549,10 @@ fn differences(components: &Map<String, Value>) -> Vec<String> {
     let mut out = Vec::new();
     for (name, (side, root)) in pairs() {
         match components.get(name) {
-            Some(component) => compare((&side, &root), (&contract, component), name, &mut out),
+            Some(_) => {
+                let by_name = serde_json::json!({"$ref": format!("#/components/schemas/{name}")});
+                compare((&side, &root), (&contract, &by_name), name, &mut out);
+            }
             None => out.push(format!("{name}: no such model in the contract")),
         }
     }
@@ -481,6 +726,90 @@ fn a_line_of_the_contract_that_is_neither_read_nor_listed_fails() {
     let problems = differences(&planted).join("\n");
     assert!(
         problems.contains("the contract has a `photo.v3` line the phone lacks"),
+        "{problems}"
+    );
+}
+
+/// Every model of the phone's types by name: each pair's root and the models it refers to.
+fn phone_models() -> Map<String, Value> {
+    let mut models = Map::new();
+    for (name, (side, root)) in pairs() {
+        models.extend(side.defs);
+        models.insert(name.into(), root);
+    }
+    models
+}
+
+/// Problems of the not-read list against `phone` and `contract` models: a listed field the phone has,
+/// a listed field the contract no longer has, a listed model the contract lacks.
+fn listing_problems(phone: &Map<String, Value>, contract: &Map<String, Value>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (model, field, _) in FIELDS_NOT_READ {
+        let Some(component) = contract.get(*model) else {
+            out.push(format!("{model}: listed, but not in the contract"));
+            continue;
+        };
+        if !property_names(component).contains(*field) {
+            out.push(format!(
+                "{model}.{field}: listed, but the contract no longer has it"
+            ));
+        }
+        if phone
+            .get(*model)
+            .is_some_and(|m| property_names(m).contains(*field))
+        {
+            out.push(format!(
+                "{model}.{field}: listed as not read, but the phone has it"
+            ));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_not_read_list_names_no_field_the_phone_has_or_the_contract_lost() {
+    assert_eq!(
+        listing_problems(&phone_models(), &contract_components()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_listed_field_the_phone_reads_fails() {
+    let mut phone = phone_models();
+    phone["PhotoDetail"]["properties"]["folder"] = serde_json::json!({"type": "string"});
+    let problems = listing_problems(&phone, &contract_components()).join("\n");
+    assert!(
+        problems.contains("PhotoDetail.folder: listed as not read"),
+        "{problems}"
+    );
+}
+
+#[test]
+fn a_listed_field_the_contract_no_longer_has_fails() {
+    let mut contract = contract_components();
+    contract["PhotoDetail"]["properties"]
+        .as_object_mut()
+        .expect("properties")
+        .remove("folder");
+    let problems = listing_problems(&phone_models(), &contract).join("\n");
+    assert!(
+        problems.contains("PhotoDetail.folder: listed, but the contract no longer has it"),
+        "{problems}"
+    );
+}
+
+#[test]
+fn a_new_required_field_of_the_contract_that_is_not_listed_still_fails() {
+    let mut planted = contract_components();
+    planted["PhotoDetail"]["properties"]["shiny"] = serde_json::json!({"type": "boolean"});
+    planted["PhotoDetail"]["required"]
+        .as_array_mut()
+        .expect("required")
+        .push("shiny".into());
+    let problems = differences(&planted).join("\n");
+    assert!(
+        problems.contains("the contract has `shiny`, the phone does not"),
         "{problems}"
     );
 }

@@ -59,6 +59,8 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::ImportBatch
         | Route::Thumbnail(_)
         | Route::Preview(_)
+        | Route::PhotoDetail(_)
+        | Route::Annotate
         | Route::DeviceToken
         | Route::AuthStatus
         | Route::ListProjects(_)

@@ -5,7 +5,12 @@
 
 use op_phone_core::changes::StoreChange as CoreChange;
 use op_phone_core::store::browse::{MonthCount as CoreMonth, Page};
-use op_phone_core::wire::{AlbumRow, HdrKind, Media, PhotoRow};
+use op_phone_core::wire::{
+    AlbumRow, DetailMediaKind, HdrKind, Media, PhotoDetail, PhotoHint as CoreHint, PhotoRow,
+};
+use op_phone_core::wire_hints::{HintKind as CoreHintKind, HintPayload as CorePayload};
+
+use crate::hints::{HintKind, HintPayload, LabelScore, TextLine};
 
 /// How a photo shows in the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -239,4 +244,277 @@ pub struct Placeholder {
 pub trait StoreObserver: Send + Sync {
     /// The store changed.
     fn store_changed(&self, change: StoreChange);
+}
+
+/// Whether a file is a photo or a video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MediaKind {
+    /// A still image file.
+    Photo,
+    /// A video file.
+    Video,
+}
+
+impl From<DetailMediaKind> for MediaKind {
+    fn from(kind: DetailMediaKind) -> Self {
+        match kind {
+            DetailMediaKind::Photo => Self::Photo,
+            DetailMediaKind::Video => Self::Video,
+        }
+    }
+}
+
+/// An album a photo is in.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AlbumRef {
+    /// The album's id.
+    pub album_id: String,
+    /// Its title.
+    pub title: String,
+}
+
+/// A person on a photo.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoPerson {
+    /// The person's id.
+    pub person_id: String,
+    /// Their name; `None` while unnamed.
+    pub name: Option<String>,
+    /// Their age when the photo was taken.
+    pub age_years: Option<u32>,
+}
+
+/// How many of one class of object were found in a photo.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ObjectCount {
+    /// The class id.
+    pub class_name: String,
+    /// The name to show.
+    pub display_name: String,
+    /// How many.
+    pub count: u32,
+}
+
+/// One other file of a photo.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoFile {
+    /// What the file is: `motion`, `edited`, `recipe`, `raw`, `sidecar` or `subtitle`.
+    pub role: String,
+    /// The file's name.
+    pub display_name: String,
+    /// Its size in bytes.
+    pub size_bytes: u64,
+    /// The kind of file in words.
+    pub format: String,
+}
+
+/// What a phone read in a photo, shown after the server's own values.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PhotoHint {
+    /// What the reading is.
+    pub kind: HintKind,
+    /// Served words for the kind.
+    pub label: String,
+    /// The phone that sent it; `None` when that phone is gone.
+    pub device: Option<String>,
+    /// The framework and OS version that made it.
+    pub model: String,
+    /// When the server stored it (UTC).
+    pub at: String,
+    /// The reading.
+    pub payload: HintPayload,
+}
+
+/// What the info sheet shows of one photo (a subset of the server's `PhotoDetail`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PhotoInfo {
+    /// The photo's id.
+    pub image_id: String,
+    /// The original file's name.
+    pub file_name: String,
+    /// The original file's size in bytes.
+    pub file_size_bytes: u64,
+    /// The kind of the original file in words: JPEG, HEIC, CR2.
+    pub file_format: String,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Photo, or video for a video file.
+    pub media_kind: MediaKind,
+    /// `equirectangular` for a 360-degree photo.
+    pub panorama: Option<String>,
+    /// Why the clip of a motion photo was not taken out of the file.
+    pub motion_note: Option<String>,
+    /// How the file carries HDR; `None` until the photo has been read.
+    pub hdr_kind: Option<PhotoHdr>,
+    /// Served words for the HDR kind.
+    pub hdr_label: Option<String>,
+    /// The photo's title.
+    pub title: Option<String>,
+    /// The photo's caption.
+    pub caption: Option<String>,
+    /// Keyword paths.
+    pub keywords: Vec<String>,
+    /// Wall-clock capture time.
+    pub taken_local: Option<String>,
+    /// Capture time in UTC.
+    pub taken_utc: Option<String>,
+    /// Minutes east of UTC where it was taken.
+    pub offset_minutes: Option<i32>,
+    /// The camera's make.
+    pub camera_make: Option<String>,
+    /// The camera's model.
+    pub camera_model: Option<String>,
+    /// The lens.
+    pub lens_model: Option<String>,
+    /// Focal length in millimetres.
+    pub focal_length_mm: Option<f64>,
+    /// Focal length as on a 35 mm camera.
+    pub focal_length_35mm: Option<f64>,
+    /// Where it was taken, in words.
+    pub place_label: Option<String>,
+    /// The albums it is in.
+    pub albums: Vec<AlbumRef>,
+    /// The people on it.
+    pub people: Vec<PhotoPerson>,
+    /// The objects found.
+    pub objects: Vec<ObjectCount>,
+    /// Its other files.
+    pub files: Vec<PhotoFile>,
+    /// The text read in it; `None` while the text has not been read.
+    pub text_ocr: Option<String>,
+    /// Whether it is a favourite.
+    pub favourite: bool,
+    /// What phones read in it.
+    pub phone_hints: Vec<PhotoHint>,
+}
+
+fn hint_kind(kind: CoreHintKind) -> HintKind {
+    match kind {
+        CoreHintKind::Text => HintKind::Text,
+        CoreHintKind::Labels => HintKind::Labels,
+        CoreHintKind::Quality => HintKind::Quality,
+        CoreHintKind::Aesthetics => HintKind::Aesthetics,
+    }
+}
+
+fn hint_payload(payload: CorePayload) -> HintPayload {
+    match payload {
+        CorePayload::Text(text) => HintPayload::Text {
+            lines: text
+                .lines
+                .into_iter()
+                .map(|line| TextLine {
+                    text: line.text,
+                    x1: line.bounds[0],
+                    y1: line.bounds[1],
+                    x2: line.bounds[2],
+                    y2: line.bounds[3],
+                    confidence: line.confidence,
+                })
+                .collect(),
+        },
+        CorePayload::Labels(labels) => HintPayload::Labels {
+            labels: labels
+                .labels
+                .into_iter()
+                .map(|l| LabelScore {
+                    label: l.label,
+                    confidence: l.confidence,
+                })
+                .collect(),
+        },
+        CorePayload::Score(score) => HintPayload::Score {
+            name: score.name,
+            value: score.value,
+        },
+    }
+}
+
+impl From<CoreHint> for PhotoHint {
+    fn from(hint: CoreHint) -> Self {
+        Self {
+            kind: hint_kind(hint.kind),
+            label: hint.label,
+            device: hint.device,
+            model: hint.model,
+            at: hint.at,
+            payload: hint_payload(hint.payload),
+        }
+    }
+}
+
+impl From<PhotoDetail> for PhotoInfo {
+    fn from(detail: PhotoDetail) -> Self {
+        let text_ocr = detail.text.available.then_some(detail.text.ocr);
+        Self {
+            image_id: detail.image_id,
+            file_name: detail.file_name,
+            file_size_bytes: detail.file_size_bytes,
+            file_format: detail.file_format,
+            width: detail.width,
+            height: detail.height,
+            media_kind: detail.media_kind.into(),
+            panorama: detail.panorama,
+            motion_note: detail.motion_note,
+            hdr_kind: detail.hdr_kind.map(Into::into),
+            hdr_label: detail.hdr_label,
+            title: detail.title,
+            caption: detail.caption,
+            keywords: detail.keywords,
+            taken_local: detail.capture.taken_local,
+            taken_utc: detail.capture.taken_utc,
+            offset_minutes: detail.capture.offset_minutes,
+            camera_make: detail.capture.camera_make,
+            camera_model: detail.capture.camera_model,
+            lens_model: detail.capture.lens_model,
+            focal_length_mm: detail.capture.focal_length_mm,
+            focal_length_35mm: detail.capture.focal_length_35mm,
+            place_label: detail.place.map(|place| place.label),
+            albums: detail
+                .albums
+                .into_iter()
+                .map(|a| AlbumRef {
+                    album_id: a.album_id,
+                    title: a.title,
+                })
+                .collect(),
+            people: detail
+                .people
+                .into_iter()
+                .map(|p| PhotoPerson {
+                    person_id: p.person_id,
+                    name: p.name,
+                    age_years: p.age_years,
+                })
+                .collect(),
+            objects: detail
+                .objects
+                .into_iter()
+                .map(|o| ObjectCount {
+                    display_name: if o.display_name.is_empty() {
+                        o.class_name.clone()
+                    } else {
+                        o.display_name
+                    },
+                    class_name: o.class_name,
+                    count: o.count,
+                })
+                .collect(),
+            files: detail
+                .files
+                .into_iter()
+                .map(|f| PhotoFile {
+                    role: f.role,
+                    display_name: f.display_name,
+                    size_bytes: f.size_bytes,
+                    format: f.format,
+                })
+                .collect(),
+            text_ocr,
+            favourite: detail.annotations.favourite,
+            phone_hints: detail.phone_hints.into_iter().map(Into::into).collect(),
+        }
+    }
 }

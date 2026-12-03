@@ -3,6 +3,7 @@
 use op_phone_core::backup::BackupError;
 use op_phone_core::cache::CacheError;
 use op_phone_core::client::ClientError;
+use op_phone_core::client::library::LibraryError;
 use op_phone_core::engine::SyncError;
 use op_phone_core::hints::HintError;
 use op_phone_core::store::StoreError;
@@ -67,6 +68,16 @@ impl From<ClientError> for PhoneError {
             ClientError::Server { status } => Self::Server { status },
             ClientError::Cancelled => Self::Cancelled,
             ClientError::Protocol(message) => Self::Failed { message },
+        }
+    }
+}
+
+impl From<LibraryError> for PhoneError {
+    fn from(error: LibraryError) -> Self {
+        match error {
+            LibraryError::Gone { image_id } => Self::Gone { image_id },
+            LibraryError::Client(error) => error.into(),
+            LibraryError::Store(error) => error.into(),
         }
     }
 }

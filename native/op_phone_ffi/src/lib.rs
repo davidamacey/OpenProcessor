@@ -36,6 +36,7 @@ use op_phone_core::backup::Backup as CoreBackup;
 use op_phone_core::cache::{Cache as CoreCache, Variant};
 use op_phone_core::changes::Changes;
 use op_phone_core::client::http::HttpTransport;
+use op_phone_core::client::library::PhotoCalls;
 use op_phone_core::client::{ApiClient, CancelToken as CoreCancel, Credential, Transport};
 use op_phone_core::engine::SyncEngine as CoreEngine;
 use op_phone_core::hints::Hints as CoreHints;
@@ -47,7 +48,8 @@ use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConf
 
 pub use browse::{Browse, decode_thumbhash};
 pub use browse_records::{
-    Album, AlbumPage, MonthCount, Photo, PhotoHdr, PhotoMedia, PhotoPage, Placeholder, StoreChange,
+    Album, AlbumPage, AlbumRef, MediaKind, MonthCount, ObjectCount, Photo, PhotoFile, PhotoHdr,
+    PhotoHint, PhotoInfo, PhotoMedia, PhotoPage, PhotoPerson, Placeholder, StoreChange,
     StoreObserver,
 };
 pub use error::PhoneError;
@@ -99,8 +101,10 @@ impl CancelToken {
 struct Shared {
     store: Arc<Mutex<Store>>,
     /// The read-only connection every browse read uses, so a read never waits for the sync engine.
-    reader: Mutex<Reader>,
+    reader: Arc<Mutex<Reader>>,
     changes: Arc<Changes>,
+    /// A photo's detail and the favourite act.
+    photos: PhotoCalls,
     client: ApiClient,
     cache: Arc<CoreCache>,
     config: Mutex<Option<PhoneConfig>>,
@@ -144,11 +148,21 @@ fn open_shared(
         &Path::new(cache_dir).join("pictures"),
         cache_cap.unwrap_or(DEFAULT_CACHE_CAP),
     )?;
+    let store = Arc::new(Mutex::new(store));
+    let reader = Arc::new(Mutex::new(reader));
+    let changes = Changes::new();
+    let photos = PhotoCalls::new(
+        client.clone(),
+        Arc::clone(&store),
+        Arc::clone(&reader),
+        Arc::clone(&changes),
+    );
     Ok(Arc::new(Core {
         shared: Arc::new(Shared {
-            store: Arc::new(Mutex::new(store)),
-            reader: Mutex::new(reader),
-            changes: Changes::new(),
+            store,
+            reader,
+            changes,
+            photos,
             client,
             cache: Arc::new(cache),
             config: Mutex::new(None),

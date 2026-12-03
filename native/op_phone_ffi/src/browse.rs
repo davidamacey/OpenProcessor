@@ -6,9 +6,10 @@ use op_phone_core::changes::{Observer, StoreChange as CoreChange};
 use op_phone_core::store::{Reader, albums, browse, photos};
 
 use crate::browse_records::{
-    Album, AlbumPage, MonthCount, Photo, PhotoPage, Placeholder, StoreChange, StoreObserver,
+    Album, AlbumPage, MonthCount, Photo, PhotoInfo, PhotoPage, Placeholder, StoreChange,
+    StoreObserver,
 };
-use crate::{PhoneError, Shared};
+use crate::{CancelToken, PhoneError, Shared};
 
 /// What the screens read: months, the timeline, favourites, albums and their photos, from the phone's
 /// own copy through a read-only connection, so a read never waits for the sync engine.
@@ -120,6 +121,41 @@ impl Browse {
             adapted
         });
         self.shared.changes.set_observer(adapted);
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Browse {
+    /// What the info sheet shows of one photo, from the server. `Gone` (with no request made) when
+    /// the photo is not in the phone's copy.
+    pub async fn detail(
+        &self,
+        image_id: String,
+        cancel: Arc<CancelToken>,
+    ) -> Result<PhotoInfo, PhoneError> {
+        Ok(self
+            .shared
+            .photos
+            .detail(&image_id, &cancel.inner)
+            .await?
+            .into())
+    }
+
+    /// Set a photo's favourite flag: the server first, then the phone's copy (which tells the
+    /// observer). Answers the photo as stored after the write. `Gone` (with no request made) when
+    /// the photo is not in the phone's copy; a failed call changes nothing.
+    pub async fn set_favourite(
+        &self,
+        image_id: String,
+        favourite: bool,
+        cancel: Arc<CancelToken>,
+    ) -> Result<Photo, PhoneError> {
+        Ok(self
+            .shared
+            .photos
+            .set_favourite(&image_id, favourite, &cancel.inner)
+            .await?
+            .into())
     }
 }
 
