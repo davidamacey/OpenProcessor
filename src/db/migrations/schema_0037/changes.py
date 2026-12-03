@@ -115,42 +115,6 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'ALTER TABLE photos DROP COLUMN media_kind',
 )
 
-# A prepared copy belongs to a photo: a video's, or a Live still's clip (``motion_clips``). The table is empty
-# here (the data step's cascade emptied it), so the new column is ``NOT NULL`` with no default. Dropping
-# ``video_key`` drops its unique key and its index with it (PostgreSQL 18 ALTER TABLE, ``DROP COLUMN``).
-PLAYABLE_REKEY: tuple[str, ...] = (
-    'ALTER TABLE video_playables DROP COLUMN video_key',
-    (
-        'ALTER TABLE video_playables ADD COLUMN photo_key bigint NOT NULL '
-        'CONSTRAINT fk_video_playables_photo_key_photos REFERENCES photos(photo_key) ON DELETE CASCADE'
-    ),
-    'ALTER TABLE video_playables ADD CONSTRAINT uq_video_playables_photo_mode UNIQUE (photo_key, mode)',
-)
-
-# a deleted project removes its rows by the project column: the unique key of the copies no longer leads with it
-# and the primary key of the clips' facts is the still's
-LIVE_CLIP_INDEXES: tuple[str, ...] = (
-    'CREATE INDEX ix_video_playables_project_id ON video_playables (project_id)',
-    'CREATE INDEX ix_motion_clips_project_id ON motion_clips (project_id)',
-)
-
-# the copies go first (a copy of a Live clip has no ``video_key`` to go back to); the old key is as 0019 made it
-DOWN_PLAYABLE_REKEY: tuple[str, ...] = (
-    'DELETE FROM video_playables',
-    'DROP INDEX ix_video_playables_project_id',
-    'ALTER TABLE video_playables DROP COLUMN photo_key',
-    (
-        'ALTER TABLE video_playables ADD COLUMN video_key bigint NOT NULL '
-        'CONSTRAINT fk_video_playables_video_key_library_videos REFERENCES '
-        'library_videos(video_key) ON DELETE CASCADE'
-    ),
-    (
-        'ALTER TABLE video_playables ADD CONSTRAINT uq_video_playables_video_mode '
-        'UNIQUE (project_id, video_key, mode)'
-    ),
-    'CREATE INDEX ix_video_playables_video_key ON video_playables (video_key)',
-)
-
 QUEUE_NAMES_0037 = (*QUEUE_NAMES_0034, 'media_analyse')
 """``TaskQueues.ALL`` as 0037 saw it (``tests/storage/test_video_schema_offline.py`` compares them)."""
 

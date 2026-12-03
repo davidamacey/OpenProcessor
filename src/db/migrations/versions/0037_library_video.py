@@ -16,12 +16,7 @@ cache job's ``reap_orphans``. The first scan after the revision registers every 
 
 New tables (``schema_0037/tables.py``, each with ``project_id`` and the forced row-level-security policy of
 ``schema_0010``, each going with its photo): ``video_frames``, ``video_object_tracks``, ``video_face_tracks``,
-``video_captions``, ``video_caption_text`` and ``video_highlights``; and ``motion_clips``, the stream facts of
-a Live photo's clip by its still's ``photo_key`` (D-F2-1).
-
-The one drop: ``video_playables`` is keyed by ``photo_key`` (a video's photo or a Live still) instead of
-``library_videos.video_key``. The revision is unreleased and edited in place; the table is empty after the data
-step, so the re-key runs right after it (``schema_0037/changes.py``, ``PLAYABLE_REKEY``).
+``video_captions``, ``video_caption_text`` and ``video_highlights``.
 
 New columns: ``photos.media_kind`` and ``photo_state.media_kind`` (``photo`` or ``video``, constant default),
 ``photo_state.trim``, ``library_videos.photo_key`` (``NOT NULL``, unique, foreign key to ``photos`` with

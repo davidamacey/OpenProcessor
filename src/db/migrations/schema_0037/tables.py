@@ -1,5 +1,4 @@
-"""The tables of revision 0037: a video's sampled frames, face tracks, caption tracks, their cues, the highlight
-and the stream facts of a Live photo's clip.
+"""The tables of revision 0037: a video's sampled frames, face tracks, caption tracks, their cues and the highlight.
 
 Every table has ``project_id`` and the row-level-security policy of ``schema_0010``, and goes with its photo
 (``ON DELETE CASCADE``). A table is listed after the tables it references (``faces`` and ``photos`` exist).
@@ -9,7 +8,6 @@ The closed list of caption sources is frozen here: a source added later widens t
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
-from src.db.models.library import VIDEO_ROTATIONS, VIDEO_TRANSFERS
 
 
 CAPTION_SOURCES_0037 = ('embedded', 'sidecar', 'speech')
@@ -114,38 +112,6 @@ VIDEO_HIGHLIGHTS = Table(
     (pk('photo_key'),),
 )
 
-MOTION_CLIPS = Table(
-    'motion_clips',
-    (
-        PROJECT,
-        _PHOTO,
-        'storage_key text NOT NULL',
-        'tracks_reader text NOT NULL',
-        'size_bytes bigint NOT NULL',
-        'duration_s real NULL',
-        'codec text NULL',
-        'width integer NULL',
-        'height integer NULL',
-        'container text NULL',
-        'codec_string text NULL',
-        'audio_codec text NULL',
-        'bit_depth smallint NULL',
-        'transfer text NULL',
-        'frame_rate real NULL',
-        'rotation_deg smallint NULL',
-    ),
-    (
-        pk('photo_key'),
-        ck('transfer', 'transfer IS NULL OR ' + closed_set('transfer', VIDEO_TRANSFERS)),
-        ck(
-            'rotation_deg',
-            'rotation_deg IS NULL OR rotation_deg IN ('
-            + ', '.join(map(str, VIDEO_ROTATIONS))
-            + ')',
-        ),
-    ),
-)
-
 TABLES: tuple[Table, ...] = (
     VIDEO_FRAMES,
     VIDEO_OBJECT_TRACKS,
@@ -153,5 +119,4 @@ TABLES: tuple[Table, ...] = (
     VIDEO_CAPTIONS,
     VIDEO_CAPTION_TEXT,
     VIDEO_HIGHLIGHTS,
-    MOTION_CLIPS,
 )

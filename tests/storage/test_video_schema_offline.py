@@ -76,7 +76,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     assert module.down_revision in named
     # chapter 13's 0036 is not in this line yet: the join re-chains the revision after it
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0040_installed_catchup', (
+    assert code_head() == '0041_motion_clips', (
         'chapter 16 chains 0039 after the cut-over, then the 0040 catch-up'
     )
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
@@ -115,63 +115,12 @@ def test_the_existing_tables_gain_exactly_the_planned_columns_with_constant_defa
 
 def test_the_revision_only_adds() -> None:
     """The columns, index, check and claims column the chapter removes are ``0037b``'s: this revision drops no
-    table or index, deletes only the ``library_videos`` rows, drops constraints only to swap a list, and drops one
-    column: ``video_playables.video_key``, replaced by ``photo_key`` (D-F2-1, an unreleased revision edited)."""
+    column, table or index, deletes only the ``library_videos`` rows, and drops constraints only to swap a list."""
     sql = upgrade_sql()
-    rekey = 'ALTER TABLE video_playables DROP COLUMN video_key;'
-    assert sql.count(rekey) == 1
-    assert not re.search(
-        r'DROP (TABLE|COLUMN|INDEX)|ALTER COLUMN|RENAME|TRUNCATE', sql.replace(rekey, '')
-    )
+    assert not re.search(r'DROP (TABLE|COLUMN|INDEX)|ALTER COLUMN|RENAME|TRUNCATE', sql)
     assert re.findall(r'^DELETE FROM (\w+)', sql, flags=re.M) == ['library_videos']
     swapped = {name for _t, name in plan.CLOSED_LISTS}
     assert set(re.findall(r'DROP CONSTRAINT (\w+)', sql)) == swapped
-
-
-def test_the_prepared_copies_are_keyed_by_photo_on_the_emptied_table_and_the_downgrade_restores_the_video_key() -> (
-    None
-):
-    sql = upgrade_sql()
-    delete = sql.index('DELETE FROM library_videos')
-    drop = sql.index('ALTER TABLE video_playables DROP COLUMN video_key;')
-    add = sql.index('ALTER TABLE video_playables ADD COLUMN photo_key bigint NOT NULL')
-    assert delete < drop < add < sql.index('CREATE TABLE video_frames')
-    assert (
-        'CONSTRAINT fk_video_playables_photo_key_photos REFERENCES photos(photo_key) ON DELETE CASCADE'
-        in sql
-    )
-    assert (
-        'ALTER TABLE video_playables ADD CONSTRAINT uq_video_playables_photo_mode '
-        'UNIQUE (photo_key, mode);'
-    ) in sql
-    assert 'uq_video_playables_video_mode' not in sql
-    down = downgrade_sql()
-    assert down.index('DELETE FROM video_playables;') < down.index(
-        'ALTER TABLE video_playables DROP COLUMN photo_key;'
-    )
-    assert 'REFERENCES library_videos(video_key) ON DELETE CASCADE' in down
-    assert (
-        'ALTER TABLE video_playables ADD CONSTRAINT uq_video_playables_video_mode '
-        'UNIQUE (project_id, video_key, mode);'
-    ) in down
-    assert 'CREATE INDEX ix_video_playables_video_key ON video_playables (video_key);' in down
-    assert [c.name for c in Base.metadata.tables['video_playables'].columns][-1] == 'photo_key'
-
-
-def test_a_motion_clip_row_holds_the_facts_of_a_video_row_by_the_stills_key() -> None:
-    created = create_tables(upgrade_sql())['motion_clips']
-    assert 'PRIMARY KEY (photo_key)' in created
-    assert 'FOREIGN KEY (photo_key) REFERENCES photos(photo_key) ON DELETE CASCADE' in created
-    assert 'tracks_reader text NOT NULL' in created
-    assert 'size_bytes bigint NOT NULL' in created
-    facts = {'size_bytes', 'duration_s', 'codec', 'width', 'height', 'container', 'codec_string',
-             'audio_codec', 'bit_depth', 'transfer', 'frame_rate', 'rotation_deg'}  # fmt: skip
-    clip = Base.metadata.tables['motion_clips']
-    video = Base.metadata.tables['library_videos']
-    for name in facts:
-        assert str(clip.c[name].type) == str(video.c[name].type), name
-        assert clip.c[name].nullable == video.c[name].nullable, name
-    assert {'ck_motion_clips_transfer', 'ck_motion_clips_rotation_deg'} <= plan.NAMED_CHECKS
 
 
 def test_the_data_step_comes_first_and_the_preflight_refuses_a_claim_with_a_video_subject() -> None:
@@ -498,8 +447,6 @@ def test_every_new_table_is_in_the_table_use_list_and_every_subject_key_in_the_e
         'video_captions',
         'video_highlights',
         'library_videos',
-        'motion_clips',
-        'video_playables',
     ):
         assert (table, 'photo_key', 'cascade', 'photos') in reach, table
     assert ('video_caption_text', 'caption_key', 'cascade', 'video_captions') in reach
@@ -664,7 +611,7 @@ def test_the_cutover_chains_after_0037_and_is_the_only_head() -> None:
     assert module.down_revision == '0037_library_video'
     assert len(module.revision) <= 32
     assert (
-        code_head() == '0040_installed_catchup'
+        code_head() == '0041_motion_clips'
     )  # chapter 16 chains 0039 after it, then the 0040 catch-up
 
 

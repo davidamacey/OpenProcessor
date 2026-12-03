@@ -16,6 +16,7 @@ import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _motion_plan as motion
 import _near_dup_plan as near_dup
 import _phone_plan as phone
 import _prints_plan as prints
@@ -338,10 +339,18 @@ UNIQUE_CONSTRAINTS -= {'uq_library_videos_video_id'}
 PARTIAL_INDEXES -= {'ix_library_videos_trashed', 'ix_library_videos_size'}
 PLAIN_INDEXES -= {'ix_library_videos_trashed'}
 PLAIN_INDEXES |= {'ix_library_videos_size'}
-# 0037 re-keys the prepared copies by photo: the 0019 key, its unique key, its index and its foreign key are gone
-UNIQUE_CONSTRAINTS -= video14.REPLACED_BY_REKEY['unique']
-PLAIN_INDEXES -= video14.REPLACED_BY_REKEY['plain_indexes']
-FOREIGN_KEYS -= video14.REPLACED_BY_REKEY['foreign_keys']
+
+# 0041: a Live clip's stream facts, and the prepared copies re-keyed by photo (the 0019 key, its unique key, its
+# index and its foreign key are gone)
+TABLES |= motion.TABLES
+UNIQUE_CONSTRAINTS |= motion.UNIQUE_CONSTRAINTS
+UNIQUE_CONSTRAINTS -= motion.REPLACED_BY_REKEY['unique']
+PLAIN_INDEXES |= motion.PLAIN_INDEXES
+PLAIN_INDEXES -= motion.REPLACED_BY_REKEY['plain_indexes']
+NAMED_CHECKS |= motion.NAMED_CHECKS
+POLICIES |= motion.POLICIES
+FOREIGN_KEYS |= motion.FOREIGN_KEYS
+FOREIGN_KEYS -= motion.REPLACED_BY_REKEY['foreign_keys']
 
 # 0039: chapter 16's phone sync: five library tables, the marking functions and their statement triggers
 TABLES |= phone.TABLES

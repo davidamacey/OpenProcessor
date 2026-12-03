@@ -11,7 +11,7 @@ from __future__ import annotations
 
 TABLES = {
     'video_frames', 'video_object_tracks', 'video_face_tracks', 'video_captions',
-    'video_caption_text', 'video_highlights', 'motion_clips',
+    'video_caption_text', 'video_highlights',
 }  # fmt: skip
 
 # every table is project scoped; none is shared reference data
@@ -20,7 +20,7 @@ UNPROTECTED: set[str] = set()
 # in the order the migration creates them
 CREATION_ORDER = (
     'video_frames', 'video_object_tracks', 'video_face_tracks', 'video_captions',
-    'video_caption_text', 'video_highlights', 'motion_clips',
+    'video_caption_text', 'video_highlights',
 )  # fmt: skip
 
 COLUMNS = {
@@ -45,12 +45,6 @@ COLUMNS = {
     'video_highlights': (
         'project_id', 'photo_key', 'start_s', 'end_s', 'score', 'reasons', 'method', 'computed_at',
     ),
-    # a Live clip's stream facts, by its still's key (D-F2-1); the twelve fact columns are library_videos' own
-    'motion_clips': (
-        'project_id', 'photo_key', 'storage_key', 'tracks_reader', 'size_bytes', 'duration_s', 'codec',
-        'width', 'height', 'container', 'codec_string', 'audio_codec', 'bit_depth', 'transfer',
-        'frame_rate', 'rotation_deg',
-    ),
 }  # fmt: skip
 
 # columns the revision appends to tables that exist, in the order it adds them
@@ -63,8 +57,6 @@ ADDED_COLUMNS = {
     'photo_capture': ('content_identifier',),
     'faces': ('video_frame_key', 'track_no'),
     'text_lines': ('video_frame_key',),
-    # the prepared copy is keyed by the photo (a video's or a Live still's), not by ``library_videos``
-    'video_playables': ('photo_key',),
 }  # fmt: skip
 
 # columns revision 0037b (L-VI1b's cut-over) drops again: a video's own id and trash live on its photo, and a claim
@@ -72,24 +64,13 @@ ADDED_COLUMNS = {
 DROPPED_COLUMNS_0037B = {
     'library_videos': ('video_id', 'trashed_at'),
     'claims': ('subject_video_key',),
-    # 0037 itself re-keys the prepared copies (an unreleased revision edited in place): the old key goes
-    'video_playables': ('video_key',),
 }  # fmt: skip
 
 # tables whose model lists the columns in another order than the database: ``VideoFactColumns`` is a mixin, and
 # SQLAlchemy places a mixin's columns after the class's own (the database keeps the order the revisions made)
 MODEL_COLUMN_ORDER_FREE = {'library_videos'}
 
-# what the re-key of ``video_playables`` replaces, written out for the whole-schema merges to subtract
-REPLACED_BY_REKEY = {
-    'unique': {'uq_video_playables_video_mode'},
-    'plain_indexes': {'ix_video_playables_video_key'},
-    'foreign_keys': {('video_playables', 'video_key', 'library_videos', 'c')},
-}
-
-UNIQUE_CONSTRAINTS = {
-    'uq_video_frames_time', 'uq_library_videos_photo', 'uq_video_playables_photo_mode',
-}  # fmt: skip
+UNIQUE_CONSTRAINTS = {'uq_video_frames_time', 'uq_library_videos_photo'}
 NULLS_NOT_DISTINCT = {'uq_video_captions_track'}
 
 # indexes with a WHERE (the statement each serves is in schema_0037/indexes.py)
@@ -103,8 +84,6 @@ PLAIN_INDEXES = {
     # foreign keys that no key leads with: the project column of the tables keyed by the video
     'ix_video_frames_project_id', 'ix_video_face_tracks_project_id', 'ix_video_captions_project_id',
     'ix_video_caption_text_project_id',
-    # the project column of the Live clips' facts and, after the re-key, of the prepared copies
-    'ix_motion_clips_project_id', 'ix_video_playables_project_id',
 }  # fmt: skip
 
 POLICIES = {(t, f'p_{t}_project') for t in TABLES - UNPROTECTED}
@@ -119,8 +98,6 @@ FOREIGN_KEYS = {(t, 'project_id', 'projects', 'c') for t in TABLES - UNPROTECTED
     ('video_caption_text', 'caption_key', 'video_captions', 'c'),
     ('video_highlights', 'photo_key', 'photos', 'c'),
     ('library_videos', 'photo_key', 'photos', 'c'),
-    ('motion_clips', 'photo_key', 'photos', 'c'),
-    ('video_playables', 'photo_key', 'photos', 'c'),
     ('faces', 'video_frame_key', 'video_frames', 'c'),
     ('text_lines', 'video_frame_key', 'video_frames', 'c'),
 }  # fmt: skip
@@ -131,7 +108,6 @@ NAMED_CHECKS = {
     # the closed lists the revision swaps (a later revision alters them again)
     'ck_analysers_kind', 'ck_embedding_spaces_target', 'ck_video_playables_mode',
     'ck_photo_files_role', 'ck_orphan_files_role', 'ck_queue_controls_queue',
-    'ck_motion_clips_transfer', 'ck_motion_clips_rotation_deg',
 }  # fmt: skip
 
 # (table, check name) -> the whole closed list after 0037, written out: the models' constants must equal it
