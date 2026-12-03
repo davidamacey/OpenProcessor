@@ -53,6 +53,15 @@ _KEYS = (
 )
 
 
+_NEIGHBOUR_STATE = (
+    'INSERT INTO photo_state (photo_key, project_id, taken_local, time_source, revision, updated_at) '
+    "SELECT photo_key, project_id, TIMESTAMP '2019-01-01' + photo_key * interval '3 minutes', 'exif', 1, now() "
+    'FROM photos WHERE project_id = %(p)s'
+)
+"""The neighbour's photos have a state as well: a table that held only this library's rows would be read
+whole by the cheapest plan, which is that library's rows and no one else's."""
+
+
 def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
@@ -68,6 +77,7 @@ def planner(pg):
             seed.library_state(conn, project, ROWS)
             other = seed.neighbour(conn)
             photos_only(conn, other, ROWS * 2)
+            conn.execute(_NEIGHBOUR_STATE, {'p': other})
             conn.execute(_KEYS, {'p': project, 'step': ROWS // SMALL})
         seed.vacuum(conn, 'photos', 'photo_state')
         yield conn, project
