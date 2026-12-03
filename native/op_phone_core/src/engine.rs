@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::cache::Cache;
 use crate::cancel::Cancelled;
+use crate::changes::Changes;
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::feed::{FeedError, LineSplitter, PageOutcome, apply_page};
 use crate::store::{Store, StoreError};
@@ -65,23 +66,27 @@ pub struct SyncReport {
 pub struct SyncEngine {
     store: Arc<Mutex<Store>>,
     client: ApiClient,
-    cache: Arc<Cache>,
+    caches: Vec<Arc<Cache>>,
+    changes: Arc<Changes>,
     kinds: Vec<String>,
 }
 
 impl SyncEngine {
-    /// An engine syncing `kinds` (the served `feed_kinds` the app knows, in its order).
+    /// An engine syncing `kinds` (the served `feed_kinds` the app knows, in its order). `caches` are
+    /// the file caches (pictures, originals) whose files of a withdrawn photo go with it.
     #[must_use]
     pub fn new(
         store: Arc<Mutex<Store>>,
         client: ApiClient,
-        cache: Arc<Cache>,
+        caches: Vec<Arc<Cache>>,
+        changes: Arc<Changes>,
         kinds: Vec<String>,
     ) -> Self {
         Self {
             store,
             client,
-            cache,
+            caches,
+            changes,
             kinds,
         }
     }
@@ -160,9 +165,15 @@ impl SyncEngine {
         }
         if outcome.reset {
             report.reset = true;
-            self.cache.clear().map_err(cache_failed)?;
+            self.clear_files()?;
+            // The store lock is released and the files are gone: the observer may read both.
+            self.changes.publish(true, true, true, Vec::new());
             self.client.drop_checkpoints(&self.kinds, cancel).await?;
             return Ok(true);
+        }
+        if outcome.photos || outcome.albums {
+            self.changes
+                .publish(outcome.photos, outcome.albums, false, outcome.withdrawn);
         }
         if outcome.horizon.is_some() {
             report.horizon.clone_from(&outcome.horizon);
@@ -180,9 +191,18 @@ impl SyncEngine {
     }
 
     fn drop_files(&self, image_id: &str) {
-        // A picture that cannot be removed is never shown again (the row is gone); the folder is
-        // the system's to empty, so a failure here is not the run's.
-        let _ = self.cache.remove_photo(image_id);
+        // A file that cannot be removed is never shown again (the row is gone); the folder is the
+        // system's to empty, so a failure here is not the run's.
+        for cache in &self.caches {
+            let _ = cache.remove_photo(image_id);
+        }
+    }
+
+    fn clear_files(&self) -> Result<(), SyncError> {
+        for cache in &self.caches {
+            cache.clear().map_err(cache_failed)?;
+        }
+        Ok(())
     }
 
     /// Forget everything synced and ask the server to start this device again.
@@ -198,7 +218,8 @@ impl SyncEngine {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             store.write(|tx| crate::store::clear_synced(tx))?;
         }
-        self.cache.clear().map_err(cache_failed)?;
+        self.clear_files()?;
+        self.changes.publish(true, true, true, Vec::new());
         self.client.drop_checkpoints(&self.kinds, cancel).await?;
         Ok(())
     }

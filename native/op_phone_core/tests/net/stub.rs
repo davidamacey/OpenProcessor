@@ -59,6 +59,10 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::ImportBatch
         | Route::Thumbnail(_)
         | Route::Preview(_)
+        | Route::PhotoDetail(_)
+        | Route::Annotate
+        | Route::Original(_)
+        | Route::Member(..)
         | Route::DeviceToken
         | Route::AuthStatus
         | Route::ListProjects(_)
@@ -195,7 +199,13 @@ fn engine(scenario: Scenario) -> (SyncEngine, Arc<std::sync::Mutex<Store>>, Temp
     let dir = TempDir::new().unwrap();
     let cache = Arc::new(Cache::open(dir.path(), 1 << 20).unwrap());
     (
-        SyncEngine::new(Arc::clone(&store), stub(scenario), cache, kinds()),
+        SyncEngine::new(
+            Arc::clone(&store),
+            stub(scenario),
+            vec![cache],
+            op_phone_core::changes::Changes::new(),
+            kinds(),
+        ),
         store,
         dir,
     )

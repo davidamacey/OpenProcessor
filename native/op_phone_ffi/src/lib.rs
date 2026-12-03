@@ -11,7 +11,7 @@
 //! * Swift output, the xcframework's modulemap and `uniffi-bindgen-swift`:
 //!   <https://mozilla.github.io/uniffi-rs/latest/swift/uniffi-bindgen-swift.html>.
 //!
-//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Backup`], [`Hints`],
+//! The objects: [`Core`] opens everything and hands out [`SyncEngine`], [`Browse`], [`Backup`], [`Hints`],
 //! [`Titles`] and [`Cache`];
 //! [`Directory`] makes the calls that come before a library is chosen or after a device is
 //! forgotten; [`CancelToken`] stops a call.
@@ -23,6 +23,9 @@
 
 #[cfg(target_os = "android")]
 mod android;
+mod backup;
+mod browse;
+mod browse_records;
 mod error;
 mod hints;
 mod records;
@@ -31,27 +34,36 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use op_phone_core::backup::Backup as CoreBackup;
-use op_phone_core::cache::{Cache as CoreCache, Variant};
+use op_phone_core::cache::{Cache as CoreCache, DEFAULT_ORIGINALS_CAP, Variant};
+use op_phone_core::changes::Changes;
 use op_phone_core::client::http::HttpTransport;
+use op_phone_core::client::library::PhotoCalls;
 use op_phone_core::client::{ApiClient, CancelToken as CoreCancel, Credential, Transport};
 use op_phone_core::engine::SyncEngine as CoreEngine;
 use op_phone_core::hints::Hints as CoreHints;
-use op_phone_core::store::assets::AssetKey;
-use op_phone_core::store::{Store, photos};
+use op_phone_core::store::{Reader, Store, photos};
 use op_phone_core::stub::StubTransport;
 use op_phone_core::titles::Titles as CoreTitles;
-use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConfig};
+use op_phone_core::wire::{APP_KINDS, DeviceTokenRequest, PhoneConfig};
 
+pub use backup::Backup;
+pub use browse::{Browse, decode_thumbhash};
+pub use browse_records::{
+    Album, AlbumPage, AlbumRef, HttpHeader, MediaKind, MediaPart, MediaRequest, MonthCount,
+    ObjectCount, OriginalFile, Photo, PhotoFile, PhotoHdr, PhotoHint, PhotoInfo, PhotoMedia,
+    PhotoPage, PhotoPerson, Placeholder, StoreChange, StoreObserver, TransferListener,
+};
 pub use error::PhoneError;
 pub use hints::{
     HintFlush, HintKind, HintPayload, HintReading, Hints, LabelScore, TextLine, TitleDraft,
     TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles,
 };
 pub use records::{
-    AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig,
-    DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library, ListSummary,
-    LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue, StubScenario,
-    SyncSummary, UploadPlan, UploadResult, UploadRole, VerifySummary,
+    AssetDescription, AuthMethod, AuthStatus, BackupFailure, BackupStatus, CheckSummary,
+    CoreConfig, DeletedAsset, DeletedPage, DescribeSummary, DeviceInfo, DevicePlatform,
+    DeviceStatus, FailurePage, FailureStage, FileHashes, Library, ListSummary, LocalResource,
+    PictureKind, ResourceKind, ServerConfig, SettingValue, StubScenario, SyncSummary, UploadAnswer,
+    UploadPlan, UploadRequest, UploadResult, UploadRole, VerifySummary,
 };
 
 uniffi::setup_scaffolding!();
@@ -90,8 +102,15 @@ impl CancelToken {
 /// What the objects of one open core share.
 struct Shared {
     store: Arc<Mutex<Store>>,
+    /// The read-only connection every browse read uses, so a read never waits for the sync engine.
+    reader: Arc<Mutex<Reader>>,
+    changes: Arc<Changes>,
+    /// A photo's detail and the favourite act.
+    photos: PhotoCalls,
     client: ApiClient,
     cache: Arc<CoreCache>,
+    /// Originals and members the person opened, in a cache of their own with a 1 GB cap.
+    originals: Arc<CoreCache>,
     config: Mutex<Option<PhoneConfig>>,
 }
 
@@ -126,16 +145,37 @@ fn open_shared(
     client: ApiClient,
 ) -> Result<Arc<Core>, PhoneError> {
     std::fs::create_dir_all(data_dir).map_err(|e| records::failed(e.to_string()))?;
-    let store = Store::open(&Path::new(data_dir).join("phone.sqlite"))?;
-    let cache = CoreCache::open(
+    let file = Path::new(data_dir).join("phone.sqlite");
+    let store = Store::open(&file)?;
+    let reader = Store::open_reader(&file)?;
+    let cache = Arc::new(CoreCache::open(
         &Path::new(cache_dir).join("pictures"),
         cache_cap.unwrap_or(DEFAULT_CACHE_CAP),
-    )?;
+    )?);
+    let originals = Arc::new(CoreCache::open_for(
+        &Path::new(cache_dir).join("originals"),
+        DEFAULT_ORIGINALS_CAP,
+        &Variant::ORIGINALS,
+    )?);
+    let store = Arc::new(Mutex::new(store));
+    let reader = Arc::new(Mutex::new(reader));
+    let changes = Changes::new();
+    let photos = PhotoCalls::new(
+        client.clone(),
+        Arc::clone(&store),
+        Arc::clone(&reader),
+        Arc::clone(&changes),
+        Arc::clone(&originals),
+    );
     Ok(Arc::new(Core {
         shared: Arc::new(Shared {
-            store: Arc::new(Mutex::new(store)),
+            store,
+            reader,
+            changes,
+            photos,
             client,
-            cache: Arc::new(cache),
+            cache,
+            originals,
             config: Mutex::new(None),
         }),
     }))
@@ -192,18 +232,27 @@ impl Core {
             engine: CoreEngine::new(
                 Arc::clone(&self.shared.store),
                 self.shared.client.clone(),
-                Arc::clone(&self.shared.cache),
+                vec![
+                    Arc::clone(&self.shared.cache),
+                    Arc::clone(&self.shared.originals),
+                ],
+                Arc::clone(&self.shared.changes),
                 APP_KINDS.iter().map(|k| (*k).to_owned()).collect(),
             ),
         })
     }
 
+    /// The library copy as pages, and the change signal.
+    pub fn browse(&self) -> Arc<Browse> {
+        Browse::new(Arc::clone(&self.shared))
+    }
+
     /// The backup run.
     pub fn backup(&self) -> Arc<Backup> {
-        Arc::new(Backup {
-            shared: Arc::clone(&self.shared),
-            inner: CoreBackup::new(Arc::clone(&self.shared.store), self.shared.client.clone()),
-        })
+        Backup::new(
+            Arc::clone(&self.shared),
+            CoreBackup::new(Arc::clone(&self.shared.store), self.shared.client.clone()),
+        )
     }
 
     /// The readings the phone made of its photos, waiting to be sent.
@@ -375,182 +424,6 @@ impl SyncEngine {
     }
 }
 
-/// The backup run: hash, check, upload, verify, describe, report.
-#[derive(uniffi::Object)]
-pub struct Backup {
-    shared: Arc<Shared>,
-    inner: CoreBackup,
-}
-
-fn key_of(local_ref: String, kind: ResourceKind) -> AssetKey {
-    AssetKey {
-        local_ref,
-        kind: kind.into(),
-    }
-}
-
-#[uniffi::export(async_runtime = "tokio")]
-impl Backup {
-    /// Take the list of resources from PhotoKit; new or changed ones wait to be exported.
-    pub fn list(&self, resources: Vec<LocalResource>) -> Result<ListSummary, PhoneError> {
-        let listed: Vec<_> = resources.into_iter().map(Into::into).collect();
-        Ok(self.inner.list(&listed)?.into())
-    }
-
-    /// Resources the shell must export to a file so the core can read them, oldest first.
-    pub fn to_export(&self, limit: u32) -> Result<Vec<LocalResource>, PhoneError> {
-        Ok(self
-            .inner
-            .to_hash(limit as usize)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
-    }
-
-    /// Read an exported file once (SHA-256 and imohash in one pass) and record what it is.
-    pub async fn hash(
-        &self,
-        local_ref: String,
-        kind: ResourceKind,
-        file_path: String,
-    ) -> Result<FileHashes, PhoneError> {
-        let hashes = self
-            .inner
-            .hash(&key_of(local_ref, kind), Path::new(&file_path))
-            .await?;
-        Ok(FileHashes {
-            image_id: hashes.image_id,
-            sha256: hashes.sha256,
-            size: hashes.size,
-        })
-    }
-
-    /// Ask the library which hashed resources it holds; absent ones are queued for upload.
-    pub async fn check(&self, cancel: Arc<CancelToken>) -> Result<CheckSummary, PhoneError> {
-        let config = self.shared.config(&cancel.inner).await?;
-        Ok(self.inner.check(&config, &cancel.inner).await?.into())
-    }
-
-    /// The uploads that may start at `now` (seconds since the epoch): originals first.
-    pub fn due_uploads(&self, now: i64, limit: u32) -> Result<Vec<UploadPlan>, PhoneError> {
-        Ok(self
-            .inner
-            .due(now, limit as usize)?
-            .into_iter()
-            .map(Into::into)
-            .collect())
-    }
-
-    /// The shell's own upload session started sending this resource.
-    pub fn upload_started(&self, local_ref: String, kind: ResourceKind) -> Result<(), PhoneError> {
-        Ok(self.inner.started(&key_of(local_ref, kind))?)
-    }
-
-    /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.
-    pub fn upload_finished(
-        &self,
-        local_ref: String,
-        kind: ResourceKind,
-        server_image_id: String,
-    ) -> Result<(), PhoneError> {
-        Ok(self
-            .inner
-            .uploaded(&key_of(local_ref, kind), &server_image_id)?)
-    }
-
-    /// An attempt failed; returns the time (seconds since the epoch) it may start again.
-    pub fn upload_failed(
-        &self,
-        local_ref: String,
-        kind: ResourceKind,
-        now: i64,
-        error: String,
-    ) -> Result<i64, PhoneError> {
-        Ok(self.inner.failed(&key_of(local_ref, kind), now, &error)?)
-    }
-
-    /// Upload one due resource from `file_path` over tus 1.0, from the offset the server holds
-    /// (the fallback when the platform has no resumable session); the outcome is recorded.
-    pub async fn tus_upload(
-        &self,
-        local_ref: String,
-        kind: ResourceKind,
-        file_path: String,
-        now: i64,
-        cancel: Arc<CancelToken>,
-    ) -> Result<UploadResult, PhoneError> {
-        let config = self.shared.config(&cancel.inner).await?;
-        Ok(self
-            .inner
-            .tus_upload(
-                &config,
-                &key_of(local_ref, kind),
-                Path::new(&file_path),
-                now,
-                None,
-                &cancel.inner,
-            )
-            .await?
-            .into())
-    }
-
-    /// Prove the stored copies byte for byte; only `kept` ones may be offered for deletion.
-    pub async fn verify(&self, cancel: Arc<CancelToken>) -> Result<VerifySummary, PhoneError> {
-        let config = self.shared.config(&cancel.inner).await?;
-        Ok(self.inner.verify(&config, &cancel.inner).await?.into())
-    }
-
-    /// Send what PhotoKit knows of photos now on the server (the server keeps what the person
-    /// changed there).
-    pub async fn describe(
-        &self,
-        descriptions: Vec<AssetDescription>,
-        cancel: Arc<CancelToken>,
-    ) -> Result<DescribeSummary, PhoneError> {
-        let descriptions: Vec<_> = descriptions.into_iter().map(Into::into).collect();
-        Ok(self
-            .inner
-            .describe(&descriptions, &cancel.inner)
-            .await?
-            .into())
-    }
-
-    /// The local counts of this device's backup.
-    pub fn status(&self) -> Result<BackupStatus, PhoneError> {
-        let counts = self.inner.counts()?;
-        Ok(BackupStatus {
-            backed_up: counts.backed_up,
-            waiting: counts.waiting,
-            failed: counts.failed,
-        })
-    }
-
-    /// Report this device to the server after a run; the counts come from the store.
-    pub async fn report_device(
-        &self,
-        info: DeviceInfo,
-        cancel: Arc<CancelToken>,
-    ) -> Result<DeviceStatus, PhoneError> {
-        let report = DeviceReport {
-            name: info.name,
-            platform: info.platform.into(),
-            os_version: info.os_version,
-            app_version: info.app_version,
-            backed_up: 0,
-            waiting: 0,
-            failed: 0,
-            last_backup_at: info.last_backup_at,
-            last_error: info.last_error,
-            settings: info
-                .settings
-                .into_iter()
-                .map(|(k, v)| (k, v.into()))
-                .collect(),
-        };
-        Ok(self.inner.report(report, &cancel.inner).await?.into())
-    }
-}
-
 /// The picture cache.
 #[derive(uniffi::Object)]
 pub struct Cache {
@@ -594,8 +467,9 @@ impl Cache {
         Ok(self.shared.cache.set_cap(cap)?)
     }
 
-    /// Remove every cached picture.
+    /// Remove every cached picture, original and half download.
     pub fn clear(&self) -> Result<(), PhoneError> {
-        Ok(self.shared.cache.clear()?)
+        self.shared.cache.clear()?;
+        Ok(self.shared.originals.clear()?)
     }
 }

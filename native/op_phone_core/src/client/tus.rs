@@ -28,6 +28,7 @@ use tus_uploader::{
 
 use super::{ApiClient, CancelToken, ClientError, Response, Transport as ApiTransport, refusal};
 use crate::store::assets::UploadRole;
+use crate::upload_answer::{RawAnswer, Verdict, parse};
 
 /// Bytes sent in one `PATCH`.
 pub const CHUNK_BYTES: usize = 4 * 1024 * 1024;
@@ -87,18 +88,28 @@ fn sidecar(file: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn metadata(client: &ApiClient, job: &UploadJob) -> HashMap<String, String> {
-    let mut map = HashMap::from([
-        ("OP-Library".to_owned(), client.library().to_owned()),
-        ("OP-Device".to_owned(), client.device_id().to_owned()),
-        ("OP-Role".to_owned(), job.role.as_str().to_owned()),
-        ("OP-Sha256".to_owned(), job.sha256.clone()),
-        ("OP-Local-Ref".to_owned(), job.local_ref.clone()),
-    ]);
-    if let Some(of) = &job.of_image_id {
-        map.insert("OP-Of".to_owned(), of.clone());
+/// The fields every upload carries (`INTERFACE.md` section 7 item 2), in one place: the tus client
+/// sends them as `Upload-Metadata`, and the shell's own session as headers of the same names.
+#[must_use]
+pub fn upload_fields(
+    library: &str,
+    device_id: &str,
+    role: UploadRole,
+    sha256: &str,
+    local_ref: &str,
+    of_image_id: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut fields = vec![
+        ("OP-Library".to_owned(), library.to_owned()),
+        ("OP-Device".to_owned(), device_id.to_owned()),
+        ("OP-Role".to_owned(), role.as_str().to_owned()),
+        ("OP-Sha256".to_owned(), sha256.to_owned()),
+        ("OP-Local-Ref".to_owned(), local_ref.to_owned()),
+    ];
+    if let Some(of) = of_image_id {
+        fields.push(("OP-Of".to_owned(), of.to_owned()));
     }
-    map
+    fields
 }
 
 fn failed(error: &tus_uploader::Error) -> ClientError {
@@ -171,19 +182,28 @@ impl ApiClient {
         let work = self.upload_file(&client, job, on_progress);
         cancel.run(work).await??;
         let _ = tokio::fs::remove_file(sidecar(&job.file)).await;
-        let held = last
+        let held: Vec<(String, String)> = last
             .lock()
             .ok()
             .and_then(|held| held.clone())
-            .unwrap_or_default();
-        let word = |name: &str| {
-            held.get(name)
-                .and_then(|v| v.to_str().ok())
-                .map(str::to_owned)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            })
+            .collect();
+        let answer = RawAnswer {
+            status: 204,
+            headers: &held,
+            body: &[],
+        };
+        let (image_id, result) = match parse(&answer, &std::collections::BTreeMap::new()) {
+            Verdict::Accepted { image_id, result } => (image_id, result),
+            Verdict::Refused { .. } | Verdict::Retry => (None, String::new()),
         };
         Ok(UploadOutcome {
-            image_id: word("op-image-id").unwrap_or_else(|| job.image_id.clone()),
-            result: word("op-result").unwrap_or_default(),
+            image_id: image_id.unwrap_or_else(|| job.image_id.clone()),
+            result,
         })
     }
 
@@ -212,7 +232,15 @@ impl ApiClient {
             }
         }
         let source = FileSource::open(&job.file).await.map_err(|e| failed(&e))?;
-        let new = NewUpload::new(source.len(), metadata(self, job));
+        let fields = upload_fields(
+            self.library(),
+            self.device_id(),
+            job.role,
+            &job.sha256,
+            &job.local_ref,
+            job.of_image_id.as_deref(),
+        );
+        let new = NewUpload::new(source.len(), fields.into_iter().collect::<HashMap<_, _>>());
         let (upload, _) = client.create_upload(new).await.map_err(|e| failed(&e))?;
         tokio::fs::write(&sidecar, upload.url().as_str())
             .await

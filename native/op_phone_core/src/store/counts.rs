@@ -12,12 +12,13 @@ pub struct BackupCounts {
     pub backed_up: u64,
     /// Resources on their way: listed, hashed, checked or uploaded but not yet verified.
     pub waiting: u64,
-    /// Queued uploads that have failed at least once.
+    /// Queued uploads that have failed at least once, and resources the shell could not export.
     pub failed: u64,
 }
 
 /// The counts, from the indexed `state` column and the upload queue. A resource the person erased
-/// on the server is neither backed up nor waiting.
+/// on the server is neither backed up nor waiting; one deleted from the phone is not waiting (its
+/// verified copy is still backed up).
 ///
 /// # Errors
 ///
@@ -25,13 +26,14 @@ pub struct BackupCounts {
 pub fn backup_counts(conn: &Connection) -> Result<BackupCounts, StoreError> {
     let (backed_up, waiting): (i64, i64) = conn.query_row(
         "SELECT COALESCE(SUM(state = 'verified'), 0),
-                COALESCE(SUM(state NOT IN ('verified', 'server_deleted')), 0)
+                COALESCE(SUM(state NOT IN ('verified', 'server_deleted') AND local_deleted_ms IS NULL), 0)
          FROM local_assets",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let failed: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM uploads WHERE state = 'queued' AND attempts > 0",
+        "SELECT (SELECT COUNT(*) FROM uploads WHERE state = 'queued' AND attempts > 0)
+              + (SELECT COUNT(*) FROM local_assets WHERE state = 'new' AND export_attempts > 0)",
         [],
         |row| row.get(0),
     )?;

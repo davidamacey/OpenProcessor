@@ -96,6 +96,11 @@ pub struct PageOutcome {
     pub reset: bool,
     /// The horizon of a `sync.complete.v1` in the page.
     pub horizon: Option<String>,
+    /// Any photo row was upserted or deleted.
+    pub photos: bool,
+    /// Any album row or membership was upserted or deleted (a photo's delete line also removes its
+    /// memberships).
+    pub albums: bool,
 }
 
 /// Apply a page of lines in one transaction.
@@ -121,6 +126,7 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
             match line {
                 SyncLine::Photo { data, ack } => {
                     photos::upsert(tx, data)?;
+                    outcome.photos = true;
                     acks.push(ack);
                 }
                 SyncLine::PhotoDelete { data, ack } => {
@@ -128,22 +134,28 @@ pub fn apply_page<S: AsRef<str>>(store: &mut Store, lines: &[S]) -> Result<PageO
                     albums::delete_members_of_photo(tx, &data.image_id)?;
                     assets::mark_server_deleted(tx, &data.image_id)?;
                     outcome.withdrawn.push(data.image_id.clone());
+                    outcome.photos = true;
+                    outcome.albums = true;
                     acks.push(ack);
                 }
                 SyncLine::Album { data, ack } => {
                     albums::upsert_album(tx, data)?;
+                    outcome.albums = true;
                     acks.push(ack);
                 }
                 SyncLine::AlbumDelete { data, ack } => {
                     albums::delete_album(tx, &data.album_id)?;
+                    outcome.albums = true;
                     acks.push(ack);
                 }
                 SyncLine::AlbumMember { data, ack } => {
                     albums::upsert_member(tx, data)?;
+                    outcome.albums = true;
                     acks.push(ack);
                 }
                 SyncLine::AlbumMemberDelete { data, ack } => {
                     albums::delete_member(tx, &data.album_id, &data.image_id)?;
+                    outcome.albums = true;
                     acks.push(ack);
                 }
                 SyncLine::Reset { .. } => {

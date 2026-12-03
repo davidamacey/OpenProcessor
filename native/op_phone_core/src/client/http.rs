@@ -87,12 +87,41 @@ impl HttpTransport {
         if let Some(secret) = secret {
             builder = builder.bearer_auth(secret);
         }
+        if let Some(from) = request.range_from {
+            builder = builder.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
         if let Some(body) = &request.body {
             builder = builder
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .body(body.clone());
         }
         Ok(builder)
+    }
+
+    /// The URL and the headers a call of `request` carries (the credential included), built by the
+    /// one request builder every call uses, for a player that makes the call itself.
+    ///
+    /// # Errors
+    ///
+    /// [`TransportError`] when the URL cannot be made.
+    pub fn describe(
+        &self,
+        request: &Request<'_>,
+        path: &str,
+        secret: Option<&str>,
+    ) -> Result<(String, Vec<(String, String)>), TransportError> {
+        let built = self
+            .builder(request, path, secret)?
+            .build()
+            .map_err(|e| TransportError(e.without_url().to_string()))?;
+        let headers = built
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            })
+            .collect();
+        Ok((built.url().to_string(), headers))
     }
 
     /// A buffered call, read up to [`MAX_ANSWER_BYTES`].

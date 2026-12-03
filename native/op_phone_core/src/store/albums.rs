@@ -1,6 +1,6 @@
 //! The albums the feed sent and which photos sit in them.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::StoreError;
 use crate::wire::{AlbumMemberRow, AlbumRow};
@@ -39,6 +39,25 @@ pub fn delete_album(conn: &Connection, album_id: &str) -> Result<bool, StoreErro
     Ok(conn.execute("DELETE FROM albums WHERE album_id = ?1", [album_id])? > 0)
 }
 
+/// The columns [`album_from_row`] reads, in its order.
+macro_rules! album_columns {
+    () => {
+        "album_id, name, cover_image_id, count, sort, updated"
+    };
+}
+pub(super) use album_columns;
+
+pub(super) fn album_from_row(row: &Row<'_>) -> rusqlite::Result<AlbumRow> {
+    Ok(AlbumRow {
+        album_id: row.get(0)?,
+        name: row.get(1)?,
+        cover_image_id: row.get(2)?,
+        count: row.get(3)?,
+        sort: row.get(4)?,
+        updated: row.get(5)?,
+    })
+}
+
 /// One album by id.
 ///
 /// # Errors
@@ -47,19 +66,13 @@ pub fn delete_album(conn: &Connection, album_id: &str) -> Result<bool, StoreErro
 pub fn get_album(conn: &Connection, album_id: &str) -> Result<Option<AlbumRow>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT album_id, name, cover_image_id, count, sort, updated FROM albums
-             WHERE album_id = ?1",
+            concat!(
+                "SELECT ",
+                album_columns!(),
+                " FROM albums WHERE album_id = ?1"
+            ),
             [album_id],
-            |row| {
-                Ok(AlbumRow {
-                    album_id: row.get(0)?,
-                    name: row.get(1)?,
-                    cover_image_id: row.get(2)?,
-                    count: row.get(3)?,
-                    sort: row.get(4)?,
-                    updated: row.get(5)?,
-                })
-            },
+            album_from_row,
         )
         .optional()?)
 }
@@ -101,24 +114,4 @@ pub fn delete_member(
 /// A SQLite error.
 pub fn delete_members_of_photo(conn: &Connection, image_id: &str) -> Result<usize, StoreError> {
     Ok(conn.execute("DELETE FROM album_members WHERE image_id = ?1", [image_id])?)
-}
-
-/// The photos of an album in the album's order.
-///
-/// # Errors
-///
-/// A SQLite error.
-pub fn members(conn: &Connection, album_id: &str) -> Result<Vec<AlbumMemberRow>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT album_id, image_id, position FROM album_members
-         WHERE album_id = ?1 ORDER BY position, image_id",
-    )?;
-    let rows = stmt.query_map([album_id], |row| {
-        Ok(AlbumMemberRow {
-            album_id: row.get(0)?,
-            image_id: row.get(1)?,
-            position: row.get(2)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }

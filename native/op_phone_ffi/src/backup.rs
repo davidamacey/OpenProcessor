@@ -1,0 +1,299 @@
+//! The backup object: hash, check, upload, verify, describe, report. The rules are the core's
+//! (`op_phone_core::backup`); this module turns its calls into the interface a shell uses.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use op_phone_core::backup::Backup as CoreBackup;
+use op_phone_core::store::assets::AssetKey;
+use op_phone_core::upload_answer::RawAnswer;
+use op_phone_core::wire::DeviceReport;
+
+use crate::browse_records::HttpHeader;
+use crate::records::{
+    AssetDescription, BackupStatus, CheckSummary, DeletedPage, DescribeSummary, DeviceInfo,
+    DeviceStatus, FailurePage, FileHashes, ListSummary, LocalResource, ResourceKind, UploadAnswer,
+    UploadPlan, UploadRequest, UploadResult, VerifySummary,
+};
+use crate::{CancelToken, PhoneError, Shared};
+
+/// The backup run: hash, check, upload, verify, describe, report.
+#[derive(uniffi::Object)]
+pub struct Backup {
+    shared: Arc<Shared>,
+    inner: CoreBackup,
+}
+
+impl Backup {
+    pub(crate) fn new(shared: Arc<Shared>, inner: CoreBackup) -> Arc<Self> {
+        Arc::new(Self { shared, inner })
+    }
+}
+
+fn key_of(local_ref: String, kind: ResourceKind) -> AssetKey {
+    AssetKey {
+        local_ref,
+        kind: kind.into(),
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Backup {
+    /// Take the list of resources from PhotoKit; new or changed ones wait to be exported.
+    pub fn list(&self, resources: Vec<LocalResource>) -> Result<ListSummary, PhoneError> {
+        let listed: Vec<_> = resources.into_iter().map(Into::into).collect();
+        Ok(self.inner.list(&listed)?.into())
+    }
+
+    /// Resources the shell must export to a file so the core can read them, oldest first, at `now`
+    /// (seconds since the epoch): one whose last export failed waits out its back-off.
+    pub fn to_export(&self, now: i64, limit: u32) -> Result<Vec<LocalResource>, PhoneError> {
+        Ok(self
+            .inner
+            .to_hash(now, limit as usize)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The shell could not export this resource (an iCloud download, a write, a stream that cannot
+    /// be opened): `code` names why, `sentence` is the shell's own words for it (`None` to show
+    /// its words for the code). Returns the time it may be asked again, in seconds since the epoch.
+    pub fn export_failed(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        now: i64,
+        code: String,
+        sentence: Option<String>,
+    ) -> Result<i64, PhoneError> {
+        Ok(self
+            .inner
+            .export_failed(&key_of(local_ref, kind), now, &code, sentence.as_deref())?)
+    }
+
+    /// Read an exported file once (SHA-256 and imohash in one pass) and record what it is.
+    pub async fn hash(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        file_path: String,
+    ) -> Result<FileHashes, PhoneError> {
+        let hashes = self
+            .inner
+            .hash(&key_of(local_ref, kind), Path::new(&file_path))
+            .await?;
+        Ok(FileHashes {
+            image_id: hashes.image_id,
+            sha256: hashes.sha256,
+            size: hashes.size,
+        })
+    }
+
+    /// Ask the library which hashed resources it holds; absent ones are queued for upload.
+    pub async fn check(&self, cancel: Arc<CancelToken>) -> Result<CheckSummary, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self.inner.check(&config, &cancel.inner).await?.into())
+    }
+
+    /// The uploads that may start at `now` (seconds since the epoch): originals first.
+    pub fn due_uploads(&self, now: i64, limit: u32) -> Result<Vec<UploadPlan>, PhoneError> {
+        Ok(self
+            .inner
+            .due(now, limit as usize)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The shell's own upload session started sending this resource.
+    pub fn upload_started(&self, local_ref: String, kind: ResourceKind) -> Result<(), PhoneError> {
+        Ok(self.inner.started(&key_of(local_ref, kind))?)
+    }
+
+    /// The creation request of the shell's own upload session for one resource in the queue: `POST`
+    /// to the served upload address, with the upload's fields as headers and the bearer. The
+    /// session adds its own protocol headers. `Failed` for a resource that is not in the queue.
+    pub async fn upload_request(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        cancel: Arc<CancelToken>,
+    ) -> Result<UploadRequest, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self
+            .inner
+            .upload_request(&config, &key_of(local_ref, kind))?
+            .into())
+    }
+
+    /// The shell's session finished: hand over the answer's status, headers and body as they came
+    /// and the core decides: `Accepted` (the resource is uploaded under the server's id), `Refused`
+    /// (the served code and sentence and when to try again; a `digest_mismatch` sends the resource
+    /// back to be exported again) or `Retry`.
+    pub fn upload_answered(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        status: u16,
+        headers: Vec<HttpHeader>,
+        body: Vec<u8>,
+        now: i64,
+    ) -> Result<UploadAnswer, PhoneError> {
+        let refusals = self
+            .shared
+            .config_held()
+            .as_ref()
+            .map(|config| config.refusals.clone())
+            .unwrap_or_default();
+        let headers: Vec<(String, String)> = headers
+            .into_iter()
+            .map(|header| (header.name, header.value))
+            .collect();
+        let answer = RawAnswer {
+            status,
+            headers: &headers,
+            body: &body,
+        };
+        Ok(self
+            .inner
+            .upload_answered(&refusals, &key_of(local_ref, kind), &answer, now)?
+            .into())
+    }
+
+    /// An attempt failed without an answer of the server (the connection broke); returns the time (seconds since the epoch) it may start again.
+    pub fn upload_failed(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        now: i64,
+        error: String,
+    ) -> Result<i64, PhoneError> {
+        Ok(self.inner.failed(&key_of(local_ref, kind), now, &error)?)
+    }
+
+    /// Upload one due resource from `file_path` over tus 1.0, from the offset the server holds
+    /// (the fallback when the platform has no resumable session); the outcome is recorded.
+    pub async fn tus_upload(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        file_path: String,
+        now: i64,
+        cancel: Arc<CancelToken>,
+    ) -> Result<UploadResult, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self
+            .inner
+            .tus_upload(
+                &config,
+                &key_of(local_ref, kind),
+                Path::new(&file_path),
+                now,
+                None,
+                &cancel.inner,
+            )
+            .await?
+            .into())
+    }
+
+    /// Prove the stored copies byte for byte; only `kept` ones may be offered for deletion.
+    pub async fn verify(&self, cancel: Arc<CancelToken>) -> Result<VerifySummary, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self.inner.verify(&config, &cancel.inner).await?.into())
+    }
+
+    /// Send what PhotoKit knows of photos now on the server (the server keeps what the person
+    /// changed there).
+    pub async fn describe(
+        &self,
+        descriptions: Vec<AssetDescription>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DescribeSummary, PhoneError> {
+        let descriptions: Vec<_> = descriptions.into_iter().map(Into::into).collect();
+        Ok(self
+            .inner
+            .describe(&descriptions, &cancel.inner)
+            .await?
+            .into())
+    }
+
+    /// These assets were deleted from the phone (the shell saw it in its change log or in a
+    /// listing of the library). Those the server does not hold are forgotten with their queued
+    /// uploads; those it holds are marked, and shown by `deleted_on_phone`. Returns how many
+    /// resources were marked.
+    pub fn phone_deleted(&self, local_refs: Vec<String>, now_ms: i64) -> Result<u64, PhoneError> {
+        Ok(self.inner.phone_deleted(&local_refs, now_ms)?)
+    }
+
+    /// `all_local_refs` is every asset of the phone's whole photo library: each asset the core
+    /// knows that is not in it was deleted from the phone. Call it only with full access to the
+    /// library (under limited access an unseen asset is not a deleted one). Android needs it
+    /// because `MediaStore` generations never list deletions. Returns how many resources were
+    /// marked.
+    pub fn reconcile_present(
+        &self,
+        all_local_refs: Vec<String>,
+        now_ms: i64,
+    ) -> Result<u64, PhoneError> {
+        Ok(self.inner.reconcile_present(&all_local_refs, now_ms)?)
+    }
+
+    /// The originals deleted from the phone that the server holds, oldest deletion first; `after`
+    /// is the `next` of the page before, and `limit` is held between 1 and 500.
+    pub fn deleted_on_phone(
+        &self,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<DeletedPage, PhoneError> {
+        Ok(self.inner.deleted_on_phone(after.as_deref(), limit)?.into())
+    }
+
+    /// Forget these assets after the shell acted on them (it removed the server's copy, or the
+    /// person chose to keep it). Returns how many resources.
+    pub fn forget(&self, local_refs: Vec<String>) -> Result<u64, PhoneError> {
+        Ok(self.inner.forget(&local_refs)?)
+    }
+
+    /// The resources that failed to export or upload and why, by asset reference; `after` is the
+    /// `next` of the page before and `limit` is held between 1 and 500.
+    pub fn failures(&self, after: Option<String>, limit: u32) -> Result<FailurePage, PhoneError> {
+        Ok(self.inner.failures(after.as_deref(), limit)?.into())
+    }
+
+    /// The local counts of this device's backup (`failed` counts the uploads that failed and the
+    /// resources the shell could not export).
+    pub fn status(&self) -> Result<BackupStatus, PhoneError> {
+        let counts = self.inner.counts()?;
+        Ok(BackupStatus {
+            backed_up: counts.backed_up,
+            waiting: counts.waiting,
+            failed: counts.failed,
+        })
+    }
+
+    /// Report this device to the server after a run; the counts come from the store.
+    pub async fn report_device(
+        &self,
+        info: DeviceInfo,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DeviceStatus, PhoneError> {
+        let report = DeviceReport {
+            name: info.name,
+            platform: info.platform.into(),
+            os_version: info.os_version,
+            app_version: info.app_version,
+            backed_up: 0,
+            waiting: 0,
+            failed: 0,
+            last_backup_at: info.last_backup_at,
+            last_error: info.last_error,
+            settings: info
+                .settings
+                .into_iter()
+                .map(|(k, v)| (k, v.into()))
+                .collect(),
+        };
+        Ok(self.inner.report(report, &cancel.inner).await?.into())
+    }
+}

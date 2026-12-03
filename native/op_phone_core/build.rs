@@ -21,6 +21,8 @@ const MODELS: &[&str] = &[
     "TitleRequests",
     "TitleDraftItem",
     "TitleDraftAnswer",
+    "PhotoDetail",
+    "LibraryOpResponse",
 ];
 const LINES: &[&str] = &[
     "PhotoV2Line",
