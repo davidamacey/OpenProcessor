@@ -33,6 +33,7 @@ import confirm_views
 import exclusions_views
 import export_views
 import identity_text_views
+import locked_views
 import memories_views
 import people_settings_views
 import phone_views
@@ -1371,6 +1372,7 @@ def all_views() -> list[View]:
         + admin_views.build()
         + phone_views.build()
         + sharing_views.build()
+        + locked_views.build()
         + account_views.build()
     )
 
