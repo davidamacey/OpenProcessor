@@ -617,8 +617,8 @@ def read_world(people_world):
     conn.execute(
         'INSERT INTO share_contributions (share_key, photo_key, project_id, guest_name) '
         "SELECT s.share_key, p.photo_key, s.project_id, 'g' FROM album_shares s CROSS JOIN LATERAL "
-        '(SELECT photo_key FROM photos WHERE project_id = %s LIMIT 5) p',
-        (owner.project,),
+        '(SELECT photo_key FROM photos WHERE project_id = %s LIMIT 5) p WHERE s.project_id = %s',
+        (owner.project, owner.project),
     )
     conn.execute(
         "WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, 'album' "
