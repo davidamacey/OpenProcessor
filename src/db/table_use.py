@@ -585,6 +585,81 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the feed, which resets a checkpoint below the floor (lane L-SF)',
         'chapter 16',
     ),
+    'album_shares': (
+        'the album share routes (lane L-AL); the erasure of its album removes it',
+        'the share dialog, the shared-with-me list and every share read (lanes L-AL, L-SV, L-SG)',
+        'chapter 15',
+    ),
+    'share_grants': (
+        'the share grant routes (lane L-AL); a person who leaves (the tombstone) loses theirs (trigger of 0038)',
+        'the guard role lookup and the shared-with-me list (lanes L-SG, L-AL)',
+        'chapter 15',
+    ),
+    'share_grant_exits': (
+        'a member leaving a shared album (lane L-AL); a person who leaves (the tombstone) loses theirs',
+        'the role rule op_share_role (lanes B15, L-SG)',
+        'chapter 15',
+    ),
+    'share_links': (
+        'the link routes (lane L-SL); the link sweep deletes the long expired (lane L-SL)',
+        'the link gate and view, the link lists (lanes L-SG, L-SV, L-SL)',
+        'chapter 15',
+    ),
+    'share_link_photos': (
+        'the link routes (lane L-SL); the erasure of a photo removes its rows (lane L-SL)',
+        'the photos of a link (lane L-SV)',
+        'chapter 15',
+    ),
+    'share_link_sessions': (
+        'the link gate (lane L-SG)',
+        'the link guard at every request (lane L-SG); the sweep deletes the expired (lane L-SL)',
+        'chapter 15',
+    ),
+    'share_activity': (
+        'the comment and like routes (lane L-AC); the erasure of a photo removes its rows',
+        'the activity routes and the activity page (lane L-AC)',
+        'chapter 15',
+    ),
+    'share_contributions': (
+        'the guest upload and the contributor upload (lane L-GU); the erasure of a photo removes its rows',
+        'the contributions of an album and the uploads of a link (lanes L-GU, L-SV)',
+        'chapter 15',
+    ),
+    'partner_shares': (
+        'the partner routes (lane L-PA); a person who leaves (the tombstone) loses theirs',
+        'the partner library read and the shared-with-me list (lanes L-SV, L-PA)',
+        'chapter 15',
+    ),
+    'person_links': (
+        'the shared-people routes (lane L-SP); the erasure of the person removes its rows',
+        'the shared-people routes (lane L-SP)',
+        'chapter 15',
+    ),
+    'person_share_optouts': (
+        'the shared-people routes (lane L-SP); the erasure of the person removes its row',
+        'the shared-people proposals (lane L-SP)',
+        'chapter 15',
+    ),
+    'user_groups': (
+        'the group routes (lane L-UG); a person who leaves (the tombstone) loses theirs',
+        'the group routes and the share dialog (lanes L-UG, L-AL)',
+        'chapter 15',
+    ),
+    'user_group_members': (
+        'the group routes (lane L-UG); a person who leaves (the tombstone) loses theirs',
+        'the group routes and the role rule (lanes L-UG, L-SG)',
+        'chapter 15',
+    ),
+    'notification_outbox': (
+        'every event that mails a person (lanes L-AL, L-AC, L-PA, L-EM); a person who leaves (the tombstone) loses theirs',
+        'the outbox tick (lane L-EM)',
+        'chapter 15',
+    ),
+    'notification_prefs': (
+        'the notification routes (lane L-EM); a person who leaves (the tombstone) loses theirs',
+        'the outbox tick and the unsubscribe route (lane L-EM)',
+        'chapter 15',
+    ),
     'users': (
         'the setup, sign-in and admin routes (lanes L-AU, L-ADM); the upgrade makes the owner row',
         'every sign-in, the admin list and the binding of a transaction (lanes L-AU, L-ADM, B13)',
