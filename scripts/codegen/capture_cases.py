@@ -695,6 +695,24 @@ def _projection_cases() -> list[tuple[str, dict[str, Any]]]:
     ]
 
 
+def _content_identifier_cases() -> list[tuple[str, dict[str, Any]]]:
+    """Apple's ContentIdentifier: the still's maker note (``Apple``) and the clip's ``Keys`` atom, trimmed;
+    a blank one is none; the family 0 names ExifTool documents it under are not keys of a ``-G1`` read."""
+    still, clip = 'Apple:ContentIdentifier', 'Keys:ContentIdentifier'
+    return [
+        ('content_identifier_still', {MAKE: 'Apple', still: 'BA805365-EABD-55AE-9F2B-0C7138119465'}),
+        ('content_identifier_clip', {MAKE: 'Apple', clip: 'BA805365-EABD-55AE-9F2B-0C7138119465'}),
+        ('content_identifier_padded', {MAKE: 'Apple', still: ' A-1 '}),
+        ('content_identifier_still_beats_clip', {MAKE: 'Apple', still: 'A-1', clip: 'B-2'}),
+        ('content_identifier_blank_falls_through', {MAKE: 'Apple', still: '  ', clip: 'B-2'}),
+        ('content_identifier_blank', {MAKE: 'Apple', still: '  '}),
+        ('content_identifier_number', {MAKE: 'Apple', still: 12345}),
+        ('content_identifier_long', {MAKE: 'Apple', still: 'x' * 300}),
+        ('content_identifier_family_zero_names', {MAKE: 'Apple', 'MakerNotes:ContentIdentifier': 'A-1', 'QuickTime:ContentIdentifier': 'B-2'}),
+        ('content_identifier_alone', {still: 'A-1'}),
+    ]  # fmt: skip
+
+
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
     cases: list[tuple[str, dict[str, Any]]] = [
         *_status_cases(),
@@ -711,6 +729,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_container_cases(),
         *_region_cases(),
         *_projection_cases(),
+        *_content_identifier_cases(),
         *((f'rawfile_{name}', tags) for name, tags in RAW_FILE_TAGS.items()),
     ]
     names = [name for name, _ in cases]

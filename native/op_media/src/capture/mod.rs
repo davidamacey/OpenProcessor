@@ -28,7 +28,7 @@ pub use regions::{FaceRegion, REGION_FLAG_TAGS, REGION_TAGS, RegionSource};
 pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_candidates};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
-pub const PARSER_VERSION: &str = "capture@4";
+pub const PARSER_VERSION: &str = "capture@5";
 
 /// The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 /// specification calls BodySerialNumber; ExifTool names it `SerialNumber`, see
@@ -63,9 +63,14 @@ pub const PROJECTION_TAG: &str = "XMP-GPano:ProjectionType";
 const HIERARCHY_TAG: &str = "XMP-lr:HierarchicalSubject";
 const MAKE_TAGS: [&str; 2] = ["IFD0:Make", "Keys:Make"];
 const MODEL_TAGS: [&str; 2] = ["IFD0:Model", "Keys:Model"];
+/// The Apple content identifier that pairs a Live Photo's still with its clip: the still's Apple
+/// maker note tag 0x0011 (<https://exiftool.org/TagNames/Apple.html>, printed under the family 1
+/// group `Apple`) and the clip's `com.apple.quicktime.content.identifier` key
+/// (<https://exiftool.org/TagNames/QuickTime.html>, group `Keys`).
+const CONTENT_ID_TAGS: [&str; 2] = ["Apple:ContentIdentifier", "Keys:ContentIdentifier"];
 
 /// The tags a read asks ExifTool for, in the keys `-G1` prints them under.
-pub const EXIFTOOL_TAGS: [&str; 58] = [
+pub const EXIFTOOL_TAGS: [&str; 60] = [
     "ExifIFD:DateTimeOriginal",
     "ExifIFD:OffsetTimeOriginal",
     "ExifIFD:SubSecTimeOriginal",
@@ -124,14 +129,16 @@ pub const EXIFTOOL_TAGS: [&str; 58] = [
     "XMP-mwg-rs:RegionType",
     "XMP-MP:RegionPersonDisplayName",
     PROJECTION_TAG,
+    "Apple:ContentIdentifier",
+    "Keys:ContentIdentifier",
 ];
 
 /// Set by ExifTool when it reports an error for the file itself (unreadable or corrupt).
 pub const FILE_ERROR_KEY: &str = "ExifTool:Error";
 
 /// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const READ_TAGS: [&str; 59] = {
-    let mut tags = [FILE_ERROR_KEY; 59];
+pub const READ_TAGS: [&str; 61] = {
+    let mut tags = [FILE_ERROR_KEY; 61];
     let mut i = 0;
     while i < EXIFTOOL_TAGS.len() {
         tags[i] = EXIFTOOL_TAGS[i];
@@ -300,6 +307,8 @@ pub struct CaptureMetadata {
     pub face_regions: Vec<FaceRegion>,
     /// `equirectangular` when the file says it is a 360 photo, else `None`.
     pub projection: Option<&'static str>,
+    /// Apple's `ContentIdentifier` (a Live Photo's still and clip share it), else `None`.
+    pub content_identifier: Option<String>,
 }
 
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
@@ -338,6 +347,7 @@ fn empty(exif_status: ExifStatus) -> CaptureMetadata {
         exported_edits: None,
         face_regions: Vec::new(),
         projection: None,
+        content_identifier: None,
     }
 }
 
@@ -473,6 +483,7 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
         keywords_read: keywords(tags),
         face_regions: regions::parse_regions(tags),
         projection: projection(tags.get(PROJECTION_TAG)),
+        content_identifier: first_text(tags, &CONTENT_ID_TAGS, TEXT_MAX, false),
         ..empty(ExifStatus::Ok)
     }
 }

@@ -100,5 +100,6 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
         "exported_edits": meta.exported_edits,
         "face_regions": meta.face_regions.iter().map(region).collect::<Vec<_>>(),
         "projection": meta.projection,
+        "content_identifier": meta.content_identifier,
     })
 }

@@ -3493,7 +3493,7 @@ other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files
 (Apple pairs and extracted clips alike), else null.
 
 **360 photos.** `photo_capture.projection` is `equirectangular` when the file's `XMP-GPano:ProjectionType` says so and null for every
-other value (capture parser `capture@4`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
+other value (capture parser `capture@5`; Python and the front read it the same, held by `contracts/json/capture_cases.json`). It is
 served as `PhotoTile.panorama` and `PhotoDetail.panorama`. The viewer opens such a photo as a sphere (Photo Sphere Viewer 5.15.1)
 from the served preview, and shows the flat picture when it cannot be loaded as a sphere.
 
