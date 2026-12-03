@@ -107,3 +107,10 @@ extension PhotoKitLibrary: LibraryHistory {
     try NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: true)
   }
 }
+
+/// Stub mode's library never changes: every pass after the first reads no change.
+extension StubLibrary: LibraryHistory {
+  func currentToken() throws -> Data { Data("stub".utf8) }
+
+  func changes(since token: Data) throws -> LibraryChanges { LibraryChanges(token: token) }
+}

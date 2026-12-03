@@ -35,6 +35,7 @@ struct BackupParts {
   let settings: DeviceSettings
   let uploader: any Uploader
   let describeQueue: DescribeQueue
+  let scopeStore: ScopeStore
   let device: DeviceFacts
   var clock: @Sendable () -> Date = { Date() }
   var lowPower: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -59,7 +60,10 @@ final class BackupController {
   private(set) var phase: Phase = .idle
   private(set) var status: BackupStatus?
   private(set) var lastFinished: Date?
-  var scope: BackupScope = .everything
+  private(set) var scope: BackupScope
+  /// The first page of resources that keep failing, and the cursor of the next.
+  private(set) var failures: [BackupFailure] = []
+  private(set) var moreFailures: String?
 
   let parts: BackupParts
   /// Which asset each reference stands for, from this pass's listings (the core keeps only references).
@@ -73,6 +77,20 @@ final class BackupController {
   init(parts: BackupParts) {
     self.parts = parts
     access = parts.scanner.reader.access()
+    scope = parts.scopeStore.load()
+  }
+
+  /// The person chose what to back up; the next pass lists the whole new scope.
+  func choose(_ scope: BackupScope) {
+    guard scope != self.scope else { return }
+    self.scope = scope
+    parts.scopeStore.save(scope)
+    parts.history.forget()
+  }
+
+  /// The person's albums, for the picker.
+  func albums() async -> [LibraryAlbum] {
+    await parts.scanner.albums()
   }
 
   /// Asks for full access; limited access backs up only the photos the person chose.
@@ -123,9 +141,23 @@ final class BackupController {
     progress?(share)
   }
 
+  /// Reads the core's counts and the first page of failures.
   func refreshStatus() {
     status = try? parts.backup.status()
+    let page = try? parts.backup.failures(after: nil, limit: Self.failurePage)
+    failures = page?.items ?? []
+    moreFailures = page?.next
   }
+
+  func loadMoreFailures() {
+    guard let next = moreFailures, let page = try? parts.backup.failures(after: next, limit: Self.failurePage) else {
+      return
+    }
+    failures += page.items
+    moreFailures = page.next
+  }
+
+  static let failurePage: UInt32 = 50
 
   // MARK: Listing
 

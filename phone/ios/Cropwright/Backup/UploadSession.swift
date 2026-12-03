@@ -252,3 +252,26 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     _ = try? ledger.failed(key, now: now, error: error?.localizedDescription ?? "no answer")
   }
 }
+
+/// Stub mode's uploads: the stubbed server takes each file at once, through the same ledger.
+struct StubUploader: Uploader {
+  let ledger: any UploadLedger
+  let exporter: ResourceExporter
+  let onAccepted: @Sendable (ResourceKey) -> Void
+
+  func inFlight() async -> Set<ResourceKey> { [] }
+
+  func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
+    try ledger.started(key)
+    let answer = try ledger.answered(
+      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "ingested")], body: Data(),
+      now: Int64(Date().timeIntervalSince1970))
+    if case .accepted = answer { onAccepted(key) }
+    exporter.remove(key)
+  }
+}
+
+/// A path that never changes (stub mode).
+struct FixedPath: NetworkWatch {
+  let current: PathSnapshot
+}

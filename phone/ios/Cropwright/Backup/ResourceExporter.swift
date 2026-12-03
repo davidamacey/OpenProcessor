@@ -162,3 +162,10 @@ extension PhotoKitLibrary: ResourceWriter {
     }
   }
 }
+
+/// Stub mode writes a few bytes per resource, different for each.
+extension StubLibrary: ResourceWriter {
+  func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
+    try Data((identifier + "/" + kind.word).utf8).write(to: file)
+  }
+}

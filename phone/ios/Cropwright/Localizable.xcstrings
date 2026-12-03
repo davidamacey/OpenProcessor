@@ -57,6 +57,39 @@
         }
       }
     },
+    "Albums chosen: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Albums chosen: %lld"
+          }
+        }
+      }
+    },
+    "Allow access": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access"
+          }
+        }
+      }
+    },
+    "Allow access to your photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access to your photos"
+          }
+        }
+      }
+    },
     "Allow cellular data": {
       "extractionState": "manual",
       "localizations": {
@@ -68,6 +101,28 @@
         }
       }
     },
+    "All photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All photos"
+          }
+        }
+      }
+    },
+    "Backed up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up"
+          }
+        }
+      }
+    },
     "Backed-up photos older than this are offered for removal from this iPhone.": {
       "extractionState": "manual",
       "localizations": {
@@ -75,6 +130,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Backed-up photos older than this are offered for removal from this iPhone."
+          }
+        }
+      }
+    },
+    "Backing up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up"
           }
         }
       }
@@ -101,6 +167,17 @@
         }
       }
     },
+    "Back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up"
+          }
+        }
+      }
+    },
     "Back up into": {
       "extractionState": "manual",
       "localizations": {
@@ -108,6 +185,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Back up into"
+          }
+        }
+      }
+    },
+    "Back up now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up now"
+          }
+        }
+      }
+    },
+    "Backup stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup stopped"
           }
         }
       }
@@ -222,6 +321,17 @@
         }
       }
     },
+    "Choose what to back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose what to back up"
+          }
+        }
+      }
+    },
     "Connect": {
       "extractionState": "manual",
       "localizations": {
@@ -251,6 +361,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create a library on the server's web page, then check again."
+          }
+        }
+      }
+    },
+    "Cropwright backs up your photos and videos, unchanged, to your own server.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cropwright backs up your photos and videos, unchanged, to your own server."
+          }
+        }
+      }
+    },
+    "Cropwright can read only the photos you chose. Allow full access in Settings to back up all of them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cropwright can read only the photos you chose. Allow full access in Settings to back up all of them."
           }
         }
       }
@@ -321,6 +453,17 @@
         }
       }
     },
+    "Failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        }
+      }
+    },
     "Finding your libraries": {
       "extractionState": "manual",
       "localizations": {
@@ -343,6 +486,17 @@
         }
       }
     },
+    "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once."
+          }
+        }
+      }
+    },
     "Library": {
       "extractionState": "manual",
       "localizations": {
@@ -350,6 +504,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Library"
+          }
+        }
+      }
+    },
+    "New photos and videos on this iPhone are backed up as they arrive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New photos and videos on this iPhone are backed up as they arrive."
+          }
+        }
+      }
+    },
+    "New photos are backed up as they arrive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New photos are backed up as they arrive."
           }
         }
       }
@@ -376,6 +552,39 @@
         }
       }
     },
+    "Not backed up yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not backed up yet"
+          }
+        }
+      }
+    },
+    "Nothing to back up yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to back up yet"
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
     "Photos": {
       "extractionState": "manual",
       "localizations": {
@@ -394,6 +603,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Picture cache"
+          }
+        }
+      }
+    },
+    "Reading this iPhone's photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading this iPhone's photos"
           }
         }
       }
@@ -449,6 +669,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
           }
         }
       }
@@ -552,6 +783,28 @@
         }
       }
     },
+    "The server could not be reached. It is tried again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not be reached. It is tried again later."
+          }
+        }
+      }
+    },
+    "The server could not take the file. It is tried again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not take the file. It is tried again later."
+          }
+        }
+      }
+    },
     "The server did not answer with HTTP.": {
       "extractionState": "manual",
       "localizations": {
@@ -625,6 +878,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This iPhone"
+          }
+        }
+      }
+    },
+    "This iPhone has no albums of its own.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone has no albums of its own."
           }
         }
       }
@@ -728,6 +992,17 @@
         }
       }
     },
+    "Waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting"
+          }
+        }
+      }
+    },
     "Waiting for you to sign in": {
       "extractionState": "manual",
       "localizations": {
@@ -735,6 +1010,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waiting for you to sign in"
+          }
+        }
+      }
+    },
+    "What to back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What to back up"
           }
         }
       }

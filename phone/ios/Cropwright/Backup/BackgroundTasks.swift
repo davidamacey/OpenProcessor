@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import Observation
 @preconcurrency import OPPhoneCore
 import UIKit
 
@@ -140,22 +141,24 @@ final class BackUpNow {
 }
 
 /// Holds the backup of the library the app is connected to, for the screens and for the system's calls
-/// that arrive with no screen open (the background session's events, the background tasks).
+/// that arrive with no screen open (the background session's events, the background tasks). In stub
+/// mode the library, the uploads and the path are stand-ins and nothing is scheduled with the system.
 @MainActor
+@Observable
 final class BackupCenter {
   static let shared = BackupCenter()
 
   private(set) var controller: BackupController?
-  private var session: UploadSession?
-  private var attached: ObjectIdentifier?
-  private var eventsFinished: (() -> Void)?
-  private lazy var path = PathWatch()
-  private var foreground: (any NSObjectProtocol)?
+  @ObservationIgnored private var session: UploadSession?
+  @ObservationIgnored private var attached: ObjectIdentifier?
+  @ObservationIgnored private var eventsFinished: (() -> Void)?
+  @ObservationIgnored private let path = PathWatch()
+  @ObservationIgnored private var foreground: (any NSObjectProtocol)?
 
   /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
   /// for its uploads), opened after registering, closed at sign-out.
   func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
-    guard let core, let library, environment.stub == nil else {
+    guard let core, let library else {
       session?.cancelAll()
       session = nil
       controller = nil
@@ -164,30 +167,46 @@ final class BackupCenter {
     }
     guard attached != ObjectIdentifier(core) else { return }
     session?.cancelAll()
+    session = nil
     let backup = core.backup()
-    let reader = PhotoKitLibrary()
     let data = environment.paths.data(for: library)
+    let describeQueue = DescribeQueue(folder: data)
+    let reader: any LibraryReader & LibraryHistory & ResourceWriter
+    if let stub = environment.stub {
+      reader = StubLibrary(stub: stub, arguments: ProcessInfo.processInfo.arguments)
+    } else {
+      reader = PhotoKitLibrary()
+    }
     let exporter = ResourceExporter(
       writer: reader,
       folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
         .appendingPathComponent(library, isDirectory: true))
-    let describeQueue = DescribeQueue(folder: data)
-    let session = UploadSession(
-      ledger: CoreLedger(backup: backup), exporter: exporter,
-      onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } },
-      onAccepted: { describeQueue.add($0.localRef) })
-    session.connect()
+    let uploader: any Uploader
+    let network: any NetworkWatch
+    if environment.stub != nil {
+      uploader = StubUploader(
+        ledger: CoreLedger(backup: backup), exporter: exporter, onAccepted: { describeQueue.add($0.localRef) })
+      network = FixedPath(current: PathSnapshot(satisfied: true, constrained: false, expensive: false))
+    } else {
+      let session = UploadSession(
+        ledger: CoreLedger(backup: backup), exporter: exporter,
+        onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } },
+        onAccepted: { describeQueue.add($0.localRef) })
+      session.connect()
+      self.session = session
+      uploader = session
+      network = path
+    }
     controller = BackupController(
       parts: BackupParts(
-        backup: backup, scanner: LibraryScanner(reader: reader),
-        history: ChangeHistory(history: reader, folder: data), exporter: exporter, network: path,
-        settings: settings, uploader: session, describeQueue: describeQueue,
+        backup: backup, scanner: LibraryScanner(reader: reader), history: ChangeHistory(history: reader, folder: data),
+        exporter: exporter, network: network, settings: settings, uploader: uploader, describeQueue: describeQueue,
+        scopeStore: ScopeStore(folder: data),
         device: DeviceFacts(
           name: environment.deviceName, osVersion: environment.osVersion, appVersion: environment.appVersion)))
-    self.session = session
     attached = ObjectIdentifier(core)
     watchForeground()
-    BackgroundScheduler.schedule()
+    if environment.stub == nil { BackgroundScheduler.schedule() }
   }
 
   /// The system relaunched or woke the app for the upload session's events; `completion` is called on

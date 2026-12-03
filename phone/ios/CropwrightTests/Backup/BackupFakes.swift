@@ -59,6 +59,16 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
 
   func allIdentifiers() -> [String] { state.withLock { $0.assets.map(\.identifier) } }
 
+  func albums() -> [LibraryAlbum] {
+    state.withLock { state in
+      state.albums.keys.sorted().map { LibraryAlbum(id: $0, title: $0, count: state.albums[$0]?.count ?? 0) }
+    }
+  }
+
+  func putInAlbum(_ album: String, _ identifiers: Set<String>) {
+    state.withLock { $0.albums[album, default: []].formUnion(identifiers) }
+  }
+
   func details(of identifiers: [String]) -> [AssetDetails] {
     state.withLock { state in
       state.assets.filter { identifiers.contains($0.identifier) }.map { asset in
@@ -232,7 +242,7 @@ final class BackupRig {
       parts: BackupParts(
         backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history, exporter: exporter,
         network: path, settings: DeviceSettings(defaults: defaults), uploader: uploader,
-        describeQueue: describeQueue,
+        describeQueue: describeQueue, scopeStore: ScopeStore(folder: stub.folder.appendingPathComponent("data")),
         device: DeviceFacts(name: "Test iPhone", osVersion: "18.0", appVersion: "0.1.0"),
         lowPower: { [lowPower] in lowPower.isOn }))
   }
