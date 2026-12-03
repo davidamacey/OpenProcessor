@@ -39,6 +39,9 @@
 #   restore_script_fail present -> `compose run ... scripts.backup.restore` exits 1
 #   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
+#   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
+#                       (without it: `<name>: kept`)
+#   service_keys_fail   present -> `compose run ... scripts.admin.service_keys` exits 1
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
 # Writes mutations.log: every state-changing call, whether allowed or not.
@@ -295,6 +298,11 @@ JSON
             if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
+                if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi
+                what=kept; [[ -e "${state}/service_keys_made" ]] && what=made
+                printf 'detection-worker: %s\nvlm-worker: %s\n' "$what" "$what"
+            fi
             ;;
         stop)
             refuse compose stop
