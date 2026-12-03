@@ -70,6 +70,12 @@ describe('the Exclude entries', () => {
     ]);
   });
 
+  it('the person item says how it differs from hiding the person', () => {
+    expect(excludePersonItems(person)[0]!.hint).toBe(
+      'Keeps this person out of your views, memories and projects. Your files are never changed.',
+    );
+  });
+
   it('are the fillers of the person and class mount points', () => {
     expect(SLOTS['person.menu']).toContain(excludePersonItems);
     expect(SLOTS['class.chip.menu']).toContain(excludeClassItems);

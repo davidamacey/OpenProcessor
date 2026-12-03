@@ -22,6 +22,7 @@ export function excludePersonItems(person: Person): MenuItem[] {
       id: 'exclude',
       label: 'Exclude…',
       icon: 'ban',
+      hint: 'Keeps this person out of your views, memories and projects. Your files are never changed.',
       href: libraryHref(newRulePath('person', person.person_id)),
       testid: 'person-menu-exclude',
     },

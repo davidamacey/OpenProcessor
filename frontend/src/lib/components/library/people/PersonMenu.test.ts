@@ -43,9 +43,18 @@ function open(over: Partial<Person> = {}) {
   host.querySelector<HTMLButtonElement>('[data-testid=person-menu]')!.click();
   flushSync();
   return [...document.querySelectorAll('[role=menuitem]')].map((e) =>
-    e.textContent?.trim(),
+    (
+      document.getElementById(e.getAttribute('aria-labelledby') ?? '') ?? e
+    ).textContent?.trim(),
   );
 }
+
+const hintOf = (testid: string): string | undefined => {
+  const item = document.querySelector(`[data-testid=${testid}]`)!;
+  return document
+    .getElementById(item.getAttribute('aria-describedby') ?? '')
+    ?.textContent?.trim();
+};
 
 describe('PersonMenu', () => {
   it('offers rename, hide and forget, and nothing else while the person.menu slot is empty', () => {
@@ -70,5 +79,17 @@ describe('PersonMenu', () => {
       'More about Ana',
       'Forget this person',
     ]);
+  });
+
+  it('says what Hide from people does, so it is not mistaken for Exclude', () => {
+    open();
+    expect(hintOf('person-menu-hide')).toBe(
+      'Keeps this person off the People page. Their photos stay in your library.',
+    );
+  });
+
+  it('says what Show in people does for a hidden person', () => {
+    open({ hidden: true });
+    expect(hintOf('person-menu-hide')).toBe('Puts this person back on the People page.');
   });
 });
