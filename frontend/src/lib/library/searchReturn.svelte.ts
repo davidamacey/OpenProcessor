@@ -1,6 +1,7 @@
 /**
- * The search results' half of "the grid returns to the photo when the viewer closes"
- * (`$lib/library/gridAnchor`). The results are one scrolling list read page by page, so the photo
+ * The half of "the grid returns to the photo when the viewer closes" (`$lib/library/gridAnchor`)
+ * for a plain scrolling list: the search results and a person's faces. The list is read page by
+ * page, so the photo
  * the viewer was left on may be on a page not read yet: it reads on until the photo is in the list
  * (bounded by the list's own end), then scrolls to it.
  *
@@ -16,7 +17,7 @@ import {
 } from '$lib/library/gridAnchor';
 import { libraryPathOf } from '$lib/library/libraryUrl';
 
-/** The month a searched photo is recorded under: the results have no months. */
+/** The month a photo of a plain list is recorded under: such a list has no months. */
 export const SEARCH_SCOPE = 'search';
 /** Frames to wait for a loaded tile to be laid out before giving up. */
 const LAYOUT_FRAMES = 30;
@@ -65,13 +66,15 @@ export class SearchReturn {
   }
 
   /**
-   * Scrolls to the photo the viewer was left on, once, when there is one to go back to. `has`,
-   * `hasMore` and `loadMore` read the results as they are now.
+   * Scrolls to the photo the viewer was left on, once, when there is one to go back to, then hands
+   * its tile to `onTile` (a list that puts the focus back on it). `has`, `hasMore` and `loadMore`
+   * read the list as it is now.
    */
   async settle(
     has: (imageId: string) => boolean,
     hasMore: () => boolean,
     loadMore: () => Promise<void>,
+    onTile?: (tile: HTMLElement) => void,
   ): Promise<void> {
     const anchor = this.#pending;
     this.#pending = null;
@@ -92,6 +95,7 @@ export class SearchReturn {
           { top: t.top, height: t.height },
           anchor.offset,
         );
+        onTile?.(tile);
         return;
       }
       await nextFrame();

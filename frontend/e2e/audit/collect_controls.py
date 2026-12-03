@@ -554,7 +554,11 @@ class PageLog:
 
     `refusals` are the statuses the view's stub answers on purpose (a served refusal the screen
     words for the person); a response with one of them is kept in `refused_requests`, not
-    `failed_requests`. Any other status is still a failure."""
+    `failed_requests`. Any other status is still a failure.
+
+    A press that opens another screen makes that screen's reads, which the view's stub does not
+    serve, answer 501 as well. `park_gaps` moves those out of `stub_gaps` into `left_screen_gaps`:
+    they say nothing about the view's own reads, which stay fail-closed in `stub_gaps`."""
 
     def __init__(self, page: Any, refusals: tuple[int, ...] = ()) -> None:
         self.console_errors: list[str] = []
@@ -562,6 +566,7 @@ class PageLog:
         self.refusals = refusals
         self.refused_requests: list[str] = []
         self.stub_gaps: list[str] = []
+        self.left_screen_gaps: list[str] = []
         self.blocked_writes: list[str] = []  # writes the live write guard refused (live mode)
         self.open_ms: dict[str, int] = {}  # where opening the page took its time (live mode)
         self.stub: Any = None
@@ -590,6 +595,14 @@ class PageLog:
             self.refused_requests.append(line)
         elif response.status >= 400:
             self.failed_requests.append(line)
+
+    def park_gaps(self, since: int) -> list[str]:
+        """Moves the stub gaps recorded from position `since` on (the reads of a screen a press
+        opened) to `left_screen_gaps`; returns them."""
+        parked = self.stub_gaps[since:]
+        del self.stub_gaps[since:]
+        self.left_screen_gaps += parked
+        return parked
 
     def _stub_raised(self, response: Any) -> bool:
         if response.status < 500 or self.stub is None:
@@ -934,12 +947,14 @@ class Session:
         self.stub: Any = None
         self.log: Any = None
         self.stub_gaps: list[str] = []  # of the pages this session has already closed
+        self.left_screen_gaps: list[str] = []
 
     def reopen(self) -> None:
         """Open the state on a fresh page; one retry, since a busy server sometimes drops a first
         navigation and that must not cost a whole view its results."""
         if self.log is not None:
             self.stub_gaps += self.log.stub_gaps
+            self.left_screen_gaps += self.log.left_screen_gaps
         for attempt in range(OPEN_ATTEMPTS):
             try:
                 self._open()
@@ -1028,6 +1043,9 @@ def _audit_one(
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
         entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
+        entry['left_screen_gaps'] = sorted(
+            set(session.left_screen_gaps + session.log.left_screen_gaps)
+        )
     except (PlaywrightError, AssertionError) as exc:
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:

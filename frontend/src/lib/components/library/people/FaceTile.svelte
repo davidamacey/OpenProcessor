@@ -15,8 +15,10 @@
     face: FaceCard;
     selected: boolean;
     ontoggle: () => void;
+    /** The link to the face's photo is followed. */
+    onopen?: () => void;
   }
-  let { face, selected, ontoggle }: Props = $props();
+  let { face, selected, ontoggle, onopen }: Props = $props();
 
   const STATE_LABEL: Record<string, string> = {
     confirmed: 'Confirmed',
@@ -29,7 +31,12 @@
   );
 </script>
 
-<div class="group relative" data-testid="face-tile" data-face-id={face.face_id}>
+<div
+  class="group relative"
+  data-testid="face-tile"
+  data-face-id={face.face_id}
+  data-image-id={face.image_id}
+>
   <button
     type="button"
     class="block w-full rounded-control focus-visible:outline-2 focus-visible:outline-accent {selected
@@ -72,6 +79,7 @@
     class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded-full bg-black/60 text-white touch:size-9 {CHECK_SHOWN_ON_REACH}"
     aria-label="Open the photo of this face"
     title="Open the photo"
+    onclick={onopen}
   >
     <Icon name="external-link" size={14} />
   </a>

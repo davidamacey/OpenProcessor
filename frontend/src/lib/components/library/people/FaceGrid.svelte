@@ -16,12 +16,14 @@
   interface Props {
     list: CursorList<FaceCard>;
     selected: SvelteSet<string>;
+    /** The link to a face's photo is followed (a list that returns to the face it opened). */
+    onopen?: (face: FaceCard) => void;
     /** Shown when the list is read and has no faces. */
     empty: Snippet;
     /** Where the grid is, for the failure's title ("Faces did not load"). */
     failedTitle: string;
   }
-  let { list, selected, empty, failedTitle }: Props = $props();
+  let { list, selected, onopen, empty, failedTitle }: Props = $props();
 
   function toggle(id: string): void {
     if (selected.has(id)) selected.delete(id);
@@ -53,6 +55,7 @@
           {face}
           selected={selected.has(face.face_id)}
           ontoggle={() => toggle(face.face_id)}
+          onopen={onopen && (() => onopen(face))}
         />
       </li>
     {/each}
