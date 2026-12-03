@@ -1,0 +1,91 @@
+package io.github.davidamacey.cropwright.backup
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.preferencesDataStore
+import io.github.davidamacey.cropwright.CropwrightApp
+import io.github.davidamacey.cropwright.core.CoreConfig
+import io.github.davidamacey.cropwright.core.CoreInterface
+import io.github.davidamacey.cropwright.support.SecretAccount
+import io.github.davidamacey.cropwright.ui.root.AppEnvironment
+import java.io.File
+
+// One DataStore per file for the whole process (the delegate is the documented way to hold that rule).
+private val Context.backupStore by preferencesDataStore(name = "backup")
+
+/**
+ * Builds the backup run from what the app already holds. The periodic worker has no screen to hand it the core,
+ * so it opens the core of the stored library itself; the Backup screen passes the one it has.
+ */
+object BackupServices {
+  // The keys AppModel stores the connection under (its private `Stored`).
+  private const val SERVER = "server_url"
+  private const val LIBRARY = "library_slug"
+
+  fun folders(context: Context) = BackupFolders(context.backupStore)
+
+  /** The run for the worker: opens the stored library's core, or `null` when this phone is not signed in. */
+  suspend fun controller(app: CropwrightApp): BackupController? {
+    val env = app.live.environment
+    val library = env.stored.get(LIBRARY) ?: return null
+    val server = env.stored.get(SERVER) ?: return null
+    val key = env.secrets.read(SecretAccount.DEVICE_KEY) ?: return null
+    val deviceId = env.secrets.read(SecretAccount.DEVICE_ID) ?: return null
+    val config =
+      CoreConfig(
+        dataDir = env.paths.data(library).path,
+        cacheDir = env.paths.cache(library).path,
+        serverUrl = server,
+        library = library,
+        deviceId = deviceId,
+        credential = key,
+        cacheCapBytes = env.settings.current().capBytes,
+      )
+    val core = env.openCore(config)
+    return build(app, env, core, library)
+  }
+
+  fun build(
+    context: Context,
+    env: AppEnvironment,
+    core: CoreInterface,
+    library: String,
+  ): BackupController {
+    val media = MediaStoreLibrary(context)
+    val backup = core.backup()
+    return BackupController(
+      core = backup,
+      scanner =
+        MediaScanner(
+          media,
+          Generations(File(env.paths.data(library), "scan/generations.json")),
+          backup,
+          env.io,
+        ),
+      reader =
+        ResourceReader(
+          media,
+          MediaStoreOpener(context.contentResolver),
+          File(env.paths.cache(library), "exports"),
+          env.io,
+        ),
+      access = { access(context) },
+      folders = { folders(context).current() },
+      network = { UploadNetwork.of(env.settings.current()) },
+      probe = ConnectivityProbe(context),
+      newCancel = env.newCancel,
+      clock = { System.currentTimeMillis() / MILLIS },
+      io = env.io,
+    )
+  }
+
+  /** The access, asked of the system now (never kept). */
+  fun access(context: Context): BackupAccess =
+    MediaPermissions.access(Build.VERSION.SDK_INT) {
+      ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+  private const val MILLIS = 1000L
+}
