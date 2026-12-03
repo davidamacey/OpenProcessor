@@ -14,6 +14,7 @@ from scripts.bench import _eval_rows_library as library_rows, _eval_wire_ch9 as 
 from scripts.bench._eval_api import group_people, ingest, refuse
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import read_manifest
+from scripts.library._import_common import Report, UploadError
 
 
 if TYPE_CHECKING:
@@ -27,7 +28,7 @@ FACE_SAME_IOU = 0.5
 NEAR_WORD = 'near '  # the place line a point within 100 m adds (the point's display rule)
 IMPORT_BATCH_MAX = 500
 SOURCE_CHANGES = 10
-PHOTO_SUFFIXES = ('.jpg', '.jpeg')
+TAKEOUT_SET = 'takeout'
 LOCATION_TOLERANCE = 1e-4
 
 
@@ -145,25 +146,6 @@ def row_formats(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 # ---- the import rows (a source file read into the library)
 
 
-def import_items(
-    items: Mapping[str, Mapping[str, Any]], ids: Mapping[str, str]
-) -> list[dict[str, Any]]:
-    return [
-        {
-            'subject_kind': 'photo',
-            'source_ref': file,
-            'image_id': ids[stem(file)],
-            'taken_local': t['taken_local'],
-            'albums': t['albums'],
-            'favourite': t['favourite'],
-            'description': t['description'],
-            'latitude': t['latitude'],
-            'longitude': t['longitude'],
-        }
-        for file, t in items.items()
-    ]
-
-
 def post_batches(api: Api, kind: str, items: list[dict[str, Any]]) -> dict[str, int]:
     """Send ``items`` in batches of the route's maximum; the summed counts of the answers."""
     total = {'n_items': 0, 'written': 0, 'unchanged': 0, 'kept_person_change': 0}
@@ -201,23 +183,51 @@ def field_matches(
     return hits
 
 
+def takeout_import(run: Run, report: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One run of the product's Takeout import script over the takeout set (``scripts/library/import_takeout.py``:
+    it pairs each photo with its metadata file, uploads the photos and sends the batches). The answer is the
+    photos by image id and the items the run sent; a run that could not put every photo in stops the row."""
+    from scripts.library import import_takeout as takeout
+
+    root = takeout.library_root(run.work.under(TAKEOUT_SET))
+    if root is None:
+        refuse('the takeout set holds no Google Photos folder: run --prepare --set takeout first')
+    try:
+        photos, items, sent = takeout.import_library(
+            run.api, root, re.compile(takeout.DEFAULT_YEAR_PATTERN), report
+        )
+    except UploadError as exc:
+        refuse(str(exc))
+    if not sent or report.counts.get('ingest failed'):
+        refuse(f'the takeout import did not finish:\n{report.render()}')
+    return photos, items
+
+
 def row_imports(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    """The imported fields match the source; a second identical batch changes nothing; a source change is
-    applied; a person's change is kept against a later source change."""
-    kind = run.import_kind
-    items = read_manifest(run.work, kind)['truth']['items']
-    ids = library_rows.ingested_ids(
-        run, kind, keep=lambda f: f['path'].lower().endswith(PHOTO_SUFFIXES)
-    )
-    hits = field_matches(items, ids, run.api)
-    batch = import_items(items, ids)
-    again = post_batches(run.api, kind, batch)
+    """What the product's Takeout import brings in matches the source; a second identical run changes nothing;
+    a source change is applied; a person's change is kept against a later source change.
+
+    The row runs the import itself, twice: the first run is what is scored, so the library is empty of the
+    set's details until it ran (a row that scored first would count the fields of photos nobody imported)."""
+    if run.import_kind != TAKEOUT_SET:
+        refuse(
+            'the imports row drives the Takeout script; the Immich set is brought in by '
+            'scripts/library/import_immich.py against the seeded bench stack, which this row does not run'
+        )
+    truth = read_manifest(run.work, TAKEOUT_SET)['truth']['items']
+    photos, items = takeout_import(run, Report())
+    ids = {stem(c.relpath): image_id for image_id, p in photos.items() for c in p.copies}
+    hits = field_matches(truth, ids, run.api)
+    repeat = Report()
+    takeout_import(run, repeat)
+    changes = repeat.counts.get('sent', 0) - repeat.counts.get('already up to date', 0)
+    batch = [i for i in items if i.get('subject_kind') != 'album']
     if len(batch) < 2 * SOURCE_CHANGES and len(batch) < 4:
         refuse('the import row needs at least 4 items to try a source change and a person change')
     cut = min(SOURCE_CHANGES, len(batch) // 2)
     source, person = batch[:cut], batch[cut : 2 * cut]
     changed = [{**i, 'description': 'changed at the source'} for i in source]
-    post_batches(run.api, kind, changed)
+    post_batches(run.api, TAKEOUT_SET, changed)
     applied = sum(
         wire.photo_detail(run.api, i['image_id'])['caption'] == 'changed at the source'
         for i in source
@@ -227,12 +237,14 @@ def row_imports(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
             wire.MEDIA_TEXT,
             {'selection': {'media_ids': [i['image_id']]}, 'caption': 'a person wrote this'},
         )
-    post_batches(run.api, kind, [{**i, 'description': 'the source changed again'} for i in person])
+    post_batches(
+        run.api, TAKEOUT_SET, [{**i, 'description': 'the source changed again'} for i in person]
+    )
     kept = sum(
         wire.photo_detail(run.api, i['image_id'])['caption'] == 'a person wrote this'
         for i in person
     )
-    n, extra = len(items), {'project': run.project}
+    n, extra = len(truth), {'project': run.project}
     names = {
         'times': 'import_capture_times_match',
         'albums': 'import_albums_match',
@@ -243,7 +255,7 @@ def row_imports(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     rows = [score(bars, bar, hits[field], n, **extra) for field, bar in names.items()]
     return [
         *rows,
-        score(bars, 'import_second_run_changes', again['n_items'] - again['unchanged'], n, **extra),
+        score(bars, 'import_second_run_changes', changes, n, **extra),
         score(bars, 'import_source_change_applied', applied, len(source), **extra),
         score(bars, 'import_person_change_kept', kept, len(person), **extra),
     ]

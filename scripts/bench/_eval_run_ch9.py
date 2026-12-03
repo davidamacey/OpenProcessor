@@ -11,8 +11,9 @@ from scripts.bench._eval_api import judge
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from scripts.bench._eval_api import Api, Bar
+    from scripts.bench._eval_api import Bar
     from scripts.bench._eval_sets_ch9 import WorkTree
+    from scripts.library._import_common import ImportApi
 
 
 class UnregisteredBarError(LookupError):
@@ -28,7 +29,7 @@ class Run:
     folders set (empty: the row's default name). ``judge_verdicts`` is the vision judge's answer for the colour row.
     """
 
-    api: Api
+    api: ImportApi
     project: str
     work: WorkTree
     root: str
