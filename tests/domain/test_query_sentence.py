@@ -667,3 +667,25 @@ def test_a_camera_that_is_an_everyday_word_reads_after_on_a_or_with_a():
 def test_the_everyday_word_without_a_camera_cue_stays_a_word():
     for text in ('galaxy photos', 'Anna and a galaxy', 'the Milky Way galaxy'):
         assert 'camera:galaxy' not in [c.chip_id for c in parsed(text, _galaxy()).chips], text
+
+
+# ------------------------------------------------------------------ names do not vote for a language
+
+
+def test_a_held_proper_name_is_taken_out_of_the_text_whose_language_is_asked():
+    # "Xiaomi shots of Ben" was read as German: the two names voted
+    vocab = vocabulary(cameras=[('Xiaomi', 'Mi 11')])
+    assert qs.without_names('Xiaomi shots of Ben', vocab, CTX) == 'shots of'
+    assert qs.without_names('Anna en la playa en Italy', vocab, CTX) == 'en la playa en'
+
+
+def test_a_word_typed_without_a_capital_is_no_proper_name():
+    vocab = vocabulary()
+    assert qs.without_names('ben at the beach', vocab, CTX) == 'ben at the beach'
+    assert qs.without_names('Ben Anna', vocab, CTX) == ''
+    assert qs.without_names('Ben at the beach', vocab, CTX) == 'at the beach'
+
+
+def test_an_everyday_word_camera_and_a_keyword_are_no_proper_name():
+    vocab = vocabulary(cameras=[('SAMSUNG', 'Galaxy S21')])
+    assert qs.without_names('Galaxy Pizza Garden', vocab, CTX) == 'Galaxy Pizza Garden'

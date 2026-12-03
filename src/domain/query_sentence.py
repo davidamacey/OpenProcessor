@@ -102,6 +102,7 @@ __all__ = [
     'split',
     'warm_dates',
     'without_little_words',
+    'without_names',
 ]
 
 
@@ -152,6 +153,27 @@ def _readings(
                 out += hits[:1]
                 break
     return out
+
+
+_NAMED_KINDS: Final = frozenset({'person', 'place', 'album', 'camera'})
+
+
+def without_names(text: str, vocab: Vocabulary, ctx: Context) -> str:
+    """``text`` minus the runs that name a person, place, album or camera of the library and are typed
+    with a capital on every word: the words that vote for a language (:mod:`src.domain.query_language`).
+    A name belongs to no language of the library (``Xiaomi shots of Ben`` was read as German), while a
+    lower-case run, a keyword and an everyday word that is also a camera (``galaxy``) are ordinary words."""
+    tokens = split(text)
+    words = [t.word for t in tokens]
+    cams = camera_index(vocab.cameras, ctx.words)
+    taken = [False] * len(words)
+    for s, e in candidates(words):
+        if any(taken[s:e]) or not all(t.typed[:1].isupper() for t in tokens[s:e]):
+            continue
+        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words, ())
+        if any(r.chip_kind in _NAMED_KINDS and not r.weak for r in readings):
+            taken[s:e] = [True] * (e - s)
+    return join_words(t.typed for t, gone in zip(tokens, taken, strict=True) if not gone)
 
 
 def _phrase_dates(
