@@ -16,7 +16,7 @@ them. The kit runs once per image encoder: one project on PE, one on MobileCLIP 
     # 2. once per library: ingest, group people, build memories, make the album; then a row (or ``--row all``)
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --library
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --row book \
-        [--derived-root <the derived store folder>] [--crops <folder of crop files per print>]
+        [--derived-root <the derived store folder>]
 
     # 3. the vision check: render every page, then the judge fills judgements.json, then score
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --row vision --prepare
@@ -180,9 +180,6 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--ingest-root', help='the path of <work>/library as the API container sees it')
     ap.add_argument('--derived-root', type=Path, help='the derived store folder (the Disk bar)')
-    ap.add_argument(
-        '--crops', type=Path, help='crop files per print: <print_id>/<page_id>_<slot_id>.jpg'
-    )
     return ap
 
 

@@ -73,6 +73,9 @@ class Plan:
         None  # the texts of each page, when the file has several
     )
     image: bytes = field(default_factory=_jpeg)
+    pictures: tuple[tuple[bytes, ...], ...] | None = (
+        None  # the JPEGs drawn on each page, one per image
+    )
     real_font: bytes | None = None
     omit_xmp: str | None = None
     xmp_override: dict[str, str] = field(default_factory=dict)
@@ -132,7 +135,7 @@ def _font(pdf: Pdf, plan: Plan) -> pikepdf.Object:
     )  # fmt: skip
 
 
-def _image(pdf: Pdf, plan: Plan, icc: pikepdf.Object) -> pikepdf.Object:
+def _image(pdf: Pdf, plan: Plan, icc: pikepdf.Object, data: bytes) -> pikepdf.Object:
     space: Any = Array([Name.ICCBased, icc])
     if plan.image_space == 'device':
         space = Name.DeviceRGB
@@ -141,7 +144,7 @@ def _image(pdf: Pdf, plan: Plan, icc: pikepdf.Object) -> pikepdf.Object:
         stream.N = 3
         space = Array([Name.ICCBased, stream])
     image = pikepdf.Stream(pdf, b'')
-    image.write(plan.image, filter=plan.image_filter)
+    image.write(data, filter=plan.image_filter)
     image.Type, image.Subtype = Name.XObject, Name.Image
     image.Width, image.Height = IMAGE_PX
     image.BitsPerComponent = 8
@@ -154,12 +157,12 @@ def _image(pdf: Pdf, plan: Plan, icc: pikepdf.Object) -> pikepdf.Object:
     return pdf.make_indirect(image)
 
 
-def _content(plan: Plan, texts: tuple[str, ...]) -> bytes:
+def _content(plan: Plan, texts: tuple[str, ...], images: int = 1) -> bytes:
     w, h = plan.place_pt
     lines = ['/CS0 cs 0.9 0.9 0.9 sc 0 0 216 222 re f']
     if plan.colour_operator:
         lines.append(f'{OPERANDS[plan.colour_operator]} {plan.colour_operator}')
-    lines.append(f'q {w} 0 0 {h} 36 100 cm /Im0 Do Q')
+    lines += [f'q {w} 0 0 {h} 36 {100 - k * 2} cm /Im{k} Do Q' for k in range(images)]
     if plan.extgstate is not None:
         lines.append('/GS0 gs')
     for i, text in enumerate(texts):
@@ -174,17 +177,26 @@ def build(tmp_path: Path, plan: Plan | None = None, name: str = 'doc.pdf') -> Pa
     pdf = pikepdf.new()
     srgb = pikepdf.Stream(pdf, SRGB)
     srgb.N = 3
-    resources = Dictionary(
-        Font=Dictionary(F1=_font(pdf, plan)),
-        XObject=Dictionary(Im0=_image(pdf, plan, pdf.make_indirect(srgb))),
-        ColorSpace=Dictionary(CS0=Array([Name.ICCBased, srgb])),
-    )
-    if plan.extgstate is not None:
-        resources.ExtGState = Dictionary(GS0=Dictionary(plan.extgstate))
-    for texts in plan.pages or (plan.texts,):
+    icc = pdf.make_indirect(srgb)
+
+    def resources_of(pictures: tuple[bytes, ...]) -> Dictionary:
+        found = Dictionary(
+            Font=Dictionary(F1=_font(pdf, plan)),
+            XObject=Dictionary({f'/Im{k}': _image(pdf, plan, icc, data) for k, data in enumerate(pictures)}),
+            ColorSpace=Dictionary(CS0=Array([Name.ICCBased, srgb])),
+        )  # fmt: skip
+        if plan.extgstate is not None:
+            found.ExtGState = Dictionary(GS0=Dictionary(plan.extgstate))
+        return found
+
+    shared = resources_of((plan.image,))
+    for number, texts in enumerate(plan.pages or (plan.texts,)):
+        pictures = None if plan.pictures is None else plan.pictures[number]
         page = pdf.add_blank_page(page_size=(MEDIA[2], MEDIA[3]))
-        page.obj.Resources = resources
-        page.obj.Contents = pdf.make_stream(_content(plan, texts))
+        page.obj.Resources = shared if pictures is None else resources_of(pictures)
+        page.obj.Contents = pdf.make_stream(
+            _content(plan, texts, 1 if pictures is None else len(pictures))
+        )
         if plan.trim_box:
             page.obj.TrimBox = list(TRIM) if plan.bleed else list(MEDIA)
         page.obj.BleedBox = list(plan.bleed_box or MEDIA)
@@ -486,6 +498,12 @@ def test_rule_7_the_stream_bytes_must_equal_the_crop_file(tmp_path: Path) -> Non
     assert 'differs from other.jpg' in _messages(found, 7)[0]
 
 
+def test_rule_7_without_a_crop_file_checks_the_ppi_only(tmp_path: Path) -> None:
+    path = build(tmp_path)
+    assert pr.rule_7_images(path, [pr.ExpectedImage(None, 300.0)]) == []
+    assert 'ppi' in _messages(pr.rule_7_images(path, [pr.ExpectedImage(None, 150.0)]), 7)[0]
+
+
 def test_rule_7_the_ppi_is_pixels_over_placed_inches(tmp_path: Path) -> None:
     path = build(tmp_path, Plan(place_pt=(288.0, 144.0)))  # 4 in wide: 150 ppi
     assert pr.measured_ppis(path) == [pytest.approx(150.0)]
@@ -509,6 +527,26 @@ def test_rule_7_the_count_of_images_must_match(tmp_path: Path) -> None:
     path = build(tmp_path)
     found = pr.rule_7_images(path, [*_expected(tmp_path), *_expected(tmp_path)])
     assert '1 images placed, 2 expected' in _messages(found, 7)[0]
+
+
+def test_the_placed_pictures_are_the_images_the_pages_draw_in_drawing_order(tmp_path: Path) -> None:
+    green, red = _jpeg((10, 200, 10)), _jpeg((200, 40, 40))
+    path = build(
+        tmp_path, Plan(pages=(('a',), ('b',), ('c',)), pictures=((green, red), (), (red,)))
+    )
+    pictures = list(pr.placed_pictures(path))
+    assert [p.size for p in pictures] == [IMAGE_PX] * 3
+    assert [p.convert('RGB').getpixel((5, 5)) for p in pictures] == [
+        pytest.approx((10, 200, 10), abs=6),
+        pytest.approx((200, 40, 40), abs=6),
+        pytest.approx((200, 40, 40), abs=6),
+    ]
+
+
+def test_a_file_that_cannot_be_opened_places_no_pictures(tmp_path: Path) -> None:
+    bad = tmp_path / 'bad.pdf'
+    bad.write_bytes(b'not a pdf')
+    assert list(pr.placed_pictures(bad)) == []
 
 
 # ---------------------------------------------------------------- rule 8
