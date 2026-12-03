@@ -158,6 +158,12 @@ pub fn record_uploaded(
 ) -> Result<(), StoreError> {
     store.write(|tx| {
         uploads::set_state(tx, key, UploadState::Done)?;
+        // Its failures are over: a done upload is not in the failure list.
+        tx.execute(
+            "UPDATE uploads SET attempts = 0, last_code = NULL, last_error = NULL
+             WHERE local_ref = ?1 AND resource_kind = ?2",
+            rusqlite::params![key.local_ref, key.kind.as_str()],
+        )?;
         tx.execute(
             "UPDATE local_assets SET image_id = ?3, state = 'uploaded', last_error = NULL
              WHERE local_ref = ?1 AND resource_kind = ?2",

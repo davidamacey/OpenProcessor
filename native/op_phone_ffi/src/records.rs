@@ -21,6 +21,7 @@ use op_phone_core::store::assets::{
     SyncSummary as CoreList, UploadRole as CoreRole,
 };
 use op_phone_core::store::browse::Page;
+use op_phone_core::store::failures::{Failure as CoreFailure, FailureStage as CoreStage};
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
@@ -422,6 +423,70 @@ impl From<CoreUploadAnswer> for UploadAnswer {
                 retry_at,
             },
             CoreUploadAnswer::Retry { retry_at } => Self::Retry { retry_at },
+        }
+    }
+}
+
+/// Where a failing resource failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FailureStage {
+    /// The shell could not export the resource to a file.
+    Export,
+    /// The upload failed or was refused.
+    Upload,
+}
+
+/// One resource that keeps failing, with why.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupFailure {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// Which resource of the asset.
+    pub kind: ResourceKind,
+    /// Where it failed.
+    pub stage: FailureStage,
+    /// Why: the shell's own code for an export, `offline`, `server` or the server's refusal code.
+    pub code: String,
+    /// The words to show: the shell's own for an export failure, the server's served message for a
+    /// refusal; `None` for `offline` and `server`, whose words are the shell's chrome.
+    pub sentence: Option<String>,
+    /// How many times it failed.
+    pub attempts: u32,
+    /// Seconds since the epoch before which it is not tried again.
+    pub retry_at: i64,
+}
+
+impl From<CoreFailure> for BackupFailure {
+    fn from(failure: CoreFailure) -> Self {
+        Self {
+            local_ref: failure.local_ref,
+            kind: failure.kind.into(),
+            stage: match failure.stage {
+                CoreStage::Export => FailureStage::Export,
+                CoreStage::Upload => FailureStage::Upload,
+            },
+            code: failure.code,
+            sentence: failure.sentence,
+            attempts: failure.attempts,
+            retry_at: failure.retry_at,
+        }
+    }
+}
+
+/// A page of failures; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FailurePage {
+    /// The failures, by asset reference.
+    pub items: Vec<BackupFailure>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreFailure>> for FailurePage {
+    fn from(page: Page<CoreFailure>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
         }
     }
 }

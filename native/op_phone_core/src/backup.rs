@@ -22,6 +22,7 @@ use crate::store::assets::{
 };
 use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
+use crate::store::failures::{Failure, failures};
 use crate::store::uploads::DueUpload;
 use crate::store::{Store, StoreError};
 use crate::upload_answer::{RawAnswer, Verdict, parse, refusal_words};
@@ -629,6 +630,15 @@ impl Backup {
     /// [`BackupError::Store`].
     pub fn forget(&self, local_refs: &[String]) -> Result<u64, BackupError> {
         Ok(self.store().write(|tx| assets::forget(tx, local_refs))?)
+    }
+
+    /// The resources that failed to export or upload, by reference, a page at a time.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn failures(&self, after: Option<&str>, limit: u32) -> Result<Page<Failure>, BackupError> {
+        Ok(failures(self.store().conn(), after, limit)?)
     }
 
     /// The counts of a device report.

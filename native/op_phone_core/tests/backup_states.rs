@@ -19,6 +19,7 @@ use op_phone_core::store::assets::{
     ResourceKind,
 };
 use op_phone_core::store::counts::backup_counts;
+use op_phone_core::store::failures::{self, FailureStage};
 use op_phone_core::store::uploads;
 use op_phone_core::store::{Store, StoreError};
 use op_phone_core::wire::{BackupPresence, CheckResult, VerifyOutcome, VerifyResult};
@@ -539,4 +540,178 @@ fn the_export_list_names_its_index_and_leaves_out_the_deleted() {
         )
         .unwrap();
     assert!(!exported(&store, 0).contains(&"r0000".to_owned()));
+}
+
+fn failed_upload(store: &mut Store, r: &str, now: i64, code: &str, sentence: Option<&str>) {
+    planner::record_failure(store, &key(r, ResourceKind::Photo), now, code, sentence).unwrap();
+}
+
+#[test]
+fn both_stages_are_listed_with_code_sentence_attempts_and_retry_time() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(
+        &mut store,
+        &[
+            ("a", AssetState::New),
+            ("b", AssetState::Absent),
+            ("c", AssetState::Absent),
+            ("d", AssetState::New),
+            ("e", AssetState::Absent),
+            ("f", AssetState::Verified),
+        ],
+    );
+    export_failed(
+        &mut store,
+        "a",
+        1000,
+        "icloud",
+        Some("Not downloaded from iCloud."),
+    );
+    let again = export_failed(
+        &mut store,
+        "a",
+        2000,
+        "icloud",
+        Some("Still not downloaded."),
+    );
+    failed_upload(&mut store, "b", 1000, "offline", Some("connection reset"));
+    failed_upload(
+        &mut store,
+        "c",
+        1000,
+        "quota_exceeded",
+        Some("Your library is full."),
+    );
+    failed_upload(&mut store, "e", 1000, "server", None);
+    // `e` then succeeded: an upload that is done is not a failure any more.
+    record_uploaded(&mut store, &key("e", ResourceKind::Photo), "id-e").unwrap();
+
+    let page = failures::failures(store.conn(), None, 10).unwrap();
+    assert_eq!(page.next, None);
+    let got: Vec<_> = page
+        .items
+        .iter()
+        .map(|f| {
+            (
+                f.local_ref.as_str(),
+                f.stage,
+                f.code.as_str(),
+                f.sentence.as_deref(),
+                f.attempts,
+                f.retry_at,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "a",
+                FailureStage::Export,
+                "icloud",
+                Some("Still not downloaded."),
+                2,
+                again
+            ),
+            (
+                "b",
+                FailureStage::Upload,
+                "offline",
+                None,
+                1,
+                1000 + uploads::backoff_secs(1)
+            ),
+            (
+                "c",
+                FailureStage::Upload,
+                "quota_exceeded",
+                Some("Your library is full."),
+                1,
+                1000 + uploads::backoff_secs(1)
+            ),
+        ],
+        "the sentence of an offline failure is the shell's chrome, not the transport's text"
+    );
+    assert_eq!(backup_counts(store.conn()).unwrap().failed, 3);
+}
+
+#[test]
+fn the_failures_are_paged_by_resource_without_a_repeat_or_a_skip() {
+    let mut store = Store::open_in_memory().unwrap();
+    let many: Vec<(String, AssetState)> = (0..25)
+        .map(|i| {
+            let state = if i % 2 == 0 {
+                AssetState::New
+            } else {
+                AssetState::Absent
+            };
+            (format!("r{i:02}"), state)
+        })
+        .collect();
+    let seeds: Vec<(&str, AssetState)> = many.iter().map(|(r, s)| (r.as_str(), *s)).collect();
+    seed(&mut store, &seeds);
+    for (i, (r, _)) in many.iter().enumerate() {
+        if i % 2 == 0 {
+            export_failed(&mut store, r, 10, "write", None);
+        } else {
+            failed_upload(&mut store, r, 10, "server", None);
+        }
+    }
+    let mut walked = Vec::new();
+    let mut after: Option<String> = None;
+    for _ in 0..20 {
+        let page = failures::failures(store.conn(), after.as_deref(), 4).unwrap();
+        assert!(page.items.len() <= 4);
+        walked.extend(page.items.into_iter().map(|f| f.local_ref));
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    let expected: Vec<String> = many.iter().map(|(r, _)| r.clone()).collect();
+    assert_eq!(walked, expected);
+    assert!(failures::failures(store.conn(), Some("nonsense"), 4).is_err());
+}
+
+#[test]
+fn the_union_of_failures_names_both_partial_indexes() {
+    let mut store = Store::open_in_memory().unwrap();
+    let many: Vec<(String, AssetState)> = (0..2000)
+        .map(|i| {
+            let state = if i % 2 == 0 {
+                AssetState::New
+            } else {
+                AssetState::Absent
+            };
+            (format!("r{i:04}"), state)
+        })
+        .collect();
+    let seeds: Vec<(&str, AssetState)> = many.iter().map(|(r, s)| (r.as_str(), *s)).collect();
+    seed(&mut store, &seeds);
+    export_failed(&mut store, "r0000", 10, "write", None);
+    failed_upload(&mut store, "r0001", 10, "server", None);
+    store.conn().execute_batch("ANALYZE").unwrap();
+    let first = plan(store.conn(), failures::FAILURES_FIRST_SQL, &[&10_i64]);
+    let after = plan(
+        store.conn(),
+        failures::FAILURES_AFTER_SQL,
+        &[&"r0000", &"photo", &10_i64],
+    );
+    for (name, found) in [("first page", first), ("later page", after)] {
+        assert!(
+            found.contains("local_assets_export_failed"),
+            "{name}:\n{found}"
+        );
+        assert!(found.contains("uploads_failed"), "{name}:\n{found}");
+        assert!(
+            !found.contains("TEMP B-TREE"),
+            "{name}: merged in order:\n{found}"
+        );
+        for line in found.lines() {
+            assert!(
+                !line.starts_with("SCAN") || line.contains("USING"),
+                "{name} scans a table without an index:\n{found}"
+            );
+        }
+    }
 }

@@ -7,9 +7,9 @@
 )]
 
 use op_phone_ffi::{
-    AssetDescription, CancelToken, Core, Directory, HintKind, HintPayload, HintReading, HttpHeader,
-    LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind, StubScenario, TitleDraft,
-    UploadAnswer,
+    AssetDescription, CancelToken, Core, Directory, FailureStage, HintKind, HintPayload,
+    HintReading, HttpHeader, LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind,
+    StubScenario, TitleDraft, UploadAnswer,
 };
 use tempfile::TempDir;
 
@@ -456,4 +456,55 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
         .await
         .unwrap_err();
     assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
+}
+
+#[tokio::test]
+async fn the_export_failures_are_listed_and_counted_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    backup
+        .list(vec![LocalResource {
+            local_ref: "L1".into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: 1,
+        }])
+        .unwrap();
+    let retry_at = backup
+        .export_failed(
+            "L1".into(),
+            ResourceKind::Photo,
+            1000,
+            "icloud".into(),
+            Some("Not downloaded from iCloud.".into()),
+        )
+        .unwrap();
+    assert!(retry_at > 1000);
+    assert!(
+        backup.to_export(1000, 10).unwrap().is_empty(),
+        "waiting out its back-off"
+    );
+    assert_eq!(backup.to_export(retry_at, 10).unwrap().len(), 1);
+    assert_eq!(backup.status().unwrap().failed, 1);
+    let page = backup.failures(None, 10).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 1);
+    let failure = &page.items[0];
+    assert_eq!(
+        (
+            failure.stage,
+            failure.code.as_str(),
+            failure.sentence.as_deref(),
+            failure.attempts
+        ),
+        (
+            FailureStage::Export,
+            "icloud",
+            Some("Not downloaded from iCloud."),
+            1
+        )
+    );
+    assert_eq!(failure.retry_at, retry_at);
 }

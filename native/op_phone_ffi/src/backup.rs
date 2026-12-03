@@ -12,8 +12,8 @@ use op_phone_core::wire::DeviceReport;
 use crate::browse_records::HttpHeader;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DescribeSummary, DeviceInfo,
-    DeviceStatus, FileHashes, ListSummary, LocalResource, ResourceKind, UploadAnswer, UploadPlan,
-    UploadRequest, UploadResult, VerifySummary,
+    DeviceStatus, FailurePage, FileHashes, ListSummary, LocalResource, ResourceKind, UploadAnswer,
+    UploadPlan, UploadRequest, UploadResult, VerifySummary,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -255,7 +255,14 @@ impl Backup {
         Ok(self.inner.forget(&local_refs)?)
     }
 
-    /// The local counts of this device's backup.
+    /// The resources that failed to export or upload and why, by asset reference; `after` is the
+    /// `next` of the page before and `limit` is held between 1 and 500.
+    pub fn failures(&self, after: Option<String>, limit: u32) -> Result<FailurePage, PhoneError> {
+        Ok(self.inner.failures(after.as_deref(), limit)?.into())
+    }
+
+    /// The local counts of this device's backup (`failed` counts the uploads that failed and the
+    /// resources the shell could not export).
     pub fn status(&self) -> Result<BackupStatus, PhoneError> {
         let counts = self.inner.counts()?;
         Ok(BackupStatus {

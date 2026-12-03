@@ -11,6 +11,7 @@ pub mod assets;
 pub mod browse;
 pub mod checkpoints;
 pub mod counts;
+pub mod failures;
 pub mod hints;
 pub mod migrate;
 pub mod photos;
