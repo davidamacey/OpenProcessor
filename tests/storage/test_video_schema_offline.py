@@ -666,3 +666,43 @@ def test_the_cutover_downgrade_adds_the_columns_back_and_restores_the_old_indexe
     assert 'ADD COLUMN subject_video_key bigint NULL' in sql
     assert 'WHERE trashed_at IS NULL' in sql
     assert 'untrashed' in caplog.text
+
+
+def test_the_moment_search_reads_its_two_word_indexes_through_pinned_revoked_definer_functions() -> (
+    None
+):
+    """``@@`` is not leakproof under row-level security, so each GIN index is read by a definer key function."""
+    up, down = upgrade_sql(), downgrade_sql()
+    for name in ('op_video_cues_matching', 'op_video_frames_matching'):
+        created = re.search(
+            rf'CREATE OR REPLACE FUNCTION public\.{name}\(.*?END \$f\$', up, flags=re.S
+        )
+        assert created, name
+        assert 'SECURITY DEFINER' in created.group(0)
+        assert 'SET search_path = pg_catalog, pg_temp' in created.group(0)
+        assert 'public.op_bound_project_strict()' in created.group(0)
+        assert f'public.{name}(tsquery, integer)' in up.split('REVOKE ALL ON FUNCTION')[1]
+        assert f'public.{name}(tsquery, integer)' in down.split('DROP FUNCTION')[1]
+    assert 'FROM PUBLIC' in up
+    assert down.index('DROP FUNCTION') < down.index('DROP TABLE video_frames')
+    for index in ('ix_video_caption_text_words', 'ix_text_lines_video_words'):
+        assert up.index(f'CREATE INDEX {index} ') > up.index('CREATE TABLE video_caption_text')
+
+
+def test_the_word_indexes_match_the_expressions_the_functions_and_the_models_use() -> None:
+    sql = upgrade_sql()
+    assert re.search(
+        r'CREATE INDEX ix_text_lines_video_words ON text_lines USING gin \(project_id, '
+        r"to_tsvector\('public\.op_simple', text\)\) WHERE video_frame_key IS NOT NULL;",
+        sql,
+    )
+    assert (
+        'CREATE INDEX ix_video_caption_text_words ON video_caption_text USING gin (project_id, text_fold);'
+        in sql
+    )
+    assert {i.name for i in Base.metadata.tables['text_lines'].indexes} >= {
+        'ix_text_lines_video_words'
+    }
+    assert {i.name for i in Base.metadata.tables['video_caption_text'].indexes} >= {
+        'ix_video_caption_text_words'
+    }

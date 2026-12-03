@@ -15,12 +15,23 @@ and checks the locked folder where it resolves the video (``INTERFACE.md`` fact 
 
 from __future__ import annotations
 
-from fastapi import Depends
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Query, Request
 
 from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
+from src.routers.curation._library_ids import missing, wire_uuid
+from src.routers.curation._search_params import (
+    ready_text_tower,
+    require_search_enabled,
+    search_executor,
+)
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import LibrarySelection
+from src.schemas.curation.library_video_analysis import VideoMoments
+from src.services.library import search
 from src.services.library.scope import require_library
 from src.services.library.video import reanalyse
 
@@ -41,3 +52,37 @@ async def analyse_videos(body: LibrarySelection) -> JobRefWire:
     kept and written again in place), the dispatcher queues them, and the answer is the first one's job. A video
     whose analysis is running is left alone; 422 when the selection has no video or more than 1,000."""
     return await reanalyse.start(current_project_id(), body)
+
+
+@router.get(
+    '/library/videos/{image_id}/moments',
+    response_model=VideoMoments,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_video_moments(
+    request: Request,
+    image_id: str,
+    session: DbSessionDep,
+    q: Annotated[str, Query(min_length=1, max_length=500, description='The words to find.')],
+) -> VideoMoments:
+    """Every span of this video the search of `q` matches (the picture, words shown in it, words in its
+    captions), each with the second to open the player at. 404 for a video this library does not show the
+    person (trash, locked folder, a hide rule)."""
+    require_search_enabled()
+    try:
+        found = await search.video_moments(
+            session,
+            current_project_id(),
+            wire_uuid('video', image_id),
+            q,
+            search.TextEncoder(
+                lambda space: ready_text_tower(request, 'the library search', space),
+                search_executor(),
+            ),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if found is None:
+        raise missing('video', image_id)
+    return found

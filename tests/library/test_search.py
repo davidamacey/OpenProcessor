@@ -9,11 +9,13 @@ from typing import Any, cast
 import pytest
 
 from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import video_moment_reads as moment_reads
 from src.db.repos.vector_search import Hit
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_search import SearchQuery
 from src.services.library import query, search
 from src.services.library.search import above_floor, fuse_ranked, rank
+from src.services.library.video import moments
 from src.services.vector_index.search import SpaceHits
 
 
@@ -80,8 +82,13 @@ def _patch_lists(
         seen['vector'] = (where, kw)
         return SpaceHits(hits, None, 0)
 
+    async def no_video_rows(*args: Any, **kwargs: Any) -> list[Any]:
+        return []
+
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
     monkeypatch.setattr(search, 'search_space', search_space)
+    monkeypatch.setattr(moment_reads, 'frames_matching', no_video_rows)
+    monkeypatch.setattr(moment_reads, 'cues_matching', no_video_rows)
     return seen
 
 
@@ -221,3 +228,64 @@ def test_a_cold_or_absent_text_encoder_is_503_naming_the_caller() -> None:
         assert 'the library search needs' in caught.value.detail
     ready = SimpleNamespace(ensure_text_ready=lambda: True)
     assert ready_text_encoder(_request(ready), 'x') is ready
+
+
+@pytest.mark.asyncio
+async def test_the_video_arms_join_the_fusion_and_a_video_keeps_the_span_of_its_best_arm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Typed words add the video lists to the fusion; a video in two lists outranks a photo in one, and its
+    tile carries the span of the arm that ranked it best (a photo carries none)."""
+    _patch_lists(monkeypatch, [3], [Hit(3, 0.5)])
+    picture = moments.Arm(
+        'picture', [90], {90: moments.Span('picture', 41.0, 40.0, 42.0, 0.4)}, {90: 0.4}
+    )
+    caption = moments.Arm(
+        'caption',
+        [90, 91],
+        {
+            90: moments.Span('caption', 7.0, 7.0, 9.0, 0.2),
+            91: moments.Span('caption', 3.0, 3.0, 4.0, 0.1),
+        },
+    )
+
+    async def library_arms(*args: Any, **kwargs: Any) -> list[moments.Arm]:
+        return [picture, caption]
+
+    monkeypatch.setattr(moments, 'library_arms', library_arms)
+    ranked = await rank(
+        cast('Any', None),
+        _scope(),
+        PROJECT,
+        LibraryFilterSpec(),
+        words='beach',
+        space=cast('Any', PE),
+        vector='[1]',
+        video_space=cast('Any', PE),
+    )
+    assert ranked.keys[0] == 90, 'a video both arms found is first'
+    assert set(ranked.keys) == {3, 90, 91}
+    assert ranked.moments[90].why == 'picture'
+    assert ranked.moments[91].why == 'caption'
+    assert 3 not in ranked.moments
+    assert ranked.cosines[90] == 0.4
+
+
+@pytest.mark.asyncio
+async def test_a_search_without_words_reads_no_video_arm(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_lists(monkeypatch, [], [Hit(5, 0.5)])
+
+    async def library_arms(*args: Any, **kwargs: Any) -> list[moments.Arm]:
+        raise AssertionError('the moment arms read typed words only')
+
+    monkeypatch.setattr(moments, 'library_arms', library_arms)
+    ranked = await rank(
+        cast('Any', None),
+        _scope(),
+        PROJECT,
+        LibraryFilterSpec(),
+        words=None,
+        space=cast('Any', PE),
+        vector='[1]',
+    )
+    assert ranked.moments == {}

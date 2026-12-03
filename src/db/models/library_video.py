@@ -154,7 +154,11 @@ class VideoCaptionText(Base):
     """One cue of a caption track, with its words folded for search."""
 
     __tablename__ = 'video_caption_text'
-    __table_args__ = (fk_index('video_caption_text', 'project_id'),)
+    __table_args__ = (
+        # V9: words said or shown in captions, under the project (read through ``op_video_cues_matching``)
+        Index('ix_video_caption_text_words', 'project_id', 'text_fold', postgresql_using='gin'),
+        fk_index('video_caption_text', 'project_id'),
+    )
 
     caption_key: Mapped[int] = mapped_column(
         BigInteger, ForeignKey('video_captions.caption_key', ondelete='CASCADE'), primary_key=True

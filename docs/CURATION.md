@@ -398,6 +398,17 @@ another counts as the other. The class facet counts a video once per class. A cl
 that holds the class from every list and search (at `block`, from every output made from the library), a video in
 the locked folder is listed nowhere, and a video that is not analysed yet holds no objects.
 
+### Searching inside videos
+
+A typed search lists analysed videos beside photos in one ranked list. A video is found three ways: by its pictures
+(the sampled frames, ranked by the same text tower and the same floor as photos, in the library's encoder),
+by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file, or
+speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
+at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text` or
+`caption`, with the sentence). The library filter, a hidden or trashed video and the locked folder apply to videos
+as to photos. `GET /curation/projects/{project}/library/videos/{image_id}/moments?q=` lists every matching span
+of one video, pictures first, then text, then captions; it answers 404 for a video the person may not see.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM

@@ -18,6 +18,7 @@ from sqlalchemy.types import REAL
 
 from src.db.base import Base
 from src.db.models.storage_common import RealArray, bbox_check, fk_index, project_column
+from src.db.search_config import SEARCH_CONFIG
 from src.db.types import NOW, check, in_list
 from src.domain.region_boxes import BOX_STATES
 
@@ -141,3 +142,13 @@ class TextLine(Base):
         BigInteger, ForeignKey('video_frames.video_frame_key', ondelete='CASCADE')
     )
     """The sampled frame of a video the line was read from; ``NULL`` for the line of a still photo."""
+
+
+# V26: the words read in a video frame, under the project (read through ``op_video_frames_matching``)
+Index(
+    'ix_text_lines_video_words',
+    TextLine.project_id,
+    text(f"to_tsvector('{SEARCH_CONFIG}', text)"),
+    postgresql_using='gin',
+    postgresql_where=TextLine.video_frame_key.is_not(None),
+)

@@ -36,6 +36,8 @@ MOMENT_WHY_WORDS: Final[dict[str, str]] = {
     'object': 'An object in the picture matches.',
 }
 
+MOMENTS_NONE_WORDS: Final = 'Nothing in this video matches those words.'
+
 TRANSCRIPT_STATE_WORDS: Final[dict[str, str]] = {
     'off': 'Transcripts are off for this library.',
     'not_connected': 'Transcripts: not connected.',

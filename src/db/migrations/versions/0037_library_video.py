@@ -41,7 +41,8 @@ each: ``ix_photo_state_videos`` (V1), ``uq_library_videos_photo`` (V2), ``uq_vid
 ``video_face_tracks`` (statement 6), ``ix_video_face_tracks_exemplar`` (V7), ``uq_video_captions_track`` (V8, NULLS NOT
 DISTINCT so a track with no language is one), the primary key of ``video_highlights`` (V10),
 ``ix_video_highlights_score`` (V11), the vector table's own indexes (V12) and ``ix_video_object_tracks_class``
-(V18, the videos with a class). Four more are foreign-key indexes
+(V18, the videos with a class). The moment search (L-VSR, ``schema_0037/moment_search.py``) adds ``ix_video_caption_text_words`` (V9) and
+``ix_text_lines_video_words`` (V26) with the two ``SECURITY DEFINER`` key readers that serve them under row security. Four more are foreign-key indexes
 no statement of the chapter reads: ``ix_faces_video_frame_key`` (the cascade of a deleted frame) and the project
 columns of ``video_frames``, ``video_face_tracks``, ``video_captions`` and ``video_caption_text``.
 

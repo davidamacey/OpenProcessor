@@ -8,7 +8,7 @@ from alembic import op
 from sqlalchemy import text
 
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0037 import changes, indexes, tables
+from src.db.migrations.schema_0037 import changes, indexes, moment_search, tables
 
 
 logger = logging.getLogger('alembic.runtime.migration')
@@ -33,15 +33,22 @@ def _data_step() -> None:
 
 def upgrade_all() -> None:
     """The data step first (the new ``NOT NULL`` column needs an empty table), the columns, the wider lists,
-    the tables with their policies, the columns that reference them, the indexes, the claim kind row."""
+    the tables with their policies, the columns that reference them, the indexes, the moment search's word indexes
+    and key readers, the claim kind row."""
     _data_step()
     for statements in (changes.COLUMN_STATEMENTS, changes.widen_statements()):
         for statement in statements:
             op.execute(statement)
     ddl.create(tables.TABLES)
     security.create_policies(tables.TABLES)
-    for statement in (*changes.FRAME_COLUMN_STATEMENTS, *indexes.INDEXES):
+    for statement in (
+        *changes.FRAME_COLUMN_STATEMENTS,
+        *indexes.INDEXES,
+        *moment_search.INDEXES,
+        *moment_search.CREATE_STATEMENTS,
+    ):
         op.execute(statement)
+    op.execute(moment_search.REVOKE_STATEMENT)
     security.seed_claim_kinds()
 
 
@@ -51,6 +58,7 @@ def downgrade_all() -> None:
 
     The ``library_videos`` rows the upgrade deleted are not restored: the next scan registers the videos
     again."""
+    op.execute(moment_search.DROP_STATEMENT)
     kinds = ', '.join(f"'{k}'" for k in changes.NEW_CLAIM_KINDS)
     op.execute(f'DELETE FROM claim_kinds WHERE kind IN ({kinds})')  # nosec B608  the closed list above
     for statement in changes.DOWN_FRAME_COLUMN_STATEMENTS:

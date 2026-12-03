@@ -38,7 +38,7 @@ from __future__ import annotations
 from typing import Final
 
 
-_HEAD = """
+FUNCTION_HEAD = """
 CREATE OR REPLACE FUNCTION public.{name}({args}) RETURNS {returns}
   LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE
   SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_custom_plan AS $f$
@@ -130,7 +130,7 @@ SIGNATURES: Final = tuple(f'{name}({args.split(" ", 1)[1]})' for name, args, _, 
 """``name(argument type)`` of every function, as ``REVOKE``/``DROP`` and ``regprocedure`` name them."""
 
 CREATE_STATEMENTS: Final = tuple(
-    _HEAD.format(name=name, args=args, returns=returns, body=body)
+    FUNCTION_HEAD.format(name=name, args=args, returns=returns, body=body)
     for name, args, returns, body in _FUNCTIONS
 )
 
