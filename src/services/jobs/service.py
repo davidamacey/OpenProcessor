@@ -10,6 +10,13 @@ a ``queued`` row with no dispatch, which reaper rule c sends.
 Cancel, pause and resume are database writes. There is no Celery ``revoke`` anywhere (D-71): a
 stale message finds the row ``cancelled``, ``paused`` or terminal at the claim and is
 acknowledged.
+
+A caller that must queue jobs in the SAME transaction as another write (the encoder flip and the
+jobs that rebuild what reads the new primary) passes an :class:`Outbox` to ``start_job``: the
+``queued`` row is inserted in that open transaction, nothing is sent, and the caller calls
+``Outbox.send`` after it commits. The ``jobs`` row is the outbox: a crash between the commit and
+the send leaves the same ``queued`` row with no dispatch that reaper rule c sends, and a
+rollback leaves neither the write nor the job.
 """
 
 from __future__ import annotations
@@ -166,6 +173,32 @@ def insert_job(
     return StartResult(inserted.job, inserted.created)
 
 
+class Outbox:
+    """The jobs an open transaction has inserted, to be sent once it has committed.
+
+    Not a table: the rows are in ``jobs`` already, committed or rolled back with the transaction
+    that wrote them. This only remembers which of them still need their wake-up and their
+    message, which the caller sends with :meth:`send` after the commit and never before (trap
+    T-9). A message lost with the process is sent by reaper rule c.
+    """
+
+    def __init__(self) -> None:
+        self._jobs: list[repo.JobRow] = []
+
+    def add(self, job: repo.JobRow) -> None:
+        self._jobs.append(job)
+
+    async def send(self, session: AsyncSession, project: uuid.UUID) -> None:
+        """Wake the listeners and send each job's message; a broker that refuses leaves the row
+        ``queued`` for rule c (the transaction that made it is committed, so it cannot fail)."""
+        jobs, self._jobs = self._jobs, []
+        if not jobs:
+            return
+        wake(project)
+        for job in jobs:
+            await _dispatch_after_commit(session, project, job, fail_on_broker_error=False)
+
+
 def _transaction(
     session: AsyncSession, project: uuid.UUID | None
 ) -> AbstractAsyncContextManager[AsyncSession]:
@@ -185,32 +218,83 @@ async def start_job(
     requested_by: str = SYSTEM_REQUESTER,
     parent_job_id: uuid.UUID | None = None,
     with_rows: Callable[[AsyncSession, repo.JobRow], Awaitable[None]] | None = None,
+    outbox: Outbox | None = None,
 ) -> StartResult:
     """Start a job and answer once it is queued (the route replies 202 with ``job.id``).
 
     ``with_rows`` inserts the domain rows that belong to the job (an import, a combine run) in
     the same transaction; it is not called for an idempotent repeat. The session must have no
     transaction in progress.
+
+    With ``outbox`` the session is instead inside the caller's project transaction: the row is
+    inserted there and added to ``outbox``, nothing is committed or sent, and a 409 ``job_busy``
+    leaves the caller's transaction usable (the insert runs in a savepoint).
     """
-    async with _transaction(session, project):
-        result = await session.run_sync(
-            lambda sync: insert_job(
-                sync,
-                kind,
-                project,
-                params=params,
-                scope=scope,
-                idempotency_key=idempotency_key,
-                requested_by=requested_by,
-                parent_job_id=parent_job_id,
+    if outbox is not None:
+        if project is None:
+            raise ValueError(
+                'an outbox start needs a project (a deployment-wide job has no outbox)'
             )
+        result = await _insert(
+            session,
+            kind,
+            project,
+            params=params,
+            scope=scope,
+            idempotency_key=idempotency_key,
+            requested_by=requested_by,
+            parent_job_id=parent_job_id,
+            with_rows=with_rows,
         )
-        if result.created and with_rows is not None:
-            await with_rows(session, result.job)
+        if result.created:
+            outbox.add(result.job)
+        return result
+    async with _transaction(session, project):
+        result = await _insert(
+            session,
+            kind,
+            project,
+            params=params,
+            scope=scope,
+            idempotency_key=idempotency_key,
+            requested_by=requested_by,
+            parent_job_id=parent_job_id,
+            with_rows=with_rows,
+        )
     wake(project)
     if not result.created:
         return result
     await _dispatch_after_commit(session, project, result.job)
+    return result
+
+
+async def _insert(
+    session: AsyncSession,
+    kind: str,
+    project: uuid.UUID | None,
+    *,
+    params: Mapping[str, Any] | None,
+    scope: str | None,
+    idempotency_key: str | None,
+    requested_by: str,
+    parent_job_id: uuid.UUID | None,
+    with_rows: Callable[[AsyncSession, repo.JobRow], Awaitable[None]] | None,
+) -> StartResult:
+    """The insert and the domain rows of a start, inside the caller's open transaction."""
+    result = await session.run_sync(
+        lambda sync: insert_job(
+            sync,
+            kind,
+            project,
+            params=params,
+            scope=scope,
+            idempotency_key=idempotency_key,
+            requested_by=requested_by,
+            parent_job_id=parent_job_id,
+        )
+    )
+    if result.created and with_rows is not None:
+        await with_rows(session, result.job)
     return result
 
 

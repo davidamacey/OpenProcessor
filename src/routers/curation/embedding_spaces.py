@@ -48,9 +48,9 @@ from src.routers.curation._embedding_space_models import (
     EmbeddingSpaceView,
 )
 from src.routers.curation.projects import global_router
-from src.services.embedding_spaces import flip, spaces, start, views
+from src.services.embedding_spaces import spaces, start, views
 from src.services.embedding_spaces.capacity import RecordCapacity, SpaceCapacity
-from src.services.embedding_spaces.dependents import queue_dependents
+from src.services.embedding_spaces.promotion import promote_and_queue
 from src.services.embedding_spaces.reindex import ReindexIndex, ReindexMode
 from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.jobs.service import rejection
@@ -280,8 +280,14 @@ async def promote_embedding_space(
 ) -> EmbeddingPromoteResponse:
     """The fenced flip. 409 `embedding_space_not_ready` or `embedding_evaluation_missing`."""
     project = current_project_id()
-    result = await flip.promote(session, project, target=target, key=space_key, force=body.force)
-    await queue_dependents(session, project, result.primary, requested_by=REQUESTER)
+    (result,) = await promote_and_queue(
+        session,
+        project,
+        [(target, space_key)],
+        force=body.force,
+        retire_previous=False,
+        requested_by=REQUESTER,
+    )
     rows = [result.primary] + ([result.previous] if result.previous else [])
     shown = [_view(f) for f in await views.with_models(session, project, rows)]
     return EmbeddingPromoteResponse(

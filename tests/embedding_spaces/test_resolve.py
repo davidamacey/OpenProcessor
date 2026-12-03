@@ -12,8 +12,7 @@ from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.embedding_spaces import resolve, spaces
-from src.services.embedding_spaces.flip import promote
-from tests.embedding_spaces._seed import make_project, shipped_engines
+from tests.embedding_spaces._seed import make_project, promote, shipped_engines
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]

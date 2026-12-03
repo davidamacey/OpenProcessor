@@ -7,8 +7,9 @@ encoder's three spaces as candidates and queues one ``embedding_reindex`` build 
 ``switch``. The build that finishes last calls :func:`promote_when_built`: when all three are ready,
 each run is finished and complete and no photo, box or object lacks a vector, one fenced
 transaction makes the three primary (one ``config_epoch`` bump) and retires the old three. The
-clear runs of the old spaces and the rebuild of what reads the primary (stacks, clusters) are then
-queued. Photos, boxes, faces, places, people and edits are never touched; only vector spaces change.
+clear runs of the old spaces and the rebuild of what reads the primary (stacks, clusters) are
+queued in that same transaction, so a crash after the flip cannot lose them. Photos, boxes,
+faces, places, people and edits are never touched; only vector spaces change.
 
 A space the library once held and retired (a switch the other way, or a refused first start) is
 brought back by :func:`~src.services.embedding_spaces.spaces.revive_space` as a fresh build, never
@@ -30,9 +31,9 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
 from src.domain.job_states import ACTIVE, INTERRUPTED
 from src.services.core_encoder import core_encoder
-from src.services.embedding_spaces import flip, reindex_runs, spaces, start
+from src.services.embedding_spaces import promotion, reindex_runs, spaces, start
 from src.services.embedding_spaces.capacity import RecordCapacity
-from src.services.embedding_spaces.dependents import is_job_busy, queue_dependents
+from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.projects.store import versions_of_encoder
 
@@ -330,7 +331,11 @@ async def promote_when_built(project_id: uuid.UUID) -> bool:
     (a hand promote) is left as it is.
 
     After the flip the old primaries are retiring: their clear runs are queued, and what reads the
-    primary space (stacks, clusters) is rebuilt on the new vectors, as the promote route does.
+    primary space (stacks, clusters) is rebuilt on the new vectors, as the promote route does. The
+    flip and those jobs are written in one transaction
+    (:func:`~src.services.embedding_spaces.promotion.promote_and_queue`): an error anywhere before
+    the commit leaves nothing flipped and nothing queued, and the next call does all of it. The
+    caller binds the library's project (a job binds its own), else this refuses.
     """
     async with async_session_factory()() as session:
         snap = await read(session, project_id)
@@ -339,18 +344,16 @@ async def promote_when_built(project_id: uuid.UUID) -> bool:
     keys = [(w.target, w.space_key) for w in snap.unflipped()]
     async with async_session_factory()() as session:
         try:
-            flipped = await flip.promote_all(
-                session, project_id, keys, force=True, retire_previous=True
+            await promotion.promote_and_queue(
+                session,
+                project_id,
+                keys,
+                force=True,
+                retire_previous=True,
+                requested_by=REQUESTER,
             )
         except EmbeddingSpaceError as lost:
             if lost.code in _LOST_RACE and (await read(session, project_id)).on_install_encoder:
                 return False
             raise
-        for result in flipped:
-            if result.previous is not None:
-                await start.queue_clear(
-                    session, project_id, result.previous, requested_by=REQUESTER
-                )
-        for result in flipped:
-            await queue_dependents(session, project_id, result.primary, requested_by=REQUESTER)
     return True

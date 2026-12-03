@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from src.domain.embedding_spaces import ResolvedSpace
     from src.domain.meanings import Limits, PhotoFacts
     from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
+    from src.services.jobs.service import Outbox
     from src.tasks.runtime.context import JobContext
 
 JOB_KIND: Final = 'library_meanings_build'
@@ -486,6 +487,29 @@ async def start_build(
     except (WireIdError, ValueError) as exc:
         raise rejection(422, 'validation_failed', f'{image_id!r} is not a photo id') from exc
     cur = await status.read_current(session, project)
+    return await _queue(session, project, cur, photo_ids, outbox=None)
+
+
+async def enqueue_build(
+    session: AsyncSession, project: uuid.UUID, cur: status.Current, outbox: Outbox
+) -> str:
+    """Queue the build of every photo inside the caller's open project transaction; ``cur`` is read
+    there (:func:`status.current`), so a flip made earlier in the transaction counts.
+
+    Raises:
+        RequestRejectedError: as :func:`start_build`.
+    """
+    return await _queue(session, project, cur, None, outbox=outbox)
+
+
+async def _queue(
+    session: AsyncSession,
+    project: uuid.UUID,
+    cur: status.Current,
+    photo_ids: Sequence[str] | None,
+    *,
+    outbox: Outbox | None,
+) -> str:
     if not cur.on and not (cur.loaded is None and template.scorable_for(cur.model)):
         raise rejection(409, 'meanings_off', status.reason_of(cur))
     started = await start_job(
@@ -494,6 +518,7 @@ async def start_build(
         project,
         params={} if photo_ids is None else {'photo_ids': list(photo_ids)},
         requested_by='api',
+        outbox=outbox,
     )
     return str(started.job.id)
 
@@ -568,6 +593,7 @@ __all__ = [
     'analyser_version',
     'build_batch',
     'drain',
+    'enqueue_build',
     'guard_needs',
     'keep_out_batch',
     'match_batch',

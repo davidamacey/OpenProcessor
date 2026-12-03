@@ -11,10 +11,35 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import Target
 from src.services.embedding_spaces import dependents
+from src.services.jobs.service import Outbox
 
 
 def _primary(target: Target) -> Any:
     return cast('Any', SimpleNamespace(target=target, vector_field='v'))
+
+
+OUTBOX = Outbox()
+LOADED: Any = object()
+
+
+async def _queue(project: Any, target: Target) -> list[str]:
+    return await dependents.queue_dependents(
+        cast('Any', None),
+        project,
+        _primary(target),
+        requested_by='t',
+        outbox=OUTBOX,
+        meanings_set=LOADED,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _current(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def current(_s: Any, _project: Any, loaded: Any) -> Any:
+        assert loaded is LOADED, 'the document read before the transaction is the one scored'
+        return 'current'
+
+    monkeypatch.setattr(dependents.meanings_status, 'current', current)
 
 
 @pytest.fixture
@@ -39,16 +64,14 @@ async def test_a_frame_flip_queues_the_meanings_build(
     project = uuid.uuid4()
     seen: list[Any] = []
 
-    async def start_build(_s: Any, p: Any, photo_ids: Any) -> str:
-        seen.append((p, photo_ids))
+    async def enqueue_build(_s: Any, p: Any, cur: Any, outbox: Any) -> str:
+        seen.append((p, cur, outbox))
         return 'job'
 
-    monkeypatch.setattr(dependents, 'start_meanings_build', start_build)
-    queued = await dependents.queue_dependents(
-        cast('Any', None), project, _primary(Target.FRAME), requested_by='t'
-    )
+    monkeypatch.setattr(dependents, 'enqueue_meanings_build', enqueue_build)
+    queued = await _queue(project, Target.FRAME)
     assert queued == ['near_dup_score', 'library_meanings_build']
-    assert seen == [(project, None)]
+    assert seen == [(project, 'current', OUTBOX)]
     assert started == ['reseed_near_dup_cut', 'near_dup_score']
 
 
@@ -60,11 +83,8 @@ async def test_a_refused_meanings_start_is_not_an_error(
     async def refuse(*_a: Any, **_k: Any) -> str:
         raise RequestRejectedError(409, {'error': error})
 
-    monkeypatch.setattr(dependents, 'start_meanings_build', refuse)
-    queued = await dependents.queue_dependents(
-        cast('Any', None), uuid.uuid4(), _primary(Target.FRAME), requested_by='t'
-    )
-    assert queued == ['near_dup_score']
+    monkeypatch.setattr(dependents, 'enqueue_meanings_build', refuse)
+    assert await _queue(uuid.uuid4(), Target.FRAME) == ['near_dup_score']
 
 
 @pytest.mark.asyncio
@@ -74,11 +94,9 @@ async def test_another_refusal_propagates(
     async def refuse(*_a: Any, **_k: Any) -> str:
         raise RequestRejectedError(422, {'error': 'validation_failed'})
 
-    monkeypatch.setattr(dependents, 'start_meanings_build', refuse)
+    monkeypatch.setattr(dependents, 'enqueue_meanings_build', refuse)
     with pytest.raises(RequestRejectedError):
-        await dependents.queue_dependents(
-            cast('Any', None), uuid.uuid4(), _primary(Target.FRAME), requested_by='t'
-        )
+        await _queue(uuid.uuid4(), Target.FRAME)
 
 
 @pytest.mark.asyncio
@@ -89,8 +107,6 @@ async def test_an_item_flip_does_not_touch_meanings(
         return None
 
     monkeypatch.setattr(dependents, 'start_cluster_run', cluster)
-    # not patched start_meanings_build: it must not be called for ITEM (would hit the DB)
-    await dependents.queue_dependents(
-        cast('Any', None), uuid.uuid4(), _primary(Target.ITEM), requested_by='t'
-    )
+    # enqueue_meanings_build is not patched: it must not be called for ITEM (it would hit the DB)
+    await _queue(uuid.uuid4(), Target.ITEM)
     assert 'reseed_near_dup_cut' not in started

@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.services.jobs.service import Outbox
+
 KIND = 'embedding_reindex'
 
 
@@ -47,6 +49,7 @@ async def _start(
     idempotency_key: str | None,
     requested_by: str,
     switch: bool = False,
+    outbox: Outbox | None = None,
 ) -> Started:
     params = EmbeddingReindexParams(
         space_key=space.space_key,
@@ -78,6 +81,7 @@ async def _start(
         idempotency_key=idempotency_key,
         requested_by=requested_by,
         with_rows=rows,
+        outbox=outbox,
     )
     return Started(
         space, result.job.id, run_ids[0] if run_ids else None, estimate, created=result.created
@@ -244,10 +248,15 @@ async def retire_and_clear(
 
 
 async def queue_clear(
-    session: AsyncSession, project_id: uuid.UUID, row: repo.SpaceRow, *, requested_by: str
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    row: repo.SpaceRow,
+    *,
+    requested_by: str,
+    outbox: Outbox | None = None,
 ) -> Started:
     """Queue the ``clear`` run of a space that is retiring (or failed): 409 ``job_busy`` while
-    another job works on it."""
+    another job works on it. With ``outbox`` the caller's open transaction holds the rows."""
     return await _start(
         session,
         project_id,
@@ -257,6 +266,7 @@ async def queue_clear(
         estimate=None,
         idempotency_key=None,
         requested_by=requested_by,
+        outbox=outbox,
     )
 
 
