@@ -47,10 +47,10 @@ import Testing
     let rig = try BackupRig([.still("A/L0/001"), .live("B/L0/001")])
     await rig.controller.run(.appOpen)
     #expect(rig.controller.phase == .finished)
-    let waiting = try rig.toExport()
-    #expect(waiting.count == 3)
+    let listed = try rig.listed()
+    #expect(listed.count == 3)
     let refs = [LibraryScanner.localRef(of: "A/L0/001"), LibraryScanner.localRef(of: "B/L0/001")]
-    #expect(Set(waiting.map(\.localRef)) == Set(refs))
+    #expect(Set(listed.map(\.localRef)) == Set(refs))
   }
 
   @Test func withoutAccessNothingIsListed() async throws {
@@ -58,13 +58,13 @@ import Testing
     await rig.controller.run(.appOpen)
     #expect(rig.controller.phase == .idle)
     #expect(rig.controller.access == .denied)
-    #expect(try rig.toExport().isEmpty)
+    #expect(try rig.listed().isEmpty)
   }
 
   @Test func limitedAccessStillBacksUpThePhotosItSees() async throws {
     let rig = try BackupRig([.still("A/L0/001")], access: .limited)
     await rig.controller.run(.appOpen)
     #expect(rig.controller.phase == .finished)
-    #expect(try rig.toExport().count == 1)
+    #expect(try rig.listed().count == 1)
   }
 }

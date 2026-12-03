@@ -1,0 +1,148 @@
+import Foundation
+@preconcurrency import OPPhoneCore
+import Photos
+
+/// One resource of one asset, as the core names it.
+struct ResourceKey: Hashable, Sendable {
+  let localRef: String
+  let kind: ResourceKind
+}
+
+extension ResourceKind {
+  /// The kind's word in the names of exported files.
+  var word: String {
+    switch self {
+    case .photo: "photo"
+    case .video: "video"
+    case .pairedVideo: "paired_video"
+    case .fullSizePhoto: "full_size_photo"
+    case .fullSizeVideo: "full_size_video"
+    case .adjustmentData: "adjustment_data"
+    case .alternatePhoto: "alternate_photo"
+    }
+  }
+}
+
+/// Why a resource could not be written to a file. Each has the code the core records and the shell's
+/// own sentence the Backup screen shows.
+enum ExportFailure: Error, Equatable {
+  /// The asset is no longer among the photos the app may read.
+  case assetGone
+  /// The asset no longer has this resource (it changed while the pass ran).
+  case resourceGone
+  /// The original is only in iCloud and may not be downloaded now.
+  case needsNetwork
+  /// Photos could not write it, or the core could not read the file.
+  case failed
+
+  var code: String {
+    switch self {
+    case .assetGone: "asset_gone"
+    case .resourceGone: "resource_gone"
+    case .needsNetwork: "icloud_original"
+    case .failed: "export_failed"
+    }
+  }
+
+  var sentence: String {
+    switch self {
+    case .assetGone:
+      String(localized: "This photo is no longer among the photos Cropwright may read.")
+    case .resourceGone:
+      String(localized: "This photo changed while it was read. It is read again on the next backup.")
+    case .needsNetwork:
+      String(
+        localized: "The original is in iCloud. Turn on Download originals from iCloud, or leave Low Data Mode.")
+    case .failed:
+      String(localized: "This photo could not be read from the iPhone's library.")
+    }
+  }
+}
+
+/// Writes one resource of an asset to a file: PhotoKit in the app, a fake in the tests and stub mode.
+protocol ResourceWriter: Sendable {
+  /// Writes the `kind` resource of the asset `identifier` to `file`, which does not exist yet; with
+  /// `network`, Photos may download it from iCloud.
+  func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws
+}
+
+/// The files the core reads and the upload session sends. PhotoKit gives no random access to a
+/// resource, so each new or changed resource is written to a file once; the core hashes that file in
+/// one pass and the upload sends the same file. The folder is in Caches and never holds more than the
+/// budget of files waiting for their upload.
+struct ResourceExporter: Sendable {
+  static let batch: UInt32 = 50
+  /// How far into the upload queue a batch looks for its own resources after the check.
+  static let queueWindow: UInt32 = 10_000
+  let writer: any ResourceWriter
+  let folder: URL
+  let budgetBytes: Int64
+
+  init(writer: any ResourceWriter, folder: URL, budgetBytes: Int64 = 1_000_000_000) {
+    self.writer = writer
+    self.folder = folder
+    self.budgetBytes = budgetBytes
+  }
+
+  func file(for key: ResourceKey) -> URL {
+    folder.appendingPathComponent(key.localRef + "-" + key.kind.word, isDirectory: false)
+  }
+
+  /// Writes the resource and answers its file.
+  func export(_ key: ResourceKey, identifier: String, network: Bool) async throws -> URL {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let target = file(for: key)
+    try? FileManager.default.removeItem(at: target)
+    do {
+      try await writer.write(key.kind, of: identifier, to: target, network: network)
+    } catch {
+      try? FileManager.default.removeItem(at: target)
+      throw error is ExportFailure ? error : ExportFailure.failed
+    }
+    return target
+  }
+
+  func remove(_ key: ResourceKey) {
+    try? FileManager.default.removeItem(at: file(for: key))
+  }
+
+  func holds(_ key: ResourceKey) -> Bool {
+    FileManager.default.fileExists(atPath: file(for: key).path)
+  }
+
+  /// The bytes of the files waiting in the folder.
+  func heldBytes() -> Int64 {
+    let files =
+      (try? FileManager.default.contentsOfDirectory(
+        at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles])) ?? []
+    return files.reduce(0) { total, file in
+      total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+  }
+
+  var overBudget: Bool { heldBytes() >= budgetBytes }
+}
+
+extension PhotoKitLibrary: ResourceWriter {
+  /// `PHAssetResourceManager.writeData(for:toFile:options:)` writes the resource progressively into the
+  /// file, so a large video is never held whole in memory.
+  /// https://developer.apple.com/documentation/photos/phassetresourcemanager/writedata(for:tofile:options:completionhandler:)
+  func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
+    let options = PHFetchOptions()
+    options.includeHiddenAssets = true
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: options).firstObject else {
+      throw ExportFailure.assetGone
+    }
+    let resources = PHAssetResource.assetResources(for: asset)
+    guard let resource = resources.first(where: { ResourceKind(photoKit: $0.type) == kind }) else {
+      throw ExportFailure.resourceGone
+    }
+    let request = PHAssetResourceRequestOptions()
+    request.isNetworkAccessAllowed = network
+    do {
+      try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: request)
+    } catch let error as PHPhotosError where error.code == .networkAccessRequired {
+      throw ExportFailure.needsNetwork
+    }
+  }
+}

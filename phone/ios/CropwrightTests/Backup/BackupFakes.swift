@@ -118,6 +118,37 @@ extension LibraryAsset {
   }
 }
 
+/// Writes a few bytes per resource (different for each), counts the writes, and refuses an
+/// iCloud-only asset unless the network is allowed.
+final class FakeWriter: ResourceWriter {
+  struct State {
+    var writes: [ResourceKey] = []
+    var icloudOnly: Set<String> = []
+  }
+
+  let state = Mutex(State())
+
+  func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
+    let refuse = state.withLock { !network && $0.icloudOnly.contains(identifier) }
+    if refuse { throw ExportFailure.needsNetwork }
+    try Data((identifier + "/" + kind.word).utf8).write(to: file)
+    state.withLock { $0.writes.append(ResourceKey(localRef: LibraryScanner.localRef(of: identifier), kind: kind)) }
+  }
+
+  var writes: [ResourceKey] { state.withLock { $0.writes } }
+
+  func onlyInICloud(_ identifier: String) { state.withLock { _ = $0.icloudOnly.insert(identifier) } }
+}
+
+/// A path the test sets.
+final class FakePath: NetworkWatch {
+  let path = Mutex(PathSnapshot(satisfied: true, constrained: false, expensive: false))
+
+  var current: PathSnapshot { path.withLock { $0 } }
+
+  func set(_ snapshot: PathSnapshot) { path.withLock { $0 = snapshot } }
+}
+
 /// The core's stub (no server) in a folder of its own, removed when the rig goes.
 final class StubCoreFolder {
   let core: Core
@@ -142,6 +173,9 @@ final class BackupRig {
   let stub: StubCoreFolder
   let defaults: UserDefaults
   let history: ChangeHistory
+  let writer = FakeWriter()
+  let path = FakePath()
+  let exporter: ResourceExporter
   let controller: BackupController
   private let suite: String
 
@@ -150,8 +184,11 @@ final class BackupRig {
     stub = try StubCoreFolder(scenario)
     (defaults, suite) = makeDefaults()
     history = ChangeHistory(history: library, defaults: defaults, library: "family")
+    exporter = ResourceExporter(writer: writer, folder: stub.folder.appendingPathComponent("export"))
     controller = BackupController(
-      parts: BackupParts(backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history))
+      parts: BackupParts(
+        backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history, exporter: exporter,
+        network: path, settings: DeviceSettings(defaults: defaults)))
   }
 
   deinit {
@@ -160,8 +197,20 @@ final class BackupRig {
 
   var backup: Backup { stub.core.backup() }
 
+  /// The uploads the core queued, whatever their back-off.
+  func queued() throws -> [UploadPlan] {
+    try backup.dueUploads(now: Int64.max, limit: 500)
+  }
+
   /// What the core asks the shell to export now.
   func toExport() throws -> [LocalResource] {
     try backup.toExport(now: Int64(Date().timeIntervalSince1970), limit: 500)
+  }
+
+  /// Every resource the core holds on its way to the server: still to export, or queued for upload.
+  func listed() throws -> Set<ResourceKey> {
+    let waiting = try toExport().map { ResourceKey(localRef: $0.localRef, kind: $0.kind) }
+    let queued = try queued().map { ResourceKey(localRef: $0.localRef, kind: $0.kind) }
+    return Set(waiting + queued)
   }
 }

@@ -15,6 +15,9 @@ struct BackupParts {
   let backup: Backup
   let scanner: LibraryScanner
   let history: ChangeHistory
+  let exporter: ResourceExporter
+  let network: any NetworkWatch
+  let settings: DeviceSettings
   var clock: @Sendable () -> Date = { Date() }
 }
 
@@ -37,6 +40,9 @@ final class BackupController {
   var scope: BackupScope = .everything
 
   let parts: BackupParts
+  /// Which asset each reference stands for, from this pass's listings (the core keeps only references).
+  private var identifiers: [String: String] = [:]
+  private var wholeLibraryRead = false
 
   init(parts: BackupParts) {
     self.parts = parts
@@ -48,8 +54,9 @@ final class BackupController {
     access = await parts.scanner.reader.requestAccess()
   }
 
-  /// One pass. A pass that is already running is not started twice.
-  func run(_ trigger: BackupTrigger) async {
+  /// One pass. A pass that is already running is not started twice; `cancel` stops it between steps
+  /// and ends the core's calls, and whatever the core recorded stays for the next pass.
+  func run(_ trigger: BackupTrigger, cancel: CancelToken = CancelToken()) async {
     guard phase != .running else { return }
     access = parts.scanner.reader.access()
     guard access.canRead else {
@@ -57,8 +64,11 @@ final class BackupController {
       return
     }
     phase = .running
+    identifiers = [:]
+    wholeLibraryRead = false
     do {
       try await list(parts.history.read())
+      try await exportAndCheck(cancel)
       phase = .finished
     } catch {
       phase = .failed(AppModel.sentence(for: error))
@@ -101,10 +111,81 @@ final class BackupController {
   }
 
   private func give(_ listing: Listing) async throws {
+    identifiers.merge(listing.identifiers) { _, new in new }
     let backup = parts.backup
     let resources = listing.resources
     try await Self.offMain { _ = try backup.list(resources: resources) }
   }
+
+  // MARK: Export and check
+
+  /// Exports what the core asks for in batches, has the core hash each file and ask the library which
+  /// it holds; files of resources the library holds are removed at once. Stops when nothing is left to
+  /// export, when the files waiting for upload reach the budget, or when cancelled.
+  private func exportAndCheck(_ cancel: CancelToken) async throws {
+    let backup = parts.backup
+    let network = NetworkPolicy(settings: parts.settings).mayFetchFromICloud(on: parts.network.current)
+    var seen = Set<ResourceKey>()
+    while !cancel.isCancelled() && !parts.exporter.overBudget {
+      let batch = try backup.toExport(now: nowSeconds, limit: ResourceExporter.batch).map {
+        ResourceKey(localRef: $0.localRef, kind: $0.kind)
+      }
+      // A resource handed out twice in one pass made no progress: the next pass tries again.
+      guard !batch.isEmpty, !seen.isSuperset(of: batch) else { break }
+      seen.formUnion(batch)
+      var exported: [ResourceKey] = []
+      for key in batch where !cancel.isCancelled() {
+        if try await export(key, network: network) { exported.append(key) }
+      }
+      _ = try await backup.check(cancel: cancel)
+      let queued = Set(
+        try backup.dueUploads(now: Int64.max, limit: ResourceExporter.queueWindow).map {
+          ResourceKey(localRef: $0.localRef, kind: $0.kind)
+        })
+      for key in exported where !queued.contains(key) { parts.exporter.remove(key) }
+    }
+  }
+
+  /// Exports one resource and has the core hash it; a failure is recorded in the core (which waits
+  /// before handing the resource out again) and the pass goes on.
+  private func export(_ key: ResourceKey, network: Bool) async throws -> Bool {
+    let backup = parts.backup
+    guard let identifier = await identifier(of: key.localRef) else {
+      if access == .full {
+        _ = try backup.phoneDeleted(localRefs: [key.localRef], nowMs: LibraryScanner.milliseconds(parts.clock()))
+      } else {
+        try record(.assetGone, for: key)
+      }
+      return false
+    }
+    do {
+      let file = try await parts.exporter.export(key, identifier: identifier, network: network)
+      _ = try await backup.hash(localRef: key.localRef, kind: key.kind, filePath: file.path)
+      return true
+    } catch let failure as ExportFailure {
+      try record(failure, for: key)
+    } catch {
+      parts.exporter.remove(key)
+      try record(.failed, for: key)
+    }
+    return false
+  }
+
+  private func record(_ failure: ExportFailure, for key: ResourceKey) throws {
+    _ = try parts.backup.exportFailed(
+      localRef: key.localRef, kind: key.kind, now: nowSeconds, code: failure.code, sentence: failure.sentence)
+  }
+
+  /// The asset of a reference: from this pass's listings, else from one read of the whole library.
+  private func identifier(of localRef: String) async -> String? {
+    if let known = identifiers[localRef] { return known }
+    guard !wholeLibraryRead else { return nil }
+    wholeLibraryRead = true
+    identifiers.merge(await parts.scanner.allReferences()) { known, _ in known }
+    return identifiers[localRef]
+  }
+
+  private var nowSeconds: Int64 { Int64(parts.clock().timeIntervalSince1970) }
 
   /// Runs a synchronous core call (a store transaction over many rows) away from the main actor.
   @concurrent nonisolated static func offMain(_ work: @escaping @Sendable () throws -> Void) async throws {

@@ -8,7 +8,7 @@ import Testing
 /// one starts a full scan; deletions on the phone reach the core.
 @MainActor
 @Suite struct ChangeHistoryTests {
-  private func refs(_ resources: [LocalResource]) -> Set<String> { Set(resources.map(\.localRef)) }
+  private func refs(_ resources: Set<ResourceKey>) -> Set<String> { Set(resources.map(\.localRef)) }
 
   @Test func withoutATokenTheFirstReadIsAFullScan() throws {
     let rig = try BackupRig([.still("A/L0/001")])
@@ -25,7 +25,7 @@ import Testing
     await rig.controller.run(.appOpen)
     #expect(rig.controller.phase == .finished)
     #expect(rig.library.scopeReads == 2)
-    #expect(refs(try rig.toExport()).contains(LibraryScanner.localRef(of: "B/L0/001")))
+    #expect(refs(try rig.listed()).contains(LibraryScanner.localRef(of: "B/L0/001")))
     // The token of the full scan is saved: the next pass reads changes again.
     if case .fullScan = rig.history.read() { Issue.record("the full scan's token was not saved") }
   }
@@ -37,7 +37,7 @@ import Testing
     await rig.controller.run(.appOpen)
     #expect(rig.library.scopeReads == 1)
     let both: Set = [LibraryScanner.localRef(of: "A/L0/001"), LibraryScanner.localRef(of: "B/L0/001")]
-    #expect(refs(try rig.toExport()) == both)
+    #expect(refs(try rig.listed()) == both)
   }
 
   @Test func aDeletionOnThePhoneReachesTheCore() async throws {
@@ -45,7 +45,7 @@ import Testing
     await rig.controller.run(.appOpen)
     rig.library.remove("A/L0/001")
     await rig.controller.run(.appOpen)
-    #expect(refs(try rig.toExport()) == [LibraryScanner.localRef(of: "B/L0/001")])
+    #expect(refs(try rig.listed()) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
 
   @Test func underLimitedAccessAnUnseenAssetIsNotADeletion() async throws {
@@ -53,7 +53,7 @@ import Testing
     await rig.controller.run(.appOpen)
     rig.library.remove("A/L0/001")
     await rig.controller.run(.appOpen)
-    #expect(refs(try rig.toExport()).count == 2)
+    #expect(refs(try rig.listed()).count == 2)
   }
 
   @Test func aFullScanFindsDeletionsTheHistoryLost() async throws {
@@ -62,6 +62,6 @@ import Testing
     rig.library.remove("A/L0/001", logged: false)
     rig.library.expireHistory()
     await rig.controller.run(.appOpen)
-    #expect(refs(try rig.toExport()) == [LibraryScanner.localRef(of: "B/L0/001")])
+    #expect(refs(try rig.listed()) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
 }
