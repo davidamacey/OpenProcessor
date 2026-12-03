@@ -21,6 +21,7 @@ import _phone_plan as phone
 import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
+import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
 import psycopg
@@ -338,6 +339,20 @@ UNIQUE_CONSTRAINTS -= {'uq_library_videos_video_id'}
 PARTIAL_INDEXES -= {'ix_library_videos_trashed', 'ix_library_videos_size'}
 PLAIN_INDEXES -= {'ix_library_videos_trashed'}
 PLAIN_INDEXES |= {'ix_library_videos_size'}
+
+# 0038: chapter 15's sharing: fifteen tables (eleven of a library, four of a person), the share actor of the
+# binding, two row limits and the cleanup of a person who leaves
+TABLES |= sharing.TABLES
+UNIQUE_CONSTRAINTS |= sharing.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= sharing.PARTIAL_INDEXES
+PLAIN_INDEXES |= sharing.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= sharing.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= sharing.NAMED_CHECKS
+FUNCTIONS |= sharing.FUNCTIONS
+TRIGGERS |= sharing.TRIGGERS
+POLICIES |= sharing.POLICIES
+UNPROTECTED |= sharing.UNPROTECTED
+FOREIGN_KEYS |= sharing.FOREIGN_KEYS
 
 # 0039: chapter 16's phone sync: five library tables, the marking functions and their statement triggers
 TABLES |= phone.TABLES
