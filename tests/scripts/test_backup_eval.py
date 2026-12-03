@@ -345,7 +345,7 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     verbs = [c[4] for c in world.calls if c[:3] == ['docker', 'compose', '-p']]
     assert verbs.index('down') < verbs.index('up')
     assert world.calls.index(['walk.sh', '--go']) > verbs.index('up')
-    cli = next(c for c in world.calls if c[0] == 'env')
+    cli = next(c for c in world.calls if c[0] == 'env' and c[3:5] == ['backup', 'restore'])
     assert cli == [
         'env', 'COMPOSE_PROJECT_NAME=op-test', str(tmp_path / 'openprocessor'), 'backup', 'restore', 'latest',
         '--offline', '--fresh', '--target', 'local', '--yes',

@@ -35,6 +35,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         refuse('the roundtrip row needs at least one --target')
     bars = bars_for('roundtrip')
     before = snapshot.take(ctx.stack)
+    tree_kept = int(ctx.papi.get(wire.STORAGE_TREE)['n_links']) > 0
     manifests = {}
     for name in ctx.selected:
         cx.back_up(ctx, name)
@@ -43,6 +44,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
     for name in ctx.selected:
         ctx.stack.down_with_volumes()
         ctx.stack.up()
+        install_fresh(ctx, name)
         # `backup restore --offline` is refused while the API answers (scripts/lib/cli_backup.sh)
         ctx.stack.compose('stop', wire.API_SERVICE)
         ctx.stack.cli(
@@ -56,7 +58,11 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.differences(before.originals, after.originals)
         walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
-        tree_diffs = readable_tree_differences(ctx, name, set(after.originals.values()))
+        tree_diffs = (
+            readable_tree_differences(ctx, name, set(after.originals.values()))
+            if tree_kept
+            else set()  # the library kept no readable tree, so no snapshot holds one to compare
+        )
         rows += [
             score(bars, 'roundtrip_table_count_differences', len(count_diffs), len(manifests[name]), listed=count_diffs, **extra),
             score(bars, 'roundtrip_person_table_hash_differences', len(hash_diffs), len(before.person_hashes), listed=hash_diffs, **extra),
@@ -65,6 +71,17 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
             score(bars, 'roundtrip_readable_tree_differences', len(tree_diffs), max(len(after.originals), 1), **extra),
         ]  # fmt: skip
     return rows
+
+
+def install_fresh(ctx: Ctx, name: str) -> None:
+    """What a fresh install does before it can restore: ``backup init`` makes the default place; any other place is
+    named again (its secret files are in the install folder, which ``down -v`` does not touch)."""
+    ctx.stack.cli('backup', 'init')
+    if name != wire.DEFAULT_TARGET:
+        ctx.stack.backup_cli(
+            'target', 'add', name, '--repository', ctx.target(name).repository,
+            timeout=ctx.options.restore_seconds,
+        )  # fmt: skip
 
 
 def readable_tree_differences(ctx: Ctx, name: str, originals: set[str]) -> set[str]:
@@ -114,7 +131,7 @@ def restore_and_wait(ctx: Ctx, tid: str, point: dict[str, Any]) -> None:
         wire.RESTORE,
         {'target_id': tid, 'run_id': point[wire.RUN_ID], 'confirm': point[wire.CONFIRM_PHRASE]},
     )
-    status = cx.finish_job(ctx, ref, ctx.options.restore_seconds)
+    status = cx.finish_job(ctx, ref, ctx.options.restore_seconds, through_maintenance=True)
     if status != cx.DONE:
         raise StackError(f'the restore job ended {status}')
     settle(ctx)
@@ -145,12 +162,12 @@ def album_titles(ctx: Ctx) -> set[str]:
 
 
 def start_training(ctx: Ctx) -> str:
-    """The acceptance walk's smallest training request; a library that cannot train is a precondition."""
+    """The acceptance walk's smallest training request, in the workspace project (a library refuses training)."""
     spec = {
         'profile': 'probe', 'model_size': 'n', 'cuda_visible_devices': ctx.options.train_gpu,
         'hyperparameters': {'epochs': 2}, 'submitted_by': 'backup-eval',
     }  # fmt: skip
-    body = ctx.papi.post(wire.TRAIN_START, spec)
+    body = ctx.wapi.post(wire.TRAIN_START, spec)
     return str(body['job_id'])
 
 
@@ -158,6 +175,11 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     """After a backup: trash 20 photos, add an album, start a training run; restore from the point under a probe."""
     if not ctx.selected:
         refuse('the rollback row needs --target')
+    if ctx.wapi is None:
+        refuse(
+            'the rollback row trains in a workspace project (a library refuses training: 409 project_is_library): '
+            'pass --workspace-project <slug>'
+        )
     bars = bars_for('rollback')
     name = ctx.selected[0]
     cx.back_up(ctx, name)
@@ -211,7 +233,12 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
             'the undo row needs the restore of the rollback row, which did not complete'
         )
     bars = bars_for('undo')
-    status = cx.finish_job(ctx, ctx.api.post(wire.RESTORE_UNDO, {}), ctx.options.restore_seconds)
+    status = cx.finish_job(
+        ctx,
+        ctx.api.post(wire.RESTORE_UNDO, {}),
+        ctx.options.restore_seconds,
+        through_maintenance=True,
+    )
     if status != cx.DONE:
         raise StackError(f'the undo job ended {status}')
     wait_maintenance_off(ctx)
@@ -219,7 +246,12 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
         state['counts'], snapshot.take_counts(ctx.stack), snapshot.RESTORE_WRITES
     )
     restore_and_wait(ctx, state['tid'], cx.newest_point(ctx, state['tid']))
-    status = cx.finish_job(ctx, ctx.api.post(wire.RESTORE_DISCARD, {}), ctx.options.restore_seconds)
+    status = cx.finish_job(
+        ctx,
+        ctx.api.post(wire.RESTORE_DISCARD, {}),
+        ctx.options.restore_seconds,
+        through_maintenance=True,
+    )
     if status != cx.DONE:
         raise StackError(f'the discard job ended {status}')
     left = ctx.stack.psql(KEPT_DATABASES_SQL, database='postgres')

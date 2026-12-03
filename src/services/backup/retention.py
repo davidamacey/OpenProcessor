@@ -39,12 +39,16 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+UNLOCK_TIMEOUT_S: Final = 300.0
+"""Removing the stale locks a killed worker left, before the prune takes its own."""
 PRUNE_TIMEOUT_S: Final = 4 * 3600.0
 """One ``forget --prune`` of a large repository; the job kind's soft limit adds the reconcile and room."""
 
 
 class Repository(Protocol):
     """The part of :class:`src.clients.restic.ResticClient` the prune calls."""
+
+    def unlock(self, *, timeout_s: float) -> None: ...
 
     def forget(self, policy: RetentionPolicy, *, prune: bool, timeout_s: float) -> ForgetResult: ...
 
@@ -100,6 +104,7 @@ async def prune(
     except ValueError as exc:
         raise PruneFailedError(None, str(exc)) from exc
     try:
+        await asyncio.to_thread(client.unlock, timeout_s=UNLOCK_TIMEOUT_S)
         forgotten = await asyncio.to_thread(
             client.forget, policy, prune=True, timeout_s=PRUNE_TIMEOUT_S
         )

@@ -7,18 +7,25 @@ paths under a temporary folder. The real ``restic restore`` against a repository
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 
 from src.clients.restic import RestoreSummary, Snapshot
-from src.services.backup import restore_files
+from src.clients.storage.roots import RootedStore
+from src.services.backup import restore_files, verify
 
 
 KEY_KEPT = 'store/projects/7/originals/aa/kept'
 KEY_LOST = 'store/projects/7/originals/bb/lost'
 KEY_NOWHERE = 'store/projects/7/originals/cc/nowhere'
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 @dataclass
@@ -154,3 +161,93 @@ def test_nothing_to_restore_calls_no_restore(tmp_path: Path) -> None:
     want = restore_files.wanted([], tmp_path / 'store', [])
     assert restore_files.put_back(client, ['aaaaaaaa'], want, tmp_path) == []  # type: ignore[arg-type]
     assert client.calls == []
+
+
+def test_the_store_answers_whether_each_original_is_there_without_the_front(tmp_path: Path) -> None:
+    import asyncio
+
+    rooted = RootedStore({'store': _store(tmp_path)})
+    present = restore_files.store_presence(rooted)
+
+    async def ask() -> list[bool]:
+        return [a is True for a in await present(7, [KEY_KEPT, KEY_LOST])]
+
+    assert asyncio.run(ask()) == [True, False]
+
+
+def test_step_nine_asks_the_store_not_the_front_so_the_offline_restore_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The offline restore stops the front (``api``) before it swaps the database; step 9 used to ask the front's
+    photo-path service whether the originals were there and died on ``ConnectError`` (chapter 11 gate, C11-4)."""
+    import asyncio
+
+    store = _store(tmp_path)
+    lost_path = str(store / KEY_LOST.removeprefix('store/'))
+    client = FakeRestic(
+        held={'bbbbbbbb': {lost_path: b'lost then'}},
+        times={'bbbbbbbb': dt.datetime(2026, 11, 30, 3, 0, tzinfo=dt.UTC)},
+    )
+
+    def front_is_down() -> Any:
+        raise ConnectionError(
+            'photo-path originals_present: ConnectError [Errno -2] Name or service not known'
+        )
+
+    async def originals_presence(_server: Any, _database: str, present: Any = None) -> Any:
+        ask = present or front_is_down().originals_present
+        keys = [KEY_KEPT, KEY_LOST, KEY_NOWHERE]
+        answers = await ask(7, keys)
+        missing = tuple(k for k, a in zip(keys, answers, strict=True) if a is not True)
+        return verify.SampleResult(
+            sampled=len(keys), matched=len(keys) - len(missing), missing=missing
+        )
+
+    recorded: list[dict[str, Any]] = []
+
+    async def add_restore_detail(_session: Any, _run_id: Any, detail: dict[str, Any]) -> None:
+        recorded.append(detail)
+
+    async def point_and_client(_journal: Any) -> Any:
+        return 'point-run', client
+
+    async def no_models() -> list[Any]:
+        return []
+
+    @contextlib.asynccontextmanager
+    async def session_scope(*_a: Any, **_k: Any) -> Any:
+        yield object()
+
+    @contextlib.contextmanager
+    def scratch_folder(_name: str) -> Any:
+        folder = tmp_path / 'scratch'
+        folder.mkdir()
+        yield SimpleNamespace(path=folder)
+
+    monkeypatch.setattr(restore_files, '_point_and_client', point_and_client)
+    monkeypatch.setattr(
+        restore_files,
+        'DatabaseSettings',
+        SimpleNamespace(from_env=lambda: SimpleNamespace(name='op')),
+    )
+    monkeypatch.setattr(restore_files.dump_restore, 'Server', lambda *_a, **_k: object())
+    monkeypatch.setattr(restore_files.verify, 'originals_presence', originals_presence)
+    monkeypatch.setattr(
+        restore_files, 'build_rooted_store', lambda _paths: RootedStore({'store': store})
+    )
+    monkeypatch.setattr(restore_files, 'storage_root_paths', lambda: None)
+    monkeypatch.setattr(restore_files, '_local_store', lambda: store)
+    monkeypatch.setattr(restore_files, '_folders', lambda _promoted: [])
+    monkeypatch.setattr(restore_files.model_registry, 'all_live', no_models)
+    monkeypatch.setattr(restore_files, 'ScratchFolder', scratch_folder)
+    monkeypatch.setattr(restore_files, 'async_session_factory', lambda: session_scope)
+    monkeypatch.setattr(restore_files, 'deployment_tx', session_scope)
+    monkeypatch.setattr(restore_files.runs_repo, 'add_restore_detail', add_restore_detail)
+
+    journal = SimpleNamespace(run_id='11111111-1111-4111-8111-111111111111')
+    asyncio.run(restore_files._restore_files(journal))  # type: ignore[arg-type]
+
+    assert Path(lost_path).read_bytes() == b'lost then'
+    [detail] = recorded
+    assert detail['originals_put_back'] == 1
+    assert detail['originals_not_in_copy_keys'] == [KEY_NOWHERE]

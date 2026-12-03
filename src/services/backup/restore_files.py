@@ -3,9 +3,11 @@
 Chapter 11, ``INTERFACE.md`` section 6 ("Restore", step 9) and card L-RS step 4. The database now carries the
 restore point's library; its files must match it, and nothing already on disk is touched:
 
-- **Uploaded originals.** Every original the restored database names is asked of the store through the front
-  (``originals_present``, local folder or bucket alike: :func:`verify.originals_presence`). For a local store, the
-  missing ones are restored from the point's file snapshots in place.
+- **Uploaded originals.** Every original the restored database names is asked of the store itself, by this worker
+  (:func:`store_presence`, local folder or bucket alike: :func:`verify.originals_presence`), never through the
+  front: the offline restore (``./openprocessor backup restore --offline``) has stopped it, and the route's
+  restore holds it in maintenance. For a local store, the missing ones are restored from the point's file
+  snapshots in place.
 - **State files and promoted models.** The state folders a run copies (``projects/``, ``training_runs/``) and the
   folder of every live promotion are restored the same way: a file already there is kept, a missing one comes back.
   The database names these through many tables (dataset imports, workspace uploads, training runs by their artifact
@@ -26,8 +28,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from src.clients.storage.roots import build_rooted_store
 from src.clients.storage.scratch import ScratchFolder
 from src.config.database import DatabaseSettings
+from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.db.engine import run_with_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
@@ -40,6 +44,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.clients.restic import ResticClient
+    from src.clients.storage.roots import RootedStore
     from src.domain.maintenance import RestoreJournal
 
 logger = get_logger(__name__)
@@ -123,6 +128,18 @@ def put_back(
     return still_missing(want.missing_keys, want.store_dir)
 
 
+def store_presence(store: RootedStore) -> verify.Presence:
+    """The presence question of :func:`verify.originals_presence`, answered by the store this worker holds.
+
+    The keys are the ones the database holds (``store/projects/<n>/originals/..``), which the rooted store routes to
+    the store folder or the bucket."""
+
+    async def present(_project_key: int, keys: Sequence[str]) -> list[bool]:
+        return await asyncio.to_thread(lambda: [store.exists(key) for key in keys])
+
+    return present
+
+
 def _local_store() -> Path | None:
     env = sources.source_env((), {})
     return None if env.bucket else env.store_dir
@@ -163,7 +180,9 @@ async def _restore_files(journal: RestoreJournal) -> None:
     point, client = found
     settings = DatabaseSettings.from_env()
     presence = await verify.originals_presence(
-        dump_restore.Server(settings, bootstrap_roles=False), settings.name
+        dump_restore.Server(settings, bootstrap_roles=False),
+        settings.name,
+        store_presence(build_rooted_store(storage_root_paths())),
     )
     promoted = [m.promotion.triton_model_name for m in await model_registry.all_live()]
     want = wanted(presence.missing, _local_store(), _folders(promoted))
