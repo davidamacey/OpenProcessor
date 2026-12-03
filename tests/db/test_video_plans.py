@@ -27,8 +27,9 @@ from _library9_frame import (
 from _storage_seed import analyser
 
 from src.db import vector_ddl
-from src.db.repos import vector_search
+from src.db.repos import vector_search, video_moment_reads as moment_reads
 from src.domain.embedding_spaces import Target
+from src.services.library.video import moments
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -201,6 +202,18 @@ def _captions(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(p)s, %(base)s + v * %(every)s, 'embedded', 'en', 'English', 'derived/vtt/' || v, %(cues)s "
         'FROM generate_series(1, %(n)s) v',
         {'p': project, 'base': base, 'n': CAPTIONED_VIDEOS, 'every': VIDEO_EVERY, 'cues': CUES},
+    )
+
+
+@seeded('video_caption_text')
+def _caption_text(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Twenty cues for each captioned video; a word is in one cue in a thousand."""
+    conn.execute(
+        'INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text, speaker) '
+        "SELECT c.caption_key, c.project_id, q, q * 3, q * 3 + 2, 'said word' || ((c.caption_key * %(cues)s + q) %% 1000) "
+        "|| ' today', 'Speaker 1' FROM video_captions c CROSS JOIN generate_series(1, %(cues)s) q "
+        'WHERE c.project_id = %(p)s ORDER BY c.caption_key, q',
+        {'p': project, 'cues': CUES},
     )
 
 
@@ -693,3 +706,129 @@ def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(wor
     assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
     assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, _own(reads.VIDEOS_AMONG_SQL), 'photos', 'pk_photos')
+
+
+# --- the moment search (lane L-VSR): V3, V5, V9, V12 and V26 as the search runs them ----------------------
+
+_MOMENT_WHERE = ['s.trashed_at IS NULL', 'NOT s.locked']
+"""A typical view of the library: nothing in the trash, nothing in the locked folder."""
+
+
+def _moment_params(params: dict[str, Any], words: str) -> dict[str, Any]:
+    return {
+        'moment_words': words,
+        'moment_cap': moments.WORDS_DEPTH,
+        'moment_project': params['p'],
+        'moment_video': params['video'],
+    }
+
+
+def test_statement_3_the_frames_of_a_set_of_hits_are_read_by_the_primary_key(world) -> None:
+    conn, params = world
+    assert_plan(
+        conn,
+        {'project': params['p'], 'keys': params['frames']},
+        psycopg_style(moment_reads._FRAMES_OF.text),
+        'video_frames',
+        'pk_video_frames',
+    )
+
+
+def test_statement_5_the_words_read_in_one_video_use_its_frames_and_their_lines_by_key(
+    world,
+) -> None:
+    conn, params = world
+    found = explain(
+        conn,
+        psycopg_style(moment_reads.FRAMES_WITH_WORDS.text),
+        _moment_params(params, '123'),
+        project=params['p'],
+    )
+    assert 'uq_video_frames_time' in found, found
+    assert 'ix_text_lines_video_frame_key' in found, found
+    assert 'Seq Scan on video_frames' not in found, found
+    assert 'Seq Scan on text_lines' not in found, found
+
+
+def test_statement_9_the_words_in_captions_are_read_through_the_definer_function_and_its_gin_index(
+    world,
+) -> None:
+    conn, params = world
+    found = explain(
+        conn,
+        psycopg_style(moment_reads.cues_matching_sql(_MOMENT_WHERE)),
+        _moment_params(params, 'word42'),
+        project=params['p'],
+    )
+    assert 'ix_video_caption_text_words' in found, found
+    for table in ('video_caption_text', 'video_captions', 'photo_state'):
+        assert f'Seq Scan on {table}' not in found, found
+
+
+def test_statement_9_the_captions_of_one_video_are_read_by_its_unique_track_key(world) -> None:
+    conn, params = world
+    found = explain(
+        conn,
+        psycopg_style(moment_reads.CUES_WITH_WORDS.text),
+        _moment_params(params, 'word42'),
+        project=params['p'],
+    )
+    assert 'uq_video_captions_track' in found, found
+    assert 'Seq Scan on video_captions' not in found, found
+    assert 'Seq Scan on video_caption_text' not in found, found
+
+
+def test_statement_26_the_words_read_in_frames_use_the_partial_gin_index_through_the_definer_function(
+    world,
+) -> None:
+    conn, params = world
+    found = explain(
+        conn,
+        psycopg_style(moment_reads.frames_matching_sql(_MOMENT_WHERE)),
+        _moment_params(params, '123'),
+        project=params['p'],
+    )
+    assert 'ix_text_lines_video_words' in found, found
+    for table in ('text_lines', 'video_frames', 'photo_state'):
+        assert f'Seq Scan on {table}' not in found, found
+
+
+def test_statement_12_the_picture_arm_keeps_a_video_by_a_primary_key_probe_of_its_state(
+    world,
+) -> None:
+    """The search's exact statement with the library filter in it: the frames are read by the video's key and
+    each candidate video is probed in ``photo_state`` by primary key, never scanned."""
+    conn, params = world
+    project = params['p']
+    lock_key = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()[0]
+    table = vector_ddl.qualified(lock_key, 'video_frame', 'plan_moments')
+    for statement in vector_ddl.create_statements(
+        lock_key, 'video_frame', 'plan_moments', 8, app_role=APP_ROLE
+    ):
+        conn.execute(statement)
+    conn.execute(
+        f'INSERT INTO {table} (subject_key, project_id, input_rev, embedding) '  # nosec B608  validated name
+        "SELECT video_frame_key, project_id, 0, '[0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]'::halfvec "
+        'FROM video_frames WHERE project_id = %s AND photo_key = ANY(%s)',
+        (project, params['videos']),
+    )
+    conn.execute(f'ANALYZE {table}')  # nosec B608  validated name
+    statement = psycopg_style(
+        vector_search.exact_sql(
+            Target.VIDEO_FRAME, table, moment_reads.keeps('ps.photo_key', _MOMENT_WHERE), None
+        )
+    )
+    found = explain(
+        conn,
+        statement,
+        {
+            'search_project': project,
+            'flt_project': project,
+            'search_vector': '[0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1]',
+            'search_limit': moments.FRAME_DEPTH,
+        },
+        project=project,
+    )
+    assert 'Seq Scan on photo_state' not in found, found
+    assert 'Seq Scan on video_frames' not in found, found
+    conn.execute(f'DROP TABLE {table}')  # nosec B608  validated name
