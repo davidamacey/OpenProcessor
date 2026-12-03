@@ -96,3 +96,8 @@ def test_bytes_that_are_not_text_in_the_encoding_are_replaced_not_refused() -> N
 
 def test_every_refusal_reason_has_a_sentence() -> None:
     assert set(captions.REFUSALS) <= set(video_words.CAPTION_REFUSAL_WORDS)
+
+
+def test_blank_lines_before_the_byte_order_mark_do_not_make_a_file_unreadable() -> None:
+    track = normalise(b'\r\n' + BOM + b'1\r\n00:00:01,000 --> 00:00:02,000\r\nhello\r\n', 'srt')
+    assert [(c.start_ms, c.text) for c in track.cues] == [(1000, 'hello')]

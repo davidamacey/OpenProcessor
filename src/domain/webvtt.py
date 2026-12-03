@@ -26,6 +26,8 @@ MAX_CUES: Final = 20_000
 MAX_BYTES: Final = 2 * 1024 * 1024
 """The size of one caption file, as read: a longer one is refused before it is parsed."""
 
+_BLANK: Final = b' \t\r\n'
+"""Bytes dropped before the first line: a file some tool wrote with blank lines ahead of its byte order mark."""
 CaptionFormat = Literal['srt', 'vtt']
 REFUSALS: Final = (
     'caption_too_large',
@@ -74,7 +76,9 @@ def normalise(data: bytes, file_format: CaptionFormat) -> Track:
     if len(data) > MAX_BYTES:
         raise CaptionRefusedError('caption_too_large')
     try:
-        parsed = webvtt.WebVTT.from_buffer(io.BytesIO(data), format=file_format, errors='replace')
+        parsed = webvtt.WebVTT.from_buffer(
+            io.BytesIO(data.lstrip(_BLANK)), format=file_format, errors='replace'
+        )
     except (MalformedFileError, MalformedCaptionError):
         raise CaptionRefusedError('caption_unreadable') from None
     if len(parsed.captions) > MAX_CUES:
