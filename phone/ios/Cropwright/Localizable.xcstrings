@@ -607,6 +607,17 @@
         }
       }
     },
+    "This photo is no longer in this iPhone's copy of the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo is no longer in this iPhone's copy of the library."
+          }
+        }
+      }
+    },
     "This server does not offer sign-in yet.": {
       "extractionState": "manual",
       "localizations": {
