@@ -1235,7 +1235,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "999-06-15T10:00:00",
+    "taken_local": "0999-06-15T10:00:00",
     "taken_utc": null,
     "offset_minutes": null,
     "time_source": "exif_original",
@@ -1267,7 +1267,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "5-06-15T10:00:00",
+    "taken_local": "0005-06-15T10:00:00",
     "taken_utc": null,
     "offset_minutes": null,
     "time_source": "exif_original",
@@ -1331,7 +1331,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "1-01-01T00:00:00",
+    "taken_local": "0001-01-01T00:00:00",
     "taken_utc": null,
     "offset_minutes": null,
     "time_source": "exif_original",
@@ -14751,6 +14751,105 @@
    }
   },
   {
+   "name": "gps_stamps_before_gps_existed",
+   "tags": {
+    "GPS:GPSDateStamp": "0027:09:15",
+    "GPS:GPSTimeStamp": "07:35:24"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@4",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": [],
+    "exported_edits": null,
+    "face_regions": [],
+    "projection": null
+   }
+  },
+  {
+   "name": "gps_stamps_before_gps_existed_with_clock",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2020:05:01 10:00:00",
+    "GPS:GPSDateStamp": "0027:09:15",
+    "GPS:GPSTimeStamp": "07:35:24"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@4",
+    "taken_local": "2020-05-01T10:00:00",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "exif_original",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": [],
+    "exported_edits": null,
+    "face_regions": [],
+    "projection": null
+   }
+  },
+  {
+   "name": "gps_composite_before_gps_existed",
+   "tags": {
+    "Composite:GPSDateTime": "0027:09:15 07:35:24Z"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@4",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": [],
+    "exported_edits": null,
+    "face_regions": [],
+    "projection": null
+   }
+  },
+  {
    "name": "gps_stamps_wrong_shape_composite_used",
    "tags": {
     "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
@@ -20269,7 +20368,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "1-01-01T00:30:00",
+    "taken_local": "0001-01-01T00:30:00",
     "taken_utc": null,
     "offset_minutes": 60,
     "time_source": "container",
@@ -20333,8 +20432,8 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "999-06-15T10:00:00",
-    "taken_utc": "999-06-15T09:00:00",
+    "taken_local": "0999-06-15T10:00:00",
+    "taken_utc": "0999-06-15T09:00:00",
     "offset_minutes": 60,
     "time_source": "container",
     "offset_source": "container_offset",
@@ -20566,7 +20665,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "1-01-01T00:30:00",
+    "taken_local": "0001-01-01T00:30:00",
     "taken_utc": null,
     "offset_minutes": 60,
     "time_source": "exif_original",
@@ -30694,7 +30793,7 @@
    "expected": {
     "exif_status": "ok",
     "parser": "capture@4",
-    "taken_local": "1-01-01T00:30:00",
+    "taken_local": "0001-01-01T00:30:00",
     "taken_utc": null,
     "offset_minutes": 60,
     "time_source": "sidecar",

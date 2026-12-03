@@ -614,7 +614,8 @@ postgres_holds_data() {
 }
 
 # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
-# (`backup now` to the default target) is the way back. With the API running it goes through the API;
+# (`backup now` to the default target) is the way back. With the API running it is `backup now --direct`
+# (the server's own tool, straight into the services: no API key, which the installer does not have);
 # otherwise `backup now --offline` runs it in backup-worker. A postgres that is running is used as it is. Otherwise, when the data volume
 # (or data dir) exists, postgres is started alone from the current files, dumped and put back the
 # way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
@@ -631,7 +632,7 @@ dump_database_before_upgrade() {
     fi
     if (( ! rc )); then
         if [[ -n "$(dc ps -q api 2>/dev/null)" ]]; then
-            "${OP_DIR}/openprocessor" backup now --target local >&2 || rc=1
+            "${OP_DIR}/openprocessor" backup now --direct --target local >&2 || rc=1
         else
             "${OP_DIR}/openprocessor" backup now --offline --target local >&2 || rc=1
         fi

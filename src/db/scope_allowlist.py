@@ -29,6 +29,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.models.model_export_jobs',  # deployment-wide export jobs (no project) and the models they build
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools
+    'src.services.serving_router',  # which models each Triton server reports ready belongs to no project
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
     'src.services.library.points*',  # loads geo_points, deployment reference data
@@ -52,6 +53,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.app.lifespan',  # startup work and the tasks the API starts belong to no person
     'src.tasks',  # the job runtime claims a job before it knows its person; ticks, reaper and liveness
     'src.services.periodic*',  # the beat tick bodies act on every project for no one person
+    'src.routers.health',  # /ready has no caller: its core-library and face-data probes read as the system
     'src.core.auth',  # a service key (the detection worker's event publish) acts as the system: no person owns it
     'src.services.accounts.credentials',  # a session or key lookup runs before the person is known
     'src.services.accounts.deletion',  # removing a person's data after the grace runs for no person

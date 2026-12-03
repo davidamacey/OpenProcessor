@@ -31,6 +31,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.core.exceptions import RequestRejectedError
 from src.db.engine import run_with_engine
 from src.services.erasure.purge_jobs import PurgeFailedError, purge_text, stored_text_line_count
+from src.services.projects.script_binding import bind_script_actor
 
 
 WAIT_S = 3600.0
@@ -60,9 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument('--dry-run', action='store_true', help='print the count; change nothing')
     mode.add_argument('--yes', action='store_true', help='delete every line')
     parser.add_argument('--wait', type=float, default=WAIT_S, help='seconds to wait for the jobs')
-    return asyncio.run(
-        run_with_engine(_run(parser.parse_args(argv)), 'op-purge-text', one_shot=True)
-    )
+    args = parser.parse_args(argv)
+    bind_script_actor('purge text data')
+    return asyncio.run(run_with_engine(_run(args), 'op-purge-text', one_shot=True))
 
 
 if __name__ == '__main__':

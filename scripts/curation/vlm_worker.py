@@ -61,7 +61,11 @@ from src.services.curation.vlm_scope import ScopeCache
 from src.services.curation.worker_liveness import heartbeat_loop
 from src.services.jobs.gpu_pause import vlm_paused
 from src.services.jobs.stream_claims import ProjectClaims
-from src.services.projects.script_binding import bind_script_project, script_project_registry
+from src.services.projects.script_binding import (
+    bind_script_actor,
+    bind_script_project,
+    script_project_registry,
+)
 
 
 if TYPE_CHECKING:
@@ -486,6 +490,9 @@ def main(argv: list[str] | None = None) -> int:
     reject_retired_env()
     configure_logging_from_settings()
     args = parse_args(argv)
+    # Compose starts the worker without --project and it reads the project registry first, which the
+    # database refuses to an unbound process (actor_not_set).
+    bind_script_actor('curation vlm worker')
     if args.project:
         # Fails fast on an unknown/unbindable slug.
         bind_script_project(args.project)

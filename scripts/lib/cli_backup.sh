@@ -19,8 +19,8 @@ _BACKUP_APP_SERVICES=(
 
 _BACKUP_USAGE="usage: openprocessor backup init
        openprocessor backup target add NAME --repository URL [--create] | target list | target remove NAME
-       openprocessor backup now|verify [--target NAME] [--offline]
-       openprocessor backup list [--target NAME] [--offline]
+       openprocessor backup now|verify [--target NAME] [--offline | --direct]
+       openprocessor backup list [--target NAME] [--offline | --direct]
        openprocessor backup restore <point|latest> [--target NAME] [--yes] [--offline [--fresh]]
        openprocessor backup recovery-sheet
        openprocessor backup maintenance status|resume"
@@ -160,29 +160,40 @@ _backup_target_add() {
     fi
 }
 
-# now|verify|list: through the API, or with --offline straight into the services of a stopped stack.
+# now|verify|list: through the API, or straight into the services (--offline for a stopped stack, --direct
+# whether or not the API answers: an admin tool on the server needs no API key, as the installer's
+# pre-upgrade backup does). Both queue to backup-worker, the only consumer, so there is never a second runner.
 _backup_gateway_cmd() {
-    local cmd="$1" offline=0 arg
+    local cmd="$1" offline=0 direct=0 arg
     shift
     local -a rest=()
     for arg in "$@"; do
-        if [[ "$arg" == --offline ]]; then offline=1; else rest+=("$arg"); fi
+        case "$arg" in
+            --offline) offline=1 ;;
+            --direct) direct=1 ;;
+            *) rest+=("$arg") ;;
+        esac
     done
-    if (( ! offline )); then
+    if (( offline && direct )); then
+        log_error "--offline and --direct are two ways to the same thing; give one"
+        return 2
+    fi
+    if (( ! offline && ! direct )); then
         _backup_api_answers || { log_error "the API does not answer; start the stack, or add --offline to work on a stopped one"; return 2; }
         _backup_py_online "$cmd" ${rest[@]+"${rest[@]}"}
         return
     fi
-    if _backup_api_answers; then
-        log_error "the API is answering, so a second runner is refused; leave out --offline (or stop the stack first)"
+    if (( offline )) && _backup_api_answers; then
+        log_error "the API is answering, so a second runner is refused; leave out --offline (or stop the stack first, or use --direct)"
         return 2
     fi
-    local rc=0
+    local rc=0 mode=--offline
+    (( direct )) && mode=--direct
     local -a services=(postgres valkey)
     # a backup or a check is run by backup-worker, the only consumer of the backup queue
     [[ "$cmd" == list ]] || services=(backup-worker)
     _backup_up_offline "${services[@]}" || { _backup_down_offline; return 1; }
-    _backup_py "$cmd" --offline ${rest[@]+"${rest[@]}"} || rc=$?
+    _backup_py "$cmd" "$mode" ${rest[@]+"${rest[@]}"} || rc=$?
     _backup_down_offline
     return "$rc"
 }

@@ -40,6 +40,7 @@ from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.points_of_interest import analysed_version
+from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
@@ -276,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('directory', type=Path, help='the output directory of fetch_geonames.py')
     args = parser.parse_args(argv)
+    bind_script_actor('places load')
     print(json.dumps(asyncio.run(load(args.directory)), sort_keys=True))
     return 0
 

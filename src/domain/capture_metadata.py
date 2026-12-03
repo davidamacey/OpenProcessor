@@ -22,6 +22,7 @@ Rules (EXIF 3.0, CIPA DC-008, tag meanings in the research spatial plan 5.1):
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from dataclasses import dataclass, field, replace
@@ -30,6 +31,9 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from src.domain.capture_regions import parse_regions
 from src.domain.quicktime_time_rules import rule_for
+
+
+logger = logging.getLogger(__name__)
 
 
 if TYPE_CHECKING:
@@ -396,19 +400,34 @@ def _subsecond(value: Any) -> str | None:
     return digits if _SUBSEC.match(digits) else None
 
 
+_GPS_EPOCH: Final = datetime(1980, 1, 6, tzinfo=UTC)
+"""The GPS system's time zero: a GPS clock reading earlier than this was never a GPS clock."""
+
+
+def _gps_clock(moment: datetime | None) -> datetime | None:
+    """``moment``, unless it is before the GPS epoch (a camera that wrote ``0027:09:15``): then no clock."""
+    if moment is not None and moment < _GPS_EPOCH:
+        logger.warning('gps_clock_before_gps_existed year=%d', moment.year)
+        return None
+    return moment
+
+
 def _gps_utc(tags: dict[str, Any]) -> datetime | None:
     date_m = _GPS_DATE.match(str(tags.get('GPS:GPSDateStamp', '')).strip())
     time_m = _GPS_TIME.match(str(tags.get('GPS:GPSTimeStamp', '')).strip())
     if date_m is not None and time_m is not None:
-        return _utc_datetime(*(int(g) for g in date_m.groups()), *(int(g) for g in time_m.groups()))
+        return _gps_clock(
+            _utc_datetime(*(int(g) for g in date_m.groups()), *(int(g) for g in time_m.groups()))
+        )
     composite = _GPS_DATETIME.match(str(tags.get('Composite:GPSDateTime', '')).strip())
     if composite is None:
         return None
-    return _utc_datetime(*(int(g) for g in composite.groups()))
+    return _gps_clock(_utc_datetime(*(int(g) for g in composite.groups())))
 
 
 def _iso(moment: datetime, subsec: str | None) -> str:
-    base = moment.strftime('%Y-%m-%dT%H:%M:%S')
+    # strftime's %Y is not zero-padded on glibc: year 27 would read "27-09-15", which no ISO parser takes
+    base = f'{moment.year:04d}-{moment:%m-%dT%H:%M:%S}'
     return f'{base}.{subsec[:6]}' if subsec else base
 
 

@@ -326,3 +326,23 @@ def test_the_backup_lib_ships_in_the_release() -> None:
     manifest = (REPO_ROOT / 'release-manifest.txt').read_text().split()
     assert 'scripts/lib/cli_backup.sh' in manifest
     assert 'scripts/lib/cli_db.sh' not in manifest
+
+
+def test_direct_backs_up_through_the_services_while_the_api_answers_without_a_key(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    """The installer has no API key: its pre-upgrade backup is the server's own tool, `--direct`."""
+    _flags(shimmed)
+    done = cli(shimmed, inst, 'backup', 'now', '--direct', '--target', 'local')
+    assert done.returncode == 0, done.stderr
+    calls = _calls(shimmed)
+    assert any(f'{PY} now --direct --target local' in c for c in calls)
+    assert not any('--api-key' in c or 'OP_API_KEY' in c for c in calls)
+    assert not any(' now --target local' in c and '--direct' not in c for c in calls)
+
+
+def test_offline_and_direct_together_are_refused(shimmed: Shimmed, inst: Path) -> None:
+    _flags(shimmed)
+    done = cli(shimmed, inst, 'backup', 'now', '--offline', '--direct')
+    assert done.returncode == 2
+    assert not any('scripts.backup.cli' in c for c in _calls(shimmed))

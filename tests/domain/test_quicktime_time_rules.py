@@ -155,7 +155,7 @@ def test_a_utc_instant_outside_the_calendar_is_dropped_not_an_error() -> None:
     cap = parse_capture(
         {'ExifIFD:DateTimeOriginal': '0001:01:01 00:30:00', 'ExifIFD:OffsetTimeOriginal': '+01:00'}
     )
-    assert (cap.taken_local, cap.taken_utc) == ('1-01-01T00:30:00', None)
+    assert (cap.taken_local, cap.taken_utc) == ('0001-01-01T00:30:00', None)
     video = parse_capture({KEYS_DATE: '9999:12:31 23:30:00-01:00'})
     assert (video.taken_local, video.taken_utc) == ('9999-12-31T23:30:00', None)
 

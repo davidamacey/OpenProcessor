@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import sys
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -27,11 +28,15 @@ EXIT_USAGE = 2
 
 
 class ApiKeyError(SystemExit):
-    """No key was given, or the address is not safe for one: the script stops with this message."""
+    """No key was given, or the address is not safe for one: the script stops with this message.
+
+    The exit status is 2, and ``SystemExit`` prints its argument only when that argument is the status, so
+    the message goes to stderr here; without that the script exited 2 with nothing on the screen."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.code = EXIT_USAGE
+        print(message, file=sys.stderr)
 
 
 class ApiKey:

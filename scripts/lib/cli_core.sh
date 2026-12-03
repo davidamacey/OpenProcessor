@@ -183,12 +183,30 @@ cmd_faces() {
 # the API (the detection worker, the VLM worker). Runs scripts.admin.service_keys in the API image with
 # secrets/service_keys mounted writable; the files are mounted read-only into the services, so restart a
 # service after its key changed. The database must be up (a key is a row).
+# user setup-link | reset-link EMAIL: print a one-time setup link (72 hours) for the install owner, or for
+# the person with that email, through scripts.admin.users in the API image. The owner's first link comes
+# only from here; the link is shown once.
 cmd_user() {
-    local usage="usage: openprocessor user service-keys [--rotate] [--service NAME]..."
-    if [[ "${1:-}" != service-keys ]]; then
-        log_error "$usage"
-        return 2
-    fi
+    local usage="usage: openprocessor user service-keys [--rotate] [--service NAME]... | setup-link | reset-link EMAIL"
+    local sub="${1:-}"
+    case "$sub" in
+        service-keys) shift; _user_service_keys "$usage" "$@" ;;
+        setup-link)
+            shift
+            if (( $# )); then log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2; fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users setup-link
+            ;;
+        reset-link)
+            shift
+            if (( $# != 1 )); then log_error "reset-link takes one email; $usage"; return 2; fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1"
+            ;;
+        *) log_error "$usage"; return 2 ;;
+    esac
+}
+
+_user_service_keys() {
+    local usage="$1"
     shift
     local -a flags=()
     while (( $# )); do

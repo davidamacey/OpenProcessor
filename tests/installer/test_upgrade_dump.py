@@ -156,3 +156,16 @@ def test_the_dump_of_a_data_dir_install_starts_postgres_with_the_data_dir_overla
         f'-f {inst.resolve()}/docker-compose.yml -f {inst.resolve()}/docker-compose.data-dir.yml'
         in up
     )
+
+
+def test_with_the_api_running_the_dump_is_the_direct_tool_not_the_api_with_a_key(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    """The installer has no API key (the backup routes are admin routes): `--direct` goes to the services."""
+    shimmed.flag('postgres_container')
+    shimmed.flag('api_container')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    calls = _backups(shimmed)
+    assert len(calls) == 1
+    assert 'now --direct --target local' in calls[0]
