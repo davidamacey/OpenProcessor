@@ -109,14 +109,19 @@ async def test_a_download_is_refused_when_off_and_sends_the_original_only_under_
         sent.append(('original', name))
         return 'original'
 
-    async def derived(_key: Any, _path: str, headers: dict[str, str], _fail: str) -> str:
+    async def derived(
+        _key: Any, _path: str, headers: dict[str, str], _fail: str, *, locked: bool
+    ) -> str:
+        assert locked is False
         sent.append(('derived', headers['Content-Disposition']))
         return 'derived'
 
     monkeypatch.setattr(_pictures, '_original', original)
     monkeypatch.setattr(_pictures, 'send_derived', derived)
     monkeypatch.setattr(
-        _pictures, 'derived_photo', lambda _found: SimpleNamespace(image_path='source/x.jpg')
+        _pictures,
+        'derived_photo',
+        lambda _found: SimpleNamespace(image_path='source/x.jpg', locked=False),
     )
     monkeypatch.setattr(_pictures, 'whole_frame_store_key', lambda _p, _n: 'k')
     s = make_share(world, super_conn, 'keep')
