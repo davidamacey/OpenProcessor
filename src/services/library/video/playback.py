@@ -85,29 +85,44 @@ async def _read(
     return _World(video, video_facts(video), views, workers)
 
 
-def _decision(world: _World, supported: Collection[str], failed: Collection[str]) -> Decision:
+def choose(
+    facts: VideoFacts,
+    source_present: bool,
+    supported: Collection[str],
+    failed: Collection[str],
+    workers: Workers,
+    views: Mapping[str, lifecycle.PlayableView],
+) -> Decision:
     """Ask the rules with what the server offers (a probe key it never served is ignored) and
     whether each prepared version fits the cache (one copy of the size rule, ``refuse_size``; a
     version that already exists is never refused for its size)."""
     transcode_on = MediaSettings.from_env().transcode == 'nvenc'
-    offered = {spec.key for spec in probe_specs(world.facts, transcode_on)}
+    offered = {spec.key for spec in probe_specs(facts, transcode_on)}
     cap = lifecycle.cache_cap_bytes()
     fits = {
-        mode: view.state in ('preparing', 'ready')
-        or not lifecycle.refuse_size(world.facts, mode, cap)
-        for mode, view in world.views.items()
+        mode: view.state in ('preparing', 'ready') or not lifecycle.refuse_size(facts, mode, cap)
+        for mode, view in views.items()
     }
     # A file with no stored container is offered no conversion, so a conversion the client names is
     # not a key the server never served: it is the refusal ``unsupported_input`` the rules give, in
     # the GET and the POST alike (the browser's inability would hide that the file is unreadable).
-    unread = world.facts.container is None
+    unread = facts.container is None
     heard = [
         key
         for key in PREFERENCE
         if key in supported and (key in offered or (unread and key != 'original'))
     ]
-    return decide(
-        world.facts, world.video['source_state'] == 'present', heard, failed, world.workers, fits
+    return decide(facts, source_present, heard, failed, workers, fits)
+
+
+def _decision(world: _World, supported: Collection[str], failed: Collection[str]) -> Decision:
+    return choose(
+        world.facts,
+        world.video['source_state'] == 'present',
+        supported,
+        failed,
+        world.workers,
+        world.views,
     )
 
 

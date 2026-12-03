@@ -89,6 +89,21 @@ async def taken_local_of(
     return {r.photo_key: r.taken_local for r in rows}
 
 
+async def content_identifiers_of(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """``photo_capture.content_identifier`` of each photo that has one (the primary key); a photo with none
+    is absent."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(
+        select(PhotoCapture.photo_key, PhotoCapture.content_identifier).where(
+            any_of(PhotoCapture.photo_key, photo_keys), PhotoCapture.content_identifier.is_not(None)
+        )
+    )
+    return {r.photo_key: r.content_identifier for r in rows}
+
+
 async def upsert_photo_files(
     session: AsyncSession, project_id: uuid.UUID, rows: Sequence[NewPhotoFile]
 ) -> None:

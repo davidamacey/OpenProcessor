@@ -219,6 +219,7 @@ def capture_of(row: Mapping[str, Any], policy: str, *, photo_key: int) -> Row:
         caption=row['caption'],
         keywords_read=tuple(row['keywords_read'] or ()),
         projection=row['projection'],
+        content_identifier=row['content_identifier'],
     )
     return capture_row(meta, policy, photo_key=photo_key, analyser_id=row['analyser_id'])
 

@@ -199,9 +199,9 @@ def test_a_file_exiftool_reports_an_error_for_is_malformed() -> None:
 # ---------------------------------------------------------------- version 2 (capture@2)
 
 
-def test_the_parser_stamp_is_version_four_and_keys_are_family_one() -> None:
-    # capture@3 added the named face regions, capture@4 the 360 projection
-    assert PARSER_VERSION == 'capture@4'
+def test_the_parser_stamp_is_version_five_and_keys_are_family_one() -> None:
+    # capture@3 added the named face regions, capture@4 the 360 projection, capture@5 the content identifier
+    assert PARSER_VERSION == 'capture@5'
     assert all(':' in key for key in EXIFTOOL_TAGS)
     assert not any(key.startswith('EXIF:') for key in EXIFTOOL_TAGS)
 
@@ -550,3 +550,26 @@ def test_only_the_equirectangular_projection_makes_a_360_photo(
 
 def test_a_file_with_no_projection_tag_has_none() -> None:
     assert parse_capture({'IFD0:Make': 'Acme'}).projection is None
+
+
+@pytest.mark.parametrize(
+    ('tags', 'expected'),
+    [
+        ({'Apple:ContentIdentifier': 'AAAA-1111'}, 'AAAA-1111'),
+        ({'Keys:ContentIdentifier': 'AAAA-1111'}, 'AAAA-1111'),
+        ({'Apple:ContentIdentifier': ' A-1 ', 'Keys:ContentIdentifier': 'B-2'}, 'A-1'),
+        ({'Apple:ContentIdentifier': '  ', 'Keys:ContentIdentifier': 'B-2'}, 'B-2'),
+        ({'Apple:ContentIdentifier': '  '}, None),
+        # the family 0 group name ExifTool lists the tag under is not the key a -G1 read prints
+        ({'MakerNotes:ContentIdentifier': 'A-1'}, None),
+        ({'QuickTime:ContentIdentifier': 'A-1'}, None),
+    ],
+)
+def test_the_apple_content_identifier_of_a_still_or_a_clip_is_read(
+    tags: dict[str, object], expected: str | None
+) -> None:
+    assert parse_capture({'IFD0:Make': 'Apple', **tags}).content_identifier == expected
+
+
+def test_a_file_with_no_content_identifier_has_none() -> None:
+    assert parse_capture({'IFD0:Make': 'Acme'}).content_identifier is None

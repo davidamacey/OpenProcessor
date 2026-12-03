@@ -103,6 +103,7 @@ def capture_row(
         'gps_direction_ref': None if place is None else place.direction_ref,
         'gps_datum': None if place is None else place.datum,
         'projection': kept.projection,
+        'content_identifier': kept.content_identifier,
     }
 
 

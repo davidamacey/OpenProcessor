@@ -39,10 +39,19 @@ logger = logging.getLogger(__name__)
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-PARSER_VERSION: Final = 'capture@4'
+PARSER_VERSION: Final = 'capture@5'
 
 #: The GPano tag of a 360 photo (https://exiftool.org/TagNames/XMP.html#GPano).
 PROJECTION_TAG: Final = 'XMP-GPano:ProjectionType'
+
+#: The Apple content identifier that pairs a Live Photo's still with its clip: the still's Apple
+#: maker note tag 0x0011 (https://exiftool.org/TagNames/Apple.html, printed under the family 1 group
+#: ``Apple``) and the clip's ``com.apple.quicktime.content.identifier`` key
+#: (https://exiftool.org/TagNames/QuickTime.html, group ``Keys``).
+CONTENT_IDENTIFIER_TAGS: Final[tuple[str, ...]] = (
+    'Apple:ContentIdentifier',
+    'Keys:ContentIdentifier',
+)
 
 #: The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
 #: specification calls BodySerialNumber; ExifTool names it ``SerialNumber``), then the maker-note
@@ -162,6 +171,7 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     *_CONTAINER_TAGS,
     *REGION_FLAG_TAGS,
     PROJECTION_TAG,
+    *CONTENT_IDENTIFIER_TAGS,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
@@ -277,6 +287,8 @@ class CaptureMetadata:
     projection: Literal['equirectangular'] | None = None
     """``equirectangular`` when the file says it is a 360 photo (Google's GPano XMP ``ProjectionType``),
     else ``None``."""
+    content_identifier: str | None = None
+    """Apple's ``ContentIdentifier``: a Live Photo's still and its clip carry the same one; else ``None``."""
 
 
 def _projection(value: Any) -> Literal['equirectangular'] | None:
@@ -777,6 +789,7 @@ def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
         keywords_read=_keywords(wanted),
         face_regions=parse_regions(tags.get(XMP_REGION_INFO_TAG), tags.get(XMP_REGION_INFO_MP_TAG)),
         projection=_projection(tags.get(PROJECTION_TAG)),
+        content_identifier=_first_text(wanted, CONTENT_IDENTIFIER_TAGS, _TEXT_MAX),
     )
 
 

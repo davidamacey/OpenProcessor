@@ -246,7 +246,14 @@ async def _scan_videos(
         else:
             good.append((entry, key, read))
     clips = [
-        MemberFile('motion', key, entry.size, read.capture.taken_local) for entry, key, read in good
+        MemberFile(
+            'motion',
+            key,
+            entry.size,
+            read.capture.taken_local,
+            content_identifier=read.capture.content_identifier,
+        )
+        for entry, key, read in good
     ]
     async with ctx.session() as session:
         pairs = await link_members(session, project_id, lock_key, clips)

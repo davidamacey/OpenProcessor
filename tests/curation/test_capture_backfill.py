@@ -238,6 +238,13 @@ def test_capture_row_carries_the_eight_version_two_columns() -> None:
     )
 
 
+def test_capture_row_carries_the_content_identifier_of_a_live_photo() -> None:
+    meta = CaptureMetadata(exif_status='ok', content_identifier='A-1')
+    assert (
+        capture.capture_row(meta, 'drop', photo_key=1, analyser_id=9)['content_identifier'] == 'A-1'
+    )
+
+
 def test_capture_row_carries_the_projection_of_a_360_photo() -> None:
     meta = CaptureMetadata(exif_status='ok', projection='equirectangular')
     assert (
@@ -266,8 +273,8 @@ def test_the_policy_keeps_no_speed_direction_reference_or_datum(policy: str) -> 
     assert row['has_location'] is True
 
 
-def test_the_stamp_is_version_four_and_a_new_version_is_a_new_analyser() -> None:
-    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '4')
+def test_the_stamp_is_version_five_and_a_new_version_is_a_new_analyser() -> None:
+    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '5')
 
 
 @pytest.mark.asyncio
@@ -281,7 +288,7 @@ async def test_the_reader_is_registered_under_its_version(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(capture, 'get_or_create_analyser', register)
     await capture.capture_analyser(cast('Any', object()))
-    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '4', 'params': {}}]
+    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '5', 'params': {}}]
 
 
 @pytest.mark.asyncio

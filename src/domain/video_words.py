@@ -149,3 +149,9 @@ def object_words(class_name: str, seen: int) -> str:
     article = 'An' if class_name[:1].lower() in 'aeiou' else 'A'
     count = 'once' if seen == 1 else f'{seen} times'
     return f'{article} {class_name}, seen {count}.'
+
+
+MOTION_WORDS: Final[dict[str, str]] = {
+    'unreadable': 'The clip of this photo could not be read.',
+    'needs_copy': 'This clip needs a copy in a format this browser plays, and none is made yet.',
+}
