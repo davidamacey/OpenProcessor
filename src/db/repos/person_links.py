@@ -200,6 +200,14 @@ async def person_keys(
     return {r.entity_id: int(r.entity_key) for r in rows}
 
 
+def photo_of_person_stmt(where_shared: Sequence[str]) -> Any:
+    """The statement of :func:`photo_of_person`; the conjuncts are the share rule's, over ``photo_state s``."""
+    rule = ''.join(f' AND {conjunct}' for conjunct in where_shared)
+    return text(_PHOTO_OF.format(rule=rule)).bindparams(  # nosec B608  constant text; every value is bound
+        bindparam('albums', type_=_KEYS), bindparam('states', type_=ARRAY(Text()))
+    )
+
+
 async def photo_of_person(
     session: AsyncSession,
     project: uuid.UUID,
@@ -210,10 +218,7 @@ async def photo_of_person(
 ) -> tuple[int, uuid.UUID] | None:
     """A photo of one of the albums that shows the person and passes the share rule, the first in the albums'
     order: the album's key and the photo's ``image_id``; ``None`` when no shared photo shows them."""
-    rule = ''.join(f' AND {conjunct}' for conjunct in where_shared)
-    statement = text(_PHOTO_OF.format(rule=rule)).bindparams(  # nosec B608  constant text; every value is bound
-        bindparam('albums', type_=_KEYS), bindparam('states', type_=ARRAY(Text()))
-    )
+    statement = photo_of_person_stmt(where_shared)
     bound = {
         **params,
         'p': project,

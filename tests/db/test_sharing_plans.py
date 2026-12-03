@@ -480,3 +480,44 @@ def test_s17_the_persons_of_a_shared_album_are_read_by_the_album_members_and_the
     found = _scoped_plan(people_world, statement, owner.project)
     assert 'Index Scan using ix_membership_state' in found or 'pk_membership_state' in found, found
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state')
+
+
+def test_s17_a_persons_of_wire_ids_and_a_decision_read_the_person_keys(people_world) -> None:
+    lib: Library = people_world['lib']
+    ids = people_world['asked']
+    found = _scoped_plan(
+        people_world, person_links._PERSON_KEYS.bindparams(p=lib.project, ids=ids), lib.project
+    )
+    assert 'uq_entities_entity_id' in found, found
+    _no_scan(found, 'entities')
+    decide = _scoped_plan(
+        people_world,
+        person_links._DECIDE.bindparams(
+            p=lib.project,
+            person=people_world['keys'][0],
+            link=1,
+            to='accepted',
+            from_states=['proposed'],
+        ),
+        lib.project,
+    )
+    assert 'ix_person_links_person' in decide, decide
+    _no_scan(decide, 'person_links')
+
+
+def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(people_world) -> None:
+    owner: Library = people_world['owner']
+    rule = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
+    person = (
+        people_world['conn']
+        .execute(
+            'SELECT person_entity_key FROM face_state WHERE project_id = %s LIMIT 1',
+            (owner.project,),
+        )
+        .fetchone()[0]
+    )
+    statement = person_links.photo_of_person_stmt(rule).bindparams(
+        p=owner.project, albums=[people_world['album']], person=person, states=['assigned']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')
