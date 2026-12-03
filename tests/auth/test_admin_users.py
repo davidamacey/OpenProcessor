@@ -718,3 +718,64 @@ async def test_each_audit_kind_of_this_lane_is_written_once_and_a_taken_email_is
                 now=dt.datetime.now(dt.UTC),
             )
     assert refused.value.code == 'email_taken'
+
+
+@pytest.mark.real_auth
+def test_a_setup_link_sent_by_email_is_queued_and_the_answer_never_holds_it(
+    client: TestClient, world: World, rworld: AdminWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.accounts import setup_links
+
+    queued: list[tuple[int, str, dict[str, Any], str]] = []
+
+    async def enqueue(
+        _session: Any, user_key: int, kind: str, payload: dict[str, Any], dedupe_key: str
+    ) -> bool:
+        queued.append((user_key, kind, payload, dedupe_key))
+        return True
+
+    monkeypatch.setattr(setup_links, 'enqueue', enqueue)
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.test')
+    from src.config.accounts import account_settings
+
+    account_settings.cache_clear()
+    try:
+        headers = _admin(client, world)
+        person = world.add_user()
+        by_admin = client.post(
+            f'/curation/admin/users/{person.id}/setup_link', headers=headers
+        ).json()
+        assert by_admin['setup_link']
+        assert by_admin['queued'] is False
+        assert queued == []
+        answer = client.post(
+            f'/curation/admin/users/{person.id}/setup_link?channel=email', headers=headers
+        )
+    finally:
+        account_settings.cache_clear()
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert (body['setup_link'], body['queued'], body['warning']) == (None, True, None)
+    [(user_key, kind, payload, _key)] = queued
+    assert (user_key, kind) == (person.user_key, 'account_link')
+    assert payload['url'].startswith('https://photos.example.test/setup/')
+    token = payload['url'].rsplit('/', 1)[1]
+    assert token not in answer.text
+    assert client.get(f'/curation/auth/setup/{token}').status_code == 200
+
+
+@pytest.mark.real_auth
+def test_a_setup_link_by_email_with_no_mail_account_is_refused_and_says_to_copy_it(
+    client: TestClient, world: World, rworld: AdminWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_SMTP_HOST', raising=False)
+    from src.config.smtp import smtp_settings
+
+    smtp_settings.cache_clear()
+    headers = _admin(client, world)
+    person = world.add_user()
+    answer = client.post(
+        f'/curation/admin/users/{person.id}/setup_link?channel=email', headers=headers
+    )
+    assert answer.status_code == 409
+    assert answer.json()['detail']['error'] == 'share_public_url_missing'

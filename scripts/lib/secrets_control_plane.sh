@@ -130,9 +130,10 @@ ensure_service_key_files() {
     done
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library} under ROOT (and the
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp} under ROOT (and the
 # empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
-# token key; the owner adds google_oauth_client.json beside it.
+# token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
+# mail account's `password` file (OP_SMTP_PASSWORD_FILE); the directory exists so Docker never creates it root-owned.
 ensure_control_plane_secrets() {
     local root="${1:-.}" image="${2:-}" sdir pw
     sdir="$root/secrets"
@@ -145,8 +146,8 @@ ensure_control_plane_secrets() {
         docker run --rm --user 0 --entrypoint chown -v "${root}:/w" "$image" \
             -R "$(id -u):$(id -g)" /w/secrets || return 1
     fi
-    ( umask 077; mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" ) || return 1
-    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library"
+    ( umask 077; mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" ) || return 1
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp"
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1

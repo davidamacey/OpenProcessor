@@ -13,14 +13,16 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy.exc import IntegrityError
 
+from src.config.accounts import account_settings
 from src.db.repos import accounts
 from src.domain.access import SETUP_LINK_TTL
 from src.services.accounts import AccountRefusalError, audit, passwords, rate_limits, sessions
 from src.services.accounts.credentials import credential_tx
+from src.services.sharing.email.outbox import enqueue
 
 
 if TYPE_CHECKING:
@@ -31,6 +33,8 @@ if TYPE_CHECKING:
     from src.domain.account_records import SetupLink, UserRecord
     from src.services.accounts.sessions import IssuedSession
 
+Channel = Literal['admin', 'email']
+CHANNELS: Final[tuple[Channel, ...]] = ('admin', 'email')
 SETUP_STATES: Final = frozenset({'pending', 'active'})
 """A link serves a person waiting to set up, or an active one whose way to sign in is being reset."""
 
@@ -42,6 +46,9 @@ class IssuedLink:
     token: str
     expires_at: dt.datetime
     superseded: int
+    queued: bool = False
+    """``True`` when the link went into the email outbox (channel ``email``); the answer to the administrator then
+    says so and never holds the link."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,8 +71,15 @@ async def issue(
     user_key: int,
     context: audit.AuditContext,
     now: dt.datetime,
+    channel: Channel = 'admin',
+    reset: bool = False,
 ) -> IssuedLink:
-    """Make a link for a person in the caller's transaction; their earlier unused links end."""
+    """Make a link for a person in the caller's transaction; their earlier unused links end.
+
+    ``channel`` ``admin`` hands the link to the caller (the administrator copies it). ``email`` writes it into the
+    outbox for the person in this same transaction (kind ``account_link``, ``reset`` says which words): it is held
+    there until the tick sends it and is then emptied; nothing but ``queued`` is answered. With no mail account or
+    public address nothing is written and ``queued`` is ``False``."""
     token = secrets.token_urlsafe(32)
     superseded = await accounts.supersede_setup_flows(session, user_key, now)
     expires_at = now + SETUP_LINK_TTL
@@ -84,7 +98,23 @@ async def issue(
         subject_user_key=user_key,
         detail={'superseded': superseded},
     )
-    return IssuedLink(token, expires_at, superseded)
+    queued = False
+    if channel == 'email':
+        queued = await _queue(session, user_key, token, reset=reset)
+    return IssuedLink(token, expires_at, superseded, queued)
+
+
+async def _queue(session: AsyncSession, user_key: int, token: str, *, reset: bool) -> bool:
+    public = account_settings().public_origin
+    if public is None:
+        return False
+    return await enqueue(
+        session,
+        user_key,
+        'account_link',
+        {'url': f'{public}/setup/{token}', 'reset': reset},
+        f'account_link:{user_key}:{token_digest(token).hex()[:24]}',
+    )
 
 
 async def issue_from_terminal(email: str | None) -> tuple[UserRecord, IssuedLink] | None:

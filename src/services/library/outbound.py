@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from src.config import get_curation_config
 from src.config.accounts import account_settings
 from src.config.env import env_optional_str, env_str
+from src.config.smtp import smtp_settings
 from src.config.storage import store_is_bucket
 from src.db.repos import library_calendar as calendar_repo
 from src.db.session import project_tx
@@ -82,6 +83,8 @@ class Facts:
     models_offline: bool
     sso: Place | None = None
     """The single sign-on provider; ``None``: single sign-on is off."""
+    mail: Place | None = None
+    """The mail account share emails are sent through; ``None``: no account is set, so no email is sent."""
 
 
 def _vlm_images(f: Facts) -> tuple[State, str]:
@@ -120,6 +123,12 @@ def _sso(f: Facts) -> tuple[State, str]:
     return ('on' if f.sso.external else 'off'), f.sso.where
 
 
+def _mail(f: Facts) -> tuple[State, str]:
+    if f.mail is None:
+        return 'off', ELSEWHERE
+    return 'on', f.mail.where
+
+
 def _object_store(f: Facts) -> tuple[State, str]:
     if f.bucket is None:
         return 'off', ELSEWHERE
@@ -137,6 +146,7 @@ RULES: dict[str, Rule] = {
     'map_tiles': lambda f: ('on' if f.tiles.external else 'off', f.tiles.where),
     'object_store': _object_store,
     'sso_provider': _sso,
+    'share_email': _mail,
     'starter_music': lambda f: ('on', f.music.where),
     'points_download': lambda _f: ('off', POINTS_HOST),
     'model_downloads': lambda f: ('off' if f.models_offline else 'on', HF_HOST),
@@ -202,6 +212,13 @@ async def _sso_place() -> Place | None:
     )
 
 
+def _mail_place() -> Place | None:
+    """The mail account's host, named; ``None`` while no account is set. Mail goes there whether the host is
+    on this network or not: the entry says which."""
+    account = smtp_settings()
+    return None if account is None else Place(account.host, True)
+
+
 async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
     found, active = await _active_vlm()
     async with project_tx(session, project):
@@ -225,6 +242,7 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
         music=await _place(music_url),
         models_offline=env_str('HF_HUB_OFFLINE', '0').strip().lower() in _TRUE,
         sso=await _sso_place(),
+        mail=_mail_place(),
     )
 
 

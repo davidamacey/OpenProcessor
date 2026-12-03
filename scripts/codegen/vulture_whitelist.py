@@ -453,3 +453,6 @@ _.send_picture  # src/routers/curation/sharing/_pictures.py: the picture routes 
 _.send_download  # src/routers/curation/sharing/_pictures.py: the download routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
 _.set_no_store  # src/routers/curation/sharing/_pictures.py: every share JSON route answers no-store: first caller lane L-AL (chapter 15); entry removed by that lane
 _.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane
+_.enqueue  # src/services/sharing/email/outbox.py: first caller lanes L-AL, L-AC, L-PA, L-GU (chapter 15); entry removed by the first of them
+_.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
+_.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane

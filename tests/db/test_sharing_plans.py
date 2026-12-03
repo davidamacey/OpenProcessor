@@ -41,6 +41,7 @@ from sqlalchemy.dialects import postgresql
 from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
+    notifications,
     people_directory,
     person_links,
     share_directory as directory,
@@ -821,3 +822,38 @@ def test_the_statements_that_forget_a_person_are_planned_without_jit(world) -> N
         .values(author_user_key=None),
     )
     assert 'ix_share_activity_author' in activity, activity
+
+
+OUTBOX_SENT = 200_000
+OUTBOX_PENDING = 400
+
+
+def test_s18_the_due_rows_read_the_partial_index_and_the_person_by_key(world) -> None:
+    """The outbox at the size of a server that has mailed for years (most rows sent), a few hundred pending."""
+    conn = world['conn']
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO notification_outbox (user_key, kind, payload, dedupe_key, send_after, sent_at) '
+        "SELECT u.user_key, 'album_shared', '{}'::jsonb, 'sent-' || n, now() - interval '3 days', "
+        "now() - interval '3 days' FROM generate_series(1, %s) n "
+        'JOIN LATERAL (SELECT user_key FROM users ORDER BY user_key OFFSET (n %% 1000) LIMIT 1) u ON true',
+        (OUTBOX_SENT,),
+    )
+    conn.execute(
+        'INSERT INTO notification_outbox (user_key, kind, payload, dedupe_key, send_after) '
+        "SELECT (SELECT min(user_key) FROM users), 'photos_added', '{}'::jsonb, 'due-' || n, "
+        "now() - interval '1 minute' FROM generate_series(1, %s) n",
+        (OUTBOX_PENDING,),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'notification_outbox')
+    now = __import__('datetime').datetime.now(__import__('datetime').UTC)
+    found = _system_plan(world, notifications.due_rows_stmt(now, 200))
+    assert 'ix_notification_outbox_due' in found, found
+    _no_scan(found, 'notification_outbox', 'users')
+
+
+def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world) -> None:
+    found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
+    assert 'uq_notification_prefs_unsubscribe' in found, found
+    _no_scan(found, 'notification_prefs')

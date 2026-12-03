@@ -152,6 +152,9 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     ('POST', '/curation/auth/passkey/sign_in/verify'),
     ('GET', '/curation/auth/oidc/start'),
     ('GET', '/curation/auth/oidc/callback'),
+    # the unsubscribe of an email (chapter 15, lane L-EM): the token in the address is the credential
+    ('GET', '/curation/notifications/unsubscribe/{token}'),
+    ('POST', '/curation/notifications/unsubscribe/{token}'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 

@@ -52,4 +52,5 @@ ROUTES: dict[str, str] = {
     'op.periodic.phone_marks_reconcile': TaskQueues.PERIODIC,
     'op.periodic.accounts_prune': TaskQueues.PERIODIC,
     'op.periodic.accounts_delete': TaskQueues.PERIODIC,
+    'op.periodic.share_notify': TaskQueues.PERIODIC,
 }
