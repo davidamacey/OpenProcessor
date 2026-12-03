@@ -96,6 +96,14 @@ class Claim(Base):
             'claim_id',
             postgresql_where=text("kind = 'face_confirmed'"),
         ),
+        # A1 (chapter 9, lane L-RU): the lock of a favourite or archive action reads the live mark claims of a
+        # photo; only those kinds are indexed
+        Index(
+            'ix_claims_mark_photo',
+            'photo_key',
+            'claim_id',
+            postgresql_where=text("kind IN ('favourite_set', 'archived_set')"),
+        ),
         # the photos of the live decisions that name one exclusion rule (0020)
         Index(
             'ix_claims_exclusion_rule',

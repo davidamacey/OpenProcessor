@@ -348,6 +348,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, added_xid, claim_id) '
             "WHERE kind = 'face_confirmed';"
         ),
+        (
+            'CREATE INDEX ix_claims_mark_photo ON claims (photo_key, claim_id) '
+            "WHERE kind IN ('favourite_set', 'archived_set');"
+        ),
         'CREATE INDEX ix_photos_added_xid ON photos (project_id, added_xid, photo_key);',
         'CREATE INDEX ix_geo_points_point ON geo_points USING gist (point(lon, lat));',
         (
@@ -397,6 +401,7 @@ def test_the_downgrade_undoes_every_change_and_restores_the_old_lists_not_valid(
         'ix_photos_storage_key_c',
         'ix_library_videos_size',
         'ix_claims_face_confirmed',
+        'ix_claims_mark_photo',
         'ix_face_state_review',
         'ix_photo_places_point',
     ):
