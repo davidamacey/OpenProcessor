@@ -285,7 +285,7 @@ def rank_key(arm: Mapping[str, Any]) -> tuple[int, float, float]:
 def load_dump(path: Path) -> dict[int, list[dict[str, Any]]]:
     """Frames of a spike dump by source index, sorted by pts."""
     out: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    with path.open() as fh:
+    with open_text(path) as fh:
         for line in fh:
             row = json.loads(line)
             out[int(row['s'])].append(row)

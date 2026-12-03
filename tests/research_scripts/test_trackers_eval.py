@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from typing import TYPE_CHECKING
 
@@ -112,6 +113,20 @@ def test_nearest_frame_is_within_one_frame_or_none() -> None:
     frames = [{'pts': 1.9667}, {'pts': 2.0}, {'pts': 2.0333}]
     assert te.nearest_frame(frames, 2.0) == {'pts': 2.0}
     assert te.nearest_frame(frames, 2.5) is None
+
+
+def test_a_gzip_dump_loads_the_same_frames_as_a_plain_one(tmp_path: Path) -> None:
+    rows = [
+        {'s': 0, 'pts': 0.1, 'w': 10, 'h': 10, 'o': []},
+        {'s': 0, 'pts': 0.0, 'w': 10, 'h': 10, 'o': []},
+    ]
+    text = '\n'.join(json.dumps(r) for r in rows) + '\n'
+    plain = tmp_path / 'dump.jsonl'
+    plain.write_text(text)
+    packed = tmp_path / 'dump.jsonl.gz'
+    packed.write_bytes(gzip.compress(text.encode()))
+    assert te.load_dump(packed) == te.load_dump(plain)
+    assert [f['pts'] for f in te.load_dump(packed)[0]] == [0.0, 0.1]
 
 
 def test_a_box_takes_the_letter_it_overlaps_best_and_none_below_the_bar() -> None:
