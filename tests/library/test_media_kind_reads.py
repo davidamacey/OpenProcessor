@@ -259,6 +259,39 @@ _put(
     '_VIDEO_FRAME_FROM',
 )
 _put(
+    _repo('erasure'),
+    'video_aware',
+    'L-VP: the faces that share a track with an erased exemplar are read through video_face_tracks, so only a video',
+    '_TRACK_MATES',
+)
+_put(
+    _repo('person_faces'),
+    'video_aware',
+    'L-VP: the pending face-grouping list leaves out a video whose face tracks are not yet made',
+    '_PENDING',
+)
+_put(
+    _repo('video_captions'),
+    'video_aware',
+    "L-VC: the wire ids of the videos among a set of keys: the statement keeps media_kind = 'video'",
+    'IMAGE_IDS_SQL',
+)
+_put(
+    _repo('video_moment_reads'),
+    'video_aware',
+    "L-VSR: the moment search keeps a candidate video by a primary-key probe of its state row, over the library's filter",
+    'keeps',
+)
+_put(
+    _repo('video_transcripts'),
+    'video_aware',
+    'L-OT: the transcript sweeps and the job read the videos only, through their library_videos row',
+    '_VIDEO',
+    'WAITING_SQL',
+    'TO_SEND_SQL',
+    'TO_REFRESH_SQL',
+)
+_put(
     _repo('library_files'),
     'video_aware',
     'L-VI1a: the scan registers videos through the photo writer and reads the stored files by key',
