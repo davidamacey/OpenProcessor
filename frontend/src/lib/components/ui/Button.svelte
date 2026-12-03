@@ -80,7 +80,7 @@
   aria-busy={loading || undefined}
   onclick={press}
   class="{size === 'sm' ? 'btn-sm' : 'btn'} {VARIANT[variant]} {iconOnly
-    ? 'btn-icon'
+    ? 'btn-icon shrink-0'
     : ''} {className}"
 >
   {#if loading}

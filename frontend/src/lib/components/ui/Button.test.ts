@@ -44,6 +44,13 @@ describe('Button', () => {
     expect(b.querySelector('svg')).not.toBeNull();
   });
 
+  it('an icon-only button never shrinks below its square when a flex row is short of room', () => {
+    const b = mountUi(Button, { icon: 'x', 'aria-label': 'Close' }).querySelector(
+      'button',
+    )!;
+    expect(b.className).toContain('shrink-0');
+  });
+
   it('an icon-only button without a title gets its aria-label as the tooltip', () => {
     const b = mountUi(Button, { icon: 'x', 'aria-label': 'Close' }).querySelector(
       'button',
