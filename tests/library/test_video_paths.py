@@ -233,7 +233,8 @@ def test_the_large_video_list_and_the_statistics_read_a_videos_trash_from_its_ph
     from src.db.repos import library_cleanup, library_statistics
 
     cleanup = str(library_cleanup._VIDEOS)
-    assert 'JOIN photo_state s ON s.photo_key = v.photo_key' in cleanup
+    # lateral probe by pk_photo_state (00ffa7648), not a join that reads every library's photo_state
+    assert 'JOIN LATERAL (SELECT 1 FROM photo_state s WHERE s.photo_key = v.photo_key' in cleanup
     assert 's.trashed_at IS NULL' in cleanup
     assert 'v.trashed_at' not in cleanup
     videos = str(library_statistics.VIDEOS_SQL)
