@@ -260,12 +260,11 @@ def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
     api = FakeApi({lu.UNDERSTAND: understand})
     ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
     rows = {r['bar']: r for r in lu.row_sentences(ctx, lu.bars_by_name('sentences'))}
-    assert rows['sentences_fully_right']['k'] == 1
-    assert rows['sentences_fully_right']['n'] == 2
-    assert (
-        rows['sentences_fully_right']['verdict'] == 'too_few'
-    )  # 2 sentences is below the 100 of the bar
-    assert rows['sentences_silent_drops']['k'] == 1
+    # 2 sentences is below the 100 of the bar: not measurable, the rate of the servable ones is information
+    assert rows['sentences_fully_right']['verdict'] == 'not_measured'
+    assert rows['sentences_fully_right']['reason'] == 'not measurable: 2 of 100 servable'
+    assert rows['sentences_fully_right']['servable_subset_rate'] == 0.5
+    assert rows['sentences_silent_drops']['silent_drops'] == 1
 
 
 def fold_typed(chips: list[dict[str, Any]]) -> list[str]:
@@ -526,24 +525,16 @@ def test_geotagged_selection_covers_the_wanted_cameras_first_and_is_deterministi
     )
 
 
-def test_a_mismatch_of_the_library_and_the_sets_exits_3() -> None:
-    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': [{'kind': 'person', 'value': 'P1'}]}], [], [])
-    api = FakeApi(
-        {
-            '/library/people': {'people': [], 'next_cursor': None},
-            '/library/albums': {'albums': [], 'next_cursor': None},
-            '/library/keywords': {'keywords': [], 'next_cursor': None},
-            '/library/search/suggest': {'items': []},
-            '/library/facets': {
-                'fields': {'camera_model': []},
-                'values_total': {'camera_model': 0},
-            },
-        }
+def test_a_library_lacking_what_the_sets_need_lists_the_sentences_and_is_not_refused() -> None:
+    sets = real_sets()
+    api = live_api({}, set())
+    api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
+        [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
     )
     ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
-    with pytest.raises(SystemExit) as exc:
-        lu.check_preconditions(ctx)
-    assert exc.value.code == 3
+    lu.check_preconditions(ctx)
+    assert ctx.not_in_library
+    assert set(ctx.not_in_library) <= {r['id'] for r in sets.sentences}
 
 
 # ------------------------------------------------------------------ the sheet and the bars
@@ -718,10 +709,7 @@ def test_the_stacks_day_is_the_day_after_its_yesterday() -> None:
     assert day_mod.stack_day([]) is None
 
 
-def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(lu, 'MIN_SENTENCES_IN_LIBRARY', 1)
+def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing() -> None:
     api = live_api({}, set())
     api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
         [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
@@ -788,45 +776,59 @@ def test_a_sentence_needing_an_entry_the_library_lacks_is_listed_not_refused() -
     )
 
 
-def test_the_sentences_row_leaves_listed_sentences_out_of_the_bar_and_says_so() -> None:
-    row = {**EXPECTED, 'id': 'S1'}
-    other = {**EXPECTED, 'id': 'S2'}
-    sets = data.Sets(VOCAB, [row, other], [], [])
+def sentences_ctx(work: Path, servable: int, not_in_library: int) -> lu.Ctx:
+    rows = [{**EXPECTED, 'id': f'S{n}'} for n in range(servable + not_in_library)]
     api = FakeApi({lu.UNDERSTAND: lambda q, **_: answer([ANNA, ITALY, JUNE], 'pizza')})
-    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
-    ctx.not_in_library = {'S2': {'people': ['Tina Fey']}}
+    ctx = lu.Ctx(api, 'p', work, data.Sets(VOCAB, rows, [], []), {}, names=names())
+    ctx.not_in_library = {
+        f'S{servable + n}': {'people': ['Tina Fey']} for n in range(not_in_library)
+    }
+    return ctx
+
+
+def test_fewer_servable_sentences_than_the_floor_are_not_measurable(tmp_path: Path) -> None:
     out = lu.row_sentences(
-        ctx,
-        {
-            **lu.bars_by_name('sentences'),
-            'sentences_fully_right': lu.Bar('sentences_fully_right', 0.9, 0.0, 'lower', 1),
-        },
+        sentences_ctx(tmp_path, servable=99, not_in_library=1), lu.bars_by_name('sentences')
     )
-    first = out[0]
-    assert first['n'] == 1
-    assert first['not_in_library'] == {'S2': {'people': ['Tina Fey']}}
-    assert first['fully_right_if_those_count_as_wrong'] == 0.5
+    first, silent, back = out
+    assert lu.SENTENCES_FLOOR == 100
+    assert first['verdict'] == 'not_measured'
+    assert first['reason'] == 'not measurable: 99 of 100 servable'
+    assert first['servable_subset_rate'] == 1.0
+    assert first['fully_right_if_those_count_as_wrong'] == 0.99
+    assert first['not_in_library'] == {'S99': {'people': ['Tina Fey']}}
+    assert silent['verdict'] == 'not_measured'
+    assert back['verdict'] != 'not_measured'  # the chips tested are enough on their own bar
 
 
-def test_too_few_servable_sentences_exit_3() -> None:
-    sets = real_sets()
-    api = live_api({}, set())
-    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
-    with pytest.raises(SystemExit) as exc:
-        lu.check_preconditions(ctx)
-    assert exc.value.code == 3
+def test_the_floor_of_servable_sentences_is_scored_against_the_unchanged_bar(
+    tmp_path: Path,
+) -> None:
+    first = lu.row_sentences(
+        sentences_ctx(tmp_path, servable=100, not_in_library=0), lu.bars_by_name('sentences')
+    )[0]
+    assert first['verdict'] == 'pass'
+    assert first['n'] == 100
+    assert first['servable'] == 100
 
 
-def test_the_printed_sentences_row_names_the_sentences_left_out(
+def test_the_sentence_bars_keep_the_sample_floor_of_the_card() -> None:
+    assert {b.min_photos for b in lu.ROW_BARS['sentences'][:2]} == {100}
+
+
+def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_left_out(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     lu.print_row(
         {
-            'bar': 'sentences_fully_right', 'verdict': 'pass', 'k': 1, 'n': 1, 'rate': 1.0,
-            'lower95': 0.2, 'upper95': 1.0, 'sentences_in_the_sets': 2,
+            'bar': 'sentences_fully_right', 'verdict': 'not_measured',
+            'reason': 'not measurable: 67 of 100 servable', 'sentences_in_the_sets': 100,
+            'servable': 67, 'servable_subset_rate': 0.64, 'fully_right_if_those_count_as_wrong': 0.43,
             'not_in_library': {'S2': {'people': ['Tina Fey']}},
-            'fully_right_if_those_count_as_wrong': 0.5,
             'library_names_that_are_words_of_the_texts': {}, 'right_after_one_pick': 0, 'wrong': [],
         }
     )  # fmt: skip
-    assert '"S2": {"people": ["Tina Fey"]}' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert 'not measurable: 67 of 100 servable' in out
+    assert '"servable_subset_rate": 0.64' in out
+    assert '"S2": {"people": ["Tina Fey"]}' in out

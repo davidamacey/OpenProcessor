@@ -120,8 +120,9 @@ STUB_ROWS = {
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
 }
-MIN_SENTENCES_IN_LIBRARY = 50
-"""Fewest sentences a library must be able to serve before the bar means anything."""
+SENTENCES_FLOOR = 100
+"""The sample the sentence bars are written for: the 100 held-out sentences. A library that can serve fewer
+leaves the two bars not measurable; the floor is part of the bar and is never lowered."""
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
@@ -139,8 +140,8 @@ CONTROL_QUESTION = 'xyzzy plugh quux'
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
     'sentences': (
-        Bar('sentences_fully_right', 0.90, 0.0, 'lower', MIN_SENTENCES_IN_LIBRARY),
-        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', MIN_SENTENCES_IN_LIBRARY),
+        Bar('sentences_fully_right', 0.90, 0.0, 'lower', SENTENCES_FLOOR),
+        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', SENTENCES_FLOOR),
         Bar('sentences_drop_gives_words_back', 0.0, 1.0, 'upper', 50),
     ),
     'grounding': (Bar('grounding_photos_outside_the_filter', 0.0, 1.0, 'upper', 100),),
@@ -436,18 +437,13 @@ def mismatch(message: str) -> NoReturn:
 
 def check_preconditions(ctx: Ctx) -> None:
     """What the library holds against what the sets need (a sentence needing an entry the library lacks is left
-    out of the bar and listed, not refused), and the day of the stack. Exit 3 only when too few sentences remain."""
+    out of the bar and listed, not refused), and the day of the stack."""
     held = data.live_held(ctx.api, ctx.vocab)
     ctx.not_in_library = data.rows_not_in_library(ctx.vocab, held, ctx.sets.sentences)
     ctx.extra_held = {
         k: len(v)
         for k, v in data.compare_vocabulary(ctx.vocab, held, ctx.sets)['extra_in_text'].items()
     }
-    if len(ctx.sets.sentences) - len(ctx.not_in_library) < MIN_SENTENCES_IN_LIBRARY:
-        mismatch(
-            f'the library holds what only {len(ctx.sets.sentences) - len(ctx.not_in_library)} of '
-            f'{len(ctx.sets.sentences)} sentences need: {json.dumps(ctx.not_in_library)}'
-        )
     pin_day(ctx)
     ctx.names.make_of = {fold(c['model']): fold(c['make']) for c in ctx.vocab['cameras']}
     ctx.names.person = {
@@ -500,22 +496,28 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         back_failed += len(drop_failures(ctx.api, row['text'], got, little))
     n = len(kept)
     low, high = wilson(right, n)
+    info = {
+        'sentences_in_the_sets': len(ctx.sets.sentences),
+        'servable': n,
+        'not_in_library': ctx.not_in_library,
+        'servable_subset_rate': right / n if n else None,
+        'fully_right_if_those_count_as_wrong': right / len(ctx.sets.sentences),
+        'library_names_that_are_words_of_the_texts': ctx.extra_held,
+        'right_after_one_pick': picked,
+        'wrong': wrong[:30],
+    }
+    words_back = score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested)
+    if n < SENTENCES_FLOOR:
+        reason = f'not measurable: {n} of {SENTENCES_FLOOR} servable'
+        return [
+            {**not_measured(bars, 'sentences_fully_right', reason), **info},
+            {**not_measured(bars, 'sentences_silent_drops', reason), 'silent_drops': silent},
+            words_back,
+        ]
     return [
-        score(
-            bars,
-            'sentences_fully_right',
-            right,
-            n,
-            wilson95=[low, high],
-            right_after_one_pick=picked,
-            wrong=wrong[:30],
-            sentences_in_the_sets=len(ctx.sets.sentences),
-            not_in_library=ctx.not_in_library,
-            fully_right_if_those_count_as_wrong=right / len(ctx.sets.sentences),
-            library_names_that_are_words_of_the_texts=ctx.extra_held,
-        ),
+        score(bars, 'sentences_fully_right', right, n, wilson95=[low, high], **info),
         score(bars, 'sentences_silent_drops', silent, n),
-        score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested),
+        words_back,
     ]
 
 
@@ -940,6 +942,18 @@ def bars_by_name(row: str) -> dict[str, Bar]:
     return {b.name: b for b in bars or ()}
 
 
+SENTENCES_INFO = (
+    'sentences_in_the_sets',
+    'servable',
+    'servable_subset_rate',
+    'fully_right_if_those_count_as_wrong',
+    'not_in_library',
+    'library_names_that_are_words_of_the_texts',
+    'right_after_one_pick',
+    'wrong',
+)
+
+
 def print_row(row: dict[str, Any]) -> None:
     if row['verdict'] == 'not_measured':
         print(f'{row["bar"]}: not measured ({row["reason"]})')
@@ -952,23 +966,9 @@ def print_row(row: dict[str, Any]) -> None:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f})'
         )
-        if 'not_in_library' in row:
-            print(
-                json.dumps(
-                    {
-                        k: row[k]
-                        for k in (
-                            'sentences_in_the_sets',
-                            'not_in_library',
-                            'fully_right_if_those_count_as_wrong',
-                            'library_names_that_are_words_of_the_texts',
-                            'right_after_one_pick',
-                            'wrong',
-                        )
-                    },
-                    ensure_ascii=False,
-                )
-            )
+    if 'not_in_library' in row:
+        info = {k: row[k] for k in SENTENCES_INFO}
+        print(json.dumps(info, ensure_ascii=False))
 
 
 def rows_chosen(requested: Sequence[str]) -> list[str]:
