@@ -1144,8 +1144,8 @@ def _analysed(conn: Any, params: dict[str, Any], statement: str) -> dict[str, An
 def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_ledger_by_key(
     world,
 ) -> None:
-    """V37: the analysed videos after a key by ``ix_library_videos_recent``, each transcript ledger row by its
-    primary key (the anti-join), each photo and its state by key."""
+    """V37: the newest ``2 * n`` videos by ``ix_library_videos_recent`` (the page reads no more of the table),
+    each transcript ledger row by its primary key (the anti-join), each photo and its state by key."""
     import datetime as dt
 
     from src.db.repos import video_transcripts as repo
@@ -1154,7 +1154,6 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     bound = {
         **params,
         'project': params['p'],
-        'after': 0,
         'stale': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
         'n': 200,
     }
@@ -1168,9 +1167,30 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
 
 
+def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_index(world) -> None:
+    """V37b: the rows waiting for the connection or an interrupted upload through ``ix_analysis_ledger_open``,
+    each video, photo and state by key, none of the 50,000 videos scanned."""
+    import datetime as dt
+
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'stale': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'n': 200,
+    }
+    sql = psycopg_style(repo.TO_RETRY_SQL)
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+    assert rows_read(_analysed(conn, bound, sql), 'library_videos') <= 2 * PAGE
+
+
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
-    """V38: the ``speech`` rows of the project after a ``caption_key`` through ``ix_video_captions_project_id``,
-    each ledger row by its primary key and each photo by ``pk_photos``."""
+    """V38: the ``speech`` rows of the project after a ``caption_key`` through the partial index
+    ``ix_video_captions_speech`` (never the subtitle rows), each ledger row by its primary key and each photo by
+    ``pk_photos``."""
     import datetime as dt
 
     from src.db.repos import video_transcripts as repo
@@ -1184,7 +1204,7 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
         'n': 200,
     }
     sql = psycopg_style(repo.TO_REFRESH_SQL)
-    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_project_id')
+    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     plan = _analysed(conn, bound, sql)
     assert int(plan['Actual Rows']) == PAGE
