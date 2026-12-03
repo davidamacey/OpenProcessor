@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use op_phone_ffi::{
-    Browse, CancelToken, Core, PhoneError, PhotoHdr, PhotoMedia, StoreChange, StoreObserver,
-    StubScenario, decode_thumbhash,
+    Browse, CancelToken, Core, MediaPart, PhoneError, PhotoHdr, PhotoMedia, StoreChange,
+    StoreObserver, StubScenario, TransferListener, decode_thumbhash,
 };
 use tempfile::TempDir;
 
@@ -208,4 +208,68 @@ async fn a_photo_the_core_does_not_hold_is_gone_without_a_request() {
             "{error:?}"
         );
     }
+}
+
+#[derive(Default)]
+struct Progress {
+    told: Mutex<Vec<(u64, Option<u64>)>>,
+}
+
+impl TransferListener for Progress {
+    fn progress(&self, done_bytes: u64, total_bytes: Option<u64>) {
+        self.told.lock().unwrap().push((done_bytes, total_bytes));
+    }
+}
+
+#[tokio::test]
+async fn the_stub_core_downloads_an_original_to_a_file_and_tells_the_listener() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    let browse = core.browse();
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let listener = Arc::new(Progress::default());
+
+    let file = browse
+        .original(
+            PHOTO.into(),
+            MediaPart::Original,
+            Some(Arc::clone(&listener) as Arc<dyn TransferListener>),
+            CancelToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let bytes = std::fs::read(&file.path).unwrap();
+    assert_eq!(&bytes[1..4], b"PNG");
+    assert_eq!(file.size_bytes, bytes.len() as u64);
+    assert_eq!(
+        *listener.told.lock().unwrap(),
+        [(file.size_bytes, Some(file.size_bytes))]
+    );
+    assert!(file.path.contains("originals"), "{}", file.path);
+    // A reset of the cache takes the original with it.
+    core.cache().clear().unwrap();
+    assert!(!std::path::Path::new(&file.path).exists());
+}
+
+#[tokio::test]
+async fn the_stub_cores_media_request_is_a_file_url_with_no_headers_and_a_missing_photo_is_gone() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    let browse = core.browse();
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let request = browse
+        .media_request(PHOTO.into(), MediaPart::Motion)
+        .unwrap();
+    assert!(request.url.starts_with("file://"), "{}", request.url);
+    assert!(request.headers.is_empty());
+    let error = browse
+        .media_request("nope".into(), MediaPart::Original)
+        .unwrap_err();
+    assert!(matches!(error, PhoneError::Gone { .. }), "{error:?}");
+    let error = browse
+        .original("nope".into(), MediaPart::Edited, None, CancelToken::new())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, PhoneError::Gone { .. }), "{error:?}");
 }

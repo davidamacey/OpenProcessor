@@ -49,7 +49,7 @@ fn engine_with_changes(
         SyncEngine::new(
             store,
             client_for(url),
-            Arc::clone(&cache),
+            vec![Arc::clone(&cache)],
             Arc::clone(&changes),
             kinds(),
         ),
@@ -406,4 +406,53 @@ async fn the_engines_own_reset_is_published() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn a_withdrawn_photos_originals_and_half_downloads_leave_with_its_pictures() {
+    let store = store_with(5);
+    let dir = TempDir::new().unwrap();
+    let delete_line =
+        r#"{"type":"photo.delete.v2","data":{"image_id":"p5"},"ack":"photo.v2:150:5:0"}"#;
+    let server = serve_stream(format!("{delete_line}\n{COMPLETE}\n")).await;
+    let pictures = Arc::new(Cache::open(&dir.path().join("pictures"), 1_000_000).unwrap());
+    let originals = Arc::new(
+        Cache::open_for(
+            &dir.path().join("originals"),
+            1_000_000,
+            &Variant::ORIGINALS,
+        )
+        .unwrap(),
+    );
+    let engine = SyncEngine::new(
+        Arc::clone(&store),
+        client_for(&server.url),
+        vec![Arc::clone(&pictures), Arc::clone(&originals)],
+        Changes::new(),
+        kinds(),
+    );
+    let thumb = pictures
+        .put(Variant::Thumbnail, "p5", b"t")
+        .unwrap()
+        .unwrap();
+    let original = originals
+        .put(Variant::Original, "p5", b"original")
+        .unwrap()
+        .unwrap();
+    let motion = originals
+        .put(Variant::Motion, "p5", b"clip")
+        .unwrap()
+        .unwrap();
+    let half = originals.partial_path(Variant::Edited, "p5").unwrap();
+    std::fs::write(&half, b"half").unwrap();
+    let kept = originals
+        .put(Variant::Original, "p6", b"other")
+        .unwrap()
+        .unwrap();
+
+    engine.sync(&CancelToken::new()).await.unwrap();
+
+    assert!(!thumb.exists() && !original.exists() && !motion.exists() && !half.exists());
+    assert!(kept.exists(), "another photo's original stays");
+    assert_eq!(originals.used_bytes(), 5);
 }

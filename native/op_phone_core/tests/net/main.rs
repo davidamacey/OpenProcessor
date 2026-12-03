@@ -11,6 +11,7 @@ mod backup;
 mod client;
 mod common;
 mod directory;
+mod download;
 mod engine;
 mod hints;
 mod library;

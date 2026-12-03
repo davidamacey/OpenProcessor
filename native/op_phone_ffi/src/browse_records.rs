@@ -4,6 +4,8 @@
 //! field added to the core cannot be forgotten silently.
 
 use op_phone_core::changes::StoreChange as CoreChange;
+use op_phone_core::client::download::MediaPart as CorePart;
+use op_phone_core::client::library::{MediaRequest as CoreRequest, OriginalFile as CoreFile};
 use op_phone_core::store::browse::{MonthCount as CoreMonth, Page};
 use op_phone_core::wire::{
     AlbumRow, DetailMediaKind, HdrKind, Media, PhotoDetail, PhotoHint as CoreHint, PhotoRow,
@@ -235,6 +237,88 @@ pub struct Placeholder {
     pub height: u32,
     /// `width * height * 4` bytes: red, green, blue, alpha per pixel, row by row.
     pub rgba: Vec<u8>,
+}
+
+/// Which stored file of a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MediaPart {
+    /// The original file.
+    Original,
+    /// The motion clip of a Live Photo.
+    Motion,
+    /// The edited copy.
+    Edited,
+}
+
+impl From<MediaPart> for CorePart {
+    fn from(part: MediaPart) -> Self {
+        match part {
+            MediaPart::Original => Self::Original,
+            MediaPart::Motion => Self::Motion,
+            MediaPart::Edited => Self::Edited,
+        }
+    }
+}
+
+/// A stored original or member as a file on the phone.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OriginalFile {
+    /// The file's path (in the shell's caches folder, which the system may empty).
+    pub path: String,
+    /// Its size in bytes.
+    pub size_bytes: u64,
+    /// The `Content-Type` the server gave, when it is still known.
+    pub content_type: Option<String>,
+}
+
+impl From<CoreFile> for OriginalFile {
+    fn from(file: CoreFile) -> Self {
+        Self {
+            path: file.path.to_string_lossy().into_owned(),
+            size_bytes: file.size_bytes,
+            content_type: file.content_type,
+        }
+    }
+}
+
+/// One HTTP header.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HttpHeader {
+    /// The header's name.
+    pub name: String,
+    /// Its value.
+    pub value: String,
+}
+
+/// What a media player needs to make the call itself.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MediaRequest {
+    /// The absolute URL (a `file://` URL in the stub).
+    pub url: String,
+    /// The headers to send with it.
+    pub headers: Vec<HttpHeader>,
+}
+
+impl From<CoreRequest> for MediaRequest {
+    fn from(request: CoreRequest) -> Self {
+        Self {
+            url: request.url,
+            headers: request
+                .headers
+                .into_iter()
+                .map(|(name, value)| HttpHeader { name, value })
+                .collect(),
+        }
+    }
+}
+
+/// Told how far a download is. The core calls `progress` from the thread that is downloading, at
+/// most once per MiB and at the end; an implementation must return at once and be safe to call
+/// from any thread.
+#[uniffi::export(foreign)]
+pub trait TransferListener: Send + Sync {
+    /// `done_bytes` are in the file; `total_bytes` is the whole size when the server said it.
+    fn progress(&self, done_bytes: u64, total_bytes: Option<u64>);
 }
 
 /// Told when the store changed. The core calls `store_changed` on the thread that made the change,

@@ -2,9 +2,13 @@
 //! {L}/photos/annotations`), and the rule that goes with them: the core only asks about photos its
 //! own copy holds, and it writes the favourite to its copy after the server's answer, never before.
 
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{ApiClient, CancelToken, ClientError, Route};
+use super::download::{MediaPart, Progress};
+use super::{ApiClient, CancelToken, ClientError, Request, Route, Transport};
+use crate::cache::{Cache, CacheError};
 use crate::changes::Changes;
 use crate::store::{Reader, Store, StoreError, photos};
 use crate::wire::{
@@ -26,6 +30,9 @@ pub enum LibraryError {
     /// The store failed.
     #[error(transparent)]
     Store(#[from] StoreError),
+    /// The originals cache failed.
+    #[error(transparent)]
+    Cache(#[from] CacheError),
 }
 
 impl From<crate::cancel::Cancelled> for LibraryError {
@@ -74,14 +81,52 @@ impl ApiClient {
     }
 }
 
+/// A stored original or member as a file on the phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginalFile {
+    /// The file.
+    pub path: PathBuf,
+    /// Its size in bytes.
+    pub size_bytes: u64,
+    /// The `Content-Type` the server gave, when it is still known.
+    pub content_type: Option<String>,
+}
+
+/// What a media player needs to make the call itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaRequest {
+    /// The absolute URL (a `file://` URL for the stub).
+    pub url: String,
+    /// The headers to send (`authorization`), none for the stub.
+    pub headers: Vec<(String, String)>,
+}
+
 /// The photo calls of one open core: the client, the store (to write the favourite), the reader (to
-/// ask whether a photo is held without waiting for the sync engine) and the change signal.
+/// ask whether a photo is held without waiting for the sync engine), the change signal and the
+/// originals cache.
 #[derive(Debug, Clone)]
 pub struct PhotoCalls {
     client: ApiClient,
     store: Arc<Mutex<Store>>,
     reader: Arc<Mutex<Reader>>,
     changes: Arc<Changes>,
+    originals: Arc<Cache>,
+    downloading: Arc<Mutex<HashSet<(String, MediaPart)>>>,
+}
+
+/// Held while one download of a photo's part runs; a second one for the same part is refused.
+struct Downloading {
+    key: (String, MediaPart),
+    set: Arc<Mutex<HashSet<(String, MediaPart)>>>,
+}
+
+impl Drop for Downloading {
+    fn drop(&mut self) {
+        self.set
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.key);
+    }
 }
 
 impl PhotoCalls {
@@ -92,12 +137,15 @@ impl PhotoCalls {
         store: Arc<Mutex<Store>>,
         reader: Arc<Mutex<Reader>>,
         changes: Arc<Changes>,
+        originals: Arc<Cache>,
     ) -> Self {
         Self {
             client,
             store,
             reader,
             changes,
+            originals,
+            downloading: Arc::default(),
         }
     }
 
@@ -160,5 +208,129 @@ impl PhotoCalls {
             self.changes.publish(true, false, false, Vec::new());
         }
         self.require(image_id)
+    }
+
+    fn begin(&self, image_id: &str, part: MediaPart) -> Result<Downloading, LibraryError> {
+        let key = (image_id.to_owned(), part);
+        let fresh = self
+            .downloading
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(key.clone());
+        if !fresh {
+            return Err(ClientError::Protocol(format!(
+                "the {part:?} file of {image_id} is already downloading"
+            ))
+            .into());
+        }
+        Ok(Downloading {
+            key,
+            set: Arc::clone(&self.downloading),
+        })
+    }
+
+    /// The stored original, or a member of a Live Photo, as a file: from the originals cache, else
+    /// downloaded (a `Range` request continues a half file) and kept there.
+    ///
+    /// A second call for the same photo and part while one runs is refused; a cancel keeps the
+    /// half file for the next call; a photo the feed withdraws meanwhile is removed again and the
+    /// call ends [`LibraryError::Gone`].
+    ///
+    /// # Errors
+    ///
+    /// [`LibraryError::Gone`] before any request when the photo is not held; else the call's error.
+    pub async fn original(
+        &self,
+        image_id: &str,
+        part: MediaPart,
+        progress: Option<Progress>,
+        cancel: &CancelToken,
+    ) -> Result<OriginalFile, LibraryError> {
+        self.require(image_id)?;
+        let variant = part.variant();
+        if let Some(path) = self.originals.get(variant, image_id)? {
+            let size_bytes = tokio::fs::metadata(&path)
+                .await
+                .map_err(CacheError::from)?
+                .len();
+            return Ok(OriginalFile {
+                path,
+                size_bytes,
+                content_type: self.originals.content_type(variant, image_id),
+            });
+        }
+        let _running = self.begin(image_id, part)?;
+        let partial = self.originals.partial_path(variant, image_id)?;
+        let fetched = self
+            .client
+            .download(part.route(image_id), &partial, progress.as_ref(), cancel)
+            .await?;
+        let path =
+            self.originals
+                .adopt(variant, image_id, &partial, fetched.content_type.as_deref())?;
+        if let Err(gone) = self.require(image_id) {
+            self.originals.remove_photo(image_id)?;
+            return Err(gone);
+        }
+        Ok(OriginalFile {
+            path,
+            size_bytes: fetched.size,
+            content_type: fetched.content_type,
+        })
+    }
+
+    /// What a media player needs to play a part of a photo itself: the route's absolute URL and the
+    /// bearer header, built by the same request builder as every call. The stub has no server, so it
+    /// writes its bytes to the originals cache and answers a `file://` URL with no headers.
+    ///
+    /// # Errors
+    ///
+    /// [`LibraryError::Gone`] when the photo is not held; a refusal when nobody is signed in.
+    pub fn media_request(
+        &self,
+        image_id: &str,
+        part: MediaPart,
+    ) -> Result<MediaRequest, LibraryError> {
+        self.require(image_id)?;
+        let request = Request {
+            route: part.route(image_id),
+            body: None,
+            range_from: None,
+        };
+        match self.client.transport() {
+            Transport::Http(http) => {
+                let secret = self.client.credential().get().ok_or_else(|| {
+                    ClientError::Protocol("nobody is signed in, so there is no key to send".into())
+                })?;
+                let (url, headers) = http
+                    .describe(&request, &self.client.path(&request.route), Some(&secret))
+                    .map_err(|e| ClientError::Protocol(e.0))?;
+                Ok(MediaRequest { url, headers })
+            }
+            Transport::Stub(stub) => {
+                let answer = stub.send(&request).map_err(|e| ClientError::Offline(e.0))?;
+                if answer.status >= 400 {
+                    return Err(ClientError::Protocol(format!(
+                        "the stub refused the media request ({})",
+                        answer.status
+                    ))
+                    .into());
+                }
+                let variant = part.variant();
+                let path = match self.originals.get(variant, image_id)? {
+                    Some(path) => path,
+                    None => self
+                        .originals
+                        .put(variant, image_id, &answer.body)?
+                        .ok_or_else(|| ClientError::Protocol("the stub file was refused".into()))?,
+                };
+                let url = reqwest::Url::from_file_path(&path)
+                    .map_err(|()| ClientError::Protocol("the file has no URL".into()))?;
+                Ok(MediaRequest {
+                    url: url.to_string(),
+                    headers: Vec::new(),
+                })
+            }
+        }
     }
 }

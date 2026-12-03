@@ -61,6 +61,8 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::Preview(_)
         | Route::PhotoDetail(_)
         | Route::Annotate
+        | Route::Original(_)
+        | Route::Member(..)
         | Route::DeviceToken
         | Route::AuthStatus
         | Route::ListProjects(_)
@@ -200,7 +202,7 @@ fn engine(scenario: Scenario) -> (SyncEngine, Arc<std::sync::Mutex<Store>>, Temp
         SyncEngine::new(
             Arc::clone(&store),
             stub(scenario),
-            cache,
+            vec![cache],
             op_phone_core::changes::Changes::new(),
             kinds(),
         ),

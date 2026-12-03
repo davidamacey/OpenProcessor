@@ -2,12 +2,14 @@
 
 use std::sync::Arc;
 
+use op_phone_core::client::download::Progress;
+
 use op_phone_core::changes::{Observer, StoreChange as CoreChange};
 use op_phone_core::store::{Reader, albums, browse, photos};
 
 use crate::browse_records::{
-    Album, AlbumPage, MonthCount, Photo, PhotoInfo, PhotoPage, Placeholder, StoreChange,
-    StoreObserver,
+    Album, AlbumPage, MediaPart, MediaRequest, MonthCount, OriginalFile, Photo, PhotoInfo,
+    PhotoPage, Placeholder, StoreChange, StoreObserver, TransferListener,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -105,6 +107,20 @@ impl Browse {
             .map(Into::into))
     }
 
+    /// What a media player needs to play a part of a photo itself: the absolute URL and the headers
+    /// (the bearer). Built, not called. `Gone` when the photo is not in the phone's copy.
+    pub fn media_request(
+        &self,
+        image_id: String,
+        part: MediaPart,
+    ) -> Result<MediaRequest, PhoneError> {
+        Ok(self
+            .shared
+            .photos
+            .media_request(&image_id, part.into())?
+            .into())
+    }
+
     /// The store's change counter: it goes up with every change the observer is told of. A screen
     /// that appears later compares it with the one it last read.
     pub fn version(&self) -> u64 {
@@ -137,6 +153,29 @@ impl Browse {
             .shared
             .photos
             .detail(&image_id, &cancel.inner)
+            .await?
+            .into())
+    }
+
+    /// A stored original or a member of a Live Photo as a file: from the originals cache, else
+    /// downloaded (a cut or cancelled download continues from the bytes already on the phone) and
+    /// kept there. `listener` hears the progress. A second call for the same photo and part while
+    /// one runs is `Failed`; `Gone` (with no request made) when the photo is not in the phone's copy.
+    pub async fn original(
+        &self,
+        image_id: String,
+        part: MediaPart,
+        listener: Option<Arc<dyn TransferListener>>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<OriginalFile, PhoneError> {
+        let progress: Option<Progress> = listener.map(|listener| {
+            let progress: Progress = Arc::new(move |done, total| listener.progress(done, total));
+            progress
+        });
+        Ok(self
+            .shared
+            .photos
+            .original(&image_id, part.into(), progress, &cancel.inner)
             .await?
             .into())
     }

@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use op_phone_core::cache::{Cache, Variant};
 use op_phone_core::changes::{Changes, StoreChange};
 use op_phone_core::client::CancelToken;
 use op_phone_core::client::ClientError;
@@ -21,20 +22,24 @@ use tempfile::TempDir;
 
 use super::common::{client_for, photo_line, route, serve};
 
-struct Fixture {
+pub(super) struct Fixture {
     _dir: TempDir,
-    calls: PhotoCalls,
+    pub(super) calls: PhotoCalls,
+    pub(super) originals: Arc<Cache>,
     store: Arc<Mutex<Store>>,
     changes: Arc<Changes>,
     seen: Arc<Mutex<Vec<StoreChange>>>,
 }
 
-fn fixture(url: &str) -> Fixture {
+pub(super) fn fixture(url: &str) -> Fixture {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("phone.sqlite");
     let mut store = Store::open(&path).unwrap();
     apply_page(&mut store, &[photo_line(1)]).unwrap();
     let reader: Reader = Store::open_reader(&path).unwrap();
+    let originals = Arc::new(
+        Cache::open_for(&dir.path().join("originals"), 1 << 30, &Variant::ORIGINALS).unwrap(),
+    );
     let store = Arc::new(Mutex::new(store));
     let changes = Changes::new();
     let seen: Arc<Mutex<Vec<StoreChange>>> = Arc::default();
@@ -48,7 +53,9 @@ fn fixture(url: &str) -> Fixture {
             Arc::clone(&store),
             Arc::new(Mutex::new(reader)),
             Arc::clone(&changes),
+            Arc::clone(&originals),
         ),
+        originals,
         _dir: dir,
         store,
         changes,

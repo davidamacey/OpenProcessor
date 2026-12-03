@@ -25,6 +25,7 @@ use crate::wire::SyncStreamRequest;
 pub mod backup;
 pub mod devices;
 pub mod directory;
+pub mod download;
 pub mod feed;
 pub mod hints;
 pub mod http;
@@ -113,6 +114,10 @@ pub enum Route<'a> {
     PhotoDetail(&'a str),
     /// `POST {L}/photos/annotations`: the favourite act.
     Annotate,
+    /// `GET {L}/phone/photos/{image_id}/original`: the stored original file.
+    Original(&'a str),
+    /// `GET {L}/phone/photos/{image_id}/members/{role}`: `motion` or `edited`.
+    Member(&'a str, &'a str),
     /// `POST /curation/auth/device/token` (outside the library).
     DeviceToken,
     /// `GET /curation/auth/status` (outside the library, public).
@@ -174,6 +179,8 @@ impl Route<'_> {
             | Self::Thumbnail(_)
             | Self::Preview(_)
             | Self::PhotoDetail(_)
+            | Self::Original(_)
+            | Self::Member(..)
             | Self::AuthStatus
             | Self::TitleRequests { .. }
             | Self::ListProjects(_) => "GET",
@@ -221,6 +228,8 @@ impl Route<'_> {
             Self::TitleDrafts => format!("{base}/phone/title_drafts"),
             Self::PhotoDetail(id) => format!("{base}/photos/{id}"),
             Self::Annotate => format!("{base}/photos/annotations"),
+            Self::Original(id) => format!("{base}/phone/photos/{id}/original"),
+            Self::Member(id, role) => format!("{base}/phone/photos/{id}/members/{role}"),
             Self::Thumbnail(id) => format!("{base}/phone/photos/{id}/thumbnail"),
             Self::Preview(id) => format!("{base}/phone/photos/{id}/preview"),
             Self::DeviceToken => "/curation/auth/device/token".to_owned(),
@@ -237,6 +246,8 @@ pub struct Request<'a> {
     pub route: Route<'a>,
     /// The JSON body, when the route has one.
     pub body: Option<Vec<u8>>,
+    /// `Range: bytes=<n>-`: the answer starts at this byte (a resumed download).
+    pub range_from: Option<u64>,
 }
 
 /// A buffered answer.
@@ -260,6 +271,29 @@ pub enum ByteStream {
 }
 
 impl ByteStream {
+    /// A header of the answer, as text.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<String> {
+        match self {
+            Self::Http(response) => response
+                .headers()
+                .get(name)?
+                .to_str()
+                .ok()
+                .map(str::to_owned),
+            Self::Stub(_) => None,
+        }
+    }
+
+    /// The length the server announced for the body.
+    #[must_use]
+    pub fn content_length(&self) -> Option<u64> {
+        match self {
+            Self::Http(response) => response.content_length(),
+            Self::Stub(chunks) => Some(chunks.iter().map(|c| c.len() as u64).sum()),
+        }
+    }
+
     /// The next chunk, or `None` at the end of the body.
     ///
     /// # Errors
@@ -429,7 +463,7 @@ impl ApiClient {
         }
     }
 
-    fn path(&self, route: &Route<'_>) -> String {
+    pub(crate) fn path(&self, route: &Route<'_>) -> String {
         route.path(&self.library, &self.device_id)
     }
 
@@ -540,6 +574,24 @@ impl ApiClient {
         cancel: &CancelToken,
     ) -> Result<ByteStream, ClientError> {
         let request = request_of(Route::SyncStream, Some(request))?;
+        let (status, stream) = self.open_raw(&request, cancel).await?;
+        if status < 400 {
+            return Ok(stream);
+        }
+        Err(rejected(status, stream).await)
+    }
+
+    /// Open a call whose answer streams: a 503 and a connection error are retried, any other status
+    /// is returned with the body for the caller to judge (a download reads a `206` and a `416`).
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`] when the retries ran out, or the call was cancelled.
+    pub async fn open_raw(
+        &self,
+        request: &Request<'_>,
+        cancel: &CancelToken,
+    ) -> Result<(u16, ByteStream), ClientError> {
         let attempts = self.retry.attempts.max(1);
         let mut repeat = 0;
         loop {
@@ -548,32 +600,19 @@ impl ApiClient {
                     match &self.transport {
                         Transport::Http(http) => {
                             http.open(
-                                &request,
+                                request,
                                 &self.path(&request.route),
                                 self.credential.get().as_deref(),
                             )
                             .await
                         }
-                        Transport::Stub(stub) => stub.open(&request),
+                        Transport::Stub(stub) => stub.open(request),
                     }
                 })
                 .await?;
             let (error, retry_after) = match opened {
-                Ok((status, _, stream)) if status < 400 => return Ok(stream),
                 Ok((503, retry_after, _)) => (ClientError::Server { status: 503 }, retry_after),
-                Ok((status, _, stream)) => {
-                    let body = drain(stream).await;
-                    let response = Response {
-                        status,
-                        body,
-                        retry_after: None,
-                    };
-                    return Err(if status >= 500 {
-                        ClientError::Server { status }
-                    } else {
-                        refusal(&response)
-                    });
-                }
+                Ok((status, _, stream)) => return Ok((status, stream)),
                 Err(TransportError(message)) => (ClientError::Offline(message), None),
             };
             repeat += 1;
@@ -585,6 +624,24 @@ impl ApiClient {
                 .await?;
         }
     }
+}
+
+/// The error of an answer that is not a success: the served refusal of a 4xx, the failure of a 5xx.
+pub(crate) async fn rejected(status: u16, stream: ByteStream) -> ClientError {
+    if status < 400 {
+        return ClientError::Protocol(format!(
+            "the server answered {status}, which is not expected"
+        ));
+    }
+    let body = drain(stream).await;
+    if status >= 500 {
+        return ClientError::Server { status };
+    }
+    refusal(&Response {
+        status,
+        body,
+        retry_after: None,
+    })
 }
 
 async fn drain(mut stream: ByteStream) -> Vec<u8> {
@@ -605,7 +662,11 @@ fn request_of<'a>(
     let body = body
         .map(|b| serde_json::to_vec(b).map_err(|e| ClientError::Protocol(e.to_string())))
         .transpose()?;
-    Ok(Request { route, body })
+    Ok(Request {
+        route,
+        body,
+        range_from: None,
+    })
 }
 
 /// The refusal of a 4xx: the served code and sentence of `{"detail": {"error", "message"}}`.

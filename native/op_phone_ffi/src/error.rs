@@ -78,6 +78,7 @@ impl From<LibraryError> for PhoneError {
             LibraryError::Gone { image_id } => Self::Gone { image_id },
             LibraryError::Client(error) => error.into(),
             LibraryError::Store(error) => error.into(),
+            LibraryError::Cache(error) => error.into(),
         }
     }
 }

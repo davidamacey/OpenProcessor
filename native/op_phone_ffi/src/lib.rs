@@ -33,7 +33,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use op_phone_core::backup::Backup as CoreBackup;
-use op_phone_core::cache::{Cache as CoreCache, Variant};
+use op_phone_core::cache::{Cache as CoreCache, DEFAULT_ORIGINALS_CAP, Variant};
 use op_phone_core::changes::Changes;
 use op_phone_core::client::http::HttpTransport;
 use op_phone_core::client::library::PhotoCalls;
@@ -48,9 +48,9 @@ use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConf
 
 pub use browse::{Browse, decode_thumbhash};
 pub use browse_records::{
-    Album, AlbumPage, AlbumRef, MediaKind, MonthCount, ObjectCount, Photo, PhotoFile, PhotoHdr,
-    PhotoHint, PhotoInfo, PhotoMedia, PhotoPage, PhotoPerson, Placeholder, StoreChange,
-    StoreObserver,
+    Album, AlbumPage, AlbumRef, HttpHeader, MediaKind, MediaPart, MediaRequest, MonthCount,
+    ObjectCount, OriginalFile, Photo, PhotoFile, PhotoHdr, PhotoHint, PhotoInfo, PhotoMedia,
+    PhotoPage, PhotoPerson, Placeholder, StoreChange, StoreObserver, TransferListener,
 };
 pub use error::PhoneError;
 pub use hints::{
@@ -107,6 +107,8 @@ struct Shared {
     photos: PhotoCalls,
     client: ApiClient,
     cache: Arc<CoreCache>,
+    /// Originals and members the person opened, in a cache of their own with a 1 GB cap.
+    originals: Arc<CoreCache>,
     config: Mutex<Option<PhoneConfig>>,
 }
 
@@ -144,10 +146,15 @@ fn open_shared(
     let file = Path::new(data_dir).join("phone.sqlite");
     let store = Store::open(&file)?;
     let reader = Store::open_reader(&file)?;
-    let cache = CoreCache::open(
+    let cache = Arc::new(CoreCache::open(
         &Path::new(cache_dir).join("pictures"),
         cache_cap.unwrap_or(DEFAULT_CACHE_CAP),
-    )?;
+    )?);
+    let originals = Arc::new(CoreCache::open_for(
+        &Path::new(cache_dir).join("originals"),
+        DEFAULT_ORIGINALS_CAP,
+        &Variant::ORIGINALS,
+    )?);
     let store = Arc::new(Mutex::new(store));
     let reader = Arc::new(Mutex::new(reader));
     let changes = Changes::new();
@@ -156,6 +163,7 @@ fn open_shared(
         Arc::clone(&store),
         Arc::clone(&reader),
         Arc::clone(&changes),
+        Arc::clone(&originals),
     );
     Ok(Arc::new(Core {
         shared: Arc::new(Shared {
@@ -164,7 +172,8 @@ fn open_shared(
             changes,
             photos,
             client,
-            cache: Arc::new(cache),
+            cache,
+            originals,
             config: Mutex::new(None),
         }),
     }))
@@ -221,7 +230,10 @@ impl Core {
             engine: CoreEngine::new(
                 Arc::clone(&self.shared.store),
                 self.shared.client.clone(),
-                Arc::clone(&self.shared.cache),
+                vec![
+                    Arc::clone(&self.shared.cache),
+                    Arc::clone(&self.shared.originals),
+                ],
                 Arc::clone(&self.shared.changes),
                 APP_KINDS.iter().map(|k| (*k).to_owned()).collect(),
             ),
@@ -629,8 +641,9 @@ impl Cache {
         Ok(self.shared.cache.set_cap(cap)?)
     }
 
-    /// Remove every cached picture.
+    /// Remove every cached picture, original and half download.
     pub fn clear(&self) -> Result<(), PhoneError> {
-        Ok(self.shared.cache.clear()?)
+        self.shared.cache.clear()?;
+        Ok(self.shared.originals.clear()?)
     }
 }
