@@ -24,6 +24,8 @@ export const STATE_HELP: Record<string, string> = {
 export const ACT_HELP = {
   save: 'Keep this memory in your Saved list',
   dismiss: 'Hide this memory from your suggestions; you can restore it later',
+  dismissSaved: 'Take this memory out of your Saved list; you can restore it later',
+  finish: 'Stop waiting for more photos and make this memory from the photos it has now',
 } as const;
 
 /** The states the memories list can be narrowed to, in the order the tabs show them. */

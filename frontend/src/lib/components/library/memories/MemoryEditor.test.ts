@@ -3,6 +3,7 @@ import type { Memory, MemoryTimeline, TimelineDocument } from '$contracts/ts/lib
 import { mountUi } from '$lib/test/mountUi';
 import MemoryEditor from './MemoryEditor.svelte';
 
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/api_libraryMemories', () => ({
   getSuggestedMusic: vi.fn().mockResolvedValue({ track: null }),
   putTimeline: vi.fn(),
@@ -59,5 +60,14 @@ describe('MemoryEditor save bar', () => {
         .querySelector('[data-testid="slideshow-save"]')!
         .hasAttribute('aria-disabled'),
     ).toBe(false);
+  });
+});
+
+describe('MemoryEditor music', () => {
+  it('links the Music page from the empty music line', () => {
+    const el = mount(doc(null));
+    const link = el.querySelector('[data-testid="music-empty"] a')!;
+    expect(link.textContent).toBe('Music page');
+    expect(link.getAttribute('href')).toContain('/library/music');
   });
 });

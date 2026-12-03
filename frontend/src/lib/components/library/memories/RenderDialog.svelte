@@ -133,8 +133,8 @@
 
     {#if render?.status === 'stale'}
       <p class="mb-3 text-body text-warn-text" role="status" data-testid="render-stale">
-        {RENDER_STATUS_WORDS.stale}: a photo in this video is no longer available. Make
-        the video again to get a new one.
+        This video is out of date: a photo in it is no longer available. Make the video
+        again to get a new one.
       </p>
     {:else if render?.status === 'failed'}
       <p class="mb-3 text-body text-danger-text" role="alert" data-testid="render-failed">

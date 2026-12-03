@@ -297,6 +297,7 @@
           <Button
             class="touch:min-h-11"
             icon="circle-check"
+            title={ACT_HELP.finish}
             loading={finishing}
             onclick={() => void finish()}
             data-testid="memory-finish"
@@ -344,7 +345,7 @@
             icon="x"
             loading={changing}
             onclick={() => void change('dismissed', `"${memory!.title}" dismissed`)}
-            title={ACT_HELP.dismiss}
+            title={memory.state === 'saved' ? ACT_HELP.dismissSaved : ACT_HELP.dismiss}
             data-testid="memory-dismiss"
           >
             Dismiss

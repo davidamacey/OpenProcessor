@@ -5,6 +5,7 @@
    * screen and the page shows the timeline the server answers with. Title edits are their own
    * save.
    */
+  import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -18,6 +19,7 @@
   } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getSuggestedMusic, putTimeline } from '$lib/api_libraryMemories';
+  import { libraryHref } from '$lib/library/libraryUrl';
   import MemoryTitleForm from './MemoryTitleForm.svelte';
   import MusicPicker from './MusicPicker.svelte';
   import ShotOrder from './ShotOrder.svelte';
@@ -137,7 +139,10 @@
       <Skeleton lines={4} />
     {:else if tracks.length === 0}
       <p class="text-body text-fg-2" data-testid="music-empty">
-        There is no music in the library yet. Add a track on the Music page.
+        There is no music in the library yet. Add a track on the
+        <a class="underline" href={resolve(libraryHref('/library/music') as '/')}>
+          Music page
+        </a>.
       </p>
     {:else}
       <MusicPicker

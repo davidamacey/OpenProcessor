@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
+import { pollWhile } from '$lib/jobs/followJob';
 import RenderDialog from './RenderDialog.svelte';
 
 const done = vi.hoisted(() => ({
@@ -43,5 +44,21 @@ describe('RenderDialog', () => {
       (b) => b.textContent!.trim() === 'Close',
     )!;
     expect(close.className).not.toContain('btn-primary');
+  });
+
+  it('says a stale video is out of date, in a sentence, not as a status label with a colon', async () => {
+    vi.mocked(pollWhile).mockResolvedValueOnce({ ...done, status: 'stale' } as never);
+    mountUi(RenderDialog, {
+      memoryId: 'm1',
+      title: 'Lisbon',
+      preset: 'landscape_1080p',
+      onclose: vi.fn(),
+    });
+    (q('render-start') as HTMLButtonElement).click();
+    await settle();
+    await settle();
+    expect(q('render-stale')!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      'This video is out of date: a photo in it is no longer available. Make the video again to get a new one.',
+    );
   });
 });
