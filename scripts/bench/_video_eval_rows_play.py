@@ -58,7 +58,9 @@ PLAYBACK_TIMEOUT_S = 900.0
 PREVIEW_SAMPLE = 10  # hover previews fetched and probed
 
 
-BROWSER_CONTAINERS = frozenset({'mp4', 'm4v', 'webm'})  # containers a browser opens without a remux
+# The ISO base media family, the only videos chapter 14 accepts (INTERFACE fact 2): the server sends .mov as video/mp4 (the same boxes; MDN media container formats lists
+# MP4 in Chrome, Firefox and Safari), so a browser that decodes the codec plays a .mov as it is.
+ISO_CONTAINERS = frozenset({'mp4', 'm4v', 'mov', '3gp'})
 
 
 SDR_CLASSES = ('prores', 'hevc_hdr10', 'hevc_hlg')  # codec classes a transcode must bring to SDR
@@ -89,6 +91,15 @@ PROFILES = (
 )
 
 
+# Sound a browser decodes inside an MP4 (MDN web audio codec guide, read 3 December 2026: AAC, MP3, Opus and FLAC in
+# Chrome, Firefox and Safari; PCM only in WAV, so a copy of the picture with PCM sound is not played as it is).
+# Two spellings of each: ffprobe's name (the manifest) and the RFC 6381 string a probe names.
+BROWSER_AUDIO_FFPROBE = frozenset({'aac', 'mp3', 'opus', 'flac'})
+BROWSER_AUDIO_STRINGS = frozenset(
+    {'mp4a.40.2', 'mp4a.40.5', 'mp4a.40.29', 'mp4a.6B', 'mp4a.69', 'opus', 'flac'}
+)
+
+
 _FAMILY_OF_PREFIX = {
     'avc1': 'h264',
     'avc3': 'h264',
@@ -110,8 +121,18 @@ def content_type_family(content_type: str) -> str | None:
     return _FAMILY_OF_PREFIX.get(match.group(1)) if match else None
 
 
+def audio_decoded(probe: dict[str, Any]) -> bool:
+    """A probe's sound is one a browser decodes in MP4 (a probe with no sound is)."""
+    audio = probe.get('audio')
+    if not audio:
+        return True
+    match = re.search(r'codecs="([^"]+)"', audio['content_type'])
+    return match is not None and match.group(1) in BROWSER_AUDIO_STRINGS
+
+
 def probe_support(profile: Profile, probe_types: list[dict[str, Any]]) -> list[str]:
-    """The probe keys this browser says yes to: the codec of the probe's video string is one it decodes.
+    """The probe keys this browser says yes to: the codec of the probe's video string is one it decodes and
+    so is the sound it names (the browser's ``canPlayType`` answers for both).
 
     The transcode probe is H.264 HLS: every profile plays it. A probe with no video string is left out
     (the player then relies on ``canPlayType`` alone, which a fixed profile cannot answer)."""
@@ -119,18 +140,26 @@ def probe_support(profile: Profile, probe_types: list[dict[str, Any]]) -> list[s
     for probe in probe_types:
         video = probe.get('video')
         family = content_type_family(video['content_type']) if video else None
-        if family in profile.decodes:
+        if family in profile.decodes and audio_decoded(probe):
             keys.append(probe['key'])
     return keys
 
 
-def expected_mode(codec_class: str, container: str, profile: Profile) -> str:
+def expected_mode(
+    codec_class: str, container: str, profile: Profile, audio_codec: str | None = None
+) -> str:
     """What the decision table gives (Jellyfin's modes: direct play, direct stream, transcode): the file
-    as it is when the browser decodes the codec and opens the container, a remux when only the container is
-    the problem, a transcode when the codec is not decoded. ProRes is decoded by no browser."""
+    as it is when the browser decodes the video and the sound, a remux (a copy of the picture, the sound
+    re-encoded) when only the sound is the problem, a transcode when the video is not decoded. ProRes is
+    decoded by no browser. A file outside the ISO base media family has no container stored (chapter 14 scans
+    only that family, INTERFACE fact 2), so the server has nothing to play: mode ``none``."""
+    if container not in ISO_CONTAINERS:
+        return 'none'
     if codec_family(codec_class) not in profile.decodes:
         return 'transcode'
-    return 'direct' if container in BROWSER_CONTAINERS else 'remux'
+    if audio_codec is not None and audio_codec not in BROWSER_AUDIO_FFPROBE:
+        return 'remux'
+    return 'direct'
 
 
 def _playback_query(supported: list[str]) -> dict[str, Any]:
@@ -172,21 +201,21 @@ def row_playback(ctx: Ctx) -> list[dict[str, Any]]:
     and an HDR file play after a transcode with SDR tags; a hover preview is at most 6 s, silent, 480 px."""
     set_v = ctx.need_set_v()
     items = library_items(ctx.api, library_tiles(ctx.api))
-    first_of_class: dict[str, VideoFile] = {}
+    first_of_class: dict[tuple[str, str, str | None], VideoFile] = {}
     for f in set_v.of_kind('clip'):
         if f.name in items:
-            first_of_class.setdefault(f.codec_class, f)
+            first_of_class.setdefault((f.codec_class, f.container, f.audio_codec), f)
     wrong: list[str] = []
     checks = 0
-    for cls, f in sorted(first_of_class.items()):
+    for (cls, _, _), f in sorted(first_of_class.items(), key=lambda kv: tuple(map(str, kv[0]))):
         item = items[f.name]
         for profile in PROFILES:
             supported = probe_support(profile, item.detail.get('probe_types', []))
             plan = ctx.api.get(ROUTE_PLAYBACK.format(item.image_id), **_playback_query(supported))
             checks += 1
-            if plan['mode'] != expected_mode(cls, f.container, profile):
-                wrong.append(f'{cls}/{profile.name}')
-    sdr = [(f, items[f.name]) for cls, f in first_of_class.items() if cls in SDR_CLASSES]
+            if plan['mode'] != expected_mode(cls, f.container, profile, f.audio_codec):
+                wrong.append(f'{f.name}/{profile.name}')
+    sdr = [(f, items[f.name]) for (cls, _, _), f in first_of_class.items() if cls in SDR_CLASSES]
     not_sdr = []
     unready = 0
     for f, item in sdr:
