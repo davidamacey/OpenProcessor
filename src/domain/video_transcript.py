@@ -8,12 +8,8 @@ caption cue of OpenTranscribe becomes a stored cue.
 
 from __future__ import annotations
 
-import html
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
-
-import webvtt
-from webvtt.errors import MalformedCaptionError, MalformedFileError
 
 from src.domain.video_words import (
     LINK_CODE_WORDS,
@@ -22,6 +18,7 @@ from src.domain.video_words import (
     TRANSCRIPT_REASON_WORDS,
     TRANSCRIPT_STATE_WORDS,
 )
+from src.domain.webvtt import CaptionRefusedError, Cue, Track, normalise
 
 
 FILE_STATUSES: Final = (
@@ -85,74 +82,37 @@ REFRESH_PER_PROJECT: Final = 2_000
 LINK_WRITE_EVERY_S: Final = 600
 """The link row is written again after this long even when nothing changed (its ``checked_at`` is the heartbeat)."""
 
-MAX_CUES: Final = 20_000
-MAX_VTT_BYTES: Final = 2 * 1024 * 1024
 MAX_SPEAKERS: Final = 50
 TAG: Final = 'OpenProcessor'
 """The tag the sent file carries in OpenTranscribe, so the person finds it there."""
 
 
-class SpeechRefusedError(ValueError):
-    """A caption file OpenTranscribe returned that is stored as no track; ``reason`` is one of
-    ``caption_too_large``, ``caption_too_many_cues``, ``caption_unreadable``."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
-@dataclass(frozen=True)
-class SpeechCue:
-    """One stored cue of a transcript: the words without the name label or tags, and who said them."""
-
-    seq: int
-    start_s: float
-    end_s: float
-    text: str
-    speaker: str | None
+def speech_words(cue: Cue) -> Cue | None:
+    """The cue as OpenTranscribe's VTT shows it with its name label cut (``render.py``: the name is shown first on
+    a speaker change as ``Name: ``, or ``Name:`` on a line of its own), or ``None`` when no words are left."""
+    text = cue.text
+    if cue.speaker and text.startswith(f'{cue.speaker}:'):
+        text = text[len(cue.speaker) + 1 :].removeprefix(' ').removeprefix('\n').strip()
+    return replace(cue, text=text) if text else None
 
 
-def _cue_words(text: str, voice: str | None) -> str:
-    """The words of a cue as OpenTranscribe's VTT shows them (``render.py``: the name is shown first on a speaker
-    change as ``Name: ``, or ``Name:`` on a line of its own); entities are unescaped after the label is cut, so
-    a name with an ampersand still matches."""
-    if voice and text.startswith(f'{voice}:'):
-        text = text[len(voice) + 1 :].removeprefix(' ').removeprefix('\n')
-    return html.unescape(text).strip()
-
-
-def speech_cues(vtt: str) -> tuple[SpeechCue, ...]:
-    """The cues of OpenTranscribe's ``/captions`` text, parsed by webvtt-py 0.8.0 (``Caption.voice``,
-    ``Caption.text``, times in milliseconds). A cue with no words is dropped; no cues at all is an empty tuple.
+def speech_track(vtt: str) -> Track:
+    """The WebVTT and the cues of OpenTranscribe's ``/captions`` text: the one caption parser, then the label cut.
+    A transcript with no speech (no text, a bare ``WEBVTT`` header, only blank cues) is a track with no cue.
 
     Raises:
-        SpeechRefusedError: the text is over :data:`MAX_VTT_BYTES`, holds more than :data:`MAX_CUES` cues, or
-            is not WebVTT.
+        CaptionRefusedError: the text is over the bounds of :mod:`src.domain.webvtt` or is not WebVTT.
     """
-    if len(vtt.encode()) > MAX_VTT_BYTES:
-        raise SpeechRefusedError('caption_too_large')
+    if not vtt.strip():
+        return Track('', ())
     try:
-        captions = webvtt.from_string(vtt).captions
-    except (MalformedFileError, MalformedCaptionError):
-        raise SpeechRefusedError('caption_unreadable') from None
-    if len(captions) > MAX_CUES:
-        raise SpeechRefusedError('caption_too_many_cues')
-    cues: list[SpeechCue] = []
-    for caption in captions:
-        voice = caption.voice or None
-        words = _cue_words(caption.text, voice)
-        if words:
-            speaker = None if voice is None else html.unescape(voice)
-            cues.append(
-                SpeechCue(
-                    len(cues),
-                    caption.start_in_milliseconds / 1000,
-                    caption.end_in_milliseconds / 1000,
-                    words,
-                    speaker,
-                )
-            )
-    return tuple(cues)
+        track = normalise(vtt.encode(), 'vtt')
+    except CaptionRefusedError as refused:
+        if refused.reason == 'caption_empty':
+            return Track('', ())
+        raise
+    cues = tuple(c for c in map(speech_words, track.cues) if c is not None)
+    return Track(track.vtt if cues else '', cues)
 
 
 @dataclass(frozen=True)

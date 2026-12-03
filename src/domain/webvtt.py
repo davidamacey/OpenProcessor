@@ -3,8 +3,9 @@
 A subtitle stream of a video, a ``.srt`` or a ``.vtt`` beside it, and later a transcript all end as one
 WebVTT text and one list of cues. The parsing and the writing are webvtt-py's (MIT,
 https://webvtt-py.readthedocs.io/en/latest/, 0.8.0: ``WebVTT.from_buffer`` reads SRT and WebVTT, takes a
-byte order mark into account and keeps the colours of ``font`` tags as cue classes; ``to_string`` writes).
-This module adds the bounds and the closed refusals, and nothing of its own parsing.
+byte order mark into account and keeps the colours of ``font`` tags as cue classes; ``to_string`` writes;
+``Caption.voice`` is the name of the voice span ``<v Name>`` at the start of a cue, W3C WebVTT section 4.2.2,
+https://webvtt-py.readthedocs.io/en/latest/usage.html). This module adds the bounds and the closed refusals, and nothing of its own parsing.
 """
 
 from __future__ import annotations
@@ -48,11 +49,13 @@ class CaptionRefusedError(ValueError):
 
 @dataclass(frozen=True)
 class Cue:
-    """One cue: its times in milliseconds and its words without tags (entities unescaped), for search."""
+    """One cue: its times in milliseconds, its words without tags (entities unescaped) for search, and who
+    speaks them (the name of its voice span, entities unescaped; ``None`` when the cue has none)."""
 
     start_ms: int
     end_ms: int
     text: str
+    speaker: str | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,12 @@ def normalise(data: bytes, file_format: CaptionFormat) -> Track:
     if not parsed.captions:
         raise CaptionRefusedError('caption_empty')
     cues = tuple(
-        Cue(c.start_in_milliseconds, c.end_in_milliseconds, html.unescape(c.text).strip())
+        Cue(
+            c.start_in_milliseconds,
+            c.end_in_milliseconds,
+            html.unescape(c.text).strip(),
+            (html.unescape(c.voice).strip() or None) if c.voice else None,
+        )
         for c in parsed.captions
     )
     return Track(parsed.to_string(), cues)

@@ -1,5 +1,6 @@
-"""Every statement of the OpenTranscribe transcripts (chapter 14, lane L-OT): a video's transcript ledger row, its
-``speech`` caption row and cues, the lists the sweep walks and the erasure entries that name OpenTranscribe files.
+"""The statements of the OpenTranscribe transcripts (chapter 14, lane L-OT): a video's transcript ledger row, its
+``speech`` caption row and cues as they are read, the lists the sweep walks and the erasure entries that name
+OpenTranscribe files. The caption rows are written by ``video_captions`` only (D-F2-6).
 
 Every function takes a session inside ``project_tx`` (the erasure reads too: ``erasure_jobs`` is read by its project).
 Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`; every other statement is by key.
@@ -20,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import ARRAY, BigInteger, Float, Integer, Text, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.repos.erasure import JobRow
 from src.domain.video_transcript import REASONS
@@ -37,7 +38,6 @@ KIND: Final = 'video_transcript'
 """The ``analysis_ledger`` kind of a video's transcript."""
 
 _KEYS = ARRAY(BigInteger())
-_TEXTS = ARRAY(Text())
 
 
 @dataclass(frozen=True)
@@ -161,88 +161,6 @@ ORDER BY caption_key LIMIT 1"""
 async def speech_row(session: AsyncSession, photo_key: int) -> SpeechRow | None:
     row = (await session.execute(_SPEECH, {'photo': photo_key})).first()
     return None if row is None else SpeechRow(**row._mapping)
-
-
-_DROP_SPEECH = text("DELETE FROM video_captions WHERE photo_key = :photo AND source = 'speech'")
-_INSERT_SPEECH = text(
-    """INSERT INTO video_captions (project_id, photo_key, source, language, label, vtt_key, cue_count, external_ref)
-VALUES (:project, :photo, 'speech', NULL, :label, '', 0, :ref)
-RETURNING caption_key"""
-)
-_SET_VTT_KEY = text('UPDATE video_captions SET vtt_key = :key WHERE caption_key = :caption')
-
-
-async def replace_speech_row(
-    session: AsyncSession, project_id: uuid.UUID, photo_key: int, label: str, external_ref: str
-) -> int:
-    """Drop the video's ``speech`` row (its cues go with it) and add a new, empty one for the OpenTranscribe file
-    ``external_ref``: no cue yet, so no track is offered. The row's ``vtt_key`` is set by :func:`set_vtt_key`
-    in the same transaction, once the identity ``caption_key`` is known."""
-    await session.execute(_DROP_SPEECH, {'photo': photo_key})
-    result = await session.execute(
-        _INSERT_SPEECH,
-        {'project': project_id, 'photo': photo_key, 'label': label, 'ref': external_ref},
-    )
-    return int(result.scalar_one())
-
-
-async def set_vtt_key(session: AsyncSession, caption_key: int, key: str) -> None:
-    await session.execute(_SET_VTT_KEY, {'key': key, 'caption': caption_key})
-
-
-_DROP_CUES = text('DELETE FROM video_caption_text WHERE caption_key = :caption')
-_INSERT_CUES = text(
-    """INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text, speaker)
-SELECT :caption, :project, u.seq, u.start_s, u.end_s, u.text, u.speaker
-FROM unnest(:seqs, :starts, :ends, :texts, :speakers) AS u(seq, start_s, end_s, text, speaker)"""
-).bindparams(
-    bindparam('seqs', type_=ARRAY(Integer())),
-    bindparam('starts', type_=ARRAY(Float())),
-    bindparam('ends', type_=ARRAY(Float())),
-    bindparam('texts', type_=_TEXTS),
-    bindparam('speakers', type_=_TEXTS),
-)
-_SET_TRACK = text(
-    'UPDATE video_captions SET language = :language, cue_count = :count WHERE caption_key = :caption'
-)
-
-
-@dataclass(frozen=True)
-class CueRows:
-    """The columns of a track's cues, parallel and in order (one statement writes them all)."""
-
-    seqs: Sequence[int]
-    starts: Sequence[float]
-    ends: Sequence[float]
-    texts: Sequence[str]
-    speakers: Sequence[str | None]
-
-
-async def replace_cues(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    caption_key: int,
-    cues: CueRows,
-    language: str | None,
-) -> None:
-    """Replace the cues of a track and set its language and count, in the caller's transaction."""
-    await session.execute(_DROP_CUES, {'caption': caption_key})
-    if cues.seqs:
-        await session.execute(
-            _INSERT_CUES,
-            {
-                'caption': caption_key,
-                'project': project_id,
-                'seqs': list(cues.seqs),
-                'starts': list(cues.starts),
-                'ends': list(cues.ends),
-                'texts': list(cues.texts),
-                'speakers': list(cues.speakers),
-            },
-        )
-    await session.execute(
-        _SET_TRACK, {'language': language, 'count': len(cues.seqs), 'caption': caption_key}
-    )
 
 
 _DETAIL = text(

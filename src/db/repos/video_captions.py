@@ -2,9 +2,9 @@
 
 - the tracks of a video: ``uq_video_captions_track`` (``photo_key`` leads), at most 20 rows; the served
   list asks for ``cue_count`` above 0 (a ``speech`` row exists while its transcript is still coming);
-- a track is written in the caller's one transaction: the row first (insert, or update of the row of the
-  same source and language), then its cues replaced by key (``pk_video_caption_text``, the caption key
-  leads), in chunks that stay under the wire protocol's parameter limit;
+- a track is written in the caller's one transaction: the row first (insert, or update of the row the caller
+  names: its label, file, language and ``external_ref`` follow), then its cues, with their speakers, replaced
+  by key (``pk_video_caption_text``, the caption key leads), in chunks that stay under the wire protocol's parameter limit;
 - a track no source names any more is deleted with its cues (``ON DELETE CASCADE``).
 
 Every function takes a session inside ``project_tx``.
@@ -83,9 +83,12 @@ async def write_track(
     label: str,
     vtt_key: str,
     cues: Sequence[Cue],
+    external_ref: str | None = None,
 ) -> int:
-    """Store a track and replace its cues; the caption key. ``existing`` is the row of the same source and
-    language (:func:`tracks_of`), or ``None`` for a new track."""
+    """Store a track and replace its cues; the caption key. ``existing`` is the row to write over
+    (:func:`tracks_of`: the row of the same source and language, or a ``speech`` row whatever its language,
+    as a video has one), or ``None`` for a new track. ``external_ref`` names the file of the service the
+    track came from (OpenTranscribe's file id)."""
     if existing is None:
         inserted = await session.execute(
             insert(VideoCaption)
@@ -97,6 +100,7 @@ async def write_track(
                 label=label,
                 vtt_key=make_key(*vtt_key.split('/')),
                 cue_count=len(cues),
+                external_ref=external_ref,
             )
             .returning(VideoCaption.caption_key)
         )
@@ -106,7 +110,13 @@ async def write_track(
         await session.execute(
             update(VideoCaption)
             .where(VideoCaption.caption_key == key)
-            .values(label=label, vtt_key=make_key(*vtt_key.split('/')), cue_count=len(cues))
+            .values(
+                language=language,
+                label=label,
+                vtt_key=make_key(*vtt_key.split('/')),
+                cue_count=len(cues),
+                external_ref=external_ref,
+            )
         )
         await session.execute(delete(VideoCaptionText).where(VideoCaptionText.caption_key == key))
     rows = [
@@ -117,6 +127,7 @@ async def write_track(
             'start_s': cue.start_ms / 1000,
             'end_s': cue.end_ms / 1000,
             'text': cue.text,
+            'speaker': cue.speaker,
         }
         for seq, cue in enumerate(cues)
     ]

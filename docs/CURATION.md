@@ -2309,7 +2309,8 @@ remembered, so a new run brings the details in again.
 
 If you run OpenTranscribe on your own server, OpenProcessor can ask it for the
 transcript of each of your videos that has sound. The transcript becomes a caption track the video player offers (the speakers are
-named in it), and its words are searched by the video search. OpenProcessor runs no speech model of its own.
+named in it), and its words are searched by the video search. It is stored as the video's `speech` caption track like any
+subtitle file, with the speaker of each cue; its file moves to a new name when OpenTranscribe reports another language. OpenProcessor runs no speech model of its own.
 
 **Privacy.** OpenProcessor sends only the sound of a video (never a picture) and only to the OpenTranscribe address in `.env`, which
 must be on this server or the person's own network; it follows no redirect and sends media to no other host. What OpenTranscribe

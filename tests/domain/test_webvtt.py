@@ -101,3 +101,19 @@ def test_every_refusal_reason_has_a_sentence() -> None:
 def test_blank_lines_before_the_byte_order_mark_do_not_make_a_file_unreadable() -> None:
     track = normalise(b'\r\n' + BOM + b'1\r\n00:00:01,000 --> 00:00:02,000\r\nhello\r\n', 'srt')
     assert [(c.start_ms, c.text) for c in track.cues] == [(1000, 'hello')]
+
+
+def test_a_cue_keeps_the_speaker_of_its_voice_span_unescaped_and_a_cue_without_one_has_none() -> (
+    None
+):
+    source = (
+        b'WEBVTT\n\n00:01.000 --> 00:02.000\n<v Ann &amp; Bo>hello</v>\n\n'
+        b'00:03.000 --> 00:04.000\nno voice\n\n'
+        b'00:05.000 --> 00:06.000\n<v.loud Cy>shouting</v>\n'
+    )
+    track = normalise(source, 'vtt')
+    assert [(c.speaker, c.text) for c in track.cues] == [
+        ('Ann & Bo', 'hello'),
+        (None, 'no voice'),
+        ('Cy', 'shouting'),
+    ]
