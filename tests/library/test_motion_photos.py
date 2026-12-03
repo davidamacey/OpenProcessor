@@ -11,7 +11,12 @@ import pytest
 
 from src.clients.photo_path import MotionAnswer
 from src.clients.photo_path_errors import PhotoPathError
+from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, VideoStreamFacts
+from src.domain.video_playback import Workers
+from src.domain.video_words import MOTION_WORDS
+from src.schemas.curation.library_video import PlaybackQuery
 from src.services.library.metadata import motion_photos
+from src.services.library.video import motion_play
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -148,3 +153,133 @@ async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_par
     project, run = uuid.uuid4(), uuid.uuid4()
     await jobs_c._start_after_library_run(SimpleNamespace(project_id=project, job_id=run))  # type: ignore[arg-type]
     assert started == [(project, run)]
+
+
+# ---------------------------------------------------------------- the clip's playback plan
+
+
+def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTracks:
+    return FileTracks(
+        has_track=False,
+        device=None,
+        content_identifier='A-1',
+        streams=StreamFacts(
+            duration_s=2.5,
+            width=1440,
+            height=1080,
+            frame_rate=30.0,
+            rotation_deg=0,
+            container=container,  # type: ignore[arg-type]
+            video=VideoStreamFacts(fourcc, codec_string, 8, 'sdr'),
+            audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
+        ),
+        segments=(),
+    )
+
+
+class _Front:
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, int]] = []
+
+    async def tracks(self, key: str, size: int) -> Any:
+        self.asked.append((key, size))
+        return self.answer
+
+
+async def _clip_plan(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: Any,
+    supported: list[str],
+    *,
+    remux: bool = True,
+    nvenc: bool = True,
+) -> tuple[Any, _Front]:
+    front = _Front(answer)
+
+    async def read(*_a: Any) -> Any:
+        return ('source/trip/IMG_1.MOV', 900), Workers(remux=remux, nvenc=nvenc)
+
+    @asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
+    monkeypatch.setattr(motion_play, '_read', read)
+    monkeypatch.setattr(motion_play, 'get_photo_path_client', lambda: front)
+    monkeypatch.setattr(motion_play, 'project_api_base', lambda: '/curation/projects/demo')
+    got = await motion_play.plan(
+        session,  # type: ignore[arg-type]
+        uuid.uuid4(),
+        IMAGE_ID,
+        PlaybackQuery(supported=supported),
+    )
+    return got, front
+
+
+IMAGE_ID = '0123456789abcdef0123456789abcdef'
+
+
+@pytest.mark.asyncio
+async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got, front = await _clip_plan(monkeypatch, _tracks('avc1', 'avc1.640028', 'mp4'), ['original'])
+
+    assert (got.mode, got.state, got.media, got.image_id) == ('direct', 'ready', 'video', IMAGE_ID)
+    assert got.url == f'/curation/projects/demo/library/photos/{IMAGE_ID}/files/motion'
+    assert front.asked == [('source/trip/IMG_1.MOV', 900)], (
+        'the facts are read from the clip itself'
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_hevc_live_clip_is_a_remux_for_a_browser_that_plays_hevc_in_mp4(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got, _ = await _clip_plan(monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['remux'])
+
+    assert (got.mode, got.state, got.url) == ('remux', 'not_started', None)
+
+
+@pytest.mark.asyncio
+async def test_an_hevc_live_clip_is_a_transcode_for_a_browser_without_hevc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got, _ = await _clip_plan(monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['transcode'])
+
+    assert (got.mode, got.state, got.url) == ('transcode', 'not_started', None)
+    assert got.note == MOTION_WORDS['needs_copy']
+
+
+@pytest.mark.asyncio
+async def test_a_clip_that_needs_a_transcode_with_no_encoder_is_unavailable_with_the_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got, _ = await _clip_plan(
+        monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['transcode'], nvenc=False
+    )
+
+    assert (got.mode, got.state) == ('none', 'unavailable')
+    assert 'no working video encoder' in got.note
+
+
+@pytest.mark.asyncio
+async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = PhotoPathError(key='source/trip/IMG_1.MOV', kind='failed', detail='x')
+    got, _ = await _clip_plan(monkeypatch, error, ['original', 'transcode'])
+
+    assert (got.mode, got.state, got.note) == ('none', 'unavailable', MOTION_WORDS['unreadable'])
+
+
+@pytest.mark.asyncio
+async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = PhotoPathError(key='source/trip/IMG_1.MOV', kind='not_found', detail='')
+    got, _ = await _clip_plan(monkeypatch, error, ['original'])
+
+    assert (got.mode, got.state) == ('none', 'unavailable')
+    assert got.note != MOTION_WORDS['unreadable']

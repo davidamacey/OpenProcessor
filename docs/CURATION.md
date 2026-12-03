@@ -466,7 +466,7 @@ box-level browse and clustering:
 A Pixel or Samsung motion photo (an Android Motion Photo: a JPEG with a short video inside it) behaves like an iPhone Live
 Photo: its tile plays the clip when the pointer rests on it. After each photo run the library takes the video out of the file, but
 only once its place in the file has been checked (it must end the file, start after the picture, and begin like a video). A file
-that fails the check is shown as a still, and its info panel says why in one sentence (`motion_note`). Samsung's own motion
+that fails the check is shown as a still, and its info panel says why in one sentence (`motion_note`). `GET /curation/projects/{project}/library/photos/{image_id}/motion/playback` says how to play a photo's clip for what the browser can play: a clip the browser opens is played from the photo's `motion` file, and one that needs a remux or a transcode is answered with that mode and no url until a prepared copy of a member clip exists. Samsung's own motion
 form and HEIC motion photos are not taken out yet.
 
 A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer

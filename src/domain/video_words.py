@@ -125,3 +125,9 @@ def backlog_words(done: int, total: int, eta_s: int | None) -> str:
     """``1,240 of 9,800 videos, about 6 hours left``: the jobs page's line for the analysis backlog."""
     line = f'{done:,} of {total:,} video{"" if total == 1 else "s"}'
     return line if eta_s is None else f'{line}, about {time_left_words(eta_s)} left'
+
+
+MOTION_WORDS: Final[dict[str, str]] = {
+    'unreadable': 'The clip of this photo could not be read.',
+    'needs_copy': 'This clip needs a copy in a format this browser plays, and none is made yet.',
+}
