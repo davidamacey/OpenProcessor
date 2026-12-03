@@ -14,8 +14,11 @@ nothing. It runs on the ``media_remux`` queue, where the worker mounts the store
 from __future__ import annotations
 
 import asyncio
+import errno
+import functools
 import logging
 import posixpath
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -23,14 +26,17 @@ from src.clients.storage.roots import RootNotConfiguredError
 from src.db.repos import library_photo_reads, library_video_reads as reads, video_captions as repo
 from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
 from src.domain import video_words
+from src.domain.job_failure import JobFailedError
 from src.domain.webvtt import MAX_BYTES, MAX_TRACKS, CaptionRefusedError, Track, normalise
 from src.services.jobs.bound import bound_job_project
-from src.services.library.video import captions, job_common
+from src.services.library.job_scratch import STORE_ERRORS, scratch_folder
+from src.services.library.video import captions, ffmpeg, job_common
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
     from src.tasks.runtime.context import JobContext
 
@@ -43,6 +49,14 @@ ANALYSER_KIND: Final = 'video_captions'
 CAPTIONS_VERSION: Final = '1'
 """The ``video_captions`` analyser: bump it when the way a track is made changes, so videos are captioned again."""
 SUBTITLE_ROLE: Final = 'subtitle'
+SCRATCH_KIND: Final = 'video-captions'
+RUN_TIMEOUT_S: Final = 180
+EXTRACT_BUDGET_S: Final = 7 * 60
+"""All the extractions of one video together: under the kind's soft limit of 10 minutes, with room to store."""
+NO_STREAM: Final = 'matches no streams'
+"""What ffmpeg says of ``-map 0:s:<n>`` past the last subtitle stream (an error, so the loop knows it is done)."""
+_ENDS_THE_JOB: Final = ('cancelled', 'timeout', 'out_of_space', 'encoder_unavailable')
+"""Failures of a run that say nothing about the stream: the job stops, it does not try the next stream."""
 
 
 @dataclass(frozen=True)
@@ -60,6 +74,8 @@ class Gathered:
 
     tracks: list[Candidate] = field(default_factory=list)
     refused: list[dict[str, str]] = field(default_factory=list)
+    embedded_read: bool = False
+    """Whether the video's own subtitle streams were looked at: only then are its stored embedded tracks replaced."""
 
     def refuse(self, name: str, reason: str) -> None:
         self.refused.append(
@@ -101,6 +117,110 @@ def gather_sidecars(store: job_common.Store, keys: Sequence[str], gathered: Gath
         gathered.add(name, Candidate(SIDECAR, None, track))
 
 
+def extract_argv(container: str | None, src: Path, vtt: Path, meta: Path, stream: int) -> list[str]:
+    """One run that writes subtitle stream ``stream`` of ``src`` as WebVTT to ``vtt`` and its stream tags to ``meta``.
+
+    The stream is mapped without ``?``: with it an index past the last stream would fall back to ffmpeg's
+    default subtitle stream and write a copy of the first. Mapped plainly, a missing index is an error that
+    says so (:data:`NO_STREAM`), which ends the loop of :func:`gather_embedded`.
+
+    Raises:
+        ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
+    """
+    pick = ['-map', f'0:s:{stream}']
+    return [
+        '-y',
+        *ffmpeg.input_args(container, src),
+        *pick,
+        '-f',
+        'webvtt',
+        str(vtt),
+        *pick,
+        '-c',
+        'copy',
+        '-f',
+        'ffmetadata',
+        str(meta),
+    ]
+
+
+def stream_language(metadata: str) -> str | None:
+    """The language the ``[STREAM]`` section of ffmpeg's metadata file gives, or ``None``."""
+    in_stream = False
+    for line in metadata.splitlines():
+        if line.startswith('['):
+            in_stream = line.strip() == '[STREAM]'
+        elif in_stream and line.startswith('language='):
+            return captions.language_of(line.partition('=')[2])
+    return None
+
+
+def _read_extracted(vtt: Path, meta: Path) -> tuple[str | None, bytes]:
+    """The language and the bounded bytes of one extraction; blocking."""
+    language = stream_language(meta.read_text(encoding='utf-8', errors='replace'))
+    with vtt.open('rb') as handle:
+        return language, handle.read(MAX_BYTES + 1)
+
+
+async def gather_embedded(
+    ctx: JobContext,
+    store: job_common.Store,
+    video: Mapping[str, Any],
+    gathered: Gathered,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult] = ffmpeg.run,
+) -> None:
+    """Extract the subtitle streams of the video's file, one ffmpeg run per stream, into ``gathered``.
+
+    ffmpeg writes into the job's scratch folder; a stream it cannot turn into WebVTT (a bitmap or caption
+    format) is refused by name and the next one is tried. A run that fails for a reason of its own (a
+    timeout, a cancel, no room, no encoder) ends the job.
+
+    Raises:
+        JobFailedError: ``source_unreadable``, or the reason of a run that failed for itself.
+    """
+    deadline = time.monotonic() + EXTRACT_BUDGET_S
+    async with (
+        job_common.source_file(store, video['path'], video['source_state']) as src,
+        scratch_folder(SCRATCH_KIND) as folder,
+    ):
+        for stream in range(MAX_TRACKS):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise job_common.failure('timeout')
+            vtt, meta = folder / f'{stream}.vtt', folder / f'{stream}.meta'
+            run = functools.partial(
+                run_ffmpeg,
+                extract_argv(video['container'], src, vtt, meta, stream),
+                timeout_s=min(RUN_TIMEOUT_S, remaining),
+                cancelled=ctx.cancelled,
+            )
+            result = await asyncio.to_thread(run)
+            if result.ok:
+                language, data = await asyncio.to_thread(_read_extracted, vtt, meta)
+                name = f'subtitle stream {stream}'
+                try:
+                    track = normalise(data, 'vtt')
+                except CaptionRefusedError as refused:
+                    gathered.refuse(name, refused.reason)
+                else:
+                    gathered.add(name, Candidate(EMBEDDED, language, track))
+            elif NO_STREAM in result.stderr_tail:
+                return
+            else:
+                reason = ffmpeg.classify(
+                    result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+                )
+                if reason in _ENDS_THE_JOB:
+                    logger.warning(
+                        'video_captions_failed job_id=%s reason=%s stderr=%s',
+                        ctx.job_id,
+                        reason,
+                        result.stderr_tail[-500:],
+                    )
+                    raise job_common.failure(reason)
+                gathered.refuse(f'subtitle stream {stream}', 'caption_unreadable')
+
+
 async def _store_tracks(
     ctx: JobContext,
     store: job_common.Store,
@@ -110,9 +230,11 @@ async def _store_tracks(
     image_id: uuid.UUID,
     photo_key: int,
     tracks: Sequence[Candidate],
+    replaced: Sequence[str],
 ) -> int:
     """Write the files, then the rows and the ledger in one transaction; remove the files of tracks no source
-    holds any more. A row never points at a file that is not there: the files are written first."""
+    holds any more (only among the sources in ``replaced``: a source that was not read keeps its tracks). A row
+    never points at a file that is not there: the files are written first."""
     keys = {
         (c.source, c.language): captions.vtt_key(
             project_key, image_id, captions.caption_wire_id(image_id, c.source, c.language)
@@ -145,7 +267,7 @@ async def _store_tracks(
         stale = [
             r.caption_key
             for r in existing.values()
-            if r.source in (SIDECAR, EMBEDDED) and r.caption_key not in kept
+            if r.source in replaced and r.caption_key not in kept
         ]
         gone = await repo.drop_tracks(session, project, stale)
         analyser = await get_or_create_analyser(
@@ -159,10 +281,52 @@ async def _store_tracks(
     return len(kept)
 
 
+async def _record_failure(ctx: JobContext, project: uuid.UUID, photo_key: int, reason: str) -> None:
+    async with ctx.session() as session:
+        analyser = await get_or_create_analyser(
+            session, kind=ANALYSER_KIND, name=ANALYSER_KIND, version=CAPTIONS_VERSION, params={}
+        )
+        await record_ledger(
+            session, project, [LedgerEntry(photo_key, ANALYSER_KIND, analyser, 'failed', reason)]
+        )
+
+
+async def _gather_embedded(
+    ctx: JobContext,
+    store: job_common.Store,
+    video: Mapping[str, Any],
+    gathered: Gathered,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult],
+) -> None:
+    """:func:`gather_embedded` when the file can have streams read, its failures as closed job reasons."""
+    if video['container'] is None or video['source_state'] != 'present':
+        return
+    try:
+        await gather_embedded(ctx, store, video, gathered, run_ffmpeg)
+    except ffmpeg.FfmpegUnavailableError:
+        raise job_common.failure('encoder_unavailable') from None
+    except OSError as exc:
+        reason = 'out_of_space' if exc.errno == errno.ENOSPC else 'source_unreadable'
+        raise job_common.failure(reason) from None
+    except STORE_ERRORS as exc:
+        logger.warning('video_store_unavailable job_id=%s error=%s', ctx.job_id, type(exc).__name__)
+        raise job_common.failure('store_unavailable') from None
+    gathered.embedded_read = True
+
+
 async def execute(
-    ctx: JobContext, *, project: uuid.UUID, project_key: int, store: job_common.Store
+    ctx: JobContext,
+    *,
+    project: uuid.UUID,
+    project_key: int,
+    store: job_common.Store,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult] = ffmpeg.run,
 ) -> dict[str, Any]:
-    """Caption the video ``params['image_id']`` names; the answer is what was stored and what was refused."""
+    """Caption the video ``params['image_id']`` names; the answer is what was stored and what was refused.
+
+    Nothing is stored when the video's own streams cannot be read for a reason of the job (the ledger row says
+    ``failed`` with it); a stream that is not a caption is only named in the answer.
+    """
     image_id = job_common.image_id_of(ctx)
     async with ctx.session() as session:
         video = await reads.video_by_image_id(session, project, image_id)
@@ -175,16 +339,23 @@ async def execute(
         )
     if video is None:
         return {'skipped': 'the video is gone'}
+    photo_key = video['photo_key']
     gathered = Gathered()
     await asyncio.to_thread(gather_sidecars, store, subtitles, gathered)
+    try:
+        await _gather_embedded(ctx, store, video, gathered, run_ffmpeg)
+    except JobFailedError as failed:
+        await _record_failure(ctx, project, photo_key, failed.code)
+        raise
     stored = await _store_tracks(
         ctx,
         store,
         project=project,
         project_key=project_key,
         image_id=image_id,
-        photo_key=video['photo_key'],
+        photo_key=photo_key,
         tracks=gathered.tracks,
+        replaced=(SIDECAR, EMBEDDED) if gathered.embedded_read else (SIDECAR,),
     )
     for refusal in gathered.refused:
         logger.info(
