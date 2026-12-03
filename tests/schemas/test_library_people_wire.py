@@ -210,3 +210,10 @@ def test_a_person_edit_can_set_or_clear_the_birth_date_alone() -> None:
         PersonPatch.model_validate({'birth_date': {**date, 'day': 30}, 'expected_revision': 1})
     with pytest.raises(ValidationError):
         PersonPatch.model_validate({'name': None, 'expected_revision': 1})
+
+
+def test_an_object_count_serves_a_display_name_next_to_the_class_name() -> None:
+    wire = ObjectCount(class_name='dining_table', count=2).model_dump(mode='json')
+    assert wire == {'class_name': 'dining_table', 'count': 2, 'display_name': 'Dining table'}
+    typed = ObjectCount(class_name='Toyota Corolla', count=1).model_dump(mode='json')
+    assert typed['display_name'] == 'Toyota Corolla'

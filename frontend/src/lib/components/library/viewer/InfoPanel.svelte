@@ -252,7 +252,7 @@
       <ul class="flex flex-wrap gap-1.5" data-testid="info-objects">
         {#each photo.objects as o (o.class_name)}
           <li class="flex items-center gap-1">
-            <ClassChip className={o.class_name} />
+            <ClassChip className={o.class_name} label={o.display_name} />
             <span class="text-meta text-fg-3 tabular-nums">
               {o.count.toLocaleString()}
             </span>

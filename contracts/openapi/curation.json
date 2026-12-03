@@ -35471,11 +35471,18 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
           }
         },
         "required": [
           "class_name",
-          "count"
+          "count",
+          "display_name"
         ],
         "title": "ObjectCount",
         "type": "object"

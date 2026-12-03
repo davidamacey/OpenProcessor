@@ -1459,6 +1459,7 @@ export interface OAuthStart {
 export interface ObjectCount {
   class_name: string;
   count: number;
+  display_name: string;
 }
 
 export interface OpSample {
