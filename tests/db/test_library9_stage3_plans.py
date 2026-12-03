@@ -164,6 +164,21 @@ def test_i1_the_albums_of_a_batch_are_probed_by_the_membership_primary_key(plann
     assert 'Seq Scan on membership_state' not in plan, plan
 
 
+STATE_ROWS = 100_000
+
+
+@seeded('photo_state')
+def _photo_states(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The state of 100,000 photos a library holds (the imported ones are the first 30,000), beside a neighbour
+    that holds as many: a read of a few hundred keys must find them by the primary key, not by a scan."""
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, time_source, revision, updated_at) '
+        "SELECT %(base)s + g, %(p)s, TIMESTAMP '2019-01-01' + g * interval '3 minutes', 'exif', 1, now() "
+        'FROM generate_series(1, %(n)s) g',
+        {'p': project, 'base': base, 'n': STATE_ROWS},
+    )
+
+
 def test_i1_what_the_library_serves_is_read_by_the_photo_state_primary_key(planner) -> None:
     from src.db.repos.library_imports import SERVED_SQL
 
