@@ -45,9 +45,9 @@ use op_phone_core::stub::StubTransport;
 use op_phone_core::titles::Titles as CoreTitles;
 use op_phone_core::wire::{APP_KINDS, DeviceReport, DeviceTokenRequest, PhoneConfig};
 
-pub use browse::Browse;
+pub use browse::{Browse, decode_thumbhash};
 pub use browse_records::{
-    Album, AlbumPage, MonthCount, Photo, PhotoHdr, PhotoMedia, PhotoPage, StoreChange,
+    Album, AlbumPage, MonthCount, Photo, PhotoHdr, PhotoMedia, PhotoPage, Placeholder, StoreChange,
     StoreObserver,
 };
 pub use error::PhoneError;

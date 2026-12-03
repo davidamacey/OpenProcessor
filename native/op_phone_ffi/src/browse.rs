@@ -6,7 +6,7 @@ use op_phone_core::changes::{Observer, StoreChange as CoreChange};
 use op_phone_core::store::{Reader, albums, browse, photos};
 
 use crate::browse_records::{
-    Album, AlbumPage, MonthCount, Photo, PhotoPage, StoreChange, StoreObserver,
+    Album, AlbumPage, MonthCount, Photo, PhotoPage, Placeholder, StoreChange, StoreObserver,
 };
 use crate::{PhoneError, Shared};
 
@@ -121,4 +121,20 @@ impl Browse {
         });
         self.shared.changes.set_observer(adapted);
     }
+}
+
+/// Decode a photo's `thumbhash` (the base64 text of `Photo.thumbhash`) to pixels for the tile's
+/// placeholder. Text that is not a ThumbHash is a `Failed` error; the tile then shows its plain
+/// background.
+#[uniffi::export]
+pub fn decode_thumbhash(thumbhash: String) -> Result<Placeholder, PhoneError> {
+    let decoded =
+        op_phone_core::placeholder::decode(&thumbhash).map_err(|e| PhoneError::Failed {
+            message: e.to_string(),
+        })?;
+    Ok(Placeholder {
+        width: decoded.width,
+        height: decoded.height,
+        rgba: decoded.rgba,
+    })
 }

@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 op_local_file = { path = "../op_local_file" }
 # TLS is rustls with the ring provider and the platform's trust roots, as op_storage; no OpenSSL on a
 # phone and no aws-lc (https://docs.rs/reqwest/0.13.5/reqwest/#optional-features).
@@ -21,6 +22,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
+thumbhash = { workspace = true }
 # `macros` for `select!` (a cancelled wait ends at once), `time` for the retry back-off, `fs` for the
 # upload's resume file.
 tokio = { workspace = true, features = ["fs", "macros", "rt", "time"] }

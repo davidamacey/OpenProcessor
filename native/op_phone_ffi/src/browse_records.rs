@@ -221,6 +221,17 @@ impl From<&CoreChange> for StoreChange {
     }
 }
 
+/// A decoded ThumbHash: RGBA8 pixels, not premultiplied, at most 32 pixels a side.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Placeholder {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// `width * height * 4` bytes: red, green, blue, alpha per pixel, row by row.
+    pub rgba: Vec<u8>,
+}
+
 /// Told when the store changed. The core calls `store_changed` on the thread that made the change,
 /// after every lock is released, so an implementation may read the core inside the call; it must
 /// only hop to its own main thread or dispatcher and return, and be safe to call from any thread.

@@ -3269,6 +3269,7 @@ name = "op_phone_core"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "op_local_file",
  "reqwest",
  "rusqlite",
@@ -3279,6 +3280,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 2.0.21",
+ "thumbhash",
  "tokio",
  "tokio-stream",
  "tokio-util",

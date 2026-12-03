@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use op_phone_ffi::{
-    Browse, CancelToken, Core, PhotoHdr, PhotoMedia, StoreChange, StoreObserver, StubScenario,
+    Browse, CancelToken, Core, PhoneError, PhotoHdr, PhotoMedia, StoreChange, StoreObserver,
+    StubScenario, decode_thumbhash,
 };
 use tempfile::TempDir;
 
@@ -137,4 +138,20 @@ async fn an_observer_may_read_the_browse_object_inside_the_callback() {
     .expect("the sync finished: no lock is held while the observer reads")
     .unwrap();
     assert_eq!(*reading.found.lock().unwrap(), [Some(PHOTO.to_owned())]);
+}
+
+#[tokio::test]
+async fn the_example_photos_thumbhash_decodes_through_the_interface() {
+    let dir = TempDir::new().unwrap();
+    let core = open(&dir);
+    core.sync_engine().sync(CancelToken::new()).await.unwrap();
+    let photo = core.browse().photo(PHOTO.into()).unwrap().unwrap();
+    let placeholder = decode_thumbhash(photo.thumbhash.unwrap()).unwrap();
+    assert_eq!(
+        placeholder.rgba.len(),
+        placeholder.width as usize * placeholder.height as usize * 4
+    );
+    assert!(placeholder.width <= 32 && placeholder.height <= 32);
+    let error = decode_thumbhash("not base64!".into()).unwrap_err();
+    assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
 }
