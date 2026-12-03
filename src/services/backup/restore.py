@@ -14,8 +14,8 @@ Chapter 11, ``INTERFACE.md`` section 6 ("Restore", the prepare) and card L-RS st
    live flag); a dump this build cannot read is ``schema_too_new``.
 5. The live database's access list and its ``pg_db_role_setting`` rows onto the restore database.
 6. Exact counts against the manifest (``verify_mismatch``).
-7. Inside the restore database, one transaction: the live ``backup_targets`` rows by name (the live row wins; a
-   target added after the dump is kept) and the restore's own row (``running``, the point in ``detail.point``),
+7. Inside the restore database, one transaction: the live ``backup_targets`` rows by name (the backup's row keeps
+   its settings and takes the live id, kind and repository; a target added after the dump is kept) and the restore's own row (``running``, the point in ``detail.point``),
    which the swap closes, and this job's own row as finished (the live database's row goes with the database set
    aside, and a client polling the job after the swap must still find it).
 8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``.
@@ -435,10 +435,12 @@ class LiveDeps:
                     detail={'point': str(request.point.run_id)},
                     kind=swap.RESTORE_KIND,
                 )
-            if not written:
-                raise PrepareError(None, 'the restore database holds no row for the backup place')
-            if request.job is not None:
-                jobs_repo.insert_finished_copy(session, request.job, prepared_result(request))
+                if not written:
+                    raise PrepareError(
+                        None, 'the restore database holds no row for the backup place'
+                    )
+                if request.job is not None:
+                    jobs_repo.insert_finished_copy(session, request.job, prepared_result(request))
         finally:
             engine.dispose()
 
