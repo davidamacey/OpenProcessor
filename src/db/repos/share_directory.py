@@ -19,9 +19,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import BigInteger, delete, func, insert, literal, select, true, union
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    any_,
+    bindparam,
+    delete,
+    func,
+    insert,
+    literal,
+    select,
+    true,
+    union,
+)
 
-from src.db.models.accounts import ProjectMember
+from src.db.models.accounts import ProjectMember, User
 from src.db.models.projects import Project
 from src.db.models.sharing import (
     AlbumShare,
@@ -36,6 +48,7 @@ from src.db.models.sharing import (
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -335,3 +348,20 @@ async def delete_link_sessions(session: AsyncSession, link_key: int) -> int:
         delete(ShareLinkSession).where(ShareLinkSession.link_key == link_key)
     )
     return int(result.rowcount)  # type: ignore[attr-defined]  # CursorResult of a DML statement
+
+
+def display_names_stmt(user_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
+    """The names of some people by the primary key of ``users``."""
+    keys = bindparam('keys', sorted(set(user_keys)), type_=ARRAY(BigInteger()))
+    return select(User.user_key, User.display_name).where(
+        User.user_key == any_(keys), User.state != 'deleted'
+    )
+
+
+async def display_names(session: AsyncSession, user_keys: Sequence[int]) -> dict[int, str]:
+    """The display names of some people by key, for the names a shared album shows next to a photo, an activity
+    line or the album itself. A person who left (a tombstone) has none."""
+    if not user_keys:
+        return {}
+    rows = await session.execute(display_names_stmt(user_keys))
+    return {int(key): name for key, name in rows if name}

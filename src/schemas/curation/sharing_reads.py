@@ -172,6 +172,7 @@ class SharedPhoto(LibraryResponse):
         image_id=IMAGE_ID,
         width=4032,
         height=3024,
+        alt='Photo of June 2, 2019 at 10:15:00 AM in Lisbon',
         thumbnail_url=_tile_url('thumbnail'),
         preview_url=_tile_url('preview'),
         full_url=_tile_url('full'),
@@ -184,6 +185,9 @@ class SharedPhoto(LibraryResponse):
     image_id: str
     width: int = Field(ge=1)
     height: int = Field(ge=1)
+    alt: str = Field(
+        description='The picture in words: its date and town as the share lets them be told.'
+    )
     thumbnail_url: str
     preview_url: str
     full_url: str
@@ -218,6 +222,8 @@ class SharedPhotoDetail(SharedPhoto):
         people=[sample(SharedPerson)],
         can_download=True,
         can_comment=True,
+        liked_by_me=False,
+        comment_max_length=MAX_COMMENT,
     )
 
     place: str | None = Field(
@@ -239,6 +245,8 @@ class SharedPhotoDetail(SharedPhoto):
     )
     can_download: bool
     can_comment: bool
+    liked_by_me: bool = Field(description='Whether the signed-in person likes this photo.')
+    comment_max_length: int = Field(ge=1, description='The longest comment the share takes.')
 
 
 class SharedAlbum(LibraryResponse):
@@ -251,6 +259,7 @@ class SharedAlbum(LibraryResponse):
         description=None,
         owner_name='Sam',
         role='contributor',
+        role_label='Contributor',
         cover_url=f'{SHARE_ROUTE_PREFIX}/photos/{IMAGE_ID}/thumbnail',
         photo_count=120,
         sort='position',
@@ -263,6 +272,8 @@ class SharedAlbum(LibraryResponse):
         can_edit=False,
         can_comment=True,
         can_leave=True,
+        comments_off_sentence=None,
+        comment_max_length=MAX_COMMENT,
     )
 
     share_id: str
@@ -270,6 +281,7 @@ class SharedAlbum(LibraryResponse):
     description: str | None
     owner_name: str
     role: ShareRole
+    role_label: str = Field(description='The served name of `role`.')
     cover_url: str | None = Field(description='A shared photo; never a photo the share leaves out.')
     photo_count: int = Field(ge=0, description='Counted under the same rule as the photo page.')
     sort: AlbumSort
@@ -282,6 +294,10 @@ class SharedAlbum(LibraryResponse):
     can_edit: bool = Field(description='Title, description, cover and order.')
     can_comment: bool
     can_leave: bool
+    comments_off_sentence: str | None = Field(
+        description='Served when the owner turned comments off; old comments stay visible.'
+    )
+    comment_max_length: int = Field(ge=1, description='The longest comment the album takes.')
 
 
 class SharedWithMe(LibraryResponse):
@@ -376,6 +392,7 @@ class ShareActivityItem(LibraryResponse):
         image_id=IMAGE_ID,
         thumbnail_url=_tile_url('thumbnail'),
         n_photos=None,
+        sentence='Grandma commented',
         created_at=ADDED_AT,
         can_delete=True,
     )
@@ -387,6 +404,7 @@ class ShareActivityItem(LibraryResponse):
     image_id: str | None
     thumbnail_url: str | None = Field(description="The photo's tile under the share's prefix.")
     n_photos: int | None = Field(ge=0, description='For `photos_added`.')
+    sentence: str = Field(description='The line to show: who did what, in served words.')
     created_at: str
     can_delete: bool
 
@@ -395,7 +413,11 @@ class ShareActivity(LibraryResponse):
     """``GET {R}/albums/{share_id}/activity``: a keyset page, newest first."""
 
     model_config = example(
-        items=[sample(ShareActivityItem)], next_after=None, comments_enabled=True
+        items=[sample(ShareActivityItem)],
+        next_after=None,
+        comments_enabled=True,
+        comments_off_sentence=None,
+        comment_max_length=MAX_COMMENT,
     )
 
     items: list[ShareActivityItem]
@@ -405,6 +427,10 @@ class ShareActivity(LibraryResponse):
     comments_enabled: bool = Field(
         description='False: new comments are refused, old ones stay visible.'
     )
+    comments_off_sentence: str | None = Field(
+        description='Served when `comments_enabled` is false.'
+    )
+    comment_max_length: int = Field(ge=1, description='The longest comment the album takes.')
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

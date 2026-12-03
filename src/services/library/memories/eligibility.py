@@ -121,6 +121,17 @@ class Shown:
     scope: LibraryScope
     binder: Binder
     clauses: tuple[str, ...]
+    visible: str
+    """The shown-list conjunct (not trashed, hidden or archived)."""
+    processed: str
+    """The conjunct that the photo's faces are detected and grouped."""
+    kept: str
+    """The exclusion rules' conjuncts of ``created_clauses`` joined, ``TRUE`` when none applies."""
+
+    @property
+    def shared(self) -> str:
+        """The share rule of these clauses as one test (what :func:`shared_eligibility` carries)."""
+        return _all(shared_where(self.clauses))
 
 
 async def shown_clauses(session: AsyncSession, project: uuid.UUID) -> Shown:
@@ -129,13 +140,10 @@ async def shown_clauses(session: AsyncSession, project: uuid.UUID) -> Shown:
     async with project_tx(session, project):
         scope = await query.library_scope(session, project, positions=False)
     b = Binder(prefix=PREFIX)
-    clauses = (
-        visibility_clause('default'),
-        DATED,
-        f'NOT ({ExclusionSql(scope, b).unprocessed()})',
-        *created_clauses(rules_of(scope), ExclusionSql(scope, b)),
-    )
-    return Shown(scope, b, clauses)
+    visible = visibility_clause('default')
+    processed = f'NOT ({ExclusionSql(scope, b).unprocessed()})'
+    kept = tuple(created_clauses(rules_of(scope), ExclusionSql(scope, b)))
+    return Shown(scope, b, (visible, DATED, processed, *kept), visible, processed, _all(kept))
 
 
 async def shared_eligibility(session: AsyncSession, project: uuid.UUID) -> SharedEligibility:

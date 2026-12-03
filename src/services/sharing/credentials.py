@@ -28,7 +28,7 @@ from src.services.accounts import sessions
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -107,6 +107,15 @@ async def own_library(user_key: int) -> uuid.UUID | None:
     """The library a person owns, whose names a share's linked people carry."""
     async with _tx('own library') as session:
         return await directory.own_library(session, user_key)
+
+
+async def display_names(user_keys: Sequence[int]) -> dict[int, str]:
+    """The display names of the people (by key) a share answer names: who added a photo, who wrote a line of
+    activity, who owns the album. A person who left has no name here and is served as "a person who left"."""
+    if not user_keys:
+        return {}
+    async with _tx('display names') as session:
+        return await directory.display_names(session, user_keys)
 
 
 async def issue_session(

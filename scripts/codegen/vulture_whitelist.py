@@ -450,4 +450,10 @@ _.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change 
 _.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
 _.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
 _.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane
-_.linked_names  # src/services/sharing/people.py: the recipient's own names for the persons of a shared photo: first caller lane L-SV (chapter 15); entry removed by that lane
+_.activity_sentence  # src/domain/share_words.py: the line an album's activity shows for a like or photos added: first caller lane L-AC (chapter 15); entry removed by that lane
+_.not_shared  # src/services/sharing/views.py: what an album share leaves out, for the owner's dialog: first caller lane L-AL (chapter 15); entry removed by that lane
+_.partner_months  # src/services/sharing/views.py: a partner's shared photos by month: first caller lane L-PA (chapter 15); entry removed by that lane
+_.shared_album  # src/services/sharing/views.py: an album shared with a person, with its count and cover under the share rule: first caller lane L-AL (chapter 15); entry removed by that lane
+_.send_picture  # src/routers/curation/sharing/_pictures.py: the picture routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
+_.send_download  # src/routers/curation/sharing/_pictures.py: the download routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
+_.set_no_store  # src/routers/curation/sharing/_pictures.py: every share JSON route answers no-store: first caller lane L-AL (chapter 15); entry removed by that lane

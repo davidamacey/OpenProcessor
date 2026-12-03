@@ -66,7 +66,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         'allow_download', 'created_at',
     ),
     'person_links': (
-        'link_key', 'project_id', 'person_entity_key', 'other_project_id', 'other_person_entity_id',
+        'link_key', 'link_id', 'project_id', 'person_entity_key', 'other_project_id', 'other_person_entity_id',
         'state', 'created_at', 'decided_at',
     ),
     'person_share_optouts': ('project_id', 'person_entity_key'),
@@ -192,6 +192,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             'CONSTRAINT uq_partner_shares_library UNIQUE (project_id, partner_user_key)',
         ),
         ('partner_shares', 'CONSTRAINT uq_partner_shares_partner_id UNIQUE (partner_id)'),
+        ('person_links', 'CONSTRAINT uq_person_links_link_id UNIQUE (link_id)'),
         ('person_links', "CHECK (state IN ('proposed', 'accepted', 'refused'))"),
         ('user_groups', 'CHECK (char_length(name) BETWEEN 1 AND 80)'),
         (

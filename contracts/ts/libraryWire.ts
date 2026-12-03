@@ -3937,6 +3937,8 @@ export interface ShareActivity {
   items: ShareActivityItem[];
   next_after: string | null;
   comments_enabled: boolean;
+  comments_off_sentence: string | null;
+  comment_max_length: number;
 }
 
 export interface ShareActivityItem {
@@ -3947,6 +3949,7 @@ export interface ShareActivityItem {
   image_id: string | null;
   thumbnail_url: string | null;
   n_photos: number | null;
+  sentence: string;
   created_at: string;
   can_delete: boolean;
 }
@@ -4032,6 +4035,7 @@ export interface SharedAlbum {
   description: string | null;
   owner_name: string;
   role: string;
+  role_label: string;
   cover_url: string | null;
   photo_count: number;
   sort: string;
@@ -4044,6 +4048,8 @@ export interface SharedAlbum {
   can_edit: boolean;
   can_comment: boolean;
   can_leave: boolean;
+  comments_off_sentence: string | null;
+  comment_max_length: number;
 }
 
 export interface SharedAlbumDeleteLine {
@@ -4148,6 +4154,7 @@ export interface SharedPhoto {
   image_id: string;
   width: number;
   height: number;
+  alt: string;
   thumbnail_url: string;
   preview_url: string;
   full_url: string;
@@ -4161,6 +4168,7 @@ export interface SharedPhotoDetail {
   image_id: string;
   width: number;
   height: number;
+  alt: string;
   thumbnail_url: string;
   preview_url: string;
   full_url: string;
@@ -4177,6 +4185,8 @@ export interface SharedPhotoDetail {
   people: SharedPerson[];
   can_download: boolean;
   can_comment: boolean;
+  liked_by_me: boolean;
+  comment_max_length: number;
 }
 
 export interface SharedPhotos {

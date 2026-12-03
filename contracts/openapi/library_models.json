@@ -35786,7 +35786,9 @@
         "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
         "examples": [
           {
+            "comment_max_length": 2000,
             "comments_enabled": true,
+            "comments_off_sentence": null,
             "items": [
               {
                 "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
@@ -35800,6 +35802,7 @@
                 "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
                 "kind": "comment",
                 "n_photos": null,
+                "sentence": "Grandma commented",
                 "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
               }
             ],
@@ -35807,10 +35810,28 @@
           }
         ],
         "properties": {
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
           "comments_enabled": {
             "description": "False: new comments are refused, old ones stay visible.",
             "title": "Comments Enabled",
             "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `comments_enabled` is false.",
+            "title": "Comments Off Sentence"
           },
           "items": {
             "items": {
@@ -35835,7 +35856,9 @@
         "required": [
           "items",
           "next_after",
-          "comments_enabled"
+          "comments_enabled",
+          "comments_off_sentence",
+          "comment_max_length"
         ],
         "title": "ShareActivity",
         "type": "object"
@@ -35856,6 +35879,7 @@
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "kind": "comment",
             "n_photos": null,
+            "sentence": "Grandma commented",
             "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
           }
         ],
@@ -35927,6 +35951,11 @@
             "description": "For `photos_added`.",
             "title": "N Photos"
           },
+          "sentence": {
+            "description": "The line to show: who did what, in served words.",
+            "title": "Sentence",
+            "type": "string"
+          },
           "thumbnail_url": {
             "anyOf": [
               {
@@ -35948,6 +35977,7 @@
           "image_id",
           "thumbnail_url",
           "n_photos",
+          "sentence",
           "created_at",
           "can_delete"
         ],
@@ -36615,7 +36645,9 @@
             "can_edit": false,
             "can_leave": true,
             "can_remove_any": false,
+            "comment_max_length": 2000,
             "comments_enabled": true,
+            "comments_off_sentence": null,
             "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
             "description": null,
             "details": "coarse",
@@ -36623,6 +36655,7 @@
             "photo_count": 120,
             "revision": 3,
             "role": "contributor",
+            "role_label": "Contributor",
             "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
             "sort": "position",
             "title": "Portugal 2019"
@@ -36654,9 +36687,27 @@
             "title": "Can Remove Any",
             "type": "boolean"
           },
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
           "comments_enabled": {
             "title": "Comments Enabled",
             "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when the owner turned comments off; old comments stay visible.",
+            "title": "Comments Off Sentence"
           },
           "cover_url": {
             "anyOf": [
@@ -36714,6 +36765,11 @@
             "title": "Role",
             "type": "string"
           },
+          "role_label": {
+            "description": "The served name of `role`.",
+            "title": "Role Label",
+            "type": "string"
+          },
           "share_id": {
             "title": "Share Id",
             "type": "string"
@@ -36738,6 +36794,7 @@
           "description",
           "owner_name",
           "role",
+          "role_label",
           "cover_url",
           "photo_count",
           "sort",
@@ -36749,7 +36806,9 @@
           "can_remove_any",
           "can_edit",
           "can_comment",
-          "can_leave"
+          "can_leave",
+          "comments_off_sentence",
+          "comment_max_length"
         ],
         "title": "SharedAlbum",
         "type": "object"
@@ -37487,6 +37546,7 @@
               "kind": "guest",
               "name": "Grandma"
             },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "can_remove": false,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
             "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
@@ -37509,6 +37569,11 @@
               }
             ],
             "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
           },
           "can_remove": {
             "description": "Whether the signed-in person may remove this photo.",
@@ -37570,6 +37635,7 @@
           "image_id",
           "width",
           "height",
+          "alt",
           "thumbnail_url",
           "preview_url",
           "full_url",
@@ -37590,10 +37656,12 @@
               "kind": "guest",
               "name": "Grandma"
             },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
             "camera": "Canon EOS R6",
             "can_comment": true,
             "can_download": true,
             "can_remove": false,
+            "comment_max_length": 2000,
             "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
             "exposure": "1/250 s, f/8, ISO 100",
             "file_name": "IMG_0042.JPG",
@@ -37601,6 +37669,7 @@
             "height": 3024,
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
             "lens": "RF24-105mm F4 L IS USM",
+            "liked_by_me": false,
             "people": [
               {
                 "name": "Mum"
@@ -37629,6 +37698,11 @@
             ],
             "description": "Null for a link or a partner share."
           },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
           "camera": {
             "anyOf": [
               {
@@ -37653,6 +37727,12 @@
             "description": "Whether the signed-in person may remove this photo.",
             "title": "Can Remove",
             "type": "boolean"
+          },
+          "comment_max_length": {
+            "description": "The longest comment the share takes.",
+            "minimum": 1,
+            "title": "Comment Max Length",
+            "type": "integer"
           },
           "download_url": {
             "anyOf": [
@@ -37715,6 +37795,11 @@
             ],
             "default": null,
             "title": "Lens"
+          },
+          "liked_by_me": {
+            "description": "Whether the signed-in person likes this photo.",
+            "title": "Liked By Me",
+            "type": "boolean"
           },
           "people": {
             "description": "Only for a signed-in recipient: their own names of linked people.",
@@ -37785,6 +37870,7 @@
           "image_id",
           "width",
           "height",
+          "alt",
           "thumbnail_url",
           "preview_url",
           "full_url",
@@ -37800,7 +37886,9 @@
           "file_name",
           "people",
           "can_download",
-          "can_comment"
+          "can_comment",
+          "liked_by_me",
+          "comment_max_length"
         ],
         "title": "SharedPhotoDetail",
         "type": "object"
@@ -37817,6 +37905,7 @@
                   "kind": "guest",
                   "name": "Grandma"
                 },
+                "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
                 "can_remove": false,
                 "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
                 "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
@@ -37921,7 +38010,9 @@
                 "can_edit": false,
                 "can_leave": true,
                 "can_remove_any": false,
+                "comment_max_length": 2000,
                 "comments_enabled": true,
+                "comments_off_sentence": null,
                 "cover_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
                 "description": null,
                 "details": "coarse",
@@ -37929,6 +38020,7 @@
                 "photo_count": 120,
                 "revision": 3,
                 "role": "contributor",
+                "role_label": "Contributor",
                 "share_id": "7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30",
                 "sort": "position",
                 "title": "Portugal 2019"
