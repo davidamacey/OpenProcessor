@@ -77,7 +77,11 @@ def build() -> list[Any]:
         State('ranking-off', ranking('off'), status),
         State('ranking-offered', ranking('offered'), status),
         State('ranking-on', ranking('on'), status),
-        State('ranking-loading', ranking_held(fail=False), '[data-testid=ranking-status]'),
+        State(
+            'ranking-loading',
+            ranking_held(fail=False),
+            '[data-testid=ranking-status] [role=status]',
+        ),
         State(
             'ranking-failed',
             ranking_held(fail=True),
