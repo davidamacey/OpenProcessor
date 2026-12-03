@@ -94,7 +94,7 @@
       </label>
       <input
         id="uc-gb-{id}"
-        class="input w-40"
+        class="input w-full"
         type="number"
         min="0"
         step="any"

@@ -102,7 +102,7 @@
       </label>
       <input
         id="key-expires-{id}"
-        class="input"
+        class="input w-full"
         type="date"
         min={today}
         aria-describedby="key-expires-help-{id}"

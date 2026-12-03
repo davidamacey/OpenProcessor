@@ -165,7 +165,7 @@
         <label class="mb-1 block text-control text-fg-1" for="locked-pin-{id}">PIN</label>
         <input
           id="locked-pin-{id}"
-          class="input w-40 tracking-widest"
+          class="input w-full tracking-widest"
           type="password"
           inputmode="numeric"
           pattern="[0-9]*"

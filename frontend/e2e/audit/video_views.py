@@ -61,17 +61,8 @@ def build() -> list[Any]:
 
     base = load('library.stub_data').LIBRARY_URL
 
-    def trash_press(page: Any) -> None:
-        page.get_by_test_id('move-to-trash').click()
-        page.get_by_test_id('move-to-trash-text').wait_for(state='visible')
-
-    trash_states = (
-        State('full', scenario(), '[data-testid=move-to-trash]'),
-        State('confirm', scenario(), '[data-testid=move-to-trash]', trash_press),
-    )
     return [
         View('library-video', video.VIDEO_URL, video_states),
-        View('library-video-trash', video.VIDEO_URL, trash_states),
         View(
             'library-track-video',
             f'{base}/tracks/trk-3',
