@@ -19,10 +19,15 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://x/') } }));
 vi.mock('$components/library/LibraryPhotoList.svelte', () => ({
   default: (
     anchor: Node,
-    props: { actions?: (a: Node) => void; empty?: (a: Node) => void },
+    props: {
+      actions?: (a: Node) => void;
+      empty?: (a: Node) => void;
+      selectionActs?: (a: Node, ctx: () => { run: () => void; busy: boolean }) => void;
+    },
   ) => {
     props.actions?.(anchor);
     props.empty?.(anchor);
+    props.selectionActs?.(anchor, () => ({ run: () => {}, busy: false }));
   },
 }));
 
@@ -90,5 +95,14 @@ describe('SmartAlbumPage actions', () => {
     const el = mountUi(SmartAlbumPage, { smartAlbumId: 'sa1' });
     await settle();
     expect(el.querySelector('[data-testid="empty-edit-rule"]')).toBeNull();
+  });
+
+  it('Take out of album uses the remove-photo icon, not the zoom-out minus', async () => {
+    getSmartAlbum.mockResolvedValue(album());
+    const el = mountUi(SmartAlbumPage, { smartAlbumId: 'sa1' });
+    await settle();
+    const take = el.querySelector('[data-testid="take-out-of-album"]')!;
+    expect(take.querySelector('svg.lucide-image-minus')).not.toBeNull();
+    expect(take.querySelector('svg.lucide-minus')).toBeNull();
   });
 });

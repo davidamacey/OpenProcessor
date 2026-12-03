@@ -321,7 +321,7 @@
       {#snippet selectionActs({ run, busy: running })}
         {#if current.kind === 'calendar_album'}
           <Button
-            icon="minus"
+            icon="image-minus"
             disabled={running}
             onclick={() => void run(takeOut(current.smart_album_id))}
             data-testid="take-out-of-album"

@@ -142,7 +142,7 @@
     {#snippet selectionActs({ run, busy: running })}
       {#if current.kind === 'manual'}
         <Button
-          icon="minus"
+          icon="image-minus"
           disabled={running}
           onclick={() => void run(removeFromAlbumAct(current.album_id))}
           data-testid="remove-from-album"

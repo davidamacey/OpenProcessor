@@ -197,7 +197,11 @@ describe('the memory page', () => {
     await settle();
     api.removeMemoryPhotos.mockResolvedValue(memory());
     api.addMemoryPhotos.mockResolvedValue(memory());
-    el.querySelectorAll<HTMLButtonElement>('[data-testid="shot-remove"]')[1]!.click();
+    const remove = el.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="shot-remove"]',
+    )[1]!;
+    expect(remove.querySelector('svg.lucide-image-minus')).not.toBeNull();
+    remove.click();
     await settle();
     await settle();
     expect(api.removeMemoryPhotos).toHaveBeenCalledWith('m1', ['p2']);

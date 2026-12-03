@@ -81,6 +81,7 @@ import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
+import ImageMinus from '@lucide/svelte/icons/image-minus';
 import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -139,6 +140,7 @@ export const ICONS = {
   maximize: Maximize,
   menu: Menu,
   minus: Minus,
+  'image-minus': ImageMinus,
   'mouse-pointer-2': MousePointer2,
   pencil: Pencil,
   pin: Pin,
