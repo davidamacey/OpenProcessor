@@ -287,6 +287,38 @@ def test_a_whole_arm_scores_the_same_whatever_numbers_the_judges_gave_the_people
     assert plain['purity'] == 1.0
 
 
+def _write_two_clip_arm(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
+    """Two clips, one pure face track each; the tracker numbers both tracks 5 and the judges name them P1 and P2."""
+    truth_dir = tmp_path / 'truth'
+    truth_dir.mkdir(parents=True)
+    box = [0.1, 0.1, 0.3, 0.4]
+    rows, dump_rows, result = [], [], []
+    for index, (clip, name) in enumerate([('c1', 'P1'), ('c2', 'P2')]):
+        (truth_dir / f'{clip}.json').write_text(
+            json.dumps({'frames': [{'t_s': 0.0, 'people': []}]})
+        )
+        rows.append(_truth_rows(clip, 0.0, box, name))
+        objs = [[te.FACES_GIE, 5, -1, te.FACE_CLASS, 100, 50, 300, 200, 0.9, 0.5]]
+        dump_rows.append({'s': index, 'pts': 0.0, 'w': 1000, 'h': 500, 'o': objs})
+        result.append(json.dumps({'type': 'file', 'index': index, 'path': f'/x/{clip}.mp4'}))
+    identities = _write_truth(tmp_path / 'identities.json', rows)
+    dump = tmp_path / 'dump.jsonl'
+    dump.write_text('\n'.join(json.dumps(r) for r in dump_rows) + '\n')
+    run = {'type': 'run', 'face_path': 'F', 'interval': 1, 'media_s': 2.0, 'tracker': 't'}
+    out = tmp_path / 'result.jsonl'
+    out.write_text('\n'.join([*result, json.dumps(run)]) + '\n')
+    return dump, out, identities, truth_dir
+
+
+def test_two_clips_that_reuse_a_track_number_keep_their_tracks_apart_in_purity(
+    tmp_path: Path,
+) -> None:
+    purity = te.score_arm(*_write_two_clip_arm(tmp_path)).purity
+    assert purity.n_tracks == 2
+    assert purity.impure_tracks == 0
+    assert purity.overall == 1.0
+
+
 def _write_sized_arm(
     tmp_path: Path, sizes: list[float], labels: list[str]
 ) -> tuple[Path, Path, Path, Path]:

@@ -54,7 +54,7 @@ from scripts.research.judge_stats import wilson_interval
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Hashable, Iterable, Mapping, Sequence
 
     import motmetrics as mm
 
@@ -135,9 +135,12 @@ class PurityResult:
     impure_tracks: int
 
 
-def track_purity(boxes: Iterable[tuple[int, str | None]]) -> PurityResult:
-    """Purity of ``(track, identity)`` boxes; a box without an identity stays out. 1.0 when nothing is labelled."""
-    by_track: dict[int, Counter[str]] = defaultdict(Counter)
+def track_purity(boxes: Iterable[tuple[Hashable, str | None]]) -> PurityResult:
+    """Purity of ``(track, identity)`` boxes; a box without an identity stays out. 1.0 when nothing is labelled.
+
+    A track number is only unique within one clip, so callers key a track by ``(clip, track)``.
+    """
+    by_track: dict[Hashable, Counter[str]] = defaultdict(Counter)
     for track, identity in boxes:
         if identity is not None:
             by_track[track][identity] += 1
@@ -515,7 +518,7 @@ def score_arm(
     by_source = load_dump(dump)
     truth_ids = read_truth(truth_path, min_px)
     accs: list[mm.MOTAccumulator] = []
-    purity_boxes: list[tuple[int, str | None]] = []
+    purity_boxes: list[tuple[tuple[str, int], str | None]] = []
     appearances: dict[tuple[str, str], list[int | None]] = defaultdict(list)
     matched = total = missing = 0
     for index, clip in sorted(clips.items()):
@@ -533,7 +536,7 @@ def score_arm(
         accs.append(accumulate_clip(jframes))
         for f in jframes:
             taken = take_identities(f.hyps, f.truth)
-            purity_boxes += list(taken.items())
+            purity_boxes += [((clip, track), identity) for track, identity in taken.items()]
             for name, jbox in f.truth.items():
                 total += 1
                 best = max(((iou(jbox, b), t) for t, b in f.hyps.items()), default=(0.0, None))
