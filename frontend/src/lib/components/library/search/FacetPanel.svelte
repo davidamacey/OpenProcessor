@@ -96,6 +96,9 @@
               data-testid="facet-more"
               data-field={group.field}
               aria-expanded={expanded.has(group.field)}
+              aria-label={expanded.has(group.field)
+                ? `Show fewer in ${group.title}`
+                : `Show ${group.values.length - PREVIEW} more in ${group.title}`}
               onclick={() =>
                 expanded.has(group.field)
                   ? expanded.delete(group.field)

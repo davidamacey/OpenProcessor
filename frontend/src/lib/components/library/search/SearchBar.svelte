@@ -165,7 +165,7 @@
       </div>
     </div>
     <p id="search-help" class="mt-1 text-meta text-fg-3">
-      Words, a place, a keyword, a camera or text read in photos.
+      Words, a place, a keyword, a camera, a note or text read in photos.
     </p>
   </div>
   <Button
