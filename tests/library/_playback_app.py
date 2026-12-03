@@ -46,7 +46,7 @@ PROJECT_KEY = 7
 class World:
     pg: Any
     project: uuid.UUID
-    video_key: int
+    photo_key: int
     image_id: uuid.UUID
     client: TestClient
     store: RootedStore
@@ -84,7 +84,7 @@ def build(
 ) -> World:
     sql(pg, 'DELETE FROM worker_capabilities')  # deployment-wide: no earlier test's worker is live
     project = make_project(pg)
-    video_key, image_id = seed_video(pg, project, **video)
+    photo_key, image_id = seed_video(pg, project, **video)
     bound = replace(record, id=project, lock_key=PROJECT_KEY)
     store = RootedStore({'store': tmp_path / 'store'}, {'photos': tmp_path})
     for module in (playback, prepared_files):
@@ -134,4 +134,4 @@ def build(
     app.add_api_route(
         '/videos/{image_id}/hls/{name}', routes.get_video_hls_file_route, dependencies=deps
     )
-    return World(pg, project, video_key, image_id, TestClient(app), store, statements, dispatched)
+    return World(pg, project, photo_key, image_id, TestClient(app), store, statements, dispatched)

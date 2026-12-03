@@ -71,3 +71,48 @@ def test_the_best_highlights_are_read_in_score_order_from_their_index_and_stop_a
     assert 'Seq Scan on video_highlights' not in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Sort' not in plan, plan
+
+
+def test_the_modes_made_are_read_by_the_photo_mode_key_never_by_a_scan(planner) -> None:
+    for statement, extra in (
+        (reads.TODAYS_PICK_SQL, {'day': dt.datetime.now(dt.UTC).date()}),
+        (reads.BEST_HIGHLIGHTS_SQL, {}),
+    ):
+        plan = _seeded_plan(planner, statement, extra)
+        assert 'uq_video_playables_photo_mode' in plan, plan
+        assert 'Seq Scan on video_playables' not in plan, plan
+
+
+def test_the_live_clips_of_today_are_read_by_the_featured_log_the_clip_key_and_the_photo_state(
+    planner,
+) -> None:
+    conn, base = planner
+    project = base['p']
+    with conn.transaction(force_rollback=True):
+        with seed.unchecked_loading(conn):
+            conn.execute(
+                'INSERT INTO motion_clips (project_id, photo_key, storage_key, tracks_reader, size_bytes) '
+                "SELECT project_id, photo_key, 'plan/' || photo_key || '.mov', '3', 900 FROM photos "
+                "WHERE project_id = %s AND media_kind = 'photo' ORDER BY photo_key LIMIT 200",
+                (project,),
+            )
+            conn.execute(
+                'INSERT INTO featured_log (project_id, featured_on, photo_key) '
+                "SELECT project_id, (now() AT TIME ZONE 'UTC')::date, photo_key FROM motion_clips "
+                'WHERE project_id = %s',
+                (project,),
+            )
+        conn.execute('ANALYZE featured_log, motion_clips')
+        rows = app_explain(
+            conn,
+            'EXPLAIN ' + sql_of(reads.TODAYS_LIVE_SQL),
+            {'project': project, 'n': 50, 'day': dt.datetime.now(dt.UTC).date()},
+            project=project,
+        ).fetchall()
+    plan = '\n'.join(r[0] for r in rows)
+    # the log by its key or by its photo index (the planner takes either for a day's two hundred rows)
+    assert 'pk_featured_log' in plan or 'ix_featured_log_photo' in plan, plan
+    assert 'pk_motion_clips' in plan, plan
+    assert 'uq_video_playables_photo_mode' in plan, plan
+    for table in ('featured_log', 'motion_clips', 'photo_state', 'video_playables'):
+        assert f'Seq Scan on {table}' not in plan, plan

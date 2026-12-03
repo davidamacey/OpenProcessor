@@ -182,9 +182,9 @@ def media_world(pg: Any, slug: str) -> MediaWorld:
             add_track(conn, project, 'gpx_upload', 'run.gpx', None, 6),
         ]
         conn.execute(
-            'INSERT INTO video_playables (project_id, video_key, mode, state, bytes) '
-            "VALUES (%s, %s, 'remux', 'ready', 100)",
-            (project, videos[0][0]),
+            'INSERT INTO video_playables (project_id, photo_key, mode, state, bytes) '
+            "SELECT project_id, photo_key, 'remux', 'ready', 100 FROM library_videos WHERE video_key = %s",
+            (videos[0][0],),
         )
         add_video(conn, other, 'ov', 'source/clips/o.mov', other_photo)
         their_track = add_track(conn, other, 'gpx_file', 'theirs.gpx', None, 3)

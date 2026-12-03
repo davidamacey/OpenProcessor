@@ -41,7 +41,7 @@ def jobs(world: World) -> list[Any]:
 
 def test_a_get_issues_no_write_statement_for_any_state(world: World) -> None:
     world.workers('media_remux', 'media_transcode', capabilities='{"nvenc": true}')
-    seed_playable(world.pg, world.project, world.video_key, mode='transcode')
+    seed_playable(world.pg, world.project, world.photo_key, mode='transcode')
     for supported in (('original',), ('remux',), ('transcode',)):
         assert get(world, *supported).status_code == 200
     assert world.writes() == []
@@ -65,7 +65,7 @@ def test_a_remux_that_was_never_started_says_not_started(world: World) -> None:
 
 def test_a_preparing_remux_says_so_and_asks_to_be_polled(world: World) -> None:
     world.workers('media_remux')
-    seed_playable(world.pg, world.project, world.video_key)
+    seed_playable(world.pg, world.project, world.photo_key)
     got = get(world, 'remux').json()
     assert (got['state'], got['retry_after_s'], got['url']) == ('preparing', 2, None)
     assert got['note'] == 'Preparing this video for your browser'
@@ -73,7 +73,7 @@ def test_a_preparing_remux_says_so_and_asks_to_be_polled(world: World) -> None:
 
 def test_a_ready_remux_serves_its_url(world: World) -> None:
     world.workers('media_remux')
-    seed_playable(world.pg, world.project, world.video_key, state='ready')
+    seed_playable(world.pg, world.project, world.photo_key, state='ready')
     got = get(world, 'remux').json()
     assert (got['state'], got['retry_after_s']) == ('ready', None)
     assert got['url'].endswith(f'/videos/{world.image_id}/remux')
@@ -82,7 +82,7 @@ def test_a_ready_remux_serves_its_url(world: World) -> None:
 
 def test_a_transcode_is_playable_while_preparing_once_a_segment_is_ready(world: World) -> None:
     world.workers('media_transcode', capabilities='{"nvenc": true}')
-    key = seed_playable(world.pg, world.project, world.video_key, mode='transcode')
+    key = seed_playable(world.pg, world.project, world.photo_key, mode='transcode')
     queued = get(world, 'transcode').json()
     assert (queued['state'], queued['url']) == ('preparing', None)
     assert queued['note'] == 'Waiting for another video to finish preparing'
@@ -96,7 +96,7 @@ def test_a_transcode_is_playable_while_preparing_once_a_segment_is_ready(world: 
 
 def test_a_failed_version_serves_its_sentence_and_whether_to_retry(world: World) -> None:
     world.workers('media_remux')
-    seed_playable(world.pg, world.project, world.video_key, state='failed', failure='timeout')
+    seed_playable(world.pg, world.project, world.photo_key, state='failed', failure='timeout')
     got = get(world, 'remux').json()
     assert (got['state'], got['can_retry']) == ('failed', True)
     assert got['note'] == 'Preparing this video took too long. Try again.'
@@ -114,8 +114,8 @@ def test_no_encoder_and_no_remux_worker_are_served_reasons(world: World) -> None
 def test_a_missing_original_is_a_served_reason(world: World) -> None:
     sql(
         world.pg,
-        "UPDATE library_videos SET source_state = 'missing' WHERE video_key = %s",
-        world.video_key,
+        "UPDATE library_videos SET source_state = 'missing' WHERE photo_key = %s",
+        world.photo_key,
     )
     got = get(world, 'original').json()
     assert (got['mode'], got['note']) == (

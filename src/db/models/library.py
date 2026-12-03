@@ -127,7 +127,26 @@ class SmartAlbum(Base):
     )
 
 
-class LibraryVideo(Base):
+class VideoFactColumns:
+    """The stream facts of one video file, shared by ``library_videos`` and ``motion_clips`` (a Live photo's clip),
+    so the two tables cannot name or type a fact differently (SQLAlchemy 2.0, "Composing Mapped Hierarchies with
+    Mixins")."""
+
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_s: Mapped[float | None] = mapped_column(REAL)
+    codec: Mapped[str | None]
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    container: Mapped[str | None]
+    codec_string: Mapped[str | None]
+    audio_codec: Mapped[str | None]
+    bit_depth: Mapped[int | None] = mapped_column(SmallInteger)
+    transfer: Mapped[str | None]
+    frame_rate: Mapped[float | None] = mapped_column(REAL)
+    rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
+
+
+class LibraryVideo(VideoFactColumns, Base):
     """The stream and analysis facts of a video, joined to its ``photos`` row by ``photo_key``: the wire id is
     the photo's ``image_id`` and the trash is the photo's ``photo_state.trashed_at``."""
 
@@ -150,24 +169,12 @@ class LibraryVideo(Base):
     project_id: Mapped[uuid.UUID] = project_column()
     content_key: Mapped[str]
     path: Mapped[str]
-    size_bytes: Mapped[int] = mapped_column(BigInteger)
-    duration_s: Mapped[float | None] = mapped_column(REAL)
-    codec: Mapped[str | None]
-    width: Mapped[int | None] = mapped_column(Integer)
-    height: Mapped[int | None] = mapped_column(Integer)
     capture: Mapped[Any | None] = mapped_column(JSONB)
     has_track: Mapped[bool] = mapped_column(server_default=text('false'))
     source_state: Mapped[str] = mapped_column(server_default='present')
     scanned_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     start_utc: Mapped[dt.datetime | None]
     end_utc: Mapped[dt.datetime | None]
-    container: Mapped[str | None]
-    codec_string: Mapped[str | None]
-    audio_codec: Mapped[str | None]
-    bit_depth: Mapped[int | None] = mapped_column(SmallInteger)
-    transfer: Mapped[str | None]
-    frame_rate: Mapped[float | None] = mapped_column(REAL)
-    rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
     # The tracks reader (``TRACKS_READER_VERSION``) that stored the embedded track; the scan reads a
     # file again when it is not the current one. NULL: stored before the versions (0019l).
     tracks_reader: Mapped[str | None]
@@ -199,6 +206,31 @@ Index(
 
 # CU3 (chapter 9, lane L-CU) and V13 (chapter 14): large videos, biggest first; a video's trash is its photo's
 Index('ix_library_videos_size', LibraryVideo.project_id, LibraryVideo.size_bytes.desc())
+
+
+class MotionClip(VideoFactColumns, Base):
+    """The stream facts of a Live photo's motion clip, by its still's ``photo_key``: no list reads them, so the clip
+    is never a library item (D-F2-1). The source state is the member's ``photo_files`` row's, read by its key."""
+
+    __tablename__ = 'motion_clips'
+    __table_args__ = (
+        fk_index('motion_clips', 'project_id'),
+        check('transfer', 'transfer IS NULL OR ' + in_list('transfer', VIDEO_TRANSFERS)),
+        check(
+            'rotation_deg',
+            'rotation_deg IS NULL OR rotation_deg IN ('
+            + ', '.join(map(str, VIDEO_ROTATIONS))
+            + ')',
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = project_column()
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE'), primary_key=True
+    )
+    storage_key: Mapped[str]
+    """The member file's key (its ``photo_files`` row's)."""
+    tracks_reader: Mapped[str]
 
 
 class MediaTrack(Base):
@@ -278,12 +310,13 @@ Index('ix_media_track_points_time', MediaTrackPoint.track_key, MediaTrackPoint.t
 
 
 class VideoPlayable(Base):
-    """A prepared copy of a video the browser can play (a remux or a transcode); written by lanes L-V3a-2 and L-V3b."""
+    """A prepared copy the browser can play (a remux, a transcode, a preview), of a video or of a Live still's clip."""
 
     __tablename__ = 'video_playables'
     __table_args__ = (
-        UniqueConstraint('project_id', 'video_key', 'mode', name='uq_video_playables_video_mode'),
-        fk_index('video_playables', 'video_key'),
+        # a photo's video, or a Live still's clip: one copy per mode; also the cascade's index
+        UniqueConstraint('photo_key', 'mode', name='uq_video_playables_photo_mode'),
+        fk_index('video_playables', 'project_id'),
         check('mode', in_list('mode', PLAYABLE_MODES)),
         check('state', in_list('state', PLAYABLE_STATES)),
         check('failure', 'failure IS NULL OR ' + in_list('failure', PLAYABLE_FAILURES)),
@@ -291,9 +324,6 @@ class VideoPlayable(Base):
 
     playable_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     project_id: Mapped[uuid.UUID] = project_column()
-    video_key: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey('library_videos.video_key', ondelete='CASCADE')
-    )
     mode: Mapped[str]
     state: Mapped[str]
     job_id: Mapped[uuid.UUID | None]
@@ -303,6 +333,9 @@ class VideoPlayable(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     last_played_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE')
+    )
 
 
 # L-V3a-2: the cache eviction, least recently played first, across projects (a deployment-wide read)

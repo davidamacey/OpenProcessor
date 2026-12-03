@@ -3488,6 +3488,15 @@ a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`,
 A kept clip never carries the camera's position: the front rewrites it with ExifTool (`-Location:all=`, read back) before it keeps
 it, and a clip whose place cannot be removed is not kept (`location_remains`).
 
+**Playing a clip.** Every writer of a `motion` member (the source scan, the adoption of a clip registered before its still, this
+job and the phone upload) also stores the clip's stream facts in `motion_clips`, keyed by the still's `photo_key`, in one
+transaction. `GET {L}/photos/{image_id}/motion/playback` (`MotionPlayback`) answers from those facts with no read of the file: the
+clip itself (`direct`, the url is the member file route), or the mode a copy of it needs. `POST {L}/photos/{image_id}/motion/playback`
+(body `PlaybackRequest`, answer `MotionPlayback`) starts or joins that copy through the same lifecycle as a video's. A copy is a row of
+`video_playables` keyed by the still, is served by `GET {L}/videos/{image_id}/remux` and `.../hls/...` under the still's id, counts
+in the cache bound and goes with the photo. 404 for a photo this library does not hold, one in the locked folder while it is shut and
+one with no clip; a clip with no stored facts answers `unavailable` with the sentence "The clip of this photo could not be read."
+
 `PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
 other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
 (Apple pairs and extracted clips alike), else null.

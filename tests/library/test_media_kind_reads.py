@@ -235,6 +235,12 @@ _put(
     'BEST_HIGHLIGHTS_SQL',
 )
 _put(
+    _repo('video_prepare_reads'),
+    'photo_only',
+    "F2a: the clips of today's Live photos: a still with a stored clip, never a video (media_kind = 'photo')",
+    'TODAYS_LIVE_SQL',
+)
+_put(
     _repo('video_frames'),
     'video_aware',
     'L-VI2: the analysis job reads a registered video through its library_videos row',
@@ -391,12 +397,18 @@ _put(
 )
 _put(
     _repo('video_playables'),
-    'video_aware',
-    "L-VI1a: a playable is a video's file in another form; every read of it goes through the video's photo row",
+    'both',
+    'F2a: a prepared copy belongs to a photo: a video, or a Live still with a stored clip (motion_clips); the '
+    'statement answers for both and for no other photo',
     '_FOLDER_ROW',
-    '_FOR_JOB',
-    '_VIEW_BY_VIDEO',
+    '_VIEW_BY_PHOTO',
     '_WITHOUT_ROW',
+)
+_put(
+    _repo('playable_sources'),
+    'both',
+    "F2a: the source of a copy is a video's file or a Live still's clip, the two arms of one read by photo key",
+    'JOB_SOURCE_SQL',
 )
 
 # --- both: the statement serves photos and videos on purpose ------------------------------------------------------

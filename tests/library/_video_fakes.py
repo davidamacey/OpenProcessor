@@ -9,10 +9,27 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.domain.video_codec import VideoFacts
+
 
 if TYPE_CHECKING:
     import pytest
 
+MOTION_FACTS = VideoFacts(
+    container='mov',
+    codec='hvc1',
+    codec_string='hvc1.2.4.L120.B0',
+    audio_codec='mp4a.40.2',
+    bit_depth=8,
+    transfer='sdr',
+    width=1440,
+    height=1080,
+    rotation_deg=0,
+    frame_rate=30.0,
+    size_bytes=900,
+    duration_s=2.5,
+)
+"""The stream facts of a Live clip a Firefox cannot open (HEVC in a QuickTime file)."""
 START = dt.datetime(2023, 10, 10, 12, 0, tzinfo=dt.UTC)
 IMAGE_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
 

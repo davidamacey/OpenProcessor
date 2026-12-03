@@ -22,6 +22,8 @@ from alembic.runtime.migration import MigrationContext
 from scripts.db import migrate
 from src.db.migrations.schema_0037 import moment_search
 from src.db.migrations.schema_0038 import apply as sharing
+from src.db.migrations.schema_0040 import apply as catch_up
+from src.db.migrations.schema_0041 import apply as motion_clips
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -31,7 +33,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 INSTALLED = '0039_phone_sync'
-HEAD = '0040_installed_catchup'
+HEAD = '0041_motion_clips'
 _SCHEMAS = "('public', 'vec', 'txt')"
 
 # Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
@@ -93,9 +95,11 @@ def catalogue(pg: PgDatabase) -> dict[str, list[tuple[Any, ...]]]:
 
 
 def _make_installed(pg: PgDatabase) -> None:
-    """A fresh head back to what the first install held at ``0039_phone_sync``."""
+    """A fresh head back to what the first install held at ``0039_phone_sync`` (``0041`` is a revision of its
+    own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        motion_clips.downgrade_all()
         sharing.downgrade_all()
         op.execute(moment_search.DROP_STATEMENT)
         for statement in moment_search.INDEXES:
@@ -155,9 +159,10 @@ def test_the_album_keyset_reads_a_float_position_from_a_migrated_database(pg: Pg
 
 
 def test_the_catchup_changes_nothing_on_a_fresh_head(pg: PgDatabase) -> None:
+    """Its steps run on a fresh head (the revision's own statements, with ``0041`` already applied)."""
     before = catalogue(pg)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(f"UPDATE alembic_version SET version_num = '{INSTALLED}'")
-    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
-    assert migrate.current(pg.settings) == HEAD
+    engine = pg.engine('owner')
+    with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        catch_up.upgrade_all()
+    engine.dispose()
     assert catalogue(pg) == before

@@ -10,17 +10,20 @@ missing and no statement runs per video. Statements and the index each uses (pla
   its primary key;
 * ``best_highlights``: ``ix_video_highlights_score`` ``(project_id, score DESC, photo_key DESC)``, read from the best
   and stopped at the limit;
-* the modes made, per video: ``uq_video_playables_video_mode`` ``(project_id, video_key, mode)`` by its first two columns.
+* ``todays_live_clips``: the primary key of ``featured_log`` ``(project_id, featured_on, photo_key)``, then each photo by
+  its primary key, its ``motion_clips`` row by its primary key and its state by ``pk_photo_state`` (``media_kind =
+  'photo'``: a Live still, never a video);
+* the modes made, per photo: ``uq_video_playables_photo_mode`` ``(photo_key, mode)`` by its first column.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import text
 
-from src.domain.video_codec import VideoFacts
+from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
 
 
 if TYPE_CHECKING:
@@ -32,21 +35,24 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Candidate:
-    """A video to prepare for, with what is already made."""
+    """A video, or a Live still's clip, to prepare for, with what is already made. A clip has no storyboard and no
+    preview: ``has_storyboard`` is true so nothing is queued, and the pass makes only its universal version."""
 
-    video_key: int
+    photo_key: int
     image_id: uuid.UUID
     facts: VideoFacts
     made: frozenset[str]
     has_storyboard: bool
+    kind: Literal['video', 'motion']
 
 
-_COLUMNS = (
-    'v.video_key, ph.image_id, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
-    'v.width, v.height, v.rotation_deg, v.frame_rate, v.size_bytes, v.duration_s, '
-    'v.storyboard IS NOT NULL AS has_storyboard, '
+_MADE = (
     '(SELECT COALESCE(array_agg(p.mode), CAST(ARRAY[] AS text[])) FROM video_playables p '
-    'WHERE p.project_id = :project AND p.video_key = v.video_key) AS made '
+    'WHERE p.project_id = :project AND p.photo_key = ph.photo_key) AS made '
+)
+_COLUMNS = (
+    f'ph.photo_key, ph.image_id, {", ".join(f"v.{name}" for name in FACT_COLUMNS)}, '
+    f'v.storyboard IS NOT NULL AS has_storyboard, {_MADE}'
 )
 _LIVE = 's.project_id = :project AND s.trashed_at IS NULL AND NOT s.locked'
 TODAYS_PICK_SQL = text(
@@ -54,6 +60,14 @@ TODAYS_PICK_SQL = text(
     'FROM featured_log f JOIN photo_state s ON s.photo_key = f.photo_key '
     'JOIN photos ph ON ph.photo_key = f.photo_key JOIN library_videos v ON v.photo_key = f.photo_key '
     f"WHERE f.project_id = :project AND f.featured_on = :day AND s.media_kind = 'video' AND {_LIVE} "
+    'ORDER BY f.photo_key LIMIT :n'
+)
+TODAYS_LIVE_SQL = text(
+    f'SELECT ph.photo_key, ph.image_id, {", ".join(f"mc.{name}" for name in FACT_COLUMNS)}, '  # nosec B608  fixed names
+    f'false AS has_storyboard, {_MADE}'
+    'FROM featured_log f JOIN photo_state s ON s.photo_key = f.photo_key '
+    'JOIN photos ph ON ph.photo_key = f.photo_key JOIN motion_clips mc ON mc.photo_key = f.photo_key '
+    f"WHERE f.project_id = :project AND f.featured_on = :day AND s.media_kind = 'photo' AND {_LIVE} "
     'ORDER BY f.photo_key LIMIT :n'
 )
 BEST_HIGHLIGHTS_SQL = text(
@@ -65,27 +79,15 @@ BEST_HIGHLIGHTS_SQL = text(
 )
 
 
-def _candidate(row: object) -> Candidate:
+def _candidate(row: object, kind: Literal['video', 'motion'] = 'video') -> Candidate:
     r = row._mapping  # type: ignore[attr-defined]
     return Candidate(
-        r['video_key'],
+        r['photo_key'],
         r['image_id'],
-        VideoFacts(
-            container=r['container'],
-            codec=r['codec'],
-            codec_string=r['codec_string'],
-            audio_codec=r['audio_codec'],
-            bit_depth=r['bit_depth'],
-            transfer=r['transfer'],
-            width=r['width'],
-            height=r['height'],
-            rotation_deg=r['rotation_deg'],
-            frame_rate=r['frame_rate'],
-            size_bytes=r['size_bytes'],
-            duration_s=r['duration_s'],
-        ),
+        facts_of_row(r),
         frozenset(r['made']),
         r['has_storyboard'],
+        kind,
     )
 
 
@@ -95,6 +97,14 @@ async def todays_pick(
     """The videos among the photos featured on ``day``, by photo key."""
     rows = await session.execute(TODAYS_PICK_SQL, {'project': project, 'day': day, 'n': limit})
     return [_candidate(r) for r in rows]
+
+
+async def todays_live_clips(
+    session: AsyncSession, project: uuid.UUID, day: dt.date, limit: int
+) -> list[Candidate]:
+    """The Live stills among the photos featured on ``day`` that have a stored clip, by photo key."""
+    rows = await session.execute(TODAYS_LIVE_SQL, {'project': project, 'day': day, 'n': limit})
+    return [_candidate(r, 'motion') for r in rows]
 
 
 async def best_highlights(session: AsyncSession, project: uuid.UUID, limit: int) -> list[Candidate]:

@@ -66,6 +66,10 @@ DROPPED_COLUMNS_0037B = {
     'claims': ('subject_video_key',),
 }  # fmt: skip
 
+# tables whose model lists the columns in another order than the database: ``VideoFactColumns`` is a mixin, and
+# SQLAlchemy places a mixin's columns after the class's own (the database keeps the order the revisions made)
+MODEL_COLUMN_ORDER_FREE = {'library_videos'}
+
 UNIQUE_CONSTRAINTS = {'uq_video_frames_time', 'uq_library_videos_photo'}
 NULLS_NOT_DISTINCT = {'uq_video_captions_track'}
 

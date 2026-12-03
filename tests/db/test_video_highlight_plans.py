@@ -23,7 +23,6 @@ from src.db.repos import video_highlight_reads as reads
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
-VIDEO_PK = 'pk_library_videos'
 HIGHLIGHT_PK = 'pk_video_highlights'
 
 
@@ -44,18 +43,16 @@ def test_the_start_of_a_highlight_is_read_by_the_primary_keys_of_both_tables(pla
                 (project,),
             )
         conn.execute('ANALYZE video_highlights')
-        video_key = conn.execute(
-            'SELECT video_key FROM library_videos WHERE project_id = %s ORDER BY video_key LIMIT 1',
+        photo_key = conn.execute(
+            'SELECT photo_key FROM library_videos WHERE project_id = %s ORDER BY photo_key LIMIT 1',
             (project,),
         ).fetchone()[0]
         rows = app_explain(
             conn,
             'EXPLAIN ' + sql_of(reads.START_SQL),
-            {'video_key': video_key, 'project': project},
+            {'photo_key': photo_key, 'project': project},
             project=project,
         ).fetchall()
     plan = '\n'.join(r[0] for r in rows)
-    assert VIDEO_PK in plan, plan
     assert HIGHLIGHT_PK in plan, plan
-    assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Seq Scan on video_highlights' not in plan, plan

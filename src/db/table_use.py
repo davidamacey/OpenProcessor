@@ -335,6 +335,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the video detail, the highlight clip and the memories (lanes L-VTR, L-MV)',
         'chapter 14',
     ),
+    'motion_clips': (
+        'the scan, the motion-photo adoption and the phone upload, whenever a photo gains a motion member (lane F2a)',
+        'the motion playback plan and the prepare-ahead of Live photos (lane F2a)',
+        'chapter 14',
+    ),
     'library_videos': (
         'the source scan (lane L-M1b)',
         'GET {L}/videos and the track reader (lane L-M1b)',

@@ -172,7 +172,7 @@ async def test_no_database_session_is_open_across_the_front_or_the_engine(world:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('role', ['edited', 'recipe', 'motion'])
+@pytest.mark.parametrize('role', ['edited', 'recipe'])
 async def test_a_member_is_kept_and_recorded_on_the_photo_of_its_original(
     world: World, role: str
 ) -> None:
@@ -186,6 +186,43 @@ async def test_a_member_is_kept_and_recorded_on_the_photo_of_its_original(
     assert (row.photo_key, row.role, row.size_bytes) == (55, role, ADOPTED.size)
     assert row.storage_key == world.keep_answer.key
     assert world.ingested == [], 'a member is never a photo of its own'
+
+
+@pytest.mark.asyncio
+async def test_a_live_clip_is_kept_with_its_stream_facts_read_outside_any_session(
+    world: World,
+) -> None:
+    answer = await create(finish(**{'OP-Role': 'motion', 'OP-Of': ORIGINAL}))
+
+    assert answer['HTTPResponse']['Header'] == {'OP-Image-Id': ORIGINAL, 'OP-Result': 'member'}
+    assert world.recorded == [], 'a motion member is written by the one motion writer'
+    assert world.tracked == [(world.keep_answer.key, ADOPTED.size)]
+    ((project_id, project_key, members),) = world.clips
+    assert (project_id, project_key) == (PROJECT_ID, 7)
+    (clip,) = members
+    assert (clip.photo_key, clip.storage_key, clip.size_bytes) == (
+        55,
+        world.keep_answer.key,
+        ADOPTED.size,
+    )
+    assert (clip.facts.codec, clip.facts.codec_string, clip.facts.container) == (
+        'hvc1',
+        'hvc1.2.4.L120.B0',
+        'mov',
+    )
+    assert clip.facts.size_bytes == ADOPTED.size
+    assert set(world.sessions_open_during_calls) == {0}
+
+
+@pytest.mark.asyncio
+async def test_a_live_clip_whose_facts_do_not_read_is_refused_and_kept_nowhere(
+    world: World,
+) -> None:
+    world.tracks_answer = PhotoPathError(key='k', kind='failed', detail='exiftool')
+    answer = await create(finish(**{'OP-Role': 'motion', 'OP-Of': ORIGINAL}))
+    assert refusal_of(answer)[:2] == (503, 'storage_unavailable')
+    assert world.clips == []
+    assert world.recorded == []
 
 
 @pytest.mark.asyncio

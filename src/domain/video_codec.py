@@ -13,8 +13,14 @@ Standards: RFC 6381 section 3 (codec strings; ISO/IEC 14496-15 Annex E, where ``
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Final, Literal
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.domain.gps_track import StreamFacts
 
 
 ProbeKey = Literal['original', 'remux', 'transcode']
@@ -70,6 +76,35 @@ class VideoFacts:
     frame_rate: float | None
     size_bytes: int | None
     duration_s: float | None
+
+
+FACT_COLUMNS: Final = tuple(f.name for f in fields(VideoFacts))
+"""The names of the stream columns of ``library_videos`` and ``motion_clips`` (their model mixin has the same)."""
+
+
+def facts_of_row(row: Mapping[Any, Any]) -> VideoFacts:
+    """The stream columns of a ``library_videos`` or ``motion_clips`` row (or any mapping that holds them)."""
+    return VideoFacts(**{name: row[name] for name in FACT_COLUMNS})
+
+
+def facts_of_streams(streams: StreamFacts, size_bytes: int) -> VideoFacts:
+    """The facts the codec rules read, from what the ``tracks`` read found in a file: the one mapping the scan
+    stores for a video and a Live clip's member row stores (the audio codec string, else its fourcc)."""
+    video, audio = streams.video, streams.audio
+    return VideoFacts(
+        container=streams.container,
+        codec=None if video is None else video.fourcc,
+        codec_string=None if video is None else video.codec_string,
+        audio_codec=None if audio is None else audio.codec_string or audio.fourcc,
+        bit_depth=None if video is None else video.bit_depth,
+        transfer=None if video is None else video.transfer,
+        width=streams.width,
+        height=streams.height,
+        rotation_deg=streams.rotation_deg,
+        frame_rate=streams.frame_rate,
+        size_bytes=size_bytes,
+        duration_s=streams.duration_s,
+    )
 
 
 @dataclass(frozen=True)

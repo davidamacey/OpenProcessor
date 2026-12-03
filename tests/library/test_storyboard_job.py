@@ -24,8 +24,8 @@ from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
+from src.domain.video_codec import facts_of_row
 from src.services.library.video import ffmpeg, storyboard_job as job
-from src.services.library.video.detail import video_facts
 from src.services.library.video.storyboard_files import layout, recorded
 
 
@@ -35,7 +35,7 @@ OUT = Path('/data/store/x/storyboard')
 
 
 def facts_of(**over: Any) -> Any:
-    return video_facts(video_row(**{'duration_s': 245.0, **over}))
+    return facts_of_row(video_row(**{'duration_s': 245.0, **over}))
 
 
 def value(argv: list[str], flag: str) -> str:
@@ -168,7 +168,7 @@ async def test_the_job_commits_every_sheet_and_records_the_grid_and_the_keys(wor
     assert sorted(p.name for p in world.folder().iterdir()) == ['0.jpg', '1.jpg']
     ((video_key, stored),) = world.written
     assert video_key == 1
-    grid = layout(video_facts(video_row(duration_s=245.0)))
+    grid = layout(facts_of_row(video_row(duration_s=245.0)))
     assert recorded(stored) == (
         grid,
         [video_keys.storyboard_file(PROJECT_KEY, IMAGE_ID, n) for n in range(2)],
@@ -203,7 +203,7 @@ async def test_a_video_the_library_does_not_hold_or_that_has_its_storyboard_is_s
 ) -> None:
     world.video = None
     assert 'skipped' in await job.execute(world.ctx, run_ffmpeg=world.run_ffmpeg)  # type: ignore[arg-type]
-    grid = layout(video_facts(video_row(duration_s=245.0)))
+    grid = layout(facts_of_row(video_row(duration_s=245.0)))
     assert grid is not None
     world.video = video_row(
         duration_s=245.0, storyboard=job.stored_value(grid, ['store/a.jpg', 'store/b.jpg'])

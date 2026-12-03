@@ -131,7 +131,7 @@ def test_an_erase_leaves_no_row_of_a_video_or_a_track_and_the_rest_stays(world: 
     ) == [(world.track_keys[1],)]
     gone = [*world.embedded_track_keys, world.track_keys[0]]
     assert _count(world, 'media_track_points', 'track_key = ANY(%s)', gone) == 0
-    assert _count(world, 'video_playables', 'video_key = %s', world.video_keys[0]) == 0
+    assert _count(world, 'video_playables', 'photo_key = %s', world.photo_keys[0]) == 0
     assert _count(world, 'library_videos', 'project_id = %s', world.other_project) == 1
     assert _count(world, 'media_tracks', 'project_id = %s', world.other_project) == 1
     audit = world.rows("SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at DESC")[

@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 from _video_fakes import video_row
@@ -17,9 +17,9 @@ from src.config.advisory_locks import LIBRARY_VIDEO_PREPARE
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.db.repos import video_prepare_reads as reads
+from src.domain.video_codec import facts_of_row
 from src.domain.video_playback import universal_version
 from src.services.library.video import lifecycle, prepare_ahead as ahead
-from src.services.library.video.detail import video_facts
 from src.services.periodic import video_prepare
 
 
@@ -30,16 +30,23 @@ GB = 1024**3
 
 
 def facts(**over: Any) -> VideoFacts:
-    return video_facts(video_row(duration_s=60.0, **over))
+    return facts_of_row(video_row(duration_s=60.0, **over))
 
 
 H264: dict[str, Any] = {'codec': 'avc1', 'codec_string': 'avc1.640028', 'container': 'mp4'}
 
 
 def candidate(
-    key: int, *, made: tuple[str, ...] = (), storyboard: bool = True, **over: Any
+    key: int,
+    *,
+    made: tuple[str, ...] = (),
+    storyboard: bool = True,
+    kind: Literal['video', 'motion'] = 'video',
+    **over: Any,
 ) -> reads.Candidate:
-    return reads.Candidate(key, uuid.UUID(int=key), facts(**over), frozenset(made), storyboard)
+    return reads.Candidate(
+        key, uuid.UUID(int=key), facts(**over), frozenset(made), storyboard, kind
+    )
 
 
 # --- which versions -----------------------------------------------------------------------------
@@ -72,6 +79,23 @@ def test_a_file_the_scan_could_not_read_gets_nothing() -> None:
     assert ahead.missing_modes(candidate(1, container=None), encoder=True) == []
 
 
+HEVC_CLIP: dict[str, Any] = {
+    'codec': 'hvc1',
+    'codec_string': 'hvc1.2.4.L120.B0',
+    'container': 'mov',
+}
+
+
+def test_a_live_clip_gets_only_the_version_everyone_plays_never_a_preview() -> None:
+    clip = candidate(1, kind='motion', storyboard=False, **HEVC_CLIP)
+    assert ahead.missing_modes(clip, encoder=True) == ['transcode']
+    assert ahead.missing_modes(clip, encoder=False) == []
+    plain = candidate(2, kind='motion', **H264)
+    assert ahead.missing_modes(plain, encoder=True) == [], (
+        'a clip every browser opens needs no copy'
+    )
+
+
 # --- the pass -----------------------------------------------------------------------------------
 
 
@@ -97,7 +121,11 @@ class World:
                 id=uuid.UUID(int=201), lock_key=21, slug='held', kind='library', paused_at='then'
             ),
         ]
-        self.by_source: dict[str, dict[uuid.UUID, list[reads.Candidate]]] = {'pick': {}, 'best': {}}
+        self.by_source: dict[str, dict[uuid.UUID, list[reads.Candidate]]] = {
+            'pick': {},
+            'best': {},
+            'live': {},
+        }
         self.prepared: list[tuple[uuid.UUID, int, str, str, int]] = []
         self.storyboards: list[int] = []
         self.in_use = 0
@@ -123,20 +151,24 @@ class World:
         async def prepare(
             _f: Any, project: uuid.UUID, source: Any, mode: str, kind: str, **kw: Any
         ) -> Any:
-            self.prepared.append((project, source.video_key, mode, kind, kw['cap_bytes']))
+            self.prepared.append((project, source.photo_key, mode, kind, kw['cap_bytes']))
             return lifecycle.PlayableView('preparing', 1)
 
         async def in_use(_f: Any) -> int:
             return self.in_use
 
         async def start_storyboard(_project: Any, found: reads.Candidate, _clock: float) -> bool:
-            self.storyboards.append(found.video_key)
+            self.storyboards.append(found.photo_key)
             return True
 
         monkeypatch.setattr(ahead, 'get_project_registry', lambda: registry)
         monkeypatch.setattr(ahead, 'async_session_factory', lambda: lambda: session())
         monkeypatch.setattr(ahead, 'project_tx', project_tx)
-        monkeypatch.setattr(ahead, 'SOURCES', (pick, best))
+
+        async def live(_s: Any, project: uuid.UUID, _n: int) -> list[reads.Candidate]:
+            return self.by_source['live'].get(project, [])
+
+        monkeypatch.setattr(ahead, 'SOURCES', (pick, best, live))
         monkeypatch.setattr(ahead.lifecycle, 'prepare', prepare)
         monkeypatch.setattr(ahead.cache, 'bytes_in_use', in_use)
         monkeypatch.setattr(ahead, '_start_storyboard', start_storyboard)
@@ -250,7 +282,7 @@ async def test_a_server_without_an_encoder_makes_a_remux_but_no_encoded_version(
 
 
 def test_every_source_leaves_the_locked_folder_and_the_trash_out() -> None:
-    for statement in (reads.TODAYS_PICK_SQL, reads.BEST_HIGHLIGHTS_SQL):
+    for statement in (reads.TODAYS_PICK_SQL, reads.BEST_HIGHLIGHTS_SQL, reads.TODAYS_LIVE_SQL):
         text = statement.text
         assert 'NOT s.locked' in text
         assert 's.trashed_at IS NULL' in text
@@ -258,7 +290,12 @@ def test_every_source_leaves_the_locked_folder_and_the_trash_out() -> None:
 
 
 def test_the_two_sources_of_today_are_the_pick_and_the_highlights() -> None:
-    assert [s.__name__ for s in ahead.SOURCES] == ['todays_pick', 'best_highlights']
+    """The pick and the highlights read videos; the third source (the Live clips) is appended behind them."""
+    assert [s.__name__ for s in ahead.SOURCES] == [
+        'todays_pick',
+        'best_highlights',
+        'todays_live_clips',
+    ]
 
 
 def test_the_cache_bound_counts_what_the_estimate_of_a_version_says() -> None:
@@ -329,3 +366,22 @@ async def test_a_tick_that_does_not_hold_the_lock_starts_nothing(
     monkeypatch.setattr(video_prepare, 'tick_lock', lock)
     monkeypatch.setattr(video_prepare, 'start_job_or_busy', start)
     assert await video_prepare.tick(now=0.0) is False
+
+
+@pytest.mark.asyncio
+async def test_a_featured_hevc_live_photo_is_prepared_by_one_pass_and_starts_no_storyboard(
+    world: World,
+) -> None:
+    world.give(
+        'live',
+        0,
+        candidate(1, kind='motion', storyboard=False, **HEVC_CLIP),
+        candidate(2, kind='motion', storyboard=False, **H264),
+    )
+    done = await world.run()
+
+    assert [(k, m, kind) for _p, k, m, kind, _cap in world.prepared] == [
+        (1, 'transcode', 'library_video_transcode')
+    ], 'the H.264 clip needs nothing, and no clip has a preview'
+    assert world.storyboards == [], 'a clip has no scrubber'
+    assert done['lib0'] == 1
