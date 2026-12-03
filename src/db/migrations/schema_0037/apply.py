@@ -34,8 +34,11 @@ def _data_step() -> None:
 def upgrade_all() -> None:
     """The data step first (the new ``NOT NULL`` column needs an empty table), the columns, the wider lists,
     the tables with their policies, the columns that reference them, the indexes, the moment search's word indexes
-    and key readers, the claim kind row."""
+    and key readers, the claim kind row. The prepared copies are re-keyed by photo right after the data step,
+    while ``video_playables`` is empty."""
     _data_step()
+    for statement in changes.PLAYABLE_REKEY:
+        op.execute(statement)
     for statements in (changes.COLUMN_STATEMENTS, changes.widen_statements()):
         for statement in statements:
             op.execute(statement)
@@ -44,6 +47,7 @@ def upgrade_all() -> None:
     for statement in (
         *changes.FRAME_COLUMN_STATEMENTS,
         *indexes.INDEXES,
+        *changes.LIVE_CLIP_INDEXES,
         *moment_search.INDEXES,
         *moment_search.CREATE_STATEMENTS,
     ):
@@ -65,6 +69,8 @@ def downgrade_all() -> None:
         op.execute(statement)
     for table in reversed(tables.TABLES):
         op.execute(f'DROP TABLE {table.name}')
+    for statement in changes.DOWN_PLAYABLE_REKEY:
+        op.execute(statement)
     for statements in (changes.DOWN_COLUMN_STATEMENTS, changes.narrow_statements()):
         for statement in statements:
             op.execute(statement)

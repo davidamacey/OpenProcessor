@@ -250,7 +250,11 @@ def test_every_modelled_table_agrees_with_the_plan() -> None:
     tables = Base.metadata.tables
     assert set(tables) >= plan.TABLES_NOW
     for name, columns in plan.COLUMNS_NOW.items():
-        assert [c.name for c in tables[name].columns] == list(columns), name
+        modelled = [c.name for c in tables[name].columns]
+        if name in video14.MODEL_COLUMN_ORDER_FREE:  # the fact columns come from a mixin
+            modelled = sorted(modelled)
+        planned = sorted(columns) if name in video14.MODEL_COLUMN_ORDER_FREE else list(columns)
+        assert modelled == planned, name
 
 
 def test_the_model_foreign_key_indexes_are_the_plans() -> None:

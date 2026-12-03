@@ -338,6 +338,10 @@ UNIQUE_CONSTRAINTS -= {'uq_library_videos_video_id'}
 PARTIAL_INDEXES -= {'ix_library_videos_trashed', 'ix_library_videos_size'}
 PLAIN_INDEXES -= {'ix_library_videos_trashed'}
 PLAIN_INDEXES |= {'ix_library_videos_size'}
+# 0037 re-keys the prepared copies by photo: the 0019 key, its unique key, its index and its foreign key are gone
+UNIQUE_CONSTRAINTS -= video14.REPLACED_BY_REKEY['unique']
+PLAIN_INDEXES -= video14.REPLACED_BY_REKEY['plain_indexes']
+FOREIGN_KEYS -= video14.REPLACED_BY_REKEY['foreign_keys']
 
 # 0039: chapter 16's phone sync: five library tables, the marking functions and their statement triggers
 TABLES |= phone.TABLES

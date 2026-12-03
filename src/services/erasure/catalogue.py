@@ -42,7 +42,9 @@ CATALOGUE: tuple[Entry, ...] = (
     # a track's points follow the track (all ON DELETE CASCADE)
     Entry('media_tracks', 'track_key', 'root', 'media_tracks'),
     Entry('media_tracks', 'video_key', 'cascade', 'library_videos'),
-    Entry('video_playables', 'video_key', 'cascade', 'library_videos'),
+    # a prepared copy is keyed by its photo: a video's, or a Live still's clip (``motion_clips`` holds the clip's facts)
+    Entry('video_playables', 'photo_key', 'cascade', 'photos'),
+    Entry('motion_clips', 'photo_key', 'cascade', 'photos'),
     Entry('media_track_points', 'track_key', 'cascade', 'media_tracks'),
     # chapter 14: a video is a photo, so its stream facts and what its analysis found go with the photo (a
     # frame's faces and text lines follow their frame as well as their photo)

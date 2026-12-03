@@ -94,7 +94,10 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         expected = [
             c for c in (*columns, *later) if c not in chapter14.DROPPED_COLUMNS_0037B.get(table, ())
         ]  # 0037b drops a video's own id and trash
-        assert [c.name for c in Base.metadata.tables[table].columns] == expected, table
+        modelled = [c.name for c in Base.metadata.tables[table].columns]
+        if table in chapter14.MODEL_COLUMN_ORDER_FREE:  # the fact columns come from a mixin
+            modelled, expected = sorted(modelled), sorted(expected)
+        assert modelled == expected, table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name
@@ -254,7 +257,8 @@ def test_every_planned_index_is_created_and_modelled() -> None:
     planned = plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
     assert created == planned
     modelled = {i.name for t in Base.metadata.tables.values() for i in t.indexes}
-    assert planned <= modelled
+    # 0037 re-keys the prepared copies by photo: the 0019 index on the old key is gone from the models
+    assert planned - chapter14.REPLACED_BY_REKEY['plain_indexes'] <= modelled
     assert not plan.DROPPED_INDEXES & modelled
 
 
