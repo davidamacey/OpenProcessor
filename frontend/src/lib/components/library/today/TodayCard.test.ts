@@ -173,6 +173,18 @@ describe('TodayCard', () => {
     expect(link.className).toContain('touch:min-h-11');
   });
 
+  it('names the series in the accessible name of Make album and Not now', async () => {
+    getToday.mockResolvedValue(served());
+    const el = mountUi(TodayCard);
+    await settle();
+    expect(
+      el.querySelector('[data-testid="today-album-make"]')!.getAttribute('aria-label'),
+    ).toBe('Make album Easter 2026');
+    expect(
+      el.querySelector('[data-testid="today-album-later"]')!.getAttribute('aria-label'),
+    ).toBe('Not now: Easter 2026');
+  });
+
   it('shows the failure with a retry that reads again', async () => {
     getToday.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(served());
     const el = mountUi(TodayCard);

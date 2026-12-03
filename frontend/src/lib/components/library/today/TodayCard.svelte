@@ -172,6 +172,7 @@
                 <div class="flex gap-2">
                   <Button
                     class="touch:min-h-11"
+                    aria-label={`Make album ${a.title}`}
                     loading={store.answering.has(a.smart_album_id)}
                     onclick={() => void store.make(a.smart_album_id, a.title)}
                     data-testid="today-album-make"
@@ -181,6 +182,7 @@
                   <Button
                     variant="ghost"
                     class="touch:min-h-11"
+                    aria-label={`Not now: ${a.title}`}
                     disabled={store.answering.has(a.smart_album_id)}
                     onclick={() => void store.notNow(a.smart_album_id, a.title)}
                     data-testid="today-album-later"
