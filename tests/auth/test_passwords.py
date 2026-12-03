@@ -11,6 +11,7 @@ import anyio
 import pytest
 from argon2 import PasswordHasher
 
+from src.config.accounts import account_settings
 from src.services.accounts import AccountRefusalError, hash_limiter, passwords
 
 
@@ -33,13 +34,22 @@ def _fresh_limiter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     passwords._read_common_passwords.cache_clear()
 
 
-def test_a_password_of_fourteen_characters_is_refused() -> None:
+def test_a_password_of_seven_characters_is_refused_under_the_default() -> None:
     with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy('x' * 14)
+        passwords.check_policy('x' * 7)
     assert (caught.value.status, caught.value.code) == (422, 'password_too_short')
 
 
-def test_a_password_of_fifteen_characters_is_accepted() -> None:
+def test_a_password_of_eight_characters_is_accepted_under_the_default() -> None:
+    assert passwords.check_policy('y' * 8) == 'y' * 8
+
+
+def test_the_shortest_password_is_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_PASSWORD_MIN_LENGTH', '15')
+    account_settings.cache_clear()
+    with pytest.raises(AccountRefusalError) as caught:
+        passwords.check_policy('x' * 14)
+    assert caught.value.code == 'password_too_short'
     assert passwords.check_policy('y' * 15) == 'y' * 15
 
 
@@ -222,14 +232,31 @@ async def test_a_slot_is_given_back_when_the_hash_fails() -> None:
     assert hash_limiter.hash_limiter().borrowed_tokens == 0
 
 
-def test_with_no_list_a_new_password_is_refused_not_accepted(
+def test_with_no_list_there_is_no_blocklist_and_no_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', tmp_path / 'absent.txt')
     passwords._read_common_passwords.cache_clear()
-    with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy(GOOD)
-    assert (caught.value.status, caught.value.code) == (503, 'password_list_unavailable')
+    assert passwords.check_policy(GOOD) == GOOD
+    assert passwords.check_policy(LISTED) == LISTED
+
+
+def test_the_start_says_so_when_there_is_no_list_and_is_silent_when_there_is_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', tmp_path / 'absent.txt')
+    with caplog.at_level('WARNING', logger=passwords.logger.name):
+        passwords.log_blocklist_state()
+    assert [r.getMessage() for r in caplog.records] == [
+        'no common-password list; set one for a public install'
+    ]
+    caplog.clear()
+    present = tmp_path / 'present.txt'
+    present.write_text(LISTED + '\n', encoding='utf-8')
+    monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', present)
+    with caplog.at_level('WARNING', logger=passwords.logger.name):
+        passwords.log_blocklist_state()
+    assert caplog.records == []
 
 
 def test_a_list_put_in_place_later_is_read_on_the_next_check(
@@ -238,10 +265,11 @@ def test_a_list_put_in_place_later_is_read_on_the_next_check(
     late = tmp_path / 'late.txt'
     monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', late)
     passwords._read_common_passwords.cache_clear()
-    with pytest.raises(AccountRefusalError):
-        passwords.check_policy(GOOD)
+    assert passwords.check_policy('some other listed password') == 'some other listed password'
     late.write_text('some other listed password\n', encoding='utf-8')
-    assert passwords.check_policy(GOOD) == GOOD
+    with pytest.raises(AccountRefusalError) as caught:
+        passwords.check_policy('some other listed password')
+    assert caught.value.code == 'password_common'
 
 
 @pytest.mark.asyncio

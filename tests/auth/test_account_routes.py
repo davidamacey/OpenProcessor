@@ -166,6 +166,25 @@ def test_a_password_change_ends_every_other_session_and_closes_the_locked_folder
     assert client.get('/curation/account', headers=here).status_code == 200
 
 
+def test_an_eight_character_password_is_accepted_by_the_change_and_then_signs_in(
+    client: TestClient, world: World, extra: AdminWorld
+) -> None:
+    person = world.add_user()
+    here = _login(client, person.email)
+    answer = client.post(
+        '/curation/account/password',
+        json={'current_password': PASSWORD, 'new_password': 'eight888'},
+        headers=here,
+    )
+    assert answer.status_code == 204, answer.text
+    signed = client.post(
+        '/curation/auth/login',
+        json={'email': person.email, 'password': 'eight888'},
+        headers=here,
+    )
+    assert signed.status_code == 200, signed.text
+
+
 def test_a_password_change_checks_the_current_password_and_the_policy_before_it_ends_anything(
     client: TestClient, world: World, extra: AdminWorld
 ) -> None:
@@ -180,7 +199,7 @@ def test_a_password_change_checks_the_current_password_and_the_policy_before_it_
     assert (wrong.status_code, _code(wrong)) == (401, 'login_failed')
     short = client.post(
         '/curation/account/password',
-        json={'current_password': PASSWORD, 'new_password': 'too short'},
+        json={'current_password': PASSWORD, 'new_password': 'x' * 7},
         headers=here,
     )
     assert (short.status_code, _code(short)) == (422, 'password_too_short')

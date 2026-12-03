@@ -60,6 +60,10 @@ def _preflight() -> None:
 
     ensure_env_region_profile()
 
+    from src.services.accounts.passwords import log_blocklist_state
+
+    log_blocklist_state()
+
 
 async def _check_store_versioning() -> None:
     """With a bucket store, refuse to start on a bucket that keeps old versions: deleting there only

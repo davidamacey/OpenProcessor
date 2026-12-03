@@ -28,12 +28,7 @@ from src.core.auth import (
     set_session_cookie,
 )
 from src.core.client_ip import request_is_https, request_scheme
-from src.domain.access import (
-    PASSWORD_MAX_LENGTH,
-    PASSWORD_MIN_LENGTH,
-    SIGN_IN_METHODS,
-    STEP_UP_WINDOW,
-)
+from src.domain.access import PASSWORD_MAX_LENGTH, SIGN_IN_METHODS, STEP_UP_WINDOW
 from src.domain.account_words import (
     ACCOUNT_REFUSALS,
     AUTH_METHOD_LABELS,
@@ -199,7 +194,7 @@ async def auth_status(request: Request) -> AuthStatus:
         setup_required=pending,
         setup_message=ACCOUNT_REFUSALS['setup_required'] if pending else None,
         methods=_offers(request),
-        password_min_length=PASSWORD_MIN_LENGTH,
+        password_min_length=account_settings().password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         secure_context=request_is_https(request) or _host_is_loopback(request),
     )
@@ -283,7 +278,7 @@ async def setup_info(token: str, request: Request, _secure: SecureTransport) -> 
         email_editable=link.user.email is None,
         methods=_offers(request),
         expires_at=iso(link.expires_at) or '',
-        password_min_length=PASSWORD_MIN_LENGTH,
+        password_min_length=account_settings().password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         require_passkey=link.user.require_passkey,
     )

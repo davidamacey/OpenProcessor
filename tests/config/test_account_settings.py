@@ -18,6 +18,7 @@ VARS = (
     'OP_PUBLIC_URL',
     'OP_BIND_ADDRESS',
     'OP_PASSWORD_SIGN_IN',
+    'OP_PASSWORD_MIN_LENGTH',
     'OP_OIDC_ISSUER',
     'OP_OIDC_CLIENT_ID',
     'OP_OIDC_CLIENT_SECRET',
@@ -49,6 +50,7 @@ def test_the_defaults() -> None:
     s = AccountSettings.from_env()
     assert s.public_origin is None
     assert s.password_sign_in is True
+    assert s.password_min_length == 8
     assert not s.oidc_enabled
     assert s.oidc_scopes == ('openid', 'email', 'profile')
     assert s.oidc_auto_create is True
@@ -197,3 +199,20 @@ def test_the_admin_group_and_plain_http_to_the_provider_are_settings(
     monkeypatch.setenv('OP_OIDC_ALLOW_HTTP', 'true')
     s = AccountSettings.from_env()
     assert (s.oidc_admin_group, s.oidc_allow_http) == ('photo-admins', True)
+
+
+@pytest.mark.parametrize('value', ['8', '15', '64'])
+def test_the_shortest_password_is_a_setting_from_eight_to_sixty_four(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv('OP_PASSWORD_MIN_LENGTH', value)
+    assert AccountSettings.from_env().password_min_length == int(value)
+
+
+@pytest.mark.parametrize('value', ['7', '65', '0', '-1', 'eight'])
+def test_a_shortest_password_out_of_range_refuses_the_start(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv('OP_PASSWORD_MIN_LENGTH', value)
+    with pytest.raises(EnvError, match='OP_PASSWORD_MIN_LENGTH'):
+        AccountSettings.from_env()

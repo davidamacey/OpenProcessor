@@ -292,6 +292,8 @@ The login, the bind rules, `OP_UI_BIND_ADDRESS` and `OP_GATEWAY_SUBPATHS` are in
 [Security and network exposure](docs-site/docs/deployment/security.mdx#lan-access-from-the-one-line-installer);
 the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports to the public internet; use a reverse proxy with authentication for remote access.
 
+**Passwords.** A password is `OP_PASSWORD_MIN_LENGTH` to 256 characters (the setting runs from 8 to 64 and defaults to 8, which suits a closed home network; the start is refused with a value outside that range). Raise it to 15 for an install that is open to the public. A new password is also checked against `src/domain/common_passwords.txt` when that file exists; the repository does not ship one, and the API logs at start that there is none. The test kits (`scripts/bench`) give the people they make one generic password, `openprocessor-test` unless `OP_TEST_PASSWORD` is set.
+
 To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
 
 ### Control-plane-only mode (removed in 0.7.0)

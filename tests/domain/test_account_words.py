@@ -26,7 +26,6 @@ SECTION_8_CODES = [
     'password_too_short',
     'password_too_long',
     'password_common',
-    'password_list_unavailable',
     'setup_link_invalid',
     'email_taken',
     'owner_protected',
@@ -117,9 +116,10 @@ def test_the_login_error_codes_each_have_their_refusal_sentence() -> None:
         assert sentence == words.ACCOUNT_REFUSALS[code]
 
 
-def test_the_password_hint_names_the_minimum_length() -> None:
-    assert str(access.PASSWORD_MIN_LENGTH) in words.PASSWORD_HINT
+def test_the_password_words_name_no_length_the_deployment_sets() -> None:
+    assert not any(ch.isdigit() for ch in words.PASSWORD_HINT)
     assert words.PASSWORD_HINT.endswith('.')
+    assert 'password_list_unavailable' not in words.ACCOUNT_REFUSALS
 
 
 def test_the_key_sentence_says_it_is_shown_once() -> None:
