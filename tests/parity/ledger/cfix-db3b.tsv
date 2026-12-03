@@ -1,0 +1,2 @@
+# Lane cfix-db3b: a plan test renamed for what it asserts.
+tests/db/test_prints_plans.py::test_p7_the_birthdays_of_twelve_months_use_the_birthday_index	python: tests/db/test_prints_plans.py::test_p7_the_birthdays_of_the_months_read_only_the_projects_people
