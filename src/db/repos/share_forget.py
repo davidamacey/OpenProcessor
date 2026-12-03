@@ -6,9 +6,8 @@ exits, partner shares, outbox and preference rows and clears the author of their
 clear the rest: who added a photo to a shared album and who made a share, a grant or a link.
 
 Every function takes the caller's session inside the caller's own transaction (a deployment-wide one under
-the system actor: the rows are in every library) and never commits. No index of the schema leads with any of
-these columns (B15 owns indexes), so each statement reads its whole table; it runs once per person deleted, in
-the daily deletion tick, and is owed an index in the schema lane (see the lane's report).
+the system actor: the rows are in every library) and never commits. Each column
+has a partial index (``IS NOT NULL``, revision 0038), so each statement reads only the rows that name a person.
 """
 
 from __future__ import annotations

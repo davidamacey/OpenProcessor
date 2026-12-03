@@ -163,6 +163,26 @@ END $$
 GROUP_LIMIT_SQL = _GROUP_LIMIT_TEMPLATE.replace('@MAX@', str(MAX_GROUP_MEMBERS))
 LINK_PHOTO_LIMIT_SQL = _LINK_PHOTO_LIMIT_TEMPLATE.replace('@MAX@', str(MAX_LINK_PHOTOS))
 
+# S19: the people search. ``lower(display_name) LIKE 'x%'`` is not LEAKPROOF, so under the policy of ``users`` the
+# planner keeps it below the policy qual and cannot use ``ix_users_active_name`` (PostgreSQL 18, "Row Security
+# Policies": https://www.postgresql.org/docs/18/ddl-rowsecurity.html). The pattern of ``op_user_key_by_email``
+# (``schema_0036/functions.py``): the definer function reads the index and does what the policy does for this
+# read, answering only the system actor in deployment scope. The pattern is escaped with ``/`` and lower-cased
+# by the caller; the caller joins the keys it returns (an equality of bigint, which is leakproof).
+PEOPLE_BY_NAME_SQL = """
+CREATE FUNCTION op_people_by_name(pattern text, max_rows integer) RETURNS SETOF bigint
+  LANGUAGE plpgsql STABLE SECURITY DEFINER PARALLEL UNSAFE
+  SET search_path = public, pg_temp SET plan_cache_mode = force_custom_plan AS $$
+BEGIN
+  IF NOT (SELECT op_scope_is_deployment() AND op_actor_is_system()) THEN
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT u.user_key FROM users u
+    WHERE u.state = 'active' AND lower(u.display_name) LIKE pattern ESCAPE '/'
+    ORDER BY lower(u.display_name), u.user_key LIMIT max_rows;
+END $$
+"""
+
 TRIGGER_STATEMENTS: tuple[str, ...] = (
     GROUP_LIMIT_SQL,
     (
@@ -193,19 +213,22 @@ DROP_TRIGGER_STATEMENTS: tuple[str, ...] = (
 
 OLD_SIGNATURE = 'op_bind_scope(text, uuid, text, bigint)'
 NEW_SIGNATURE = 'op_bind_scope(text, uuid, text, bigint, text)'
-DEFINER_SIGNATURES: tuple[str, ...] = (NEW_SIGNATURE,)
+PEOPLE_SIGNATURE = 'op_people_by_name(text, integer)'
+DEFINER_SIGNATURES: tuple[str, ...] = (NEW_SIGNATURE, PEOPLE_SIGNATURE)
 """The ``SECURITY DEFINER`` functions that lose ``EXECUTE`` for ``PUBLIC`` (the trigger functions cannot be called)."""
 
 UPGRADE_STATEMENTS: tuple[str, ...] = (
     f'DROP FUNCTION {OLD_SIGNATURE}',
     OWNER_ACTIVE_SQL,
     SHARE_ROLE_SQL,
+    PEOPLE_BY_NAME_SQL,
     BIND_SCOPE_SQL,
     *(f'REVOKE EXECUTE ON FUNCTION {s} FROM PUBLIC' for s in DEFINER_SIGNATURES),
 )
 
 DOWNGRADE_STATEMENTS: tuple[str, ...] = (
     f'DROP FUNCTION {NEW_SIGNATURE}',
+    f'DROP FUNCTION {PEOPLE_SIGNATURE}',
     'DROP FUNCTION op_share_role(bigint, bigint)',
     'DROP FUNCTION op_library_owner_active(uuid)',
     accounts.BIND_SCOPE_SQL,
