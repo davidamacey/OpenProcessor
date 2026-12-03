@@ -153,7 +153,7 @@ def _faces(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
         'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, video_frame_key, track_no) '
         "SELECT project_id, photo_key, gen_random_uuid(), %(a)s, '{0.1,0.1,0.4,0.5}', video_frame_key, "
-        'CASE WHEN video_frame_key %% 5 = 0 THEN NULL ELSE t_s::int / %(face)s END '
+        'CASE WHEN (video_frame_key / %(face)s) %% 5 = 0 THEN NULL ELSE t_s::int / %(face)s END '
         'FROM video_frames WHERE project_id = %(p)s AND faces = 1 ORDER BY video_frame_key',
         {'p': project, 'a': analyser(conn), 'face': FACE_EVERY},
     )
