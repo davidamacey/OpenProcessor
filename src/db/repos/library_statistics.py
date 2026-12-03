@@ -7,7 +7,7 @@ by its primary key. Each statement is a module constant so the plan test reads t
 * ``PHOTO_BYTES_SQL``: the stored originals' bytes by where they live, over ``ix_photos_project_photo``.
 * ``FILE_ROLES_SQL``: the photos with a motion file and with a raw file, over ``ix_photo_files_project_id``.
 * ``VIDEOS_SQL``: the videos not in the trash and their bytes: the videos' own index of ``photo_state``
-  (``ix_photo_state_videos``) and each video's facts by ``uq_library_videos_photo`` (a video is a photo, chapter 14).
+  (``ix_photo_state_videos``) and each video's facts by one probe of ``uq_library_videos_photo`` (a video is a photo, chapter 14).
 * ``SHOWN_VIDEOS_SQL``: the videos the timeline shows, over ``ix_photo_state_videos``: the part of the timeline's
   photo tally that is videos.
 * ``ADDED_DAYS_SQL``: the photos (not the videos, which ``n_videos`` counts) added per day of the last 365 days, over ``ix_photos_created_brin``
@@ -55,9 +55,14 @@ FILE_ROLES_SQL = text(
 )
 VIDEOS_SQL = text(
     'SELECT count(*)::bigint AS n, COALESCE(sum(v.size_bytes), 0)::bigint AS bytes '
-    'FROM photo_state s JOIN library_videos v ON v.photo_key = s.photo_key '
+    'FROM photo_state s JOIN LATERAL (SELECT size_bytes FROM library_videos '
+    'WHERE photo_key = s.photo_key LIMIT 1) v ON true '
     "WHERE s.project_id = :project AND s.media_kind = 'video' AND s.trashed_at IS NULL"
 )
+# The facts of a video are one row by ``uq_library_videos_photo``; the LIMIT 1 says so to the planner, which
+# does not flatten a lateral subquery that has one (https://www.postgresql.org/docs/18/sql-select.html, LATERAL).
+# Without it the join is a merge or a hash of the whole of ``library_videos`` (every library's videos) against
+# this library's, which grows with the deployment; with it each of the library's videos is one probe.
 SHOWN_VIDEOS_SQL = text(
     'SELECT count(*)::bigint FROM photo_state '  # nosec B608  constant fragments
     f"WHERE project_id = :project AND media_kind = 'video' AND {VISIBILITY_SQL} = {SHOWN}"
