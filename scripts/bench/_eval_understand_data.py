@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import random
 import shutil
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -277,23 +278,36 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
 # ------------------------------------------------------------------ choosing the photos
 
 
+def fixture_hosts(photos: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The identities that can carry a fixture name: those with at least ``MIN_GATED_FACES`` photos whose main
+    face the curated references mapped (``main_box``). The library names a person by the faces its references
+    vote for; an identity the references refused, or map in a few photos, gets no person, and a sentence that
+    names it cannot be served (w2: Sam, Mia and Leo landed on such identities)."""
+    from scripts.bench.library_eval_exclusion import MIN_GATED_FACES
+
+    boxed = Counter(p['identity'] for p in photos if p['kind'] == 'face' and p.get('main_box'))
+    return {i for i, n in boxed.items() if n >= MIN_GATED_FACES}
+
+
 def plan_person_names(
     eligible: Iterable[str],
     required_people: set[str],
     fixtures: Sequence[str],
+    hosts: set[str],
     seed: int,
 ) -> dict[str, str]:
     """The name each identity is given in the library: its own, except that each fixture name (an invented first
-    name the sets use) replaces the name of one identity nothing in the sets needs (seeded choice).
+    name the sets use) replaces the name of one of the ``hosts`` that nothing in the sets needs (seeded choice).
 
-    Raises ``VocabularyError`` when too few identities are spare for the fixtures.
+    Raises ``VocabularyError`` when too few hosts are spare for the fixtures.
     """
     identities = sorted(eligible)
-    spare = [i for i in identities if i not in required_people]
+    spare = [i for i in identities if i not in required_people and i in hosts]
     random.Random(seed).shuffle(spare)
     if len(spare) < len(fixtures):
         raise VocabularyError(
-            f'{len(fixtures)} fixture names need {len(fixtures)} spare identities; {len(spare)} are spare'
+            f'{len(fixtures)} fixture names need {len(fixtures)} spare identities with faces the references '
+            f'map; {len(spare)} are spare'
         )
     renamed = dict(zip(spare, fixtures, strict=False))
     return {i: renamed.get(i, i) for i in identities}
@@ -430,7 +444,11 @@ def write_library(
     eligible = {i for i, why in eligibility.items() if why is None}
     extra_people = sorted((need['people'] & eligible) - planned)
     names = plan_person_names(
-        planned & eligible | set(extra_people), need['people'], fixtures, seed
+        planned & eligible | set(extra_people),
+        need['people'],
+        fixtures,
+        fixture_hosts(photos),
+        seed,
     )
     first = int(memories['series'])
     slots: dict[int, int] = {}

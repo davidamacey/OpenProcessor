@@ -518,16 +518,43 @@ def test_every_place_of_the_snapshot_has_a_site() -> None:
 
 def test_fixture_names_replace_spare_identities_only() -> None:
     identities = [f'Person {i}' for i in range(10)]
-    named = data.plan_person_names(identities, {'Person 0', 'Person 1'}, ['Anna', 'Ben'], seed=0)
+    everyone = set(identities)
+    named = data.plan_person_names(
+        identities, {'Person 0', 'Person 1'}, ['Anna', 'Ben'], hosts=everyone, seed=0
+    )
     assert sorted(v for v in named.values() if v in ('Anna', 'Ben')) == ['Anna', 'Ben']
     assert named['Person 0'] == 'Person 0'
     assert named['Person 1'] == 'Person 1'
     assert (
-        data.plan_person_names(identities, set(identities[:9]), ['Anna'], seed=0)['Person 9']
+        data.plan_person_names(identities, set(identities[:9]), ['Anna'], hosts=everyone, seed=0)[
+            'Person 9'
+        ]
         == 'Anna'
     )
     with pytest.raises(data.VocabularyError):
-        data.plan_person_names(identities, set(identities), ['Anna'], seed=0)
+        data.plan_person_names(identities, set(identities), ['Anna'], hosts=everyone, seed=0)
+
+
+def test_a_fixture_name_goes_only_to_an_identity_the_references_can_group() -> None:
+    # w2: Sam, Mia and Leo landed on identities with no reference face (refused) or one in two photos, so
+    # the product made no person for them and 5 sentences could not be served
+    identities = [f'Person {i}' for i in range(10)]
+    hosts = {'Person 3', 'Person 7'}
+    for seed in range(20):
+        named = data.plan_person_names(identities, set(), ['Anna', 'Ben'], hosts=hosts, seed=seed)
+        assert {i for i, n in named.items() if n in ('Anna', 'Ben')} == hosts
+    with pytest.raises(data.VocabularyError):
+        data.plan_person_names(identities, set(), ['Anna', 'Ben', 'Cy'], hosts=hosts, seed=0)
+
+
+def test_the_hosts_of_the_fixture_names_hold_the_faces_a_person_needs() -> None:
+    boxed = {'Few': 2, 'Enough': 9, 'Refused': 0}
+    photos = [
+        {'kind': 'face', 'identity': i, 'main_box': [0, 0, 1, 1] if k < n else None}
+        for i, n in boxed.items()
+        for k in range(10)
+    ]
+    assert data.fixture_hosts(photos) == {'Enough'}
 
 
 def test_geotagged_selection_covers_the_wanted_cameras_first_and_is_deterministic() -> None:
