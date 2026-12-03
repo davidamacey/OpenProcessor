@@ -118,11 +118,14 @@ final class BackupController {
       try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read())
       advance(to: 10)
       try await exportAndCheck(cancel)
+      try stopIfCancelled(cancel)
       advance(to: 60)
       if !(trigger.isAutomatic && parts.lowPower()) { try await upload(cancel) }
+      try stopIfCancelled(cancel)
       advance(to: 75)
       try await describe(cancel)
       _ = try await parts.backup.verify(cancel: cancel)
+      try stopIfCancelled(cancel)
       advance(to: 90)
       lastFinished = parts.clock()
       phase = .finished
@@ -133,6 +136,11 @@ final class BackupController {
     if !cancel.isCancelled() { await report(cancel) }
     advance(to: 100)
     self.progress = nil
+  }
+
+  /// The steps stop between calls too, not only inside the core's.
+  private func stopIfCancelled(_ cancel: CancelToken) throws {
+    if cancel.isCancelled() { throw PhoneError.cancelled }
   }
 
   private func advance(to share: Int64) {
