@@ -904,8 +904,9 @@ def apply_role_settings(
             conn.execute(setting_statement(database, role, item))
 
 
-# Inside the restore database, as the superuser in one transaction: the live targets by name (the live row wins; a
-# target added after the dump is inserted), and the restore's own row the swap closes.
+# Inside the restore database, as the superuser in one transaction: the live targets by name (the database's own
+# row keeps its settings and takes the live id, kind and repository, which name this install's repository and the
+# wire id; a target added after the dump is inserted), and the restore's own row the swap closes.
 
 TARGET_RECORD: Final = (
     'target_id uuid, name text, kind text, repository text, enabled boolean, time_zone text, '
@@ -915,12 +916,11 @@ TARGET_RECORD: Final = (
     'verify_every_days smallint, check_next_group smallint, check_groups smallint'
 )
 TARGET_FIELDS: Final = tuple(part.split()[0] for part in TARGET_RECORD.split(', '))
+TARGET_IDENTITY: Final = ('target_id', 'kind', 'repository')
 COPY_TARGETS_SQL: Final = text(
     f'INSERT INTO backup_targets ({", ".join(TARGET_FIELDS)}) '  # nosec B608  constants only
     f'SELECT {", ".join(TARGET_FIELDS)} FROM jsonb_to_recordset(:rows) AS t({TARGET_RECORD}) '
-    'ON CONFLICT (name) DO UPDATE SET '
-    + ', '.join(f'{f} = EXCLUDED.{f}' for f in TARGET_FIELDS if f != 'name')
-    + ', updated_at = now()'
+    'ON CONFLICT (name) DO UPDATE SET ' + ', '.join(f'{f} = EXCLUDED.{f}' for f in TARGET_IDENTITY)
 ).bindparams(bindparam('rows', type_=JSONB))
 INSERT_RESTORE_RUNNING_SQL: Final = text(
     'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, detail) '
