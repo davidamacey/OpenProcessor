@@ -36,6 +36,44 @@ const saveOff = () =>
 afterEach(() => maintenance.reset());
 
 describe('TargetSettings', () => {
+  it('gives every field one help line and puts its unit beside the input, not in its label', () => {
+    open();
+    const fields = [
+      'settings-enabled',
+      'settings-time-zone',
+      'settings-hour',
+      'settings-every-hours',
+      'settings-keep-daily',
+      'settings-keep-weekly',
+      'settings-keep-monthly',
+      'settings-verify-days',
+      'settings-originals',
+      'settings-state-files',
+      'settings-promoted-models',
+      'settings-install-files',
+    ];
+    for (const id of fields) {
+      const input = el<HTMLInputElement>(id);
+      const help = input.closest('label, fieldset, div')!.querySelector('[data-help]');
+      expect(help?.textContent?.trim(), id).toBeTruthy();
+      expect(input.getAttribute('aria-describedby'), id).toBe(help!.id);
+    }
+    const labels = [...document.querySelectorAll('label span')].map((n) => n.textContent);
+    expect(labels.some((t) => /\(hours\)|\(days\)/.test(t ?? ''))).toBe(false);
+    for (const [id, unit] of [
+      ['settings-every-hours', 'hours'],
+      ['settings-verify-days', 'days'],
+    ] as const) {
+      expect(el(id).parentElement!.textContent).toContain(unit);
+    }
+  });
+
+  it('names the settings files of the server in plain words', () => {
+    open();
+    expect(document.body.textContent).not.toContain('Settings files of this install');
+    expect(document.body.textContent).toContain('Server settings');
+  });
+
   it('shows the served schedule, retention and what is included', () => {
     open();
     expect(el<HTMLInputElement>('settings-time-zone').value).toBe('Europe/Lisbon');

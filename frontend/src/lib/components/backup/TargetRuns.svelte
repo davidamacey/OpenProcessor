@@ -7,6 +7,7 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { BackupRuns } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
@@ -14,6 +15,14 @@
   import { shownOfTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
   import { toastStore } from '$stores/toast.svelte';
+  import { CHIP_TONES } from './targetTones';
+
+  const STATUS_WORDS: Record<string, string> = {
+    running: 'Running',
+    succeeded: 'Done',
+    failed: 'Failed',
+    partial: 'Partial',
+  };
 
   interface Props {
     targetId: string;
@@ -68,6 +77,24 @@
     <ul class="divide-y divide-line rounded-card border border-line">
       {#each list.runs as run (run.run_id)}
         <li class="flex flex-col gap-0.5 p-3" data-testid="backup-run">
+          <p class="flex flex-wrap items-center gap-2">
+            <span data-testid="run-status">
+              <Chip tone={CHIP_TONES[run.tone]}>
+                {STATUS_WORDS[run.status] ?? run.status}
+              </Chip>
+            </span>
+            {#if run.verified_at}
+              <span data-testid="run-checked">
+                <Chip
+                  tone="success"
+                  icon="circle-check"
+                  title={`Checked ${formatInstant(run.verified_at)}`}
+                >
+                  Checked {formatInstant(run.verified_at)}
+                </Chip>
+              </span>
+            {/if}
+          </p>
           <p class="text-body text-fg-1">{run.message}</p>
           {#if run.verify}
             <p class="text-meta text-fg-2">{run.verify.message}</p>

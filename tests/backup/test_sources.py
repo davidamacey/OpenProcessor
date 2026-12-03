@@ -79,7 +79,7 @@ def test_the_default_target_copies_the_state_folders_that_exist_and_no_originals
     plan = sources.plan_sources(_target(), disk)
     assert set(plan.folders) == {disk.state_dir / 'projects', disk.state_dir / 'training_runs'}
     assert plan.files == ()
-    assert any('originals' in s.lower() for s in plan.not_included)
+    assert any('uploaded photos are not copied' in s for s in plan.not_included)
 
 
 def test_a_state_folder_that_does_not_exist_yet_is_not_an_error(disk: SourceEnv) -> None:
@@ -103,7 +103,7 @@ def test_originals_on_a_local_store_copy_each_projects_originals_and_the_readabl
         store / 'readable',
     }
     assert not any(store / 'projects' / '2' / 'derived' in p.parents for p in plan.folders)
-    assert not any('Uploaded originals are not copied' in s for s in plan.not_included)
+    assert not any('uploaded photos are not copied' in s for s in plan.not_included)
 
 
 def test_originals_asked_for_but_the_store_folder_is_not_there_is_refused(disk: SourceEnv) -> None:

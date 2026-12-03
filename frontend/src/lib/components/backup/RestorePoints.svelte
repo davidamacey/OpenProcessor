@@ -6,8 +6,8 @@
    * to read the list again after a backup.
    */
   import { onMount } from 'svelte';
-  import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -91,14 +91,19 @@
             <p class="text-body text-fg-2">{point.summary}</p>
             <p class="flex flex-wrap items-center gap-2 text-meta text-fg-3">
               <span class="tabular-nums">{formatBytes(point.size_bytes)}</span>
-              {#if point.verified}
-                <Badge tone="success">Checked</Badge>
-                <span title={point.verified_at ?? undefined}>
-                  {formatInstant(point.verified_at)}
-                </span>
-              {:else}
-                <Badge>Not checked yet</Badge>
-              {/if}
+              <span data-testid="point-checked">
+                {#if point.verified}
+                  <Chip
+                    tone="success"
+                    icon="circle-check"
+                    title={`Checked ${formatInstant(point.verified_at)}`}
+                  >
+                    Checked
+                  </Chip>
+                {:else}
+                  <Chip icon="circle-help">Not checked yet</Chip>
+                {/if}
+              </span>
             </p>
           </div>
           <Button

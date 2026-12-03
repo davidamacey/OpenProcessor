@@ -25,7 +25,10 @@ export function testRestorePoint(over: Partial<RestorePoint> = {}): RestorePoint
     verified_at: '2026-11-30T03:41:00Z',
     confirm_phrase: 'Monday 30 November 2026, 03:09',
     estimate_minutes: 25,
-    changes_since: 'About 120 photos and 40 decisions more than then.',
+    lost_by_restoring:
+      'About 120 photos and 40 decisions you added since this copy was made.',
+    while_running:
+      'Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all.',
     summary: '52,310 photos, 1,204 faces named, 3 trained models.',
     note: '',
     ...over,
@@ -41,6 +44,7 @@ export function testKeptDatabase(over: Partial<KeptDatabase> = {}): KeptDatabase
     undo_message: 'Undoing puts your library back as it was just before the restore.',
     discard_message:
       'Freeing the space deletes the library as it was before the restore.',
+    lost_by_undo: 'About 120 photos and 40 decisions you added since the restore.',
     ...over,
   };
 }
@@ -85,6 +89,7 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
       sources: [],
     },
     verify_every_days: 7,
+    warnings: [],
     not_included: ['Thumbnails are made again when you look at a photo.'],
     last_run: testRun(),
     last_success_at: '2026-11-30T03:09:00Z',
@@ -114,7 +119,8 @@ export function testOverview(over: Partial<BackupOverview> = {}): BackupOverview
     kept_database: null,
     maintenance: OPEN_SERVER,
     add_target_hint:
-      'Run ./openprocessor backup target add on the server to add a place.',
+      'To add a place to back up to, run this on the server with your own name and place.',
+    add_target_command: './openprocessor backup target add NAME --repository URL',
     time_zones: ['UTC', 'Europe/Lisbon'],
     ...over,
   };

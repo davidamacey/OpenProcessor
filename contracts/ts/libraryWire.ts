@@ -418,6 +418,7 @@ export interface BackupOverview {
   kept_database: KeptDatabase | null;
   maintenance: MaintenanceState;
   add_target_hint: string;
+  add_target_command: string;
   time_zones: string[];
 }
 
@@ -465,6 +466,7 @@ export interface BackupTarget {
   retention: RetentionPolicy;
   includes: BackupIncludes;
   verify_every_days: number;
+  warnings: string[];
   not_included: string[];
   last_run: BackupRun | null;
   last_success_at: string | null;
@@ -1763,6 +1765,7 @@ export interface KeptDatabase {
   sentence: string;
   undo_message: string;
   discard_message: string;
+  lost_by_undo: string | null;
 }
 
 export interface KeptForModels {
@@ -3667,7 +3670,8 @@ export interface RestorePoint {
   verified_at: string | null;
   confirm_phrase: string;
   estimate_minutes: number | null;
-  changes_since: string | null;
+  lost_by_restoring: string | null;
+  while_running: string;
   summary: string;
   note: string;
 }

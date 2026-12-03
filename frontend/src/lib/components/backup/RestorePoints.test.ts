@@ -63,6 +63,27 @@ describe('RestorePoints', () => {
     expect(api.getRestorePoints).toHaveBeenCalledWith(TARGET_ID, null, expect.anything());
   });
 
+  it('titles a point with its served date and puts the date of the check in the chip tooltip', async () => {
+    vi.mocked(api.getRestorePoints).mockResolvedValue(
+      page(2, 0, {
+        points: [
+          testRestorePoint(),
+          testRestorePoint({ run_id: 'b', verified: false, verified_at: null }),
+        ],
+      }) as never,
+    );
+    mountUi(RestorePoints, { targetId: TARGET_ID });
+    await settle();
+    expect(rows()[0]!.querySelector('p')!.textContent).toBe(testRestorePoint().label);
+    const chipOf = (i: number) =>
+      rows()[i]!.querySelector<HTMLElement>('[data-testid="point-checked"] .chip')!;
+    expect(chipOf(0).className).toContain('chip-success');
+    expect(chipOf(0).textContent!.trim()).toBe('Checked');
+    expect(chipOf(0).title).toMatch(/^Checked .*2026/);
+    expect(chipOf(1).textContent!.trim()).toBe('Not checked yet');
+    expect(chipOf(1).className).not.toContain('chip-success');
+  });
+
   it('says there is nothing to restore yet', async () => {
     vi.mocked(api.getRestorePoints).mockResolvedValue(page(0) as never);
     mountUi(RestorePoints, { targetId: TARGET_ID });

@@ -43,22 +43,35 @@ beforeEach(() => {
 afterEach(() => maintenance.reset());
 
 describe('RestoreDialog', () => {
-  it('shows the served summary, the estimate and what is lost since the point', () => {
+  it('shows labelled rows: the size, the time, what is lost and what it does meanwhile', () => {
     open();
     const text = document.querySelector('[role="dialog"]')!.textContent!;
     expect(text).toContain(point.label);
     expect(text).toContain(point.summary);
-    expect(text).toContain('About 25 minutes');
-    expect(text).toContain(point.changes_since);
+    const row = (id: string) =>
+      document.querySelector(`[data-testid="${id}"]`)!.textContent!.replace(/\s+/g, ' ');
+    expect(row('restore-size')).toContain('Size of the copy');
+    expect(row('restore-estimate')).toContain('How long it takes');
+    expect(row('restore-estimate')).toContain('About 25 minutes');
+    expect(row('restore-lost')).toContain('Lost by restoring');
+    expect(row('restore-lost')).toContain(point.lost_by_restoring!);
+    expect(row('restore-while')).toContain('While it runs');
+    expect(row('restore-while')).toContain(point.while_running);
   });
 
-  it('leaves out the estimate and the loss the server did not serve', () => {
+  it('leaves out the rows the server did not serve', () => {
     mountUi(RestoreDialog, {
       targetId: TARGET_ID,
-      point: testRestorePoint({ estimate_minutes: null, changes_since: null }),
+      point: testRestorePoint({
+        estimate_minutes: null,
+        lost_by_restoring: null,
+        while_running: '',
+      }),
       onclose: vi.fn(),
     });
-    expect(document.body.textContent).not.toContain('About');
+    expect(document.querySelector('[data-testid="restore-estimate"]')).toBeNull();
+    expect(document.querySelector('[data-testid="restore-lost"]')).toBeNull();
+    expect(document.querySelector('[data-testid="restore-while"]')).toBeNull();
   });
 
   it('keeps the button off until the field equals the served phrase', () => {

@@ -6,6 +6,8 @@
    * says how to add one on the server. The words come from the server; the page lays them out.
    */
   import { onMount } from 'svelte';
+  import Button from '$components/ui/Button.svelte';
+  import Card from '$components/ui/Card.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -24,7 +26,7 @@
     startBackupVerify,
     undoRestore,
   } from '$lib/api_backup';
-  import { apiErrorText } from '$lib/api_errors';
+  import { ApiError, apiErrorText, structuredDetail } from '$lib/api_errors';
   import { getDeploymentJob } from '$lib/api_jobs';
   import { followJob } from '$lib/jobs/followJob';
   import { JOB_DONE_STATUSES } from '$lib/types_jobs';
@@ -39,6 +41,16 @@
   let busy = $state<Record<string, 'run' | 'check' | null>>({});
   let version = $state(0);
   const ctrl = new AbortController();
+
+  const CHECK_SERVER = 'Check that the server is running, then try again.';
+  // The server's own sentence when it sent one; a reply with no reason says so instead of a bare status.
+  const failureText = $derived.by(() => {
+    const served =
+      error instanceof ApiError && !error.detail && !structuredDetail(error)
+        ? 'The server answered with an error but gave no reason.'
+        : apiErrorText(error);
+    return `${served} ${CHECK_SERVER}`;
+  });
 
   async function load(quiet = false): Promise<void> {
     if (!quiet) status = 'loading';
@@ -104,6 +116,15 @@
     toastStore.success(`Settings of ${updated.name} saved`);
   }
 
+  async function copyCommand(command: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(command);
+      toastStore.success('Command copied');
+    } catch {
+      toastStore.error('The command could not be copied. Select it and copy it by hand.');
+    }
+  }
+
   async function undo(): Promise<void> {
     const started = await undoRestore();
     maintenance.expectRestore(started.id);
@@ -129,11 +150,30 @@
   />
 
   {#if status === 'loading'}
-    <div data-testid="backup-loading"><Skeleton lines={8} /></div>
+    <div data-testid="backup-loading" role="status" aria-label="Loading" aria-busy="true">
+      <Card data-testid="backup-target-skeleton" aria-hidden="true">
+        <div class="mb-4 flex items-start justify-between gap-4">
+          <div class="w-1/3"><Skeleton lines={2} /></div>
+          <div class="flex gap-2">
+            <div class="w-28"><Skeleton block class="h-9" /></div>
+            <div class="w-28"><Skeleton block class="h-9" /></div>
+          </div>
+        </div>
+        <Skeleton lines={1} class="mb-4" />
+        <div class="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {#each [0, 1, 2, 3] as cell (cell)}<Skeleton lines={2} />{/each}
+        </div>
+        <div class="flex flex-col gap-2">
+          {#each [0, 1, 2] as row (row)}
+            <div data-testid="skeleton-restore-row"><Skeleton block class="h-14" /></div>
+          {/each}
+        </div>
+      </Card>
+    </div>
   {:else if status === 'failed'}
     <ErrorState
       title="The backup page did not load"
-      {error}
+      message={failureText}
       onretry={() => void load()}
     />
   {:else if overview}
@@ -141,11 +181,32 @@
       <KeptDatabaseBanner kept={overview.kept_database} onundo={undo} ondiscard={free} />
     {/if}
     {#if overview.targets.length === 0}
+      {@const command = overview.add_target_command}
       <EmptyState
         icon="archived"
         title="There is no place to back up to yet"
         description={overview.add_target_hint}
-      />
+      >
+        {#snippet action()}
+          <div
+            class="flex max-w-full items-center gap-2 rounded-control border border-line bg-surface-2 py-1 pr-1 pl-3"
+          >
+            <code
+              class="min-w-0 break-all text-body text-fg-1"
+              data-testid="add-target-command"
+            >
+              {command}
+            </code>
+            <Button
+              size="sm"
+              icon="copy"
+              aria-label="Copy the command"
+              data-testid="add-target-copy"
+              onclick={() => void copyCommand(command)}
+            />
+          </div>
+        {/snippet}
+      </EmptyState>
     {:else}
       <div class="flex flex-col gap-6">
         {#each overview.targets as target (target.target_id)}

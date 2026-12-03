@@ -28,6 +28,8 @@ TARGET_STATES = {
 PAGE_STATES = TARGET_STATES | {
     'runs-partial-and-verified',
     'restore-points',
+    'restore-points-none',
+    'restore-points-many',
     'restore-dialog',
     'kept-database',
     'kept-undo',
@@ -93,3 +95,46 @@ def test_the_runs_state_serves_a_partial_and_a_checked_run(page):
 def test_the_offline_state_refuses_the_overview_and_serves_the_step(page):
     _, body = served_read(page, 'library-backup-maintenance', 'maintenance-offline', '/maintenance')
     assert (body['level'], body['step'], body['steps_total']) == ('offline', 6, 11)
+
+
+def _points(page, state: str) -> dict:
+    return served_read(page, 'library-backup', state, '/backup/targets/x/restore_points')[1]
+
+
+def test_a_place_that_never_ran_lists_no_restore_point_and_no_run(page):
+    assert _points(page, 'never_run')['points'] == []
+    _, runs = served_read(page, 'library-backup', 'never_run', '/backup/targets/x/runs')
+    assert runs['runs'] == []
+
+
+def test_a_place_never_checked_shows_no_checked_copy(page):
+    served = _points(page, 'not_verified')
+    assert served['points']
+    assert not any(p['verified'] or p['verified_at'] for p in served['points'])
+    _, overview = served_read(page, 'library-backup', 'not_verified', '/backup')
+    assert overview['targets'][0]['last_verified_at'] is None
+
+
+def test_the_last_check_is_not_later_than_the_last_backup(page):
+    _, overview = served_read(page, 'library-backup', 'ok', '/backup')
+    target = overview['targets'][0]
+    assert target['last_verified_at'] <= target['last_success_at']
+
+
+def test_restore_points_are_titled_by_the_date_of_their_copy(page):
+    points = _points(page, 'ok')['points']
+    assert points[0]['label'] == 'Monday 30 November 2026, 03:09'
+    assert all(p['confirm_phrase'] == p['label'] for p in points)
+    assert not any('Day' in p['label'] for p in points)
+
+
+def test_a_state_with_no_restore_point_and_one_with_many_exist(page):
+    assert _points(page, 'restore-points-none')['points'] == []
+    many = _points(page, 'restore-points-many')
+    assert many['total'] >= 50
+    assert many['next_cursor'] is not None
+
+
+def test_a_target_serves_the_tone_of_its_state(page):
+    _, overview = served_read(page, 'library-backup', 'failing', '/backup')
+    assert overview['targets'][0]['tone'] == 'bad'

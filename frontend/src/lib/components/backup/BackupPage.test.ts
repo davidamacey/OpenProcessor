@@ -82,7 +82,57 @@ describe('BackupPage', () => {
     await settle();
     const empty = document.querySelector('[data-testid="empty-state"]')!;
     expect(empty.textContent).toContain(testOverview().add_target_hint);
+    expect(byId('add-target-command').tagName).toBe('CODE');
+    expect(byId('add-target-command').textContent).toBe(
+      testOverview().add_target_command,
+    );
     expect(document.querySelector('[data-testid="backup-target"]')).toBeNull();
+  });
+
+  it('copies the command for adding a target and says it was copied', async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText: write } });
+    vi.mocked(api.getBackupOverview).mockResolvedValue(testOverview({ targets: [] }));
+    mountUi(BackupPage);
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-testid="add-target-copy"]')!.click();
+    await settle();
+    expect(write).toHaveBeenCalledWith(testOverview().add_target_command);
+    expect(toasts()).toContain('Command copied');
+    vi.unstubAllGlobals();
+  });
+
+  it('shows a card-shaped skeleton while the page loads, not a column of bars', () => {
+    vi.mocked(api.getBackupOverview).mockReturnValue(new Promise(() => {}));
+    mountUi(BackupPage);
+    const loading = byId('backup-loading');
+    expect(
+      loading.querySelector('[data-testid="backup-target-skeleton"]'),
+    ).not.toBeNull();
+    expect(loading.querySelectorAll('[data-testid="skeleton-restore-row"]')).toHaveLength(
+      3,
+    );
+    expect(loading.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('says what to check after a failed read, beside the served sentence', async () => {
+    vi.mocked(api.getBackupOverview).mockRejectedValue(
+      new ApiError(500, '/x', { detail: 'The overview could not be read.' }),
+    );
+    mountUi(BackupPage);
+    await settle();
+    const text = byId('error-state-message').textContent!;
+    expect(text).toContain('The overview could not be read.');
+    expect(text).toContain('Check that the server is running');
+  });
+
+  it('gives a sentence, never a bare status, when the server served none', async () => {
+    vi.mocked(api.getBackupOverview).mockRejectedValue(new ApiError(502, '/x', {}));
+    mountUi(BackupPage);
+    await settle();
+    const text = byId('error-state-message').textContent!;
+    expect(text).not.toMatch(/answered 502/);
+    expect(text).toContain('Check that the server is running');
   });
 
   it('shows the served sentence of a failed read and reads again on Retry', async () => {
