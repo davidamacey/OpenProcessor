@@ -89,7 +89,8 @@ impl Moment {
     /// any. The year is not zero-padded: Python's `strftime("%Y")` calls glibc's, which is not.
     fn iso(self, subsec: Option<&SubSec>) -> String {
         let (year, month, day, hour, minute, second) = civil(self.0);
-        let base = format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
+        // zero-padded like Python's `_iso`: year 27 must not read "27-09-15", which no ISO parser takes
+        let base = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
         match subsec {
             Some(s) => format!("{base}.{}", s.0.chars().take(6).collect::<String>()),
             None => base,
@@ -270,12 +271,25 @@ fn subsecond(value: &Value) -> Option<SubSec> {
 /// both have that shape, else `Composite:GPSDateTime` (`YYYY:MM:DD HH:MM:SS`, optional fraction,
 /// optional `Z`), as UTC. A stamp pair of the right shape with an impossible value is no clock.
 fn gps_utc(tags: &Map<String, Value>) -> Option<Moment> {
-    match gps_stamps(tags) {
+    let moment = match gps_stamps(tags) {
         Some(fields) => Moment::new(
             fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
         ),
         None => gps_composite(tags),
-    }
+    };
+    moment.filter(|m| {
+        let kept = m.0 >= gps_epoch();
+        if !kept {
+            tracing::warn!("gps_clock_before_gps_existed");
+        }
+        kept
+    })
+}
+
+/// The GPS system's time zero, 1980-01-06: a GPS clock reading earlier was never a GPS clock
+/// (`_GPS_EPOCH` in `src/domain/capture_metadata.py`).
+fn gps_epoch() -> i64 {
+    days_from_civil(1980, 1, 6) * SECONDS_PER_DAY
 }
 
 fn gps_stamps(tags: &Map<String, Value>) -> Option<[i64; 6]> {

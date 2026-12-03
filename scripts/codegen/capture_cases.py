@@ -387,6 +387,9 @@ def _gps_extra_cases() -> list[tuple[str, dict[str, Any]]]:
             ('gps_datetime_composite_with_clock', {OT: '2024:03:05 14:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
             ('gps_stamps_win_over_composite', {OT: '2024:03:05 14:22:11', GPSD: '2024:03:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
             ('gps_stamps_bad_value_no_composite_fallback', {OT: '2024:03:05 14:22:11', GPSD: '2024:13:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_before_gps_existed', {GPSD: '0027:09:15', GPST: '07:35:24'}),
+            ('gps_stamps_before_gps_existed_with_clock', {OT: '2020:05:01 10:00:00', GPSD: '0027:09:15', GPST: '07:35:24'}),
+            ('gps_composite_before_gps_existed', {'Composite:GPSDateTime': '0027:09:15 07:35:24Z'}),
             ('gps_stamps_wrong_shape_composite_used', {OT: '2024:03:05 14:22:11', GPSD: '20240305', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
         ]
     )  # fmt: skip
