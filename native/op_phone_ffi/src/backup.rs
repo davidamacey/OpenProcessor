@@ -43,14 +43,31 @@ impl Backup {
         Ok(self.inner.list(&listed)?.into())
     }
 
-    /// Resources the shell must export to a file so the core can read them, oldest first.
-    pub fn to_export(&self, limit: u32) -> Result<Vec<LocalResource>, PhoneError> {
+    /// Resources the shell must export to a file so the core can read them, oldest first, at `now`
+    /// (seconds since the epoch): one whose last export failed waits out its back-off.
+    pub fn to_export(&self, now: i64, limit: u32) -> Result<Vec<LocalResource>, PhoneError> {
         Ok(self
             .inner
-            .to_hash(limit as usize)?
+            .to_hash(now, limit as usize)?
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+
+    /// The shell could not export this resource (an iCloud download, a write, a stream that cannot
+    /// be opened): `code` names why, `sentence` is the shell's own words for it (`None` to show
+    /// its words for the code). Returns the time it may be asked again, in seconds since the epoch.
+    pub fn export_failed(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        now: i64,
+        code: String,
+        sentence: Option<String>,
+    ) -> Result<i64, PhoneError> {
+        Ok(self
+            .inner
+            .export_failed(&key_of(local_ref, kind), now, &code, sentence.as_deref())?)
     }
 
     /// Read an exported file once (SHA-256 and imohash in one pass) and record what it is.

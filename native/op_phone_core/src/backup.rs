@@ -146,13 +146,31 @@ impl Backup {
         Ok(list_assets(&mut self.store(), listed)?)
     }
 
-    /// Resources the shell must export so the core can read them.
+    /// Resources the shell must export at `now` so the core can read them.
     ///
     /// # Errors
     ///
     /// [`BackupError::Store`].
-    pub fn to_hash(&self, limit: usize) -> Result<Vec<AssetRow>, BackupError> {
-        Ok(needs_hashing(&self.store(), limit)?)
+    pub fn to_hash(&self, now: i64, limit: usize) -> Result<Vec<AssetRow>, BackupError> {
+        Ok(needs_hashing(&self.store(), now, limit)?)
+    }
+
+    /// The shell could not export this resource: records the failure and returns when it may be
+    /// asked again (the back-off of the upload queue).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`], also for a resource that is not waiting for export.
+    pub fn export_failed(
+        &self,
+        key: &AssetKey,
+        now: i64,
+        code: &str,
+        sentence: Option<&str>,
+    ) -> Result<i64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::export_failed(tx, key, now, code, sentence))?)
     }
 
     /// Read an exported file once (SHA-256 and imohash in one pass, off the async threads) and

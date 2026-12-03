@@ -323,12 +323,12 @@ async fn an_exported_file_is_hashed_once_and_recorded() {
             created_ms: 1,
         }])
         .unwrap();
-    assert_eq!(backup.to_hash(10).unwrap().len(), 1);
+    assert_eq!(backup.to_hash(0, 10).unwrap().len(), 1);
 
     let hashes = backup.hash(&key("L1"), &file).await.unwrap();
 
     assert_eq!(hashes.image_id.len(), 32);
-    assert!(backup.to_hash(10).unwrap().is_empty());
+    assert!(backup.to_hash(0, 10).unwrap().is_empty());
     let guard = store.lock().unwrap();
     let row = assets::get(guard.conn(), &key("L1")).unwrap().unwrap();
     assert_eq!(row.state, AssetState::Hashed);

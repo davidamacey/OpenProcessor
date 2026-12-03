@@ -9,6 +9,7 @@
 use op_phone_core::content_key::FileHashes;
 use std::rc::Rc;
 
+use op_phone_core::planner;
 use op_phone_core::planner::{
     apply_check, apply_verify, list_assets, plan_uploads, record_hashes, record_uploaded,
 };
@@ -417,4 +418,125 @@ fn every_statement_of_the_deletions_names_its_index() {
         assert!(found.contains("local_assets_deleted"), "{name}:\n{found}");
         assert!(!found.contains("TEMP B-TREE"), "{name}:\n{found}");
     }
+}
+
+fn exported(store: &Store, now: i64) -> Vec<String> {
+    planner::needs_hashing(store, now, 100)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.key.local_ref)
+        .collect()
+}
+
+fn export_failed(store: &mut Store, r: &str, now: i64, code: &str, sentence: Option<&str>) -> i64 {
+    store
+        .write::<_, StoreError>(|tx| {
+            assets::export_failed(tx, &key(r, ResourceKind::Photo), now, code, sentence)
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_failed_export_is_not_handed_out_again_before_its_time_and_is_after_it() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(
+        &mut store,
+        &[("a", AssetState::New), ("b", AssetState::New)],
+    );
+    assert_eq!(exported(&store, 1000), ["a", "b"]);
+
+    let first = export_failed(
+        &mut store,
+        "a",
+        1000,
+        "icloud",
+        Some("Not downloaded from iCloud."),
+    );
+    assert_eq!(
+        first,
+        1000 + uploads::backoff_secs(1),
+        "the one back-off of the upload queue"
+    );
+    assert_eq!(exported(&store, 1000), ["b"]);
+    assert_eq!(exported(&store, first - 1), ["b"]);
+    assert_eq!(exported(&store, first), ["a", "b"]);
+
+    let second = export_failed(&mut store, "a", first, "icloud", None);
+    assert_eq!(second, first + uploads::backoff_secs(2));
+    assert!(uploads::backoff_secs(2) > uploads::backoff_secs(1));
+    let got = row(&store, "a").unwrap();
+    assert_eq!((got.export_attempts, got.export_due_at), (2, second));
+    assert_eq!(got.last_code.as_deref(), Some("icloud"));
+    assert_eq!(
+        got.last_error, None,
+        "a failure without a sentence clears the old one"
+    );
+    // Waiting for its time is still waiting, and it is a failure to show.
+    let counts = backup_counts(store.conn()).unwrap();
+    assert_eq!((counts.waiting, counts.failed), (2, 1));
+}
+
+#[test]
+fn a_successful_hash_resets_the_export_failures() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &[("a", AssetState::New)]);
+    export_failed(
+        &mut store,
+        "a",
+        10,
+        "write",
+        Some("The file could not be written."),
+    );
+    record_hashes(&mut store, &key("a", ResourceKind::Photo), &hashes("id-a")).unwrap();
+    let got = row(&store, "a").unwrap();
+    assert_eq!(got.state, AssetState::Hashed);
+    assert_eq!(
+        (
+            got.export_attempts,
+            got.export_due_at,
+            got.last_code,
+            got.last_error
+        ),
+        (0, 0, None, None)
+    );
+    assert_eq!(backup_counts(store.conn()).unwrap().failed, 0);
+}
+
+#[test]
+fn an_export_failure_of_a_resource_that_is_not_waiting_for_export_is_refused() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &[("a", AssetState::Hashed)]);
+    let result = store.write::<_, StoreError>(|tx| {
+        assets::export_failed(tx, &key("a", ResourceKind::Photo), 1, "x", None)
+    });
+    assert!(result.is_err());
+    assert!(
+        store
+            .write::<_, StoreError>(|tx| {
+                assets::export_failed(tx, &key("zzz", ResourceKind::Photo), 1, "x", None)
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn the_export_list_names_its_index_and_leaves_out_the_deleted() {
+    let mut store = Store::open_in_memory().unwrap();
+    let many: Vec<(String, AssetState)> = (0..500)
+        .map(|i| (format!("r{i:04}"), AssetState::New))
+        .collect();
+    let seeds: Vec<(&str, AssetState)> = many.iter().map(|(r, s)| (r.as_str(), *s)).collect();
+    seed(&mut store, &seeds);
+    store.conn().execute_batch("ANALYZE").unwrap();
+    let found = plan(store.conn(), assets::TO_EXPORT_SQL, &[&0_i64, &10_i64]);
+    assert!(found.contains("local_assets_by_state"), "{found}");
+    assert!(!found.contains("TEMP B-TREE"), "{found}");
+    store
+        .conn()
+        .execute(
+            "UPDATE local_assets SET local_deleted_ms = 1 WHERE local_ref = 'r0000'",
+            [],
+        )
+        .unwrap();
+    assert!(!exported(&store, 0).contains(&"r0000".to_owned()));
 }

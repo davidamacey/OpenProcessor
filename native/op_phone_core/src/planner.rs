@@ -55,13 +55,14 @@ pub fn list_assets(store: &mut Store, listed: &[LocalAsset]) -> Result<SyncSumma
     store.write(|tx| assets::sync(tx, listed))
 }
 
-/// Resources the shell must export so the core can hash them, oldest first.
+/// Resources the shell must export at `now` so the core can hash them, oldest first; one whose
+/// last export failed waits out its back-off.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn needs_hashing(store: &Store, limit: usize) -> Result<Vec<AssetRow>, StoreError> {
-    assets::in_state(store.conn(), AssetState::New, limit)
+pub fn needs_hashing(store: &Store, now: i64, limit: usize) -> Result<Vec<AssetRow>, StoreError> {
+    assets::to_export(store.conn(), now, limit)
 }
 
 /// Record what the core computed for an exported file.

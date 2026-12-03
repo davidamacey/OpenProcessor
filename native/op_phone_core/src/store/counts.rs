@@ -12,7 +12,7 @@ pub struct BackupCounts {
     pub backed_up: u64,
     /// Resources on their way: listed, hashed, checked or uploaded but not yet verified.
     pub waiting: u64,
-    /// Queued uploads that have failed at least once.
+    /// Queued uploads that have failed at least once, and resources the shell could not export.
     pub failed: u64,
 }
 
@@ -32,7 +32,8 @@ pub fn backup_counts(conn: &Connection) -> Result<BackupCounts, StoreError> {
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let failed: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM uploads WHERE state = 'queued' AND attempts > 0",
+        "SELECT (SELECT COUNT(*) FROM uploads WHERE state = 'queued' AND attempts > 0)
+              + (SELECT COUNT(*) FROM local_assets WHERE state = 'new' AND export_attempts > 0)",
         [],
         |row| row.get(0),
     )?;

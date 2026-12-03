@@ -96,7 +96,7 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
         }])
         .unwrap();
     assert_eq!(listed.added, 1);
-    assert_eq!(backup.to_export(10).unwrap().len(), 1);
+    assert_eq!(backup.to_export(0, 10).unwrap().len(), 1);
     let hashes = backup
         .hash(
             "L1".into(),

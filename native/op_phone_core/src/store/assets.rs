@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::StoreError;
 use super::browse::{Keyed, Page, SEP, decode, invalid, read_page};
+use super::uploads::backoff_secs;
 use crate::content_key::FileHashes;
 
 /// Which PhotoKit resource of an asset a file holds (`PHAssetResourceType`).
@@ -194,6 +195,12 @@ pub struct AssetRow {
     pub state: AssetState,
     /// The last error recorded for it.
     pub last_error: Option<String>,
+    /// How many times the shell could not export this resource.
+    pub export_attempts: u32,
+    /// Seconds since the epoch before which the shell is not asked to export it again.
+    pub export_due_at: i64,
+    /// The code of the last failure of this resource, export or upload.
+    pub last_code: Option<String>,
     /// When the asset was found deleted from the phone (milliseconds since the epoch), while the
     /// server still holds it; `None` for an asset on the phone.
     pub local_deleted_ms: Option<i64>,
@@ -211,7 +218,8 @@ pub struct SyncSummary {
 }
 
 const COLUMNS: &str = "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
-                       sha256, state, last_error, local_deleted_ms";
+                       sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at,
+                       last_code";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
     let kind: String = row.get(1)?;
@@ -243,6 +251,9 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
         state,
         last_error: row.get(9)?,
         local_deleted_ms: row.get(10)?,
+        export_attempts: row.get(11)?,
+        export_due_at: row.get(12)?,
+        last_code: row.get(13)?,
     }))
 }
 
@@ -367,8 +378,77 @@ pub fn in_state(
     rows.map(|row| row?).collect()
 }
 
-/// Record what the core computed for a resource: `new` becomes `hashed`, and the size the hash
-/// read is kept (the platform may not have said it).
+/// The resources the shell is asked to export at `now` (`?1`, seconds since the epoch; `?2` the
+/// limit): `new`, still on the phone, and past the back-off of their last failed export.
+pub const TO_EXPORT_SQL: &str = concat!(
+    "SELECT ",
+    "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
+            sha256, state, last_error, local_deleted_ms, export_attempts, export_due_at, last_code",
+    " FROM local_assets
+      WHERE state = 'new' AND local_deleted_ms IS NULL AND export_due_at <= ?1
+      ORDER BY created_ms, local_ref, resource_kind LIMIT ?2"
+);
+
+/// Up to `limit` resources to export at `now`, oldest asset first. A resource whose last export
+/// failed waits out its back-off ([`export_failed`]).
+///
+/// # Errors
+///
+/// A SQLite error, or [`StoreError::Unknown`].
+pub fn to_export(conn: &Connection, now: i64, limit: usize) -> Result<Vec<AssetRow>, StoreError> {
+    let mut stmt = conn.prepare(TO_EXPORT_SQL)?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt.query_map(params![now, limit], from_row)?;
+    rows.map(|row| row?).collect()
+}
+
+/// The shell could not export this resource (an iCloud download, a write, an unreadable stream):
+/// one more failed attempt, due again after the one back-off of the upload queue, with the code
+/// and the shell's own sentence (it may be none: the shell then shows its words for the code).
+/// Returns the time it may be tried again.
+///
+/// # Errors
+///
+/// [`StoreError::Invalid`] when the resource is not waiting for export; a SQLite error.
+pub fn export_failed(
+    conn: &Connection,
+    key: &AssetKey,
+    now: i64,
+    code: &str,
+    sentence: Option<&str>,
+) -> Result<i64, StoreError> {
+    let attempts: u32 = conn
+        .query_row(
+            "SELECT export_attempts FROM local_assets
+             WHERE local_ref = ?1 AND resource_kind = ?2 AND state = 'new'",
+            params![key.local_ref, key.kind.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::Invalid {
+            what: "resource waiting for export",
+            value: format!("{}:{}", key.kind.as_str(), key.local_ref),
+        })?;
+    let attempts = attempts.saturating_add(1);
+    let due = now.saturating_add(backoff_secs(attempts));
+    conn.execute(
+        "UPDATE local_assets SET export_attempts = ?3, export_due_at = ?4, last_code = ?5,
+                                 last_error = ?6
+         WHERE local_ref = ?1 AND resource_kind = ?2",
+        params![
+            key.local_ref,
+            key.kind.as_str(),
+            attempts,
+            due,
+            code,
+            sentence
+        ],
+    )?;
+    Ok(due)
+}
+
+/// Record what the core computed for a resource: `new` becomes `hashed`, the size the hash read is
+/// kept (the platform may not have said it) and the export failures are forgotten.
 ///
 /// # Errors
 ///
@@ -380,7 +460,8 @@ pub fn record_hashes(
 ) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE local_assets SET image_id = ?3, imohash = ?4, sha256 = ?5, size = ?6,
-                                 state = 'hashed', last_error = NULL
+                                 state = 'hashed', last_error = NULL, last_code = NULL,
+                                 export_attempts = 0, export_due_at = 0
          WHERE local_ref = ?1 AND resource_kind = ?2 AND state = 'new'",
         params![
             key.local_ref,

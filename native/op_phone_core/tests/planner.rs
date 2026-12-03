@@ -88,14 +88,14 @@ fn an_asset_whose_ref_kind_date_and_size_are_known_is_never_hashed_again() {
     let a = asset("L1", ResourceKind::Photo, 1);
     let first = list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
     assert_eq!((first.added, first.changed, first.unchanged), (1, 0, 0));
-    assert_eq!(needs_hashing(&store, 10).unwrap().len(), 1);
+    assert_eq!(needs_hashing(&store, 0, 10).unwrap().len(), 1);
     record_hashes(&mut store, &a.key, &hashes("p1")).unwrap();
-    assert!(needs_hashing(&store, 10).unwrap().is_empty());
+    assert!(needs_hashing(&store, 0, 10).unwrap().is_empty());
 
     // A full re-scan after an expired change token lists it again, unchanged.
     let again = list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
     assert_eq!((again.added, again.changed, again.unchanged), (0, 0, 1));
-    assert!(needs_hashing(&store, 10).unwrap().is_empty());
+    assert!(needs_hashing(&store, 0, 10).unwrap().is_empty());
     assert_eq!(state(&store, &a.key), AssetState::Hashed);
 
     // A changed date or size is a new file: hashed again.
@@ -103,7 +103,7 @@ fn an_asset_whose_ref_kind_date_and_size_are_known_is_never_hashed_again() {
     edited.modified_ms += 1;
     let changed = list_assets(&mut store, &[edited]).unwrap();
     assert_eq!(changed.changed, 1);
-    assert_eq!(needs_hashing(&store, 10).unwrap().len(), 1);
+    assert_eq!(needs_hashing(&store, 0, 10).unwrap().len(), 1);
     let row = assets::get(store.conn(), &a.key).unwrap().unwrap();
     assert!(row.image_id.is_none() && row.sha256.is_none());
 }
@@ -239,7 +239,7 @@ fn a_server_deleted_asset_is_never_queued_and_stays_through_a_rescan() {
     list_assets(&mut store, &[edited]).unwrap();
     assert_eq!(state(&store, &a.key), AssetState::ServerDeleted);
     assert!(check_batch(&store).unwrap().is_empty());
-    assert!(needs_hashing(&store, 10).unwrap().is_empty());
+    assert!(needs_hashing(&store, 0, 10).unwrap().is_empty());
 
     // Only the person's ask brings it back, as a hashed item to check again.
     assets::requeue_server_deleted(store.conn(), "L1").unwrap();
@@ -454,7 +454,7 @@ fn a_resource_listed_without_a_size_is_not_hashed_again_when_listed_with_the_has
         let again = list_assets(&mut store, std::slice::from_ref(listed)).unwrap();
         assert_eq!((again.changed, again.unchanged), (0, 1));
         assert_eq!(state(&store, &a.key), AssetState::Hashed);
-        assert!(needs_hashing(&store, 10).unwrap().is_empty());
+        assert!(needs_hashing(&store, 0, 10).unwrap().is_empty());
     }
     let mut other = a.clone();
     other.size = Some(11);
