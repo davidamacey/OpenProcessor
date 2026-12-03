@@ -93,7 +93,6 @@
     <string name="backup_progress">%1$d of %2$d</string>
 
     <string name="backup_title">Backup</string>
-    <string name="backup_section_status">This phone</string>
     <string name="backup_count_backed_up">Backed up</string>
     <string name="backup_count_waiting">Waiting</string>
     <string name="backup_count_failed">Failed</string>
@@ -124,7 +123,6 @@
     <string name="backup_folders_title">Folders to back up</string>
     <string name="backup_folders_help">Choose none to back up every folder.</string>
     <string name="backup_folders_count">%1$d</string>
-    <string name="backup_folders_loading">Looking for folders</string>
     <string name="backup_folders_none">No photos or videos found.</string>
     <string name="backup_folders_done">Done</string>
     <string name="backup_folders_clear">Back up every folder</string>
