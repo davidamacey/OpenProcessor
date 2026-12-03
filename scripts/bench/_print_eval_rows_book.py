@@ -124,14 +124,24 @@ def book_from(
     return bool(found), near_copy_twice(kit, image_ids), not ordered
 
 
+def deepest_book_profile(kit: Kit) -> str:
+    """The served book profile with the highest page minimum, picked by ``min_pages`` and never by name."""
+    kit.profile()
+    books = [p for p in kit.profiles['profiles'] if 'book' in p['kinds']]
+    return str(max(books, key=lambda p: p['min_pages'])['profile_id'])
+
+
 def too_few_refused(kit: Kit, image_ids: list[str]) -> bool:
-    """A selection below the profile's minimum is refused with 422 ``print_too_few_photos`` and no document is made."""
+    """A selection below the profile's minimum is refused with 422 ``print_too_few_photos`` and no document is made.
+
+    The book goes to the profile with the highest page minimum: on a profile whose minimum a few photos can fill
+    (an office printer's, one page) the same selection is rightly accepted.
+    """
     limit = route_page_limit('/library/prints')
     before = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
     source = {'selection': {'image_ids': image_ids[:TOO_FEW_PHOTOS]}}
-    response = kit.api.request(
-        'POST', '/library/prints', kit.body('book', source, {'captions': True})
-    )
+    body = kit.body('book', source, {'captions': True}, profile_id=deepest_book_profile(kit))
+    response = kit.api.request('POST', '/library/prints', body)
     after = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
     return (
         response.status_code == HTTP_UNPROCESSABLE

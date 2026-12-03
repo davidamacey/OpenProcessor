@@ -144,6 +144,9 @@ SHOP: dict[str, Any] = {
     **PROFILE, 'profile_id': 'shop', 'title': 'Shop', 'bleed_mm': 0.0, 'safe_mm': 5.0, 'gutter_mm': 6.0,
     'page_size_ids': ['sq'], 'cover_pages': 'first_last', 'first_page_side': 'right',
 }  # fmt: skip
+BOOK_SHOP: dict[str, Any] = {
+    **SHOP, 'profile_id': 'book_shop', 'title': 'Book shop', 'min_pages': 24, 'max_pages': 100, 'page_step': 2,
+}  # fmt: skip
 PT_MM = (
     25.4 / 72
 )  # the rules test's builder draws in points: a 210 x 216 pt trim box inside 3 pt of bleed
@@ -160,7 +163,6 @@ PRINT_SIZES = [
     {'print_size_id': '4x6', 'title': '4 x 6 in', 'width_mm': 101.6, 'height_mm': 152.4},
     {'print_size_id': '5x7', 'title': '5 x 7 in', 'width_mm': 127.0, 'height_mm': 177.8},
 ]
-FEWEST_PHOTOS = 4  # the fake's minimum for a selection
 MEMORY = {'title': 'Summer in Lisbon', 'chapters': ['Alfama', 'Belem']}
 
 
@@ -303,7 +305,9 @@ class FakePrints:
         if special is not None:
             return special
         assert body is not None
-        if len(body['source'].get('selection', {}).get('image_ids', [])) < FEWEST_PHOTOS:
+        profile = next(p for p in self.profile_list if p['profile_id'] == body['profile_id'])
+        # the fake's rule: a selection with fewer photos than the profile's page minimum is too few
+        if len(body['source'].get('selection', {}).get('image_ids', [])) < profile['min_pages']:
             if self.faults.get('accept_too_few'):
                 self.create(body)
                 return httpx.Response(202, json={})
@@ -728,7 +732,7 @@ def test_every_exported_book_is_recorded_for_the_rows_that_read_outputs(tmp_path
 
 @needs_font
 def test_books_from_an_album_a_range_and_a_selection_pass(tmp_path: Path) -> None:
-    k, _api = _kit(tmp_path)
+    k, _api = _kit(tmp_path, profiles=[PROFILE, BOOK_SHOP])
     result = {r['bar']: r for r in rows_book.row_book_sources(k)}
     assert [
         result[b]['k']
@@ -762,21 +766,21 @@ def test_two_photos_of_one_near_copy_stack_in_a_book_are_counted(tmp_path: Path)
 def test_a_source_below_the_minimum_is_refused_with_its_code_and_no_document(
     tmp_path: Path,
 ) -> None:
-    k, api = _kit(tmp_path)
+    k, api = _kit(tmp_path, profiles=[PROFILE, BOOK_SHOP])
     assert rows_book.too_few_refused(k, k.album()[1])
     assert len(api.documents) == 0
 
 
 @needs_font
 def test_a_too_small_source_that_is_accepted_fails_the_refusal_bar(tmp_path: Path) -> None:
-    k, _api = _kit(tmp_path, accept_too_few=True)
+    k, _api = _kit(tmp_path, profiles=[PROFILE, BOOK_SHOP], accept_too_few=True)
     row = next(r for r in rows_book.row_book_sources(k) if r['bar'] == 'sources_too_few')
     assert row['k'] == 1
 
 
 @needs_font
 def test_a_refusal_with_another_code_does_not_count_as_the_too_few_refusal(tmp_path: Path) -> None:
-    k, _api = _kit(tmp_path, code='print_source_empty')
+    k, _api = _kit(tmp_path, profiles=[PROFILE, BOOK_SHOP], code='print_source_empty')
     assert not rows_book.too_few_refused(k, k.album()[1])
 
 
