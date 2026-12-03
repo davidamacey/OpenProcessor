@@ -278,7 +278,9 @@ def timeline_api(
     """A timeline of buckets (each served one page at a time with a cursor) and a search page."""
 
     def buckets(**_: Any) -> dict[str, Any]:
-        return {'buckets': [{'key': k} for k in per_bucket], 'undated_count': len(undated or [])}
+        # the route serves the undated bucket itself, last, whenever it holds a photo
+        keys = [*per_bucket, *(['undated'] if undated else [])]
+        return {'buckets': [{'key': k} for k in keys], 'undated_count': len(undated or [])}
 
     def photos(
         bucket: str, limit: int = 100, cursor: str | None = None, **_: Any
@@ -317,6 +319,11 @@ def test_grounding_walks_every_bucket_page_and_the_undated_bucket() -> None:
     pages = [c for c in api.calls if c[0] == lu.wire.TIMELINE_PHOTOS]
     assert {c[1]['bucket'] for c in pages} == {'2019-05', '2019-06', 'undated'}
     assert len(pages) == 4  # 1 + 2 (one photo a page) + 1
+
+
+def test_filtered_ids_lists_each_undated_photo_once() -> None:
+    api = timeline_api({'2019-05': ['a1']}, [], undated=['u1', 'u2'])
+    assert lu.wire.list_ids(api, {}) == ['a1', 'u1', 'u2']
 
 
 def test_grounding_counts_a_search_photo_outside_the_filter() -> None:
