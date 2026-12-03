@@ -117957,7 +117957,7 @@
         ]
       },
       "post": {
-        "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed) and `print_source_too_large`.",
+        "description": "Make a book, printed calendar, set of prints, collage or contact sheet from a memory, an album, a\nrange of dates or a selection. The document is stored as `laying_out` and a job on the interactive queue\nlays it out (`GET .../prints/{print_id}` until its `state` is `draft`, or `failed` with the served\nreason in `warnings`). 404 for a memory or album the library does not hold; 422 `print_choice_unknown`\n(a profile, page size or print size that does not exist), `print_kind_not_in_profile`,\n`print_source_empty` (no photo of the source may be printed), `print_too_few_photos` (fewer photos\nthan the profile's `min_pages` can be made of; no document is stored) and `print_source_too_large`.",
         "operationId": "create_print_curation_projects__project__library_prints_post",
         "parameters": [
           {
