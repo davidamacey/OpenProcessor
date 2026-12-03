@@ -257,6 +257,9 @@ class FakeRepository:
         self.policy: Any = None
         self.prune: bool | None = None
 
+    def unlock(self, *, timeout_s: float) -> None:
+        self.calls.append('unlock')
+
     def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
         self.calls.append('forget')
         if self.fail is not None:
@@ -284,7 +287,7 @@ def test_the_prune_applies_the_targets_policy_then_reconciles() -> None:
             reconcile=_reconciler(calls),
         )
     )
-    assert calls == ['forget', 'reconcile:1']
+    assert calls == ['unlock', 'forget', 'reconcile:1']
     assert repo.prune is True
     assert (repo.policy.keep_daily, repo.policy.keep_weekly, repo.policy.keep_monthly) == (
         14,
@@ -314,7 +317,7 @@ def test_a_failed_forget_names_its_code_and_never_reconciles(
             )
         )
     assert caught.value.code == code
-    assert calls == ['forget']
+    assert calls == ['unlock', 'forget']
 
 
 def test_the_prune_job_is_a_registered_kind_of_the_backup_group() -> None:

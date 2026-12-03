@@ -69,6 +69,9 @@ class FakeClient:
     on_dump: Any = None
     passes: int = 0
 
+    def unlock(self, *, timeout_s: float) -> None:
+        self.log.append('unlock')
+
     def cat_config(self, *, timeout_s: float) -> RepoConfig:
         self.log.append('cat_config')
         if self.config_error is not None:
@@ -265,7 +268,7 @@ def test_the_order_is_check_pass_a_export_dump_pass_b(
     log: list[str] = []
     client, snap = FakeClient(log), FakeSnapshot(log)
     result = _run(_setup(tmp_path, settings), _deps(client, snap))
-    assert log == ['cat_config', 'pass_a', 'export', 'dump', 'pass_b', 'close']
+    assert log == ['unlock', 'cat_config', 'pass_a', 'export', 'dump', 'pass_b', 'close']
     assert result.status == 'succeeded'
     assert result.db_snapshot == 'dddddddd'
     assert result.files_snapshots == ('aaaaaaaa', 'bbbbbbbb')
@@ -383,7 +386,7 @@ def test_no_files_to_copy_still_makes_the_dump_and_the_manifest_pass(
     client, snap = FakeClient(log), FakeSnapshot(log)
     empty = SourcePlan((), (), ())
     result = _run(_setup(tmp_path, settings, empty), _deps(client, snap))
-    assert log == ['cat_config', 'export', 'dump', 'pass_b', 'close']
+    assert log == ['unlock', 'cat_config', 'export', 'dump', 'pass_b', 'close']
     assert result.files_snapshots == ('bbbbbbbb',)
     pass_b = next(c for c in client.calls if c['call'] == 'pass_b')
     assert pass_b['parent'] is None
@@ -449,7 +452,7 @@ def test_a_repository_that_will_not_open_stops_the_run_before_anything_is_copied
     with pytest.raises(BackupFailedError) as raised:
         _run(_setup(tmp_path, settings), _deps(client, snap))
     assert raised.value.code == code
-    assert log == ['cat_config']
+    assert log == ['unlock', 'cat_config']
     assert not hasattr(client, 'init')
 
 
@@ -495,7 +498,7 @@ def test_a_local_target_with_too_little_room_is_refused_and_leaves_no_snapshot(
     with pytest.raises(BackupFailedError) as raised:
         _run(_setup(tmp_path, settings), deps)
     assert raised.value.code == 'target_full'
-    assert log == ['cat_config']
+    assert log == ['unlock', 'cat_config']
 
 
 def test_the_room_a_target_needs_is_twice_the_last_runs_bytes_when_that_is_more_than_a_gigabyte(
@@ -542,7 +545,7 @@ def test_a_failing_pg_dump_leaves_no_database_snapshot_and_a_failed_run(
     assert raised.value.code == 'dump_failed'
     assert raised.value.db_snapshot is None
     assert raised.value.files_snapshots == ('aaaaaaaa',)
-    assert log == ['cat_config', 'pass_a', 'export', 'dump', 'close']
+    assert log == ['unlock', 'cat_config', 'pass_a', 'export', 'dump', 'close']
     assert snap.closed
 
 

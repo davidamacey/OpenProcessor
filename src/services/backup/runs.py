@@ -80,6 +80,8 @@ _SNAPSHOT_ID: Final = re.compile(r'[0-9A-Fa-f]{1,16}(-[0-9A-Fa-f]{1,16}){1,2}')
 class Backend(Protocol):
     """The part of :class:`src.clients.restic.ResticClient` a run calls."""
 
+    def unlock(self, *, timeout_s: float) -> None: ...
+
     def cat_config(self, *, timeout_s: float) -> RepoConfig: ...
 
     def backup_paths(
@@ -288,6 +290,7 @@ def _file_list(setup: RunSetup) -> Path | None:
 
 
 async def _check_target(setup: RunSetup, deps: Deps) -> None:
+    await asyncio.to_thread(deps.client.unlock, timeout_s=CAT_TIMEOUT_S)
     await asyncio.to_thread(deps.client.cat_config, timeout_s=CAT_TIMEOUT_S)
     if setup.target.kind == 'local':
         need = max(2 * (setup.last_bytes_added or 0), MIN_FREE_BYTES)

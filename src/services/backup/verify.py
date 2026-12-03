@@ -83,6 +83,7 @@ JOB_KIND: Final = 'backup_verify'
 JOB_LABEL: Final = 'Check'
 _REASON: Final = 'backup targets and runs: deployment-wide tables, read whole'
 CHECK_TIMEOUT_S: Final = 6 * 3600.0
+UNLOCK_TIMEOUT_S: Final = 300.0
 FILES_TIMEOUT_S: Final = 3600.0
 SCRATCH_DB_PREFIX: Final = 'openprocessor_verify_'
 BUCKET_PAGE: Final = 500
@@ -125,8 +126,11 @@ def check_repository(
 
     Raises:
         ResticError: the repository could not be opened (missing, locked, wrong password, timed out).
+
+    Locks a killed worker left are removed first (:meth:`ResticClient.unlock`: stale ones only).
     """
     subset = f'{group[0]}/{group[1]}'
+    client.unlock(timeout_s=UNLOCK_TIMEOUT_S)
     try:
         client.check(timeout_s=CHECK_TIMEOUT_S, read_data_subset=group)
     except RepositoryDamagedError:
