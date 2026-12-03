@@ -68182,30 +68182,53 @@
         "description": "``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working.",
         "examples": [
           {
+            "queued": false,
             "setup_expires_at": "2026-12-04T09:30:00Z",
             "setup_link": "https://photos.example.test:5184/setup/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             "warning": "Copy this link now and give it to the person. It is shown once and works for one set-up only."
           }
         ],
         "properties": {
+          "queued": {
+            "default": false,
+            "description": "True when the link went into the email outbox: the answer never holds it.",
+            "title": "Queued",
+            "type": "boolean"
+          },
           "setup_expires_at": {
             "title": "Setup Expires At",
             "type": "string"
           },
           "setup_link": {
-            "title": "Setup Link",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The link, shown once; null when it was sent by email (``queued``).",
+            "title": "Setup Link"
           },
           "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "default": "Copy this link now and give it to the person. It is shown once and works for one set-up only.",
-            "description": "The words that say the link is shown once.",
-            "title": "Warning",
-            "type": "string"
+            "description": "The words that say the link is shown once; null when it was sent by email.",
+            "title": "Warning"
           }
         },
         "required": [
           "setup_link",
           "setup_expires_at",
+          "queued",
           "warning"
         ],
         "title": "SetupLinkAnswer",
@@ -82538,7 +82561,7 @@
     },
     "/curation/admin/users/{user_id}/setup_link": {
       "post": {
-        "description": "A new setup link; an earlier unused one stops working. Never for the install owner.",
+        "description": "A new setup link; an earlier unused one stops working. Never for the install owner. ``channel=email``\nemails it to the person instead: the answer says it was queued and never holds the link.",
         "operationId": "new_setup_link_curation_admin_users__user_id__setup_link_post",
         "parameters": [
           {
@@ -82548,6 +82571,20 @@
             "schema": {
               "format": "uuid",
               "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "admin",
+              "enum": [
+                "admin",
+                "email"
+              ],
+              "title": "Channel",
               "type": "string"
             }
           }

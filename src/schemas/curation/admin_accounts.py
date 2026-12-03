@@ -208,13 +208,24 @@ class SetupLinkAnswer(LibraryResponse):
     """``POST /admin/users/{user_id}/setup_link``: an earlier unused link stops working."""
 
     model_config = example(
-        setup_link=SETUP_LINK, setup_expires_at=SETUP_EXPIRES, warning=SETUP_LINK_SHOWN_ONCE
+        setup_link=SETUP_LINK,
+        setup_expires_at=SETUP_EXPIRES,
+        queued=False,
+        warning=SETUP_LINK_SHOWN_ONCE,
     )
 
-    setup_link: str
+    setup_link: str | None = Field(
+        default=None,
+        description='The link, shown once; null when it was sent by email (``queued``).',
+    )
     setup_expires_at: str
-    warning: str = Field(
-        default=SETUP_LINK_SHOWN_ONCE, description='The words that say the link is shown once.'
+    queued: bool = Field(
+        default=False,
+        description='True when the link went into the email outbox: the answer never holds it.',
+    )
+    warning: str | None = Field(
+        default=SETUP_LINK_SHOWN_ONCE,
+        description='The words that say the link is shown once; null when it was sent by email.',
     )
 
 

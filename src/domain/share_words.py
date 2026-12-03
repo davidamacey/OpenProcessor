@@ -211,3 +211,6 @@ NO_ACCOUNT_SENTENCE: Final = (
 )
 SENDER_FALLBACK: Final = 'Someone'
 ALBUM_FALLBACK: Final = 'an album'
+EMAIL_NOT_SET_UP: Final = (
+    'Email needs a mail account and a public address on this server. Copy the link instead.'
+)

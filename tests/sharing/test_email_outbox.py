@@ -214,3 +214,62 @@ async def test_the_writer_cannot_read_the_row_it_wrote_for_someone_else(
             ).scalar_one()
     assert seen == 0
     assert len(_rows(super_conn, friend)) == 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('channel', 'rows'), [('admin', 0), ('email', 1)])
+async def test_a_setup_link_is_queued_in_the_transaction_that_makes_it_only_by_email(
+    super_conn: Any, bound_async_engine: Any, mail_on: None, channel: str, rows: int
+) -> None:
+    from src.services.accounts import audit, sessions, setup_links
+    from src.services.accounts.credentials import credential_tx
+
+    friend = person(super_conn, state='pending')
+    async with credential_tx('test setup link') as session:
+        link = await setup_links.issue(
+            session,
+            user_key=friend,
+            context=audit.AuditContext(),
+            now=sessions.utc_now(),
+            channel=channel,  # type: ignore[arg-type]
+        )
+    assert link.queued is (rows == 1)
+    found = _rows(super_conn, friend)
+    assert len(found) == rows
+    if rows:
+        assert found[0][0] == 'account_link'
+        assert found[0][2]['url'] == f'https://photos.example.test/setup/{link.token}'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_setup_link_whose_transaction_fails_leaves_no_email(
+    super_conn: Any, bound_async_engine: Any, mail_on: None
+) -> None:
+    from src.services.accounts import audit, sessions, setup_links
+    from src.services.accounts.credentials import credential_tx
+
+    friend = person(super_conn, state='pending')
+
+    async def act_that_fails() -> None:
+        async with credential_tx('test setup link') as session:
+            await setup_links.issue(
+                session,
+                user_key=friend,
+                context=audit.AuditContext(),
+                now=sessions.utc_now(),
+                channel='email',
+            )
+            msg = 'the admin act failed after the link was made'
+            raise RuntimeError(msg)
+
+    with pytest.raises(RuntimeError):
+        await act_that_fails()
+    assert _rows(super_conn, friend) == []
+    assert (
+        super_conn.execute(
+            "SELECT count(*) FROM auth_flows WHERE user_key = %s AND kind = 'setup'", (friend,)
+        ).fetchone()[0]
+        == 0
+    )

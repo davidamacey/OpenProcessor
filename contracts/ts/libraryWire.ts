@@ -3901,9 +3901,10 @@ export interface SetupInfo {
 }
 
 export interface SetupLinkAnswer {
-  setup_link: string;
+  setup_link: string | null;
   setup_expires_at: string;
-  warning: string;
+  queued: boolean;
+  warning: string | null;
 }
 
 export interface SetupPasswordRequest {

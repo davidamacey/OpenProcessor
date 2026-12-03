@@ -413,7 +413,10 @@ async def patch_person(
 
 
 async def issue_link(
-    public_id: uuid.UUID, *, context: audit.AuditContext
+    public_id: uuid.UUID,
+    *,
+    context: audit.AuditContext,
+    channel: setup_links.Channel = 'admin',
 ) -> setup_links.IssuedLink:
     """A new setup link for a person (an earlier unused one stops working). The install owner's comes from
     the server's terminal only (409 ``owner_protected``, to every administrator); a disabled or deleting
@@ -424,7 +427,12 @@ async def issue_link(
         if user.state not in setup_links.SETUP_STATES:
             raise AccountRefusalError(403, 'user_not_active')
         return await setup_links.issue(
-            session, user_key=user.user_key, context=context, now=sessions.utc_now()
+            session,
+            user_key=user.user_key,
+            context=context,
+            now=sessions.utc_now(),
+            channel=channel,
+            reset=user.state == 'active',
         )
 
 
