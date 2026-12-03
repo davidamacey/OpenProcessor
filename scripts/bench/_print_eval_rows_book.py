@@ -18,6 +18,7 @@ from scripts.bench._print_eval_kit import (
     in_page_range,
     not_measured,
     placed_slots,
+    route_page_limit,
     text_matches,
     verdict,
 )
@@ -125,12 +126,13 @@ def book_from(
 
 def too_few_refused(kit: Kit, image_ids: list[str]) -> bool:
     """A selection below the profile's minimum is refused with 422 ``print_too_few_photos`` and no document is made."""
-    before = sum(1 for _ in paged(kit.api, '/library/prints', 'prints'))
+    limit = route_page_limit('/library/prints')
+    before = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
     source = {'selection': {'image_ids': image_ids[:TOO_FEW_PHOTOS]}}
     response = kit.api.request(
         'POST', '/library/prints', kit.body('book', source, {'captions': True})
     )
-    after = sum(1 for _ in paged(kit.api, '/library/prints', 'prints'))
+    after = sum(1 for _ in paged(kit.api, '/library/prints', 'prints', limit=limit))
     return (
         response.status_code == HTTP_UNPROCESSABLE
         and error_code(response) == TOO_FEW_CODE

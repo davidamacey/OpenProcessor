@@ -266,6 +266,9 @@ def _page(
     }  # fmt: skip
 
 
+PRINTS_LIST_MAX = 50  # the maximum of GET {L}/library/prints in contracts/openapi/curation.json
+
+
 class FakePrints:
     """The routes of INTERFACE section 11 over memory, with real PDFs made by the rules test's builder."""
 
@@ -337,6 +340,10 @@ class FakePrints:
             },
             '/library/prints': {'prints': [{'print_id': p} for p in self.documents], 'next_cursor': None},
         }  # fmt: skip
+        if path == '/library/prints' and params.get('limit', 50) > PRINTS_LIST_MAX:
+            raise AssertionError(
+                f'422: limit {params["limit"]} above the route maximum {PRINTS_LIST_MAX}'
+            )
         if path in fixed:
             return fixed[path]
         if path.startswith('/library/photos/'):
@@ -1463,3 +1470,7 @@ def test_the_timing_report_lists_each_document_and_names_what_it_cannot_measure(
     out = capsys.readouterr().out
     assert 'bytes per page' in out
     assert 'peak memory of the program: not measured' in out
+
+
+def test_the_prints_list_is_paged_at_the_routes_own_maximum() -> None:
+    assert kit_mod.route_page_limit('/library/prints') == PRINTS_LIST_MAX
