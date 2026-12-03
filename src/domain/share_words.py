@@ -9,6 +9,7 @@ library's location policy (``src/domain/location_policy.py``), decided by the se
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import Final
 
@@ -107,3 +108,11 @@ def expiry_label(days: int) -> str:
     if days == 365:
         return '1 year'
     return f'{days} days'
+
+
+# --- email (lane L-EM) ------------------------------------------------------------------------------------------
+# An email holds words, counts and a link: never a picture, a photo's file name, a place, a person's name (but the
+# sender's display name), or a comment's text.
+
+DIGEST_WINDOW: Final = dt.timedelta(minutes=15)
+"""Photos added to one album are one email per person per window: every row written inside a window is due at its end."""
