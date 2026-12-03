@@ -9,6 +9,7 @@ crop is written at ingest.
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -121,6 +122,23 @@ async def face_crop(
     if found is None:
         raise rejection(404, 'not_found', f'no face {to_wire(face_id)} in this library')
     return found, to_wire(found.image_id)
+
+
+def face_source(photo: DerivedPhoto, found: reads.FaceForCrop) -> DerivedPhoto:
+    """The picture a face is cut from: the photo itself, or for a video's face the kept still of the frame it was
+    found in (the box is relative to that frame; a video's poster is another frame). The crop is filed under the
+    video's own id. A video face whose still was not kept is a 404, never a cut of the poster."""
+    if photo.media_kind != 'video':
+        return photo
+    if found.still_key is None:
+        raise rejection(404, 'not_found', 'the frame this face was found in is not kept')
+    return dataclasses.replace(
+        photo,
+        image_path=found.still_key,
+        storage_key=found.still_key,
+        content=None,
+        media_kind='photo',
+    )
 
 
 async def crop_key(photo: DerivedPhoto, found: reads.FaceForCrop, size: int) -> str:

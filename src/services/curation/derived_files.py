@@ -258,7 +258,14 @@ async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[
     The files that are missing are written by the engine in as few calls as the bound allows
     (one for up to 512 cuts: the engine decodes the original once per call). A worker that needs
     several crops of one photo calls this, never :func:`crop_store_key` in a loop.
+
+    Raises:
+        ValueError: ``photo`` is a video and a cut is not the whole frame: a video is read through its poster,
+            which is one frame, so a box of another frame would cut the wrong pixels (cut a video's face from
+            its kept still instead, :func:`src.services.library.people.faces.face_source`).
     """
+    if photo.media_kind == 'video' and any(cut.box != WHOLE_FRAME for cut in cuts):
+        raise ValueError(f'a box of a video is not cut from its poster: {photo.image_id}')
     keys = [_crop_key(photo, cut) for cut in cuts]
     unique: dict[str, CropCut] = {}
     for cut in await missing_crop_cuts(photo, cuts):

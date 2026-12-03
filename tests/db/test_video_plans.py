@@ -1205,3 +1205,18 @@ def test_v42_the_ledger_rows_a_reanalysis_forgets_are_deleted_by_the_primary_key
     conn, params = world
     bound = {**params, 'project': params['p'], 'kind': 'face_grouping', 'keys': params['videos']}
     assert_plan(conn, bound, named(analysers._FORGET), 'analysis_ledger', 'pk_analysis_ledger')
+
+
+def test_v43_the_face_of_a_video_is_cut_from_its_frame_read_by_the_primary_key(world) -> None:
+    """V43: the face by its unique wire id, its photo by ``pk_photos`` and the kept still of its frame by
+    ``pk_video_frames`` (the crop route of a video face)."""
+    from src.db.repos import library_people_reads as reads
+
+    conn, params = world
+    face_id = conn.execute(
+        'SELECT face_id FROM faces WHERE face_key = %s', (params['faces'][0],)
+    ).fetchone()[0]
+    bound = {**params, 'id': face_id}
+    sql = psycopg_style(reads._FACE_FOR_CROP)
+    assert_plan(conn, bound, sql, 'faces', 'uq_faces_face_id')
+    assert_plan(conn, bound, sql, 'video_frames', 'pk_video_frames')

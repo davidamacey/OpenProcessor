@@ -159,8 +159,9 @@ _LAST_RUN = text(
 ) t"""
 )
 _FACE_FOR_CROP = text(
-    'SELECT f.face_key, f.bbox, ph.image_id, ph.width, ph.height FROM faces f '
+    'SELECT f.face_key, f.bbox, ph.image_id, ph.width, ph.height, vf.still_key FROM faces f '
     'JOIN photos ph ON ph.photo_key = f.photo_key '
+    'LEFT JOIN video_frames vf ON vf.video_frame_key = f.video_frame_key '
     'WHERE f.project_id = :p AND f.face_id = :id'
 )
 _FACE_CARD = 'fs.face_key, f.face_id, ph.image_id, fs.assign_score AS score, fs.person_state AS state, f.quality'
@@ -192,6 +193,9 @@ class FaceForCrop:
     image_id: uuid.UUID
     width: int
     height: int
+    still_key: str | None = None
+    """The kept still of the frame a video's face was found in; ``None`` for a still's face, or a video face
+    whose still was not kept."""
 
 
 def person_row(m: Mapping[Any, Any]) -> PersonRow:
@@ -574,7 +578,9 @@ async def face_for_crop(
     if row is None:
         return None
     x1, y1, x2, y2 = (float(v) for v in row.bbox)
-    return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
+    return FaceForCrop(
+        row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height, row.still_key
+    )
 
 
 async def unassigned_faces(session: AsyncSession, project: uuid.UUID) -> Total:
