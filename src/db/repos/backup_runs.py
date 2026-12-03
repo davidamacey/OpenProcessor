@@ -245,7 +245,7 @@ INSERT_RUNNING_SQL: Final = text(
 )
 """One insert; the unique ``run_id`` is the idempotency key of a redelivered job."""
 FAIL_STALE_SQL: Final = text(
-    "UPDATE backup_runs SET status = 'failed', finished_at = now() "
+    "UPDATE backup_runs SET status = 'failed', finished_at = now(), error_code = 'backup_interrupted' "
     "WHERE target_key = :target_key AND kind = 'backup' AND status = 'running' RETURNING run_key"
 )
 """A run left ``running`` by a worker that stopped: only one backup job runs at a time (the exclusive group), so

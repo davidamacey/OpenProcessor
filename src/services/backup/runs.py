@@ -158,17 +158,17 @@ class RunResult:
 
 
 class BackupFailedError(Exception):
-    """The run ended failed. ``code`` is the served error code (``None``: no code fits); the snapshots a failed run
-    still made are kept so its row records them."""
+    """The run ended failed. ``code`` is the served error code (``backup_interrupted`` when no reason of its own
+    fits); the snapshots a failed run still made are kept so its row records them."""
 
     def __init__(
         self,
-        code: str | None,
+        code: str,
         *,
         db_snapshot: str | None = None,
         files_snapshots: Sequence[str] = (),
     ) -> None:
-        super().__init__(code or 'interrupted')
+        super().__init__(code)
         self.code = code
         self.db_snapshot = db_snapshot
         self.files_snapshots = tuple(files_snapshots)
@@ -237,14 +237,14 @@ def _tags(run_id: uuid.UUID, kind: str) -> list[str]:
     return ['op', f'run:{run_id}', kind]
 
 
-def _code(exc: Exception, stage: str) -> str | None:
+def _code(exc: Exception, stage: str) -> str:
     if isinstance(exc, RepositoryMissingError):
         return 'target_missing'
     if isinstance(exc, WrongPasswordError):
         return 'wrong_password'
     if isinstance(exc, RepositoryLockedError):
         return 'repository_locked'
-    return 'dump_failed' if stage == 'dump' else None
+    return 'dump_failed' if stage == 'dump' else words.INTERRUPTED_CODE
 
 
 def _progress_for(
@@ -449,7 +449,9 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
 
 def _stop_if_cancelled(deps: Deps, db_snapshot: str | None, files: Sequence[str]) -> None:
     if deps.cancelled():
-        raise BackupFailedError(None, db_snapshot=db_snapshot, files_snapshots=files)
+        raise BackupFailedError(
+            words.INTERRUPTED_CODE, db_snapshot=db_snapshot, files_snapshots=files
+        )
 
 
 async def _judge(
@@ -519,10 +521,7 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
             await _finish_failed(
                 ctx, run_id, failure.code, failure.db_snapshot, failure.files_snapshots
             )
-            code = failure.code or 'backup_interrupted'
-            raise JobFailedError(
-                code, words.ERROR_WORDS.get(failure.code or '', words.INTERRUPTED)
-            ) from None
+            raise JobFailedError(failure.code, words.ERROR_WORDS[failure.code]) from None
     async with ctx.session() as session:
         await runs_repo.finish(
             session,
@@ -546,7 +545,7 @@ async def _keys_held(ctx: JobContext, keys: Sequence[str]) -> set[str]:
 async def _finish_failed(
     ctx: JobContext,
     run_id: uuid.UUID,
-    code: str | None,
+    code: str,
     db_snapshot: str | None,
     files: Sequence[str],
 ) -> None:

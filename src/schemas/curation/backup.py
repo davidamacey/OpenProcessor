@@ -58,6 +58,7 @@ BackupErrorCode = Literal[
     'restore_running',
     'kept_database_exists',
     'jobs_still_running',
+    'backup_interrupted',
 ]
 BackupTone = Literal['ok', 'warn', 'bad', 'neutral']
 """How a screen colours a state: served, so the frontend never names a state to pick a colour."""
