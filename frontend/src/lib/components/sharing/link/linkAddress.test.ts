@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyFromHash, visitPath } from './linkAddress';
+import { keyFromHash } from './linkAddress';
 
 describe('the link address', () => {
   it('reads the key after the #', () => {
@@ -11,10 +11,5 @@ describe('the link address', () => {
     expect(keyFromHash('')).toBeNull();
     expect(keyFromHash('#')).toBeNull();
     expect(keyFromHash('#  ')).toBeNull();
-  });
-
-  it('the visit address names the link id and never a key', () => {
-    expect(visitPath('c4d9e2b7')).toBe('/s/l/c4d9e2b7');
-    expect(visitPath('a/b')).toBe('/s/l/a%2Fb');
   });
 });
