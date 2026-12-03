@@ -23,6 +23,19 @@ services:
         target: /var/lib/postgresql
         bind:
           create_host_path: false
+  # The backup worker reads the free space of the Postgres folder through a read-only view of one empty
+  # folder of the cluster (`18` is the image's major version). Under OP_DATA_DIR the named volume it
+  # names in the base file stays empty and a `volume.subpath` of an empty volume fails the start, so
+  # the same folder is bound from the data directory. It exists once the postgres service is healthy,
+  # which the worker waits for.
+  backup-worker:
+    volumes:
+      - type: bind
+        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres/18/docker/pg_twophase
+        target: /pgdata
+        read_only: true
+        bind:
+          create_host_path: false
   valkey:
     volumes:
       - type: bind

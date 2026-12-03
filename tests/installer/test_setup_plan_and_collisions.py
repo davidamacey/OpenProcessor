@@ -169,6 +169,35 @@ def test_this_projects_own_ports_count_as_free(shimmed: Shimmed) -> None:
     assert env_file(shimmed)['API_PORT'] == '4603'
 
 
+def test_a_shifted_api_port_is_a_loopback_origin_port(shimmed: Shimmed) -> None:
+    """Sign-in from http://127.0.0.1:<port> is accepted only for the ports of OP_LOOPBACK_PORTS
+    (default 4603,5184): a shifted port has to be added or the page the install prints is refused."""
+    shimmed.flag('ports_in_use', '4603\n')
+    result = configure(shimmed)
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_LOOPBACK_PORTS'] == '4604'
+
+
+def test_the_shifted_cropwright_port_joins_the_loopback_ports(shimmed: Shimmed) -> None:
+    shimmed.flag('ports_in_use', '4603\n5184\n')
+    result = configure(shimmed, tiers='cropwright')
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert env['API_PORT'] == '4604'
+    assert env['OP_CROPWRIGHT_PORT'] == '5185'
+    assert env['OP_LOOPBACK_PORTS'] == '4604,5185'
+
+
+def test_a_loopback_ports_value_the_user_set_is_kept(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(env_path.read_text() + 'OP_LOOPBACK_PORTS=4603,9000\n')
+    shimmed.flag('ports_in_use', '4603\n')
+    result = configure(shimmed)
+    assert result.returncode == 0, result.stderr
+    assert env_file(shimmed)['OP_LOOPBACK_PORTS'] == '4603,9000'
+
+
 def test_port_base_moves_the_whole_block(shimmed: Shimmed) -> None:
     result = configure(shimmed, '--port-base', '4970')
     assert result.returncode == 0, result.stderr

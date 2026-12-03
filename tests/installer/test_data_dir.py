@@ -306,3 +306,16 @@ def test_overlay_file_resolves_the_three_mounts_and_leaves_the_base_alone(tmp_pa
     ):
         assert mounts(over[service])[target] == ('bind', f'/srv/fast/{sub}')
         assert mounts(base[service])[target][0] == 'volume'
+
+    # The backup worker reads the free space of the Postgres volume through a subpath of the named
+    # volume; under OP_DATA_DIR that volume stays empty, and Compose's `volume.subpath` needs the
+    # path to exist (Compose file reference, services > volumes), so the overlay binds the same
+    # folder from the data directory instead.
+    pg_folder = '/srv/fast/postgres/18/docker/pg_twophase'
+    worker = {v['target']: v for v in over['backup-worker']['volumes']}['/pgdata']
+    assert (worker['type'], worker['source'], worker.get('read_only')) == (
+        'bind',
+        pg_folder,
+        True,
+    )
+    assert {v['target']: v for v in base['backup-worker']['volumes']}['/pgdata']['type'] == 'volume'

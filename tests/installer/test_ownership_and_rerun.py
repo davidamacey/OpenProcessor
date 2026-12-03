@@ -403,6 +403,28 @@ def test_rerun_subtracts_its_own_vram_so_the_installed_vlm_still_fits(shimmed: S
     assert env_value(inst / '.env', 'VLM_CATALOG_ID') == installed
 
 
+def test_a_crash_looping_container_does_not_hide_the_installs_own_vram(shimmed: Shimmed) -> None:
+    """`docker top` fails for a container that is between two restarts; the services that do run
+    must still be credited, or a re-run plans as if the stack were not loaded."""
+    assert install(shimmed, '--no-start', tiers='vlm').returncode == 0
+    inst = shimmed.root / 'inst'
+    installed = env_value(inst / '.env', 'VLM_CATALOG_ID')
+    shimmed.containers(
+        [
+            (PROJECT, str(inst), f'{PROJECT}-curation-detection-worker-1', ''),
+            (PROJECT, str(inst), f'{PROJECT}-vlm', ''),
+        ]
+    )
+    shimmed.flag('top_fail', f'{PROJECT}-curation-detection-worker-1\n')
+    shimmed.flag('own_pids', '4242\n')
+    shimmed.flag('gpu_uuids.csv', '0, GPU-aaaa\n')
+    shimmed.flag('compute_apps.csv', '4242, GPU-aaaa, 26000\n999, GPU-aaaa, 5000\n')
+    shimmed.gpus('0, NVIDIA RTX A6000, 49140, 31000, 8.6\n')
+    again = install(shimmed, '--no-start', tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert env_value(inst / '.env', 'VLM_CATALOG_ID') == installed
+
+
 def test_rerun_without_gpu_plan_keeps_the_installed_placement(shimmed: Shimmed) -> None:
     two = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n'
     shimmed.gpus(two)

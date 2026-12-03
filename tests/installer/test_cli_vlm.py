@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 # the project-safety tests) is reused as is.
 inst = test_cli_project.inst
 
+TEST_API_KEY = 'op_TESTKEY0123456789'  # gitleaks:allow
 QWEN = 'qwen3-vl-4b'
 QWEN_REPO = 'Qwen/Qwen3-VL-4B-Instruct'
 GPU_12 = '0, NVIDIA GeForce RTX 3080 Ti, 12288, 0, 8.6\n'
@@ -355,6 +356,32 @@ def test_apply_with_nothing_requested_changes_nothing(shimmed: Shimmed, stack: P
     assert result.returncode == 0
     assert 'nothing to apply' in result.stdout + result.stderr
     _untouched(shimmed, stack, before)
+
+
+def test_probe_sends_the_api_key_from_a_header_file_never_argv(
+    shimmed: Shimmed, stack: Path
+) -> None:
+    """With sign-in on, every /curation route answers 401 without the person's key; the CLI sends
+    OP_API_KEY like the other scripts (INSTALLATION.md, "Scripts and your API key")."""
+    key = TEST_API_KEY
+    (shimmed.state / 'api_key_required').write_text(key)
+
+    denied = cli(shimmed, stack, 'vlm', 'probe')
+    assert denied.returncode != 0
+    assert 'OP_API_KEY' in denied.stdout + denied.stderr
+
+    allowed = cli(shimmed, stack, 'vlm', 'probe', OP_API_KEY=key)
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+    assert key not in '\n'.join(shimmed.log_lines('curl'))
+    assert key not in allowed.stdout + allowed.stderr
+
+
+def test_the_key_is_not_sent_in_clear_to_another_machine(shimmed: Shimmed, stack: Path) -> None:
+    set_env(stack, OP_BIND_ADDRESS='192.168.1.20')
+    result = cli(shimmed, stack, 'vlm', 'probe', OP_API_KEY=TEST_API_KEY)
+    assert result.returncode != 0
+    assert 'not sent' in result.stdout + result.stderr
+    assert not http_calls(shimmed)
 
 
 def test_status_reports_what_env_and_the_api_say(shimmed: Shimmed, stack: Path) -> None:

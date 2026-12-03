@@ -282,6 +282,23 @@ def test_export_target_carries_the_toolchain_and_the_seed() -> None:
     assert 'models/' in stage
 
 
+def test_export_target_puts_the_cuda_runtime_wheel_on_the_loader_path() -> None:
+    """The PE text-engine parity gate runs the plan through Polygraphy's ``TrtRunner``, which loads the
+    CUDA runtime from ``LD_LIBRARY_PATH`` (``libcudart.so*``; Polygraphy 0.53 ``cuda.py``) or the CUDA 12
+    wheel folder. The CUDA 13 wheels keep ``libcudart.so.13`` in ``site-packages/nvidia/cu13/lib``
+    (NVIDIA CUDA wheels), which neither finds on its own."""
+    envs = [rest for kind, rest in _named_stages()['export'] if kind == 'ENV']
+    paths = [
+        value
+        for env in envs
+        for key, _, value in [env.partition('=')]
+        if key.strip() == 'LD_LIBRARY_PATH'
+    ]
+    assert paths, 'the export stage sets no LD_LIBRARY_PATH'
+    wheel_lib = '/home/appuser/.local/lib/python3.13/site-packages/nvidia/cu13/lib'
+    assert wheel_lib in paths[-1].strip('"').split(':')
+
+
 @pytest.mark.parametrize('rel', _dockerfiles())
 def test_no_image_builds_a_second_python_environment(rel: str) -> None:
     """One Ultralytics version means one environment: the YOLO11 export runs in the main one."""
@@ -668,6 +685,62 @@ def _src_closure(roots: list[str]) -> tuple[set[str], set[str]]:
     return {str(p.relative_to(REPO_ROOT)) for p in seen}, third_party
 
 
+def _import_time_src_files(roots: list[str]) -> set[str]:
+    """Repo files under src/ that importing ``roots`` loads: the module-level imports, relative ones
+    and the ``__init__.py`` of every parent package included; function bodies and
+    ``if TYPE_CHECKING`` blocks left out, since a missing file there never stops a module loading."""
+
+    def import_statements(nodes: list[Any]) -> list[ast.stmt]:
+        found: list[ast.stmt] = []
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            if isinstance(node, ast.If) and 'TYPE_CHECKING' in ast.unparse(node.test):
+                found += import_statements(node.orelse)
+                continue
+            if isinstance(node, ast.Import | ast.ImportFrom):
+                found.append(node)
+            for field in ('body', 'orelse', 'finalbody', 'handlers'):
+                found += import_statements(getattr(node, field, []))
+        return found
+
+    def names_of(node: ast.stmt, path: Path) -> list[str]:
+        if isinstance(node, ast.Import):
+            return [a.name for a in node.names]
+        assert isinstance(node, ast.ImportFrom)
+        module = node.module or ''
+        if node.level:  # relative to the package that holds the file
+            package = path.relative_to(REPO_ROOT).with_suffix('').parts[:-1]
+            module = '.'.join(
+                [*package[: len(package) - (node.level - 1)], *([module] if module else [])]
+            )
+        return [module, *[f'{module}.{a.name}' for a in node.names]]
+
+    todo = [
+        p
+        for r in roots
+        for p in ((REPO_ROOT / r).rglob('*.py') if (REPO_ROOT / r).is_dir() else [REPO_ROOT / r])
+    ]
+    seen: set[Path] = set()
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        for node in import_statements(tree.body):
+            for name in names_of(node, path):
+                parts = name.split('.')
+                if parts[0] != 'src':
+                    continue
+                for i in range(1, len(parts) + 1):
+                    base = REPO_ROOT.joinpath(*parts[:i])
+                    todo += [
+                        c for c in (base.with_suffix('.py'), base / '__init__.py') if c.is_file()
+                    ]
+    return {str(p.relative_to(REPO_ROOT)) for p in seen if p.is_relative_to(REPO_ROOT / 'src')}
+
+
 def _requirement_names(rel: str) -> set[str]:
     return {
         m.group(1).lower().replace('_', '-')
@@ -709,6 +782,31 @@ def test_every_image_copies_and_installs_the_whole_import_closure_of_the_object_
     required = _requirement_names(requirements)
     absent = sorted(t for t in third_party if not _distribution_names(t) & required)
     assert absent == [], f'{requirements} does not install: {absent}'
+
+
+# Images that copy only part of src/ import their own entry points from the build context's
+# docker/ folders; every other target copies all of src/.
+_PARTIAL_SRC_ENTRY_ROOTS = {
+    'trainer': ['docker/trainer'],
+    'segmenter': ['docker/segmenter/main.py', 'docker/segmenter/sam3_backend.py'],
+}
+
+
+@pytest.mark.parametrize('target', _PUBLISHED_TARGETS)
+def test_every_image_carries_the_src_files_its_entry_points_import(target: str) -> None:
+    """An image that copies a selection of src/ must hold every src file its entry points import when
+    they load (the trainer image lacked src/schemas: ModuleNotFoundError, a restart loop); an image
+    that copies all of src/ needs no check."""
+    dirs, files = _copied_sources(target)
+    roots = _PARTIAL_SRC_ENTRY_ROOTS.get(target)
+    if roots is None:
+        assert 'src' in dirs, f'{target} copies a part of src/ but has no entry roots in this test'
+        return
+    src_files = _import_time_src_files(roots)
+    if target == 'trainer':
+        assert 'src/schemas/__init__.py' in src_files, 'the scan found nothing: not vacuous'
+    missing = sorted(f for f in src_files if not _covered(f, dirs, files))
+    assert missing == [], f'{target} does not COPY what its entry points import: {missing}'
 
 
 def test_media_target_is_the_runtime_base_plus_one_ffmpeg_binary_and_its_licence() -> None:
