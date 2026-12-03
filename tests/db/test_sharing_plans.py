@@ -7,7 +7,8 @@ plan has a ``JIT`` section.
 
 Lane B15 wrote the unique-key lookups (S1, S2, S4, S5, S14, S20) and S21, the liveness checks ``op_bind_scope``
 makes at every transaction begin of a share request, which run inside a ``SECURITY DEFINER`` function
-(``app_plan_with_bodies`` reads their plans).
+(``app_plan_with_bodies`` reads their plans). Lane L-SG appends the statements of ``src/db/repos/share_directory.py``
+as the application runs them (S1 and S2 with their join to the library, S3, S4, S14), as the system actor.
 
 The frame: a project beside neighbours that hold as many rows as the table sizes below, every table loaded by one
 set-based statement with the foreign-key triggers off, analysed, the planner on its defaults.
@@ -23,6 +24,9 @@ from _accounts_rows import person
 from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _sharing_rows import Library, grant, group, group_member, library, link, link_session, partner
+from sqlalchemy.dialects import postgresql
+
+from src.db.repos import share_directory as directory
 
 
 pytestmark = [pytest.mark.db]
@@ -270,3 +274,48 @@ def test_s21_each_share_binding_reads_keys_and_indexes_only(world, form: str) ->
         'project_members',
         'user_group_members',
     )
+
+
+def _system_plan(world: dict[str, Any], statement: Any) -> str:
+    """The plan of a repository statement as the application runs it: compiled for psycopg, the system actor in
+    a deployment transaction (the credentials module's)."""
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    rows = app_explain(world['conn'], 'EXPLAIN ' + str(compiled), dict(compiled.params))
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def test_s1_the_link_lookups_of_the_repository_read_a_unique_index_and_the_library_by_key(
+    world,
+) -> None:
+    by_key = _system_plan(world, directory.link_by_key_hash_stmt(b'\x01' * 32))
+    assert 'uq_share_links_key' in by_key, by_key
+    by_slug = _system_plan(world, directory.link_by_slug_stmt('slug-00000077'))
+    assert 'uq_share_links_slug' in by_slug, by_slug
+    for found in (by_key, by_slug):
+        _no_scan(found, 'share_links', 'projects')
+
+
+def test_s2_the_session_lookup_of_the_repository_reads_the_token_index_then_keys(world) -> None:
+    found = _system_plan(world, directory.session_by_token_hash_stmt(b'\x02' * 32))
+    assert 'uq_share_link_sessions_token' in found, found
+    _no_scan(found, 'share_link_sessions', 'share_links', 'projects')
+
+
+def test_s3_the_shares_of_a_person_read_the_grant_and_membership_indexes(world) -> None:
+    found = _system_plan(
+        world, directory.shares_of_person_stmt(world['alice'], after=None, limit=50)
+    )
+    assert 'ix_share_grants_user' in found or 'uq_share_grants_user' in found, found
+    assert 'ix_share_grants_group' in found or 'uq_share_grants_group' in found, found
+    assert 'ix_user_group_members_user' in found or 'pk_user_group_members' in found, found
+    _no_scan(found, 'share_grants', 'user_group_members', 'album_shares')
+    paged = _system_plan(world, directory.shares_of_person_stmt(world['alice'], after=10, limit=50))
+    _no_scan(paged, 'share_grants', 'user_group_members', 'album_shares')
+
+
+def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world) -> None:
+    album = _system_plan(world, directory.album_share_by_id_stmt(world['lib'].project))
+    assert 'uq_album_shares_share_id' in album, album
+    partner_plan = _system_plan(world, directory.partner_by_id_stmt(world['lib'].project))
+    assert 'uq_partner_shares_partner_id' in partner_plan, partner_plan
+    _no_scan(album + partner_plan, 'album_shares', 'partner_shares', 'projects')

@@ -254,9 +254,10 @@ def required_scope(klass: RouteClass, method: str, path_template: str) -> str | 
 
     Library routes ask ``library.read`` for GET and HEAD and ``library.write`` otherwise;
     other member and user routes ``curation.read`` and ``curation.write``; the front's upload pair
-    ``upload``; the detection worker's event publish ``events.publish``.
+    ``upload``; the detection worker's event publish ``events.publish``. A ``shared`` route asks the library
+    scope of its method; a ``link`` route takes no key (the visitor's cookie is the credential).
     """
-    if klass in ('public', 'session'):
+    if klass in ('public', 'session', 'link'):
         return None
     if klass == 'admin':
         return 'admin'
@@ -265,6 +266,8 @@ def required_scope(klass: RouteClass, method: str, path_template: str) -> str | 
     if klass == 'internal':
         return 'upload'
     read = method in SAFE_METHODS
+    if klass == 'shared':
+        return 'library.read' if read else 'library.write'
     if klass == 'member':
         if (method, path_template) == EVENT_PUBLISH_ROUTE:
             return 'events.publish'

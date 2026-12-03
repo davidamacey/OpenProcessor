@@ -93,6 +93,8 @@ def test_roles_states_methods_and_classes() -> None:
         'inference',
         'admin',
         'internal',
+        'link',
+        'shared',
     )
 
 
