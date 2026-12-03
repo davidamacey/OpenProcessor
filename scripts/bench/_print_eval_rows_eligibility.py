@@ -19,20 +19,17 @@ from scripts.bench._print_eval_kit import (
 )
 
 
-PERSON_PHOTOS = (
-    20  # the planted set: a person with at least this many photos in a memory a book uses
-)
+PERSON_PHOTOS = 20  # the planted set: a person with at least this many photos in one memory
 HTTP_GONE = 410
 STALE_EXPORT_CODE = 'print_stale_slots'
 STALE_FILE_CODE = 'print_output_stale'
-LOOKED_AT = 3  # the largest memories searched for the person
 
 
 def person_in_memory(kit: Kit) -> tuple[str, str, str] | None:
-    """``(memory id, person id, person's name or id)`` of a person with 20 photos in one of the largest memories."""
-    memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))[
-        :LOOKED_AT
-    ]
+    """``(memory id, person id, person's name or id)`` of a person with 20 photos in one memory: the planted
+    person's own memory, found by the people the photos show, whatever its rank by size (the memory a planted
+    series lands in is the product's to decide, not the kit's)."""
+    memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))
     for memory in memories:
         counts: Counter[str] = Counter()
         for image_id in memory['photos']:
@@ -61,9 +58,7 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
     """Exclude the person after the book is made; the document, the export, the old file and a relayout must follow."""
     planted = person_in_memory(kit)
     if planted is None:
-        refuse(
-            f'no person has {PERSON_PHOTOS} photos in one of the {LOOKED_AT} largest memories: the planted set is missing'
-        )
+        refuse(f'no person has {PERSON_PHOTOS} photos in one memory: the planted set is missing')
     memory_id, person_id, _name = planted
     body = kit.body('book', {'memory_id': memory_id}, {'captions': True})
     try:
