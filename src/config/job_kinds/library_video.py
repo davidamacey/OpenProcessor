@@ -45,6 +45,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=10 * 60,
         exclusive_group='library_video_prepare_ahead',
         maintenance=True,
+        writes_store=True,
     ),
     # The sheets of a video's scrubbing previews: one ffmpeg child reading key frames, on the CPU.
     JobKind(
@@ -57,6 +58,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=60 * 60,
         exclusive_group='library_video_storyboard',
         exclusive_scope='image_id',
+        writes_store=True,
     ),
     # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton
     # server" (src/tasks/runtime/hooks.py), which this worker is not.
