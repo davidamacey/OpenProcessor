@@ -444,3 +444,6 @@ _.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 r
 _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.OpenTranscribeClient  # src/clients/opentranscribe.py: the connection's client: first caller is this lane's transcript link (L-OT, chapter 14); entry removed by that commit
+_.FILE_COMPLETED  # src/domain/video_transcript.py: OpenTranscribe's finished status: first caller is this lane's transcript job (L-OT, chapter 14); entry removed by that commit
+_.FILE_FAILED  # src/domain/video_transcript.py: OpenTranscribe's dead-end statuses: first caller is this lane's transcript job (L-OT, chapter 14); entry removed by that commit
