@@ -2,7 +2,9 @@
 the order the tick starts the run, its check and its prune, and what a paused queue does.
 
 The database reads are replaced by plain rows and the tick's start function is recorded, so no test here needs a
-database; the file carries the ``db`` marker because the chapter's gate row selects it with ``-m db``.
+database and none carries the ``db`` marker (a marker on these hid them from the default selection). The retention
+bar against a database (the points kept equal the policy's, the index equals the repository) is
+``tests/db/test_backup_retention_db.py``.
 """
 
 from __future__ import annotations
@@ -21,8 +23,6 @@ from src.core import metrics
 from src.services.backup import retention, schedule, state
 from src.services.periodic import backup as tick_mod
 
-
-pytestmark = pytest.mark.db
 
 UTC = dt.UTC
 TARGET_ID = uuid.UUID('11111111-1111-4111-8111-111111111111')
