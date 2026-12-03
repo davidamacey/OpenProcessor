@@ -656,4 +656,101 @@ mod tests {
         confirm(&probe(&mut file, &clip).await.unwrap()).unwrap();
         assert_eq!(read_clip(&mut file, &clip).await.unwrap(), mp4);
     }
+
+    /// A file of `image` then `clip` and what `plan` + `probe` + `confirm` make of a claimed layout.
+    async fn judged(image: &[u8], clip: &[u8], layout: Layout) -> Result<(), Refusal> {
+        let mut bytes = image.to_vec();
+        bytes.extend_from_slice(clip);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("MP.jpg");
+        std::fs::write(&path, &bytes).unwrap();
+        let clip = plan(&layout, bytes.len() as u64, MAX)?;
+        let mut file = File::open(&path).await.unwrap();
+        confirm(&probe(&mut file, &clip).await.unwrap())
+    }
+
+    const JPEG: [u8; 10] = [0xFF, 0xD8, 1, 2, 3, 4, 5, 6, 0xFF, 0xD9];
+
+    fn mp4() -> Vec<u8> {
+        let mut clip = vec![0, 0, 0, 24];
+        clip.extend_from_slice(b"ftypisom");
+        clip.extend_from_slice(&[7; 12]);
+        clip
+    }
+
+    // The crafted cases of Immich's v3.4 fix ("validates video byte ranges before extraction",
+    // https://github.com/immich-app/immich/releases/tag/v3.4.0) and of the crafted motion files of
+    // set V (`scripts/datasets/_video_set_v_crafted.py`, `padding_past_the_end`,
+    // `micro_offset_past_the_file`, `micro_offset_zero`): each is refused with its code.
+
+    #[tokio::test]
+    async fn a_directory_length_past_the_end_of_the_file_is_refused() {
+        let want = Err(Refusal::OutsideFile);
+        let size = (JPEG.len() + mp4().len()) as u64;
+        let past = Layout::Container(vec![primary(0), video(size + 1)]);
+        assert_eq!(judged(&JPEG, &mp4(), past).await, want);
+        let micro = Layout::MicroVideo { offset: size + 1 };
+        assert_eq!(judged(&JPEG, &mp4(), micro).await, want);
+    }
+
+    #[tokio::test]
+    async fn a_length_that_takes_the_whole_file_or_leaves_no_image_is_refused() {
+        let size = (JPEG.len() + mp4().len()) as u64;
+        for length in [size, size - 1, size - 3] {
+            let layout = Layout::Container(vec![primary(0), video(length)]);
+            assert_eq!(
+                judged(&JPEG, &mp4(), layout).await,
+                Err(Refusal::OutsideFile),
+                "length {length}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_offset_that_overlaps_the_image_is_refused_by_the_bytes() {
+        // the claim starts inside the picture (the range fits the file): the image does not end
+        // where the claim says, so the end marker is not there
+        let layout = Layout::MicroVideo {
+            offset: (JPEG.len() + mp4().len()) as u64 - 5,
+        };
+        assert_eq!(judged(&JPEG, &mp4(), layout).await, Err(Refusal::ImageEnd));
+    }
+
+    #[tokio::test]
+    async fn padding_past_the_end_of_the_image_is_refused() {
+        let layout = Layout::Container(vec![
+            primary(JPEG.len() as u64 + 1),
+            video(mp4().len() as u64),
+        ]);
+        assert_eq!(
+            judged(&JPEG, &mp4(), layout).await,
+            Err(Refusal::OutsideFile)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_zero_or_tiny_offset_is_refused_and_a_true_one_is_taken() {
+        assert_eq!(
+            judged(&JPEG, &mp4(), Layout::MicroVideo { offset: 0 }).await,
+            Err(Refusal::Empty)
+        );
+        assert_eq!(
+            judged(&JPEG, &mp4(), Layout::MicroVideo { offset: 7 }).await,
+            Err(Refusal::NoFtyp)
+        );
+        let layout = Layout::MicroVideo {
+            offset: mp4().len() as u64,
+        };
+        assert_eq!(judged(&JPEG, &mp4(), layout).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn a_clip_that_is_not_a_video_container_is_refused_even_at_the_right_place() {
+        let mut free = mp4();
+        free[4..8].copy_from_slice(b"free");
+        let layout = Layout::MicroVideo {
+            offset: free.len() as u64,
+        };
+        assert_eq!(judged(&JPEG, &free, layout).await, Err(Refusal::NoFtyp));
+    }
 }
