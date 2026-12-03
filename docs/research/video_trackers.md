@@ -6,7 +6,7 @@ Registered 2 December 2026 on branch `lane/c14-rv6` (base `ac852e046`), before a
 Decision and each arm's pass or fail against the bars. Per-arm numbers stay in the private bundle (coordinator ruling,
 2 December). Public data only: video set V (`scripts/datasets/manifests/video_set_v.json`) and COCO 2017 val.
 
-Decision: pending (the run has not been scored).
+Decision: pending (stage A scored, owner asked; see Results).
 
 ## Question
 
@@ -74,7 +74,7 @@ The join of tracks to the same actor's stills (RV3's fourth bar) needs the photo
 | Detectors | L-VM part 1's graphs (`pytorch_models/video/manifest.json`, re-exported on 2 December so SCRFD carries the `value_info` fix): YOLO26 small and SCRFD 10G, `fp32` built as FP16 (`network-mode=2`) and the Q/DQ graph built with `network-mode=0` (TensorRT runs Q/DQ layers in INT8 by itself; the engine's own renderer does the same). Object threshold 0.25, face threshold 0.5 (applied in the graph) |
 | Face class | the spike's SCRFD parser writes class 80, so the tracker (`checkClassMatch: 1`) never mixes a face with a person |
 | Batching | one source at a time (K = 1, engine batch 4), so `interval` counts one stream's frames; `nvinfer` counts batches, and the engine's full slots approximate the same |
-| Tracker files | NVIDIA's samples from the image, unchanged (`checkClassMatch: 1` is already their value); the ReID arm replaces the sample's `tltEncodedModel`, `tltModelKey` and `modelEngineFile` with `onnxFile` (NVIDIA's ReIdentificationNet ONNX) and its own engine path, nothing else |
+| Tracker files | NVIDIA's samples from the image, unchanged (`checkClassMatch: 1` is already their value) except NvSORT's `minTrackerConfidence` (see Deviations); the ReID arm replaces the sample's `tltEncodedModel`, `tltModelKey` and `modelEngineFile` with `onnxFile` (NVIDIA's ReIdentificationNet ONNX) and its own engine path, nothing else |
 | Run | `scripts/research/video/trackers_eval.py score` per arm, `coco` for object recall, `rank`, `decide`; `.venv/bin/python -m pytest tests/research_scripts/test_trackers_eval.py` for the helpers |
 
 ## Deviations from the card, and why
@@ -85,8 +85,29 @@ The join of tracks to the same actor's stills (RV3's fourth bar) needs the photo
 - The DV14c proposals are at score 0.5, not 0.3: the SCRFD graph applies the photo engine's face threshold itself.
 - The Q/DQ graphs build at `network-mode=0`, not 1: the engine renderer's reading of the nvinfer page (explicit quantisation needs no
   precision flag and no calibration file), and the INT8 COCO run below differs from FP16, which shows the graph is not the FP16 one.
+- NvSORT's sample file sets `minTrackerConfidence: 0.8216`; with it the tracker writes no object at all (the first NvSORT
+  runs gave zero objects on all 91 clips, exit code 0, nothing logged). One short clip, same spike, key changed only:
+  0.4 and 0.0 emit objects, 0.6 and 0.8 emit none, so the tracker confidence NvSORT carries lies between 0.4 and 0.6 and
+  the sample's value drops every target into shadow tracking, where nothing is reported. The key is listed for NvDCF only
+  in the [nvtracker page](https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html)
+  (DeepStream 9.2, "Configuration Parameters"); the IOU sample has no such key. The NvSORT arms run with it at 0.0, every
+  other key as NVIDIA's sample.
+- The first scoring pooled track numbers across clips, but the dump numbers tracks per clip (196 of 411 numbers of one
+  arm recur in several clips), so purity counted pure tracks of different clips as impure ones. Purity is now keyed by
+  clip and track number.
 - Set V's four film subjects (long, truth in several chunks) are not in the people arms; the 91 phone-class commons clips are.
 
 ## Results
 
-Pending: DV14c round 2 judging, then scoring of arms A, B and C (numbers stay private; this section will state pass or fail per bar).
+Stage A scored 3 December 2026 (numbers stay private; B and C not run yet):
+
+| Arm (face path F; P fails the coverage bar in every tracker) | Purity 0.99 | Coverage 0.90 | Tracks per appearance 2 |
+|---|---|---|---|
+| NvDCF without ReID | fail as counted, see below | pass | pass |
+| NvDCF with ReID | fail | pass | pass |
+| NvSORT (`minTrackerConfidence` 0.0) | fail as counted | fail | pass |
+| IOU | fail | fail | pass |
+
+No arm passes purity as the scorer counts it. A hand check of the 26 impure tracks of NvDCF without ReID (path F) found that
+most of the impure boxes are the judges' naming errors (the same face under two names, non-faces, blurs), not tracker
+merges, so purity on this truth is a noisy lower bound; the card sends the case to the owner. The Decision stays pending.

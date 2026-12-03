@@ -817,6 +817,13 @@ built on NVIDIA's DeepStream 9.2 container and is built locally and never pulled
   may not be made subject to an open source licence. Code adapted from NVIDIA's DeepStream samples
   keeps NVIDIA's notice ("This software contains source code provided by NVIDIA Corporation.") or
   the header of the Apache-2.0 GitHub sources (https://github.com/NVIDIA/DeepStream).
+- **NVIDIA multi-object tracker** (`libnvds_nvmultiobjecttracker.so` of the DeepStream 9.2 image, run by
+  the `nvtracker` element): the video engine tracks faces and people with its NvDCF (without the ReID
+  network) or NvSORT trackers, whichever the run note `docs/research/video_trackers.md` records. The
+  library is part of the DeepStream SDK and falls under the same licences as the bullet above. The
+  tracker configuration files are adapted from NVIDIA's sample files in the image (Apache-2.0, header
+  kept). NVIDIA's ReIdentificationNet (NGC, its own model licence) is not used and not shipped; if a
+  later decision adopts it, its licence is quoted here first.
 - **gRPC C++ (grpc++ 1.51.1) and Protocol Buffers (3.21.12)**, from the Ubuntu 24.04 packages the base
   image carries: Apache-2.0 and BSD-3-Clause.
 - **prometheus-cpp 1.0.2** (https://github.com/jupp0r/prometheus-cpp, MIT) and its web server
