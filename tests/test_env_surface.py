@@ -334,3 +334,40 @@ def test_no_env_var_names_a_project_resource() -> None:
         if re.search(rf'\b{var}\b', path.read_text(encoding='utf-8', errors='replace'))
     )
     assert offenders == []
+
+
+_SMTP_VARS = (
+    'OP_SMTP_HOST',
+    'OP_SMTP_PORT',
+    'OP_SMTP_SECURITY',
+    'OP_SMTP_USERNAME',
+    'OP_SMTP_FROM',
+    'OP_SMTP_PASSWORD_FILE',
+)
+
+
+def test_the_mail_account_is_documented_and_reaches_only_the_services_that_need_it() -> None:
+    """Every ``OP_SMTP_*`` is in ``env.template``; the API gets the account but never the password file, and
+    only the periodic worker (the one that sends) is given it and the mount of its folder."""
+    from tests.compose._helpers import _load_yaml
+
+    tokens = _env_template_tokens()
+    assert set(_SMTP_VARS) <= tokens
+    services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
+
+    def env_of(name: str) -> dict[str, str]:
+        raw = services[name]['environment']
+        return dict(item.split('=', 1) for item in raw)
+
+    for name in ('api-py', 'periodic-worker'):
+        env = env_of(name)
+        for var in _SMTP_VARS[:5]:
+            assert env[var] == f'${{{var}:-}}', (name, var)
+    assert 'OP_SMTP_PASSWORD_FILE' not in env_of('api-py')
+    assert env_of('periodic-worker')['OP_SMTP_PASSWORD_FILE'] == '/run/secrets/op_smtp/password'
+    mounting = sorted(
+        name
+        for name, service in services.items()
+        if any('/run/secrets/op_smtp' in str(v) for v in service.get('volumes') or [])
+    )
+    assert mounting == ['periodic-worker']

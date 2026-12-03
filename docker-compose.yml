@@ -534,6 +534,12 @@ services:
       - OP_TIERS=${OP_TIERS:-}
       # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
       - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
+      # The mail account of share emails (chapter 15). Unset: no email is written or sent.
+      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
+      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
+      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
+      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
+      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -1151,6 +1157,13 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      # The mail account of share emails (chapter 15). The one process that sends: it alone gets the password file.
+      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
+      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
+      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
+      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
+      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
+      - OP_SMTP_PASSWORD_FILE=/run/secrets/op_smtp/password
       # The one-minute video dispatch tick reads each video engine's status.
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
@@ -1163,6 +1176,8 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      # The mail password (secrets/smtp/password), only here: this worker sends the emails.
+      - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       # The one folder it may write in the store: op.periodic.phone_upload_sweep removes what unfinished phone

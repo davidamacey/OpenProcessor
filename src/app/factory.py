@@ -14,6 +14,7 @@ from src.app.lifespan import lifespan
 from src.config import get_settings
 from src.config.accounts import account_settings
 from src.config.faces import FacesDisabledError
+from src.config.smtp import smtp_settings
 from src.core.auth import AccessRules, authenticate, install_account_access
 from src.core.cors import add_cors
 from src.core.db_session import install_database_error_handlers
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
     settings = get_settings()
     account_settings()  # refuses a public bind without OP_PUBLIC_URL before the app serves
+    smtp_settings()  # refuses a half-set mail account before the app serves
 
     application = FastAPI(
         title='OpenProcessor',
