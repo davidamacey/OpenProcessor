@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +12,8 @@ import pytest
 from scripts.bench import (
     _eval_fake_endpoint as fake,
     _eval_understand_data as data,
+    _eval_understand_day as day_mod,
+    identity_references as refs,
     library_eval_understand as lu,
 )
 
@@ -258,12 +261,11 @@ def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
     api = FakeApi({lu.UNDERSTAND: understand})
     ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
     rows = {r['bar']: r for r in lu.row_sentences(ctx, lu.bars_by_name('sentences'))}
-    assert rows['sentences_fully_right']['k'] == 1
-    assert rows['sentences_fully_right']['n'] == 2
-    assert (
-        rows['sentences_fully_right']['verdict'] == 'too_few'
-    )  # 2 sentences is below the 100 of the bar
-    assert rows['sentences_silent_drops']['k'] == 1
+    # 2 sentences is below the 100 of the bar: not measurable, the rate of the servable ones is information
+    assert rows['sentences_fully_right']['verdict'] == 'not_measured'
+    assert rows['sentences_fully_right']['reason'] == 'not measurable: 2 of 100 servable'
+    assert rows['sentences_fully_right']['servable_subset_rate'] == 0.5
+    assert rows['sentences_silent_drops']['silent_drops'] == 1
 
 
 def fold_typed(chips: list[dict[str, Any]]) -> list[str]:
@@ -524,55 +526,16 @@ def test_geotagged_selection_covers_the_wanted_cameras_first_and_is_deterministi
     )
 
 
-def test_a_mismatch_of_the_library_and_the_sets_exits_3() -> None:
-    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': [{'kind': 'person', 'value': 'P1'}]}], [], [])
-    api = FakeApi(
-        {
-            '/library/people': {'people': [], 'next_cursor': None},
-            '/library/albums': {'albums': [], 'next_cursor': None},
-            '/library/keywords': {'keywords': [], 'next_cursor': None},
-            '/library/search/suggest': {'items': []},
-        }
+def test_a_library_lacking_what_the_sets_need_lists_the_sentences_and_is_not_refused() -> None:
+    sets = real_sets()
+    api = live_api({}, set())
+    api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
+        [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
     )
     ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
-    with pytest.raises(SystemExit) as exc:
-        lu.check_preconditions(ctx)
-    assert exc.value.code == 3
-
-
-def test_a_stack_on_another_day_than_the_sets_exits_3() -> None:
-    held_api = {
-        '/library/people': {
-            'people': [
-                {'person_id': 'u1', 'name': 'Anna'},
-                {'person_id': 'u2', 'name': 'Tina Fey'},
-            ],
-            'next_cursor': None,
-        },
-        '/library/albums': {
-            'albums': [{'album_id': 'a', 'title': 'Alps hike'}],
-            'next_cursor': None,
-        },
-        '/library/keywords': {'keywords': [{'name': 'pizza'}], 'next_cursor': None},
-        '/library/search/suggest': lambda q: {
-            'items': [{'kind': 'place', 'label': q}, {'kind': 'camera', 'label': q}]
-        },
-        lu.UNDERSTAND: lambda q, **_: answer(
-            [
-                chip(
-                    'date',
-                    'Mon',
-                    'yesterday',
-                    {'taken_from': '2026-11-28', 'taken_to': '2026-11-28'},
-                )
-            ]
-        ),
-    }
-    sets = data.Sets(VOCAB, [{**EXPECTED, 'chips': []}], [], [])
-    ctx = lu.Ctx(FakeApi(held_api), 'p', None, sets, {})  # type: ignore[arg-type]
-    with pytest.raises(SystemExit) as exc:
-        lu.check_preconditions(ctx)
-    assert exc.value.code == 3
+    lu.check_preconditions(ctx)
+    assert ctx.not_in_library
+    assert set(ctx.not_in_library) <= {r['id'] for r in sets.sentences}
 
 
 # ------------------------------------------------------------------ the sheet and the bars
@@ -595,3 +558,345 @@ def test_every_row_that_scores_has_a_registered_bar_and_the_stubs_are_not_built(
         out = lu.row_not_built(row)
         assert out[0]['verdict'] == 'not_measured'
         assert out[0]['reason'].startswith('not built')
+
+
+# ------------------------------------------------------------------ the project of a build and of a row
+
+
+def test_build_binds_the_one_project_not_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / 'understand_manifest.json').write_text(
+        json.dumps({'photos': [], 'references': {'refused': {}}})
+    )
+    bound: list[Any] = []
+
+    class Recorder:
+        def __init__(self, base_url: str, project: Any, **_: Any) -> None:
+            bound.append(project)
+            raise SystemExit(99)
+
+    monkeypatch.setattr(lu, 'HttpApi', Recorder)
+    with pytest.raises(SystemExit):
+        lu.main(['--build', '--project', 'slug', '--work', str(tmp_path)])
+    assert bound == ['slug']
+
+
+def test_build_refuses_more_than_one_project(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        lu.main(['--build', '--project', 'a', '--project', 'b', '--work', str(tmp_path)])
+    assert exc.value.code == 2
+
+
+def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: lu.Ctx) -> None:
+        raise AssertionError('the understanding library check ran')
+
+    monkeypatch.setattr(lu, 'check_preconditions', refuse)
+    api = FakeApi({})
+    code = lu.main(
+        ['--project', 'xm', '--work', str(tmp_path), '--row', 'languages'],
+        api,
+    )
+    assert code == 8  # truth missing (no languages manifest yet), not a precondition error (3)
+
+
+# ------------------------------------------------------------------ places and cameras as the product serves them
+
+
+def place_item(label: str, key: str) -> dict[str, Any]:
+    return {'kind': 'place', 'label': label, 'filter': {'place': [key]}}
+
+
+def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> FakeApi:
+    def facets(fields: list[str], camera_model: list[str] | None = None, **_: Any) -> Any:
+        shown = [m for m in sorted(models) if camera_model is None or m in camera_model]
+        return {
+            'fields': {'camera_model': [{'value': m, 'label': m, 'count': 1} for m in shown]},
+            'values_total': {'camera_model': len(shown)},
+        }
+
+    return FakeApi(
+        {
+            '/library/people': {'people': [], 'next_cursor': None},
+            '/library/albums': {'albums': [], 'next_cursor': None},
+            '/library/keywords': {'keywords': [], 'next_cursor': None},
+            '/library/search/suggest': lambda q: {'items': suggest.get(q, [])},
+            '/library/facets': facets,
+        }
+    )
+
+
+def test_a_region_is_held_by_the_served_label_name_before_its_country_suffix() -> None:
+    snapshot = {
+        **VOCAB,
+        'places': [
+            {'key': 'admin1:US.CA', 'kind': 'admin1', 'name': 'California'},
+            {'key': 'locality:7', 'kind': 'locality', 'name': 'Paris'},
+        ],
+        'cameras': [],
+    }
+    api = live_api(
+        {
+            'California': [
+                place_item('California, United States', 'admin1:US.CA'),
+                {'kind': 'keyword', 'label': 'California', 'filter': {'keyword': ['California']}},
+            ],
+            'Paris': [place_item('Paris 03 Temple', 'locality:2973189')],
+        },
+        set(),
+    )
+    held = data.live_held(api, snapshot)
+    assert held.places == {('admin1', 'California')}
+
+
+def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
+    snapshot = {**VOCAB, 'places': []}
+    api = live_api({}, {'iPhone 14 Pro', 'X-T3 II'})
+    held = data.live_held(api, snapshot)
+    assert held.cameras == {('Apple', 'iPhone 14 Pro')}
+
+
+def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None:
+    region = chip(
+        'place',
+        'California, United States',
+        'California',
+        {'place': ['admin1:US.CA']},
+        'place:admin1:US.CA',
+    )
+    assert lu.served_keys(answer([region]), names()) == [('place', 'california')]
+
+
+# ------------------------------------------------------------------ the stack's day
+
+
+def date_row(text: str, span: str) -> dict[str, Any]:
+    return {'id': 'D', 'text': text, 'chips': [{'kind': 'date', 'value': span}], 'words': []}
+
+
+def test_a_relative_date_span_is_read_at_the_stacks_day() -> None:
+    vocab = real_sets().vocabulary  # library day 2026-07-15
+    rows = [
+        date_row('photos from yesterday', '2026-07-14..2026-07-14'),
+        date_row('photos from 2 days ago', '2026-07-13..2026-07-13'),
+        date_row('cats taken last winter', '2025-12-01..2026-02-28'),
+        date_row('photos from June 2018', '2018-06-01..2018-06-30'),
+    ]
+    got, report = day_mod.rebase_rows(rows, vocab, dt.date(2026, 12, 3))
+    assert [r['chips'][0]['value'] for r in got] == [
+        '2026-12-02..2026-12-02',
+        '2026-12-01..2026-12-01',
+        '2025-12-01..2026-02-28',
+        '2018-06-01..2018-06-30',
+    ]
+    assert report == {'date_spans_moved': 4, 'date_spans_kept_as_written': 0}
+
+
+def test_a_span_the_date_rules_do_not_produce_is_kept_and_counted() -> None:
+    vocab = real_sets().vocabulary
+    got, report = day_mod.rebase_rows(
+        [date_row('photos from yesterday', '1999-01-01..1999-01-01')], vocab, dt.date(2026, 12, 3)
+    )
+    assert got[0]['chips'][0]['value'] == '1999-01-01..1999-01-01'
+    assert report == {'date_spans_moved': 0, 'date_spans_kept_as_written': 1}
+
+
+def test_the_stacks_day_is_the_day_after_its_yesterday() -> None:
+    yesterday = chip(
+        'date', '2 Dec 2026', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'}
+    )
+    assert day_mod.stack_day([yesterday]) == dt.date(2026, 12, 3)
+    assert day_mod.stack_day([]) is None
+
+
+def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing() -> None:
+    api = live_api({}, set())
+    api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
+        [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
+    )
+    sets = data.Sets(
+        real_sets().vocabulary, [date_row('yesterday', '2026-07-14..2026-07-14')], [], []
+    )
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    lu.check_preconditions(ctx)
+    assert ctx.sets.sentences[0]['chips'][0]['value'] == '2026-12-02..2026-12-02'
+    assert ctx.day == {
+        'library_day': '2026-07-15',
+        'stack_day': '2026-12-03',
+        'date_spans_moved': 1,
+        'date_spans_kept_as_written': 0,
+    }
+
+
+def test_pinning_the_day_leaves_questions_without_expected_chips_alone() -> None:
+    api = FakeApi(
+        {
+            lu.UNDERSTAND: lambda q, **_: answer(
+                [
+                    chip(
+                        'date',
+                        'x',
+                        'yesterday',
+                        {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'},
+                    )
+                ]
+            )
+        }
+    )
+    sets = real_sets()
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    lu.pin_day(ctx)
+    assert ctx.sets.questions == sets.questions
+    assert ctx.day['stack_day'] == '2026-12-03'
+
+
+# ------------------------------------------------------------------ what the library cannot serve
+
+
+def test_a_sentence_needing_an_entry_the_library_lacks_is_listed_not_refused() -> None:
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    gone = next(
+        p['name']
+        for p in sets.vocabulary['people']
+        if any(
+            c['kind'] == 'person'
+            and {p['id']: p['name'] for p in sets.vocabulary['people']}[c['value']] == p['name']
+            for r in sets.sentences
+            for c in r['chips']
+        )
+    )
+    held.people.discard(gone)
+    listed = data.rows_not_in_library(sets.vocabulary, held, sets.sentences)
+    assert listed
+    assert all(gone in missing['people'] for missing in listed.values())
+    assert (
+        data.rows_not_in_library(sets.vocabulary, held_of_snapshot(sets.vocabulary), sets.sentences)
+        == {}
+    )
+
+
+def sentences_ctx(work: Path, servable: int, not_in_library: int) -> lu.Ctx:
+    rows = [{**EXPECTED, 'id': f'S{n}'} for n in range(servable + not_in_library)]
+    api = FakeApi({lu.UNDERSTAND: lambda q, **_: answer([ANNA, ITALY, JUNE], 'pizza')})
+    ctx = lu.Ctx(api, 'p', work, data.Sets(VOCAB, rows, [], []), {}, names=names())
+    ctx.not_in_library = {
+        f'S{servable + n}': {'people': ['Tina Fey']} for n in range(not_in_library)
+    }
+    return ctx
+
+
+def test_fewer_servable_sentences_than_the_floor_are_not_measurable(tmp_path: Path) -> None:
+    out = lu.row_sentences(
+        sentences_ctx(tmp_path, servable=99, not_in_library=1), lu.bars_by_name('sentences')
+    )
+    first, silent, back = out
+    assert lu.SENTENCES_FLOOR == 100
+    assert first['verdict'] == 'not_measured'
+    assert first['reason'] == 'not measurable: 99 of 100 servable'
+    assert first['servable_subset_rate'] == 1.0
+    assert first['fully_right_if_those_count_as_wrong'] == 0.99
+    assert first['not_in_library'] == {'S99': {'people': ['Tina Fey']}}
+    assert silent['verdict'] == 'not_measured'
+    assert back['verdict'] != 'not_measured'  # the chips tested are enough on their own bar
+
+
+def test_the_floor_of_servable_sentences_is_scored_against_the_unchanged_bar(
+    tmp_path: Path,
+) -> None:
+    first = lu.row_sentences(
+        sentences_ctx(tmp_path, servable=100, not_in_library=0), lu.bars_by_name('sentences')
+    )[0]
+    assert first['verdict'] == 'pass'
+    assert first['n'] == 100
+    assert first['servable'] == 100
+
+
+def test_the_sentence_bars_keep_the_sample_floor_of_the_card() -> None:
+    assert {b.min_photos for b in lu.ROW_BARS['sentences'][:2]} == {100}
+
+
+def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_left_out(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lu.print_row(
+        {
+            'bar': 'sentences_fully_right', 'verdict': 'not_measured',
+            'reason': 'not measurable: 67 of 100 servable', 'sentences_in_the_sets': 100,
+            'servable': 67, 'servable_subset_rate': 0.64, 'fully_right_if_those_count_as_wrong': 0.43,
+            'not_in_library': {'S2': {'people': ['Tina Fey']}},
+            'library_names_that_are_words_of_the_texts': {}, 'right_after_one_pick': 0, 'wrong': [],
+        }
+    )  # fmt: skip
+    out = capsys.readouterr().out
+    assert 'not measurable: 67 of 100 servable' in out
+    assert '"servable_subset_rate": 0.64' in out
+    assert '"S2": {"people": ["Tina Fey"]}' in out
+
+
+# ------------------------------------------------------------------ naming people from curated references
+
+
+def reference_manifest(refused: dict[str, str]) -> dict[str, Any]:
+    box = [0.1, 0.1, 0.3, 0.3]
+    photos = [
+        {'file': f'{who}{n}.jpg', 'identity': who, 'image_id': f'{who}{n}', 'main_box': box}
+        for who in ('Anna', 'Bob')
+        for n in range(3)
+    ]
+    return {
+        'person_names': {'Anna': 'Anna', 'Bob': 'Bob'},
+        'photos': photos,
+        'references': {'file': 'refs.json', 'sha256': 'x', 'refused': refused},
+    }
+
+
+def photo_routes() -> dict[str, Any]:
+    routes: dict[str, Any] = {
+        f'/library/photos/{who}{n}': {
+            'faces': [{'box': [0.1, 0.1, 0.3, 0.3], 'person_id': f'p{who}'}]
+        }
+        for who in ('Anna', 'Bob')
+        for n in range(3)
+    }
+    routes |= {
+        f'/library/people/p{who}': {'name': 'unnamed', 'revision': 1} for who in ('Anna', 'Bob')
+    }
+    return routes
+
+
+def test_naming_refuses_a_manifest_not_made_from_curated_references() -> None:
+    manifest = reference_manifest({})
+    del manifest['references']
+    with pytest.raises(refs.ReferencesError):
+        data.name_persons(FakeApi(photo_routes()), manifest)
+
+
+def test_an_identity_the_references_refused_is_listed_and_never_named() -> None:
+    api = FakeApi(photo_routes())
+    report = data.name_persons(api, reference_manifest({'Bob': 'no verified reference for Bob'}))
+    assert report['not_in_library'] == {'Bob': 'no verified reference for Bob'}
+    assert report['named'] == 1
+    assert [path for path, _ in api.calls if path == '/library/people/pAnna'] != []
+    assert not any('pBob' in path or 'Bob' in path for path, _ in api.calls)
+
+
+def test_prepare_needs_the_curated_references() -> None:
+    with pytest.raises(SystemExit) as exc:
+        lu.main(
+            ['--prepare', '--work', 'w', '--commons', 'c', '--utility', 'u', '--fill', 'f',
+             '--fill-annotations', 'a', '--geotagged', 'g']
+        )  # fmt: skip
+    assert exc.value.code == 2
+
+
+def test_build_refuses_a_manifest_without_the_references_stamp_before_any_ingest(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps({'photos': []}))
+    api = FakeApi({})
+    assert lu.main(['--build', '--project', 'p', '--work', str(tmp_path)], api) == 8
+    assert api.calls == []

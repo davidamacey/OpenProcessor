@@ -159,6 +159,22 @@ def _chip_needs(snapshot: Mapping[str, Any]) -> dict[str, tuple[str, Callable[[A
     }
 
 
+def rows_not_in_library(
+    snapshot: Mapping[str, Any], held: Held, rows: Sequence[Mapping[str, Any]]
+) -> dict[str, dict[str, list[Any]]]:
+    """The rows whose expected parse or text needs an entry the library does not hold, by row id, with the
+    missing entries by kind. The product cannot serve a chip for what the library lacks (a person its grouping
+    made no person for, a place the gazetteer names otherwise), so such a row cannot be scored against it."""
+    out: dict[str, dict[str, list[Any]]] = {}
+    for row in rows:
+        missing = compare_vocabulary(snapshot, held, Sets(dict(snapshot), [dict(row)], [], []))[
+            'missing_required'
+        ]
+        if any(missing.values()):
+            out[row['id']] = {k: v for k, v in missing.items() if v}
+    return out
+
+
 def required_entries(snapshot: Mapping[str, Any], sets: Sets) -> dict[str, set[Any]]:
     """What the held-out sets need from the library: entries an expected parse names, and entries whose name is
     a word run of a text (a text that holds a name the library lacks would parse differently)."""
@@ -501,15 +517,28 @@ def write_library(
 def name_persons(api: Any, manifest: dict[str, Any]) -> dict[str, Any]:
     """Give each identity's person its name from ``person_names`` (``PATCH {L}/people/{id}``).
 
-    The person of an identity is the one its main faces vote for (``main_face_person`` of the exclusion kit). An
-    identity with no person is listed in ``not_grouped``; two identities that land on one person are listed in
-    ``clashes`` and the later name is not written. A person that already has the name is left alone.
+    An identity's face is its curated reference (``identity_references``), never the face nearest the centre of a
+    crowd photo: the manifest must carry the references stamp, and an identity the references refused (no verified
+    reference, or none of its photos shows it) is listed in ``not_in_library`` and never named. The person of an
+    identity is the one its reference faces vote for (``main_face_person`` of the exclusion kit), not the person in
+    the most photos: that would name a co-subject. An identity with no person is listed in ``not_grouped``; two
+    identities that land on one person are listed in ``clashes`` and the later name is not written. A person that
+    already has the name is left alone.
     """
+    from scripts.bench import identity_references as refs
     from scripts.bench.library_eval_exclusion import main_face_person
 
+    refused = refs.require_stamp(manifest)
     named: dict[str, str] = {}
-    report: dict[str, Any] = {'named': 0, 'not_grouped': [], 'clashes': []}
+    report: dict[str, Any] = {
+        'named': 0,
+        'not_in_library': refused,
+        'not_grouped': [],
+        'clashes': [],
+    }
     for identity, name in sorted(manifest['person_names'].items()):
+        if identity in refused:
+            continue
         faces = [
             p for p in manifest['photos'] if p.get('identity') == identity and p.get('image_id')
         ]
@@ -559,9 +588,25 @@ def make_keywords(api: Any, manifest: dict[str, Any]) -> int:
     return len(manifest['keywords'])
 
 
+def place_name(label: str, place_key: str | None) -> str:
+    """The name a served place label gives. A first-level region is served as ``<name>, <country>``
+    (``understand._places`` and the suggestions), so its name is the label without the country; a town or a
+    country is served by its name."""
+    if place_key and place_key.startswith('admin1:') and ', ' in label:
+        return label.rsplit(', ', 1)[0]
+    return label
+
+
+def served_place_key(item: Mapping[str, Any]) -> str | None:
+    """The ``place`` filter value of a suggestion or a chip (the place's key), when it has one."""
+    places = (item.get('filter') or {}).get('place') or []
+    return places[0] if places else None
+
+
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     """What the running library serves of the snapshot's names, by the product's own routes: the named people,
-    the albums, the keywords and, by search suggestion, the places and cameras (by name, as typed)."""
+    the albums, the keywords, the places by their served name (``place_name``: the product's ids are its own, the
+    snapshot's are RQ1's) and the cameras by the ``camera_model`` facet filtered to the model."""
     from scripts.bench._eval_api import paged
 
     held = Held(
@@ -574,10 +619,16 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     )
     for place in snapshot['places']:
         items = api.get('/library/search/suggest', q=place['name'])['items']
-        if any(i['kind'] == 'place' and fold(i['label']) == fold(place['name']) for i in items):
+        if any(
+            i['kind'] == 'place'
+            and fold(place_name(i['label'], served_place_key(i))) == fold(place['name'])
+            for i in items
+        ):
             held.places.add((place['kind'], place['name']))
     for cam in snapshot['cameras']:
-        items = api.get('/library/search/suggest', q=cam['model'])['items']
-        if any(i['kind'] == 'camera' and fold(cam['model']) in fold(i['label']) for i in items):
+        served = api.get(
+            '/library/facets', fields=['camera_model'], camera_model=[cam['model']], limit=1
+        )
+        if any(fold(v['value']) == fold(cam['model']) for v in served['fields']['camera_model']):
             held.cameras.add((cam['make'], cam['model']))
     return held

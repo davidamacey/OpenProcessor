@@ -16,10 +16,12 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # the rows of the gate (section 5 of the chapter file)
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
-        --row sentences|grounding|questions|privacy|lookup|recall|languages|keep_out_union|pets|all
+        --row sentences|grounding|questions|privacy|lookup|recall|keep_out_union|pets|all
+    # rows languages and event_meanings have a library of their own and are chosen by name only (below)
 
     # row event_meanings (RQ7's adopted event cuts replayed on the product), one library and one --work per encoder;
-    # it has its own project and is chosen by name only: --row all never runs it
+    # it has its own project and is chosen by name only: --row all never runs it. Row languages is the same
+    # (the XM3600 library of --build-languages; it needs only languages_manifest.json in --work)
     .venv/bin/python scripts/bench/library_eval_understand.py --build-event-groups --project <slug> --work <dir> \\
         --events-root <folder of the Commons event photos> --events-groups <groups.json> --events-truth <event_truth.json> \\
         --ingest-root <path of --work seen by the API>
@@ -29,8 +31,8 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
     python -I scripts/bench/library_eval_understand.py --walk-sheet --out <file.csv>
 
 Every bar is in ``ROW_BARS``, written before anything is scored (``--bars`` prints them). A run first checks
-the vocabulary RQ1's sets were written against and the stack's day against the sets' library day (exit 3 on a
-mismatch). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
+the vocabulary RQ1's sets were written against (exit 3 on a mismatch) and reads the sets' expected date spans at
+the day the stack serves (the product has no way to pin "now"; ``_eval_understand_day``). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
 or a recorder that cannot be trusted.
 
 Chips are compared by kind and value, by name (RQ1's ids are not the library's): a person, place, album or meaning
@@ -51,9 +53,9 @@ import statistics
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +67,9 @@ from scripts.bench import (
     _eval_fake_endpoint as fake,
     _eval_languages as languages,
     _eval_understand_data as data,
+    _eval_understand_day as day_pin,
     _eval_wire_ch9 as wire,
+    identity_references as refs,
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
@@ -110,13 +114,16 @@ ROWS = (
     'keep_out_union',
     'pets',
 )
-OWN_PROJECT_ROWS = frozenset({'event_meanings'})
-"""Rows with a library of their own: they read no ``understand_manifest.json``, run no precondition check
-of the understanding library and are chosen by name only."""
+OWN_PROJECT_ROWS = frozenset({'event_meanings', 'languages'})
+"""Rows with a library of their own (``event_meanings``, the XM3600 ``languages``): they read no
+``understand_manifest.json``, run no precondition check of the understanding library and are chosen by name only."""
 STUB_ROWS = {
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
 }
+SENTENCES_FLOOR = 100
+"""The sample the sentence bars are written for: the 100 held-out sentences. A library that can serve fewer
+leaves the two bars not measurable; the floor is part of the bar and is never lowered."""
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
@@ -134,8 +141,8 @@ CONTROL_QUESTION = 'xyzzy plugh quux'
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
     'sentences': (
-        Bar('sentences_fully_right', 0.90, 0.0, 'lower', 100),
-        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', 100),
+        Bar('sentences_fully_right', 0.90, 0.0, 'lower', SENTENCES_FLOOR),
+        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', SENTENCES_FLOOR),
         Bar('sentences_drop_gives_words_back', 0.0, 1.0, 'upper', 50),
     ),
     'grounding': (Bar('grounding_photos_outside_the_filter', 0.0, 1.0, 'upper', 100),),
@@ -214,7 +221,9 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
             )
         elif kind == 'person' and f.get('person_any'):
             members.append(fold(chip['label']))
-        elif kind in ('person', 'place', 'album', 'meaning'):
+        elif kind == 'place':
+            keys.append((kind, fold(data.place_name(chip['label'], data.served_place_key(chip)))))
+        elif kind in ('person', 'album', 'meaning'):
             keys.append((kind, fold(chip['label'])))
         elif kind == 'keyword':
             keys.append(('keyword', fold(f['keyword'][0].rsplit('/', 1)[-1])))
@@ -413,30 +422,30 @@ class Ctx:
     languages_captions: Path | None = None
     languages_sample: int = languages.DEFAULT_SAMPLE
     names: Matcher = field(default_factory=Matcher)
+    day: dict[str, Any] = field(default_factory=dict)
+    not_in_library: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    extra_held: dict[str, int] = field(default_factory=dict)
 
     @property
     def vocab(self) -> dict[str, Any]:
         return self.sets.vocabulary
 
 
-def mismatch(message: str) -> None:
+def mismatch(message: str) -> NoReturn:
     print(message, file=sys.stderr)
     raise SystemExit(EXIT_TOO_FEW)
 
 
 def check_preconditions(ctx: Ctx) -> None:
-    """The sets and the library must agree before a sentence is scored: the vocabulary (by need) and the day."""
-    check = data.compare_vocabulary(ctx.vocab, data.live_held(ctx.api, ctx.vocab), ctx.sets)
-    if not check['ok']:
-        mismatch(f'the sets were written against another library: {json.dumps(check)}')
-    yesterday = fetch_understood(ctx.api, 'yesterday')['chips']
-    day = data_day(ctx.vocab['library_day'], 1)
-    if not any(
-        c['kind'] == 'date' and (c['filter'].get('taken_from') or '')[:10] == day for c in yesterday
-    ):
-        mismatch(
-            f"the stack's day is not the sets' library day {ctx.vocab['library_day']}: 'yesterday' is not {day}"
-        )
+    """What the library holds against what the sets need (a sentence needing an entry the library lacks is left
+    out of the bar and listed, not refused), and the day of the stack."""
+    held = data.live_held(ctx.api, ctx.vocab)
+    ctx.not_in_library = data.rows_not_in_library(ctx.vocab, held, ctx.sets.sentences)
+    ctx.extra_held = {
+        k: len(v)
+        for k, v in data.compare_vocabulary(ctx.vocab, held, ctx.sets)['extra_in_text'].items()
+    }
+    pin_day(ctx)
     ctx.names.make_of = {fold(c['model']): fold(c['make']) for c in ctx.vocab['cameras']}
     ctx.names.person = {
         p['person_id']: p['name'] for p in paged(ctx.api, '/library/people', 'people', named=True)
@@ -446,10 +455,19 @@ def check_preconditions(ctx: Ctx) -> None:
     }
 
 
-def data_day(library_day: str, days_before: int) -> str:
-    from datetime import date, timedelta
-
-    return str(date.fromisoformat(library_day) - timedelta(days=days_before))
+def pin_day(ctx: Ctx) -> None:
+    """Read the sentences' expected date spans at the day the stack serves (the product has no way to pin "now").
+    The questions carry no expected chips here (their parses are L-Q2's own file), so they are left as they are."""
+    day = day_pin.stack_day(fetch_understood(ctx.api, 'yesterday')['chips'])
+    if day is None:
+        mismatch("the stack served no date for 'yesterday': the day of the library cannot be read")
+    sentences, moved = day_pin.rebase_rows(ctx.sets.sentences, ctx.vocab, day)
+    ctx.sets = replace(ctx.sets, sentences=sentences)
+    ctx.day = {
+        'library_day': ctx.vocab['library_day'],
+        'stack_day': day.isoformat(),
+        **moved,
+    }
 
 
 def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
@@ -457,7 +475,8 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     right = silent = picked = 0
     back_failed = chips_tested = 0
     wrong: list[str] = []
-    for row in ctx.sets.sentences:
+    kept = [r for r in ctx.sets.sentences if r['id'] not in ctx.not_in_library]
+    for row in kept:
         got = fetch_understood(ctx.api, row['text'])
         if same_parse(row, got, ctx.vocab, ctx.names):
             right += 1
@@ -476,20 +495,30 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         silent += silent_drop(row['text'], row, got, little)
         chips_tested += len(got['chips'])
         back_failed += len(drop_failures(ctx.api, row['text'], got, little))
-    n = len(ctx.sets.sentences)
+    n = len(kept)
     low, high = wilson(right, n)
+    info = {
+        'sentences_in_the_sets': len(ctx.sets.sentences),
+        'servable': n,
+        'not_in_library': ctx.not_in_library,
+        'servable_subset_rate': right / n if n else None,
+        'fully_right_if_those_count_as_wrong': right / len(ctx.sets.sentences),
+        'library_names_that_are_words_of_the_texts': ctx.extra_held,
+        'right_after_one_pick': picked,
+        'wrong': wrong[:30],
+    }
+    words_back = score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested)
+    if n < SENTENCES_FLOOR:
+        reason = f'not measurable: {n} of {SENTENCES_FLOOR} servable'
+        return [
+            {**not_measured(bars, 'sentences_fully_right', reason), **info},
+            {**not_measured(bars, 'sentences_silent_drops', reason), 'silent_drops': silent},
+            words_back,
+        ]
     return [
-        score(
-            bars,
-            'sentences_fully_right',
-            right,
-            n,
-            wilson95=[low, high],
-            right_after_one_pick=picked,
-            wrong=wrong[:30],
-        ),
+        score(bars, 'sentences_fully_right', right, n, wilson95=[low, high], **info),
         score(bars, 'sentences_silent_drops', silent, n),
-        score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested),
+        words_back,
     ]
 
 
@@ -914,6 +943,18 @@ def bars_by_name(row: str) -> dict[str, Bar]:
     return {b.name: b for b in bars or ()}
 
 
+SENTENCES_INFO = (
+    'sentences_in_the_sets',
+    'servable',
+    'servable_subset_rate',
+    'fully_right_if_those_count_as_wrong',
+    'not_in_library',
+    'library_names_that_are_words_of_the_texts',
+    'right_after_one_pick',
+    'wrong',
+)
+
+
 def print_row(row: dict[str, Any]) -> None:
     if row['verdict'] == 'not_measured':
         print(f'{row["bar"]}: not measured ({row["reason"]})')
@@ -926,6 +967,9 @@ def print_row(row: dict[str, Any]) -> None:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f})'
         )
+    if 'not_in_library' in row:
+        info = {k: row[k] for k in SENTENCES_INFO}
+        print(json.dumps(info, ensure_ascii=False))
 
 
 def rows_chosen(requested: Sequence[str]) -> list[str]:
@@ -957,6 +1001,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
         )  # fmt: skip
         if uses_understanding:
             check_preconditions(ctx)
+            print(json.dumps({'project': project, 'day': ctx.day}))
         for name in chosen:
             rows = (
                 row_not_built(name)
@@ -987,7 +1032,14 @@ def prepare_library(args: argparse.Namespace) -> int:
     sets = data.load_sets(vocabulary=args.vocabulary)
     faces = args.faces or args.commons / 'commons_faces.npz'
     eligibility = identity_eligibility(faces)
-    boxes = {r['file']: r['main_box'] for r in photo_records(faces)}
+    try:
+        curated = refs.load(args.references)
+    except refs.ReferencesError as bad:
+        print(str(bad), file=sys.stderr)
+        return EXIT_PRECONDITION
+    boxes, refused = refs.boxes_by_references(
+        faces, [{**r, 'path': r['file']} for r in photo_records(faces)], curated
+    )
     fill = mem.fill_paths(args.fill, args.fill_annotations, args.seed)
     rows = mem.read_labels(args.commons / 'labels.jsonl')
     plan, _ = mem.plan_library(
@@ -1015,9 +1067,15 @@ def prepare_library(args: argparse.Namespace) -> int:
             commons_root=args.commons, commons_rows=rows, eligibility=eligibility, main_boxes=boxes,
             meaning_names=_meaning_names(), taken=mem.taken, write_tags=exif.set_tags, seed=args.seed,
         )  # fmt: skip
+    refs.stamp(manifest, args.references, refused)
+    (args.work / 'understand_manifest.json').write_text(json.dumps(manifest))
     print(
         json.dumps(
-            {'photos': len(manifest['photos']), 'vocabulary_check': manifest['vocabulary_check']}
+            {
+                'photos': len(manifest['photos']),
+                'identities_refused': refused,
+                'vocabulary_check': manifest['vocabulary_check'],
+            }
         )
     )
     return 0 if manifest['vocabulary_check']['ok'] else mismatch_code()
@@ -1045,8 +1103,16 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     when it exists, is ingested too, as photos of kind ``lookup``."""
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
+    try:
+        refs.require_stamp(manifest)
+    except refs.ReferencesError as bad:
+        print(str(bad), file=sys.stderr)
+        return EXIT_PRECONDITION
     client = api or HttpApi(
-        args.api, args.project, timeout=args.timeout, headers=api_auth.headers_for(args.api, args)
+        args.api,
+        args.project[0],
+        timeout=args.timeout,
+        headers=api_auth.headers_for(args.api, args),
     )
     known = {p['file'] for p in manifest['photos']}
     for extra in (
@@ -1161,6 +1227,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='the stored face extraction (default: <commons>/commons_faces.npz)',
     )
+    ap.add_argument(
+        '--references',
+        type=Path,
+        help='--prepare: the curated identity_references.json (identity_references_review.py)',
+    )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
@@ -1233,14 +1304,21 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         ap.error('--work is required')
     if args.prepare:
         if not (
-            args.commons and args.utility and args.fill and args.fill_annotations and args.geotagged
+            args.commons
+            and args.utility
+            and args.fill
+            and args.fill_annotations
+            and args.geotagged
+            and args.references
         ):
             ap.error(
-                '--prepare needs --commons, --utility, --fill, --fill-annotations and --geotagged'
+                '--prepare needs --commons, --utility, --fill, --fill-annotations, --geotagged and --references'
             )
         return prepare_library(args)
     if not args.project:
         ap.error('--build and the rows need --project')
+    if (args.build or args.build_languages or args.build_event_groups) and len(args.project) != 1:
+        ap.error('the builds take exactly one --project')
     if args.build_languages:
         return build_languages_library(args, api)
     if args.build_event_groups:
