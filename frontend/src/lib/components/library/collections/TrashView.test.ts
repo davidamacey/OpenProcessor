@@ -64,4 +64,22 @@ describe('TrashView', () => {
       'Show more photos',
     );
   });
+
+  it('an empty tab keeps Empty trash and the retention sentence while other tabs hold items, and its link says where it goes', async () => {
+    listTrash.mockResolvedValue(page());
+    const el = mountUi(TrashView);
+    await settle();
+    expect(el.querySelector('[data-testid="empty-trash"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="trash-select-all"]')).toBeNull();
+    expect(el.textContent).toContain('erased 30 days after it was trashed');
+    const link = el.querySelector('[data-testid="empty-state"] a')!;
+    expect(link.textContent!.trim()).toBe('Back to the library');
+  });
+
+  it('a trash with nothing in any tab offers no Empty trash', async () => {
+    listTrash.mockResolvedValue(page({ n_videos: 0, n_tracks: 0 }));
+    const el = mountUi(TrashView);
+    await settle();
+    expect(el.querySelector('[data-testid="empty-trash"]')).toBeNull();
+  });
 });

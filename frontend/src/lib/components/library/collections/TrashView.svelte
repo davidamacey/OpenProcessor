@@ -172,6 +172,8 @@
       : (parts[0] ?? 'nothing');
   }
 
+  /** Something waits in some tab, so emptying the trash still means something on an empty one. */
+  const waiting = $derived(nPhotos + nVideos + nTracks > 0);
   const shown = $derived(kind === 'photo' ? photos.length : media.length);
   const tabs = $derived([
     { id: 'photo', label: 'Photos', icon: 'library' as const, count: nPhotos },
@@ -229,8 +231,8 @@
     title="Trash"
     describing={status === 'loading'}
     describingLines={2}
-    description={status === 'ready' && shown > 0
-      ? `${pluralTotal(total, totalCapped, NOUN[kind])}. Everything in the trash is erased ${plural(retentionDays, 'day')} after it was trashed.`
+    description={status === 'ready' && waiting
+      ? `${shown > 0 ? `${pluralTotal(total, totalCapped, NOUN[kind])}. ` : ''}Everything in the trash is erased ${plural(retentionDays, 'day')} after it was trashed.`
       : undefined}
   >
     {#snippet actions()}
@@ -258,15 +260,17 @@
           title="Clear the selection"
           onclick={() => selected.clear()}
         />
-      {:else if status === 'ready' && shown > 0}
-        <Button
-          icon="circle-check"
-          title="Select every row shown"
-          data-testid="trash-select-all"
-          onclick={selectAll}
-        >
-          Select all
-        </Button>
+      {:else if status === 'ready' && waiting}
+        {#if shown > 0}
+          <Button
+            icon="circle-check"
+            title="Select every row shown"
+            data-testid="trash-select-all"
+            onclick={selectAll}
+          >
+            Select all
+          </Button>
+        {/if}
         <Button
           variant="danger"
           icon="trash"
@@ -336,7 +340,7 @@
     >
       {#snippet action()}
         <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-          Go to Photos
+          Back to the library
         </a>
       {/snippet}
     </EmptyState>
