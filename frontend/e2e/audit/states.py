@@ -41,6 +41,7 @@ import prints_views
 import project_views
 import recipient_views
 import running_views
+import share_link_views
 import sharing_views
 import stacks_views
 import things_views
@@ -1351,6 +1352,7 @@ def all_views() -> list[View]:
         + locked_views.build()
         + videos_list_views.build()
         + account_views.build()
+        + share_link_views.build()
     )
 
 

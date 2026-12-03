@@ -102,6 +102,9 @@ export class ApiError extends Error {
   /** The API's request id (the `X-Request-ID` header, else the body's `request_id`), for
    *  tracing a failure in the server log. */
   requestId: string | null;
+  /** The served `Retry-After` in whole seconds (a lock or a rate limit says how long it lasts);
+   *  null when the answer carried none. Set by the HTTP core, which reads the header. */
+  retryAfterSeconds: number | null = null;
   constructor(
     status: number,
     url: string,

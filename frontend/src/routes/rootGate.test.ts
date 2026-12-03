@@ -25,7 +25,7 @@ describe('root load', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it.each(['/login', '/setup/abc123'])(
+  it.each(['/login', '/setup/abc123', '/s', '/s/l/c4d9e2b7', '/s/portugal-2019'])(
     'renders %s with no session read and no project list',
     async (path) => {
       const data = await load(at(path));
@@ -36,6 +36,15 @@ describe('root load', () => {
         signedOut: false,
         projectsError: null,
       });
+    },
+  );
+
+  it.each(['/shared', '/shared/albums/x', '/settings'])(
+    'keeps %s behind the sign-in gate (only /s is public by its prefix)',
+    async (path) => {
+      calls.getSession.mockResolvedValue(SESSION);
+      await load(at(path));
+      expect(calls.getSession).toHaveBeenCalledTimes(1);
     },
   );
 
