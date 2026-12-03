@@ -114632,7 +114632,7 @@
     },
     "/curation/projects/{project}/library/photos/{image_id}/motion/playback": {
       "get": {
-        "description": "How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url\nis the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.\n404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip.",
+        "description": "How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url\nis the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.\nThe facts of the clip were stored when it became a member, so nothing is read from the file here.\n404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip.",
         "operationId": "get_motion_playback_curation_projects__project__library_photos__image_id__motion_playback_get",
         "parameters": [
           {
@@ -114717,6 +114717,67 @@
           }
         },
         "summary": "Get Motion Playback",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      },
+      "post": {
+        "description": "Start the preparation of a copy of a Live or motion photo's clip (`remux` or `transcode`), or join the\none that is running (a repeat starts nothing new). The copy is served by the video routes under the still's id\nand counts against the cache bound like a video's. A mode the rules refuse answers the `none` plan and starts\nnothing. 404 as for the GET.",
+        "operationId": "post_motion_playback_curation_projects__project__library_photos__image_id__motion_playback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MotionPlayback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Motion Playback",
         "tags": [
           "Curation",
           "Library video analysis"

@@ -11,6 +11,7 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 - ``POST {L}/videos/{image_id}/clip``         ``VideoClipRequest`` in, ``JobRefWire`` out (202)
 - ``GET  {L}/videos/{image_id}/clip``         ``VideoClipState``
 - ``GET  {L}/photos/{image_id}/motion/playback``  ``MotionPlayback``: how to play a Live or motion photo's clip
+- ``POST {L}/photos/{image_id}/motion/playback``  ``PlaybackRequest`` in, ``MotionPlayback`` out: start its copy
 
 Thin adapters over services; every route needs a library project (409 ``project_not_library``)
 and checks the locked folder where it resolves the video (``INTERFACE.md`` fact 19).
@@ -35,7 +36,7 @@ from src.routers.curation._search_params import (
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import LibrarySelection
-from src.schemas.curation.library_video import MotionPlayback, PlaybackQuery
+from src.schemas.curation.library_video import MotionPlayback, PlaybackQuery, PlaybackRequest
 from src.schemas.curation.library_video_analysis import VideoMoments, VideoPeople
 from src.services.library import search
 from src.services.library.scope import require_library
@@ -129,8 +130,23 @@ async def get_motion_playback(
 ) -> MotionPlayback:
     """How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url
     is the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.
+    The facts of the clip were stored when it became a member, so nothing is read from the file here.
     404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip."""
     return await motion_play.plan(async_session_factory(), current_project_id(), image_id, query)
+
+
+@router.post(
+    '/library/photos/{image_id}/motion/playback',
+    response_model=MotionPlayback,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def post_motion_playback(image_id: str, body: PlaybackRequest) -> MotionPlayback:
+    """Start the preparation of a copy of a Live or motion photo's clip (`remux` or `transcode`), or join the
+    one that is running (a repeat starts nothing new). The copy is served by the video routes under the still's id
+    and counts against the cache bound like a video's. A mode the rules refuse answers the `none` plan and starts
+    nothing. 404 as for the GET."""
+    return await motion_play.prepare(async_session_factory(), current_project_id(), image_id, body)
 
 
 @router.get(

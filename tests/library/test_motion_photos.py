@@ -5,12 +5,14 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from src.clients import photo_path
 from src.clients.photo_path import MotionAnswer
 from src.clients.photo_path_errors import PhotoPathError
+from src.core.exceptions import RequestRejectedError
 from src.domain.gps_track import (
     TRACKS_READER_VERSION,
     AudioStreamFacts,
@@ -18,11 +20,13 @@ from src.domain.gps_track import (
     StreamFacts,
     VideoStreamFacts,
 )
+from src.domain.video_codec import facts_of_streams
 from src.domain.video_playback import Workers
 from src.domain.video_words import MOTION_WORDS
-from src.schemas.curation.library_video import PlaybackQuery
+from src.schemas.curation.library_video import PlaybackQuery, PlaybackRequest
 from src.services.library.metadata import motion_photos
-from src.services.library.video import motion_play
+from src.services.library.video import lifecycle, motion_play, playback
+from src.services.library.video.files import media_type_of
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -211,109 +215,213 @@ def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTrack
     )
 
 
-class _Front:
-    def __init__(self, answer: Any) -> None:
-        self.answer = answer
-        self.asked: list[tuple[str, int]] = []
-
-    async def tracks(self, key: str, size: int) -> Any:
-        self.asked.append((key, size))
-        return self.answer
+IMAGE_ID = '0123456789abcdef0123456789abcdef'
+CLIP_KEY = 'source/trip/IMG_1.MOV'
 
 
-async def _clip_plan(
-    monkeypatch: pytest.MonkeyPatch,
-    answer: Any,
-    supported: list[str],
+class _NoFront:
+    """The clip's facts are stored: the plan never asks the front, so any call is a failure."""
+
+    def __getattr__(self, name: str) -> Any:
+        msg = f'the front was asked for {name}'
+        raise AssertionError(msg)
+
+
+def _world(
+    tracks: FileTracks | None,
     *,
+    source_state: str = 'present',
     remux: bool = True,
     nvenc: bool = True,
-) -> tuple[Any, _Front]:
-    front = _Front(answer)
-
-    async def read(*_a: Any) -> Any:
-        return ('source/trip/IMG_1.MOV', 900), Workers(remux=remux, nvenc=nvenc)
-
-    @asynccontextmanager
-    async def session() -> Any:
-        yield object()
-
-    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
-    monkeypatch.setattr(motion_play, '_read', read)
-    monkeypatch.setattr(motion_play, 'get_photo_path_client', lambda: front)
-    monkeypatch.setattr(motion_play, 'project_api_base', lambda: '/curation/projects/demo')
-    got = await motion_play.plan(
-        session,  # type: ignore[arg-type]
-        uuid.uuid4(),
-        IMAGE_ID,
-        PlaybackQuery(supported=supported),
+    views: dict[str, Any] | None = None,
+) -> playback._World:
+    none = lifecycle.PlayableView('none')
+    return playback._World(
+        video={'photo_key': 55, 'source_state': source_state, 'path': CLIP_KEY},
+        facts=(playback._NO_FACTS if tracks is None else facts_of_streams(tracks.streams, 900)),
+        views={'remux': none, 'transcode': none, **(views or {})},
+        workers=Workers(remux=remux, nvenc=nvenc),
+        source='motion',
+        readable=tracks is not None,
     )
-    return got, front
 
 
-IMAGE_ID = '0123456789abcdef0123456789abcdef'
+@pytest.fixture
+def clip(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``clip(world)`` installs the world the playback module reads and returns what ``plan`` answers."""
+    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: _NoFront())
+    monkeypatch.setattr(playback, 'project_api_base', lambda: '/curation/projects/demo')
+
+    def install(world: playback._World | None) -> None:
+        async def read(*_a: Any, **_k: Any) -> playback._World | None:
+            return world
+
+        monkeypatch.setattr(playback, '_read', read)
+
+    async def plan(world: playback._World | None, supported: list[str]) -> Any:
+        install(world)
+        return await motion_play.plan(
+            None,  # type: ignore[arg-type]
+            uuid.uuid4(),
+            IMAGE_ID,
+            PlaybackQuery(supported=supported),
+        )
+
+    plan.install = install  # type: ignore[attr-defined]
+    return plan
 
 
 @pytest.mark.asyncio
-async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    got, front = await _clip_plan(monkeypatch, _tracks('avc1', 'avc1.640028', 'mp4'), ['original'])
+async def test_an_h264_clip_a_browser_opens_plays_from_the_member_file_route(clip: Any) -> None:
+    got = await clip(_world(_tracks('avc1', 'avc1.640028', 'mp4')), ['original'])
 
     assert (got.mode, got.state, got.media, got.image_id) == ('direct', 'ready', 'video', IMAGE_ID)
     assert got.url == f'/curation/projects/demo/library/photos/{IMAGE_ID}/files/motion'
-    assert front.asked == [('source/trip/IMG_1.MOV', 900)], (
-        'the facts are read from the clip itself'
-    )
+    assert got.mime == media_type_of(CLIP_KEY)
 
 
 @pytest.mark.asyncio
 async def test_an_hevc_live_clip_is_a_remux_for_a_browser_that_plays_hevc_in_mp4(
-    monkeypatch: pytest.MonkeyPatch,
+    clip: Any,
 ) -> None:
-    got, _ = await _clip_plan(monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['remux'])
+    got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), ['remux'])
 
     assert (got.mode, got.state, got.url) == ('remux', 'not_started', None)
 
 
 @pytest.mark.asyncio
 async def test_an_hevc_live_clip_is_a_transcode_for_a_browser_without_hevc(
-    monkeypatch: pytest.MonkeyPatch,
+    clip: Any,
 ) -> None:
-    got, _ = await _clip_plan(monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['transcode'])
+    got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')), ['transcode'])
 
     assert (got.mode, got.state, got.url) == ('transcode', 'not_started', None)
-    assert got.note == MOTION_WORDS['needs_copy']
+
+
+@pytest.mark.asyncio
+async def test_a_ready_copy_of_a_clip_is_the_url_of_the_video_route_of_the_still(
+    clip: Any,
+) -> None:
+    ready = lifecycle.PlayableView('ready', playable_key=9, bytes=500)
+    got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90'), views={'remux': ready}), ['remux'])
+
+    assert (got.mode, got.state) == ('remux', 'ready')
+    assert got.url is not None
+    assert got.url.endswith('/remux')
+    assert got.url.startswith('/curation/projects/demo/library/videos/')
 
 
 @pytest.mark.asyncio
 async def test_a_clip_that_needs_a_transcode_with_no_encoder_is_unavailable_with_the_reason(
-    monkeypatch: pytest.MonkeyPatch,
+    clip: Any,
 ) -> None:
-    got, _ = await _clip_plan(
-        monkeypatch, _tracks('hvc1', 'hvc1.1.6.L120.90'), ['transcode'], nvenc=False
-    )
+    got = await clip(_world(_tracks('hvc1', 'hvc1.1.6.L120.90'), nvenc=False), ['transcode'])
 
     assert (got.mode, got.state) == ('none', 'unavailable')
     assert 'no working video encoder' in got.note
 
 
 @pytest.mark.asyncio
-async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    error = PhotoPathError(key='source/trip/IMG_1.MOV', kind='failed', detail='x')
-    got, _ = await _clip_plan(monkeypatch, error, ['original', 'transcode'])
+async def test_a_clip_the_front_cannot_read_is_unavailable_with_its_own_sentence(clip: Any) -> None:
+    got = await clip(_world(None), ['original', 'transcode'])
 
     assert (got.mode, got.state, got.note) == ('none', 'unavailable', MOTION_WORDS['unreadable'])
+    assert got.image_id == IMAGE_ID
 
 
 @pytest.mark.asyncio
-async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    error = PhotoPathError(key='source/trip/IMG_1.MOV', kind='not_found', detail='')
-    got, _ = await _clip_plan(monkeypatch, error, ['original'])
+async def test_a_clip_that_is_gone_is_unavailable_as_a_missing_source(clip: Any) -> None:
+    got = await clip(_world(_tracks('avc1', 'avc1.640028'), source_state='missing'), ['original'])
 
     assert (got.mode, got.state) == ('none', 'unavailable')
     assert got.note != MOTION_WORDS['unreadable']
+
+
+@pytest.mark.asyncio
+async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: Any) -> None:
+    clip.install(None)
+    with pytest.raises(RequestRejectedError) as gone:
+        await motion_play.plan(None, uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original']))  # type: ignore[arg-type]
+    assert gone.value.status_code == 404
+    with pytest.raises(RequestRejectedError) as posted:
+        await motion_play.prepare(None, uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux'))  # type: ignore[arg-type]
+    assert posted.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_post_starts_the_copy_of_the_stills_clip_under_the_stills_ids(
+    clip: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip.install(_world(_tracks('hvc1', 'hvc1.1.6.L120.90')))
+    prepared: list[Any] = []
+    preparing = lifecycle.PlayableView('preparing', playable_key=9)
+
+    async def prepare(
+        _factory: Any, _project: Any, source: Any, mode: str, kind: str, **_k: Any
+    ) -> Any:
+        prepared.append((source, mode, kind))
+        return preparing
+
+    async def played(*_a: Any) -> bool:
+        return True
+
+    @asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield
+
+    class Factory:
+        def __call__(self) -> Any:
+            @asynccontextmanager
+            async def session() -> Any:
+                yield object()
+
+            return session()
+
+    monkeypatch.setattr(lifecycle, 'prepare', prepare)
+    monkeypatch.setattr(lifecycle, 'record_play', played)
+    monkeypatch.setattr(playback, 'project_tx', tx)
+    monkeypatch.setattr(playback, 'build_rooted_store', lambda _paths: None)
+    monkeypatch.setattr(playback, 'storage_root_paths', lambda: None)
+    monkeypatch.setattr(playback, 'current_project_key', lambda: 7)
+    still = uuid.UUID(IMAGE_ID)
+
+    got = await motion_play.prepare(
+        cast('Any', Factory()), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+    )
+
+    ((source, mode, kind),) = prepared
+    assert (source.photo_key, source.image_id, mode, kind) == (
+        55,
+        still,
+        'remux',
+        'library_video_remux',
+    ), "the job params carry the still, its prepared folder is the still's"
+    assert (got.mode, got.state, got.image_id) == ('remux', 'preparing', IMAGE_ID)
+
+
+@pytest.mark.asyncio
+async def test_a_clip_of_a_photo_in_the_shut_locked_folder_is_a_404_on_get_and_post(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The still is found first, through the check every file route passes, so a locked photo's clip and its
+    prepared copy are as missing as the photo."""
+
+    async def shut(*_a: Any) -> Any:
+        raise RequestRejectedError(status_code=404, detail='image not found')
+
+    @asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    monkeypatch.setattr(playback, 'find_photo', shut)
+    with pytest.raises(RequestRejectedError) as got:
+        await motion_play.plan(
+            cast('Any', session), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
+        )
+    assert got.value.status_code == 404
+    with pytest.raises(RequestRejectedError) as posted:
+        await motion_play.prepare(
+            cast('Any', session), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+        )
+    assert posted.value.status_code == 404

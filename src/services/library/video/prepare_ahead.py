@@ -55,12 +55,6 @@ REQUESTER: Final = 'video_prepare'
 PER_TICK_CAP: Final = 20
 #: Videos read from one source of one project per pass.
 PER_SOURCE_LIMIT: Final = 50
-#: The job kind that makes each mode (a preview is a mode of the transcode kind).
-KIND_OF: Final = {
-    'remux': 'library_video_remux',
-    'transcode': 'library_video_transcode',
-    'preview': 'library_video_transcode',
-}
 #: The modes only the GPU encoder can make.
 ENCODED: Final = frozenset({'transcode', 'preview'})
 STORYBOARD_SLOT_S: Final = 24 * 60 * 60
@@ -162,7 +156,7 @@ async def _prepare_candidate(
             project.id,
             source,
             mode,
-            KIND_OF[mode],
+            lifecycle.KIND_OF[mode],
             project_key=project.key,
             store=store,
             cap_bytes=cap_bytes,

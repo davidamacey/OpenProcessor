@@ -31,6 +31,13 @@ if TYPE_CHECKING:
 
     from src.domain.video_codec import VideoFacts
 
+#: The job kind that makes each mode (a preview is a mode of the transcode kind): the one map a request and the
+#: prepare-ahead pass both start a version through.
+KIND_OF: Final = {
+    'remux': 'library_video_remux',
+    'transcode': 'library_video_transcode',
+    'preview': 'library_video_transcode',
+}
 PLAYABLE_START_GRACE_S: Final = 60
 PLAYABLE_RETRY_AFTER_S: Final = 600
 RETRYABLE: Final = frozenset(
