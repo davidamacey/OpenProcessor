@@ -38,6 +38,9 @@
 #                       on it prints them (read-only; an absent file is an empty volume)
 #   restore_script_fail present -> `compose run ... scripts.backup.restore` exits 1
 #   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
+#   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
+#                       (otherwise it lists the default place `local`)
+#   run_env.log         written: the image variables the caller's environment passed to each `compose run`
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
@@ -292,6 +295,16 @@ JSON
             ;;
         run)
             refuse compose run
+            printf 'run OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s\n' "${OP_IMAGE_TAG-<unset>}" \
+                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" >> "${state}/run_env.log"
+            if [[ " ${args[*]:-} " == *" scripts.backup.cli target list"* ]]; then
+                if [[ -e "${state}/backup_no_place" ]]; then
+                    echo "No backup place is set up. Run ./openprocessor backup init."
+                else
+                    printf 'local\tlocal\ton\t/backup/local\n'
+                fi
+                exit 0
+            fi
             if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi

@@ -203,9 +203,12 @@ into a new one. A move between two 0.6.x releases and a re-run of the same versi
 affected. There is no downgrade of the schema: the upgrade takes a restore point first
 (`./openprocessor backup now`), so you can go back with `backup restore`.
 
-The restore point is made by the `backup` command of the install being upgraded. Every release that can
+The restore point is made by the `backup` command of the install being upgraded, in that install's own images
+and before the new release migrates anything: the step starts only postgres, valkey and the backup worker,
+never `db-migrate`, so the point holds the data as it was. Every release that can
 upgrade in place (0.7.0 and later) has it; a release whose command line has no `backup` would stop at that
-step before changing anything.
+step before changing anything. An install that never made a backup place (`./openprocessor backup init`) is
+told so and upgraded without a restore point; its files and `.env` are still backed up.
 
 ## What lives where
 
