@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from src.config.project_context import project_api_base
@@ -46,7 +46,7 @@ from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MEANING_LIKE, holds_meaning, split_meaning
 from src.domain.list_totals import Total
@@ -74,6 +74,7 @@ from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
 from src.services.library.search_language import search_text
 from src.services.library.tiles import keyed_tiles_for
+from src.services.library.video import moments
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
 
@@ -132,6 +133,17 @@ async def frame_space() -> ResolvedSpace:
     return await embedding_space(Target.FRAME, None)
 
 
+async def video_frame_space() -> ResolvedSpace | None:
+    """The library's primary ``video_frame`` space, ``None`` when it has none yet (the picture arm is then
+    left out; the text and caption arms do not read a vector)."""
+    try:
+        return await embedding_space(Target.VIDEO_FRAME, None)
+    except EmbeddingSpaceError as exc:
+        if exc.code == 'embedding_space_not_found':
+            return None
+        raise
+
+
 def above_floor(hits: Sequence[Hit], space: ResolvedSpace) -> list[Hit]:
     """The hits at or above the search floor of the model of ``space``; all of them when the model
     has no floor."""
@@ -149,6 +161,8 @@ class Ranked:
     keys: list[int]
     cosines: dict[int, float]
     bounded: bool
+    moments: dict[int, moments.Span] = field(default_factory=dict)
+    """The span of each video among ``keys`` the moment arms found (a video only the words list found has none)."""
 
 
 def _words_of(q: str | None) -> str | None:
@@ -252,9 +266,12 @@ async def rank(
     vector: str | None,
     excluded: int | None = None,
     stored_name: str | None = None,
+    video_space: ResolvedSpace | None = None,
 ) -> Ranked:
     """The words list, the meaning list and, when ``stored_name`` names a thing, its stored matches
-    inside the filter ``f``, fused (session inside ``project_tx``; the vector made before it)."""
+    inside the filter ``f``, fused (session inside ``project_tx``; the vector made before it). Typed words
+    also read the moment arms of the videos the filter keeps (:mod:`src.services.library.video.moments`:
+    the picture in ``video_space``, words read in the picture, captions), each a list of videos in the fusion."""
     built = query.build(scope, query.ListSpec(f))
     lists: list[list[int]] = []
     cosines: dict[int, float] = {}
@@ -274,7 +291,24 @@ async def rank(
         stored = await stored_match_keys(session, project_id, stored_name, built)
         lists.append(stored)
         bounded = bounded or len(stored) >= meaning_reads.TOP_LIMIT
-    return Ranked(fuse_ranked(lists), cosines, bounded)
+    found: dict[int, moments.Span] = {}
+    if words is not None:
+        arms = await moments.library_arms(
+            session,
+            project_id,
+            words,
+            vector=vector,
+            space=video_space,
+            where=built.where,
+            params=built.params,
+            floor=above_floor,
+        )
+        for arm in arms:
+            lists.append(arm.keys)
+            cosines.update({k: c for k, c in arm.cosines.items() if k not in cosines})
+            bounded = bounded or arm.bounded
+        found = moments.pick(arms)
+    return Ranked(fuse_ranked(lists), cosines, bounded, found)
 
 
 def _start(cursor: str | None) -> int:
@@ -529,6 +563,8 @@ class _Prepared(NamedTuple):
     """What the text tower encoded: the English of a translated search, else the words."""
     note: str | None = None
     """The served sentence about the translation, when there is one."""
+    video_space: ResolvedSpace | None = None
+    """The library's ``video_frame`` space the moment search reads, when it has one."""
 
 
 async def _prepare(
@@ -552,7 +588,16 @@ async def _prepare(
             encoder.get(space), encoder.executor, text.meaning_text, space
         )
     language = None if text.language == 'en' else text.language
-    return _Prepared(words, space, vector, loaded, language, text.meaning_text, text.note)
+    return _Prepared(
+        words,
+        space,
+        vector,
+        loaded,
+        language,
+        text.meaning_text,
+        text.note,
+        await video_frame_space(),
+    )
 
 
 async def _ranked_in(
@@ -591,6 +636,7 @@ async def _ranked_in(
         f,
         words=words,
         space=space,
+        video_space=prepared.video_space,
         vector=None if prepared.vector is None else prepared.vector.literal,
         stored_name=await named_thing(
             session,
@@ -622,7 +668,11 @@ def _answer(
     next_cursor = encode_cursor(_SORT_ID, [end]) if end < len(ranked.keys) else None
     total = _total(ranked)
     photos = [
-        SearchTile(**tile.model_dump(), score=round(ranked.cosines.get(key, 0.0), 4))
+        SearchTile(
+            **tile.model_dump(),
+            score=round(ranked.cosines.get(key, 0.0), 4),
+            moment=moments.wire(ranked.moments[key]) if key in ranked.moments else None,
+        )
         for key, tile in tiles
     ]
     return LibrarySearch(
