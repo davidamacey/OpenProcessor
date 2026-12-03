@@ -59,7 +59,7 @@ SESSION_REVOKED_REASONS: Final[tuple[str, ...]] = get_args(SessionRevokedReason)
 
 # --- audit ---------------------------------------------------------------------------------
 
-AuditKind = Literal[
+_AccountAuditKind = Literal[
     'sign_in',
     'sign_in_failed',
     'sign_out',
@@ -90,6 +90,24 @@ AuditKind = Literal[
     'rate_limited',
     'device_forgotten',
 ]
+SharingAuditKind = Literal[
+    'share_granted',
+    'share_grant_changed',
+    'share_revoked',
+    'share_left',
+    'share_link_created',
+    'share_link_changed',
+    'share_link_revoked',
+    'share_link_opened',
+    'share_link_password_failed',
+    'partner_added',
+    'partner_revoked',
+    'person_link_accepted',
+    'person_link_removed',
+]
+SHARING_AUDIT_KINDS: Final[tuple[str, ...]] = get_args(SharingAuditKind)
+"""Chapter 15's kinds, the tail of ``AUDIT_KINDS``; ``0038_sharing`` widens the check of the table by them."""
+AuditKind = Literal[_AccountAuditKind, SharingAuditKind]
 AUDIT_KINDS: Final[tuple[str, ...]] = get_args(AuditKind)
 """The closed list (``audit_events.kind``'s check). ``detail`` holds codes, counts and public ids,
 never a token, secret, PIN, password, email or name."""

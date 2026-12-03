@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 MODULE = 'src.db.migrations.versions.0039_phone_sync'
 VERSIONS = Path('src/db/migrations/versions')
-BASE_HEAD = '0037b_library_video_cutover'
-"""The head of ``int/ch16`` when lane B16 started; the plan's ``0038_sharing`` joins later."""
+BASE_HEAD = '0038_sharing'
+"""Chapter 15's revision, which chapter 16's follows (lane B16 read ``0032`` on ``int/ch16``)."""
 
 CREATION_ORDER = (
     'phone_devices',

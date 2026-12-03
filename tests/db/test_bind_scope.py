@@ -205,7 +205,7 @@ def test_the_definer_function_is_closed_to_public_and_pins_its_search_path(pg, w
 def test_the_application_role_may_execute_the_binding(pg, world) -> None:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         allowed = conn.execute(
-            "SELECT has_function_privilege(%s, 'op_bind_scope(text, uuid, text, bigint)', 'EXECUTE')",
+            "SELECT has_function_privilege(%s, 'op_bind_scope(text, uuid, text, bigint, text)', 'EXECUTE')",
             (pg.settings.app_user,),
         ).fetchone()
     assert allowed == (True,)

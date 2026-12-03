@@ -182,6 +182,23 @@ from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project
 from src.db.models.region_text import RegionTextRun
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.models.serving import ServingReport
+from src.db.models.sharing import (
+    AlbumShare,
+    NotificationOutbox,
+    NotificationPref,
+    PartnerShare,
+    PersonLink,
+    PersonShareOptout,
+    ShareActivity,
+    ShareContribution,
+    ShareGrant,
+    ShareGrantExit,
+    ShareLink,
+    ShareLinkPhoto,
+    ShareLinkSession,
+    UserGroup,
+    UserGroupMember,
+)
 from src.db.models.summaries import (
     PhotoCounts,
     ProjectDataSize,
@@ -210,6 +227,7 @@ from src.db.models.training import (
 
 
 __all__ = [
+    'AlbumShare',
     'Analyser',
     'AnalysisLedger',
     'ApiKey',
@@ -320,10 +338,15 @@ __all__ = [
     'NearDupMember',
     'NearDupPending',
     'NearDupRun',
+    'NotificationOutbox',
+    'NotificationPref',
     'OrphanFile',
     'PartitionCluster',
+    'PartnerShare',
     'Passkey',
     'PersonDetail',
+    'PersonLink',
+    'PersonShareOptout',
     'PhoneConnectCode',
     'PhoneDevice',
     'PhoneSyncCheckpoint',
@@ -363,6 +386,13 @@ __all__ = [
     'Render',
     'RenderMember',
     'ServingReport',
+    'ShareActivity',
+    'ShareContribution',
+    'ShareGrant',
+    'ShareGrantExit',
+    'ShareLink',
+    'ShareLinkPhoto',
+    'ShareLinkSession',
     'SmartAlbum',
     'SmartAlbumOverride',
     'StorageTreeLink',
@@ -383,6 +413,8 @@ __all__ = [
     'TrainingRun',
     'UpgradeRun',
     'User',
+    'UserGroup',
+    'UserGroupMember',
     'UserSession',
     'UserSourceRoot',
     'VectorGap',

@@ -444,3 +444,11 @@ _.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 r
 _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
+_.NotificationOutbox  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-EM (chapter 15); entry removed by that lane
+_.PersonShareOptout  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SP (chapter 15); entry removed by that lane
+_.ShareContribution  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-GU (chapter 15); entry removed by that lane
+_.ShareGrant  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
+_.ShareGrantExit  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
+_.ShareLinkPhoto  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SL (chapter 15); entry removed by that lane
+_.ShareLinkSession  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SG (chapter 15); entry removed by that lane
+_.UserGroupMember  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-UG (chapter 15); entry removed by that lane
