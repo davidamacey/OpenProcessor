@@ -152,6 +152,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     from _curation_app import API as _API
+    from _signed_in import sign_in
 
     from src.routers.curation import vlm_catalog, vlm_endpoints
     from src.routers.curation._mounting import curation_scoped_routers, mount_curation
@@ -183,7 +184,9 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
         empty_repository_index,
     )
 
-    app = FastAPI()
+    # Every request of the real app begins its transactions as an actor; this bare app signs in as the
+    # owner (before its routes are added) so a run that writes a job row has one.
+    app = sign_in(FastAPI())
     mount_curation(
         app,
         api_prefix=API,

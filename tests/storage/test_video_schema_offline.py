@@ -315,10 +315,6 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
             '(photo_key, source, language) NULLS NOT DISTINCT;'
         ),
         (
-            'CREATE INDEX ix_video_caption_text_words ON video_caption_text '
-            'USING gin (project_id, text_fold);'
-        ),
-        (
             'CREATE INDEX ix_video_highlights_score ON video_highlights '
             '(project_id, score DESC, photo_key DESC);'
         ),

@@ -82,8 +82,11 @@ def _seed_files(conn: Any, project: Any) -> None:
         'FROM photos WHERE project_id = %(project)s ORDER BY photo_key LIMIT %(n)s',
         {'source': row[0], 'root': root, 'project': project, 'n': FILES},
     )
-    # videos are photos: keys past the largest of the project, their state untrashed, the facts by photo_key
+    # videos are photos: keys made up past the largest of the project, their state untrashed, the facts by
+    # photo_key; the rows are loaded unchecked (the foreign keys to ``photos`` are off), as the other plan
+    # seeds of this suite do
     ((base,),) = conn.execute('SELECT COALESCE(max(photo_key), 0) + 1 FROM photo_state').fetchall()
+    conn.execute('SET session_replication_role = replica')
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, revision, updated_at, media_kind) '
         "SELECT %s + g, %s, 1, now(), 'video' FROM generate_series(1, 20000) g",
@@ -94,6 +97,7 @@ def _seed_files(conn: Any, project: Any) -> None:
         "SELECT %s, %s + g, 'v' || g, 'v' || g || '.mp4', g * 100000 FROM generate_series(1, 20000) g",
         (project, base),
     )
+    conn.execute('RESET session_replication_role')
 
 
 @pytest.fixture(scope='module')

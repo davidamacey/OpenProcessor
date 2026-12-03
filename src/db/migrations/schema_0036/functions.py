@@ -33,6 +33,23 @@ CREATE FUNCTION op_actor_is_system() RETURNS boolean
   SELECT coalesce(current_setting('op.actor_kind', true) = 'system', false) $$
 """
 
+# A11: the sign-in lookup by email. ``lower(email)`` is not LEAKPROOF, so under the policy of ``users`` the planner
+# keeps it below the policy qual and cannot use ``uq_users_email`` (PostgreSQL 18, "Row Security Policies":
+# https://www.postgresql.org/docs/18/ddl-rowsecurity.html). The definer function reads the index itself and does
+# what the policy does for this read: it answers only the system actor in deployment scope (the policy's first
+# branch), so no person can ask whether an email has an account. The caller joins the key (an equality of
+# bigint, which is leakproof). The pattern of ``schema_0024/definer_reads.py``. PL/pgSQL, not SQL: the functions
+# are made before the tables, and a SQL body is checked against the catalogue when it is created.
+USER_KEY_BY_EMAIL_SQL = """
+CREATE FUNCTION op_user_key_by_email(wanted text) RETURNS bigint
+  LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  RETURN (SELECT u.user_key FROM users u
+          WHERE (SELECT op_scope_is_deployment() AND op_actor_is_system())
+            AND lower(u.email) = lower(wanted));
+END $$
+"""
+
 # The rules of INTERFACE section 7. The built-in library (``projects.reserved``) belongs to the install owner,
 # who needs no membership row for it: the row is made with the library at first start, after the first bind.
 BIND_SCOPE_SQL = """
@@ -118,25 +135,49 @@ AUDIT_TRIGGER_SQL = (
     'FOR EACH ROW EXECUTE FUNCTION audit_events_append_only()'
 )
 
+# A person is never deleted: ``state = 'deleted'`` is a tombstone (``src/services/accounts/deletion.py``), so no
+# foreign key to ``users`` needs an index for a delete or a cascade (``tests/db/test_storage_schema_matches_plan.py``
+# relies on this). The database enforces it, not only the code (``rules/database.md``). A ``TRUNCATE`` is not a
+# row delete and does not fire this trigger; the application role has no right to it.
+USERS_NEVER_DELETED_SQL = """
+CREATE FUNCTION op_users_never_deleted() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  RAISE EXCEPTION
+    'op_users_never_deleted: a person is never deleted, the row becomes a tombstone (accounts/deletion.py)'
+    USING ERRCODE = 'restrict_violation';
+END $$
+"""
+
+USERS_TRIGGER_SQL = (
+    'CREATE TRIGGER users_never_deleted BEFORE DELETE ON users '
+    'FOR EACH ROW EXECUTE FUNCTION op_users_never_deleted()'
+)
+
 FUNCTIONS: tuple[str, ...] = (
     SCOPE_USER_SQL,
     ACTOR_IS_SYSTEM_SQL,
     BIND_SCOPE_SQL,
+    USER_KEY_BY_EMAIL_SQL,
     AUDIT_PRUNE_ALLOWS_SQL,
     AUDIT_PRUNE_SQL,
     AUDIT_APPEND_ONLY_SQL,
+    USERS_NEVER_DELETED_SQL,
 )
 
 DEFINER_SIGNATURES: tuple[str, ...] = (
     'op_bind_scope(text, uuid, text, bigint)',
+    'op_user_key_by_email(text)',
     'op_audit_prune(timestamptz)',
 )
 """The ``SECURITY DEFINER`` functions of this revision: each loses ``EXECUTE`` for ``PUBLIC``."""
 
 DROP_FUNCTIONS: tuple[str, ...] = (
+    'DROP FUNCTION op_users_never_deleted()',
     'DROP FUNCTION audit_events_append_only()',
     'DROP FUNCTION op_audit_prune(timestamptz)',
     'DROP FUNCTION op_audit_prune_allows()',
+    'DROP FUNCTION op_user_key_by_email(text)',
     'DROP FUNCTION op_bind_scope(text, uuid, text, bigint)',
     'DROP FUNCTION op_actor_is_system()',
     'DROP FUNCTION op_scope_user()',

@@ -16,7 +16,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain_sql, make_planner, seeded_registry
+from _library9_frame import explain_sql, make_planner, named, seeded_registry
 
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 
@@ -200,17 +200,21 @@ def test_r13_marking_forgotten_runs_walks_one_targets_rows_through_the_target_in
     conn, _params = planner
     plan = explain_sql(
         conn,
-        runs_repo.R13_MARK_FORGOTTEN_SQL.text,
+        named(runs_repo.R13_MARK_FORGOTTEN_SQL),  # the bind is an array: it keeps its type
         {'target_key': _first_target_key(conn), 'present': ['deadbeef']},
     )
     assert 'ix_backup_runs' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
 
 
-def test_r14_the_newest_unchecked_backup_of_each_target_uses_the_target_index(planner) -> None:
+def test_r14_the_newest_unchecked_backup_of_each_target_uses_the_restore_points_index(
+    planner,
+) -> None:
+    """The statement asks for the newest finished, not forgotten backup of a target: the predicate of the
+    partial index ``ix_backup_runs_points`` (R2), which is smaller than the target index and ordered by run."""
     conn, _params = planner
     plan = explain_sql(conn, runs_repo.R14_PENDING_VERIFY_SQL, {})
-    assert 'ix_backup_runs_target' in plan, plan
+    assert 'ix_backup_runs_points' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan
 
 
@@ -284,7 +288,10 @@ def test_stale_verify_rows_are_found_through_the_target_index(planner) -> None:
 def test_the_next_check_group_is_one_update_by_the_targets_key(planner) -> None:
     conn, _params = planner
     plan = explain_sql(
-        conn, runs_repo.ADVANCE_GROUP_SQL.text, {'target_key': _first_target_key(conn)}
+        conn,
+        # the statement's modulo is not a placeholder
+        runs_repo.ADVANCE_GROUP_SQL.text.replace('%', '%%'),
+        {'target_key': _first_target_key(conn)},
     )
     assert 'Update on backup_targets' in plan, plan
     assert 'backup_targets_pkey' in plan or 'Seq Scan on backup_targets' in plan, (

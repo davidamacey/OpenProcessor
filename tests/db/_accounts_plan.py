@@ -32,7 +32,7 @@ PARTIAL_INDEXES = {
     'ix_photo_state_locked',  # A13: the locked list of a library, on the timeline order
 }  # fmt: skip
 PLAIN_INDEXES = {
-    'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_audit_events_at',
+    'ix_project_members_user', 'ix_passkeys_user', 'ix_users_created', 'ix_users_state_created', 'ix_audit_events_at',
     'ix_audit_events_subject', 'ix_audit_events_kind', 'ix_user_sessions_expires',
     'ix_auth_flows_expires',
 }  # fmt: skip
@@ -53,12 +53,13 @@ NAMED_CHECKS = {
 
 FUNCTIONS = {
     'op_scope_user', 'op_actor_is_system', 'op_bind_scope', 'op_updated_by', 'op_audit_prune',
-    'op_audit_prune_allows', 'audit_events_append_only',
+    'op_audit_prune_allows', 'audit_events_append_only', 'op_users_never_deleted', 'op_user_key_by_email',
 }  # fmt: skip
 TRIGGERS = {
     ('config_documents', 'config_documents_updated_by'),
     ('identity_text_policies', 'identity_text_policies_updated_by'),
     ('audit_events', 'audit_events_append_only'),
+    ('users', 'users_never_deleted'),
     # the kind uploaded_originals counts the stored originals among the rows of photos
     *(('photos', f'size_counter_{event}') for event in ('insert', 'update', 'delete', 'truncate')),
 }

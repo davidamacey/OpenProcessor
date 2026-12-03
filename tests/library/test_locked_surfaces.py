@@ -203,9 +203,17 @@ async def test_the_timeline_and_its_counts_leave_a_locked_photo_out_and_count_it
 async def test_a_person_only_in_a_locked_photo_is_on_no_list_and_a_count_follows_the_photos_in_view(
     world: dict[str, Any],
 ) -> None:
-    """Ana holds faces on the first two photos, Bo on the third (``make_world``)."""
+    """Ana holds faces on the first two photos, Bo on the third (``make_world``); Ana's second face is
+    only suggested there, and a suggested face makes no photo of the person's, so it is confirmed first."""
     project = world['project']
     _listed(world)
+    _sql(
+        world['pg'],
+        "UPDATE face_state fs SET person_state = 'confirmed' FROM faces f "
+        'WHERE f.face_key = fs.face_key AND f.photo_key = %s AND fs.project_id = %s',
+        world['keys'][1],
+        project,
+    )
     await _lock(world, 2)
     async with async_session_factory()() as session:
         page = await listing.list_people(session, project, PeopleQuery())

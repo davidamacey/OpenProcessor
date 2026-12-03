@@ -82,6 +82,11 @@ def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
                 {'p': owner, 'n': PHOTO_ROWS},
             )
             conn.execute(
+                'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+                'SELECT photo_key, project_id, 1, now() FROM photos WHERE project_id = %(p)s',
+                {'p': owner},
+            )
+            conn.execute(
                 'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, '
                 'os_version, app_version, last_seen_at) SELECT %(p)s, gen_random_uuid(), '
                 "gen_random_uuid(), 'phone ' || g, 'ios', '26.1', '1.0', "
@@ -95,7 +100,14 @@ def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
                 {'p': owner},
             )
         conn.execute('SET session_replication_role = DEFAULT')
-        analyse(conn, 'phone_sync_marks', 'photos', 'phone_devices', 'phone_sync_checkpoints')
+        analyse(
+            conn,
+            'phone_sync_marks',
+            'photos',
+            'photo_state',
+            'phone_devices',
+            'phone_sync_checkpoints',
+        )
         found = conn.execute(
             'SELECT min(device_key) FROM phone_devices WHERE project_id = %s', (project,)
         ).fetchone()
@@ -193,18 +205,23 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     ) as conn:
         project = library_seed.seed_library_query(conn)
         conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+        # the triggers of revision 0039 marked every photo and member the seed wrote; the planned marks
+        # (their transaction ids and tombstones) replace them
+        conn.execute('DELETE FROM phone_sync_marks WHERE project_id = %s', (project,))
         conn.execute(
             'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, deleted, sync_xid) '
             'SELECT p.project_id, 1, p.photo_key, 0, p.image_id, mod(p.photo_key, 50) = 0, '
-            '(1000 + p.photo_key)::text::xid8 FROM photos p ORDER BY p.photo_key'
+            '(1000 + p.photo_key)::text::xid8 FROM photos p WHERE p.project_id = %s ORDER BY p.photo_key',
+            (project,),
         )
         conn.execute(
             'INSERT INTO phone_sync_marks (project_id, kind, key1, key2, wire1, wire2, deleted, sync_xid) '
             'SELECT m.project_id, 3, m.entity_key, m.subject_key, e.entity_id, p.image_id, false, '
             '(1000 + m.subject_key)::text::xid8 FROM membership_state m '
             'JOIN entities e ON e.entity_key = m.entity_key JOIN photos p ON p.photo_key = m.subject_key '
-            "WHERE m.subject_kind = 'photo' ORDER BY m.entity_key, m.subject_key LIMIT %s",
-            (FEED_MEMBER_MARKS,),
+            "WHERE m.project_id = %s AND m.subject_kind = 'photo' "
+            'ORDER BY m.entity_key, m.subject_key LIMIT %s',
+            (project, FEED_MEMBER_MARKS),
         )
         profile = make_profile(conn, project, 'near_dup_profile')
         runs = []
@@ -230,7 +247,7 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
                 {'project': project, 'run': run[0]},
             )
         analyse(conn, 'phone_sync_marks', 'near_dup_runs', 'near_dup_groups', 'near_dup_members')
-        conn.info.runs = runs  # type: ignore[attr-defined]
+        conn.near_dup_runs = runs  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
         yield conn, project
 
 
@@ -279,7 +296,7 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     assert 'Seq Scan on photo_state' not in view, view
     assert 'Seq Scan on faces' not in view, view
     assert 'Seq Scan on analysis_ledger' not in view, view
-    run = str(conn.info.runs[-1])
+    run = str(conn.near_dup_runs[-1])
     extras = _feed_plan(conn, project, phone_sync.S2_EXTRAS, {'keys': keys, 'run': run})
     assert 'pk_near_dup_members' in extras, extras
     assert 'Seq Scan on photo_state' not in extras, extras
@@ -383,7 +400,7 @@ def test_the_stack_marks_read_both_runs_by_the_members_primary_key(feed_seed) ->
     from src.db.repos import phone_sync
 
     conn, project = feed_seed
-    previous, current = (str(r) for r in conn.info.runs)
+    previous, current = (str(r) for r in conn.near_dup_runs)
     found = _feed_plan(
         conn, project, phone_sync.STACK_CHANGES, {'run': current, 'previous': previous}
     )

@@ -34,6 +34,7 @@ from curation.cross_project_leak._library_today_rows import (
 )
 from curation.cross_project_leak._library_world_create import seed_create_rows
 from curation.cross_project_leak._pg_rows import seed_flat_rows
+from curation.cross_project_leak._route_bodies import route_params
 from src.domain.wire_ids import to_wire
 
 
@@ -70,8 +71,11 @@ class LibraryWorld:
         alone by the routes that trash or take out the first. The third and fourth photos are the stack's
         (``stack_pick_image_id`` is the fourth), the last two are the ones a new stack joins. The fifth is
         processed and taken into the memory by hand. ``calendar_album_id`` is the album of a calendar entry:
-        the routes of such an album read it as their ``smart_album_id``."""
+        the routes of such an album read it as their ``smart_album_id``. A parameter the world holds no row for
+        (a queue, a stage, an import source, a rule, a device, an export, a finding) takes the value the
+        workspace sweep gives it (``route_params``): well formed, and a row nobody owns."""
         return {
+            **route_params(LIBRARY_SLUG),
             'image_id': self.image_ids[0],
             'photo_id': self.image_ids[0],
             'member_image_id': self.image_ids[1],

@@ -14,7 +14,7 @@ from typing import Any
 
 import _library_query_seed as seed
 import psycopg
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 from _library_seed import vacuum
 from _research_seed import make_project
 from sqlalchemy import ARRAY
@@ -46,7 +46,7 @@ IDENTITIES = (('entities', 'entity_key'), ('photos', 'photo_key'))
 """The identity columns whose keys the loaders write by hand (``base + g``, the foreign keys off)."""
 
 
-def _advance_identities(conn: Any, tables: set[str]) -> None:
+def advance_identities(conn: Any, tables: set[str]) -> None:
     """Move each identity's sequence past the keys the loaders wrote into any loaded table that holds
     the column, so a later fixture of the module's database (a library seeded through the sequence)
     never draws a key a loader already used."""
@@ -89,7 +89,7 @@ def make_planner(
                 loader(conn, project, 0)
                 loader(conn, other, 1_000_000)
             conn.execute('RESET session_replication_role')
-            _advance_identities(conn, {table for table, _ in loaders})
+            advance_identities(conn, {table for table, _ in loaders})
             # VACUUM ANALYZE, not ANALYZE alone: an index-only plan needs the visibility map, which
             # autovacuum sets on its own schedule, so a plan read before it ran would differ by the run
             vacuum(conn, *sorted({table for table, _ in loaders}))
@@ -115,6 +115,10 @@ def library_planner(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
 
 
 def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.UUID) -> str:
+    """The plan as the application role bound to ``project``; a statement that calls a definer function
+    (``public.op_...``, whose body reads its index past row security) carries the body's plan too."""
+    if 'public.op_' in statement:
+        return app_plan_with_bodies(conn, statement, params, project=project)
     rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
     return '\n'.join(r[0] for r in rows.fetchall())
 

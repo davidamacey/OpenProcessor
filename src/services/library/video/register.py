@@ -187,14 +187,15 @@ async def register_videos(
     return [answers[v.key] for v in videos]
 
 
-async def remove_registered_clips(project: uuid.UUID, photo_keys: Sequence[int]) -> int:
+async def remove_registered_clips(
+    job_id: uuid.UUID, project: uuid.UUID, photo_keys: Sequence[int]
+) -> int:
     """Remove the videos that were registered as items and are the clip of a Live Photo: their rows and
     derived files go through the erasure runner, with no tombstone and no removal of the file (it is a
-    member now, and its row was written first). Its own transactions: call it after the caller's commit.
-    Returns the photos removed."""
+    member now, and its row was written first). ``job_id`` is the running job (the erasure row names a
+    ``jobs`` row; a pass of the same job writes its own row). Its own transactions: call it after the
+    caller's commit. Returns the photos removed."""
     if not photo_keys:
         return 0
-    answer = await erase_photos(
-        uuid.uuid4(), project, ClipPhotos(tuple(photo_keys)), reach_copies=False
-    )
+    answer = await erase_photos(job_id, project, ClipPhotos(tuple(photo_keys)), reach_copies=False)
     return answer.n_photos

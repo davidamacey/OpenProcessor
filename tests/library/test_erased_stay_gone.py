@@ -14,7 +14,6 @@ import hashlib
 import sys
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
@@ -36,6 +35,11 @@ def _sha(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+def _content(key: str) -> ContentRef:
+    """What the front answers for a file: its size, imohash and SHA-256 (made from the key here)."""
+    return ContentRef(size=4096, imohash=_sha(key)[:32], sha256=_sha(key))
+
+
 @pytest.fixture
 def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """The Rust front: it forgets files and fingerprints a source file by its key."""
@@ -44,7 +48,7 @@ def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     client.forget_originals = AsyncMock(return_value=1)
 
     async def fingerprint(keys: list[str]) -> list[Any]:
-        return [SimpleNamespace(sha256=_sha(k)) for k in keys]
+        return [_content(k) for k in keys]
 
     client.fingerprint = fingerprint
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
@@ -56,7 +60,7 @@ class _FrontClient(_Client):
     """The scan's client with the front's fingerprint."""
 
     async def fingerprint(self, keys: list[str]) -> list[Any]:
-        return [SimpleNamespace(sha256=_sha(k)) for k in keys]
+        return [_content(k) for k in keys]
 
 
 @pytest.fixture
@@ -100,7 +104,10 @@ def project(pg: Any) -> uuid.UUID:
     from _research_seed import make_project
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return make_project(conn, f'gone-{uuid.uuid4().hex[:8]}')
+        project = make_project(conn, f'gone-{uuid.uuid4().hex[:8]}')
+        # a library: its photos get the ``photo_state`` row the trash and the erasure read
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+        return project
 
 
 @pytest.mark.asyncio

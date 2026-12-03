@@ -67,8 +67,10 @@ async def _user(session: AsyncSession, where: object) -> UserRecord | None:
 
 
 async def user_by_email(session: AsyncSession, email: str) -> UserRecord | None:
-    """A person by email, case-insensitively (A11, ``uq_users_email`` on ``lower(email)``)."""
-    return await _user(session, func.lower(User.email) == email.lower())
+    """A person by email, case-insensitively (A11). ``op_user_key_by_email`` reads ``uq_users_email`` on
+    ``lower(email)`` past the row policy, which a ``lower()`` condition cannot use; it answers the system actor
+    only, as every caller of this lookup is (a sign-in before anyone is known)."""
+    return await _user(session, User.user_key == func.op_user_key_by_email(email))
 
 
 async def user_by_key(session: AsyncSession, user_key: int) -> UserRecord | None:
@@ -589,8 +591,8 @@ async def people_page(
     after: tuple[dt.datetime, int] | None,
     limit: int,
 ) -> list[PersonRow]:
-    """People, newest first (A10, ``ix_users_created``); a tombstone shows only when asked for with
-    ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
+    """People, newest first (A10, ``ix_users_created``, or ``ix_users_state_created`` for one ``state``); a
+    tombstone shows only when asked for with ``state``. ``q`` matches part of a name or an email, case-insensitively. One row past ``limit`` is read."""
     stmt = (
         select(*_PERSON_COLUMNS)
         .order_by(User.created_at.desc(), User.user_key.desc())

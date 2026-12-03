@@ -11,7 +11,9 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
+from _accounts_rows import member, owner_key
 from curation.ingest_db.app_fixtures import record_for
 from fixtures.job_rows import make_project, project_session, sql
 
@@ -86,6 +88,10 @@ def worker_app(queue_env):
 def world(pg, job_env, producer, wakes, kinds, worker_app, monkeypatch):
     """A project the handlers bind (the registry lookup is the one thing replaced)."""
     pid = make_project(pg)
+    # a project made through the API has its owner as a member; a job that calls the API and was started
+    # by no one acts as that owner (``job_keys.acting_person``) and is refused without one
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        member(conn, pid, owner_key(conn))
     slug = sql(pg, 'SELECT slug FROM projects WHERE id = %s', pid)[0][0]
     record = record_for(pid, slug)
 

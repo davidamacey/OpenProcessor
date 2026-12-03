@@ -87,16 +87,31 @@ def _photos(conn: Any, project: uuid.UUID, base: int) -> None:
 
 AUTOMATION_RULE = uuid.UUID('3d5f7a91-4b6c-4e80-9a2e-6c8d0f1b3a45')
 AUTOMATION_ROWS = 100_000
+OTHER_RULES = 20_000
+"""The rules of a deployment besides the one the statements name: each has its cursor."""
+RULES_PER_PHOTO = (
+    AUTOMATION_RULE,
+    uuid.UUID('7b2e9c14-0d3a-4f6b-8a51-2c9e4d7f1a03'),
+    uuid.UUID('c41a8e75-6b0f-4d29-9e3c-5a7d2f1b8e60'),
+    uuid.UUID('e90d3b62-1f4c-4a87-b5d9-8c2a6e0f3b17'),
+)
+"""A library with automation has several rules acting on the same photo: a photo is read by its key and then
+by the rule and action, so the primary key (rule, action, photo) is the narrower probe."""
 
 
 @seeded('automation_runs')
 def _automation_runs(conn: Any, project: uuid.UUID, base: int) -> None:
-    """Half the photos acted on by one action of one rule (the "acted once" rows of a busy rule)."""
+    """Half the photos acted on by one action of each of four rules (the "acted once" rows of busy rules)."""
     conn.execute(
         'INSERT INTO automation_runs (project_id, rule_id, action_id, action, photo_key, op_id) '
-        "SELECT %(p)s, %(rule)s, 'act-1', 'set_favourite', %(base)s + g, gen_random_uuid() "
-        'FROM generate_series(2, %(n)s, 2) g',
-        {'p': project, 'rule': AUTOMATION_RULE, 'base': base, 'n': AUTOMATION_ROWS},
+        "SELECT %(p)s, r.rule_id, 'act-1', 'set_favourite', %(base)s + g, gen_random_uuid() "
+        'FROM generate_series(2, %(n)s, 2) g CROSS JOIN unnest(%(rules)s::uuid[]) AS r(rule_id)',
+        {
+            'p': project,
+            'rules': [str(r) for r in RULES_PER_PHOTO],
+            'base': base,
+            'n': AUTOMATION_ROWS,
+        },
     )
 
 
@@ -106,6 +121,11 @@ def _automation_cursors(conn: Any, project: uuid.UUID, base: int) -> None:
         'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
         'VALUES (%(rule)s, %(p)s, 1, (10500 + %(after)s)::text::xid8, %(after)s)',
         {'rule': uuid.uuid4() if base else AUTOMATION_RULE, 'p': project, 'after': base + 50_000},
+    )
+    conn.execute(
+        'INSERT INTO automation_cursors (rule_id, project_id, rule_revision, after_xid, after_key) '
+        "SELECT gen_random_uuid(), %(p)s, 1, '10500'::xid8, 0 FROM generate_series(1, %(n)s)",
+        {'p': project, 'n': OTHER_RULES},
     )
 
 

@@ -16,6 +16,7 @@ def upgrade_all() -> None:
     ddl.create(tables.TABLES)
     security.create_policies()
     op.execute(functions.AUDIT_TRIGGER_SQL)
+    op.execute(functions.USERS_TRIGGER_SQL)
     for statement in (*indexes.UNIQUE_INDEXES, *indexes.INDEXES):
         op.execute(statement)
     for statement in seams.upgrade_statements():

@@ -49,7 +49,7 @@ def _library(pg: Any) -> uuid.UUID:
 
 def _photos(project: uuid.UUID, n: int) -> list[int]:
     new = [
-        NewPhoto(uuid.uuid4().hex, uuid.uuid4().bytes, uuid.uuid4().bytes * 2, f'p/{i}.jpg',
+        NewPhoto(uuid.uuid4().hex, uuid.uuid4().bytes, uuid.uuid4().bytes * 2, f'store/p/{i}.jpg',
                  10, 4, 3, 1, 'gpu', 'upload')
         for i in range(n)
     ]  # fmt: skip

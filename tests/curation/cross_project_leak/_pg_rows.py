@@ -27,7 +27,7 @@ def _one(cursor: Any) -> Any:
 def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     """One row of a few tables no route of the sweep fills, so row-level security has foreign rows
     to hide there too: an erased-original tombstone, an orphan file, a state document, an
-    erasure job, the calendar's tables and a print document (the library and media lanes add such
+    erasure job, the calendar's tables, a print document and chapter 14's and 16's tables (the lanes add such
     tables; without rows an empty table proves nothing)."""
     conn.execute(
         'INSERT INTO erased_originals (project_id, content_sha256, size_bytes) VALUES (%s, %s, 10)',
@@ -47,6 +47,49 @@ def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     )
     _seed_calendar(conn, project)
     _seed_prints(conn, project)
+    _seed_phone(conn, project)
+    _seed_video(conn, project)
+
+
+def _seed_phone(conn: Any, project: uuid.UUID) -> None:
+    """A paired phone and the floor of the sync marks pruned (chapter 16's library tables that no route of
+    the sweep fills; the marks themselves are written by the triggers of the library's own photos)."""
+    conn.execute(
+        'INSERT INTO phone_devices (project_id, device_id, credential_ref, name, platform, os_version, '
+        "app_version) VALUES (%s, gen_random_uuid(), gen_random_uuid(), 'Sweep phone', 'ios', '26.1', '1.0')",
+        (project,),
+    )
+    conn.execute(
+        "INSERT INTO phone_sync_floors (project_id, pruned_below) VALUES (%s, '1'::xid8) "
+        'ON CONFLICT DO NOTHING',
+        (project,),
+    )
+
+
+def _seed_video(conn: Any, project: uuid.UUID) -> None:
+    """The analysis of the project's first photo as a video: a caption track, an object track and a
+    highlight (chapter 14's tables; a video is a photo, so any photo can carry them)."""
+    photo = _one(
+        conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT 1',
+            (project,),
+        )
+    )
+    conn.execute(
+        'INSERT INTO video_captions (project_id, photo_key, source, language, label, vtt_key, cue_count) '
+        "VALUES (%s, %s, 'embedded', 'en', 'English', 'derived/vtt/sweep', 1)",
+        (project, photo),
+    )
+    conn.execute(
+        'INSERT INTO video_object_tracks (project_id, photo_key, track_no, class_name, start_s, end_s, '
+        "best_t_s, best_box, score, n_frames) VALUES (%s, %s, 1, 'car', 1, 5, 2, '{0.1,0.1,0.5,0.6}', 0.9, 4)",
+        (project, photo),
+    )
+    conn.execute(
+        'INSERT INTO video_highlights (project_id, photo_key, start_s, end_s, score, reasons, method) '
+        "VALUES (%s, %s, 1, 5, 0.5, '{motion}', 'rubric_v1')",
+        (project, photo),
+    )
 
 
 def _seed_prints(conn: Any, project: uuid.UUID) -> None:

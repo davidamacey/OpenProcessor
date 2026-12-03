@@ -1,10 +1,10 @@
-"""The keys behind six index conditions that row-level security keeps off their index.
+"""The keys behind seven index conditions that row-level security keeps off their index.
 
 Under a row-level security policy the planner may run a user qual below the policy qual, or use it as an
 index condition, only when its functions are ``LEAKPROOF`` (PostgreSQL 18, "Row Security Policies",
 https://www.postgresql.org/docs/18/ddl-rowsecurity.html; ``LEAKPROOF`` in
 https://www.postgresql.org/docs/18/sql-createfunction.html). ``tsvector @@ tsquery``,
-``point <@ box``, ``point <@ polygon``, ``tstzrange @> timestamptz`` and ``jsonb ->> text`` are not, so
+``point <@ box``, ``point <@ polygon``, ``tstzrange @> timestamptz``, ``smallint[] && smallint[]`` and ``jsonb ->> text`` are not, so
 for the application role each read below scanned every row of the project. Marking built-in functions
 ``LEAKPROOF`` is a superuser-only, deployment-wide security decision and the docs require such a
 function to reveal nothing about its arguments through its errors, so this revision does not.
@@ -59,6 +59,18 @@ _FUNCTIONS: Final = (
         (
             'SELECT ps.photo_key FROM public.photo_search AS ps '
             'WHERE ps.project_id = v_project AND ps.doc @@ q_query'
+        ),
+    ),
+    # ix_photo_signals_colours, the GIN index led by the project: ``&&`` is not leakproof either (the colour
+    # filter, ``library_filter/colour.py``). ``photo_signals.colours`` comes with revision 0031; PL/pgSQL
+    # resolves the names of a body when it first runs, so the function is made here with the others.
+    (
+        'op_photos_with_colours',
+        'q_wanted smallint[]',
+        'SETOF bigint',
+        (
+            'SELECT g.photo_key FROM public.photo_signals AS g '
+            'WHERE g.project_id = v_project AND g.colours && q_wanted'
         ),
     ),
     # ix_photo_state_location, gist (point(lon, lat)) WHERE lat IS NOT NULL

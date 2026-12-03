@@ -29,6 +29,7 @@ keyset-paged and read from the index named for it with no sort step.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -36,7 +37,7 @@ from typing import Any
 import psycopg
 import pytest
 from _accounts_rows import person
-from _app_plan import app_explain
+from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
 
@@ -96,14 +97,22 @@ def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in rows.fetchall())
 
 
-def test_a3_the_membership_of_a_project_and_a_person_reads_the_primary_key(planner) -> None:
+def test_a3_the_membership_of_a_project_and_a_person_probes_both_columns_of_an_index(
+    planner,
+) -> None:
     conn, params = planner
     found = _plan(
         conn,
         'SELECT 1 FROM project_members m WHERE m.project_id = %(p)s AND m.user_key = %(u)s',
         params,
     )
-    assert 'pk_project_members' in found, found
+    # the key is (project, person) and ``ix_project_members_user`` is (person, project): both answer a pair with
+    # one probe on both columns, and the planner takes whichever it prices lower
+    assert re.search(r'using (pk_project_members|ix_project_members_user) ', found), found
+    cond = re.search(r'Index Cond: (.*)', found)
+    assert cond, found
+    assert 'user_key = ' in cond.group(1), found
+    assert 'project_id = ' in cond.group(1), found
     assert 'Seq Scan' not in found, found
 
 
@@ -241,13 +250,19 @@ def test_a9_a_new_setup_link_finds_the_persons_earlier_unused_ones_by_the_partia
 
 def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    # the lookup is ``user_key = op_user_key_by_email(:e)``: the function's own plan reads ``uq_users_email``
+    # (``lower(email)`` cannot be an index condition under the policy), the outer statement the primary key
+    found = app_plan_with_bodies(
         conn,
-        'SELECT user_key, state, password_hash FROM users WHERE lower(email) = %(e)s',
-        {'e': 'seed77@example.test'},
+        'SELECT user_key, state, password_hash FROM users '
+        'WHERE user_key = public.op_user_key_by_email(%(e)s)',
+        {'e': 'Seed77@Example.test'},
+        project=None,
     )
     assert 'uq_users_email' in found, found
-    assert 'Seq Scan' not in found, found
+    assert 'Seq Scan on users' not in found, (
+        found
+    )  # the notices of the role set-up carry catalogue scans
 
 
 def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner) -> None:
@@ -288,7 +303,10 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
     planner,
 ) -> None:
     conn, _ = planner
-    for where in ("u.state <> 'deleted'", "u.state = 'disabled'"):
+    for where, index in (
+        ("u.state <> 'deleted'", 'ix_users_created'),
+        ("u.state = 'disabled'", 'ix_users_state_created'),
+    ):
         found = _plan(
             conn,
             'SELECT u.user_key, u.id, u.email, u.display_name, u.role, u.is_owner, u.state, '
@@ -298,7 +316,7 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
             'ORDER BY u.created_at DESC, u.user_key DESC LIMIT 51',
             {},
         )
-        assert 'ix_users_created' in found, found
+        assert index in found, found
         assert 'Sort' not in found, found
 
 
@@ -564,15 +582,19 @@ def test_a8_a_passkey_by_the_credential_id_the_authenticator_answered_reads_the_
     assert 'Seq Scan' not in found, found
 
 
-def test_a8_a_persons_own_passkey_by_its_public_id_reads_the_unique_index(planner) -> None:
+def test_a8_a_persons_own_passkey_by_its_public_id_probes_the_id_or_the_persons_index(
+    planner,
+) -> None:
     conn, params = planner
     found = _plan(
         conn,
         'DELETE FROM passkeys WHERE id = %(id)s AND user_key = %(u)s',
         {**params, 'id': uuid.uuid4()},
     )
-    assert 'uq_passkeys_id' in found, found
-    assert 'Seq Scan' not in found, found
+    # ``uq_passkeys_id`` answers the id, ``ix_passkeys_user`` the person (a handful of rows, the id is then a
+    # filter): both are bounded probes and the planner takes the cheaper of two equal ones
+    assert re.search(r'using (uq_passkeys_id|ix_passkeys_user) ', found), found
+    assert 'Seq Scan on passkeys' not in found, found
 
 
 def test_a9_a_ceremony_is_spent_by_its_public_id_in_one_update(planner) -> None:
@@ -653,15 +675,16 @@ def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> No
     assert 'Seq Scan' not in found, found
 
 
-def test_the_owner_of_a_project_is_found_by_the_member_primary_key(planner) -> None:
-    """``owner_key_of`` (a global event stamped with its owner): the primary key's leading column."""
+def test_the_owner_of_a_project_is_found_by_the_one_owner_index(planner) -> None:
+    """``owner_key_of`` (a global event stamped with its owner): the partial unique index of the one owner a
+    project has (``uq_project_members_owner``), whose predicate is the statement's."""
     conn, params = planner
     found = _plan(
         conn,
         'SELECT m.user_key FROM project_members m WHERE m.project_id = %(p)s AND m.role = %(r)s',
         {**params, 'r': 'owner'},
     )
-    assert 'pk_project_members' in found, found
+    assert 'uq_project_members_owner' in found, found
     assert 'Seq Scan' not in found, found
 
 

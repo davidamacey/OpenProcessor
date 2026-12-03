@@ -55,6 +55,8 @@ INDEXES: tuple[str, ...] = (
     'CREATE INDEX ix_passkeys_user ON passkeys (user_key, created_at)',
     # A10: the admin list of people, keyset by (created_at desc, user_key desc)
     'CREATE INDEX ix_users_created ON users (created_at DESC, user_key DESC)',
+    # A10 with ``state = :state``: the same list for one state, which is a few rows of many people
+    'CREATE INDEX ix_users_state_created ON users (state, created_at DESC, user_key DESC)',
     # A12: the audit log, keyset by (at desc, event_key desc); by person; by kind
     'CREATE INDEX ix_audit_events_at ON audit_events (at DESC, event_key DESC)',
     (

@@ -166,9 +166,10 @@ def app_plan_with_bodies(
     statement: str,
     params: Any,
     *,
-    project: uuid.UUID | str,
+    project: uuid.UUID | str | None,
 ) -> str:
-    """The plan of ``statement`` as the application role bound to ``project``, followed by the plan of
+    """The plan of ``statement`` as the application role bound to ``project`` (``None``: the system actor in
+    deployment scope), followed by the plan of
     every statement run inside a function it calls.
 
     A ``SECURITY DEFINER`` function's body runs as the function's owner, and its plan is not part of the

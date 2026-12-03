@@ -75,7 +75,7 @@ PARTIAL_INDEXES = {
     'ix_faces_video_frame_key',
 }  # fmt: skip
 PLAIN_INDEXES = {
-    'ix_video_object_tracks_class', 'ix_video_face_tracks_exemplar', 'uq_video_captions_track', 'ix_video_caption_text_words',
+    'ix_video_object_tracks_class', 'ix_video_face_tracks_exemplar', 'uq_video_captions_track',
     'ix_video_highlights_score',
     # foreign keys that no key leads with: the project column of the tables keyed by the video
     'ix_video_frames_project_id', 'ix_video_face_tracks_project_id', 'ix_video_captions_project_id',

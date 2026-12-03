@@ -88,7 +88,7 @@ def _job_row() -> dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def _plain_job_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jobs_reaper, '_to_row', lambda m: type('Row', (), m)())
+    monkeypatch.setattr(jobs_reaper, '_to_row', lambda m: type('Row', (), dict(m))())
 
 
 def test_the_horizon_is_read_before_anything_is_written_and_events_are_emptied() -> None:
@@ -209,6 +209,9 @@ def _restored_library(conn: Any, pg_env: PgDatabase) -> dict[str, Any]:
         "INSERT INTO events (project_id, type, payload) VALUES (%s, 'job.state', '{}'::jsonb)",
         (project,),
     )
+    # ``backup_targets`` belongs to the deployment, not to a project: the target of an earlier test of this
+    # module is still there, with its restore row (a delete cascades to its runs)
+    conn.execute("DELETE FROM backup_targets WHERE name = 'local'")
     target = conn.execute(
         "INSERT INTO backup_targets (name, kind, repository) VALUES ('local', 'local', '/backup/local/r') "
         'RETURNING target_key'

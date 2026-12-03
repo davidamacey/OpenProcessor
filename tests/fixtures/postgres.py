@@ -96,6 +96,9 @@ class PgServer:
     port: int
     super_user: str
     super_password: str
+    container: Any = field(default=None, compare=False, repr=False)
+    """The testcontainers container when the server is one of this run's own, else ``None`` (a server
+    named by ``OP_TEST_DATABASE_URL``): the PostgreSQL 18 client tools run inside it, so the host needs none."""
 
     def conninfo(self, dbname: str = 'postgres') -> str:
         return psycopg.conninfo.make_conninfo(
@@ -151,6 +154,7 @@ class _ContainerHolder:
             port=int(container.get_exposed_port(5432)),
             super_user='op_super',
             super_password=_PASSWORDS['super'],
+            container=container,
         )
 
     def stop(self) -> None:

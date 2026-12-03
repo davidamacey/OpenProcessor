@@ -95,7 +95,7 @@ INDEXES = {
     'uq_project_members_owner': 'owner', 'ix_project_members_user': 'A4',
     'ix_user_sessions_user_seen': 'A5', 'ix_api_keys_user_created': 'A6', 'ix_api_keys_job': 'A7',
     'ix_api_keys_service_live': 'A7b', 'ix_api_keys_job_expiry': 'A14b',
-    'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_audit_events_at': 'A12',
+    'ix_passkeys_user': 'A8', 'ix_users_created': 'A10', 'ix_users_state_created': 'A10', 'ix_audit_events_at': 'A12',
     'ix_audit_events_subject': 'A12', 'ix_audit_events_kind': 'A12',
     'ix_user_sessions_expires': 'A14', 'ix_auth_flows_expires': 'A14',
     'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13', 'ix_auth_flows_setup_user': 'A9',
@@ -325,7 +325,8 @@ def test_the_functions_pin_the_search_path_and_the_definer_one_is_closed_to_publ
     assert 'project_members' in bind
     # the one function a caller can name is closed to PUBLIC; the counter's definer functions are trigger
     # functions, which PostgreSQL never lets a caller execute directly
-    assert up.count('REVOKE EXECUTE ON FUNCTION') == 2
+    assert up.count('REVOKE EXECUTE ON FUNCTION') == 3
+    assert 'REVOKE EXECUTE ON FUNCTION op_user_key_by_email(text) FROM PUBLIC;' in up
     assert 'REVOKE EXECUTE ON FUNCTION op_audit_prune(timestamptz) FROM PUBLIC;' in up
 
 
@@ -354,8 +355,8 @@ def test_the_downgrade_drops_the_tables_in_reverse_then_the_functions() -> None:
     down = _render('downgrade')
     assert re.findall(r'DROP TABLE (\w+);', down) == list(reversed(TABLES))
     assert re.findall(r'DROP FUNCTION (\w+)\(', down) == [
-        'op_updated_by', 'audit_events_append_only', 'op_audit_prune', 'op_audit_prune_allows',
-        'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
+        'op_updated_by', 'op_users_never_deleted', 'audit_events_append_only', 'op_audit_prune',
+        'op_audit_prune_allows', 'op_user_key_by_email', 'op_bind_scope', 'op_actor_is_system', 'op_scope_user',
     ]  # fmt: skip
     assert down.rindex('DROP TABLE') < down.index('DROP FUNCTION op_bind_scope')
 
@@ -500,7 +501,8 @@ def test_photo_state_gains_the_lock_and_a_check_that_a_locked_photo_is_hidden(up
 
 def test_the_model_of_photo_state_carries_the_lock_the_check_and_the_index() -> None:
     table = Base.metadata.tables['photo_state']
-    assert [c.name for c in table.columns][-2:] == ['locked', 'locked_at']
+    # 0036 appends them; 0037 (the video kind and trim) follows it, so they are the two before those
+    assert [c.name for c in table.columns][-4:] == ['locked', 'locked_at', 'media_kind', 'trim']
     assert 'ck_photo_state_locked_hidden' in {c.name for c in table.constraints}
     index = next(i for i in table.indexes if i.name == 'ix_photo_state_locked')
     assert [c.name for c in index.columns] == ['project_id', 'taken_local', 'photo_key']
@@ -563,6 +565,22 @@ def test_the_downgrade_refuses_while_a_lock_exists_before_it_changes_anything() 
     assert "DELETE FROM project_data_sizes WHERE kind = 'uploaded_originals';" in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked;' in down
     assert 'ALTER TABLE photo_state DROP COLUMN locked_at;' in down
+
+
+# --- a person is never deleted ---------------------------------------------------------------------------
+
+
+def test_the_users_trigger_refuses_every_row_delete(up: str) -> None:
+    body = _statement(up, 'CREATE FUNCTION op_users_never_deleted()')
+    assert 'RAISE EXCEPTION' in body
+    assert "ERRCODE = 'restrict_violation'" in body
+    assert 'op_users_never_deleted' in body
+    assert 'SET search_path = public, pg_temp' in body
+    assert (
+        'CREATE TRIGGER users_never_deleted BEFORE DELETE ON users '
+        'FOR EACH ROW EXECUTE FUNCTION op_users_never_deleted();' in up
+    )
+    assert up.index('CREATE TABLE users') < up.index('CREATE TRIGGER users_never_deleted')
 
 
 # --- the audit log is append only -------------------------------------------------------------------

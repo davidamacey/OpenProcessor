@@ -39,8 +39,7 @@ The indexes (``schema_0037/indexes.py``) and the plan statement (V1 to V12 of IN
 each: ``ix_photo_state_videos`` (V1), ``uq_library_videos_photo`` (V2), ``uq_video_frames_time`` (V3),
 ``ix_faces_video_track`` (V4), ``ix_text_lines_video_frame_key`` (V5), the primary key of
 ``video_face_tracks`` (statement 6), ``ix_video_face_tracks_exemplar`` (V7), ``uq_video_captions_track`` (V8, NULLS NOT
-DISTINCT so a track with no language is one), ``ix_video_caption_text_words`` (V9, a GIN index over the project
-and the folded words, the uuid operator class from ``btree_gin``), the primary key of ``video_highlights`` (V10),
+DISTINCT so a track with no language is one), the primary key of ``video_highlights`` (V10),
 ``ix_video_highlights_score`` (V11), the vector table's own indexes (V12) and ``ix_video_object_tracks_class``
 (V18, the videos with a class). Four more are foreign-key indexes
 no statement of the chapter reads: ``ix_faces_video_frame_key`` (the cascade of a deleted frame) and the project

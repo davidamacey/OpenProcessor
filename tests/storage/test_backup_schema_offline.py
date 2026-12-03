@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from _backup_plan import COLUMNS
 from _storage_render import create_table_columns, create_tables
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -37,17 +38,8 @@ MODULE = 'src.db.migrations.versions.0034_library_backup'
 PROBE_QUEUE_MODULE = 'src.db.migrations.versions.0033_probe_queue'
 VERSIONS = Path('src/db/migrations/versions')
 
-TARGET_COLUMNS = (
-    'target_key', 'target_id', 'name', 'kind', 'repository', 'enabled', 'time_zone', 'schedule_hour',
-    'every_hours', 'keep_daily', 'keep_weekly', 'keep_monthly', 'include_originals',
-    'include_state_files', 'include_promoted_models', 'include_install_files', 'include_sources',
-    'verify_every_days', 'check_next_group', 'check_groups', 'created_at', 'updated_at',
-)  # fmt: skip
-RUN_COLUMNS = (
-    'run_key', 'run_id', 'target_key', 'job_id', 'kind', 'status', 'started_at', 'finished_at',
-    'db_snapshot', 'files_snapshots', 'schema_revision', 'manifest', 'bytes_added', 'error_code',
-    'verified_at', 'verify', 'forgotten_at', 'detail',
-)  # fmt: skip
+TARGET_COLUMNS = COLUMNS['backup_targets']  # written in ``tests/db/_backup_plan.py``, one copy
+RUN_COLUMNS = COLUMNS['backup_runs']
 DEFAULTS = {
     'enabled': 'true', 'time_zone': "'UTC'", 'schedule_hour': '3', 'every_hours': '24',
     'keep_daily': '14', 'keep_weekly': '8', 'keep_monthly': '12', 'include_originals': 'false',

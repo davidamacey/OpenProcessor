@@ -8,11 +8,13 @@ with these sets; the database tests compare the migrated database.
 from __future__ import annotations
 
 import _accounts_plan as accounts
+import _backup_plan as backup
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _phone_plan as phone
 import _prints_plan as prints
 import _video_plan as video14
 
@@ -359,28 +361,20 @@ _COLUMNS_BEFORE_0024 = {
     **library.COLUMNS_ERASED_ORIGINALS,
     **advanced.COLUMNS,
 }
-_COLUMNS_BEFORE_0036 = {
+_COLUMNS_THROUGH_0035 = {
     **{
-        t: tuple(
-            x
-            for x in (
-                *c,
-                *ADDED_COLUMNS_0024.get(t, ()),
-                *ADDED_COLUMNS_0027.get(t, ()),
-                *ADDED_COLUMNS_0031.get(t, ()),
-                *ADDED_COLUMNS_0037.get(t, ()),
-            )
-            if x not in video14.DROPPED_COLUMNS_0037B.get(t, ())
+        t: (
+            *c,
+            *ADDED_COLUMNS_0024.get(t, ()),
+            *ADDED_COLUMNS_0027.get(t, ()),
+            *ADDED_COLUMNS_0031.get(t, ()),
         )
         for t, c in _COLUMNS_BEFORE_0024.items()
     },
-    **{
-        t: (*c, *ADDED_COLUMNS_0031.get(t, ()), *ADDED_COLUMNS_0037.get(t, ()))
-        for t, c in memories8.COLUMNS.items()
-    },
+    **{t: (*c, *ADDED_COLUMNS_0031.get(t, ())) for t, c in memories8.COLUMNS.items()},
     **library9.COLUMNS,
     **prints.COLUMNS,
-    **video14.COLUMNS,
+    **backup.COLUMNS,
 }
 # revision 0036 (chapter 13, B13): the seven uuid attribution columns become person keys at the end of their table
 ADDED_COLUMNS_0036 = {
@@ -388,7 +382,20 @@ ADDED_COLUMNS_0036 = {
     **accounts.ADDED_COLUMNS,
 }
 FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COLUMNS.items()}
-COLUMNS_NOW = {t: accounts.seamed(t, c) for t, c in _COLUMNS_BEFORE_0036.items()}
+
+
+def _after_0037(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
+    """``columns`` after revision 0037 appends its columns (0037b drops two again): the revisions run in the
+    order 0036 (accounts), 0037, 0037b, so a column 0036 appends comes before 0037's."""
+    added = (*accounts.seamed(table, columns), *ADDED_COLUMNS_0037.get(table, ()))
+    return tuple(c for c in added if c not in video14.DROPPED_COLUMNS_0037B.get(table, ()))
+
+
+COLUMNS_NOW = {
+    **{t: _after_0037(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
+    **video14.COLUMNS,
+    **phone.COLUMNS,  # 0039
+}
 TABLES_NOW = (
     TABLES
     | TABLES_0011
@@ -401,6 +408,8 @@ TABLES_NOW = (
     | library9.TABLES
     | prints.TABLES
     | video14.TABLES
+    | backup.TABLES
+    | phone.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

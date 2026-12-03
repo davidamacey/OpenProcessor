@@ -488,7 +488,7 @@ async def preview_rule(
             count=found.total,
             count_capped=found.total_capped,
             count_unknown=found.total_unknown,
-            photos=[PhotoTile(**t.model_dump(exclude={'score'})) for t in found.photos],
+            photos=[PhotoTile(**t.model_dump(exclude={'score', 'moment'})) for t in found.photos],
         )
     spec = query.ListSpec(LibraryFilterSpec(), rule=rule)
     async with project_tx(session, project_id):

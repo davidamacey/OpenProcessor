@@ -90,6 +90,7 @@ def route_params(slug: str) -> dict[str, str]:
                 'print_id',
                 'rule_id',
                 'export_id',
+                'device_id',
             )
         },
     }

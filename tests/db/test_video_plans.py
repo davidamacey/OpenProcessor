@@ -153,7 +153,7 @@ def _faces(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
         'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, video_frame_key, track_no) '
         "SELECT project_id, photo_key, gen_random_uuid(), %(a)s, '{0.1,0.1,0.4,0.5}', video_frame_key, "
-        'CASE WHEN video_frame_key %% 5 = 0 THEN NULL ELSE t_s::int / %(face)s END '
+        'CASE WHEN (video_frame_key / %(face)s) %% 5 = 0 THEN NULL ELSE t_s::int / %(face)s END '
         'FROM video_frames WHERE project_id = %(p)s AND faces = 1 ORDER BY video_frame_key',
         {'p': project, 'a': analyser(conn), 'face': FACE_EVERY},
     )
@@ -201,18 +201,6 @@ def _captions(conn: Any, project: uuid.UUID, base: int) -> None:
         "SELECT %(p)s, %(base)s + v * %(every)s, 'embedded', 'en', 'English', 'derived/vtt/' || v, %(cues)s "
         'FROM generate_series(1, %(n)s) v',
         {'p': project, 'base': base, 'n': CAPTIONED_VIDEOS, 'every': VIDEO_EVERY, 'cues': CUES},
-    )
-
-
-@seeded('video_caption_text')
-def _caption_text(conn: Any, project: uuid.UUID, base: int) -> None:
-    """Twenty cues for each captioned video; a word is in one cue in a thousand."""
-    conn.execute(
-        'INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text, speaker) '
-        "SELECT c.caption_key, c.project_id, q, q * 3, q * 3 + 2, 'said word' || ((c.caption_key * %(cues)s + q) %% 1000) "
-        "|| ' today', 'Speaker 1' FROM video_captions c CROSS JOIN generate_series(1, %(cues)s) q "
-        'WHERE c.project_id = %(p)s ORDER BY c.caption_key, q',
-        {'p': project, 'cues': CUES},
     )
 
 
@@ -363,18 +351,6 @@ def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(wo
         'WHERE photo_key = %(video)s',
         'video_captions',
         'uq_video_captions_track',
-    )
-
-
-def test_statement_9_words_in_captions_read_the_gin_index_under_the_project(world) -> None:
-    conn, params = world
-    assert_plan(
-        conn,
-        params,
-        'SELECT caption_key, seq, start_s FROM video_caption_text WHERE project_id = %(p)s '
-        "AND text_fold @@ websearch_to_tsquery('public.op_simple', 'word42') LIMIT 100",
-        'video_caption_text',
-        'ix_video_caption_text_words',
     )
 
 

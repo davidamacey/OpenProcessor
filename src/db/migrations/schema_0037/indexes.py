@@ -24,11 +24,6 @@ INDEXES: tuple[str, ...] = (
         'CREATE UNIQUE INDEX uq_video_captions_track ON video_captions '
         '(photo_key, source, language) NULLS NOT DISTINCT'
     ),
-    # V9: words said or shown in captions, project_id = :p AND text_fold @@ :query (btree_gin gives uuid)
-    (
-        'CREATE INDEX ix_video_caption_text_words ON video_caption_text '
-        'USING gin (project_id, text_fold)'
-    ),
     # V18: the videos with a class, ``WHERE project_id = :p AND class_name = :c`` ordered by ``photo_key DESC``
     (
         'CREATE INDEX ix_video_object_tracks_class ON video_object_tracks '

@@ -533,7 +533,7 @@ async def _relink_photos(
         async with ctx.session() as session:
             adopted = await adopt_clips(session, project_id, lock_key, page)
         counts.clips_adopted += adopted.clips
-        await remove_registered_clips(project_id, adopted.registered)
+        await remove_registered_clips(ctx.job_id, project_id, adopted.registered)
         await ctx.progress(counts.clips_adopted, None, STEP_RELINK, asdict(counts))
         wanted = {key: storage for _, storage in page for key in edited_candidates(storage)}
         sizes = await asyncio.to_thread(_existing_sizes, list(wanted))
