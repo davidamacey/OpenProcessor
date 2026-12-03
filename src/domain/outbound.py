@@ -79,6 +79,8 @@ CLIENT_CALLS: Final[frozenset[str]] = frozenset(
         'google.auth.transport.requests.Request',
         'google.oauth2.id_token.verify_oauth2_token',
         'authlib.integrations.httpx_client.AsyncOAuth2Client',
+        'smtplib.SMTP',
+        'smtplib.SMTP_SSL',
     }
 )
 """The calls that open a connection: what the registry test looks for in every module."""
@@ -169,6 +171,16 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'OP_OIDC_ISSUER',
         'Server settings file: leave OP_OIDC_ISSUER empty to turn single sign-on off.',
         ('src.services.accounts.oidc_provider',),
+    ),
+    OutboundSpec(
+        'share_email',
+        'Email notifications',
+        "Short emails to the people you share with, from this server through {where}: the sender's display name, an "
+        "album's title, a count and a link. No picture, no file name, no place and no comment text.",
+        'deployment',
+        'OP_SMTP_HOST',
+        'Server settings file: leave OP_SMTP_HOST empty to send no email.',
+        ('src.services.sharing.email.send',),
     ),
     OutboundSpec(
         'map_tiles',

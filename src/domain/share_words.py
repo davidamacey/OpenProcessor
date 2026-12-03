@@ -116,3 +116,98 @@ def expiry_label(days: int) -> str:
 
 DIGEST_WINDOW: Final = dt.timedelta(minutes=15)
 """Photos added to one album are one email per person per window: every row written inside a window is due at its end."""
+TICK_BATCH: Final = 200
+"""The most due emails one tick of ``op.periodic.share_notify`` takes."""
+TICK_BUDGET_SECONDS: Final = 60
+"""A tick starts no new send past this (the task's soft limit is 120 seconds); the rest waits for the next minute."""
+SMTP_TIMEOUT_SECONDS: Final = 20
+RETRY_DELAYS: Final = (
+    dt.timedelta(minutes=1),
+    dt.timedelta(minutes=5),
+    dt.timedelta(minutes=30),
+    dt.timedelta(hours=2),
+)
+"""A failed send is tried again after 1, 5, 30 and 120 minutes (the last delay repeats)."""
+MAX_ATTEMPTS: Final = 6
+"""After this many failures a row is final: it is not tried again."""
+EXPIRE_AFTER: Final = dt.timedelta(days=3)
+"""A row older than this is never sent (news three days old is not news): it ends as ``expired``."""
+
+# What a row ended as without being sent (``last_error_code`` of a row whose ``sent_at`` is set).
+ENDED_KIND_OFF: Final = 'kind_off'
+ENDED_NOT_ACTIVE: Final = 'not_active'
+ENDED_NO_ADDRESS: Final = 'no_address'
+ENDED_NOTHING_SHARED: Final = 'nothing_shared'
+ENDED_GONE: Final = 'share_gone'
+ENDED_EXPIRED: Final = 'expired'
+SEND_REFUSED: Final = 'smtp_refused'
+SEND_UNREACHABLE: Final = 'smtp_unreachable'
+SEND_ADDRESS: Final = 'smtp_recipient'
+SEND_SETTINGS: Final = 'smtp_settings'
+SEND_LOCALITY: Final = 'smtp_not_private'
+
+
+@dataclass(frozen=True)
+class NotificationWords:
+    """One kind of email: its name and help in the settings, and its subject and text."""
+
+    kind: str
+    label: str
+    help: str
+    subject: str
+    body: str
+    """Placeholders: ``{sharer}``, ``{album}``, ``{count}``, ``{link}``."""
+
+
+NOTIFICATION_WORDS: Final = (
+    NotificationWords(
+        'album_shared',
+        'When an album is shared with me',
+        'One email each time someone shares an album with you.',
+        '{sharer} shared the album {album} with you',
+        '{sharer} shared the album "{album}" with you.\n\nOpen it after you sign in:\n{link}',
+    ),
+    NotificationWords(
+        'photos_added',
+        'When photos are added to an album shared with me',
+        'One email at most every 15 minutes for each album.',
+        '{count} new in {album}',
+        '{count} photos were added to the shared album "{album}".\n\nOpen it after you sign in:\n{link}',
+    ),
+    NotificationWords(
+        'comment_added',
+        'When someone comments on my shared album',
+        'One email for each comment. The email does not hold the comment.',
+        '{sharer} commented on {album}',
+        '{sharer} commented on your shared album "{album}".\n\nRead it after you sign in:\n{link}',
+    ),
+    NotificationWords(
+        'partner_added',
+        'When someone shares their library with me',
+        'One email when a partner share is set up for you.',
+        '{sharer} shared their photo library with you',
+        '{sharer} shared their photo library with you.\n\nOpen it after you sign in:\n{link}',
+    ),
+)
+ACCOUNT_LINK_SETUP: Final = NotificationWords(
+    'account_link',
+    'A link to set up or reset your sign-in',
+    'Sent when the administrator chooses to email it.',
+    'Set up your sign-in',
+    'The administrator of this photo server sent you a link to set up your sign-in. It works for 72 hours.\n\n{link}',
+)
+ACCOUNT_LINK_RESET: Final = NotificationWords(
+    'account_link',
+    ACCOUNT_LINK_SETUP.label,
+    ACCOUNT_LINK_SETUP.help,
+    'Reset your sign-in',
+    'The administrator of this photo server sent you a link to reset your sign-in. It works for 72 hours.\n\n{link}',
+)
+UNSUBSCRIBE_LINE: Final = 'Stop these emails: {link}'
+UNSUBSCRIBE_SENTENCE: Final = 'Stop these emails? "{what}"'
+NO_ACCOUNT_SENTENCE: Final = (
+    'No email is sent until the server has a mail account and a secure public address. '
+    'Ask the person who runs this server.'
+)
+SENDER_FALLBACK: Final = 'Someone'
+ALBUM_FALLBACK: Final = 'an album'

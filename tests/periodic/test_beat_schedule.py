@@ -58,6 +58,7 @@ EXPECTED = {
     'phone_marks_reconcile',
     'accounts_prune',
     'accounts_delete',
+    'share_notify',
 }
 EVERY_HOUR = {
     'library_memories',

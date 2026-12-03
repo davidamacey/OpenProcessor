@@ -459,3 +459,7 @@ _.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a
 _.enqueue  # src/services/sharing/email/outbox.py: first caller lanes L-AL, L-AC, L-PA, L-GU (chapter 15); entry removed by the first of them
 _.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
 _.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
+_.read  # src/services/sharing/email/prefs.py: GET {U}/notifications, the next commit of lane L-EM (chapter 15); entry removed there
+_.change  # src/services/sharing/email/prefs.py: PUT {U}/notifications, the next commit of lane L-EM (chapter 15); entry removed there
+_.view_of  # src/services/sharing/email/prefs.py: the unsubscribe confirmation route, the next commit of lane L-EM (chapter 15); entry removed there
+_.unsubscribe  # src/services/sharing/email/prefs.py: the one-click unsubscribe route, the next commit of lane L-EM (chapter 15); entry removed there

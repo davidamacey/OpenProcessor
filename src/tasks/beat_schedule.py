@@ -36,6 +36,7 @@ SUM_COMPACT_INTERVAL_S = 5
 SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
 ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
 ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
+SHARE_NOTIFY_INTERVAL_S = 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 VIDEO_DISPATCH_INTERVAL_S = 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
@@ -181,6 +182,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['accounts_prune'] = _every('op.periodic.accounts_prune', ACCOUNTS_PRUNE_INTERVAL_S)
     schedule['accounts_delete'] = _every('op.periodic.accounts_delete', ACCOUNTS_DELETE_INTERVAL_S)
+    schedule['share_notify'] = _every('op.periodic.share_notify', SHARE_NOTIFY_INTERVAL_S)
     return schedule
 
 

@@ -135,3 +135,13 @@ def test_single_sign_on_is_opt_in_and_on_only_for_a_provider_off_this_network() 
     assert states(QUIET)['sso_provider'] == 'not_configured'
     assert states(replace(QUIET, sso=FAR))['sso_provider'] == 'on'
     assert states(replace(QUIET, sso=LOCAL))['sso_provider'] == 'off'
+
+
+def test_email_notifications_are_on_only_while_a_mail_account_is_set_and_name_its_host() -> None:
+    assert states(QUIET)['share_email'] == 'off'
+    on = outbound.entries_of(replace(QUIET, mail=Place('mail.example.test', True)))
+    entry = next(e for e in on.entries if e.entry_id == 'share_email')
+    assert entry.state == 'on'
+    assert 'mail.example.test' in entry.sends
+    assert entry.setting == 'OP_SMTP_HOST'
+    assert entry.scope == 'deployment'

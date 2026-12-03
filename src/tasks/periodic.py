@@ -40,6 +40,7 @@ from src.services.periodic import (
     reload_promoted,
     resource_reachability,
     serving_inventory,
+    share_notify,
     sum_compact,
     upload_sweep,
     video_cache,
@@ -299,3 +300,9 @@ def accounts_delete_tick() -> None:
 def accounts_prune_tick() -> None:
     """Delete expired sessions and sign-in flows and the audit rows past 400 days."""
     run_periodic('accounts_prune', accounts_prune.tick())
+
+
+@app.task(name='op.periodic.share_notify', **_TICK)
+def share_notify_tick() -> None:
+    """Send the due emails of sharing: invitations, digests of new photos, comments, partner shares and setup links."""
+    run_periodic('share_notify', share_notify.tick())
