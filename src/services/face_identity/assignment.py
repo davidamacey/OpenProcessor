@@ -101,7 +101,7 @@ async def assign_new_faces(
     states = await repo.people_of_faces(session, project, [f.face_key for f in faces])
     decisions = await read_decisions(session, project)
     held = {  # a question holds its photo too, as in the batch grouping's choice
-        (f.photo_key, chain_end(person, decisions.merged))
+        (f.frame_key, chain_end(person, decisions.merged))
         for f in faces
         if (person := states.get(f.face_key, (None, ''))[0]) is not None
         and states[f.face_key][1] in HOLDING
@@ -127,7 +127,7 @@ async def assign_new_faces(
             best[person] = max(best.get(person, -1.0), float(sim))
         cands += [(f.face_key, p, s) for p, s in best.items()]
     refused = await refusals(session, new, decisions.merged)
-    chosen = rules.choose_persons(cands, {f.face_key: f.photo_key for f in faces}, held, refused)
+    chosen = rules.choose_persons(cands, {f.face_key: f.frame_key for f in faces}, held, refused)
     analysers = await people_analysers(session)
     names = {'accept': 'face_grouping', 'review': 'face_review'}
     locked = await lock_faces(session, [f.face_key for f in new])

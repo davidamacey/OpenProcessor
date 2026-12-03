@@ -30,6 +30,7 @@ from src.config.advisory_locks import LIBRARY_PEOPLE_PINS
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
+from src.db.repos.video_face_tracks import PEOPLE_VISIBLE
 from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
@@ -135,7 +136,8 @@ _FACES_TOTAL = text(
     'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
 )
 _FACES_UNASSIGNED = text(
-    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p AND NOT EXISTS ('
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p '  # nosec B608  constant fragment
+    f'AND ({PEOPLE_VISIBLE}) AND NOT EXISTS ('
     'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
     'LIMIT :cap) AS bounded'
 ).bindparams(_STATES)

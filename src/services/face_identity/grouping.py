@@ -260,7 +260,7 @@ def _person_groups(
         x,
         face_edges(x, rules.GROUPING_FLOOR),
         rules.GROUPING_FLOOR,
-        photo=[world.faces[r].photo_key for r in gated],
+        photo=[world.faces[r].frame_key for r in gated],
         anchor=tag,
         refused=refused,
     )
@@ -346,10 +346,10 @@ def _one_face_per_photo(
     is scored instead, where the same rule holds."""
     faces = world.faces
     anchored = {r: g for r, g in fixed.items() if faces[r].face_key in world.anchors}
-    taken = {(faces[r].photo_key, _ident(g, keys)) for r, g in anchored.items()}
+    taken = {(faces[r].frame_key, _ident(g, keys)) for r, g in anchored.items()}
     out = dict(anchored)
     for r in sorted(set(fixed) - set(anchored)):
-        pair = (faces[r].photo_key, _ident(fixed[r], keys))
+        pair = (faces[r].frame_key, _ident(fixed[r], keys))
         if pair not in taken:
             taken.add(pair)
             out[r] = fixed[r]
@@ -388,8 +388,8 @@ def _scored(
             best[person] = max(best.get(person, -1.0), float(sim))
         cands += [(r, p, s) for p, s in best.items() if p not in closed]
     refused = {r: world.refused.get(faces[r].face_key, set()) for r in free}
-    held = {(faces[r].photo_key, _ident(g, keys)) for r, g in fixed.items()}
-    photo_of = {r: f.photo_key for r, f in enumerate(faces)}
+    held = {(faces[r].frame_key, _ident(g, keys)) for r, g in fixed.items()}
+    photo_of = {r: f.frame_key for r, f in enumerate(faces)}
     chosen = rules.choose_persons(cands, photo_of, held, refused)
     names = {'accept': 'face_grouping', 'review': 'face_review'}
     return [
