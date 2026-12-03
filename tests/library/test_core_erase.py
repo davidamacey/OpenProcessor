@@ -41,7 +41,7 @@ def _erase(world: PeopleWorld, photo_key: int) -> runner.ErasureResult:
 def test_one_photo_is_erased_and_its_job_row_is_finished(
     world: PeopleWorld, monkeypatch: pytest.MonkeyPatch, broker: FakeProducer
 ) -> None:
-    async def files_removed(_project: object, row: object) -> object:
+    async def files_removed(_project: object, row: object, **_kw: object) -> object:
         return row  # the front's file removal is the erasure runner's own test
 
     monkeypatch.setattr(runner.files, 'remove_pending', files_removed)
@@ -85,7 +85,7 @@ def test_a_queue_that_is_down_does_not_fail_the_erase_and_the_tick_key_is_free(
     """The photo is gone and the erase answers; the refused sweep row is ``failed`` (not live), so
     the tick's start of the same exclusive group is not blocked and starts the sweep."""
 
-    async def files_removed(_project: object, row: object) -> object:
+    async def files_removed(_project: object, row: object, **_kw: object) -> object:
         return row
 
     monkeypatch.setattr(runner.files, 'remove_pending', files_removed)

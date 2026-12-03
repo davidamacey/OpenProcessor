@@ -924,7 +924,7 @@ def test_statement_3_the_frames_of_a_set_of_hits_are_read_by_the_primary_key(wor
     conn, params = world
     assert_plan(
         conn,
-        {'project': params['p'], 'keys': params['frames']},
+        {**params, 'project': params['p'], 'keys': params['frames']},
         psycopg_style(moment_reads._FRAMES_OF.text),
         'video_frames',
         'pk_video_frames',
@@ -1039,8 +1039,9 @@ def test_the_other_faces_of_a_purged_persons_tracks_are_read_by_the_exemplar_and
 
     conn, params = world
     sql = _own(erasure._TRACK_MATES)
-    assert_plan(conn, params, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
-    assert_plan(conn, params, sql, 'faces', 'ix_faces_video_track')
+    bound = {**params, 'exemplars': params['faces']}
+    assert_plan(conn, bound, sql, 'video_face_tracks', 'ix_video_face_tracks_exemplar')
+    assert_plan(conn, bound, sql, 'faces', 'ix_faces_video_track')
 
 
 def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exemplar_state_by_key(
@@ -1178,7 +1179,7 @@ def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(wo
     assert_plan(
         conn,
         leftovers,
-        psycopg_style(repo.PENDING_ROWS_SQL),
+        psycopg_style(repo.PENDING_ROWS_SQL).replace('%', '%%').replace('%%(', '%('),
         'erasure_jobs',
         'ix_erasure_jobs_project_id',
     )
