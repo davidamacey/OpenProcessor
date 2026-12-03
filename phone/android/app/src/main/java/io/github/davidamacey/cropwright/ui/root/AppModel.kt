@@ -482,6 +482,7 @@ class AppModel(
         is PhoneException.Server -> UiText.Res(R.string.error_server_failed, listOf(error.status.toInt()))
         is PhoneException.Cancelled -> UiText.Res(R.string.cancelled)
         is PhoneException.Failed -> UiText.Served(error.detail)
+        is PhoneException.Gone -> UiText.Res(R.string.error_photo_gone)
       }
 
     /** Whether a person can sign in here now. */
