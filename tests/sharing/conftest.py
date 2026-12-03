@@ -36,6 +36,7 @@ def served_real(monkeypatch: pytest.MonkeyPatch, bound_async_engine: Any) -> Non
 
 @pytest.fixture
 def super_conn(pg: Any):
+    """A superuser connection past row security, for the rows a test arranges and the rows it checks."""
     import psycopg
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:

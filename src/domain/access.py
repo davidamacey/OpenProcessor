@@ -234,6 +234,8 @@ FAILED_KEY_PER_ADDRESS: Final = '60/minute'
 FLOW_CREATE_PER_ADDRESS: Final = '60/minute'
 """The three passkey routes that start a flow and the OIDC ``start`` and ``callback``: a flow row
 is made per call, so an anonymous caller cannot grow ``auth_flows`` without bound."""
+PEOPLE_SEARCH_PER_PERSON: Final = '60/minute'
+"""The people search of the share dialog (chapter 15), per signed-in person."""
 
 RATE_LIMITS: Final[dict[str, str]] = {
     'sign_in_account': SIGN_IN_PER_ACCOUNT,
@@ -245,4 +247,5 @@ RATE_LIMITS: Final[dict[str, str]] = {
     'pin_cumulative': PIN_CUMULATIVE_PER_PERSON,
     'failed_key_address': FAILED_KEY_PER_ADDRESS,
     'flow_create_address': FLOW_CREATE_PER_ADDRESS,
+    'people_search_person': PEOPLE_SEARCH_PER_PERSON,
 }

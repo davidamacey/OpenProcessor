@@ -382,11 +382,6 @@ _.SharedPhotos  # src/schemas/curation/sharing_reads.py: wire model of a chapter
 _.CommentCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.LikeCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.ShareActivity  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
-_.GroupCreate  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupEdit  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupMembers  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserGroups  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserPicks  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
 _.GuestName  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
@@ -457,3 +452,4 @@ _.shared_album  # src/services/sharing/views.py: an album shared with a person, 
 _.send_picture  # src/routers/curation/sharing/_pictures.py: the picture routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
 _.send_download  # src/routers/curation/sharing/_pictures.py: the download routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
 _.set_no_store  # src/routers/curation/sharing/_pictures.py: every share JSON route answers no-store: first caller lane L-AL (chapter 15); entry removed by that lane
+_.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane

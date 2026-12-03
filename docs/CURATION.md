@@ -2586,3 +2586,16 @@ says it is the same person: in photos of that library shared with you the person
 `POST .../refuse` says it is not (the pair is not proposed again) and `DELETE .../links/{link_id}` undoes either
 answer. `PUT {L}/people/{person_id}/share_optout` marks a person of your own library never-share: they are never
 proposed and every link to them ends at once. Nothing is renamed and no face moves.
+
+## Groups of people, for sharing
+
+A group is a named list of people with an account on this server ("Family"), kept in your account settings. You make it,
+rename it, put people in it and take them out, and delete it; nobody else sees it, and a person in a group sees it only
+through the albums shared with it. Share an album with the group and everyone in it gets the role you chose, at their next
+request: a person you add later sees the album, a person you remove loses it, and deleting the group ends every share made
+through it. A group holds up to 200 people, you can have up to 100 groups, and two of your groups cannot have the same name
+(capital letters do not count). Only people whose account is active can be added.
+
+To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
+with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
+a full address and never lists everyone. It is limited to 60 searches a minute per person.

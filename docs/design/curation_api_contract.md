@@ -3583,3 +3583,17 @@ with both the cookie and an `Authorization` header is 400 `two_credentials`.
 The cookie is `__Host-op_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`) everywhere. Safari does not store a `Secure` cookie
 on `http://localhost`, so Safari on a development server needs HTTPS. A password is `OP_PASSWORD_MIN_LENGTH` (8 to 64, default 8) to 256 characters and, when
 `src/domain/common_passwords.txt` exists, is checked against it; with no such file there is no blocklist.
+
+## Groups and the people directory, chapter 15 (lane L-UG)
+
+The signed-in person's own routes, class `user` (a cookie session; a key is refused under `/curation/account/`). Each group
+belongs to the person who made it: another person's group is the same 404 `not_found` as one that does not exist.
+
+| Route | Answer |
+|---|---|
+| `GET /curation/account/groups` | `UserGroups`: the person's groups by name, each with its people (display name, public id, masked address) |
+| `POST /curation/account/groups` (`GroupCreate`) | 201 `UserGroup`; 409 `name_conflict` (one name per person, case-insensitive), 409 `validation_failed` (100 groups), 422 `share_unknown_user` (a public id that is no active person), 422 `validation_failed` (more than 200 people) |
+| `PATCH /curation/account/groups/{group_id}` (`GroupEdit`) | `UserGroup`; 404 `not_found`; 409 `name_conflict` |
+| `DELETE /curation/account/groups/{group_id}` | 204; the people and every album grant that names the group go with it |
+| `PUT /curation/account/groups/{group_id}/members` (`GroupMembers`) | `UserGroup`: the whole list; a person already in the group stays whatever their state; a new one must be active |
+| `GET /curation/account/people?q=` | `UserPicks`: at most 20 active people whose display name starts with `q` (2 to 80 characters after trimming); 422 `validation_failed` when shorter; 429 `too_many_attempts` over 60 a minute |

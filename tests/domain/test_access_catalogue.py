@@ -147,4 +147,5 @@ def test_the_rate_limits_are_the_interface_strings() -> None:
         'pin_cumulative': '15/year',
         'failed_key_address': '60/minute',
         'flow_create_address': '60/minute',
+        'people_search_person': '60/minute',
     }
