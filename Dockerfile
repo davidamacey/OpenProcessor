@@ -572,6 +572,8 @@ COPY --chown=appuser:appuser src/clients/storage/ ./src/clients/storage/
 COPY --chown=appuser:appuser src/db/ ./src/db/
 COPY --chown=appuser:appuser src/config/ ./src/config/
 COPY --chown=appuser:appuser src/domain/ ./src/domain/
+# The wire models the database layer imports (src/db/models/phone.py).
+COPY --chown=appuser:appuser src/schemas/ ./src/schemas/
 # src/domain/accepted_formats.py reads this table at import.
 COPY --chown=appuser:appuser examples/formats/ ./examples/formats/
 COPY --chown=appuser:appuser src/utils/ ./src/utils/
