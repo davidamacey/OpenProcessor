@@ -17,12 +17,12 @@ import Testing
 
   @Test func anExpiredTokenTriggersAFullScan() async throws {
     let rig = try BackupRig([.still("A/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     rig.library.add(.still("B/L0/001"))
     rig.library.expireHistory()
     #expect(rig.history.read() == .fullScan(token: try rig.library.currentToken()))
 
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.controller.phase == .finished)
     #expect(rig.library.scopeReads == 2)
     #expect(refs(try rig.listed()).contains(LibraryScanner.localRef(of: "B/L0/001")))
@@ -32,9 +32,9 @@ import Testing
 
   @Test func aPassAfterTheFirstReadsOnlyTheChanges() async throws {
     let rig = try BackupRig([.still("A/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     rig.library.add(.live("B/L0/001"))
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.library.scopeReads == 1)
     let both: Set = [LibraryScanner.localRef(of: "A/L0/001"), LibraryScanner.localRef(of: "B/L0/001")]
     #expect(refs(try rig.listed()) == both)
@@ -42,26 +42,26 @@ import Testing
 
   @Test func aDeletionOnThePhoneReachesTheCore() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     rig.library.remove("A/L0/001")
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(refs(try rig.listed()) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
 
   @Test func underLimitedAccessAnUnseenAssetIsNotADeletion() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")], access: .limited)
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     rig.library.remove("A/L0/001")
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(refs(try rig.listed()).count == 2)
   }
 
   @Test func aFullScanFindsDeletionsTheHistoryLost() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     rig.library.remove("A/L0/001", logged: false)
     rig.library.expireHistory()
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(refs(try rig.listed()) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
 }

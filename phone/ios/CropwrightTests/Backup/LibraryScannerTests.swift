@@ -45,7 +45,7 @@ import Testing
 
   @Test func aPassListsTheScopeIntoTheCore() async throws {
     let rig = try BackupRig([.still("A/L0/001"), .live("B/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.controller.phase == .finished)
     let listed = try rig.listed()
     #expect(listed.count == 3)
@@ -55,7 +55,7 @@ import Testing
 
   @Test func withoutAccessNothingIsListed() async throws {
     let rig = try BackupRig([.still("A/L0/001")], access: .denied)
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.controller.phase == .idle)
     #expect(rig.controller.access == .denied)
     #expect(try rig.listed().isEmpty)
@@ -63,7 +63,7 @@ import Testing
 
   @Test func limitedAccessStillBacksUpThePhotosItSees() async throws {
     let rig = try BackupRig([.still("A/L0/001")], access: .limited)
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.controller.phase == .finished)
     #expect(try rig.listed().count == 1)
   }

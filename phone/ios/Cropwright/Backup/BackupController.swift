@@ -18,6 +18,7 @@ struct BackupParts {
   let exporter: ResourceExporter
   let network: any NetworkWatch
   let settings: DeviceSettings
+  let uploader: any Uploader
   var clock: @Sendable () -> Date = { Date() }
 }
 
@@ -69,6 +70,7 @@ final class BackupController {
     do {
       try await list(parts.history.read())
       try await exportAndCheck(cancel)
+      try await upload(cancel)
       phase = .finished
     } catch {
       phase = .failed(AppModel.sentence(for: error))
@@ -185,10 +187,99 @@ final class BackupController {
     return identifiers[localRef]
   }
 
+  // MARK: Upload
+
+  /// Hands the core's due uploads to the uploader while the path and the switches allow it. A file the
+  /// system removed from Caches is exported again; the core already knows its hashes, and a file that
+  /// changed is refused by the server and goes back to be hashed again.
+  private func upload(_ cancel: CancelToken) async throws {
+    let policy = NetworkPolicy(settings: parts.settings)
+    let path = parts.network.current
+    guard policy.mayUpload(on: path) else { return }
+    let backup = parts.backup
+    let inFlight = await parts.uploader.inFlight()
+    for plan in try backup.dueUploads(now: nowSeconds, limit: Self.uploadWindow) where !cancel.isCancelled() {
+      let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
+      guard !inFlight.contains(key) else { continue }
+      if !parts.exporter.holds(key) {
+        guard let identifier = await identifier(of: key.localRef) else { continue }
+        do {
+          _ = try await parts.exporter.export(key, identifier: identifier, network: policy.mayFetchFromICloud(on: path))
+        } catch {
+          let failure = error as? ExportFailure ?? .failed
+          _ = try backup.uploadFailed(localRef: key.localRef, kind: key.kind, now: nowSeconds, error: failure.sentence)
+          continue
+        }
+      }
+      let request = try await backup.uploadRequest(localRef: key.localRef, kind: key.kind, cancel: cancel)
+      try parts.uploader.enqueue(key, request: request, policy: policy)
+    }
+  }
+
+  /// The most uploads one pass hands to the system's session.
+  static let uploadWindow: UInt32 = 200
+
   private var nowSeconds: Int64 { Int64(parts.clock().timeIntervalSince1970) }
 
   /// Runs a synchronous core call (a store transaction over many rows) away from the main actor.
   @concurrent nonisolated static func offMain(_ work: @escaping @Sendable () throws -> Void) async throws {
     try work()
+  }
+}
+
+/// Holds the backup of the library the app is connected to, for the screens and for the system's calls
+/// that arrive with no screen open (the background session's events).
+@MainActor
+final class BackupCenter {
+  static let shared = BackupCenter()
+
+  private(set) var controller: BackupController?
+  private var session: UploadSession?
+  private var attached: ObjectIdentifier?
+  private var eventsFinished: (() -> Void)?
+  private lazy var path = PathWatch()
+
+  /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
+  /// for its uploads), opened after registering, closed at sign-out.
+  func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
+    guard let core, let library, environment.stub == nil else {
+      session?.cancelAll()
+      session = nil
+      controller = nil
+      attached = nil
+      return
+    }
+    guard attached != ObjectIdentifier(core) else { return }
+    session?.cancelAll()
+    let backup = core.backup()
+    let reader = PhotoKitLibrary()
+    let exporter = ResourceExporter(
+      writer: reader,
+      folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
+        .appendingPathComponent(library, isDirectory: true))
+    let session = UploadSession(
+      ledger: CoreLedger(backup: backup), exporter: exporter,
+      onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } })
+    session.connect()
+    controller = BackupController(
+      parts: BackupParts(
+        backup: backup, scanner: LibraryScanner(reader: reader),
+        history: ChangeHistory(history: reader, folder: environment.paths.data(for: library)), exporter: exporter,
+        network: path, settings: settings, uploader: session))
+    self.session = session
+    attached = ObjectIdentifier(core)
+  }
+
+  /// The system relaunched or woke the app for the upload session's events; `completion` is called on
+  /// the main queue once the session delivered them.
+  func backgroundEvents(identifier: String, completion: @escaping () -> Void) {
+    guard identifier == UploadSession.identifier, let session else { return completion() }
+    eventsFinished = completion
+    session.connect()
+  }
+
+  private func finishEvents() {
+    eventsFinished?()
+    eventsFinished = nil
   }
 }

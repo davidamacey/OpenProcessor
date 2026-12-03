@@ -9,7 +9,16 @@ struct ResourceKey: Hashable, Sendable {
 }
 
 extension ResourceKind {
-  /// The kind's word in the names of exported files.
+  static let all: [ResourceKind] = [
+    .photo, .video, .pairedVideo, .fullSizePhoto, .fullSizeVideo, .adjustmentData, .alternatePhoto,
+  ]
+
+  init?(word: String) {
+    guard let kind = Self.all.first(where: { $0.word == word }) else { return nil }
+    self = kind
+  }
+
+  /// The kind's word in the names of exported files and of upload tasks.
   var word: String {
     switch self {
     case .photo: "photo"
@@ -102,8 +111,15 @@ struct ResourceExporter: Sendable {
     return target
   }
 
+  /// Where the upload session keeps the resume data of a cut-off upload of this file.
+  func resumeFile(for key: ResourceKey) -> URL {
+    file(for: key).appendingPathExtension("resume")
+  }
+
+  /// Removes the file and any resume data kept beside it.
   func remove(_ key: ResourceKey) {
     try? FileManager.default.removeItem(at: file(for: key))
+    try? FileManager.default.removeItem(at: resumeFile(for: key))
   }
 
   func holds(_ key: ResourceKey) -> Bool {

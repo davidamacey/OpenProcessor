@@ -14,7 +14,7 @@ import Testing
 
   @Test func aLivePhotoYieldsAnOriginalAndAMotionMember() async throws {
     let rig = try BackupRig([.live("L/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     #expect(rig.controller.phase == .finished)
     let plans = try plans(rig, of: "L/L0/001")
     #expect(Set(plans.map(\.role)) == [.original, .motion])
@@ -24,7 +24,7 @@ import Testing
 
   @Test func anEditedPhotoYieldsAnOriginalAnEditedAndARecipeMember() async throws {
     let rig = try BackupRig([.edited("E/L0/001")])
-    await rig.controller.run(.appOpen)
+    await rig.runWithoutUploading()
     let plans = try plans(rig, of: "E/L0/001")
     #expect(Set(plans.map(\.role)) == [.original, .edited, .recipe])
     #expect(Set(plans.map(\.kind)) == [.photo, .fullSizePhoto, .adjustmentData])

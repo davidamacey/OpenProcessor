@@ -149,6 +149,25 @@ final class FakePath: NetworkWatch {
   func set(_ snapshot: PathSnapshot) { path.withLock { $0 = snapshot } }
 }
 
+/// Takes the uploads a pass hands over and records their start in the core, as the session does.
+final class FakeUploader: Uploader {
+  let ledger: any UploadLedger
+  let sent = Mutex<[(key: ResourceKey, request: UploadRequest)]>([])
+
+  init(ledger: any UploadLedger) {
+    self.ledger = ledger
+  }
+
+  func inFlight() async -> Set<ResourceKey> { Set(sent.withLock { $0.map(\.key) }) }
+
+  func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
+    try ledger.started(key)
+    sent.withLock { $0.append((key, request)) }
+  }
+
+  var keys: [ResourceKey] { sent.withLock { $0.map(\.key) } }
+}
+
 /// The core's stub (no server) in a folder of its own, removed when the rig goes.
 final class StubCoreFolder {
   let core: Core
@@ -176,6 +195,7 @@ final class BackupRig {
   let writer = FakeWriter()
   let path = FakePath()
   let exporter: ResourceExporter
+  let uploader: FakeUploader
   let controller: BackupController
   private let suite: String
 
@@ -185,10 +205,11 @@ final class BackupRig {
     (defaults, suite) = makeDefaults()
     history = ChangeHistory(history: library, folder: stub.folder.appendingPathComponent("data"))
     exporter = ResourceExporter(writer: writer, folder: stub.folder.appendingPathComponent("export"))
+    uploader = FakeUploader(ledger: CoreLedger(backup: stub.core.backup()))
     controller = BackupController(
       parts: BackupParts(
         backup: stub.core.backup(), scanner: LibraryScanner(reader: library), history: history, exporter: exporter,
-        network: path, settings: DeviceSettings(defaults: defaults)))
+        network: path, settings: DeviceSettings(defaults: defaults), uploader: uploader))
   }
 
   deinit {
@@ -196,6 +217,14 @@ final class BackupRig {
   }
 
   var backup: Backup { stub.core.backup() }
+
+  /// A pass that hands nothing to the uploader (an unusable path), so the plans stay queued.
+  func runWithoutUploading() async {
+    let before = path.current
+    path.set(PathSnapshot(satisfied: false, constrained: false, expensive: false))
+    await controller.run(.appOpen)
+    path.set(before)
+  }
 
   /// The uploads the core queued, whatever their back-off.
   func queued() throws -> [UploadPlan] {

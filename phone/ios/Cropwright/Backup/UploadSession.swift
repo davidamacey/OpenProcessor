@@ -1,5 +1,7 @@
 import Foundation
 import Network
+@preconcurrency import OPPhoneCore
+import Synchronization
 
 /// What the network path is now.
 /// https://developer.apple.com/documentation/network/nwpath
@@ -58,5 +60,190 @@ final class PathWatch: NetworkWatch {
     let path = monitor.currentPath
     return PathSnapshot(
       satisfied: path.status == .satisfied, constrained: path.isConstrained, expensive: path.isExpensive)
+  }
+}
+
+/// Where an upload's outcome is recorded: the core in the app, which decides what each answer means.
+protocol UploadLedger: Sendable {
+  func started(_ key: ResourceKey) throws
+  func answered(_ key: ResourceKey, status: UInt16, headers: [HttpHeader], body: Data, now: Int64) throws
+    -> UploadAnswer
+  /// The connection broke before an answer; returns when it may be tried again.
+  func failed(_ key: ResourceKey, now: Int64, error: String) throws -> Int64
+}
+
+/// The core's backup as the ledger.
+struct CoreLedger: UploadLedger {
+  let backup: Backup
+
+  func started(_ key: ResourceKey) throws {
+    try backup.uploadStarted(localRef: key.localRef, kind: key.kind)
+  }
+
+  func answered(_ key: ResourceKey, status: UInt16, headers: [HttpHeader], body: Data, now: Int64) throws
+    -> UploadAnswer
+  {
+    try backup.uploadAnswered(
+      localRef: key.localRef, kind: key.kind, status: status, headers: headers, body: body, now: now)
+  }
+
+  func failed(_ key: ResourceKey, now: Int64, error: String) throws -> Int64 {
+    try backup.uploadFailed(localRef: key.localRef, kind: key.kind, now: now, error: error)
+  }
+}
+
+/// What sends the files the core planned: the background session in the app, a stand-in in stub mode
+/// and the tests.
+protocol Uploader: Sendable {
+  /// The resources whose upload is under way.
+  func inFlight() async -> Set<ResourceKey>
+  /// Starts the upload of a file the exporter holds, with the request the core built.
+  func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws
+}
+
+/// The one background `URLSession` of the app. Each upload is a file (a background session uploads
+/// only from files, and continues while the app is suspended or after the system ended it); the
+/// request is the core's, the system adds the resumable-upload headers, and an upload cut off with
+/// resume data is resumed from it. Each answer goes to the core as it came; the file is removed once
+/// the core recorded an answer. After a relaunch the session is made again with the same identifier
+/// and receives the events of the uploads that finished meanwhile.
+/// https://developer.apple.com/documentation/foundation/downloading-files-in-the-background
+/// https://developer.apple.com/documentation/foundation/urlsession/uploadtask(withresumedata:)
+final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
+  static let identifier = (Bundle.main.bundleIdentifier ?? "cropwright") + ".backup.uploads"
+  /// The most of an answer's body kept for the core (it reads at most 64 KiB).
+  static let bodyLimit = 65_536
+
+  private let ledger: any UploadLedger
+  private let exporter: ResourceExporter
+  private let clock: @Sendable () -> Date
+  private let onEventsFinished: @Sendable () -> Void
+  private let session = Mutex<URLSession?>(nil)
+  private let bodies = Mutex<[Int: Data]>([:])
+
+  init(
+    ledger: any UploadLedger, exporter: ResourceExporter, clock: @escaping @Sendable () -> Date = { Date() },
+    onEventsFinished: @escaping @Sendable () -> Void = {}
+  ) {
+    self.ledger = ledger
+    self.exporter = exporter
+    self.clock = clock
+    self.onEventsFinished = onEventsFinished
+  }
+
+  /// The session's configuration, the same at every launch (Apple: configure a recreated session as
+  /// the first). The network switches are on each request; the session allows the widest of them.
+  static func configuration(identifier: String = identifier) -> URLSessionConfiguration {
+    let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
+    configuration.sessionSendsLaunchEvents = true
+    configuration.isDiscretionary = false
+    configuration.allowsCellularAccess = true
+    configuration.allowsExpensiveNetworkAccess = true
+    configuration.allowsConstrainedNetworkAccess = false
+    return configuration
+  }
+
+  /// Makes the session (at launch, and after the system relaunched the app for its events).
+  func connect() {
+    session.withLock { current in
+      guard current == nil else { return }
+      current = URLSession(configuration: Self.configuration(), delegate: self, delegateQueue: nil)
+    }
+  }
+
+  /// Signing out: the uploads under the old key stop, and a new session may use the identifier again.
+  func cancelAll() {
+    session.withLock { current in
+      current?.invalidateAndCancel()
+      current = nil
+    }
+  }
+
+  func inFlight() async -> Set<ResourceKey> {
+    guard let session = session.withLock({ $0 }) else { return [] }
+    let tasks = await session.allTasks
+    return Set(tasks.compactMap { Self.key(of: $0.taskDescription) })
+  }
+
+  func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
+    guard let session = session.withLock({ $0 }), let url = URL(string: request.url) else {
+      throw ExportFailure.failed
+    }
+    let resume = exporter.resumeFile(for: key)
+    var resumed: URLSessionUploadTask?
+    if let data = try? Data(contentsOf: resume) {
+      resumed = session.uploadTask(withResumeData: data)
+      try? FileManager.default.removeItem(at: resume)
+    }
+    let task =
+      resumed ?? session.uploadTask(with: Self.urlRequest(url, request, policy), fromFile: exporter.file(for: key))
+    task.taskDescription = Self.description(of: key)
+    try ledger.started(key)
+    task.resume()
+  }
+
+  static func urlRequest(_ url: URL, _ request: UploadRequest, _ policy: NetworkPolicy) -> URLRequest {
+    var urlRequest = URLRequest(url: url)
+    urlRequest.httpMethod = request.method
+    for header in request.headers {
+      urlRequest.setValue(header.value, forHTTPHeaderField: header.name)
+    }
+    urlRequest.allowsCellularAccess = policy.cellularAllowed
+    urlRequest.allowsExpensiveNetworkAccess = policy.cellularAllowed
+    urlRequest.allowsConstrainedNetworkAccess = false
+    return urlRequest
+  }
+
+  // MARK: Task descriptions
+
+  static func description(of key: ResourceKey) -> String { key.kind.word + " " + key.localRef }
+
+  static func key(of description: String?) -> ResourceKey? {
+    guard let parts = description?.split(separator: " "), parts.count == 2,
+      let kind = ResourceKind(word: String(parts[0]))
+    else { return nil }
+    return ResourceKey(localRef: String(parts[1]), kind: kind)
+  }
+
+  // MARK: Delegate
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    received(data, task: dataTask.taskIdentifier)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+    finished(
+      task: task.taskIdentifier, description: task.taskDescription, response: task.response as? HTTPURLResponse,
+      error: error)
+  }
+
+  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    onEventsFinished()
+  }
+
+  func received(_ data: Data, task: Int) {
+    bodies.withLock { bodies in
+      let held = bodies[task, default: Data()]
+      bodies[task] = held + data.prefix(max(0, Self.bodyLimit - held.count))
+    }
+  }
+
+  /// One upload ended: an answer is handed to the core as it came, then its file is removed; a broken
+  /// connection is recorded as a failure and keeps the file (and its resume data) for the retry.
+  func finished(task: Int, description: String?, response: HTTPURLResponse?, error: (any Error)?) {
+    let body = bodies.withLock { $0.removeValue(forKey: task) } ?? Data()
+    guard let key = Self.key(of: description) else { return }
+    let now = Int64(clock().timeIntervalSince1970)
+    if error == nil, let response {
+      let headers = response.allHeaderFields.map { HttpHeader(name: "\($0.key)", value: "\($0.value)") }
+      let status = UInt16(clamping: response.statusCode)
+      _ = try? ledger.answered(key, status: status, headers: headers, body: body, now: now)
+      exporter.remove(key)
+      return
+    }
+    if let resume = (error as? URLError)?.uploadTaskResumeData {
+      try? resume.write(to: exporter.resumeFile(for: key), options: [.atomic])
+    }
+    _ = try? ledger.failed(key, now: now, error: error?.localizedDescription ?? "no answer")
   }
 }
