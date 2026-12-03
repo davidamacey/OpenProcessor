@@ -26,6 +26,8 @@
   let draft = $derived(value);
   let busy = $state(false);
   let error = $state<string | null>(null);
+  // The note on screen is the stored one: shown beside the help until the next keystroke.
+  let kept = $state(false);
   const id = `note-${Math.random().toString(36).slice(2, 9)}`;
 
   const nearLimit = $derived(draft.length >= maxLength * COUNT_FROM);
@@ -49,10 +51,12 @@
     const text = draft.trim();
     if (busy || text === value) return;
     busy = true;
+    kept = false;
     const previous = value;
     try {
       if (await write(text)) {
         draft = text;
+        kept = true;
         toastStore.push({
           kind: 'success',
           text: `${label} ${text === '' ? 'removed' : 'saved'}`,
@@ -85,12 +89,16 @@
     aria-busy={busy}
     aria-describedby="{id}-help"
     aria-invalid={error !== null}
+    oninput={() => (kept = false)}
     onblur={() => void save()}
     {onkeydown}
     data-testid="note-text"></textarea>
   <div class="flex flex-wrap items-baseline justify-between gap-x-3">
     <p id="{id}-help" class="text-caption text-fg-3">
       {help ?? 'Saved when you leave the field. Press Ctrl+Enter to save now.'}
+    </p>
+    <p class="text-caption text-fg-2" role="status" data-testid="note-state">
+      {busy ? 'Saving' : kept ? 'Saved' : ''}
     </p>
     {#if nearLimit}
       <p class="text-caption text-fg-2 tabular-nums" data-testid="note-count">

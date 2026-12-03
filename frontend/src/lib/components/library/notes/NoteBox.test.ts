@@ -41,6 +41,24 @@ describe('NoteBox', () => {
     expect(toastStore.toasts[0]!.action!.label).toBe('Undo');
   });
 
+  it('says Saving while the write is on its way and Saved after, until the next keystroke', async () => {
+    let finish: (kept: boolean) => void = () => {};
+    const onsave = vi.fn(() => new Promise<boolean>((r) => (finish = r)));
+    const { el, area } = render({ onsave });
+    const state = () =>
+      el.querySelector('[data-testid="note-state"]')!.textContent!.trim();
+    expect(state()).toBe('');
+    type(area, 'A');
+    area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(state()).toBe('Saving');
+    finish(true);
+    await settle();
+    expect(state()).toBe('Saved');
+    type(area, 'AB');
+    expect(state()).toBe('');
+  });
+
   it('saves on Ctrl+Enter and writes nothing when the text did not change', async () => {
     const { area, onsave } = render();
     area.dispatchEvent(new FocusEvent('blur'));
