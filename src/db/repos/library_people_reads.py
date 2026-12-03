@@ -139,13 +139,13 @@ _FACES_UNASSIGNED = text(
     'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
     'LIMIT :cap) AS bounded'
 ).bindparams(_STATES)
-# The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the project's
-# photos, each probed on ix_faces_photo_key): the numbers a purge of every face confirms. Exact, not capped:
-# the person types the count back.
+# The faces of the library (index-only on uq_faces_face_id) and the photos that hold one (the distinct
+# photo keys of the same project-led index range, one pass over the project's faces: a join against the
+# photos made the planner read every library's faces in sequence): the numbers a purge of every face
+# confirms. Exact, not capped: the person types the count back.
 _FACES_HELD = text(
     'SELECT (SELECT count(*) FROM faces WHERE project_id = :p) AS faces, '
-    '(SELECT count(*) FROM photos ph WHERE ph.project_id = :p AND EXISTS ('
-    'SELECT 1 FROM faces f WHERE f.photo_key = ph.photo_key)) AS photos'
+    '(SELECT count(DISTINCT photo_key) FROM faces WHERE project_id = :p) AS photos'
 )
 _LAST_RUN = text(
     """SELECT max(finished_at) FROM (

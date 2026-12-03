@@ -464,6 +464,28 @@ def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) 
 # --- lane L-PP: what waits for the person (the library of ``seed_people``) -----------------------------
 
 
+NAMED_EVERY = 3
+"""One person in three carries a name (the people a library's owner has named); the rest are groups of faces
+no one has looked at."""
+
+
+def _count_and_name_people(conn: Any) -> None:
+    """What the grouping job and the owner leave on a person: ``member_count`` (the faces it holds, which the
+    people list filters on) and a name on one person in :data:`NAMED_EVERY`. The seed leaves both empty, so
+    no person would be listed and the planner would be told so by the statistics."""
+    conn.execute(
+        'UPDATE entity_state e SET member_count = c.n FROM (SELECT person_entity_key, count(*) AS n '
+        'FROM face_state WHERE person_entity_key IS NOT NULL GROUP BY 1) c '
+        "WHERE e.entity_key = c.person_entity_key AND e.kind = 'person'"
+    )
+    conn.execute(
+        "UPDATE entity_state SET name = 'Person ' || entity_key, name_key = 'person ' || entity_key "
+        "WHERE kind = 'person' AND entity_key %% %s = 0",
+        (NAMED_EVERY,),
+    )
+    conn.execute('VACUUM ANALYZE entity_state')
+
+
 @pytest.fixture(scope='module')
 def people_planner(pg):
     """``(connection, params)``: the 100,000-face library of ``seed_people``, 2,000 people, beside a
@@ -478,6 +500,7 @@ def people_planner(pg):
             "FROM entities WHERE kind = 'person' ON CONFLICT DO NOTHING"
         )
         conn.execute('ANALYZE person_details')
+        _count_and_name_people(conn)
         yield (
             conn,
             {
@@ -502,15 +525,17 @@ def test_the_unnamed_people_count_uses_the_people_list_index(people_planner) -> 
     )
 
 
-def test_the_review_faces_count_probes_each_person_by_its_key_and_stops_at_the_cap(
+def test_the_review_faces_count_reads_the_review_index_and_the_listed_people_by_index(
     people_planner,
 ) -> None:
-    """The count walks the partial review index (the faces in review only) and stops at its cap."""
+    """The count walks the partial review index (the faces in review only) and stops at its cap. The listed
+    people are read through an index too: the planner merges them with the faces in review (people sorted by
+    key) or probes each by its key, whichever it prices lower; neither reads a table in sequence."""
     conn, params = people_planner
     statement = _psycopg(reads.review_faces_statement())
     plan = explain(conn, statement, params, project=params['p'])
     _assert_bounded(plan, probes='ix_face_state_review')
-    assert 'pk_entity_state' in plan, plan
+    assert 'pk_entity_state' in plan or 'ix_entity_state_list' in plan, plan
     assert 'Seq Scan on face_state' not in plan, plan
 
 
@@ -532,12 +557,14 @@ def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person
     assert 'Seq Scan on face_state' not in plan, plan
 
 
-def test_the_faces_held_count_of_a_purge_reads_the_face_indexes_only(people_planner) -> None:
+def test_the_faces_held_count_of_a_purge_reads_the_project_face_index_only(people_planner) -> None:
+    """Both counts are one pass over the project's range of ``uq_faces_face_id``: index-only for the faces,
+    the photo keys of the same range for the photos that hold one; no other library's face is read."""
     conn, params = people_planner
     plan = explain(conn, _psycopg(reads._FACES_HELD), params, project=params['p'])
     assert 'uq_faces_face_id' in plan, plan
-    assert 'ix_faces_photo_key' in plan, plan
     assert 'Seq Scan on faces' not in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
 
 
 def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each_person_by_key(
@@ -1163,14 +1190,19 @@ def test_f3_the_people_of_a_page_of_names_read_the_people_list_index_not_the_tab
     assert 'Seq Scan on entity_state' not in plan, plan
 
 
-def test_f4_the_walk_of_named_photos_pages_by_key_over_the_photo_index(people_planner) -> None:
+def test_f4_the_walk_of_named_photos_reaches_the_faces_by_index(people_planner) -> None:
+    """The export's walk: the next photos with a confirmed named face, a page by key. The planner reads the
+    cheaper side: the faces in photo order when many are named, the named people's faces first (then sorted)
+    when few are; both reach ``faces`` by an index and never scan it."""
     from src.db.repos import face_regions
 
     conn, params = people_planner
     named = {'project': params['p'], 'after': 0, 'limit': 512}
     plan = explain(conn, _named(face_regions.NAMED_PHOTOS), named, project=params['p'])
-    assert 'ix_faces_photo_key' in plan, plan
+    assert 'ix_faces_photo_key' in plan or 'pk_faces' in plan, plan
     assert 'Seq Scan on faces' not in plan, plan
+    assert 'Seq Scan on face_state' not in plan, plan
+    assert 'Limit' in plan, plan
 
 
 def test_f5_the_named_faces_of_a_chunk_of_photos_use_the_photo_index(people_planner) -> None:

@@ -433,7 +433,6 @@ _put(
     'both',
     'reads the faces of a person; a video face is read with its photo row',
     '_OWNED_FACE',
-    '_FACES_HELD',
     '_FACE_FOR_CROP',
     '_people_where',
     '_PHOTO_COUNTS',
