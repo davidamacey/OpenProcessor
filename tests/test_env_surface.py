@@ -81,6 +81,9 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {
     # A secret the wave's evaluation scripts read from the caller's shell (scripts/bench/library_eval_video.py
     # --transcribe-url); never a runtime setting and never written to a template.
     'OP_EVAL_TRANSCRIBE_TOKEN': 'the evaluation scripts read it from the shell, as a secret',
+    # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
+    # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
+    'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
 }
 
 # Tokens that look like OP_* but are prose/pattern placeholders in
