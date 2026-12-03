@@ -4,10 +4,11 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OpenFlags, Transaction};
 
 pub mod albums;
 pub mod assets;
+pub mod browse;
 pub mod checkpoints;
 pub mod counts;
 pub mod hints;
@@ -38,6 +39,31 @@ pub enum StoreError {
         /// The value found.
         value: String,
     },
+    /// A value the caller passed (a cursor, a month) is not one this app gave or accepts.
+    #[error("not a valid {what}: {value:?}")]
+    Invalid {
+        /// What kind of value.
+        what: &'static str,
+        /// The value given.
+        value: String,
+    },
+}
+
+/// A second, read-only connection to the store's file (`SQLITE_OPEN_READ_ONLY`). In WAL mode it reads
+/// the last committed state while the writer writes
+/// (<https://www.sqlite.org/wal.html>: readers do not block the writer, the writer does not block
+/// readers), so a screen's read never waits for the sync engine's page.
+#[derive(Debug)]
+pub struct Reader {
+    conn: Connection,
+}
+
+impl Reader {
+    /// The connection, for reads.
+    #[must_use]
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
 }
 
 /// The open database.
@@ -78,6 +104,20 @@ impl Store {
     #[must_use]
     pub fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    /// Open a read-only connection to the file at `path`, which a writer has already opened and
+    /// migrated ([`Store::open`]).
+    ///
+    /// # Errors
+    ///
+    /// Any SQLite error (the file is missing, or no writer has made it yet).
+    pub fn open_reader(path: &Path) -> Result<Reader, StoreError> {
+        let conn = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        Ok(Reader { conn })
     }
 
     /// Run `work` in one transaction: committed when it returns `Ok`, rolled back otherwise.

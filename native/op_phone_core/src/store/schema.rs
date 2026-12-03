@@ -6,10 +6,10 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 3;
+pub const CURRENT_VERSION: u32 = 4;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3];
+pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -120,4 +120,23 @@ CREATE TABLE hint_queue (
     created_ms INTEGER NOT NULL,
     UNIQUE (image_id, kind, model)
 );
+";
+
+// Browse reads (chapter 16, PC16d): the sort keys as virtual generated columns
+// (https://www.sqlite.org/gencol.html: a VIRTUAL column can be added by ALTER TABLE and indexed), and
+// one index per read, each named for the query that needs it (`store/browse.rs`). Nothing is
+// rewritten: a virtual column holds no data, and the indexes fill from the rows already there.
+const V4: &str = "
+ALTER TABLE photos ADD COLUMN taken_sort TEXT GENERATED ALWAYS AS (ifnull(taken_local, '')) VIRTUAL;
+ALTER TABLE photos ADD COLUMN taken_month TEXT
+    GENERATED ALWAYS AS (substr(ifnull(taken_local, ''), 1, 7)) VIRTUAL;
+-- months and timeline_page
+CREATE INDEX photos_timeline ON photos (in_timeline, taken_month, taken_sort DESC, image_id DESC);
+-- favourites_page
+CREATE INDEX photos_favourite ON photos (taken_sort DESC, image_id DESC)
+    WHERE favourite = 1 AND in_timeline = 1;
+-- albums_page
+CREATE INDEX albums_by_name ON albums (name COLLATE NOCASE, album_id);
+-- album_page in the album's own order
+CREATE INDEX album_members_by_position ON album_members (album_id, position, image_id);
 ";

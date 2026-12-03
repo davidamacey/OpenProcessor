@@ -11,6 +11,24 @@ fn photo(id: &str, ack: &str) -> String {
     )
 }
 
+/// The photos an album holds, read from the membership rows themselves (the paged read joins the
+/// photos, which cannot show that a membership row is gone).
+#[expect(
+    clippy::unwrap_used,
+    reason = "clippy.toml allows unwrap only inside #[test] functions; a broken fixture should panic"
+)]
+fn member_ids(conn: &rusqlite::Connection, album_id: &str) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT image_id FROM album_members WHERE album_id = ?1 ORDER BY position, image_id",
+        )
+        .unwrap();
+    stmt.query_map([album_id], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
 fn album(id: &str, ack: &str) -> String {
     format!(
         r#"{{"type":"album.v1","data":{{"album_id":"{id}","name":"n","cover_image_id":null,"count":1,"sort":"manual","updated":"u"}},"ack":"{ack}"}}"#
@@ -64,7 +82,7 @@ fn a_page_is_stored_and_its_last_ack_per_kind_is_returned() {
     );
     assert!(!outcome.reset && outcome.withdrawn.is_empty());
     assert_eq!(photos::count(store.conn()).unwrap(), 2);
-    assert_eq!(albums::members(store.conn(), "a1").unwrap().len(), 1);
+    assert_eq!(member_ids(store.conn(), "a1").len(), 1);
     assert_eq!(
         checkpoints::get(store.conn(), "photo.v2").unwrap(),
         Some(ack("photo.v2:10:2:0"))
@@ -186,7 +204,7 @@ fn a_reset_empties_the_synced_tables_and_the_checkpoints_and_keeps_the_rest() {
     assert!(outcome.acks.is_empty());
     assert_eq!(photos::count(store.conn()).unwrap(), 0);
     assert!(albums::get_album(store.conn(), "a1").unwrap().is_none());
-    assert!(albums::members(store.conn(), "a1").unwrap().is_empty());
+    assert!(member_ids(store.conn(), "a1").is_empty());
     assert!(checkpoints::all(store.conn()).unwrap().is_empty());
     assert!(
         assets::get(store.conn(), &key).unwrap().is_some(),
@@ -216,12 +234,7 @@ fn a_delete_line_removes_the_photo_its_memberships_and_names_it_for_the_cache() 
     assert_eq!(outcome.withdrawn, ["p1"]);
     assert!(photos::get(store.conn(), "p1").unwrap().is_none());
     assert!(photos::get(store.conn(), "p2").unwrap().is_some());
-    let left: Vec<String> = albums::members(store.conn(), "a1")
-        .unwrap()
-        .into_iter()
-        .map(|m| m.image_id)
-        .collect();
-    assert_eq!(left, ["p2"]);
+    assert_eq!(member_ids(store.conn(), "a1"), ["p2"]);
 }
 
 #[test]
@@ -238,13 +251,13 @@ fn album_and_membership_deletes_apply() {
     .unwrap();
     let gone_member = r#"{"type":"album_member.delete.v1","data":{"album_id":"a1","image_id":"p1"},"ack":"album_member.v1:2:1:1"}"#;
     apply_page(&mut store, &[gone_member.to_owned()]).unwrap();
-    assert!(albums::members(store.conn(), "a1").unwrap().is_empty());
+    assert!(member_ids(store.conn(), "a1").is_empty());
     apply_page(&mut store, &[member("a1", "p1", "album_member.v1:3:1:1")]).unwrap();
     let gone_album =
         r#"{"type":"album.delete.v1","data":{"album_id":"a1"},"ack":"album.v1:4:1:0"}"#;
     apply_page(&mut store, &[gone_album.to_owned()]).unwrap();
     assert!(albums::get_album(store.conn(), "a1").unwrap().is_none());
-    assert!(albums::members(store.conn(), "a1").unwrap().is_empty());
+    assert!(member_ids(store.conn(), "a1").is_empty());
 }
 
 #[test]

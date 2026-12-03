@@ -5,6 +5,16 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use super::StoreError;
 use crate::wire::{HdrKind, Media, PhotoRow};
 
+/// The columns [`from_row`] reads, in its order, for the photos table aliased `p`: every read of
+/// photo rows selects exactly these, so there is one mapper and one list.
+macro_rules! photo_columns {
+    () => {
+        "p.image_id, p.aspect, p.thumbhash, p.taken_local, p.taken_utc, p.favourite, p.in_timeline, \
+         p.media, p.duration_s, p.stack_id, p.stack_pick, p.badges, p.alt, p.updated, p.hdr_kind"
+    };
+}
+pub(super) use photo_columns;
+
 /// Insert or replace one photo.
 ///
 /// # Errors
@@ -65,9 +75,11 @@ pub fn delete(conn: &Connection, image_id: &str) -> Result<bool, StoreError> {
 /// A SQLite error, or [`StoreError::Unknown`] for a word this app did not write.
 pub fn get(conn: &Connection, image_id: &str) -> Result<Option<PhotoRow>, StoreError> {
     conn.query_row(
-        "SELECT image_id, aspect, thumbhash, taken_local, taken_utc, favourite, in_timeline,
-                media, duration_s, stack_id, stack_pick, badges, alt, updated, hdr_kind
-         FROM photos WHERE image_id = ?1",
+        concat!(
+            "SELECT ",
+            photo_columns!(),
+            " FROM photos p WHERE p.image_id = ?1"
+        ),
         [image_id],
         from_row,
     )
@@ -85,7 +97,7 @@ pub fn count(conn: &Connection) -> Result<u64, StoreError> {
     Ok(u64::try_from(count).unwrap_or(0))
 }
 
-fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, StoreError>> {
+pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, StoreError>> {
     let media: String = row.get(7)?;
     let badges: String = row.get(11)?;
     let media = match media.as_str() {
