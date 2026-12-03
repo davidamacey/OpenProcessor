@@ -6,7 +6,7 @@ import type {
   ShareZip,
 } from '$contracts/ts/libraryWire';
 
-const BASE = '/curation/s/l1/photos';
+const BASE = '/served/l1/photos';
 
 /** What a visitor's page reads of an open link (`GET {V}/{link_id}`). */
 export function linkView(over: Partial<LinkView> = {}): LinkView {

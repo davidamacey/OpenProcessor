@@ -22,7 +22,7 @@ describe('LinkViewer', () => {
     api.getLinkPhoto.mockResolvedValue(photoDetail('p1'));
     open(0, vi.fn(), true);
     expect(q('link-viewer-image')!.getAttribute('src')).toBe(
-      '/curation/s/l1/photos/p1/preview',
+      '/served/l1/photos/p1/preview',
     );
     await vi.waitFor(() =>
       expect(q('link-viewer-details')!.textContent).toContain('Lisbon'),
@@ -40,7 +40,7 @@ describe('LinkViewer', () => {
     open();
     await vi.waitFor(() => expect(q('link-viewer-download')).not.toBeNull());
     expect(q('link-viewer-download')!.getAttribute('href')).toBe(
-      '/curation/s/l1/photos/p1/download',
+      '/served/l1/photos/p1/download',
     );
   });
 

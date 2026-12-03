@@ -8,6 +8,8 @@
 import { apiFetch, globalApi } from '$lib/api';
 import type { BatchIngestResponse } from '$lib/types_ingest';
 
+const id = encodeURIComponent;
+
 export interface UploadOutcome {
   accepted: boolean;
   /** The served reason of a refused photo; null for an accepted one. */
@@ -22,7 +24,7 @@ export async function uploadToLink(
   const body = new FormData();
   body.append('images', file, file.name);
   const answer = await apiFetch<BatchIngestResponse>(
-    `${globalApi()}/s/${encodeURIComponent(linkId)}/upload`,
+    `${globalApi()}/s/${id(linkId)}/upload`,
     { method: 'POST', body },
     signal,
     { global: true },

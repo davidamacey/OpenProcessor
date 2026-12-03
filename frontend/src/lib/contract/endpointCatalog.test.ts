@@ -128,6 +128,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_backup.ts',
   'lib/api_sharing.ts',
   'lib/api_libraryPhones.ts',
+  'lib/components/sharing/link/linkUpload.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
@@ -732,6 +733,7 @@ const PENDING_ROUTES: Array<{
   { route: 'GET /s/*/photos/*', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/zip', lane: 'L-SL', chapter: 15, scope: 'global' },
   { route: 'GET /s/*/zip/*', lane: 'L-SL', chapter: 15, scope: 'global' },
+  { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
 ];
 const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
   `${scope}:${route}`;

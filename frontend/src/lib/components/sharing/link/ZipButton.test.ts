@@ -20,7 +20,7 @@ describe('ZipButton', () => {
         state_label: 'Ready',
         progress_photos: 2,
         size_bytes: 504_000_000,
-        file_url: '/curation/s/l1/zip/z1/file',
+        file_url: '/served/l1/zip/z1/file',
         sentence: 'The file is kept for 24 hours.',
       }),
     );
@@ -31,9 +31,7 @@ describe('ZipButton', () => {
     );
     expect(api.getLinkZip).toHaveBeenCalledWith('l1', 'z1', expect.anything());
     await vi.waitFor(() => expect(q(el, 'zip-download')).not.toBeNull());
-    expect(q(el, 'zip-download')!.getAttribute('href')).toBe(
-      '/curation/s/l1/zip/z1/file',
-    );
+    expect(q(el, 'zip-download')!.getAttribute('href')).toBe('/served/l1/zip/z1/file');
     expect(q(el, 'zip-status')!.textContent).toContain('The file is kept for 24 hours.');
   });
 

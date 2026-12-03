@@ -71,8 +71,8 @@ describe('LinkGate', () => {
       i.getAttribute('src'),
     );
     expect(srcs).toEqual([
-      '/curation/s/l1/photos/p1/thumbnail',
-      '/curation/s/l1/photos/p2/thumbnail',
+      '/served/l1/photos/p1/thumbnail',
+      '/served/l1/photos/p2/thumbnail',
     ]);
   });
 
