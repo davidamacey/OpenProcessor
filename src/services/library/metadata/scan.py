@@ -244,6 +244,8 @@ async def _scan_videos(
             entry.size,
             read.capture.taken_local,
             content_identifier=read.capture.content_identifier,
+            facts=facts_of_streams(read.tracks.streams, entry.size),
+            tracks_reader=TRACKS_READER_VERSION,
         )
         for entry, key, read in good
     ]

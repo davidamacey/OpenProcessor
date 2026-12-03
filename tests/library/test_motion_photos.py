@@ -11,7 +11,13 @@ import pytest
 
 from src.clients.photo_path import MotionAnswer
 from src.clients.photo_path_errors import PhotoPathError
-from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, VideoStreamFacts
+from src.domain.gps_track import (
+    TRACKS_READER_VERSION,
+    AudioStreamFacts,
+    FileTracks,
+    StreamFacts,
+    VideoStreamFacts,
+)
 from src.domain.video_playback import Workers
 from src.domain.video_words import MOTION_WORDS
 from src.schemas.curation.library_video import PlaybackQuery
@@ -26,6 +32,12 @@ class _Client:
     def __init__(self, answers: list[Any]) -> None:
         self.answers = answers
         self.asked: list[Any] = []
+        self.tracked: list[tuple[str, int]] = []
+        self.tracks_answer: Any = _tracks('hvc1', 'hvc1.2.4.L120.B0')
+
+    async def tracks(self, key: str, size: int) -> Any:
+        self.tracked.append((key, size))
+        return self.tracks_answer
 
     async def motion_photos(self, project_key: int, items: Any, *, max_bytes: int) -> list[Any]:
         self.asked.append((project_key, [(i.key, i.image_id) for i in items], max_bytes))
@@ -58,7 +70,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> dict[str, Any]
     async def load(*_a: Any) -> list[Any]:
         return photos
 
-    async def members(_s: Any, _p: Any, rows: Any) -> None:
+    async def members(_s: Any, _p: Any, _k: Any, rows: Any) -> None:
         wrote['members'] = list(rows)
 
     async def ledger(_s: Any, _p: Any, rows: Any) -> None:
@@ -69,7 +81,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> dict[str, Any]
     monkeypatch.setattr(motion_photos, 'async_session_factory', lambda: Factory())
     monkeypatch.setattr(motion_photos, 'photos_needing', needing)
     monkeypatch.setattr(motion_photos, 'load_photos', load)
-    monkeypatch.setattr(motion_photos, 'upsert_photo_files', members)
+    monkeypatch.setattr(motion_photos, 'record_motion_members', members)
     monkeypatch.setattr(motion_photos, 'record_ledger', ledger)
     monkeypatch.setattr(motion_photos.photo_path, 'get_photo_path_client', lambda: client)
     wrote['client'] = client
@@ -92,9 +104,17 @@ async def test_a_kept_clip_is_the_photos_motion_file_and_every_answer_is_in_the_
     last, tally = done
     assert last == 4
     assert tally.wire() == {'photos': 4, 'kept': 1, 'refused': 1, 'unreadable': 1}
-    assert [(m.photo_key, m.role, m.storage_key, m.size_bytes) for m in wrote['members']] == [
-        (1, 'motion', KEEP, 5000)
+    assert [(m.photo_key, m.storage_key, m.size_bytes) for m in wrote['members']] == [
+        (1, KEEP, 5000)
     ]
+    (member,) = wrote['members']
+    assert (member.facts.codec, member.facts.codec_string, member.facts.size_bytes) == (
+        'hvc1',
+        'hvc1.2.4.L120.B0',
+        5000,
+    ), 'the clip is recorded with the facts its playback plan reads'
+    assert member.tracks_reader == TRACKS_READER_VERSION
+    assert wrote['client'].tracked == [(KEEP, 5000)], 'only a kept clip is read'
     assert [(e.photo_key, e.state, e.reason) for e in wrote['ledger']] == [
         (1, 'done', None),
         (2, 'done', 'not_motion'),
@@ -103,6 +123,20 @@ async def test_a_kept_clip_is_the_photos_motion_file_and_every_answer_is_in_the_
     ]
     assert wrote['client'].asked[0][0] == 7
     assert wrote['client'].asked[0][2] == 64 * 1024 * 1024
+
+
+@pytest.mark.asyncio
+async def test_a_kept_clip_whose_facts_do_not_read_is_not_recorded_and_is_asked_for_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = [MotionAnswer(f'k{i}', KEEP, 5000, None) for i in range(4)]
+    wrote = _wire(monkeypatch, answers)
+    wrote['client'].tracks_answer = PhotoPathError('k', 'failed', 'exiftool')
+    done = await motion_photos.run_page(uuid.uuid4(), 7, 99, 0)
+    assert done is not None
+    assert done[1].wire() == {'photos': 4, 'kept': 0, 'refused': 0, 'unreadable': 4}
+    assert wrote['members'] == []
+    assert {(e.state, e.reason) for e in wrote['ledger']} == {('failed', 'failed')}
 
 
 @pytest.mark.asyncio

@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 import pytest
+from _video_fakes import MOTION_FACTS
 
 from src.db.repos.library_files import VideoAt
 from src.services.library.metadata import bundles
@@ -64,6 +65,7 @@ class _Reads:
     def __init__(self, still_id: str | None, clip_id: str | None, clip_taken: str) -> None:
         self.still_id, self.clip_id, self.clip_taken = still_id, clip_id, clip_taken
         self.members: list[Any] = []
+        self.clips: list[Any] = []
         self.id_reads = 0
 
     async def photos_by_storage_key(self, _s: Any, _p: Any, keys: list[str]) -> dict[str, int]:
@@ -79,11 +81,14 @@ class _Reads:
     async def record_photo_files(self, _s: Any, _p: Any, _k: int, rows: list[Any]) -> None:
         self.members = rows
 
+    async def upsert_motion_clips(self, _s: Any, _p: Any, rows: list[Any]) -> None:
+        self.clips = rows
+
     async def videos_by_content_key(self, _s: Any, _p: Any, keys: list[str]) -> list[VideoAt]:
         capture: dict[str, Any] = {'taken_local': self.clip_taken}
         if self.clip_id is not None:
             capture['content_identifier'] = self.clip_id
-        return [VideoAt(55, k, 900, capture) for k in keys if k == CLIP]
+        return [VideoAt(55, k, 900, capture, MOTION_FACTS, '3') for k in keys if k == CLIP]
 
     async def nothing(self, *_args: Any) -> None:
         return None
@@ -101,6 +106,7 @@ def _reads(
         'taken_local_of',
         'content_identifiers_of',
         'record_photo_files',
+        'upsert_motion_clips',
         'videos_by_content_key',
     ):
         monkeypatch.setattr(bundles, name, getattr(r, name))
@@ -110,7 +116,15 @@ def _reads(
 
 
 def _clip(identifier: str | None, taken: str = '2023-10-10T14:00:01') -> MemberFile:
-    return MemberFile('motion', CLIP, 900, taken, content_identifier=identifier)
+    return MemberFile(
+        'motion',
+        CLIP,
+        900,
+        taken,
+        content_identifier=identifier,
+        facts=MOTION_FACTS,
+        tracks_reader='3',
+    )
 
 
 @pytest.mark.asyncio
@@ -135,6 +149,7 @@ async def test_a_clip_and_a_still_with_the_same_identifier_are_paired(
 
     assert done.linked == {CLIP: 7}
     assert [(m.photo_key, m.role, m.storage_key) for m in reads.members] == [(7, 'motion', CLIP)]
+    assert [(c.photo_key, c.storage_key, c.facts) for c in reads.clips] == [(7, CLIP, MOTION_FACTS)]
 
 
 @pytest.mark.asyncio
@@ -172,3 +187,37 @@ async def test_a_registered_clip_with_the_same_identifier_becomes_the_member(
 
     assert (got.clips, got.registered) == (1, (55,))
     assert [(m.photo_key, m.storage_key) for m in reads.members] == [(7, CLIP)]
+    assert [(c.photo_key, c.facts, c.tracks_reader) for c in reads.clips] == [
+        (7, MOTION_FACTS, '3')
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_motion_member_with_no_stream_facts_is_refused_never_recorded_bare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
+    bare = MemberFile('motion', CLIP, 900, '2023-10-10T14:00:01', content_identifier='A-1')
+
+    with pytest.raises(ValueError, match='no stream facts'):
+        await link_members(None, None, 1, [bare])  # type: ignore[arg-type]
+
+    assert (reads.members, reads.clips) == ([], [])
+
+
+@pytest.mark.asyncio
+async def test_a_clip_with_a_reader_no_row_vouches_for_is_not_adopted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
+
+    async def unstamped(_s: Any, _p: Any, keys: list[str]) -> list[VideoAt]:
+        return [
+            VideoAt(55, k, 900, {'content_identifier': 'A-1'}, MOTION_FACTS, None) for k in keys
+        ]
+
+    monkeypatch.setattr(bundles, 'videos_by_content_key', unstamped)
+
+    got = await adopt_clips(None, None, 1, [(7, STILL)])  # type: ignore[arg-type]
+
+    assert (got.clips, reads.clips) == (0, [])

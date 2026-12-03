@@ -17,6 +17,7 @@ from src.db.models.gallery import PhotoFile
 from src.db.models.library import LibraryVideo, OrphanFile
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.upserts import any_of
+from src.domain.video_codec import FACT_COLUMNS, VideoFacts, facts_of_row
 
 
 if TYPE_CHECKING:
@@ -59,6 +60,8 @@ class VideoAt:
     content_key: str
     size_bytes: int
     capture: dict[str, Any] | None
+    facts: VideoFacts
+    tracks_reader: str | None
 
 
 async def photos_by_storage_key(
@@ -230,17 +233,28 @@ async def photos_after(
 async def videos_by_content_key(
     session: AsyncSession, project_id: uuid.UUID, content_keys: Sequence[str]
 ) -> list[VideoAt]:
-    """The video rows of these files (``uq_library_videos_content_key``)."""
+    """The video rows of these files (``uq_library_videos_content_key``), with their stream facts."""
     if not content_keys:
         return []
     rows = await session.execute(
         select(
             LibraryVideo.photo_key,
             LibraryVideo.content_key,
-            LibraryVideo.size_bytes,
             LibraryVideo.capture,
+            LibraryVideo.tracks_reader,
+            *(getattr(LibraryVideo, name) for name in FACT_COLUMNS),
         ).where(
             LibraryVideo.project_id == project_id, any_of(LibraryVideo.content_key, content_keys)
         )
     )
-    return [VideoAt(r.photo_key, r.content_key, r.size_bytes, r.capture) for r in rows]
+    return [
+        VideoAt(
+            r.photo_key,
+            r.content_key,
+            r.size_bytes,
+            r.capture,
+            facts_of_row(r._mapping),
+            r.tracks_reader,
+        )
+        for r in rows
+    ]

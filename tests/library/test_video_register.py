@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _video_fakes import MOTION_FACTS
 
 from src.db.repos.library_files import VideoAt
 from src.db.repos.library_videos import NewVideo
@@ -209,6 +210,7 @@ class _Pairing:
     def __init__(self, clip_taken: str) -> None:
         self.events: list[str] = []
         self.members: list[Any] = []
+        self.clips: list[Any] = []
         self.clip_taken = clip_taken
 
     async def videos_by_content_key(self, _s: Any, _p: Any, keys: list[str]) -> list[Any]:
@@ -218,6 +220,8 @@ class _Pairing:
                 content_key=k,
                 size_bytes=900,
                 capture={'taken_local': self.clip_taken},
+                facts=MOTION_FACTS,
+                tracks_reader='3',
             )
             for k in keys
             if k == 'source/trip/IMG_1.mov'
@@ -230,6 +234,9 @@ class _Pairing:
         self.events.append('member')
         self.members = rows
 
+    async def upsert_motion_clips(self, _s: Any, _p: Any, rows: list[Any]) -> None:
+        self.clips = rows
+
 
 @pytest.fixture
 def pairing(monkeypatch: pytest.MonkeyPatch) -> _Pairing:
@@ -237,6 +244,7 @@ def pairing(monkeypatch: pytest.MonkeyPatch) -> _Pairing:
     monkeypatch.setattr(bundles, 'videos_by_content_key', p.videos_by_content_key)
     monkeypatch.setattr(bundles, 'taken_local_of', p.taken_local_of)
     monkeypatch.setattr(bundles, 'record_photo_files', p.record_photo_files)
+    monkeypatch.setattr(bundles, 'upsert_motion_clips', p.upsert_motion_clips)
     return p
 
 
@@ -250,6 +258,9 @@ async def test_a_registered_clip_becomes_the_member_of_its_still_and_is_handed_b
     assert [(m.photo_key, m.role, m.storage_key, m.size_bytes) for m in pairing.members] == [
         (7, 'motion', 'source/trip/IMG_1.mov', 900)
     ], 'the member row names the clip file and its size, so the scan holds it back'
+    assert [(c.photo_key, c.storage_key, c.tracks_reader, c.facts) for c in pairing.clips] == [
+        (7, 'source/trip/IMG_1.mov', '3', MOTION_FACTS)
+    ], 'the adopted clip keeps the facts its video row held'
 
 
 @pytest.mark.asyncio

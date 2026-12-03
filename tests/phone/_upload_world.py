@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, VideoStreamFacts
 from src.schemas.curation.phone import AdoptAnswer
 from src.schemas.curation.phone_upload_hooks import HookRequest
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
@@ -47,6 +48,25 @@ ADOPTED = AdoptAnswer(
     imohash='1c0f5a7b9d2e4f6a8b0c1d3e5f7a9b2c',
     size=3_481_920,
 )
+
+
+CLIP_TRACKS = FileTracks(
+    has_track=False,
+    device=None,
+    content_identifier=None,
+    streams=StreamFacts(
+        duration_s=2.0,
+        width=1440,
+        height=1080,
+        frame_rate=30.0,
+        rotation_deg=0,
+        container='mov',
+        video=VideoStreamFacts('hvc1', 'hvc1.2.4.L120.B0', 8, 'sdr'),
+        audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
+    ),
+    segments=(),
+)
+"""What the front's ``tracks`` read of a Live clip: an HEVC clip a Firefox cannot open."""
 
 
 class FakeAccess:
@@ -88,6 +108,9 @@ class World:
         self.kept: list[tuple[int, list[str]]] = []
         self.ingested: list[Any] = []
         self.recorded: list[Any] = []
+        self.clips: list[Any] = []
+        self.tracked: list[tuple[str, int]] = []
+        self.tracks_answer: Any = CLIP_TRACKS
 
 
 def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
@@ -125,6 +148,11 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
             w.kept.append((project_key, keys))
             return [w.keep_answer]
 
+        async def tracks(self, key: str, size: int) -> Any:
+            w.sessions_open_during_calls.append(w.open_sessions)
+            w.tracked.append((key, size))
+            return w.tracks_answer
+
     async def ingest_uploaded(request: Any, *, registry: Any) -> BatchIngestResult:
         w.sessions_open_during_calls.append(w.open_sessions)
         w.ingested.append(request)
@@ -137,6 +165,11 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
     ) -> None:
         w.recorded.append((project_id, project_key, rows))
 
+    async def record_motion_members(
+        _s: Any, project_id: Any, project_key: int, members: list[Any]
+    ) -> None:
+        w.clips.append((project_id, project_key, members))
+
     for module in (upload_admission, upload_finish):
         monkeypatch.setattr(module, 'async_session_factory', lambda: session)
         monkeypatch.setattr(module, 'project_tx', project_tx)
@@ -145,6 +178,7 @@ def install_world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
     monkeypatch.setattr(upload_finish, 'ingest_uploaded', ingest_uploaded)
     monkeypatch.setattr(upload_finish, 'record_photo_files', record_photo_files)
+    monkeypatch.setattr(upload_finish, 'record_motion_members', record_motion_members)
     monkeypatch.setattr(upload_finish, 'get_class_registry', lambda: 'registry')
     return w
 

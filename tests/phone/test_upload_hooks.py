@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fixtures.job_rows import make_project, sql
 
-from phone._upload_world import CREDENTIAL, DEVICE_ID, LOCAL_REF, SHA, FakeAccess
+from phone._upload_world import CLIP_TRACKS, CREDENTIAL, DEVICE_ID, LOCAL_REF, SHA, FakeAccess
 from src.clients.photo_path_errors import PhotoPathRefusedError
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
@@ -108,6 +108,9 @@ def _fake_front(monkeypatch: pytest.MonkeyPatch, key: int, *, refuse: bool = Fal
             calls.append('keep')
             return [SimpleNamespace(key=KEPT.format(key=key))]
 
+        async def tracks(self, _key: str, _size: int) -> Any:
+            return CLIP_TRACKS
+
     monkeypatch.setattr(upload_finish.photo_path, 'get_photo_path_client', lambda: Client())
     return calls
 
@@ -165,6 +168,10 @@ def test_a_finished_member_is_recorded_once_on_the_photo_of_its_original(
         assert (outcome.image_id, outcome.result) == (image, 'member')
 
     assert _members(pg, photo) == [(role, KEPT.format(key=key), ADOPTED.size)]
+    clips = sql(
+        pg, 'SELECT storage_key, codec, size_bytes FROM motion_clips WHERE photo_key = %s', photo
+    )
+    assert clips == ([(KEPT.format(key=key), 'hvc1', ADOPTED.size)] if role == 'motion' else [])
 
 
 def test_the_edit_and_its_recipe_are_two_members_of_the_one_original(
