@@ -2033,7 +2033,7 @@ environment-variable prefixes are rejected at startup by
 
 ## Known limits
 
-- No authentication on the API. Do not expose it; see [`../SECURITY.md`](../SECURITY.md).
+- Sign-in is not hardening for the open internet. Do not expose the API; see [`../SECURITY.md`](../SECURITY.md).
 - You supply the encoders, item detector, segmenter, VLM and base weights.
 - A region profile is per project, but one detection worker serves every project.
 - Text reading and the OCR text hint are not previewed by the profile test route.

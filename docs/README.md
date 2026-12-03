@@ -18,7 +18,7 @@ measurements and release notes. User and operator guides live in the documentati
 | [../docs-site/docs/configuration/](../docs-site/docs/configuration/) | Basic and advanced settings |
 | [../docs-site/docs/cropwright/](../docs-site/docs/cropwright/) | The Cropwright web UI |
 | [CURATION.md](CURATION.md) | A map from each curation topic to its site page |
-| [../SECURITY.md](../SECURITY.md) | No authentication, LAN exposure, VLM URL policy, reporting |
+| [../SECURITY.md](../SECURITY.md) | Sign-in and its limits, LAN exposure, VLM URL policy, reporting |
 
 Build the site with `make docs-build`.
 

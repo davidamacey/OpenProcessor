@@ -333,10 +333,11 @@ and explained in
 [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md),
 and the TypeScript item types are in [`contracts/`](contracts/).
 
-**No authentication.** The core API and the curation subsystem have no
-authentication, authorization or rate limiting. Run them on a trusted machine
-or private network behind your own reverse proxy, never on the public internet.
-See **[SECURITY.md](SECURITY.md)**.
+**Sign-in.** Every route except the probes, the docs assets and the sign-in
+routes needs a signed-in account (a session cookie) or an API key a person made
+with limited scopes. This is not hardening for the open internet: run the stack
+on a trusted machine or private network, and put a reverse proxy with
+authentication and TLS in front of anything wider. See **[SECURITY.md](SECURITY.md)**.
 
 ### Usage examples
 

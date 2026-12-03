@@ -85,7 +85,7 @@ Carried forward from 0.5.0; nothing here changes for 0.6.0 unless noted.
 
 - Decided: Grafana keeps the default admin password for LAN-only installs; the docs warn to
   change it before exposing the stack beyond the LAN. Gateway mode refuses the default.
-- The API has no authentication (documented in `SECURITY.md`).
+- Sign-in is not hardening for the open internet (documented in `SECURITY.md`).
 - #44 (clean-host install from the published artifacts) stays open until run against the
   published 0.6.0 assets.
 - The 430 px UI fix (#184) is covered by the stubbed e2e suite only.

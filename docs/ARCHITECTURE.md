@@ -726,10 +726,12 @@ or model change run `make contracts`; pre-commit rejects a stale contract.
 
 ## Security boundary
 
-There is no authentication, authorization or rate limiting. The API is meant
-for a trusted machine or network behind your own reverse proxy. Backend ports
+Every route except the public ones (probes, docs assets, sign-in) needs a signed-in
+account or an API key; `src/routers/_access.py` classes each route and
+`src/core/auth.py` enforces it. The API is meant for a trusted machine or network,
+and for anything wider behind your own reverse proxy with authentication and TLS. Backend ports
 bind to `OP_BIND_ADDRESS` (default `127.0.0.1`). Cropwright can be reachable on
-the LAN; see [SECURITY.md](../SECURITY.md). Row-level security protects
+the LAN, and people sign in there with their own accounts; see [SECURITY.md](../SECURITY.md). Row-level security protects
 project isolation against code bugs, not against a caller of the API.
 
 ---
