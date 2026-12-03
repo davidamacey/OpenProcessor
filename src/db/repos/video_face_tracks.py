@@ -29,6 +29,16 @@ PEOPLE_VISIBLE: Final = 'f.video_frame_key IS NULL OR EXISTS (SELECT 1 FROM face
 """SQL over a ``faces`` row aliased ``f``: a still's face, or a video face that has a ``face_state`` row, which
 only the exemplar of a track gets (the primary key of ``face_state``)."""
 
+UNHELD_FACES: Final = (
+    'faces f LEFT JOIN face_state fs ON fs.face_key = f.face_key '
+    'WHERE f.project_id = :p AND NOT COALESCE(fs.person_state = ANY(:states), false) '
+    'AND (f.video_frame_key IS NULL OR fs.face_key IS NOT NULL)'
+)
+"""``FROM ... WHERE`` of "the faces the people service sees that no person holds" (``:states`` the owning states):
+the same set as :data:`PEOPLE_VISIBLE` with ``NOT EXISTS`` of an owning ``face_state`` row, but both tests read the
+one ``face_state`` row by its primary key. Under an ``OR`` PostgreSQL turns :data:`PEOPLE_VISIBLE`'s ``EXISTS`` into
+a hashed subplan, which reads every row of ``face_state`` once, whatever the ``LIMIT`` of the count."""
+
 # The faces of a video with their frame's time and segment; ``held`` is a face_state row (an earlier run chose
 # the face as exemplar), ``confirmed`` a person's yes (ix_faces_photo_key, vf and fs by primary key).
 _FACES = text(
@@ -103,6 +113,7 @@ async def exemplars_of(session: AsyncSession, face_keys: Sequence[int]) -> dict[
 
 __all__ = [
     'PEOPLE_VISIBLE',
+    'UNHELD_FACES',
     'exemplars_of',
     'replace_tracks',
     'video_faces',
