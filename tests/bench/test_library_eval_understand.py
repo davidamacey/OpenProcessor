@@ -621,3 +621,18 @@ def test_build_refuses_more_than_one_project(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         lu.main(['--build', '--project', 'a', '--project', 'b', '--work', str(tmp_path)])
     assert exc.value.code == 2
+
+
+def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_: lu.Ctx) -> None:
+        raise AssertionError('the understanding library check ran')
+
+    monkeypatch.setattr(lu, 'check_preconditions', refuse)
+    api = FakeApi({})
+    code = lu.main(
+        ['--project', 'xm', '--work', str(tmp_path), '--row', 'languages'],
+        api,
+    )
+    assert code == 8  # truth missing (no languages manifest yet), not a precondition error (3)

@@ -16,10 +16,12 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # the rows of the gate (section 5 of the chapter file)
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
-        --row sentences|grounding|questions|privacy|lookup|recall|languages|keep_out_union|pets|all
+        --row sentences|grounding|questions|privacy|lookup|recall|keep_out_union|pets|all
+    # rows languages and event_meanings have a library of their own and are chosen by name only (below)
 
     # row event_meanings (RQ7's adopted event cuts replayed on the product), one library and one --work per encoder;
-    # it has its own project and is chosen by name only: --row all never runs it
+    # it has its own project and is chosen by name only: --row all never runs it. Row languages is the same
+    # (the XM3600 library of --build-languages; it needs only languages_manifest.json in --work)
     .venv/bin/python scripts/bench/library_eval_understand.py --build-event-groups --project <slug> --work <dir> \\
         --events-root <folder of the Commons event photos> --events-groups <groups.json> --events-truth <event_truth.json> \\
         --ingest-root <path of --work seen by the API>
@@ -110,9 +112,9 @@ ROWS = (
     'keep_out_union',
     'pets',
 )
-OWN_PROJECT_ROWS = frozenset({'event_meanings'})
-"""Rows with a library of their own: they read no ``understand_manifest.json``, run no precondition check
-of the understanding library and are chosen by name only."""
+OWN_PROJECT_ROWS = frozenset({'event_meanings', 'languages'})
+"""Rows with a library of their own (``event_meanings``, the XM3600 ``languages``): they read no
+``understand_manifest.json``, run no precondition check of the understanding library and are chosen by name only."""
 STUB_ROWS = {
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
