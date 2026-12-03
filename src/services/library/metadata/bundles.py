@@ -57,6 +57,8 @@ ROLE_BY_SUFFIX: Final[dict[str, str]] = {
     **dict.fromkeys(RAW_EXTENSIONS, 'raw'),
     '.aae': 'recipe',
     '.xmp': 'sidecar',
+    '.srt': 'subtitle',
+    '.vtt': 'subtitle',
 }
 
 
@@ -119,9 +121,12 @@ def _sibling_keys(storage_key: str, stem: str, suffixes: tuple[str, ...]) -> lis
 def photo_candidates(storage_key: str, role: str) -> list[str]:
     """The storage keys of the photo a member can belong to, best first: the still of the same
     stem in the same directory; an edited render's original has the stem without its ``E``; a
-    sidecar named ``photo.jpg.xmp`` belongs to ``photo.jpg``."""
+    sidecar named ``photo.jpg.xmp`` belongs to ``photo.jpg``; a subtitle file belongs to the video of its
+    stem (a video is a photo row, its storage key the file's)."""
     path = PurePosixPath(storage_key)
     stem = path.stem
+    if role == 'subtitle':
+        return _sibling_keys(storage_key, stem, MOTION_SUFFIXES)
     if role == 'edited':
         stem = original_stem(stem) or stem
     elif role == 'sidecar' and PurePosixPath(stem).suffix.lower() in STILL_SUFFIXES:

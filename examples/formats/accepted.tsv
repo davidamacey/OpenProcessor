@@ -33,6 +33,8 @@ extension	media_type	kind	decoder	note
 .gpx	application/gpx+xml	track	none	GPS track for the geotag pass
 .aae	-	member	none	Apple edit sidecar: a member of its photo
 .xmp	application/rdf+xml	member	none	XMP sidecar: a member of its photo
+.srt	application/x-subrip	member	none	SubRip subtitles: a member of the video of the same name; read as WebVTT captions
+.vtt	text/vtt	member	none	WebVTT subtitles: a member of the video of the same name
 .3fr	-	raw	exiftool	camera RAW by ExifTool FileType; the front decides by content and reads the embedded JPEG
 .ari	-	raw	exiftool	camera RAW suffix
 .arw	-	raw	exiftool	camera RAW suffix
