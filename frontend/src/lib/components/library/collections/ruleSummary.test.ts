@@ -48,7 +48,7 @@ describe('ruleSummary', () => {
       },
     ];
     const text = ruleSummary(rule, withDates, 'en-US').replace(/\s/g, ' ');
-    expect(text).toBe('Matches all of: Date taken is between Jun 1 – Aug 31, 2019');
+    expect(text).toBe('Matches photos where Date taken is between Jun 1 – Aug 31, 2019');
   });
 
   it('writes a group in brackets with its own match', () => {
@@ -74,6 +74,14 @@ describe('ruleSummary', () => {
       match: 'all',
       rules: [{ field: 'mystery', op: 'eq', value: 3 }],
     };
-    expect(ruleSummary(rule, fields)).toBe('Matches all of: mystery is 3');
+    expect(ruleSummary(rule, fields)).toBe('Matches photos where mystery is 3');
+  });
+
+  it('writes a rule of one test as a plain condition, not as "all of"', () => {
+    const rule: LibraryRule = {
+      match: 'all',
+      rules: [{ field: 'favourite', op: 'is', value: true }],
+    };
+    expect(ruleSummary(rule, fields)).toBe('Matches photos where Favourite is yes');
   });
 });

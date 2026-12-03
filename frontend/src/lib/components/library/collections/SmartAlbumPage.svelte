@@ -303,8 +303,20 @@
             : 'No photo matches this rule'}
           description={current.kind === 'calendar_album'
             ? 'The album fills itself with photos taken during the entry as they arrive.'
-            : `${ruleSummary(current.rule, fields)}. The album fills itself as photos that match arrive. Use Edit rule above to change what it matches.`}
-        />
+            : `${ruleSummary(current.rule, fields)}. The album fills itself as photos that match arrive.`}
+        >
+          {#snippet action()}
+            {#if current.kind !== 'calendar_album'}
+              <a
+                class="btn touch:min-h-11"
+                href={resolve(`${pageOf(current.smart_album_id)}?edit` as '/')}
+                data-testid="empty-edit-rule"
+              >
+                <Icon name="pencil" size={16} />Edit rule
+              </a>
+            {/if}
+          {/snippet}
+        </EmptyState>
       {/snippet}
       {#snippet selectionActs({ run, busy: running })}
         {#if current.kind === 'calendar_album'}
