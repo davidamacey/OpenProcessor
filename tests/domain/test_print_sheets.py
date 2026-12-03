@@ -420,3 +420,15 @@ def test_the_sheet_refuses_what_it_cannot_lay_out() -> None:
 def test_the_collage_and_sheet_templates_are_data() -> None:
     ids = {t.template_id for t in load_templates()}
     assert {'prints_one', 'collage_page', 'sheet_page'} <= ids
+
+
+def test_a_collage_crop_keeps_a_person_the_detector_found_without_a_face_box() -> None:
+    # the collage closes its last gap by cropping at most 8 percent; with a face on the left and a
+    # masked man on the right edge the crop must go off the left side, not through the man
+    man = (0.8, 0.2, 0.97, 0.95)
+    photo = BookPhoto(1, PhotoSubject(6000, 4000, faces=((0.25, 0.3, 0.3, 0.4),), persons=(man,)))
+    page = ps.layout_collage([photo], OFFICE, A4).pages[0]
+    [slot] = page.slots
+    assert slot.fit == 'fill'
+    assert slot.crop[0] <= man[0]
+    assert man[2] <= slot.crop[2]
