@@ -18,10 +18,12 @@ from src.domain.wire_ids import to_wire
 VIDEO_KIND = 'video'
 #: The two preparations (the ``video_playables.mode`` values and the wire's ``PreparedMode``).
 PREPARED_MODES = ('remux', 'transcode')
-#: Every mode a folder may hold: the two preparations a person plays, and the ``analysis`` copy the video engine
-#: reads when NVDEC cannot decode the original (stored, never served; the preview of a later lane joins it).
-STORED_MODES = (*PREPARED_MODES, 'analysis')
+#: Every mode a folder may hold: the two preparations a person plays, the ``analysis`` copy the video engine reads when
+#: NVDEC cannot decode the original (stored, never served) and the ``preview`` a grid tile plays on hover (served by
+#: its own route, never chosen for playback).
+STORED_MODES = (*PREPARED_MODES, 'analysis', 'preview')
 ANALYSIS_NAME = 'analysis.mp4'
+PREVIEW_NAME = 'preview.mp4'
 REMUX_NAME = 'remux.mp4'
 #: What a client may ask of an HLS folder; the route checks a name against this before any key is built.
 HLS_NAME = re.compile(r'(?:init\.mp4|seg_[0-9]{5}\.m4s|index\.m3u8)')
@@ -91,6 +93,11 @@ def remux_part_file(folder: str) -> str:
 def analysis_file(folder: str) -> str:
     """The progressive H.264 MP4 inside an ``analysis`` folder."""
     return _in_folder(folder, ANALYSIS_NAME)
+
+
+def preview_file(folder: str) -> str:
+    """The silent hover-preview MP4 inside a ``preview`` folder."""
+    return _in_folder(folder, PREVIEW_NAME)
 
 
 def still_file(project_key: int, image_id: uuid.UUID, t_s: float) -> str:

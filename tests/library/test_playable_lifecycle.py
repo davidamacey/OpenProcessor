@@ -58,6 +58,14 @@ def test_a_transcode_is_sized_from_its_duration_at_twelve_megabit() -> None:
     assert not lifecycle.refuse_size(facts(size_bytes=10 * GB, duration_s=10.0), 'transcode', GB)
 
 
+def test_a_preview_counts_its_few_seconds_not_the_original_or_the_whole_duration() -> None:
+    six_seconds = 6 * 1_500_000 // 8
+    big = facts(size_bytes=10 * GB, duration_s=7200.0)
+    assert six_seconds == lifecycle.PREVIEW_BYTES_MAX
+    assert lifecycle.refuse_size(big, 'preview', six_seconds * 2 - 2)
+    assert not lifecycle.refuse_size(big, 'preview', six_seconds * 2)
+
+
 def test_the_retryable_reasons_are_the_five_a_new_attempt_can_fix() -> None:
     assert {
         'job_lost',

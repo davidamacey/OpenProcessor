@@ -123404,6 +123404,52 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/videos/{image_id}/preview": {
+      "get": {
+        "description": "The short silent clip a grid tile plays on hover, with byte ranges as the remux route. 404 until the\npreview is ready (tiles carry `preview_url` only then).",
+        "operationId": "get_video_preview_route_curation_projects__project__library_videos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Preview Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/videos/{image_id}/remux": {
       "get": {
         "description": "The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the\noriginal's file route. 404 until the version is ready.",

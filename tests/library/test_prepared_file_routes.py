@@ -79,6 +79,19 @@ def test_two_ranges_are_answered_for_the_first_only(world: World) -> None:
     )  # fmt: skip
 
 
+def test_a_preview_is_served_only_once_its_row_is_ready(world: World) -> None:
+    assert world.client.get(world.url('preview')).status_code == 404  # no row
+    key = seed_playable(world.pg, world.project, world.video_key, mode='preview')  # preparing
+    folder = world.folder('preview', key)
+    folder.mkdir(parents=True)
+    (folder / 'preview.mp4').write_bytes(DATA)
+    assert world.client.get(world.url('preview')).status_code == 404
+    sql(world.pg, "UPDATE video_playables SET state = 'ready' WHERE playable_key = %s", key)
+    got = world.client.get(world.url('preview'))
+    assert (got.status_code, got.content) == (200, DATA)
+    assert got.headers['content-type'] == 'video/mp4'
+
+
 def test_the_playlist_is_served_whole_and_never_cached(world: World) -> None:
     hls(world)
     got = world.client.get(world.url('hls/index.m3u8'))

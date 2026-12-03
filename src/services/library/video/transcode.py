@@ -37,8 +37,11 @@ from src.domain.video_codec import (
     DEFAULT_FRAME_RATE,
     H264_FOURCCS,
     HEVC_FOURCCS,
+    PREVIEW_BITRATE,
+    PREVIEW_SECONDS,
     TRANSCODE_BITRATE,
     VideoFacts,
+    preview_size,
     transcode_size,
 )
 from src.services.library.video import ffmpeg, job_common
@@ -120,11 +123,18 @@ def _frame_rate(facts: VideoFacts) -> str:
     return f'{round(facts.frame_rate or DEFAULT_FRAME_RATE, 3):g}'
 
 
-def video_filter(facts: VideoFacts, *, hardware_decode: bool) -> str:
+def video_filter(
+    facts: VideoFacts,
+    *,
+    hardware_decode: bool,
+    size_of: Callable[[VideoFacts], tuple[int, int] | None] = transcode_size,
+) -> str:
     """The ``-vf`` chain: colour tags, (upload), rotation, tone map, scale to 8-bit 4:2:0 on the card.
 
     A software-decoded stream is uploaded first (``format=p010le|nv12`` then ``hwupload_cuda``), so
-    every later step runs on the card as it does for a hardware-decoded one.
+    every later step runs on the card as it does for a hardware-decoded one. ``size_of`` names the size
+    written (the transcode's by default, the preview's for the hover clip): HDR is tone-mapped and tagged
+    BT.709 whatever the size.
     """
     hdr = _HDR_PARAMS.get(facts.transfer or '')
     chain = [hdr or _SDR_PARAMS]
@@ -136,10 +146,23 @@ def video_filter(facts: VideoFacts, *, hardware_decode: bool) -> str:
         chain.append(f'transpose_cuda=dir={direction}')
     if hdr:
         chain.append(_TONEMAP)
-    size = transcode_size(facts)
+    size = size_of(facts)
     sized = f'w={size[0]}:h={size[1]}:' if size else ''
     chain.append(f'scale_cuda={sized}format=yuv420p')
     return ','.join(chain)
+
+
+def source_options(facts: VideoFacts, nvdec: bool) -> tuple[bool, list[str]]:
+    """``(hardware, options)``: whether NVDEC decodes this stream, and the input options before ``-i``.
+
+    The display matrix is neutralised on input (``-noautorotate``, ``-display_rotation 0``) because
+    ``transpose_cuda`` rotates the pixels: leaving the matrix in the output would rotate the picture twice.
+    """
+    hardware = nvdec and hardware_decodable(facts)
+    decode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] if hardware else []
+    rotated = (facts.rotation_deg or 0) in _TRANSPOSE
+    orient = ['-noautorotate', *(['-display_rotation', '0'] if rotated else [])]
+    return hardware, [*decode, *orient]
 
 
 def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[str]:
@@ -154,14 +177,10 @@ def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[s
     Raises:
         ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
     """
-    hardware = nvdec and hardware_decodable(facts)
-    decode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] if hardware else []
-    rotated = (facts.rotation_deg or 0) in _TRANSPOSE
-    orient = ['-noautorotate', *(['-display_rotation', '0'] if rotated else [])]
+    hardware, source = source_options(facts, nvdec)
     return [
         '-y',
-        *decode,
-        *orient,
+        *source,
         *ffmpeg.input_args(facts.container, src),
         '-map', '0:v:0', '-map', '0:a:0?',
         '-fps_mode', 'cfr', '-r', _frame_rate(facts),
@@ -177,6 +196,35 @@ def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[s
         '-hls_segment_filename', str(out_dir / 'seg_%05d.m4s'),
         '-hls_flags', 'independent_segments+temp_file',
         str(out_dir / video_keys.FFMPEG_PLAYLIST),
+    ]  # fmt: skip
+
+
+def preview_argv(
+    facts: VideoFacts, src: Path, dst: Path, *, nvdec: bool, start_s: float
+) -> list[str]:
+    """The ffmpeg argv that writes the hover preview: ``PREVIEW_SECONDS`` of video from ``start_s``, silent,
+    at most ``PREVIEW_LONG_SIDE_PX`` on the long side, H.264 from ``h264_nvenc``, HDR tone-mapped to SDR.
+
+    ``-ss`` before the input seeks to the key frame before ``start_s`` and decodes to it (ffmpeg's "-ss
+    position (input/output)": accurate when transcoding); ``-t`` on the output stops after the preview's length.
+
+    Raises:
+        ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
+    """
+    hardware, source = source_options(facts, nvdec)
+    return [
+        '-y',
+        *source,
+        '-ss', f'{max(0.0, start_s):.3f}',
+        *ffmpeg.input_args(facts.container, src),
+        '-map', '0:v:0', '-an', '-sn', '-dn',
+        '-t', str(PREVIEW_SECONDS),
+        *(['-noautoscale'] if hardware else []),
+        '-vf', video_filter(facts, hardware_decode=hardware, size_of=preview_size),
+        '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
+        '-rc', 'vbr', '-cq', '30',
+        '-maxrate', str(PREVIEW_BITRATE), '-bufsize', str(2 * PREVIEW_BITRATE),
+        '-movflags', '+faststart', '-f', 'mp4', str(dst),
     ]  # fmt: skip
 
 

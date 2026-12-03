@@ -109,13 +109,19 @@ def test_a_key_that_names_no_video_has_no_video_id(key: str) -> None:
 
 
 def test_the_analysis_copy_is_a_stored_mode_never_a_served_one() -> None:
-    assert (*video_keys.PREPARED_MODES, 'analysis') == video_keys.STORED_MODES
-    assert 'analysis' not in video_keys.PREPARED_MODES
+    assert (*video_keys.PREPARED_MODES, 'analysis', 'preview') == video_keys.STORED_MODES
+    assert not {'analysis', 'preview'} & set(video_keys.PREPARED_MODES)
     folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'analysis', 3)
     assert folder.endswith('/analysis-3')
     assert video_keys.analysis_file(folder) == f'{folder}/analysis.mp4'
     with pytest.raises(ValueError, match='not a stored video mode'):
-        video_keys.playable_folder(7, uuid.UUID(int=1), 'preview', 3)
+        video_keys.playable_folder(7, uuid.UUID(int=1), 'clip', 3)
+
+
+def test_the_preview_is_one_mp4_in_its_own_folder() -> None:
+    folder = video_keys.playable_folder(7, uuid.UUID(int=1), 'preview', 4)
+    assert folder.endswith('/preview-4')
+    assert video_keys.preview_file(folder) == f'{folder}/preview.mp4'
 
 
 def test_a_kept_still_is_a_file_under_the_videos_own_folder() -> None:

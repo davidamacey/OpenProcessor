@@ -43,6 +43,11 @@ HLS_MIME = 'application/vnd.apple.mpegurl'
 TRANSCODE_BITRATE = 12_000_000
 TRANSCODE_MAX_LINES = 1080  # the shorter side: 1080p, portrait or landscape
 DEFAULT_FRAME_RATE = 30.0
+#: The hover preview (INTERFACE D9): a silent H.264 clip of this many seconds, at most this many pixels on the long
+#: side, at this bit rate (the cache bound's estimate of its size).
+PREVIEW_SECONDS: Final = 6
+PREVIEW_LONG_SIDE_PX: Final = 480
+PREVIEW_BITRATE: Final = 1_500_000
 
 _TRANSFER_FUNCTIONS = {'sdr': 'srgb', 'hlg': 'hlg', 'pq': 'pq'}
 _LABELS = {'av01': 'AV1', 'vp09': 'VP9'}
@@ -227,6 +232,20 @@ def transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
     if short <= TRANSCODE_MAX_LINES:
         return width, height
     scale = TRANSCODE_MAX_LINES / short
+    return _even(width * scale), _even(height * scale)
+
+
+def preview_size(facts: VideoFacts) -> tuple[int, int] | None:
+    """The size of the hover preview: the display size with the longer side at most
+    :data:`PREVIEW_LONG_SIDE_PX` (never enlarged), even-rounded; ``None`` when the size is unknown."""
+    size = display_size(facts)
+    if size is None:
+        return None
+    width, height = size
+    long = max(width, height)
+    if long <= PREVIEW_LONG_SIDE_PX:
+        return _even(width), _even(height)
+    scale = PREVIEW_LONG_SIDE_PX / long
     return _even(width * scale), _even(height * scale)
 
 

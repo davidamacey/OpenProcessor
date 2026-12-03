@@ -126,6 +126,9 @@ def build(
     )
     app.add_api_route('/videos/{image_id}/remux', routes.get_video_remux_route, dependencies=deps)
     app.add_api_route(
+        '/videos/{image_id}/preview', routes.get_video_preview_route, dependencies=deps
+    )
+    app.add_api_route(
         '/videos/{image_id}/hls/index.m3u8', routes.get_video_hls_playlist_route, dependencies=deps
     )
     app.add_api_route(

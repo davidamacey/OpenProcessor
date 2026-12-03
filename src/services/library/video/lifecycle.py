@@ -22,6 +22,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_playables as repo
 from src.db.session import project_tx
 from src.domain import video_keys
+from src.domain.video_codec import PREVIEW_BITRATE, PREVIEW_SECONDS
 from src.services.jobs.service import start_job
 
 
@@ -37,6 +38,8 @@ RETRYABLE: Final = frozenset(
 )
 #: The size a transcode is assumed to take per second of video (a 12 Mbit/s stream).
 TRANSCODE_BYTES_PER_S: Final = 12_000_000 // 8
+#: The most a preview can take: its seconds at its bit rate (a video shorter than that takes less).
+PREVIEW_BYTES_MAX: Final = PREVIEW_SECONDS * PREVIEW_BITRATE // 8
 _GB: Final = 1024**3
 
 PlayableState = Literal['none', 'preparing', 'ready', 'failed']
@@ -86,10 +89,13 @@ def cache_cap_bytes() -> int:
 def refuse_size(facts: VideoFacts, mode: str, cap_bytes: int) -> bool:
     """A version over half the cache bound is never started: it could evict everything else.
 
-    A remux is about the size of the original; a transcode is estimated from the duration.
+    A remux is about the size of the original; a transcode is estimated from the duration; a preview is
+    its few seconds at the preview bit rate.
     """
     if mode == 'remux':
         expected = facts.size_bytes or 0
+    elif mode == 'preview':
+        expected = PREVIEW_BYTES_MAX
     else:
         expected = int((facts.duration_s or 0.0) * TRANSCODE_BYTES_PER_S)
     return expected > cap_bytes // 2

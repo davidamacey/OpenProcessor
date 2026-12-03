@@ -879,6 +879,11 @@ answers the WebVTT track the player reads, one cue per tile, each naming its rec
 `GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
 answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
 
+A video's grid tile can play a short silent preview on hover: 6 seconds from the start of the video's highlight (one
+third into the video when it has none), 480 px on the long side, H.264 from the graphics card, HDR tone-mapped to SDR.
+A tile carries `preview_url` (`GET /curation/projects/{project}/library/videos/{image_id}/preview`, an MP4 with byte
+ranges) only once the preview is ready, and the preview counts in the cache bound like any prepared version.
+
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90
 percent of the bound; a version played in the last hour is kept, and a version that is still being prepared is never

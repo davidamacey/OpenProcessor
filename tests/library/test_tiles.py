@@ -36,6 +36,7 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
         'analysed': False,
         'analysis_started': False,
         'analysis_state': None,
+        'preview_ready': False,
     }
     row.update(over)
     return row
@@ -124,3 +125,23 @@ async def test_a_video_tile_has_its_kind_and_its_duration_in_seconds_and_words(
 
     assert (video.media_kind, video.duration_s, video.duration_words) == ('video', 62.4, '1:02')
     assert (photo.media_kind, photo.duration_s, photo.duration_words) == ('photo', None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_tile_carries_its_preview_url_only_once_the_preview_is_ready(bound_library) -> None:
+    session = _Session(
+        [_row(1, media_kind='video', preview_ready=True), _row(2, media_kind='video'), _row(3)]
+    )
+    ready, waiting, photo = await tiles_for(session, SCOPE, [1, 2, 3])  # type: ignore[arg-type]
+    assert ready.preview_url == (
+        f'/curation/projects/{bound_library.slug}/library/videos/{uuid.UUID(int=1).hex}/preview'
+    )
+    assert (waiting.preview_url, photo.preview_url) == (None, None)
+
+
+def test_the_tile_statement_joins_the_preview_row_by_the_unique_key_of_its_mode() -> None:
+    assert (
+        'LEFT JOIN video_playables vp ON vp.project_id = s.project_id AND vp.video_key = lv.video_key'
+        in TILES_SQL
+    )
+    assert "vp.mode = 'preview' AND vp.state = 'ready'" in TILES_SQL
