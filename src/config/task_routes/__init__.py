@@ -54,6 +54,7 @@ from src.config.task_routes import (
     promote,
     record_derived,
     region_text,
+    share_people,
     source_backfill,
     trigger,
 )
@@ -109,6 +110,7 @@ _MODULES = (
     library_understand,
     library_print_export,
     phone,
+    share_people,
 )
 
 

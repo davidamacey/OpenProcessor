@@ -9,17 +9,36 @@ transactions and meet in Python, on the owner's person wire id. S17 is the pair 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
+
+from src.db.repos.person_faces import OWNING
 
 
 if TYPE_CHECKING:
-    import uuid
-    from collections.abc import Sequence
+    import datetime as dt
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+_KEYS = ARRAY(BigInteger())
+
+
+@dataclass(frozen=True)
+class LinkRow:
+    """A link of one of the library's persons to a person of another library."""
+
+    link_key: int
+    other_project_id: uuid.UUID
+    other_person_entity_id: uuid.UUID
+    state: str
+    created_at: dt.datetime
+    decided_at: dt.datetime | None
+
 
 # The persons among some keys that no one chose to keep out of sharing (the entities unique key
 # uq_entities_entity_id leads with the project; pk_person_share_optouts for the opt-out).
@@ -28,7 +47,7 @@ _SHAREABLE = text(
 WHERE e.project_id = :p AND e.kind = 'person' AND e.entity_key = ANY(:keys)
   AND NOT EXISTS (SELECT 1 FROM person_share_optouts o
                   WHERE o.project_id = e.project_id AND o.person_entity_key = e.entity_key)"""
-).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+).bindparams(bindparam('keys', type_=_KEYS))
 
 # The recipient's own name for each person of the other library that one of their persons is accepted
 # as (ix_person_links_other on the other library and person; the name by the entity_state primary key).
@@ -64,3 +83,76 @@ async def linked_person_names(
     params = {'p': recipient, 'other': other_project, 'ids': list(set(other_person_ids))}
     rows = await session.execute(NAMES_OF_LINKED, params)
     return {r.other_person_entity_id: r.name for r in rows}
+
+
+# The persons that hold a face in a photo of some albums that passes the share rule: the albums' members by the
+# primary key of membership_state, each photo by the primary key of photo_state, its faces by ix_faces_photo_key
+# and their state by the face_state key; {rule} is the conjuncts of ``where_shared`` over ``s``, each led by AND.
+_IN_ALBUMS = (
+    'SELECT DISTINCT fs.person_entity_key FROM membership_state m '
+    'JOIN photo_state s ON s.photo_key = m.subject_key '
+    'JOIN faces f ON f.photo_key = s.photo_key '
+    'JOIN face_state fs ON fs.face_key = f.face_key '
+    "WHERE m.project_id = :p AND m.entity_key = ANY(:albums) AND m.subject_kind = 'photo' "
+    'AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states){rule}'
+)
+# What a person's links are (S17: ix_person_links_person).
+LINKS_OF_PERSON = text(
+    'SELECT link_key, other_project_id, other_person_entity_id, state, created_at, decided_at '
+    'FROM person_links WHERE project_id = :p AND person_entity_key = :person ORDER BY link_key'
+)
+_PROPOSE = text(
+    'INSERT INTO person_links (project_id, person_entity_key, other_project_id, other_person_entity_id, state) '
+    "VALUES (:p, :person, :other, :other_person, 'proposed')"
+)
+
+
+def persons_in_albums_stmt(where_shared: Sequence[str]) -> Any:
+    """The statement of :func:`persons_in_albums`; the conjuncts are the share rule's, over ``photo_state s``."""
+    rule = ''.join(f' AND {conjunct}' for conjunct in where_shared)
+    return text(_IN_ALBUMS.format(rule=rule)).bindparams(  # nosec B608  constant text; every value is bound
+        bindparam('albums', type_=_KEYS), bindparam('states', type_=ARRAY(Text()))
+    )
+
+
+async def persons_in_albums(
+    session: AsyncSession,
+    project: uuid.UUID,
+    albums: Sequence[int],
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[int]:
+    """The persons with a face (one a person owns) in a photo of the albums that the share rule lets through."""
+    bound = {**params, 'p': project, 'albums': list(albums), 'states': list(OWNING)}
+    found = await session.execute(persons_in_albums_stmt(where_shared), bound)
+    return {int(r.person_entity_key) for r in found}
+
+
+async def links_of_person(session: AsyncSession, project: uuid.UUID, person: int) -> list[LinkRow]:
+    """Every link of the person, oldest first (S17)."""
+    rows = await session.execute(LINKS_OF_PERSON, {'p': project, 'person': person})
+    return [
+        LinkRow(
+            r.link_key,
+            r.other_project_id,
+            r.other_person_entity_id,
+            r.state,
+            r.created_at,
+            r.decided_at,
+        )
+        for r in rows
+    ]
+
+
+async def propose(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person: int,
+    other_project: uuid.UUID,
+    other_person: uuid.UUID,
+) -> None:
+    """Write a ``proposed`` link of the recipient's person to the other library's person (their library only)."""
+    await session.execute(
+        _PROPOSE,
+        {'p': project, 'person': person, 'other': other_project, 'other_person': other_person},
+    )
