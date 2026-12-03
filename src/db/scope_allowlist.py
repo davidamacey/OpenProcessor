@@ -59,6 +59,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission
     'src.services.accounts.source_roots',  # the admin reads and sets other people's source folders; the route class is the permission
     'src.services.sharing.credentials',  # the same lookups run before the share, and so the person or the library, is known
+    'src.services.sharing.people',  # a share is bound to the owner's library only: the recipient's own names for linked persons are read in the recipient's, by the guard's library id
     'src.services.projects.script_binding',  # a script or stream worker binds the system once per process
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools

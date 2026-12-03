@@ -26,7 +26,7 @@ from _plan_seed import analyse
 from _sharing_rows import Library, grant, group, group_member, library, link, link_session, partner
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import share_directory as directory
+from src.db.repos import person_links, share_directory as directory
 
 
 pytestmark = [pytest.mark.db]
@@ -319,3 +319,82 @@ def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world)
     partner_plan = _system_plan(world, directory.partner_by_id_stmt(world['lib'].project))
     assert 'uq_partner_shares_partner_id' in partner_plan, partner_plan
     _no_scan(album + partner_plan, 'album_shares', 'partner_shares', 'projects')
+
+
+PERSONS = 20_000
+LINKS_ASKED = 50
+
+
+@pytest.fixture(scope='module')
+def people_world(world):
+    """The recipient's library and the library shared with them, each with the persons of a library of
+    thousands, every one of the recipient's linked and accepted to one of the owner's; one in ten of the owner's
+    never shared."""
+    conn, lib = world['conn'], world['lib']
+    owner = library(conn, 'plan-people-owner')
+    conn.execute('SET session_replication_role = replica')
+    for project in (lib.project, owner.project):
+        conn.execute(
+            "WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, 'person' "
+            'FROM generate_series(1, %s) RETURNING entity_key, project_id) '
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, state, revision, updated_at) '
+            "SELECT entity_key, project_id, 'person', 'p' || entity_key, 'active', 1, now() FROM e",
+            (project, PERSONS),
+        )
+    conn.execute(
+        'INSERT INTO person_links (project_id, person_entity_key, other_project_id, other_person_entity_id, state) '
+        "SELECT %s, m.entity_key, %s, o.entity_id, 'accepted' FROM "
+        "(SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS n FROM entities WHERE project_id = %s AND kind = 'person') m "
+        "JOIN (SELECT entity_id, row_number() OVER (ORDER BY entity_key) AS n FROM entities WHERE project_id = %s AND kind = 'person') o USING (n)",
+        (lib.project, owner.project, lib.project, owner.project),
+    )
+    conn.execute(
+        'INSERT INTO person_share_optouts (project_id, person_entity_key) SELECT project_id, entity_key '
+        "FROM entities WHERE project_id = %s AND kind = 'person' AND mod(entity_key, 10) = 0",
+        (owner.project,),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'entities', 'entity_state', 'person_links', 'person_share_optouts')
+    asked = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_id FROM entities WHERE project_id = %s AND kind = %s LIMIT %s',
+            (owner.project, 'person', LINKS_ASKED),
+        ).fetchall()
+    ]
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT entity_key FROM entities WHERE project_id = %s AND kind = %s LIMIT %s',
+            (owner.project, 'person', LINKS_ASKED),
+        ).fetchall()
+    ]
+    return {**world, 'owner': owner, 'asked': asked, 'keys': keys}
+
+
+def _scoped_plan(world: dict[str, Any], statement: Any, project: Any) -> str:
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    return _plan(world, str(compiled), dict(compiled.params), project=project)
+
+
+def test_s17_the_names_of_linked_persons_read_the_link_index_of_the_other_library(
+    people_world,
+) -> None:
+    lib: Library = people_world['lib']
+    statement = person_links.NAMES_OF_LINKED.bindparams(
+        p=lib.project, other=people_world['owner'].project, ids=people_world['asked']
+    )
+    found = _scoped_plan(people_world, statement, lib.project)
+    assert 'ix_person_links_other' in found, found
+    _no_scan(found, 'person_links', 'entity_state')
+
+
+def test_s17_the_persons_nobody_kept_out_are_read_by_key_and_by_the_opt_out_index(
+    people_world,
+) -> None:
+    owner: Library = people_world['owner']
+    statement = person_links._SHAREABLE.bindparams(p=owner.project, keys=people_world['keys'])
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'pk_entities' in found, found
+    assert 'pk_person_share_optouts' in found or 'ix_person_share_optouts_person' in found, found
+    _no_scan(found, 'entities', 'person_share_optouts')
