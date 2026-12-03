@@ -6,9 +6,8 @@ install stays behind with no error (``0040_installed_catchup`` repaired three su
 ``src/db/migrations/released_revisions.txt`` lists every released revision with the checksum of its file and
 of the ``src.db.migrations`` modules it imports (``scripts/db/released_revisions.py``); any change fails here.
 
-The released set is every revision up to and including ``0039_phone_sync`` that an install applied, which
-is all of them but ``0038_sharing`` (no install ran it: it reaches them through ``0040_installed_catchup``,
-which runs its own create code, so it may still change until an install upgrades to 0040).
+The released set is every revision up to and including ``0042_video_sweeps``, which the live install has
+applied (``0038_sharing`` reached it through ``0040_installed_catchup``, which runs its own create code).
 
 How to change the schema instead:
 
@@ -30,10 +29,6 @@ from alembic.script import ScriptDirectory
 from scripts.db import migrate, released_revisions as released
 
 
-NEVER_APPLIED = frozenset({'0038_sharing'})
-"""Ancestors of a released revision that no install ran (see the module docstring)."""
-
-
 @pytest.fixture(scope='module')
 def listed() -> dict[str, str]:
     return released.read_released()
@@ -52,7 +47,7 @@ def test_the_released_set_holds_every_ancestor_an_install_applied(listed: dict[s
     ancestors: set[str] = set()
     for rev in listed:
         ancestors.update(r.revision for r in script.iterate_revisions(rev, 'base'))
-    assert ancestors - set(listed) == NEVER_APPLIED
+    assert ancestors - set(listed) == set()
     assert '0039_phone_sync' in listed
 
 

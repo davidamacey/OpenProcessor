@@ -2,9 +2,8 @@
 # (scripts/db/released_revisions.py; tests/storage/test_released_revisions.py checks every line).
 # A listed revision is never edited: a schema change is a new revision after the head.
 #
-# 0038_sharing is not listed: it was put before 0039_phone_sync after the first install had applied
-# 0039, so no install ran it; 0040_installed_catchup runs it there. List 0038_sharing and
-# 0040_installed_catchup once an install has upgraded to 0040.
+# 0038_sharing sits before 0039_phone_sync but was added after the first install had applied 0039;
+# 0040_installed_catchup ran it there. Both are listed now that the live install has applied 0042.
 0001_control_plane b17fe95f1b00b10be713935a03a30d20a3ea0b283f7a8250ae33007cf18e78b4
 0002_research_seams 8bc902ef7e356f83ca178c69dd11d3d2277934f2b1dc426f377ffc1f6630fcbe
 0003_near_duplicates 99ec3519f970026662fb9e2ff3919b8695beb586ca4d446de50b54ff378b200b
@@ -66,4 +65,8 @@
 0036_accounts d29085fdd48cd237e2dc23c583e2e9b68c8e33baf07cae35fde042ec449f4b0f
 0037_library_video 3dba381fa2ba852546c80e5bbd3b729be61a33b3b096013f0af2772eeb327c3d
 0037b_library_video_cutover f735e627321ec007444ac31434872943d4f7c928ce9f6b2c20af96c364d72c75
+0038_sharing d030e8c1d7befa916897154f72ff5e39e11274d9201c5ada535394723967178f
 0039_phone_sync 677c6737059ad5ea6f9c5779647be441fe27e7aa05d72394927894cf9b30fb92
+0040_installed_catchup 909bc27b9874bb190ce2f500f2789bcc71f31aa7758059c29c2032f8fb26253a
+0041_motion_clips b3885672aa076a7dae915d0e1fbb74697619d1d5aa19e304018e6b03a2636260
+0042_video_sweeps 1eba9f9d95a2488ccc05f8f38ef3765f91e70e99d2c5df7ebd118df616eeed9a
