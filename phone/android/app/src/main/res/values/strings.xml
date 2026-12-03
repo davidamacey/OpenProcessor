@@ -83,4 +83,13 @@
     <string name="sign_out_failed_title">Could not sign out</string>
     <string name="sign_out_anyway">Sign out anyway</string>
     <string name="stay_signed_in">Stay signed in</string>
+
+    <string name="backup_channel_name">Backup</string>
+    <string name="backup_notification_title">Backing up photos</string>
+    <string name="backup_stage_scanning">Looking through the photos on this phone</string>
+    <string name="backup_stage_reading">Reading new photos</string>
+    <string name="backup_stage_checking">Asking the server what it already holds</string>
+    <string name="backup_stage_uploading">Uploading</string>
+    <string name="backup_stage_finishing">Checking the copies</string>
+    <string name="backup_progress">%1$d of %2$d</string>
 </resources>

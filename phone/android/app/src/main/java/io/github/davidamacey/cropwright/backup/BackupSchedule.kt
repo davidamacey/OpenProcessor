@@ -17,11 +17,13 @@ object BackupSchedule {
   const val WORK_NAME = "backup-periodic"
   const val INTERVAL_HOURS = 6L
 
+  fun networkType(network: UploadNetwork) = if (network.cellular) NetworkType.NOT_ROAMING else NetworkType.UNMETERED
+
   /** The person's switches as WorkManager constraints; the run checks them again itself before it uploads. */
   fun constraints(network: UploadNetwork): Constraints =
     Constraints
       .Builder()
-      .setRequiredNetworkType(if (network.cellular) NetworkType.NOT_ROAMING else NetworkType.UNMETERED)
+      .setRequiredNetworkType(networkType(network))
       .setRequiresBatteryNotLow(true)
       .setRequiresStorageNotLow(true)
       .build()

@@ -11,6 +11,7 @@ import io.github.davidamacey.cropwright.core.CoreInterface
 import io.github.davidamacey.cropwright.support.SecretAccount
 import io.github.davidamacey.cropwright.ui.root.AppEnvironment
 import java.io.File
+import java.time.Instant
 import kotlinx.coroutines.withContext
 
 // One DataStore per file for the whole process (the delegate is the documented way to hold that rule).
@@ -27,8 +28,8 @@ object BackupServices {
 
   fun folders(context: Context) = BackupFolders(context.backupStore)
 
-  /** The run for the worker: opens the stored library's core, or `null` when this phone is not signed in. */
-  suspend fun controller(app: CropwrightApp): BackupController? {
+  /** The run for a worker or job: opens the stored library's core, or `null` when this phone is not signed in. */
+  suspend fun session(app: CropwrightApp): BackupSession? {
     val env = app.live.environment
     val library = env.stored.get(LIBRARY) ?: return null
     val server = env.stored.get(SERVER) ?: return null
@@ -48,40 +49,43 @@ object BackupServices {
     return build(app, env, core, library)
   }
 
+  /** The run and what it records, over a core that is already open (the Backup screen's own). */
   fun build(
     context: Context,
     env: AppEnvironment,
     core: CoreInterface,
     library: String,
-  ): BackupController {
+  ): BackupSession {
     val media = MediaStoreLibrary(context)
     val backup = core.backup()
-    return BackupController(
-      core = backup,
-      scanner =
-        MediaScanner(
-          media,
-          Generations(File(env.paths.data(library), "scan/generations.json")),
-          backup,
-          env.io,
-        ),
-      reader =
-        ResourceReader(
-          media,
-          MediaStoreOpener(context.contentResolver),
-          File(env.paths.cache(library), "exports"),
-          env.io,
-        ),
-      access = { access(context) },
-      folders = { folders(context).current() },
-      network = { UploadNetwork.of(env.settings.current()) },
-      probe = ConnectivityProbe(context),
-      newCancel = env.newCancel,
-      clock = { System.currentTimeMillis() / MILLIS },
-      io = env.io,
-      device = env.device,
-      settings = { env.settings.current() },
-    )
+    val controller =
+      BackupController(
+        core = backup,
+        scanner =
+          MediaScanner(
+            media,
+            Generations(File(env.paths.data(library), "scan/generations.json")),
+            backup,
+            env.io,
+          ),
+        reader =
+          ResourceReader(
+            media,
+            MediaStoreOpener(context.contentResolver),
+            File(env.paths.cache(library), "exports"),
+            env.io,
+          ),
+        access = { access(context) },
+        folders = { folders(context).current() },
+        network = { UploadNetwork.of(env.settings.current()) },
+        probe = ConnectivityProbe(context),
+        newCancel = env.newCancel,
+        clock = { System.currentTimeMillis() / MILLIS },
+        io = env.io,
+        device = env.device,
+        settings = { env.settings.current() },
+      )
+    return BackupSession(controller, RunLog(File(env.paths.data(library), "run_log.json"))) { access(context) }
   }
 
   /** The access, asked of the system now (never kept). */
@@ -91,4 +95,26 @@ object BackupServices {
     }
 
   private const val MILLIS = 1000L
+}
+
+/** A run and the log it is counted in. */
+class BackupSession(
+  val controller: BackupController,
+  val log: RunLog,
+  val access: () -> BackupAccess,
+)
+
+/** One run for either trigger, counted in the log. */
+object BackupRuns {
+  /** `null` when this phone is not signed in. */
+  suspend fun run(
+    app: CropwrightApp,
+    trigger: Trigger,
+    onProgress: (RunProgress) -> Unit = {},
+  ): RunReport? {
+    val session = BackupServices.session(app) ?: return null
+    val report = session.controller.run(onProgress)
+    session.log.record(trigger, session.access(), report, Instant.now().toString())
+    return report
+  }
 }
