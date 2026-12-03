@@ -445,6 +445,7 @@ async def take_faces(
     deleted claim, not only those that name ``person_keys``."""
     erased = [] if keep_faces else [f for f in faces if f.erased_with_the_person]
     detached = [f for f in faces if f not in erased]
+    erased += await repo.lock_track_mates(session, [f.face_key for f in erased])
     operations = 0
     if erased:
         keys = tuple(sorted(f.face_key for f in erased))
