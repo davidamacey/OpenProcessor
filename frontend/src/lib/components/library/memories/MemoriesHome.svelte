@@ -10,7 +10,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import CollectionGrid from '$components/library/collections/CollectionGrid.svelte';
-  import Button from '$components/ui/Button.svelte';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -122,7 +122,7 @@
 
   <MemoryKinds kinds={list.kinds} value={kind} onselect={(chosen) => go(shown, chosen)} />
 
-  {#if drafts.status === 'failed'}
+  {#if drafts.status === 'failed' && list.status !== 'failed'}
     <ErrorState
       title="Memories still collecting did not load"
       error={drafts.error}
@@ -147,7 +147,11 @@
     <ErrorState
       title="Your memories did not load"
       error={list.error}
-      onretry={() => void list.open({ state: shown, kind, stage: null })}
+      onretry={() => {
+        void list.open({ state: shown, kind, stage: null });
+        if (drafts.status === 'failed')
+          void drafts.open({ state: shown, kind, stage: STAGE_DRAFT });
+      }}
     />
   {:else if list.cards.length === 0 && drafts.cards.length === 0}
     <EmptyState
@@ -162,22 +166,29 @@
       {/snippet}
     </EmptyState>
   {:else if list.cards.length > 0}
-    <CollectionGrid>
-      {#each list.cards as memory (memory.memory_id)}
-        <MemoryCard {memory} />
-      {/each}
-    </CollectionGrid>
-    {#if list.nextCursor}
-      <div class="mt-4 flex justify-center">
-        <Button
-          class="touch:min-h-11"
+    {#snippet cards()}
+      <CollectionGrid>
+        {#each list.cards as memory (memory.memory_id)}
+          <MemoryCard {memory} />
+        {/each}
+      </CollectionGrid>
+      {#if list.nextCursor}
+        <ShowMore
+          shown={list.cards.length}
+          total={list.total}
+          capped={list.totalCapped}
+          unknown={list.totalUnknown}
+          noun="memories"
           loading={list.paging}
-          onclick={() => void list.more()}
-          data-testid="more-memories"
-        >
-          Show more memories
-        </Button>
-      </div>
+          testid="more-memories"
+          onmore={() => void list.more()}
+        />
+      {/if}
+    {/snippet}
+    {#if drafts.cards.length > 0}
+      <Section title={STATE_WORDS[shown] ?? shown}>{@render cards()}</Section>
+    {:else}
+      {@render cards()}
     {/if}
   {/if}
 </PageShell>
