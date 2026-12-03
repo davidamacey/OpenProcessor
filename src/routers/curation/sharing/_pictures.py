@@ -22,7 +22,7 @@ from src.core.store_response import content_disposition
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
 from src.domain.share_words import KEEP
-from src.routers.curation._derived_send import send_derived, send_stored_original
+from src.routers.curation._derived_send import protected, send_derived, send_stored_original
 from src.routers.curation.images import source_in_place_response
 from src.routers.curation.library_photos import PREVIEW_SIDE
 from src.schemas.curation.config_common import error_body
@@ -83,7 +83,9 @@ async def send_picture(
         'full': lambda: whole_frame_store_key(photo, MAX_CUT_MAX_SIDE),
     }[kind]()
     try:
-        return await send_derived(key, photo.image_path, PICTURE_HEADERS, f'{kind} render failed')
+        return await send_derived(
+            key, photo.image_path, PICTURE_HEADERS, f'{kind} render failed', locked=photo.locked
+        )
     except HTTPException as exc:
         raise _share_answer(exc) from None
 
@@ -119,6 +121,7 @@ async def send_download(scope: ShareScope, image_id: str) -> Response:
             photo.image_path,
             headers,
             'download render failed',
+            locked=photo.locked,
         )
     except HTTPException as exc:
         raise _share_answer(exc) from None
@@ -131,5 +134,7 @@ async def _original(photo: DerivedPhoto, name: str) -> Response:
     headers = {**PICTURE_HEADERS, 'Content-Disposition': content_disposition(name)}
     kept = stored_original_key(photo)
     if kept is not None:
-        return await send_stored_original(kept, photo.image_path, headers)
-    return source_in_place_response(photo.image_path, PICTURE_HEADERS, filename=name)
+        return await send_stored_original(kept, photo.image_path, headers, locked=photo.locked)
+    return source_in_place_response(
+        photo.image_path, protected(PICTURE_HEADERS, locked=photo.locked), filename=name
+    )

@@ -601,6 +601,18 @@ async def test_a_locked_photo_is_missing_to_every_file_route_until_the_folder_is
 
 
 @pytest.mark.asyncio
+async def test_a_share_reads_a_photo_through_the_same_gate_and_a_locked_one_is_not_there(
+    photo_of: Any,
+) -> None:
+    locked = _source(locked=True)
+    photo_of(locked)
+    assert await image_serving.read_photo(MagicMock(), uuid.uuid4(), uuid.uuid4()) is None
+    open_one = _source(locked=False)
+    photo_of(open_one)
+    assert await image_serving.read_photo(MagicMock(), uuid.uuid4(), uuid.uuid4()) == open_one
+
+
+@pytest.mark.asyncio
 async def test_an_open_folder_serves_the_locked_photo_and_marks_the_read(
     photo_of: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
