@@ -54,6 +54,57 @@ describe('TargetCard', () => {
     expect(card.getAttribute('data-state')).toBe('served-state');
   });
 
+  it('draws the state by its served tone: a distinct icon and tint, never by the state name', () => {
+    const seen = new Map<string, string>();
+    for (const tone of ['ok', 'warn', 'bad', 'neutral'] as const) {
+      document.body.replaceChildren();
+      open({ target: testTarget({ state: 'unknown-state', tone }) });
+      const line = byId('target-state');
+      expect(line.getAttribute('data-tone')).toBe(tone);
+      const icon = line.querySelector('svg')!.getAttribute('class')!;
+      seen.set(
+        tone,
+        icon.split(' ').find((c) => c.startsWith('lucide-'))!,
+      );
+    }
+    expect(new Set(seen.values()).size).toBe(4);
+    document.body.replaceChildren();
+    open({ target: testTarget({ tone: 'bad' }) });
+    expect(byId('target-state').className).toContain('bg-danger-soft');
+    document.body.replaceChildren();
+    open({ target: testTarget({ tone: 'ok' }) });
+    expect(byId('target-state').className).toContain('bg-success-soft');
+    document.body.replaceChildren();
+    open({ target: testTarget({ tone: 'warn' }) });
+    expect(byId('target-state').className).toContain('bg-warn-soft');
+  });
+
+  it('shows the served warnings first, as warnings, and not again in the not-copied list', () => {
+    const sentence = 'Your uploaded photos are not copied by this place.';
+    open({
+      target: testTarget({
+        warnings: [sentence],
+        not_included: ['Thumbnails are made again when you look at a photo.'],
+      }),
+    });
+    const warning = byId('target-warnings');
+    expect(warning.textContent).toContain(sentence);
+    expect(warning.className).toContain('bg-warn-soft');
+    expect(warning.querySelector('svg')).not.toBeNull();
+    expect(byId('target-not-included').textContent).not.toContain(sentence);
+    const card = byId('backup-target');
+    expect(
+      card
+        .querySelector('[data-testid="target-state"]')!
+        .compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('shows no warning block when the server serves none', () => {
+    open();
+    expect(document.querySelector('[data-testid="target-warnings"]')).toBeNull();
+  });
+
   it('shows the last good backup, the last backup, the next one and the size', () => {
     open();
     const text = byId('backup-target').textContent!;
