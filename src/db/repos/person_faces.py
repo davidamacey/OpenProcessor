@@ -17,6 +17,7 @@ from sqlalchemy import ARRAY, BigInteger, Integer, Text, bindparam, text
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models.gallery import EntityEdge
 from src.db.repos.upserts import upsert_distinct
+from src.db.repos.video_face_tracks import PEOPLE_VISIBLE
 from src.domain.wire_ids import to_wire
 
 
@@ -45,6 +46,15 @@ class FaceRow:
     photo_key: int
     det_score: float | None
     side_px: int | None
+    video_frame_key: int | None = None
+    """The frame of a video face; ``None`` for a still's face."""
+
+    @property
+    def frame_key(self) -> int:
+        """What the one-face-per-person rule keys on: the photo of a still (its keys are positive), the frame
+        of a video face (negated, so it never meets a photo key). Two tracks of one person are two frames;
+        two faces of one frame are never one person."""
+        return self.photo_key if self.video_frame_key is None else -self.video_frame_key
 
 
 @dataclass(frozen=True)
@@ -69,23 +79,26 @@ class EdgeWrite:
     weight: float | None
 
 
-# The project's faces (uq_faces_face_id, its leading project column).
+# The faces the people service sees: a still's faces and the exemplars of video tracks, which alone have a
+# face_state row (uq_faces_face_id, its leading project column; face_state by primary key).
 _FACES = text(
-    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces WHERE project_id = :p'
+    'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM faces f '  # nosec B608  constant fragment
+    f'WHERE f.project_id = :p AND ({PEOPLE_VISIBLE})'
 )
 # How many faces the project holds, counted up to :cap (uq_faces_face_id, project first): a
 # library past the bound is refused without reading all of its rows.
 _COUNT_FACES = text(
-    'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p '  # nosec B608  constant fragment
+    f'AND ({PEOPLE_VISIBLE}) LIMIT :cap) AS bounded'
 )
 # The faces of some photos (ix_faces_photo_key).
 _FACES_OF_PHOTOS = text(
-    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
-    'WHERE project_id = :p AND photo_key = ANY(:photos)'
+    'SELECT f.face_key, f.face_id, f.photo_key, f.det_score, f.side_px, f.video_frame_key FROM faces f '  # nosec B608  constant fragment
+    f'WHERE f.project_id = :p AND f.photo_key = ANY(:photos) AND ({PEOPLE_VISIBLE})'
 ).bindparams(bindparam('photos', type_=_KEYS))
 # Some faces by key (pk_faces).
 _FACES_BY_KEY = text(
-    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
+    'SELECT face_key, face_id, photo_key, det_score, side_px, video_frame_key FROM faces '
     'WHERE project_id = :p AND face_key = ANY(:faces)'
 ).bindparams(bindparam('faces', type_=_KEYS))
 # The faces that have a person (ix_face_state_person_entity_key, partial on a person).
@@ -148,11 +161,16 @@ JOIN analysers a ON a.analyser_id = e.analyser_id
 WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)
   AND a.kind = 'face_grouping' AND a.name = ANY(:names)"""
 ).bindparams(bindparam('faces', type_=_KEYS), bindparam('names', type_=ARRAY(Text())))
-# The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done').
+# The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done'), less a video
+# whose tracks do not exist yet: the tracks job owns its row (pk_photos, then the primary key of
+# video_face_tracks) and places the exemplars before it says ``done``.
 _PENDING = text(
-    "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
-    "AND state <> 'done' AND state = 'pending' AND photo_key > :after "
-    'ORDER BY photo_key LIMIT :n'
+    "SELECT l.photo_key FROM analysis_ledger l WHERE l.project_id = :p AND l.kind = 'face_grouping' "
+    "AND l.state <> 'done' AND l.state = 'pending' AND l.photo_key > :after "
+    'AND NOT EXISTS (SELECT 1 FROM photos ph WHERE ph.photo_key = l.photo_key '
+    "AND ph.media_kind = 'video' AND NOT EXISTS ("
+    'SELECT 1 FROM video_face_tracks vt WHERE vt.photo_key = ph.photo_key)) '
+    'ORDER BY l.photo_key LIMIT :n'
 )
 _OPEN_OF_PHOTOS = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
@@ -168,8 +186,8 @@ _LAST_FULL_RUN = text(
 # Faces newer than a mark that no person holds, counted to :cap (the faces primary key from the mark
 # on, the project's rows by filter; the face_state primary key per candidate).
 _UNHELD_SINCE = text(
-    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.face_key > :mark AND f.project_id = :p '
-    'AND NOT EXISTS (SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key '
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.face_key > :mark AND f.project_id = :p '  # nosec B608  constant fragment
+    f'AND ({PEOPLE_VISIBLE}) AND NOT EXISTS (SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key '
     'AND fs.person_state = ANY(:states)) ORDER BY f.face_key LIMIT :cap) AS bounded'
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
 # A person's faces and their photos (ix_face_state_person_entity_key; faces by primary key).
@@ -184,7 +202,10 @@ _TRY_LOCK = text(f'SELECT pg_try_advisory_xact_lock({LIBRARY_PERSON_ASSIGN}, :k)
 
 def _face_rows(rows: Iterable[Any]) -> list[FaceRow]:
     found = [
-        FaceRow(r.face_key, to_wire(r.face_id), r.photo_key, r.det_score, r.side_px) for r in rows
+        FaceRow(
+            r.face_key, to_wire(r.face_id), r.photo_key, r.det_score, r.side_px, r.video_frame_key
+        )
+        for r in rows
     ]
     return sorted(found, key=lambda f: f.face_key)
 

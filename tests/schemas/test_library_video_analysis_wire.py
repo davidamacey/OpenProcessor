@@ -341,7 +341,10 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_the_routes_of_the
     )
     assert done.stdout.split('\n')[:2] == [
         'True',
-        "['/library/videos/analyse', '/library/photos/{image_id}/motion/playback']",
+        (
+            "['/library/videos/analyse', '/library/videos/{image_id}/moments', "
+            "'/library/photos/{image_id}/motion/playback', '/library/videos/{image_id}/people']"
+        ),
     ]
 
 

@@ -77162,6 +77162,153 @@
         "title": "VideoObjectSpan",
         "type": "object"
       },
+      "VideoPeople": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/people``: the people of one video, eligibility applied.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "note": "",
+            "people": [
+              {
+                "cover_url": "/curation/projects/holiday/library/people/5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11/cover",
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "spans": [
+                  {
+                    "end_s": 20.0,
+                    "start_s": 12.0,
+                    "words": "0:12 to 0:20"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence when no one is listed, e.g. not yet analysed; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPerson"
+            },
+            "maxItems": 50,
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_id",
+          "people",
+          "note"
+        ],
+        "title": "VideoPeople",
+        "type": "object"
+      },
+      "VideoPerson": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/people/5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11/cover",
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "spans": [
+              {
+                "end_s": 20.0,
+                "start_s": 12.0,
+                "words": "0:12 to 0:20"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "spans": {
+            "description": "In time order; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/VideoPersonSpan"
+            },
+            "maxItems": 200,
+            "title": "Spans",
+            "type": "array"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "cover_url",
+          "spans"
+        ],
+        "title": "VideoPerson",
+        "type": "object"
+      },
+      "VideoPersonSpan": {
+        "additionalProperties": false,
+        "description": "A stretch of the video in which one person is seen (one face track).",
+        "examples": [
+          {
+            "end_s": 20.0,
+            "start_s": 12.0,
+            "words": "0:12 to 0:20"
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "words": {
+            "description": "The span as clock words.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "words"
+        ],
+        "title": "VideoPersonSpan",
+        "type": "object"
+      },
       "VideoRow": {
         "additionalProperties": false,
         "examples": [
@@ -123921,6 +124068,59 @@
           }
         },
         "summary": "Get Video Moments",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/people": {
+      "get": {
+        "description": "The people of one video with the spans of their face tracks, a person a hide rule names left out. A video\nnot yet analysed answers no one and says where its analysis stands; 404 for a video this library does not\nshow (trashed, in the shut locked folder or unknown).",
+        "operationId": "get_video_people_route_curation_projects__project__library_videos__image_id__people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoPeople"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video People Route",
         "tags": [
           "Curation",
           "Library video analysis"

@@ -190,9 +190,9 @@ faces count only the photos in view. The album list leaves out an album a hide r
 whose photos are all hidden (it stays ordered by its stored photo count, which includes hidden photos).
 The search suggestions leave out the class, keyword and text a hide rule names. Send to project checks
 the rules again when it copies each page, so a rule turned on after the request still applies and the
-photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists, and so does a class rule when the
-video holds an object of the class (see Video analysis); a video has no faces, text, place or album rows,
-so the other kinds do not cover it. The inference API's searches, clusters and
+photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists, a class rule does so when the
+video holds an object of the class (see Video analysis), and a person rule when a face track of the video is that person's
+(see "People in a video"); a video has no text, place or album rows, so the other kinds do not cover it. The inference API's searches, clusters and
 duplicates over the built-in `core` library honour its rules the same way.
 
 ## Stacks and assisted culling
@@ -410,6 +410,20 @@ at, the span around it (frames at most 3 seconds apart join one span) and why it
 `caption`, with the sentence). The library filter, a hidden or trashed video and the locked folder apply to videos
 as to photos. `GET /curation/projects/{project}/library/videos/{image_id}/moments?q=` lists every matching span
 of one video, pictures first, then text, then captions; it answers 404 for a video the person may not see.
+
+### People in a video
+
+The video engine's tracker follows each face through a video; a track never spans a cut. When a video is analysed,
+the face tracks job (`library_video_tracks`, queued after the last window) makes one track per followed face, picks the
+sharpest face of each track as its **exemplar** and places the exemplars in the people of the library as it places a
+photo's faces. Only exemplars are people-visible: the other faces of a track are stored but are in no count, face
+search or review queue. A person who leaves the picture and comes back is two tracks and one person; two faces
+of one frame are never one person (a photo's two faces are never one person either). A yes or a no on a face of a
+track applies to its exemplar, so to the whole track. A person in one track of a video makes the whole video theirs
+for exclusion rules and for what a created output may use, and a video stays out of created outputs while a person
+rule exists until its tracks are done. Forgetting a person removes every face of their tracks and their vectors.
+`GET /curation/projects/{project}/library/videos/{image_id}/people` lists the people of one video with the spans
+of their tracks.
 
 ## Settings and the config store
 

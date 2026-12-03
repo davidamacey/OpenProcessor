@@ -19,7 +19,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_people_reads as reads, person_faces
+from src.db.repos import library_people_reads as reads, person_faces, video_face_tracks
 from src.db.repos.entities import create_entity, entity_id_for
 from src.db.repos.faces import face_keys_by_id, face_refs
 from src.db.repos.person_details import read_birth_dates
@@ -325,19 +325,22 @@ async def merge_people(project: uuid.UUID, request: PeopleMergeRequest) -> Perso
 async def _faces_of(
     project: uuid.UUID, face_ids: Sequence[str]
 ) -> tuple[list[int], int, dict[int, tuple[int | None, str]]]:
-    """The keys of the faces (404 for one this library lacks), the number of photos holding them and
-    each face's person and state now."""
+    """The keys of the faces (404 for one this library lacks; a video face is its track's exemplar), the
+    number of photos holding them and each face's person and state now."""
     try:
         async with async_session_factory()() as session, project_tx(session, project):
             keys = await face_keys_by_id(session, project, face_ids)
             refs = await face_refs(session, keys.values())
-            owners = await person_faces.people_of_faces(session, project, list(keys.values()))
+            # a yes or a no on a video face is one on its track: the exemplar is the face the people see
+            exemplars = await video_face_tracks.exemplars_of(session, list(keys.values()))
+            wanted = sorted({exemplars.get(k, k) for k in keys.values()})
+            owners = await person_faces.people_of_faces(session, project, wanted)
     except ValueError:
         raise rejection(404, 'not_found', 'a face id is not an id') from None
     unknown = sorted({str(uuid.UUID(f)) for f in face_ids} - {str(uuid.UUID(k)) for k in keys})
     if unknown:
         raise rejection(404, 'not_found', f'no face {unknown[0]} in this library')
-    return sorted(keys.values()), len({r.photo_key for r in refs.values()}), owners
+    return wanted, len({r.photo_key for r in refs.values()}), owners
 
 
 def _decide(

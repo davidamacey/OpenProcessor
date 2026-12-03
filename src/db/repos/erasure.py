@@ -722,6 +722,29 @@ async def lock_person_faces(
     ]
 
 
+# The other faces of the tracks the erased exemplars stand for (ix_video_face_tracks_exemplar, then
+# ix_faces_video_track), locked in key order (rank 7): a person's purge removes every face of their tracks, not
+# only the exemplar (``INTERFACE.md`` section 8). They hold no face_state row and no claim of their own.
+_TRACK_MATES = text(
+    """SELECT f.face_key, f.face_id, f.photo_key, p.image_id, f.bbox
+FROM video_face_tracks t JOIN faces f ON f.photo_key = t.photo_key AND f.track_no = t.track_no
+JOIN photos p ON p.photo_key = f.photo_key
+WHERE t.exemplar_face_key = ANY(:exemplars) AND f.face_key <> t.exemplar_face_key
+ORDER BY f.face_key FOR NO KEY UPDATE OF f"""
+).bindparams(bindparam('exemplars', type_=_KEYS))
+
+
+async def lock_track_mates(session: AsyncSession, exemplars: Sequence[int]) -> list[PersonFace]:
+    """Lock (rank 7) and read the faces that share a track with an erased exemplar, as faces of the set."""
+    if not exemplars:
+        return []
+    rows = await session.execute(_TRACK_MATES, {'exemplars': sorted(set(exemplars))})
+    return [
+        PersonFace(r.face_key, r.face_id, r.photo_key, r.image_id, tuple(r.bbox), 'assigned')
+        for r in rows
+    ]
+
+
 # The claims on the faces (ix_claims_photo, then the face id); with :set, only those naming the set.
 _FACE_CLAIMS = text(
     """DELETE FROM claims WHERE project_id = :p AND photo_key = ANY(:photos)
