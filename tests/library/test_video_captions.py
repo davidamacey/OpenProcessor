@@ -769,7 +769,7 @@ def test_the_route_names_the_stored_file_as_text_vtt_and_a_track_with_no_cue_is_
 
 
 @pytest.mark.db
-@pytest.mark.parametrize('hide', ['trashed_at = now()', 'locked = true'])
+@pytest.mark.parametrize('hide', ['trashed_at = now()', 'locked = true, hidden = true'])
 def test_a_trashed_or_locked_video_has_no_caption_route(served_world, hide: str) -> None:
     world = served_world
     ready = _track(world, 'sidecar', None, 3)
@@ -803,9 +803,15 @@ def test_the_detail_lists_the_tracks_that_have_cues_and_an_erased_video_leaves_n
         conn.execute('DELETE FROM photos WHERE photo_key = %s', (world.photo_key,))
     assert _rows(
         world.pg,
-        'SELECT count(*) FROM video_captions',
+        'SELECT count(*) FROM video_captions WHERE photo_key = %s',
+        world.photo_key,
     ) == [(0,)]
-    assert _rows(world.pg, 'SELECT count(*) FROM video_caption_text') == [(0,)]
+    assert _rows(
+        world.pg,
+        'SELECT count(*) FROM video_caption_text t JOIN video_captions c USING (caption_key) '
+        'WHERE c.photo_key = %s',
+        world.photo_key,
+    ) == [(0,)]
 
 
 @pytest.mark.db

@@ -316,16 +316,20 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     assert _ledger(w, key) == 'done'
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
     done = asyncio.run(places_load.load(tmp_path))
-    assert (done['version'], done['loaded'], done['removed']) == ('test-2', 1, len(TOWNS))
+    assert (done['version'], done['loaded'], done['removed']) == (
+        'test-2+sections-out',
+        1,
+        len(TOWNS),
+    )
     assert done['rings'] == 3
     assert int(done['opened']) >= 1
     assert w.sql(
         'SELECT country_geonames_id, country_code, part, ring, dataset_version '
         'FROM geo_country_shapes ORDER BY part, ring'
     ) == [
-        (SPAIN, 'ES', 0, 0, 'test-2'),
-        (SPAIN, 'ES', 0, 1, 'test-2'),
-        (SPAIN, 'ES', 1, 0, 'test-2'),
+        (SPAIN, 'ES', 0, 0, 'test-2+sections-out'),
+        (SPAIN, 'ES', 0, 1, 'test-2+sections-out'),
+        (SPAIN, 'ES', 1, 0, 'test-2+sections-out'),
     ]
     assert w.sql(
         'SELECT outline @> point(-8, 37), outline @> point(-6, 39) FROM geo_country_shapes '
