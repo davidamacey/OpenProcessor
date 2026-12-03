@@ -1,14 +1,16 @@
 """The prepare-ahead job (kind ``library_video_prepare_ahead``): make, before anyone asks, the versions of the videos
 the app is about to show (INTERFACE D9), and nothing else.
 
-What is about to be shown is listed by the :data:`SOURCES`: today's featured pick and the best highlights. A
-memory's clips (lane L-MV) and a Live Photo clip a browser cannot open (lane L-MO) join by appending a reader of the
-same shape to that tuple; nothing else in this module changes. For each video a source lists the job makes
+What is about to be shown is listed by the :data:`SOURCES`: today's featured pick, the best highlights and the clips
+of today's featured Live photos. A memory's clips (lane L-MV) join by appending a reader of the same shape to that
+tuple; nothing else in this module changes. For each video a source lists the job makes
 
 * the one version every browser plays (:func:`video_playback.universal_version`: a remux, or a transcode that
   tone-maps HDR to SDR), unless the file is as plain as that already;
 * the silent hover preview;
 * the storyboard of its scrubbing previews;
+
+(a Live photo's clip gets only the first: it is itself the hover play, and it has no scrubber)
 
 and skips whatever has a row already (ready, preparing or failed: a failed version is made again only when someone
 asks for it, so a broken file is not re-run every tick). A video in the locked folder or the trash is never listed
@@ -77,7 +79,15 @@ async def best_highlights(
     return await reads.best_highlights(session, project, limit)
 
 
-SOURCES: Final[tuple[Source, ...]] = (todays_pick, best_highlights)
+async def todays_live_clips(
+    session: AsyncSession, project: uuid.UUID, limit: int
+) -> list[reads.Candidate]:
+    """The clips of the Live photos the today card shows, with the facts stored when each became a member."""
+    day = await library_settings.local_today(session, project)
+    return await reads.todays_live_clips(session, project, day, limit)
+
+
+SOURCES: Final[tuple[Source, ...]] = (todays_pick, best_highlights, todays_live_clips)
 
 
 @dataclass(frozen=True)
@@ -111,7 +121,8 @@ def missing_modes(candidate: reads.Candidate, *, encoder: bool) -> list[str]:
         return []
     universal = universal_version(candidate.facts)
     modes: list[str] = [] if universal == 'none' else [universal]
-    modes.append('preview')
+    if candidate.kind == 'video':
+        modes.append('preview')
     return [m for m in modes if m not in candidate.made and (encoder or m not in ENCODED)]
 
 
@@ -165,7 +176,8 @@ async def _prepare_candidate(
             budget.take(expected)
             started += 1
     if (
-        not candidate.has_storyboard
+        candidate.kind == 'video'
+        and not candidate.has_storyboard
         and budget.starts > 0
         and await _start_storyboard(project.id, candidate, clock)
     ):

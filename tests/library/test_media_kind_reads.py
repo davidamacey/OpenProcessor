@@ -235,6 +235,12 @@ _put(
     'BEST_HIGHLIGHTS_SQL',
 )
 _put(
+    _repo('video_prepare_reads'),
+    'photo_only',
+    "F2a: the clips of today's Live photos: a still with a stored clip, never a video (media_kind = 'photo')",
+    'TODAYS_LIVE_SQL',
+)
+_put(
     _repo('video_frames'),
     'video_aware',
     'L-VI2: the analysis job reads a registered video through its library_videos row',
