@@ -39,10 +39,15 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quicktime_time_rules.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenance_file.json
-# Registry cache only: crates are content-addressed, so sharing=locked is safe. No target-dir cache: cargo
-# rebuilds by file mtime and COPY keeps the checkout's mtimes, so a target dir shared by branches reused
-# newer artifacts in an older checkout (unresolved import op_media::motion_photo).
+# Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
+# ARG expansion): the registry (crates are content-addressed, so a shared locked cache is safe) and the
+# target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
+# several checkouts reused newer artifacts in an older one (unresolved import op_media::motion_photo).
+# The target cache id therefore carries CARGO_CACHE_SCOPE, one value per build line (compose build.args,
+# the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
+ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server,target=/repo/native/target,sharing=locked \
     cargo build --release --locked --manifest-path native/Cargo.toml -p op_server \
     && install -D native/target/release/op-server /out/op-server
 
