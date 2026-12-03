@@ -47,6 +47,7 @@ import tidy_views
 import today_views
 import trash_views
 import video_views
+import videos_list_views
 import viewer9_views
 
 
@@ -1373,6 +1374,7 @@ def all_views() -> list[View]:
         + phone_views.build()
         + sharing_views.build()
         + locked_views.build()
+        + videos_list_views.build()
         + account_views.build()
     )
 
