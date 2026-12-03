@@ -16,6 +16,7 @@ from fastapi import Depends, HTTPException, Query, Request
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.db.session import project_tx
 from src.routers.curation._common import router
 from src.routers.curation._search_params import (
     ready_text_tower,
@@ -88,4 +89,6 @@ async def get_search_suggest(
 async def get_library_colours(session: DbSessionDep) -> ColourChoices:
     """The colours photos can be searched by (`colour` filter term) and how many photos have none
     read yet: the engine counts them at ingest, so older photos get them by ingesting again."""
-    return await colours.colour_choices(session, current_project_id())
+    project = current_project_id()
+    async with project_tx(session, project):
+        return await colours.colour_choices(session, project)
