@@ -13,7 +13,11 @@ import sys
 
 from src.core.logging import configure_logging_from_settings, get_logger
 from src.db.engine import run_with_engine
-from src.services.projects.script_binding import add_project_argument, bind_script_project
+from src.services.projects.script_binding import (
+    add_project_argument,
+    bind_script_actor,
+    bind_script_project,
+)
 
 
 logger = get_logger('curation_worker')
@@ -94,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     reject_retired_env()
     configure_logging_from_settings()
     args = parse_args(argv)
+    # Compose starts the worker without --project and it reads the project registry first, which the
+    # database refuses to an unbound process (actor_not_set).
+    bind_script_actor('curation detection worker')
     if args.project:
         bind_script_project(args.project)
     try:
