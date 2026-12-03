@@ -87,6 +87,27 @@ async def issue(
     return IssuedLink(token, expires_at, superseded)
 
 
+async def issue_from_terminal(email: str | None) -> tuple[UserRecord, IssuedLink] | None:
+    """A new link for the owner (no ``email``) or for the person with that email, made on the server's
+    terminal: the one way to the install owner's first link (the admin route refuses the owner). ``None``
+    when no such person exists; 403 ``user_not_active`` for one who is disabled or being deleted. An earlier
+    unused link of theirs stops working."""
+    async with credential_tx('terminal setup link') as session:
+        user = (
+            await accounts.owner_user(session)
+            if email is None
+            else await accounts.user_by_email(session, email.strip())
+        )
+        if user is None:
+            return None
+        if user.state not in SETUP_STATES:
+            raise AccountRefusalError(403, 'user_not_active')
+        link = await issue(
+            session, user_key=user.user_key, context=audit.AuditContext(), now=sessions.utc_now()
+        )
+        return user, link
+
+
 def _invalid() -> AccountRefusalError:
     return AccountRefusalError(404, 'setup_link_invalid')
 

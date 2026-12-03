@@ -82,6 +82,11 @@ async def user_by_oidc(session: AsyncSession, issuer: str, subject: str) -> User
     return await _user(session, and_(User.oidc_issuer == issuer, User.oidc_subject == subject))
 
 
+async def owner_user(session: AsyncSession) -> UserRecord | None:
+    """The install owner (``uq_users_owner``); ``None`` when there is no owner row."""
+    return await _user(session, User.is_owner)
+
+
 async def owner_state(session: AsyncSession) -> str | None:
     """The install owner's state (``uq_users_owner``); ``None`` when there is no owner row."""
     result = await session.execute(select(User.state).where(User.is_owner))

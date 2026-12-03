@@ -24,7 +24,7 @@ from src.domain.access import (
 ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'not_signed_in': 'Sign in to continue.',
     'setup_required': (
-        'This server has no owner account yet. Run `./openprocessor user reset-link` on the server to '
+        'This server has no owner account yet. Run `./openprocessor user setup-link` on the server to '
         'make the link that sets it up.'
     ),
     'session_expired': 'Your session has ended. Sign in again.',
