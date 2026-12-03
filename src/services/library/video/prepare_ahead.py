@@ -1,0 +1,237 @@
+"""The prepare-ahead job (kind ``library_video_prepare_ahead``): make, before anyone asks, the versions of the videos
+the app is about to show (INTERFACE D9), and nothing else.
+
+What is about to be shown is listed by the :data:`SOURCES`: today's featured pick and the best highlights. A
+memory's clips (lane L-MV) and a Live Photo clip a browser cannot open (lane L-MO) join by appending a reader of the
+same shape to that tuple; nothing else in this module changes. For each video a source lists the job makes
+
+* the one version every browser plays (:func:`video_playback.universal_version`: a remux, or a transcode that
+  tone-maps HDR to SDR), unless the file is as plain as that already;
+* the silent hover preview;
+* the storyboard of its scrubbing previews;
+
+and skips whatever has a row already (ready, preparing or failed: a failed version is made again only when someone
+asks for it, so a broken file is not re-run every tick). A video in the locked folder or the trash is never listed
+(``video_prepare_reads``). The pass is bounded: it stops after :data:`PER_TICK_CAP` starts, and it never starts a
+version that would take the cache above 90 percent of ``OP_MEDIA_CACHE_MAX_GB`` (the bound travels in the job's
+parameters, because the media workers have no ``.env``; the 10-minute tick is ``services/periodic/video_prepare.py``).
+Every version is started through ``lifecycle.prepare``, the one lifecycle a request uses, so a version a person asks
+for in the meantime joins the same row.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
+
+from src.clients.storage.roots import build_rooted_store
+from src.config.storage import storage_root_paths
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import video_prepare_reads as reads
+from src.db.session import async_session_factory, project_tx
+from src.domain.video_playback import universal_version
+from src.domain.wire_ids import to_wire
+from src.services.jobs.service import start_job
+from src.services.library import settings as library_settings
+from src.services.library.video import cache, lifecycle, storyboard_job
+from src.services.projects.registry import get_project_registry
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Awaitable, Callable
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.tasks.runtime.context import JobContext
+
+logger = logging.getLogger(__name__)
+
+KIND: Final = 'library_video_prepare_ahead'
+REQUESTER: Final = 'video_prepare'
+#: The most preparations and storyboards one pass starts; the next tick goes on.
+PER_TICK_CAP: Final = 20
+#: Videos read from one source of one project per pass.
+PER_SOURCE_LIMIT: Final = 50
+#: The job kind that makes each mode (a preview is a mode of the transcode kind).
+KIND_OF: Final = {
+    'remux': 'library_video_remux',
+    'transcode': 'library_video_transcode',
+    'preview': 'library_video_transcode',
+}
+#: The modes only the GPU encoder can make.
+ENCODED: Final = frozenset({'transcode', 'preview'})
+STORYBOARD_SLOT_S: Final = 24 * 60 * 60
+
+type Source = Callable[[AsyncSession, uuid.UUID, int], Awaitable[list[reads.Candidate]]]
+
+
+async def todays_pick(
+    session: AsyncSession, project: uuid.UUID, limit: int
+) -> list[reads.Candidate]:
+    """The videos among the photos the today card shows."""
+    day = await library_settings.local_today(session, project)
+    return await reads.todays_pick(session, project, day, limit)
+
+
+async def best_highlights(
+    session: AsyncSession, project: uuid.UUID, limit: int
+) -> list[reads.Candidate]:
+    """The videos whose highlight scored best."""
+    return await reads.best_highlights(session, project, limit)
+
+
+SOURCES: Final[tuple[Source, ...]] = (todays_pick, best_highlights)
+
+
+@dataclass(frozen=True)
+class Library:
+    """A library project the pass acts on: its id, the integer its store folders are named by, its slug."""
+
+    id: uuid.UUID
+    key: int
+    slug: str
+
+
+@dataclass
+class Budget:
+    """What one pass may still start: a count and the bytes below 90 percent of the cache bound."""
+
+    starts: int
+    bytes: int
+
+    def allows(self, nbytes: int) -> bool:
+        return self.starts > 0 and nbytes <= self.bytes
+
+    def take(self, nbytes: int) -> None:
+        self.starts -= 1
+        self.bytes -= nbytes
+
+
+def missing_modes(candidate: reads.Candidate, *, encoder: bool) -> list[str]:
+    """The modes to make for ``candidate``, the version everyone plays first: none for a file the scan could
+    not read, none that has a row, and no encoded mode when the server has no encoder."""
+    if candidate.facts.container is None:
+        return []
+    universal = universal_version(candidate.facts)
+    modes: list[str] = [] if universal == 'none' else [universal]
+    modes.append('preview')
+    return [m for m in modes if m not in candidate.made and (encoder or m not in ENCODED)]
+
+
+async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, clock: float) -> bool:
+    """Queue the storyboard job (one attempt a day per video); ``False`` when one is live or it was queued."""
+    async with async_session_factory()() as session:
+        try:
+            started = await start_job(
+                session,
+                storyboard_job.KIND,
+                project,
+                params={'image_id': to_wire(candidate.image_id)},
+                idempotency_key=f'video-storyboard:{candidate.video_key}:{int(clock // STORYBOARD_SLOT_S)}',
+                requested_by=REQUESTER,
+            )
+        except RequestRejectedError as exc:
+            if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
+                return False
+            raise
+    return started.created
+
+
+async def _prepare_candidate(
+    project: Library,
+    candidate: reads.Candidate,
+    budget: Budget,
+    *,
+    encoder: bool,
+    cap_bytes: int,
+    store: lifecycle.Store,
+    clock: float,
+) -> int:
+    """Start what ``candidate`` lacks while the budget allows; how many starts it made."""
+    source = lifecycle.PlayableSource(candidate.video_key, candidate.image_id, candidate.facts)
+    started = 0
+    for mode in missing_modes(candidate, encoder=encoder):
+        expected = lifecycle.expected_bytes(candidate.facts, mode)
+        if not budget.allows(expected):
+            continue
+        view = await lifecycle.prepare(
+            async_session_factory(),
+            project.id,
+            source,
+            mode,
+            KIND_OF[mode],
+            project_key=project.key,
+            store=store,
+            cap_bytes=cap_bytes,
+        )
+        if view.state == 'preparing' and not view.refused:
+            budget.take(expected)
+            started += 1
+    if (
+        not candidate.has_storyboard
+        and budget.starts > 0
+        and await _start_storyboard(project.id, candidate, clock)
+    ):
+        budget.take(0)
+        started += 1
+    return started
+
+
+def library_projects() -> list[Library]:
+    """The active, unpaused library projects the registry holds."""
+    return [
+        Library(p.id, p.lock_key, p.slug)
+        for p in get_project_registry().active_projects()
+        if p.kind == 'library'
+        and p.paused_at is None
+        and p.id is not None
+        and p.lock_key is not None
+    ]
+
+
+async def prepare_ahead(
+    *, cap_bytes: int, encoder: bool, clock: float, per_tick: int = PER_TICK_CAP
+) -> dict[str, int]:
+    """One pass over every library project; ``{project slug: starts}``.
+
+    The registry names the projects; each project's sources are read in its own transaction, in the order of
+    :data:`SOURCES`. The pass ends when the count or the bytes of the budget are used.
+    """
+    registry = get_project_registry()
+    await registry.ensure_fresh()
+    in_use = await cache.bytes_in_use(async_session_factory())
+    budget = Budget(per_tick, int(cap_bytes * cache.TARGET_FRACTION) - in_use)
+    store = build_rooted_store(storage_root_paths())
+    done: dict[str, int] = {}
+    for project in library_projects():
+        done[project.slug] = 0
+        for source in SOURCES:
+            if budget.starts <= 0:
+                return done
+            async with async_session_factory()() as session, project_tx(session, project.id):
+                found = await source(session, project.id, PER_SOURCE_LIMIT)
+            for candidate in found:
+                done[project.slug] += await _prepare_candidate(
+                    project,
+                    candidate,
+                    budget,
+                    encoder=encoder,
+                    cap_bytes=cap_bytes,
+                    store=store,
+                    clock=clock,
+                )
+    return done
+
+
+async def run(ctx: JobContext) -> dict[str, Any]:
+    """The body of job kind ``library_video_prepare_ahead``."""
+    started = await prepare_ahead(
+        cap_bytes=int(ctx.params['cap_bytes']),
+        encoder=ctx.params.get('transcode') == 'nvenc',
+        clock=time.time(),
+    )
+    logger.info('video_prepare_ahead started=%s', started)
+    return {'started': started}

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from src.services.library.video import (
     analysis_copy,
     cache_job,
+    prepare_ahead,
     preview_copy,
     remux,
     storyboard_job,
@@ -34,3 +35,4 @@ register_job('library_video_remux', remux.run)
 register_job('library_video_cache', cache_job.run)
 register_job('library_video_transcode', _transcode)
 register_job('library_video_storyboard', storyboard_job.run)
+register_job('library_video_prepare_ahead', prepare_ahead.run)

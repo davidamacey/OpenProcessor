@@ -884,6 +884,13 @@ third into the video when it has none), 480 px on the long side, H.264 from the 
 A tile carries `preview_url` (`GET /curation/projects/{project}/library/videos/{image_id}/preview`, an MP4 with byte
 ranges) only once the preview is ready, and the preview counts in the cache bound like any prepared version.
 
+Every 10 minutes a job makes ahead of any request what the app is about to show: for the videos of today's featured
+pick and the best-scored highlights it makes the one version every browser plays (a remux, or an H.264 transcode with
+HDR tone-mapped to SDR; none for a file that already plays everywhere), the hover preview and the storyboard, and it
+leaves out a video in the locked folder or the trash and a version that already has a row. One pass starts at most 20
+preparations and never takes the cache above 90 percent of its bound; with `OP_MEDIA_TRANSCODE=off` it makes no
+encoded version.
+
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90
 percent of the bound; a version played in the last hour is kept, and a version that is still being prepared is never

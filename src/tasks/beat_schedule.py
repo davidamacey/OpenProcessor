@@ -38,6 +38,7 @@ ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
 ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 VIDEO_DISPATCH_INTERVAL_S = 60
+VIDEO_PREPARE_INTERVAL_S = 10 * 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
@@ -128,6 +129,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
     schedule['video_cache'] = _every('op.periodic.video_cache', VIDEO_CACHE_INTERVAL_S)
     schedule['video_dispatch'] = _every('op.periodic.video_dispatch', VIDEO_DISPATCH_INTERVAL_S)
+    schedule['video_prepare'] = _every('op.periodic.video_prepare', VIDEO_PREPARE_INTERVAL_S)
     schedule['keyword_import'] = _every('op.periodic.keyword_import', KEYWORD_IMPORT_INTERVAL_S)
     schedule['library_person_assign'] = _every('op.periodic.library_person_assign', 15)
     schedule['library_trash_expire'] = _every(
