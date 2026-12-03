@@ -28,7 +28,7 @@ UNIQUE_CONSTRAINTS = {
     'uq_share_grants_grant_id', 'uq_share_grants_user', 'uq_share_grants_group',
     'uq_share_links_link_id', 'uq_share_links_key', 'uq_share_links_slug',
     'uq_share_link_sessions_token', 'uq_share_activity_activity_id',
-    'uq_partner_shares_library', 'uq_partner_shares_partner_id',
+    'uq_partner_shares_library', 'uq_partner_shares_partner_id', 'uq_person_links_link_id',
     'uq_notification_outbox_dedupe', 'uq_notification_prefs_unsubscribe',
 }  # fmt: skip
 NULLS_NOT_DISTINCT: set[str] = set()
