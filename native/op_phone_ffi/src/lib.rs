@@ -59,10 +59,10 @@ pub use hints::{
     TitleDraftRefusal, TitleDraftResult, TitleFacts, TitleRequest, Titles,
 };
 pub use records::{
-    AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig,
-    DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library, ListSummary,
-    LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue, StubScenario,
-    SyncSummary, UploadPlan, UploadResult, UploadRole, VerifySummary,
+    AssetDescription, AuthMethod, AuthStatus, BackupStatus, CheckSummary, CoreConfig, DeletedAsset,
+    DeletedPage, DescribeSummary, DeviceInfo, DevicePlatform, DeviceStatus, FileHashes, Library,
+    ListSummary, LocalResource, PictureKind, ResourceKind, ServerConfig, SettingValue,
+    StubScenario, SyncSummary, UploadPlan, UploadResult, UploadRole, VerifySummary,
 };
 
 uniffi::setup_scaffolding!();

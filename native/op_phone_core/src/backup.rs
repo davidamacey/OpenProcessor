@@ -16,7 +16,10 @@ use crate::planner::{
     apply_check, apply_verify, check_batch, list_assets, needs_hashing, plan_uploads,
     record_failure, record_hashes, record_started, record_uploaded, verify_batch,
 };
-use crate::store::assets::{AssetKey, AssetRow, LocalAsset, ResourceKind, SyncSummary};
+use crate::store::assets::{
+    self, AssetKey, AssetRow, DeletedAsset, LocalAsset, ResourceKind, SyncSummary,
+};
+use crate::store::browse::Page;
 use crate::store::counts::{BackupCounts, backup_counts};
 use crate::store::uploads::DueUpload;
 use crate::store::{Store, StoreError};
@@ -401,6 +404,57 @@ impl Backup {
             altitude_m: d.altitude_m,
             place_is_estimate: false,
         }
+    }
+
+    /// The phone says these assets were deleted from it; returns how many resources the server holds
+    /// that are now marked (the others are forgotten, with their queued uploads).
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn phone_deleted(&self, local_refs: &[String], now_ms: i64) -> Result<u64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::phone_deleted(tx, local_refs, now_ms))?)
+    }
+
+    /// `all_local_refs` is every asset of the phone's whole photo library: the assets the store
+    /// knows that are not in it were deleted from the phone. Only valid with full access to the
+    /// library. Returns how many resources were marked.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn reconcile_present(
+        &self,
+        all_local_refs: &[String],
+        now_ms: i64,
+    ) -> Result<u64, BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::reconcile_present(tx, all_local_refs, now_ms))?)
+    }
+
+    /// The originals deleted from the phone that the server holds, a page at a time.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn deleted_on_phone(
+        &self,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<Page<DeletedAsset>, BackupError> {
+        Ok(assets::deleted_on_phone(self.store().conn(), after, limit)?)
+    }
+
+    /// Forget assets the shell has acted on; returns how many resources.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn forget(&self, local_refs: &[String]) -> Result<u64, BackupError> {
+        Ok(self.store().write(|tx| assets::forget(tx, local_refs))?)
     }
 
     /// The counts of a device report.

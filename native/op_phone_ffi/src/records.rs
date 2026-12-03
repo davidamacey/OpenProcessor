@@ -16,8 +16,10 @@ use op_phone_core::client::directory::{
 use op_phone_core::client::tus::UploadOutcome;
 use op_phone_core::engine::SyncReport;
 use op_phone_core::store::assets::{
-    AssetRow, LocalAsset, ResourceKind as CoreKind, SyncSummary as CoreList, UploadRole as CoreRole,
+    AssetRow, DeletedAsset as CoreDeleted, LocalAsset, ResourceKind as CoreKind,
+    SyncSummary as CoreList, UploadRole as CoreRole,
 };
+use op_phone_core::store::browse::Page;
 use op_phone_core::store::uploads::DueUpload;
 use op_phone_core::stub::Scenario;
 use op_phone_core::wire::{PhoneConfig, PhoneDevice, Platform, SettingValue as CoreSetting};
@@ -306,6 +308,49 @@ impl From<AssetRow> for LocalResource {
             modified_ms: row.modified_ms,
             size: row.size,
             created_ms: row.created_ms,
+        }
+    }
+}
+
+/// An original the phone no longer has and the server holds: the shell may offer to remove the
+/// server's copy from the person's library view, or acts on `verified` ones in its own review.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeletedAsset {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// The id the server holds it under.
+    pub image_id: String,
+    /// When the phone was found to have deleted it, milliseconds since the epoch.
+    pub deleted_at_ms: i64,
+    /// Whether the server's copy was verified byte for byte.
+    pub verified: bool,
+}
+
+impl From<CoreDeleted> for DeletedAsset {
+    fn from(asset: CoreDeleted) -> Self {
+        Self {
+            local_ref: asset.local_ref,
+            image_id: asset.image_id,
+            deleted_at_ms: asset.deleted_at_ms,
+            verified: asset.verified,
+        }
+    }
+}
+
+/// A page of deleted assets; pass `next` as `after` to read the page after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DeletedPage {
+    /// The assets, oldest deletion first.
+    pub items: Vec<DeletedAsset>,
+    /// The cursor of the next page; `None` on the last page.
+    pub next: Option<String>,
+}
+
+impl From<Page<CoreDeleted>> for DeletedPage {
+    fn from(page: Page<CoreDeleted>) -> Self {
+        Self {
+            items: page.items.into_iter().map(Into::into).collect(),
+            next: page.next,
         }
     }
 }

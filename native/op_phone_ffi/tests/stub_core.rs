@@ -283,3 +283,76 @@ async fn a_reading_the_server_would_refuse_and_a_draft_of_two_lines_are_refused_
         .unwrap_err();
     assert!(matches!(error, PhoneError::Failed { .. }), "{error:?}");
 }
+
+#[tokio::test]
+async fn deletions_on_the_phone_are_marked_listed_and_forgotten_over_the_stub() {
+    let dir = TempDir::new().unwrap();
+    let core = open(StubScenario::Full, &dir);
+    let backup = core.backup();
+    let mut resources = Vec::new();
+    for (n, local_ref) in ["L1", "L2"].into_iter().enumerate() {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        std::fs::write(&file, vec![u8::try_from(n).unwrap() + 3; 4096]).unwrap();
+        resources.push(LocalResource {
+            local_ref: local_ref.into(),
+            kind: ResourceKind::Photo,
+            modified_ms: 1,
+            size: None,
+            created_ms: i64::try_from(n).unwrap(),
+        });
+    }
+    backup.list(resources).unwrap();
+    for local_ref in ["L1", "L2"] {
+        let file = dir.path().join(format!("{local_ref}.jpg"));
+        backup
+            .hash(
+                local_ref.into(),
+                ResourceKind::Photo,
+                file.to_string_lossy().into_owned(),
+            )
+            .await
+            .unwrap();
+    }
+    backup.check(CancelToken::new()).await.unwrap();
+    let file = dir.path().join("L1.jpg");
+    backup
+        .tus_upload(
+            "L1".into(),
+            ResourceKind::Photo,
+            file.to_string_lossy().into_owned(),
+            0,
+            CancelToken::new(),
+        )
+        .await
+        .unwrap();
+    backup.verify(CancelToken::new()).await.unwrap();
+    assert_eq!(backup.status().unwrap().backed_up, 1);
+
+    // L1 is held and verified on the server; L2 was never uploaded.
+    let marked = backup
+        .phone_deleted(vec!["L1".into(), "L2".into()], 5)
+        .unwrap();
+    assert_eq!(marked, 1);
+    let page = backup.deleted_on_phone(None, 10).unwrap();
+    assert_eq!(page.next, None);
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(
+        (
+            page.items[0].local_ref.as_str(),
+            page.items[0].deleted_at_ms,
+            page.items[0].verified
+        ),
+        ("L1", 5, true)
+    );
+    let status = backup.status().unwrap();
+    assert_eq!((status.backed_up, status.waiting), (1, 0));
+    assert!(backup.due_uploads(0, 10).unwrap().is_empty());
+    assert_eq!(
+        backup.reconcile_present(vec![], 9).unwrap(),
+        0,
+        "L1 is marked already"
+    );
+
+    assert_eq!(backup.forget(vec!["L1".into()]).unwrap(), 1);
+    assert!(backup.deleted_on_phone(None, 10).unwrap().items.is_empty());
+}

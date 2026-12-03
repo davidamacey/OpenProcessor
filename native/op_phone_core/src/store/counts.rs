@@ -17,7 +17,8 @@ pub struct BackupCounts {
 }
 
 /// The counts, from the indexed `state` column and the upload queue. A resource the person erased
-/// on the server is neither backed up nor waiting.
+/// on the server is neither backed up nor waiting; one deleted from the phone is not waiting (its
+/// verified copy is still backed up).
 ///
 /// # Errors
 ///
@@ -25,7 +26,7 @@ pub struct BackupCounts {
 pub fn backup_counts(conn: &Connection) -> Result<BackupCounts, StoreError> {
     let (backed_up, waiting): (i64, i64) = conn.query_row(
         "SELECT COALESCE(SUM(state = 'verified'), 0),
-                COALESCE(SUM(state NOT IN ('verified', 'server_deleted')), 0)
+                COALESCE(SUM(state NOT IN ('verified', 'server_deleted') AND local_deleted_ms IS NULL), 0)
          FROM local_assets",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),

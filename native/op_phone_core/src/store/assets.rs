@@ -10,6 +10,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::StoreError;
+use super::browse::{Keyed, Page, SEP, decode, invalid, read_page};
 use crate::content_key::FileHashes;
 
 /// Which PhotoKit resource of an asset a file holds (`PHAssetResourceType`).
@@ -193,6 +194,9 @@ pub struct AssetRow {
     pub state: AssetState,
     /// The last error recorded for it.
     pub last_error: Option<String>,
+    /// When the asset was found deleted from the phone (milliseconds since the epoch), while the
+    /// server still holds it; `None` for an asset on the phone.
+    pub local_deleted_ms: Option<i64>,
 }
 
 /// What [`sync`] found in the shell's list.
@@ -207,7 +211,7 @@ pub struct SyncSummary {
 }
 
 const COLUMNS: &str = "local_ref, resource_kind, modified_ms, size, created_ms, image_id, imohash,
-                       sha256, state, last_error";
+                       sha256, state, last_error, local_deleted_ms";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
     let kind: String = row.get(1)?;
@@ -238,6 +242,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
         sha256: row.get(7)?,
         state,
         last_error: row.get(9)?,
+        local_deleted_ms: row.get(10)?,
     }))
 }
 
@@ -441,15 +446,209 @@ pub fn requeue_server_deleted(conn: &Connection, local_ref: &str) -> Result<usiz
     )?)
 }
 
-/// Forget assets that left the phone (the shell says they are gone).
+macro_rules! not_held {
+    () => {
+        "('new', 'hashed', 'absent', 'server_deleted')"
+    };
+}
+macro_rules! held {
+    () => {
+        "('present', 'uploaded', 'verified')"
+    };
+}
+
+/// Forget the listed assets the server does not hold (`?1` the refs); their queued uploads go with
+/// them (`ON DELETE CASCADE`).
+pub const FORGET_DELETED_SQL: &str = concat!(
+    "DELETE FROM local_assets WHERE local_ref IN rarray(?1) AND state IN ",
+    not_held!()
+);
+/// Mark the listed assets the server holds as deleted on the phone (`?1` the refs, `?2` the time).
+pub const MARK_DELETED_SQL: &str = concat!(
+    "UPDATE local_assets SET local_deleted_ms = ?2
+     WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NULL AND state IN ",
+    held!()
+);
+/// [`FORGET_DELETED_SQL`] for every asset the phone no longer lists.
+pub const FORGET_MISSING_SQL: &str = concat!(
+    "DELETE FROM local_assets WHERE local_ref NOT IN rarray(?1) AND state IN ",
+    not_held!()
+);
+/// [`MARK_DELETED_SQL`] for every asset the phone no longer lists.
+pub const MARK_MISSING_SQL: &str = concat!(
+    "UPDATE local_assets SET local_deleted_ms = ?2
+     WHERE local_ref NOT IN rarray(?1) AND local_deleted_ms IS NULL AND state IN ",
+    held!()
+);
+/// Forget the listed assets whatever their state (`?1` the refs).
+pub const FORGET_SQL: &str = "DELETE FROM local_assets WHERE local_ref IN rarray(?1)";
+
+fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
+    Rc::new(
+        local_refs
+            .iter()
+            .map(|local_ref| Value::from(local_ref.clone()))
+            .collect(),
+    )
+}
+
+/// The phone says these assets were deleted from it. Resources the server does not hold (`new`,
+/// `hashed`, `absent`, `server_deleted`) are forgotten at once with their queued uploads, since
+/// nothing is left to sync; those it holds keep their state and image id and get the time as
+/// `local_deleted_ms` (a mark is set once). Returns how many resources were marked.
 ///
 /// # Errors
 ///
 /// A SQLite error.
-pub fn forget(conn: &Connection, local_refs: &[String]) -> Result<usize, StoreError> {
-    let mut gone = 0;
-    for local_ref in local_refs {
-        gone += conn.execute("DELETE FROM local_assets WHERE local_ref = ?1", [local_ref])?;
+pub fn phone_deleted(
+    conn: &Connection,
+    local_refs: &[String],
+    now_ms: i64,
+) -> Result<u64, StoreError> {
+    if local_refs.is_empty() {
+        return Ok(0);
     }
-    Ok(gone)
+    let list = ref_list(local_refs);
+    conn.execute(FORGET_DELETED_SQL, params![&list])?;
+    Ok(conn.execute(MARK_DELETED_SQL, params![&list, now_ms])? as u64)
+}
+
+/// `all_local_refs` is every asset of the phone's photo library: each asset of the store that is not
+/// in it was deleted from the phone, and is treated as [`phone_deleted`] does. Valid only when the
+/// phone shows the whole library (under limited access an unseen asset is not a deleted one).
+/// Returns how many resources were marked.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn reconcile_present(
+    conn: &Connection,
+    all_local_refs: &[String],
+    now_ms: i64,
+) -> Result<u64, StoreError> {
+    let list = ref_list(all_local_refs);
+    conn.execute(FORGET_MISSING_SQL, params![&list])?;
+    Ok(conn.execute(MARK_MISSING_SQL, params![&list, now_ms])? as u64)
+}
+
+/// Forget assets that left the phone and need no more care (the shell acted on them): one
+/// statement for the whole list. Returns how many resources.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn forget(conn: &Connection, local_refs: &[String]) -> Result<u64, StoreError> {
+    if local_refs.is_empty() {
+        return Ok(0);
+    }
+    Ok(conn.execute(FORGET_SQL, params![ref_list(local_refs)])? as u64)
+}
+
+/// An original the phone no longer has and the server holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedAsset {
+    /// The asset's reference.
+    pub local_ref: String,
+    /// Which resource of the asset (always an original).
+    pub kind: ResourceKind,
+    /// The id the server holds it under.
+    pub image_id: String,
+    /// When the phone was found to have deleted it (milliseconds since the epoch).
+    pub deleted_at_ms: i64,
+    /// Whether the server's copy was verified byte for byte.
+    pub verified: bool,
+}
+
+macro_rules! deleted_on_phone_select {
+    () => {
+        "SELECT local_ref, resource_kind, image_id, local_deleted_ms, state = 'verified'
+         FROM local_assets
+         WHERE local_deleted_ms IS NOT NULL
+           AND resource_kind IN ('photo', 'video', 'alternate_photo')
+           AND state IN ('present', 'uploaded', 'verified')"
+    };
+}
+
+/// The first page of [`deleted_on_phone`] (`?1` limit).
+pub const DELETED_ON_PHONE_FIRST_SQL: &str = concat!(
+    deleted_on_phone_select!(),
+    " ORDER BY local_deleted_ms, local_ref, resource_kind LIMIT ?1"
+);
+/// A later page of [`deleted_on_phone`] (`?1`, `?2`, `?3` the last row's time, ref and kind, `?4`
+/// limit).
+pub const DELETED_ON_PHONE_AFTER_SQL: &str = concat!(
+    deleted_on_phone_select!(),
+    " AND (local_deleted_ms, local_ref, resource_kind) > (?1, ?2, ?3)
+      ORDER BY local_deleted_ms, local_ref, resource_kind LIMIT ?4"
+);
+
+fn deleted_kind(asset: &DeletedAsset) -> &str {
+    asset.kind.as_str()
+}
+
+fn deleted_row(row: &Row<'_>) -> rusqlite::Result<Keyed<DeletedAsset>> {
+    let (local_ref, kind, image_id, at): (String, String, Option<String>, i64) =
+        (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+    let verified: bool = row.get(4)?;
+    let Some(kind) = ResourceKind::parse(&kind) else {
+        return Ok(Err(StoreError::Unknown {
+            what: "resource kind",
+            value: kind,
+        }));
+    };
+    let Some(image_id) = image_id else {
+        return Ok(Err(StoreError::Unknown {
+            what: "image id of a held resource",
+            value: local_ref,
+        }));
+    };
+    let key = format!("{at}{SEP}{local_ref}");
+    Ok(Ok((
+        DeletedAsset {
+            local_ref,
+            kind,
+            image_id,
+            deleted_at_ms: at,
+            verified,
+        },
+        key,
+    )))
+}
+
+/// The originals deleted from the phone that the server holds, oldest deletion first, keyset-paged
+/// (`after` is the `next` of the page before; the limit is held between 1 and 500).
+///
+/// # Errors
+///
+/// [`StoreError::Invalid`] for a cursor this read did not give; a SQLite error.
+pub fn deleted_on_phone(
+    conn: &Connection,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Page<DeletedAsset>, StoreError> {
+    let read = "deleted_on_phone";
+    let Some(cursor) = after else {
+        return read_page(
+            conn,
+            DELETED_ON_PHONE_FIRST_SQL,
+            &[],
+            limit,
+            read,
+            deleted_row,
+            deleted_kind,
+        );
+    };
+    let (key, kind) = decode(read, cursor)?;
+    let bad = || invalid("cursor", cursor);
+    let (at, local_ref) = key.split_once(SEP).ok_or_else(bad)?;
+    let at: i64 = at.parse().map_err(|_| bad())?;
+    read_page(
+        conn,
+        DELETED_ON_PHONE_AFTER_SQL,
+        &[&at, &local_ref, &kind],
+        limit,
+        read,
+        deleted_row,
+        deleted_kind,
+    )
 }

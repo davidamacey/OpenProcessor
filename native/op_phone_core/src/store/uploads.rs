@@ -180,6 +180,7 @@ pub const DUE_SQL: &str =
          LEFT JOIN local_assets o ON o.local_ref = a.local_ref
                                  AND o.resource_kind IN ('photo', 'video')
          WHERE u.state = 'queued' AND u.next_attempt_at <= ?1 AND a.state = 'absent'
+           AND a.local_deleted_ms IS NULL
            AND (a.resource_kind IN ('photo', 'video', 'alternate_photo')
                 OR (o.image_id IS NOT NULL AND o.state <> 'server_deleted'))
          ORDER BY a.resource_kind NOT IN ('photo', 'video', 'alternate_photo'),

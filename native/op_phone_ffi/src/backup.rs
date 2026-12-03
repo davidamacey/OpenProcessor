@@ -9,8 +9,9 @@ use op_phone_core::store::assets::AssetKey;
 use op_phone_core::wire::DeviceReport;
 
 use crate::records::{
-    AssetDescription, BackupStatus, CheckSummary, DescribeSummary, DeviceInfo, DeviceStatus,
-    FileHashes, ListSummary, LocalResource, ResourceKind, UploadPlan, UploadResult, VerifySummary,
+    AssetDescription, BackupStatus, CheckSummary, DeletedPage, DescribeSummary, DeviceInfo,
+    DeviceStatus, FileHashes, ListSummary, LocalResource, ResourceKind, UploadPlan, UploadResult,
+    VerifySummary,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -158,6 +159,43 @@ impl Backup {
             .describe(&descriptions, &cancel.inner)
             .await?
             .into())
+    }
+
+    /// These assets were deleted from the phone (the shell saw it in its change log or in a
+    /// listing of the library). Those the server does not hold are forgotten with their queued
+    /// uploads; those it holds are marked, and shown by `deleted_on_phone`. Returns how many
+    /// resources were marked.
+    pub fn phone_deleted(&self, local_refs: Vec<String>, now_ms: i64) -> Result<u64, PhoneError> {
+        Ok(self.inner.phone_deleted(&local_refs, now_ms)?)
+    }
+
+    /// `all_local_refs` is every asset of the phone's whole photo library: each asset the core
+    /// knows that is not in it was deleted from the phone. Call it only with full access to the
+    /// library (under limited access an unseen asset is not a deleted one). Android needs it
+    /// because `MediaStore` generations never list deletions. Returns how many resources were
+    /// marked.
+    pub fn reconcile_present(
+        &self,
+        all_local_refs: Vec<String>,
+        now_ms: i64,
+    ) -> Result<u64, PhoneError> {
+        Ok(self.inner.reconcile_present(&all_local_refs, now_ms)?)
+    }
+
+    /// The originals deleted from the phone that the server holds, oldest deletion first; `after`
+    /// is the `next` of the page before, and `limit` is held between 1 and 500.
+    pub fn deleted_on_phone(
+        &self,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<DeletedPage, PhoneError> {
+        Ok(self.inner.deleted_on_phone(after.as_deref(), limit)?.into())
+    }
+
+    /// Forget these assets after the shell acted on them (it removed the server's copy, or the
+    /// person chose to keep it). Returns how many resources.
+    pub fn forget(&self, local_refs: Vec<String>) -> Result<u64, PhoneError> {
+        Ok(self.inner.forget(&local_refs)?)
     }
 
     /// The local counts of this device's backup.

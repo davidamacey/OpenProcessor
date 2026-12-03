@@ -22,7 +22,7 @@ use crate::wire::{AlbumRow, PhotoRow};
 /// The most rows one page holds.
 pub const MAX_PAGE: u32 = 500;
 
-const SEP: char = '\u{1f}';
+pub(super) const SEP: char = '\u{1f}';
 
 /// One page of a read: its rows, and the cursor of the page after it (`None` on the last page).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,19 +166,19 @@ pub const ALBUM_TAKEN_DESC_FIRST_SQL: &str = album_by_taken!("<", "DESC", first)
 /// A later page of an album sorted newest first (`?1` album, `?2` and `?3` the last key, `?4` limit).
 pub const ALBUM_TAKEN_DESC_AFTER_SQL: &str = album_by_taken!("<", "DESC", after);
 
-fn invalid(what: &'static str, value: &str) -> StoreError {
+pub(super) fn invalid(what: &'static str, value: &str) -> StoreError {
     StoreError::Invalid {
         what,
         value: value.to_owned(),
     }
 }
 
-fn encode(read: &str, key: &str, id: &str) -> String {
+pub(super) fn encode(read: &str, key: &str, id: &str) -> String {
     format!("{read}{SEP}{key}{SEP}{id}")
 }
 
 /// The sort key and id of a cursor made by the read named `read`.
-fn decode<'a>(read: &str, cursor: &'a str) -> Result<(&'a str, &'a str), StoreError> {
+pub(super) fn decode<'a>(read: &str, cursor: &'a str) -> Result<(&'a str, &'a str), StoreError> {
     cursor
         .strip_prefix(read)
         .and_then(|rest| rest.strip_prefix(SEP))
@@ -193,10 +193,10 @@ fn page_size(limit: u32) -> usize {
 }
 
 /// A row of a page with the sort key of its cursor.
-type Keyed<T> = Result<(T, String), StoreError>;
+pub(super) type Keyed<T> = Result<(T, String), StoreError>;
 
 /// Read one page: `limit + 1` rows are fetched, so a full last page is known to be the last.
-fn read_page<T>(
+pub(super) fn read_page<T>(
     conn: &Connection,
     sql: &str,
     args: &[&dyn ToSql],
