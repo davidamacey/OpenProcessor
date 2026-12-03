@@ -2058,6 +2058,18 @@ timeline's own tallies, the no-date bucket left out) and the photos added per da
 starts it now; a refresh while one runs answers the running job. A request never counts: before the first run every figure is
 0 and `computed_at` is null.
 
+### Storage bars
+
+`GET /curation/projects/{project}/library/storage` serves how much room each kind of file takes, per place: the library's
+own folder in the store and each watched folder. The bars are photos, videos, Live Photo clips, thumbnails, prepared
+videos (with the kept stills of analysed frames), saved copies and exports, largest first, with their share of the place's used
+bytes; every label and size is served as words. The same statistics job measures them: the originals from the library's rows, the
+derived files by a walk of the library's folder in the store (a bucket from its listing), one folder at a time within a time
+budget, so a very large store is measured over several runs (a folder the walk could not finish keeps its last figure). The free space
+of a local disk is host information and is served only to an administrator; anyone else gets a served sentence saying
+it is not shown, and a bucket says its free space is not known to this server. A request never walks a store: before the first run
+the answer has no bars and a note.
+
 ## Readable folder tree
 
 An uploaded original is stored under a name made of its content hash, so no other tool can browse it. With the library setting

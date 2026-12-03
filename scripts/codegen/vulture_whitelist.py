@@ -353,14 +353,11 @@ _.CAPTION_SOURCE_WORDS  # src/domain/video_words.py: the words of each caption s
 _.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source: first caller lane L-VTR (chapter 14); entry removed by that lane
 _.CLIP_STATE_WORDS  # src/domain/video_words.py: the sentence of each clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
 _.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind: first caller lane L-VI1a (chapter 14); entry removed by that lane
-_.STORAGE_KIND_WORDS  # src/domain/video_words.py: the label of each storage bar kind: first caller lane L-ST (chapter 14); entry removed by that lane
-_.STORAGE_ROOT_WORDS  # src/domain/video_words.py: the words of each storage root kind: first caller lane L-ST (chapter 14); entry removed by that lane
 _.VideoMoments  # src/schemas/curation/library_video_analysis.py: wire model of the moments route: first caller lane L-VSR (chapter 14); entry removed by that lane
 _.VideoPeople  # src/schemas/curation/library_video_analysis.py: wire model of the people route: first caller lane L-VFT (chapter 14); entry removed by that lane
 _.VideoTrimEdit  # src/schemas/curation/library_video_analysis.py: wire model of the trim request: first caller lane L-VTR (chapter 14); entry removed by that lane
 _.VideoClipRequest  # src/schemas/curation/library_video_analysis.py: wire model of the clip request: first caller lane L-VTR (chapter 14); entry removed by that lane
 _.VideoClipState  # src/schemas/curation/library_video_analysis.py: wire model of the clip state: first caller lane L-VTR (chapter 14); entry removed by that lane
-_.StorageUse  # src/schemas/curation/library_storage.py: wire model of the storage route: first caller lane L-ST (chapter 14); entry removed by that lane
 _.MotionPlayback  # src/schemas/curation/library_video.py: wire model of the Live Photo clip plan route: first caller lane L-MO (chapter 14); entry removed by that lane
 _.SAMPLE_EVERY_S  # src/domain/video_analysis.py: sampling interval of the engine request: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.MAX_FRAMES_PER_VIDEO  # src/domain/video_analysis.py: most sampled frames per video: first caller lane L-VI2 (chapter 14); entry removed by that lane

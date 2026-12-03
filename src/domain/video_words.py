@@ -80,6 +80,16 @@ STORAGE_ROOT_WORDS: Final[dict[str, str]] = {
     'bucket': 'A bucket; the free space is not known to this server.',
 }
 
+STORAGE_FREE_WORDS: Final[dict[str, str]] = {
+    'free': '{size} free',
+    'bucket': 'The free space of a bucket is not known to this server.',
+    'not_shown': 'The free space of the disks is shown to the administrator.',
+    'unreadable': 'The free space of this disk could not be read.',
+}
+STORAGE_STORE_LABEL: Final = 'Where this library keeps its files'
+STORAGE_FOLDER_LABEL: Final = 'Watched folder {name}'
+STORAGE_NOT_COUNTED_WORDS: Final = 'Storage is not counted yet. Refresh the statistics to count it.'
+
 MEDIA_KIND_WORDS: Final[dict[str, str]] = {'photo': 'Photos', 'video': 'Videos'}
 
 _MINUTE_S: Final = 60
