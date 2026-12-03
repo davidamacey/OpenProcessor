@@ -15,7 +15,13 @@ from typing import Any, Final
 import httpx
 import pytest
 
-from tests.live.conftest import API_URL, harness_safety_guard, wait_job, wait_until
+from tests.live.conftest import (
+    API_URL,
+    harness_safety_guard,
+    live_sign_in_headers,
+    wait_job,
+    wait_until,
+)
 
 
 pytestmark = pytest.mark.live
@@ -27,9 +33,14 @@ RESTORE_S: Final = 3600.0
 POLL_S: Final = 5.0
 
 
+def signed_in_client() -> httpx.Client:
+    """The stack's owner, as every live client is: its key or session (``tests/live/conftest.py``)."""
+    return httpx.Client(base_url=API_URL, timeout=60.0, headers=live_sign_in_headers())
+
+
 @pytest.fixture(scope='module')
 def api(harness_safety_guard: None) -> Any:
-    with httpx.Client(base_url=API_URL, timeout=60.0) as client:
+    with signed_in_client() as client:
         try:
             client.get('/live').raise_for_status()
         except httpx.HTTPError as exc:
