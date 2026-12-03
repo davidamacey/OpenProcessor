@@ -43,6 +43,8 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.accounts.admin',  # the admin lists read every person
     'src.services.accounts.source_roots',  # a person's own grants at each bind; the admin lists and sets everyone's
     'src.services.sharing.credentials',  # a link, a visitor's session, an album or partner share is found by its key before any library is bound
+    'src.services.sharing.groups',  # a person's own groups: user tables, which a person's actor sees only as their own rows
+    'src.services.sharing.directory',  # the people directory reads display names and public ids of other people's accounts
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (
@@ -59,6 +61,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission
     'src.services.accounts.source_roots',  # the admin reads and sets other people's source folders; the route class is the permission
     'src.services.sharing.credentials',  # the same lookups run before the share, and so the person or the library, is known
+    'src.services.sharing.directory',  # a person's own actor sees no other person's account row; the route class `user` is the permission and the statements return a name, a public id and an address only
     'src.services.projects.script_binding',  # a script or stream worker binds the system once per process
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools

@@ -25611,6 +25611,87 @@
         "title": "GoogleStartRequest",
         "type": "object"
       },
+      "GroupCreate": {
+        "additionalProperties": false,
+        "description": "``POST {U}/groups``.",
+        "examples": [
+          {
+            "name": "Family",
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "type": "object"
+      },
+      "GroupEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {U}/groups/{group_id}``.",
+        "examples": [
+          {
+            "name": "Close family"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "GroupEdit",
+        "type": "object"
+      },
+      "GroupMembers": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/groups/{group_id}/members``: the whole member list; a person added later sees every\nalbum shared with the group at the next request.",
+        "examples": [
+          {
+            "user_ids": [
+              "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+            ]
+          }
+        ],
+        "properties": {
+          "user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "GroupMembers",
+        "type": "object"
+      },
       "GroupingRunRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/grouping/runs``: answers a ``JobRefWire``.",
@@ -75408,6 +75489,169 @@
         "title": "UsageView",
         "type": "object"
       },
+      "UserGroup": {
+        "additionalProperties": false,
+        "description": "One group of accounts a person made (\"Family\").",
+        "examples": [
+          {
+            "created_at": "2026-12-01T09:30:00Z",
+            "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+            "members": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ],
+            "n_members": 2,
+            "name": "Family"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 200,
+            "title": "Members",
+            "type": "array"
+          },
+          "n_members": {
+            "minimum": 0.0,
+            "title": "N Members",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "name",
+          "n_members",
+          "members",
+          "created_at"
+        ],
+        "title": "UserGroup",
+        "type": "object"
+      },
+      "UserGroups": {
+        "additionalProperties": false,
+        "description": "``GET {U}/groups``: the groups the signed-in person made.",
+        "examples": [
+          {
+            "groups": [
+              {
+                "created_at": "2026-12-01T09:30:00Z",
+                "group_id": "5b0d7f23-8e14-4c96-93a7-1c6e8a2d4f50",
+                "members": [
+                  {
+                    "address_hint": "s***@example.org",
+                    "display_name": "Sam",
+                    "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+                  }
+                ],
+                "n_members": 2,
+                "name": "Family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UserGroup"
+            },
+            "maxItems": 500,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "UserGroups",
+        "type": "object"
+      },
+      "UserPick": {
+        "additionalProperties": false,
+        "description": "One active person the share dialog may pick.",
+        "examples": [
+          {
+            "address_hint": "s***@example.org",
+            "display_name": "Sam",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "address_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A masked address (`s***@host`) to tell two people of one name apart; null with none.",
+            "title": "Address Hint"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "address_hint"
+        ],
+        "title": "UserPick",
+        "type": "object"
+      },
+      "UserPicks": {
+        "additionalProperties": false,
+        "description": "``GET {U}/people?q=``: at most 20 people whose name starts with the query.",
+        "examples": [
+          {
+            "picks": [
+              {
+                "address_hint": "s***@example.org",
+                "display_name": "Sam",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/UserPick"
+            },
+            "maxItems": 20,
+            "title": "Picks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "picks"
+        ],
+        "title": "UserPicks",
+        "type": "object"
+      },
       "UserSelf": {
         "additionalProperties": false,
         "description": "The signed-in person, as the screens need them.",
@@ -80674,6 +80918,211 @@
         ]
       }
     },
+    "/curation/account/groups": {
+      "get": {
+        "description": "The groups the signed-in person made, each with its people. No route lists another person's groups.",
+        "operationId": "list_groups_curation_account_groups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Groups",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "post": {
+        "description": "Make a group and put people in it (active people only, by public id).",
+        "operationId": "create_group_curation_account_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
+    "/curation/account/groups/{group_id}": {
+      "delete": {
+        "description": "Delete a group; the albums shared with it are no longer shared with its people at their next request.",
+        "operationId": "delete_group_curation_account_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "patch": {
+        "description": "Rename a group of the person's (404 for any other).",
+        "operationId": "rename_group_curation_account_groups__group_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Group",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
+    "/curation/account/groups/{group_id}/members": {
+      "put": {
+        "description": "Make the group's people exactly this list. A person added later sees every album shared with the\ngroup at the next request.",
+        "operationId": "set_group_members_curation_account_groups__group_id__members_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMembers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Group Members",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
     "/curation/account/locked/lock": {
       "post": {
         "description": "Shut the locked folder on this session now.",
@@ -81151,6 +81600,50 @@
         "tags": [
           "Projects",
           "account"
+        ]
+      }
+    },
+    "/curation/account/people": {
+      "get": {
+        "description": "Active people whose display name starts with ``q`` (two characters or more; at most 20; a masked\naddress beside each name, never a full one). Limited per person.",
+        "operationId": "find_people_curation_account_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPicks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find People",
+        "tags": [
+          "Sharing: account"
         ]
       }
     },

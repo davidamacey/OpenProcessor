@@ -8,15 +8,147 @@ L-EM append theirs; the remote-access check is L-EX's.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+import uuid
+from typing import TYPE_CHECKING, Annotated, Final
 
-from src.schemas.curation.sharing_account import RemoteAccess
+from fastapi import APIRouter, Depends, Query, Request, Response
+
+from src.core.auth import Principal, request_context, require_session
+from src.domain.share_words import GROUP_REFUSAL_WORDS, MAX_GROUPS_PER_PERSON, PEOPLE_QUERY_MAX
+from src.routers.curation._api_error import api_error
+from src.routers.curation.auth import iso
+from src.schemas.curation.sharing import MAX_GROUP_MEMBERS
+from src.schemas.curation.sharing_account import (
+    GroupCreate,
+    GroupEdit,
+    GroupMembers,
+    RemoteAccess,
+    UserGroup,
+    UserGroups,
+    UserPick,
+    UserPicks,
+)
+from src.services.accounts import rate_limits
+from src.services.sharing import directory, groups
 from src.services.sharing.remote_access import remote_access
+
+
+if TYPE_CHECKING:
+    from fastapi import HTTPException
+
+    from src.schemas.curation.config_common import ErrorCode
 
 
 router = APIRouter(prefix='/account', tags=['Sharing: account'])
 notifications_router = APIRouter(prefix='/notifications', tags=['Sharing: email'])
 server_router = APIRouter(prefix='/server', tags=['Sharing: remote access'])
+
+SessionPrincipal = Annotated[Principal, Depends(require_session)]
+
+_REFUSALS: Final[dict[str, tuple[int, ErrorCode]]] = {
+    'group_not_found': (404, 'not_found'),
+    'group_name_taken': (409, 'name_conflict'),
+    'group_full': (422, 'validation_failed'),
+    'too_many_groups': (409, 'validation_failed'),
+    'unknown_member': (422, 'share_unknown_user'),
+    'query_too_short': (422, 'validation_failed'),
+}
+
+
+def _refused(exc: groups.GroupRequestError | directory.PeopleRequestError) -> HTTPException:
+    status, code = _REFUSALS[exc.code]
+    words = GROUP_REFUSAL_WORDS[exc.code].format(
+        members=MAX_GROUP_MEMBERS, groups=MAX_GROUPS_PER_PERSON
+    )
+    return api_error(status, code, words)
+
+
+def _pick(pick: directory.Pick) -> UserPick:
+    return UserPick(
+        user_id=str(pick.user_id), display_name=pick.display_name, address_hint=pick.address_hint
+    )
+
+
+def _group(view: groups.GroupView) -> UserGroup:
+    return UserGroup(
+        group_id=str(view.group_id),
+        name=view.name,
+        n_members=len(view.members),
+        members=[_pick(pick) for pick in view.members],
+        created_at=iso(view.created_at) or '',
+    )
+
+
+def _user_key(principal: Principal) -> int:
+    assert principal.user_key is not None  # a session always has a person
+    return principal.user_key
+
+
+@router.get('/groups', response_model=UserGroups)
+async def list_groups(principal: SessionPrincipal) -> UserGroups:
+    """The groups the signed-in person made, each with its people. No route lists another person's groups."""
+    found = await groups.list_groups(_user_key(principal))
+    return UserGroups(groups=[_group(view) for view in found])
+
+
+@router.post('/groups', response_model=UserGroup, status_code=201)
+async def create_group(body: GroupCreate, principal: SessionPrincipal) -> UserGroup:
+    """Make a group and put people in it (active people only, by public id)."""
+    try:
+        return _group(await groups.create_group(_user_key(principal), body.name, body.user_ids))
+    except groups.GroupRequestError as exc:
+        raise _refused(exc) from exc
+
+
+@router.patch('/groups/{group_id}', response_model=UserGroup)
+async def rename_group(
+    group_id: uuid.UUID, body: GroupEdit, principal: SessionPrincipal
+) -> UserGroup:
+    """Rename a group of the person's (404 for any other)."""
+    try:
+        return _group(await groups.rename_group(_user_key(principal), group_id, body.name))
+    except groups.GroupRequestError as exc:
+        raise _refused(exc) from exc
+
+
+@router.delete('/groups/{group_id}', status_code=204)
+async def delete_group(group_id: uuid.UUID, principal: SessionPrincipal) -> Response:
+    """Delete a group; the albums shared with it are no longer shared with its people at their next request."""
+    try:
+        await groups.delete_group(_user_key(principal), group_id)
+    except groups.GroupRequestError as exc:
+        raise _refused(exc) from exc
+    return Response(status_code=204)
+
+
+@router.put('/groups/{group_id}/members', response_model=UserGroup)
+async def set_group_members(
+    group_id: uuid.UUID, body: GroupMembers, principal: SessionPrincipal
+) -> UserGroup:
+    """Make the group's people exactly this list. A person added later sees every album shared with the
+    group at the next request."""
+    try:
+        return _group(await groups.set_members(_user_key(principal), group_id, body.user_ids))
+    except groups.GroupRequestError as exc:
+        raise _refused(exc) from exc
+
+
+@router.get('/people', response_model=UserPicks)
+async def find_people(
+    request: Request,
+    principal: SessionPrincipal,
+    q: Annotated[str, Query(max_length=PEOPLE_QUERY_MAX)],
+) -> UserPicks:
+    """Active people whose display name starts with ``q`` (two characters or more; at most 20; a masked
+    address beside each name, never a full one). Limited per person."""
+    await rate_limits.count(
+        'people_search_person', str(_user_key(principal)), context=request_context(request)
+    )
+    try:
+        found = await directory.search(q)
+    except directory.PeopleRequestError as exc:
+        raise _refused(exc) from exc
+    return UserPicks(picks=[_pick(pick) for pick in found])
 
 
 @server_router.get('/remote_access', response_model=RemoteAccess)

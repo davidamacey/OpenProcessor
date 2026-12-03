@@ -107,3 +107,26 @@ def expiry_label(days: int) -> str:
     if days == 365:
         return '1 year'
     return f'{days} days'
+
+
+# --- user groups and the people directory (lane L-UG) --------------------------------------------------
+
+MAX_GROUPS_PER_PERSON: Final = 100
+"""Groups one person may make: the list is served whole (one page of the wire), each with its members."""
+PEOPLE_QUERY_MIN: Final = 2
+"""Characters of a name the people search needs, so it never serves the whole list."""
+PEOPLE_QUERY_MAX: Final = 80
+PEOPLE_FOUND_MAX: Final = 20
+"""People one search answers (``UserPicks`` holds at most this many)."""
+
+GROUP_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'group_not_found': 'That group does not exist, or it is not yours.',
+    'group_name_taken': 'You already have a group with that name. Choose another name.',
+    'group_full': 'A group holds at most {members} people. Remove someone before adding another.',
+    'too_many_groups': 'You already have {groups} groups, the most allowed. Delete one you no longer use first.',
+    'unknown_member': 'One of those people is not on this server or cannot be added.',
+    'query_too_short': 'Type at least two letters of a name.',
+}
+"""The sentence of each way a request about groups or the people search is refused
+(``src.services.sharing.groups``, ``src.services.sharing.directory``); ``{members}`` and ``{groups}`` are
+filled with the limits by the route."""

@@ -2444,3 +2444,16 @@ stack (refused while the API answers); `backup restore --offline --fresh` rebuil
 stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
 and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
 (back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).
+
+## Groups of people, for sharing
+
+A group is a named list of people with an account on this server ("Family"), kept in your account settings. You make it,
+rename it, put people in it and take them out, and delete it; nobody else sees it, and a person in a group sees it only
+through the albums shared with it. Share an album with the group and everyone in it gets the role you chose, at their next
+request: a person you add later sees the album, a person you remove loses it, and deleting the group ends every share made
+through it. A group holds up to 200 people, you can have up to 100 groups, and two of your groups cannot have the same name
+(capital letters do not count). Only people whose account is active can be added.
+
+To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
+with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
+a full address and never lists everyone. It is limited to 60 searches a minute per person.

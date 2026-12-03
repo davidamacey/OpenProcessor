@@ -20,3 +20,12 @@ def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
     from _exclusion_worlds import make_world
 
     return make_world(pg)
+
+
+@pytest.fixture
+def super_conn(pg: Any):
+    """A superuser connection past row security, for the rows a test arranges and the rows it checks."""
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        yield conn

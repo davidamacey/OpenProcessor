@@ -678,12 +678,6 @@ const PENDING_ROUTES: Array<{
   { route: 'POST /library/people/*/links/*/refuse', lane: 'L-SP', chapter: 15 },
   { route: 'DELETE /library/people/*/links/*', lane: 'L-SP', chapter: 15 },
   { route: 'PUT /library/people/*/share_optout', lane: 'L-SP', chapter: 15 },
-  { route: 'GET /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'POST /account/groups', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'PATCH /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'DELETE /account/groups/*', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'PUT /account/groups/*/members', lane: 'L-UG', chapter: 15, scope: 'global' },
-  { route: 'GET /account/people', lane: 'L-UG', chapter: 15, scope: 'global' },
   { route: 'GET /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
   { route: 'PUT /account/notifications', lane: 'L-EM', chapter: 15, scope: 'global' },
   {

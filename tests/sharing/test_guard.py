@@ -368,14 +368,6 @@ def served(served_real: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(guard, 'shared_eligibility', _probe)
 
 
-@pytest.fixture
-def super_conn(pg: Any):
-    import psycopg
-
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        yield conn
-
-
 async def _outcome(binding: Any) -> Any:
     try:
         async with binding as scope:

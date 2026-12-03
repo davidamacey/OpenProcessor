@@ -26,7 +26,7 @@ from _plan_seed import analyse
 from _sharing_rows import Library, grant, group, group_member, library, link, link_session, partner
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import share_directory as directory
+from src.db.repos import people_directory, share_directory as directory, user_groups
 
 
 pytestmark = [pytest.mark.db]
@@ -279,7 +279,9 @@ def test_s21_each_share_binding_reads_keys_and_indexes_only(world, form: str) ->
 def _system_plan(world: dict[str, Any], statement: Any) -> str:
     """The plan of a repository statement as the application runs it: compiled for psycopg, the system actor in
     a deployment transaction (the credentials module's)."""
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    compiled = statement.compile(
+        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
+    )
     rows = app_explain(world['conn'], 'EXPLAIN ' + str(compiled), dict(compiled.params))
     return '\n'.join(r[0] for r in rows.fetchall())
 
@@ -319,3 +321,46 @@ def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world)
     partner_plan = _system_plan(world, directory.partner_by_id_stmt(world['lib'].project))
     assert 'uq_partner_shares_partner_id' in partner_plan, partner_plan
     _no_scan(album + partner_plan, 'album_shares', 'partner_shares', 'projects')
+
+
+def _person_plan(world: dict[str, Any], statement: Any, actor: int) -> str:
+    """The plan of a repository statement under the person's own actor in a deployment transaction (the groups
+    service's)."""
+    compiled = statement.compile(
+        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
+    )
+    rows = app_explain(
+        world['conn'], 'EXPLAIN ' + str(compiled), dict(compiled.params), actor=actor
+    )
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def test_s19_a_persons_groups_their_members_and_their_memberships_read_indexes(world) -> None:
+    """The members' policy (``_OF_GROUP_OWNER``) asks ``user_groups`` for the groups of the person; at the five
+    thousand groups of one neighbour this fixture holds, the planner hashes them with one sequential scan of
+    that small table, which a spread of owners (one group each, as a server has) does not do. So the scan checks
+    below name the tables this lane's statements read."""
+    owner = world['lib'].owner
+    owned = _person_plan(world, user_groups.owned_groups_stmt(owner), owner)
+    assert 'ix_user_groups_owner' in owned, owned
+    members = _person_plan(world, user_groups.members_of_groups_stmt([1, 2, 3]), owner)
+    assert 'pk_user_group_members' in members, members
+    belongs = _person_plan(world, user_groups.groups_of_stmt(world['alice']), world['alice'])
+    assert 'ix_user_group_members_user' in belongs, belongs
+    _no_scan(owned, 'user_groups')
+    _no_scan(members + belongs, 'user_group_members')
+
+
+def test_s19_the_people_directory_reads_by_key_and_public_id_and_stops_at_its_limit(world) -> None:
+    """No index of the schema leads with the display name, so the search reads the active rows of ``users`` and
+    stops at its limit: it is bounded, but it is a scan, and an index on the lower-cased name (with
+    ``text_pattern_ops``, active rows only) is owed to the schema lane (the lane's report)."""
+    import uuid
+
+    by_key = _system_plan(world, people_directory.people_of_stmt([world['alice'], world['friend']]))
+    assert 'users_pkey' in by_key or 'pk_users' in by_key, by_key
+    by_id = _system_plan(world, people_directory.active_by_public_id_stmt([uuid.uuid4()]))
+    assert 'users_id_key' in by_id or 'uq_users_id' in by_id, by_id
+    _no_scan(by_key + by_id, 'users')
+    search = _system_plan(world, people_directory.search_active_stmt('al', 20))
+    assert search.startswith('Limit'), search

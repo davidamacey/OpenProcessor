@@ -84,6 +84,12 @@ _USER = {
     ),
     **_routes('user', 'PATCH', PROJECT_PREFIX),
     **_routes('user', 'DELETE', PROJECT_PREFIX),
+    # chapter 15's user groups and people directory (lane L-UG); a key is refused under /curation/account/
+    **_routes('user', 'GET', '/curation/account/groups', '/curation/account/people'),
+    **_routes('user', 'POST', '/curation/account/groups'),
+    **_routes('user', 'PATCH', '/curation/account/groups/{group_id}'),
+    **_routes('user', 'DELETE', '/curation/account/groups/{group_id}'),
+    **_routes('user', 'PUT', '/curation/account/groups/{group_id}/members'),
 }
 
 _ADMIN = {

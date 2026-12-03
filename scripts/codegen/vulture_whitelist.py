@@ -386,11 +386,6 @@ _.SharedPhotos  # src/schemas/curation/sharing_reads.py: wire model of a chapter
 _.CommentCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.LikeCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.ShareActivity  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
-_.GroupCreate  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupEdit  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.GroupMembers  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserGroups  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
-_.UserPicks  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-UG (chapter 15); entry removed by that lane
 _.GuestName  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
 _.LinkEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-SL (chapter 15); entry removed by that lane
@@ -456,3 +451,4 @@ _.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change 
 _.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
 _.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
 _.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane
+_.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane
