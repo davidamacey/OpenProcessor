@@ -1,0 +1,2 @@
+# Lane c12-vis: a calendar label is never cut with an ellipsis.
+tests/domain/test_print_calendar.py::test_a_mark_is_shortened_to_the_max_chars_of_its_box	gone: a mark is no longer cut with an ellipsis at max_chars; tests/domain/test_print_calendar.py::test_a_label_that_fits_no_form_is_cut_without_an_ellipsis_and_warned pins the last resort (words off the end, a warning) and test_a_long_label_is_wrapped_and_never_cut_with_an_ellipsis_or_set_too_small the normal case
