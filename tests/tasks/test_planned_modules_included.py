@@ -29,6 +29,7 @@ TASK_FAMILIES = (
     'beat_schedule',
     'library_video',
     'library_video_analyse',
+    'library_video_tracks',
     'library_people',
     'library_scan',
     'library_erasure',
