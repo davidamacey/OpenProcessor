@@ -34,7 +34,7 @@ from src.clients.opentranscribe import (
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
-from src.db.repos import video_transcripts as repo
+from src.db.repos import video_captions as captions_repo, video_transcripts as repo
 from src.db.repos.analysers import get_or_create_analyser
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
@@ -55,7 +55,7 @@ from src.domain.video_transcript import (
 )
 from src.domain.webvtt import CaptionRefusedError
 from src.services.jobs.bound import bound_job_project
-from src.services.library.video import ffmpeg, job_common, transcript_link
+from src.services.library.video import captions, ffmpeg, job_common, transcript_link
 
 
 if TYPE_CHECKING:
@@ -76,7 +76,6 @@ EXTRACT_TIMEOUT_S: Final = 480
 """The soft limit of the kind is 600 s; what is left after the child is the upload's own."""
 AUDIO_FOLDER: Final = 'transcript'
 AUDIO_NAME: Final = 'audio.m4a'
-CAPTIONS_FOLDER: Final = 'captions'
 
 
 def audio_argv(container: str | None, audio_codec: str | None, src: Path, dst: Path) -> list[str]:
@@ -112,12 +111,6 @@ def file_hash_of(project_id: uuid.UUID, image_id: uuid.UUID) -> str:
     return hashlib.sha256(project_id.bytes + image_id.bytes).hexdigest()
 
 
-def captions_key(project_key: int, image_id: uuid.UUID, caption_key: int) -> str:
-    """The store key of a track's WebVTT: ``derived/video/<image id>/captions/<caption key>.vtt``."""
-    folder = video_keys.video_folder(project_key, image_id)
-    return f'{folder}/{CAPTIONS_FOLDER}/{caption_key}.vtt'
-
-
 class Db(Protocol):
     """The statements of one video of the bound project, each in its own short transaction."""
 
@@ -132,8 +125,8 @@ class Db(Protocol):
     async def set_ledger(self, photo_key: int, state: str, reason: str | None) -> None: ...
 
     async def begin_send(self, video: repo.VideoRow, file_id: str, reason: str) -> None:
-        """Replace the video's ``speech`` row by one for ``file_id`` and set the ledger to ``pending``/``reason``,
-        in one transaction."""
+        """Write the video's ``speech`` row for ``file_id`` with no cue, and set the ledger to
+        ``pending``/``reason``, in one transaction."""
 
     async def store_track(
         self,
@@ -143,7 +136,8 @@ class Db(Protocol):
         cues: tuple[Cue, ...],
         language: str | None,
     ) -> None:
-        """Write the track's file (when it has cues), replace its cues and set the ledger ``done``."""
+        """Write the track's file (when it has cues), then its row and cues and the ledger ``done``, then remove
+        the file the row held before when it is no longer the row's."""
 
 
 class Link(Protocol):
@@ -362,23 +356,56 @@ class _Db:
                 session, self._project, photo_key, await self._analyser(session), state, reason
             )
 
-    async def begin_send(self, video: repo.VideoRow, file_id: str, reason: str) -> None:
-        label = 'Transcript'
+    def _key(self, image_id: uuid.UUID, language: str | None) -> str:
+        return captions.vtt_key(
+            self._project_key, image_id, captions.caption_wire_id(image_id, 'speech', language)
+        )
+
+    async def _write(
+        self,
+        video: repo.VideoRow,
+        file_id: str,
+        language: str | None,
+        cues: tuple[Cue, ...],
+        ledger: tuple[str, str | None],
+    ) -> str | None:
+        """The row of the track and the ledger in one transaction; the key of the file the row held before and
+        that is no longer served from (to be removed after the commit), else ``None``."""
+        key = self._key(video.image_id, language)
         async with self._ctx.session() as session:
-            caption_key = await repo.replace_speech_row(
-                session, self._project, video.photo_key, label, file_id
+            tracks = await captions_repo.tracks_of(
+                session, self._project, video.photo_key, min_cues=0
             )
-            await repo.set_vtt_key(
-                session, caption_key, captions_key(self._project_key, video.image_id, caption_key)
+            before = next((t for t in tracks if t.source == 'speech'), None)
+            await captions_repo.write_track(
+                session,
+                self._project,
+                video.photo_key,
+                existing=before,
+                source='speech',
+                language=language,
+                label=captions.track_label('speech', language),
+                vtt_key=key,
+                cues=cues,
+                external_ref=file_id,
             )
+            state, reason = ledger
             await repo.set_ledger(
                 session,
                 self._project,
                 video.photo_key,
                 await self._analyser(session),
-                'pending',
+                state,
                 reason,
             )
+        if before is not None and before.cue_count > 0 and (not cues or before.vtt_key != key):
+            return before.vtt_key
+        return None
+
+    async def begin_send(self, video: repo.VideoRow, file_id: str, reason: str) -> None:
+        stale = await self._write(video, file_id, None, (), ('pending', reason))
+        if stale is not None:
+            await asyncio.to_thread(self._store.delete_prefix, stale)
 
     async def store_track(
         self,
@@ -389,25 +416,12 @@ class _Db:
         language: str | None,
     ) -> None:
         if cues:
-            key = captions_key(self._project_key, video.image_id, speech.caption_key)
-            await asyncio.to_thread(self._store.write_atomic, key, vtt.encode())
-        rows = repo.CueRows(
-            list(range(len(cues))),
-            [c.start_ms / 1000 for c in cues],
-            [c.end_ms / 1000 for c in cues],
-            [c.text for c in cues],
-            [c.speaker for c in cues],
-        )
-        async with self._ctx.session() as session:
-            await repo.replace_cues(session, self._project, speech.caption_key, rows, language)
-            await repo.set_ledger(
-                session,
-                self._project,
-                video.photo_key,
-                await self._analyser(session),
-                'done',
-                None,
+            await asyncio.to_thread(
+                self._store.write_atomic, self._key(video.image_id, language), vtt.encode()
             )
+        stale = await self._write(video, speech.external_ref, language, cues, ('done', None))
+        if stale is not None:
+            await asyncio.to_thread(self._store.delete_prefix, stale)
 
 
 class _Media:
