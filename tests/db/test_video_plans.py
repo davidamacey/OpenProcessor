@@ -809,9 +809,12 @@ def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_pr
     assert 'Seq Scan on photo_files' not in found, found
 
 
-def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(world) -> None:
-    """V27: the moments of an object search: ``project_id``, the class names and the keys by
-    ``ix_video_object_tracks_class``, never a scan of the tracks."""
+def test_v27_the_spans_of_named_classes_over_a_key_set_are_read_by_index(world) -> None:
+    """V27: the moments of an object search: the tracks of a given set of videos (a page, at most ``SPANS_MAX``
+    keys), under the project and the class names. The planner probes ``pk_video_object_tracks`` once per key
+    (a few tracks each) and filters the class: the work follows the key set, where the class index
+    (``ix_video_object_tracks_class``) would walk every video of the class in the project to find those keys.
+    Either is an index-led read; a scan of the tracks is not."""
     from src.db.repos import video_object_reads as reads
 
     conn, params = world
@@ -822,9 +825,9 @@ def test_v27_the_spans_of_named_classes_over_a_key_set_walk_the_class_index(worl
         'keys': params['videos'],
         'cap': reads.SPANS_MAX,
     }
-    assert_plan(
-        conn, bound, named(reads.SPANS_SQL), 'video_object_tracks', 'ix_video_object_tracks_class'
-    )
+    found = explain(conn, named(reads.SPANS_SQL), bound, project=params['p'])
+    _reads_tracks_by_index(found)
+    assert 'photo_key = ANY' in found or 'ix_video_object_tracks_class' in found, found
 
 
 def test_v28_the_tracks_of_a_video_page_are_read_by_the_primary_key(world) -> None:
