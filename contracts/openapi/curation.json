@@ -42578,6 +42578,162 @@
         "title": "NotCoveredClass",
         "type": "object"
       },
+      "NotificationChange": {
+        "additionalProperties": false,
+        "description": "One kind of email switched on or off.",
+        "examples": [
+          {
+            "email": false,
+            "kind": "album_shared"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "email"
+        ],
+        "title": "NotificationChange",
+        "type": "object"
+      },
+      "NotificationPref": {
+        "additionalProperties": false,
+        "description": "One kind of email and whether the signed-in person gets it.",
+        "examples": [
+          {
+            "email": true,
+            "help": "One email each time someone shares an album with you.",
+            "kind": "album_shared",
+            "label": "When an album is shared with me"
+          }
+        ],
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "boolean"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "help",
+          "email"
+        ],
+        "title": "NotificationPref",
+        "type": "object"
+      },
+      "NotificationPrefs": {
+        "additionalProperties": false,
+        "description": "``GET {U}/notifications``.",
+        "examples": [
+          {
+            "mail_configured": true,
+            "prefs": [
+              {
+                "email": true,
+                "help": "One email each time someone shares an album with you.",
+                "kind": "album_shared",
+                "label": "When an album is shared with me"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "mail_configured": {
+            "description": "False until the server has a mail account.",
+            "title": "Mail Configured",
+            "type": "boolean"
+          },
+          "prefs": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationPref"
+            },
+            "title": "Prefs",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: says that no email is sent until a mail account is set.",
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "prefs",
+          "mail_configured",
+          "sentence"
+        ],
+        "title": "NotificationPrefs",
+        "type": "object"
+      },
+      "NotificationPrefsPut": {
+        "additionalProperties": false,
+        "description": "``PUT {U}/notifications``: the kinds to change; a kind not named stays as it is.",
+        "examples": [
+          {
+            "changes": [
+              {
+                "email": false,
+                "kind": "album_shared"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationChange"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "NotificationPrefsPut",
+        "type": "object"
+      },
       "OAuthStart": {
         "additionalProperties": false,
         "examples": [
@@ -75340,6 +75496,44 @@
         "title": "UnmappedModelClass",
         "type": "object"
       },
+      "UnsubscribeView": {
+        "additionalProperties": false,
+        "description": "``GET /curation/notifications/unsubscribe/{token}``: what the confirmation page asks.",
+        "examples": [
+          {
+            "kind": "photos_added",
+            "label": "When photos are added to an album shared with me",
+            "sentence": "Stop emails about photos added to shared albums?"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "album_shared",
+              "photos_added",
+              "comment_added",
+              "partner_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "sentence"
+        ],
+        "title": "UnsubscribeView",
+        "type": "object"
+      },
       "UsageView": {
         "additionalProperties": false,
         "description": "``GET /account/usage``.",
@@ -80780,6 +80974,68 @@
         ]
       }
     },
+    "/curation/account/notifications": {
+      "get": {
+        "description": "Every kind of email with the person's choice (all on until turned off) and whether the server can send.",
+        "operationId": "get_notifications_curation_account_notifications_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Which emails the signed-in person gets",
+        "tags": [
+          "Sharing: account"
+        ]
+      },
+      "put": {
+        "description": "Set the kinds named; a kind not named stays as it is.",
+        "operationId": "put_notifications_curation_account_notifications_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPrefsPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn kinds of email on or off",
+        "tags": [
+          "Sharing: account"
+        ]
+      }
+    },
     "/curation/account/passkeys": {
       "get": {
         "description": "The person's passkeys, oldest first.",
@@ -84287,6 +84543,88 @@
         "summary": "Maintenance State",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/curation/notifications/unsubscribe/{token}": {
+      "get": {
+        "description": "The confirmation page's data: the kind the token belongs to. An unknown token is the one 404.",
+        "operationId": "get_unsubscribe_curation_notifications_unsubscribe__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnsubscribeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What an unsubscribe link switches off",
+        "tags": [
+          "Sharing: email"
+        ]
+      },
+      "post": {
+        "description": "The one-click unsubscribe of RFC 8058 (form body ``List-Unsubscribe=One-Click``, no cookie read). It never\nredirects, and a token nobody holds answers exactly as a known one does.",
+        "operationId": "post_unsubscribe_curation_notifications_unsubscribe__token__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch a kind of email off",
+        "tags": [
+          "Sharing: email"
         ]
       }
     },

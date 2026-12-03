@@ -196,6 +196,9 @@ _SESSION = {
     **_routes('session', 'GET', '/curation/account/passkeys'),
     **_routes('session', 'PATCH', '/curation/account/passkeys/{passkey_id}'),
     **_routes('session', 'DELETE', '/curation/account/passkeys/{passkey_id}'),
+    # chapter 15's email choices (lane L-EM)
+    **_routes('session', 'GET', '/curation/account/notifications'),
+    **_routes('session', 'PUT', '/curation/account/notifications'),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
