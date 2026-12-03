@@ -19,11 +19,13 @@ from __future__ import annotations
 import contextlib
 import functools
 import importlib
+import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 
@@ -65,9 +67,44 @@ def credentials() -> tuple[str, str] | None:
     return live_auth.basic_auth()  # type: ignore[no-any-return]
 
 
+PHOTO_ROUTE = '/p/[project]/library/photo/[photoId]'
+MIDDLE_PHOTO_ROUTE = f'{PHOTO_ROUTE} middle'
+MIDDLE_PHOTO_READ = 25  # photos of the newest month read to find one with a photo each side
+
+
+def middle_photo_route(routes: list[Any], api: Callable[[str], Any]) -> Any | None:
+    """The viewer opened on a photo in the middle of the newest month, so Previous and Next are
+    both on: the first photo (the route table's) has no Previous. None when the photo route has no
+    address; an unresolved, non-required route (a note) when the month holds under three photos."""
+    first = next((r for r in routes if r.pattern == PHOTO_ROUTE and r.resolved), None)
+    if first is None:
+        return None
+    prefix = next(
+        p['prefix']
+        for p in api(f'{API_PREFIX}/projects?limit=200')['projects']
+        if p['slug'] == first.project
+    )
+    buckets = api(f'{prefix}/library/timeline/buckets?granularity=month').get('buckets') or []
+    month = next((b['key'] for b in buckets if b.get('count', 0) > 0), None)
+    photos = []
+    if month is not None:
+        sub = f'/library/timeline/photos?bucket={quote(str(month), safe="")}&limit={MIDDLE_PHOTO_READ}'
+        photos = api(f'{prefix}{sub}').get('photos') or []
+    if len(photos) < 3:
+        reason = 'the newest month holds fewer than three photos, so none has both neighbours'
+        return live_routes.LiveRoute(MIDDLE_PHOTO_ROUTE, None, False, reason, '', first.project)
+    image_id = quote(str(photos[len(photos) // 2]['image_id']), safe='')
+    path = f'/p/{first.project}/library/photo/{image_id}'
+    return live_routes.LiveRoute(MIDDLE_PHOTO_ROUTE, path, project=first.project)
+
+
 def resolve(app_url: str) -> list[Any]:
-    """Every route of the app against the deployment at `app_url`."""
-    return live_routes.resolve_live(app_url)  # type: ignore[no-any-return]
+    """Every route of the app against the deployment at `app_url`, and the viewer's middle photo."""
+    routes: list[Any] = live_routes.resolve_live(app_url)
+    middle = middle_photo_route(
+        routes, lambda path: live_routes.http_get_json(app_url, path, dict(os.environ))
+    )
+    return routes if middle is None else [*routes, middle]
 
 
 def failures_of(routes: list[Any]) -> list[str]:
