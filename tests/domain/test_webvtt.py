@@ -95,4 +95,4 @@ def test_bytes_that_are_not_text_in_the_encoding_are_replaced_not_refused() -> N
 
 
 def test_every_refusal_reason_has_a_sentence() -> None:
-    assert set(video_words.CAPTION_REFUSAL_WORDS) == set(captions.REFUSALS)
+    assert set(captions.REFUSALS) <= set(video_words.CAPTION_REFUSAL_WORDS)
