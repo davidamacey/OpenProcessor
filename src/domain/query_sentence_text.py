@@ -151,6 +151,16 @@ def typed(tokens: Sequence[Token]) -> str:
     return join_words(t.typed for _, t in first_of_word(tokens))
 
 
+def without_little_words(text: str, words: Words) -> str:
+    """``text`` as typed minus its bare little words (``at``, ``the``), as the words left beside chips
+    lose theirs. A sentence with a quote keeps every word (a phrase is the person's own search syntax),
+    and one made of little words alone stays whole."""
+    if '"' in text:
+        return text.strip()
+    kept = [w for w in text.split() if w.casefold() not in words.little]
+    return ' '.join(kept) or text.strip()
+
+
 def shipped_languages() -> tuple[str, ...]:
     """The codes of the words files other than English, sorted: the languages a search understands
     besides English."""

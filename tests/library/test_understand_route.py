@@ -91,7 +91,7 @@ def _answer(sentence: str, *, drop: tuple[str, ...] = (), pick: tuple[str, ...] 
     names['person']['paris'] = [_read('person', 'p-paris', 'Paris', 500, person=['p-paris'])]
     ctx = qs.Context(TODAY, qs.load_words('en'), first_year=1998)
     parsed = qs.parse(sentence, qs.Vocabulary(names), ctx, drop=drop, pick=pick)
-    return understand._answer(sentence, parsed, WORDS_EN, dropped=bool(drop))
+    return understand._answer(sentence, parsed, WORDS_EN, ctx.words, dropped=bool(drop))
 
 
 WORDS_EN = understand._served('en')
@@ -135,6 +135,18 @@ def test_nothing_matched_is_the_sentence_as_typed_with_the_served_note() -> None
     assert (answer.unsure, answer.words) == (True, 'a "red door" in the dusk')
     assert answer.note == WORDS_EN['unsure_note']
     assert answer.filter == LibraryFilter()
+
+
+def test_nothing_matched_drops_the_little_words_and_keeps_the_rest_as_typed() -> None:
+    # the live sets: "dancing at Mollerhof" and "a red kettle on the table" are searched without
+    # "at", "a", "on", "the", as they are when a chip was found
+    assert _answer('dancing at Mollerhof').words == 'dancing Mollerhof'
+    assert _answer('a red kettle on the table').words == 'red kettle table'
+    assert _answer('dancing at Mollerhof').unsure is True
+    # the syntax of the search (a phrase in quotes) is the person's, and the sentence of little words
+    # alone is never emptied
+    assert _answer('a "red door" in the dusk').words == 'a "red door" in the dusk'
+    assert _answer('in the').words == 'in the'
 
 
 def test_taking_every_chip_out_is_not_unsure() -> None:

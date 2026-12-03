@@ -53,6 +53,7 @@ from src.domain.query_sentence_text import (
     singular,
     split,
     typed,
+    without_little_words,
 )
 
 
@@ -93,6 +94,7 @@ __all__ = [
     'shipped_languages',
     'split',
     'warm_dates',
+    'without_little_words',
 ]
 
 

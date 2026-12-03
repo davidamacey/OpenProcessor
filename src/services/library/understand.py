@@ -235,11 +235,16 @@ def _wire_chip(chip: qs.ParsedChip, served: Mapping[str, Any]) -> QueryChip:
 
 
 def _answer(
-    sentence: str, parsed: qs.Parsed, served: Mapping[str, Any], *, dropped: bool
+    sentence: str,
+    parsed: qs.Parsed,
+    served: Mapping[str, Any],
+    language: qs.Words,
+    *,
+    dropped: bool,
 ) -> Understood:
     chips = [_wire_chip(c, served) for c in parsed.chips]
     unsure = not chips and not dropped
-    words = sentence.strip() if unsure else qs.join_words(parsed.words)
+    words = qs.without_little_words(sentence, language) if unsure else qs.join_words(parsed.words)
     return Understood(
         sentence=sentence,
         chips=chips,
@@ -307,4 +312,4 @@ async def _understand(
     kept = [p for p in pairs if p not in unseen]
     vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named)
     parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
-    return _answer(q.q, parsed, served, dropped=bool(q.drop))
+    return _answer(q.q, parsed, served, ctx.words, dropped=bool(q.drop))
