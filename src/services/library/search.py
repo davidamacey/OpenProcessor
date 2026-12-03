@@ -39,6 +39,7 @@ from src.db.repos import (
     library_memory_views as memory_views,
     library_search_reads as reads,
     library_smart_albums as smart_album_repo,
+    library_video_reads,
     meaning_reads,
     vector_search,
 )
@@ -53,8 +54,14 @@ from src.domain.list_totals import Total
 from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
+from src.domain.video_words import MOMENTS_NONE_WORDS
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
-from src.schemas.curation.library_organise import DEFAULT_PAGE, LibraryFilter, PhotoNeighbours
+from src.schemas.curation.library_organise import (
+    DEFAULT_PAGE,
+    LibraryFilter,
+    PhotoNeighbours,
+    SearchTerms,
+)
 from src.schemas.curation.library_search import (
     LibrarySearch,
     SearchQuery,
@@ -63,12 +70,13 @@ from src.schemas.curation.library_search import (
     SuggestItem,
 )
 from src.schemas.curation.library_today import CollectionHit
+from src.schemas.curation.library_video_analysis import VideoMoments
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import event_lists, query, settings, timeline
-from src.services.library.exclusion_filters import view_filter
+from src.services.library.exclusion_filters import view_filter, visible_photo_keys
 from src.services.library.meanings import document
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.people.listing import person_wire
@@ -87,7 +95,7 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import FilterScope
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
-    from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile, SearchTerms
+    from src.schemas.curation.library_organise import NeighboursQuery, PhotoTile
     from src.schemas.curation.library_search import SuggestQuery
     from src.services.curation.semantic_search_run import QueryVector
 
@@ -431,6 +439,44 @@ async def search_library(
     opened, note = await open_saved(session, project_id, q)
     found, said = await _search(session, project_id, opened, encoder)
     return _echoed(found, note, said)
+
+
+async def video_moments(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_id: uuid.UUID,
+    words: str,
+    encoder: TextEncoder,
+) -> VideoMoments | None:
+    """Every span of the video ``image_id`` that the search of ``words`` matches: the same text tower, floors
+    and arms as :func:`search_library`, restricted to one video. ``None`` when the library holds no such video
+    for the person: it is in the trash, in the locked folder, or left out by a hide-level rule (404).
+
+    Raises 400 (``ValueError``) for empty words."""
+    typed = _words_of(words)
+    if typed is None:
+        msg = 'give the words to find'
+        raise ValueError(msg)
+    prepared = await _prepare(session, project_id, SearchTerms(q=typed), encoder)
+    async with project_tx(session, project_id):
+        video = await library_video_reads.video_by_image_id(session, project_id, image_id)
+        if video is None or not await visible_photo_keys(session, project_id, [video['photo_key']]):
+            return None
+        found = await moments.moments_in_video(
+            session,
+            project_id,
+            int(video['photo_key']),
+            typed,
+            vector=None if prepared.vector is None else prepared.vector.literal,
+            space=prepared.video_space,
+            floor=above_floor,
+        )
+    return VideoMoments(
+        image_id=str(image_id),
+        q=_echo(typed, prepared.note),
+        moments=[moments.wire(span) for span in found],
+        note='' if found else MOMENTS_NONE_WORDS,
+    )
 
 
 async def preview_saved(

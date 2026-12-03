@@ -10,7 +10,7 @@ Three arms read evidence, each a ranked list of videos (a video's ``photo_key``)
 A video is one entry per arm however many frames matched, so a page boundary never splits a video. Consecutive
 sampled frames that match join into one span (:func:`spans_of_frames`). The search fuses the arms' lists with the
 photo lists (:func:`src.services.library.search.rank`); :func:`pick` keeps, for each video, the span of the arm that
-ranks it best.
+ranks it best. :func:`moments_in_video` lists every span of one video.
 
 The ``object`` moments (class names matched in ``video_object_tracks``) come from the objects
 lane's ``spans_of_classes``, which is not on this line yet, so no arm reads them.
@@ -26,7 +26,7 @@ from src.db.repos import video_moment_reads as reads
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.domain.video_words import MOMENT_WHY_WORDS, format_duration
-from src.schemas.curation.library_video_analysis import VideoMoment
+from src.schemas.curation.library_video_analysis import MAX_SPANS_PER_VIDEO, VideoMoment
 from src.services.vector_index.search import search_space
 
 
@@ -212,3 +212,36 @@ def wire(span: Span) -> VideoMoment:
         why=span.why,
         why_words=MOMENT_WHY_WORDS[span.why],
     )
+
+
+async def moments_in_video(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_key: int,
+    words: str,
+    *,
+    vector: str | None,
+    space: ResolvedSpace | None,
+    floor: Callable[[Sequence[Hit], ResolvedSpace], list[Hit]],
+) -> list[Span]:
+    """Every span of the video ``photo_key`` that matches ``words``: the picture spans (best cosine first),
+    then the text spans, then the caption cues (best words first), at most 200. The caller has checked that the
+    video may be shown."""
+    spans: list[Span] = []
+    if vector is not None and space is not None and space.target is Target.VIDEO_FRAME:
+        only = FilterSql('s.photo_key = :moment_video', {'moment_video': photo_key})
+        found = await search_space(
+            session, project_id, space, vector, only, depth=FRAME_DEPTH, count_missing=False
+        )
+        hits = floor(found.hits, space)
+        at = await reads.frames_by_key(session, project_id, [h.item_key for h in hits])
+        frames = [(at[h.item_key].t_s, h.score) for h in hits if h.item_key in at]
+        spans += sorted(spans_of_frames(frames, 'picture'), key=lambda s: (-s.strength, s.t_s))
+    seen = await reads.frames_with_words(session, project_id, photo_key, words, cap=WORDS_DEPTH)
+    spans += spans_of_frames([(f.t_s, 1.0) for f in seen], 'text')
+    cues = await reads.cues_with_words(session, project_id, photo_key, words, cap=WORDS_DEPTH)
+    spans += sorted(
+        (Span('caption', c.start_s, c.start_s, c.end_s, c.rank) for c in cues),
+        key=lambda s: (-s.strength, s.t_s),
+    )
+    return spans[:MAX_SPANS_PER_VIDEO]

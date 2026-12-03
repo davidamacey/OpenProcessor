@@ -76611,6 +76611,60 @@
         "title": "VideoMoment",
         "type": "object"
       },
+      "VideoMoments": {
+        "additionalProperties": false,
+        "description": "``GET {L}/videos/{image_id}/moments?q=``: the spans of this video the query matches.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "moments": [
+              {
+                "end_s": 42.0,
+                "start_s": 40.0,
+                "t_s": 41.0,
+                "time_words": "0:41",
+                "why": "picture",
+                "why_words": "What is in the picture matches."
+              }
+            ],
+            "note": "",
+            "q": "kids on the beach"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "moments": {
+            "description": "Best first; at most 200.",
+            "items": {
+              "$ref": "#/components/schemas/VideoMoment"
+            },
+            "maxItems": 200,
+            "title": "Moments",
+            "type": "array"
+          },
+          "note": {
+            "description": "The served sentence when there is none; empty otherwise.",
+            "title": "Note",
+            "type": "string"
+          },
+          "q": {
+            "description": "The query as it was understood.",
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "q",
+          "moments",
+          "note"
+        ],
+        "title": "VideoMoments",
+        "type": "object"
+      },
       "VideoObject": {
         "additionalProperties": false,
         "description": "One class of object found in a video; the class is a name, never an index.",
@@ -123247,6 +123301,72 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/moments": {
+      "get": {
+        "description": "Every span of this video the search of `q` matches (the picture, words shown in it, words in its\ncaptions), each with the second to open the player at. 404 for a video this library does not show the\nperson (trash, locked folder, a hide rule).",
+        "operationId": "get_video_moments_curation_projects__project__library_videos__image_id__moments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The words to find.",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "The words to find.",
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoMoments"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Moments",
+        "tags": [
+          "Curation",
+          "Library video analysis"
         ]
       }
     },

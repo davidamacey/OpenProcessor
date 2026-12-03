@@ -10,7 +10,9 @@ Every function takes a session inside ``project_tx``. Three arms find evidence, 
 
 The library-wide arms keep only the videos the library filter keeps (:func:`keeps`: one primary-key probe of
 ``photo_state`` per candidate video, the filter's own conjuncts, so a hidden, trashed or locked video never
-surfaces). The words go through ``websearch_to_tsquery('op_simple', ...)``, the configuration the
+surfaces). The per-video reads (:func:`frames_with_words`, :func:`cues_with_words`) start from the video's key and
+need no definer function: a video's frames are read by ``uq_video_frames_time`` and its cues by
+``uq_video_captions_track``. The words go through ``websearch_to_tsquery('op_simple', ...)``, the configuration the
 indexes are made with (PostgreSQL 18, "Controlling Text Search").
 """
 
@@ -138,5 +140,59 @@ async def cues_matching(
     rows = await session.execute(
         text(cues_matching_sql(where)),
         {**params, 'moment_words': words, 'moment_cap': cap, 'moment_project': project_id},
+    )
+    return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]
+
+
+FRAMES_WITH_WORDS = text(
+    'SELECT DISTINCT f.video_frame_key, f.photo_key, f.t_s FROM video_frames f '  # nosec B608  constant fragments
+    'JOIN text_lines l ON l.video_frame_key = f.video_frame_key '
+    'WHERE f.project_id = :moment_project AND f.photo_key = :moment_video '
+    f"AND to_tsvector('{SEARCH_CONFIG}', l.text) @@ {_QUERY} "
+    'ORDER BY f.t_s LIMIT :moment_cap'
+)
+"""The frames of one video whose read text matches ``:moment_words``, in time order: its frames by
+``uq_video_frames_time``, their lines by ``ix_text_lines_video_frame_key``."""
+
+
+async def frames_with_words(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int, words: str, *, cap: int
+) -> list[FrameAt]:
+    """The frames of the video ``photo_key`` whose read text matches ``words``, in time order."""
+    rows = await session.execute(
+        FRAMES_WITH_WORDS,
+        {
+            'moment_project': project_id,
+            'moment_video': photo_key,
+            'moment_words': words,
+            'moment_cap': cap,
+        },
+    )
+    return [FrameAt(int(r[0]), int(r[1]), float(r[2])) for r in rows]
+
+
+CUES_WITH_WORDS = text(
+    'SELECT cap.photo_key, c.start_s, c.end_s, '  # nosec B608  constant fragments
+    f'ts_rank_cd(c.text_fold, {_QUERY}) AS rank '
+    'FROM video_captions cap JOIN video_caption_text c ON c.caption_key = cap.caption_key '
+    'WHERE cap.project_id = :moment_project AND cap.photo_key = :moment_video '
+    f'AND c.text_fold @@ {_QUERY} ORDER BY c.start_s LIMIT :moment_cap'
+)
+"""The cues of one video's caption tracks that match ``:moment_words``, in time order: the tracks by
+``uq_video_captions_track``, the cues by their primary key."""
+
+
+async def cues_with_words(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int, words: str, *, cap: int
+) -> list[CueAt]:
+    """The caption cues of the video ``photo_key`` that match ``words``, in time order."""
+    rows = await session.execute(
+        CUES_WITH_WORDS,
+        {
+            'moment_project': project_id,
+            'moment_video': photo_key,
+            'moment_words': words,
+            'moment_cap': cap,
+        },
     )
     return [CueAt(int(r[0]), float(r[1]), float(r[2]), float(r[3])) for r in rows]

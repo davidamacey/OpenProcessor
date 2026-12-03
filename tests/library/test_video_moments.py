@@ -17,6 +17,7 @@ from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.domain.video_words import MOMENT_WHY_WORDS
+from src.services.library import search
 from src.services.library.video import moments
 from src.services.library.video.moments import Arm, Span
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 
 PROJECT = uuid.uuid4()
 SESSION: Any = None
+ENCODER: Any = None
 
 
 class _Space:
@@ -252,3 +254,145 @@ def test_the_filter_probe_and_the_statements_read_the_video_by_its_key_under_the
     assert 'public.op_video_cues_matching(' in cues
     assert 's.photo_key = cap.photo_key AND NOT s.locked' in cues
     assert all(':moment_words' in sql and 'OFFSET' not in sql for sql in (frames, cues))
+
+
+@pytest.mark.asyncio
+async def test_the_moments_of_a_video_are_picture_then_text_then_caption_spans(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def search_space(*args: Any, **kwargs: Any) -> _Found:
+        return _Found([_hit(1, 0.4), _hit(2, 0.35)])
+
+    async def frames_by_key(
+        session: Any, project: Any, keys: Sequence[int]
+    ) -> dict[int, reads.FrameAt]:
+        return {1: reads.FrameAt(1, 70, 40.0), 2: reads.FrameAt(2, 70, 41.0)}
+
+    async def frames_with_words(
+        session: Any, project: Any, photo: int, words: str, *, cap: int
+    ) -> list:
+        return [reads.FrameAt(5, photo, 10.0)]
+
+    async def cues_with_words(
+        session: Any, project: Any, photo: int, words: str, *, cap: int
+    ) -> list:
+        return [reads.CueAt(photo, 20.0, 23.0, 0.1), reads.CueAt(photo, 30.0, 33.0, 0.7)]
+
+    monkeypatch.setattr(moments, 'search_space', search_space)
+    monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
+    monkeypatch.setattr(reads, 'frames_with_words', frames_with_words)
+    monkeypatch.setattr(reads, 'cues_with_words', cues_with_words)
+    found = await moments.moments_in_video(
+        SESSION,
+        PROJECT,
+        70,
+        'beach',
+        vector='[0.1]',
+        space=SPACE,
+        floor=_keep_all,
+    )
+    assert [(s.why, s.start_s) for s in found] == [
+        ('picture', 40.0),
+        ('text', 10.0),
+        ('caption', 30.0),
+        ('caption', 20.0),
+    ]
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def _wire_the_route_service(
+    monkeypatch: pytest.MonkeyPatch, *, video: dict | None, shown: list[int]
+) -> None:
+    class _Prepared:
+        vector = None
+        video_space = None
+        note = None
+
+    async def prepare(*args: Any, **kwargs: Any) -> _Prepared:
+        return _Prepared()
+
+    async def video_by_image_id(session: Any, project: Any, image_id: Any) -> dict | None:
+        return video
+
+    async def visible(session: Any, project: Any, keys: Sequence[int]) -> list[int]:
+        return [k for k in keys if k in shown]
+
+    async def frames_with_words(
+        session: Any, project: Any, photo: int, words: str, *, cap: int
+    ) -> list:
+        return [reads.FrameAt(5, photo, 10.0)]
+
+    async def none(*args: Any, **kwargs: Any) -> list:
+        return []
+
+    monkeypatch.setattr(search, '_prepare', prepare)
+    monkeypatch.setattr(search, 'project_tx', lambda *a, **k: _Tx())
+    monkeypatch.setattr(search.library_video_reads, 'video_by_image_id', video_by_image_id)
+    monkeypatch.setattr(search, 'visible_photo_keys', visible)
+    monkeypatch.setattr(reads, 'frames_with_words', frames_with_words)
+    monkeypatch.setattr(reads, 'cues_with_words', none)
+
+
+@pytest.mark.asyncio
+async def test_the_moments_route_service_answers_the_spans_of_a_visible_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire_the_route_service(monkeypatch, video={'photo_key': 70}, shown=[70])
+    image_id = uuid.uuid4()
+    found = await search.video_moments(SESSION, PROJECT, image_id, ' sale ', ENCODER)
+    assert found is not None
+    assert found.image_id == str(image_id)
+    assert [(m.why, m.t_s) for m in found.moments] == [('text', 10.0)]
+    assert found.note == ''
+
+
+@pytest.mark.asyncio
+async def test_a_video_the_view_hides_or_the_locked_folder_holds_has_no_moments_to_show(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire_the_route_service(monkeypatch, video={'photo_key': 70}, shown=[])
+    assert await search.video_moments(SESSION, PROJECT, uuid.uuid4(), 'sale', ENCODER) is None
+    _wire_the_route_service(monkeypatch, video=None, shown=[70])
+    assert await search.video_moments(SESSION, PROJECT, uuid.uuid4(), 'sale', ENCODER) is None
+
+
+@pytest.mark.asyncio
+async def test_a_video_with_no_match_says_so_in_served_words(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire_the_route_service(monkeypatch, video={'photo_key': 70}, shown=[70])
+
+    async def none(*args: Any, **kwargs: Any) -> list:
+        return []
+
+    monkeypatch.setattr(reads, 'frames_with_words', none)
+    found = await search.video_moments(SESSION, PROJECT, uuid.uuid4(), 'sale', ENCODER)
+    assert found is not None
+    assert found.moments == []
+    assert found.note
+
+
+@pytest.mark.asyncio
+async def test_empty_words_are_refused_before_anything_is_read() -> None:
+    with pytest.raises(ValueError, match='words'):
+        await search.video_moments(SESSION, PROJECT, uuid.uuid4(), '   ', ENCODER)
+
+
+def test_the_moments_route_is_registered_with_its_wire_model() -> None:
+    from _route_helpers import api_routes
+
+    from src.main import app
+    from src.schemas.curation.library_video_analysis import VideoMoments
+
+    route = next(
+        r for r in api_routes(app) if r.path.endswith('/library/videos/{image_id}/moments')
+    )
+    assert route.response_model is VideoMoments
+    assert route.methods == {'GET'}
