@@ -1,11 +1,11 @@
 """Phone sync: devices, their checkpoints, the sync marks and their triggers, connect codes, floors.
 
 Revision ID: 0039_phone_sync
-Revises: 0037b_library_video_cutover
+Revises: 0038_sharing
 
 Chapter 16, lane B16. The only migration of the chapter (INTERFACE section 4). Written on the head the lane
-read on ``int/ch16`` (``0032_understanding_indexes``); at the line join it follows chapter 14's
-``0037b_library_video_cutover``, and it moves after chapter 15's ``0038_sharing`` once that revision exists.
+read on ``int/ch16`` (``0032_understanding_indexes``); at the line join it follows chapter 15's ``0038_sharing``
+(which follows chapter 14's ``0037b_library_video_cutover``).
 
 New tables (``schema_0039/tables.py``), each with ``project_id`` and the forced row-level-security policy
 of ``schema_0010``: ``phone_devices``, ``phone_sync_checkpoints``, ``phone_sync_marks``,
@@ -42,7 +42,7 @@ from src.db.migrations.schema_0039 import apply
 
 
 revision = '0039_phone_sync'
-down_revision = '0037b_library_video_cutover'
+down_revision = '0038_sharing'
 branch_labels = None
 depends_on = None
 

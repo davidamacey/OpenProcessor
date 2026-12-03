@@ -157,6 +157,20 @@ CATALOGUE: tuple[Entry, ...] = (
     # n_photos is stale); the documents and their outputs hold no photo key, and the outputs' files are
     # removed by lane L-PX's sweep
     Entry('print_members', 'photo_key', 'cascade', 'photos'),
+    # chapter 15: a photo's place in a link, its comments and likes, and who added it to a shared album; an
+    # erased album or person takes its share (with its grants, links, visitors and activity), a person link of
+    # the recipient and an opt-out with it
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'share_link_photos',
+        'share_activity',
+        'share_contributions',
+    ),
+    Entry('album_shares', 'album_entity_key', 'cascade', 'entities'),
+    Entry('person_links', 'person_entity_key', 'cascade', 'entities'),
+    Entry('person_share_optouts', 'person_entity_key', 'cascade', 'entities'),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes

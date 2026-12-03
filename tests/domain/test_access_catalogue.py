@@ -50,6 +50,19 @@ AUDIT_LIST = [
     'owner_setup',
     'rate_limited',
     'device_forgotten',
+    'share_granted',
+    'share_grant_changed',
+    'share_revoked',
+    'share_left',
+    'share_link_created',
+    'share_link_changed',
+    'share_link_revoked',
+    'share_link_opened',
+    'share_link_password_failed',
+    'partner_added',
+    'partner_revoked',
+    'person_link_accepted',
+    'person_link_removed',
 ]
 
 

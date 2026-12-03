@@ -50,21 +50,7 @@ BEGIN
 END $$
 """
 
-# The rules of INTERFACE section 7. The built-in library (``projects.reserved``) belongs to the install owner,
-# who needs no membership row for it: the row is made with the library at first start, after the first bind.
-BIND_SCOPE_SQL = """
-CREATE FUNCTION op_bind_scope(scope text, pid uuid, actor_kind text, actor_user bigint)
-  RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE
-  bound_user text := '';
-  person record;
-BEGIN
-  IF actor_kind IS DISTINCT FROM 'system' AND (actor_kind IS DISTINCT FROM 'user' OR actor_user IS NULL) THEN
-    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
-  END IF;
-  IF scope IS NULL OR scope NOT IN ('project', 'deployment') THEN
-    RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
-  END IF;
+BIND_USER_BRANCH = """\
   IF actor_kind = 'user' THEN
     SELECT u.is_owner INTO person FROM users u WHERE u.user_key = actor_user AND u.state = 'active';
     IF NOT FOUND THEN
@@ -81,12 +67,31 @@ BEGIN
     END IF;
     bound_user := actor_user::text;
   END IF;
-  PERFORM set_config('op.scope', scope, true),
+"""
+"""The person branch of ``op_bind_scope``: chapter 15's revision (``schema_0038``) builds its own binding from the same text."""
+
+# The rules of INTERFACE section 7. The built-in library (``projects.reserved``) belongs to the install owner,
+# who needs no membership row for it: the row is made with the library at first start, after the first bind.
+_BIND_SCOPE_TEMPLATE = """
+CREATE FUNCTION op_bind_scope(scope text, pid uuid, actor_kind text, actor_user bigint)
+  RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  bound_user text := '';
+  person record;
+BEGIN
+  IF actor_kind IS DISTINCT FROM 'system' AND (actor_kind IS DISTINCT FROM 'user' OR actor_user IS NULL) THEN
+    RAISE EXCEPTION 'actor_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF scope IS NULL OR scope NOT IN ('project', 'deployment') THEN
+    RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+@USER_BRANCH@  PERFORM set_config('op.scope', scope, true),
           set_config('op.project_id', CASE WHEN scope = 'project' THEN coalesce(pid::text, '') ELSE '' END, true),
           set_config('op.actor_kind', actor_kind, true),
           set_config('op.user_key', bound_user, true);
 END $$
 """
+BIND_SCOPE_SQL = _BIND_SCOPE_TEMPLATE.replace('@USER_BRANCH@', BIND_USER_BRANCH)
 
 # The audit log is append only. The one delete path is ``op_audit_prune``, which deletes the rows past the
 # retention. The trigger lets a DELETE through only inside it, and "inside it" is not a setting a caller

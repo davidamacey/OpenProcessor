@@ -211,6 +211,19 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'owner_setup': 'Owner account set up',
     'rate_limited': 'Too many attempts',
     'device_forgotten': 'Phone forgotten',
+    'share_granted': 'Album shared',
+    'share_grant_changed': 'Share changed',
+    'share_revoked': 'Share ended',
+    'share_left': 'Left a shared album',
+    'share_link_created': 'Link made',
+    'share_link_changed': 'Link changed',
+    'share_link_revoked': 'Link stopped',
+    'share_link_opened': 'Link opened',
+    'share_link_password_failed': 'Wrong link password',
+    'partner_added': 'Library shared with a partner',
+    'partner_revoked': 'Partner share ended',
+    'person_link_accepted': 'Person link accepted',
+    'person_link_removed': 'Person link removed',
 }
 
 DEVICE_UNKNOWN: Final[str] = 'Unknown browser'
