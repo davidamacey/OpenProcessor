@@ -152,6 +152,7 @@ def test_a_series_that_repeats_within_a_year_needs_six_occurrences(fake: World) 
     fake.looked[SERIES] = monthly  # six, all in one year
     (made,) = _produce()
     assert len(made.ranges) == 6
+    assert made.facts['years'] == [2024]  # one year, said once in the subtitle
 
 
 def test_only_the_newest_twelve_occurrences_are_read(fake: World) -> None:
