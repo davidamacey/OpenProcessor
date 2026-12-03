@@ -47,7 +47,7 @@ async def _pe_primaries(session: Any, project: uuid.UUID) -> None:
         )
 
 
-async def _ready(session: Any, project: uuid.UUID, target: Target) -> None:
+async def _ready(session: Any, project: uuid.UUID, target: Target, *, switch: bool = False) -> None:
     row = await spaces.register_space(
         session,
         project,
@@ -56,6 +56,7 @@ async def _ready(session: Any, project: uuid.UUID, target: Target) -> None:
         target=target,
         created_by='test',
         ready_engines=ENGINES,
+        switch=switch,
     )
     await spaces.begin_build(
         session, project, target=target, key=row.space_key, prepare=_noop_mapping
@@ -367,12 +368,23 @@ def switching(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _library_ready_to_flip(pg_env: Any) -> tuple[uuid.UUID, str]:
-    """The project and its slug (the bound record names the project by slug)."""
+    """A library on PE (frame, item, box and video-frame spaces, as a created library has) whose
+    MobileCLIP spaces are all ready; the project and its slug (the bound record names it by slug)."""
     project, slug = make_project(pg_env.conninfo('super'))
     async with async_session_factory()() as session:
-        await _pe_primaries(session, project)
-        for target in TARGETS:
-            await _ready(session, project, target)
+        async with project_tx(session, project):
+            version = await session.run_sync(
+                lambda s: repo.get_model_version(s, 'pe_core_l14_336', 1)
+            )
+            assert version is not None
+            await repo.add_spaces(
+                session,
+                spaces.default_space_rows(
+                    project, frame=version, crop=version, created_by='t', video_frames=True
+                ),
+            )
+        for target in switch.TARGETS:
+            await _ready(session, project, target, switch=True)
     return project, slug
 
 
@@ -437,12 +449,12 @@ async def test_a_failure_after_the_flip_leaves_nothing_flipped_and_nothing_queue
     kinds = [k for k in _job_kinds(pg, project) if k != 'library_meanings_build']
     assert kinds == sorted(
         [
-            *['embedding_reindex'] * 3,
+            *['embedding_reindex'] * len(switch.TARGETS),
             *['cluster_run'] * 2,
             *['near_dup_score'] * 2,
         ]
     )
-    assert _clear_runs(pg, project) == 3
+    assert _clear_runs(pg, project) == len(switch.TARGETS)
     queued = {r[0] for r in sql(pg, 'SELECT id FROM jobs WHERE project_id = %s', project)}
     assert {uuid.UUID(j) for j in producer.sent()} == queued, 'every queued job was sent, once'
 
