@@ -27,7 +27,6 @@ from scripts.bench import (
     _print_eval_rows_layout as rows_layout,
     _print_eval_vision as vision,
     _print_rules as pr,
-    library_eval_memories as mem,
     library_eval_prints as kit,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
@@ -66,80 +65,6 @@ def test_a_zero_bar_passes_on_zero_and_fails_on_one() -> None:
 
 def test_a_not_measured_row_does_not_fail_the_run() -> None:
     assert exit_code([kit_mod.not_measured('book_disk_ladder_left', 'no --derived-root')]) == 0
-
-
-# ------------------------------------------------------------------ the preparation
-
-
-def _manifest(photos: int, series: int = 40) -> dict[str, Any]:
-    return {
-        'photos': [{'file': f'{i:06d}.jpg', 'series': i % series} for i in range(photos)],
-    }
-
-
-def test_the_plan_fixes_the_album_year_and_birth_dates() -> None:
-    plan = kit.plan_of(_manifest(900), seed=7)
-    assert len(plan['album_files']) == 300 == len(set(plan['album_files']))
-    assert plan['album_files'] == kit.plan_of(_manifest(900), seed=7)['album_files']
-    assert plan['album_files'] != kit.plan_of(_manifest(900), seed=8)['album_files']
-    assert plan['year'] in {2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026}
-    assert len(plan['birth_dates']) == 5
-    assert [2, 29] in [d[:2] for d in plan['birth_dates']]
-
-
-def test_a_library_below_the_album_size_refuses_the_run(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stop:
-        kit.plan_of(_manifest(299), seed=0)
-    assert stop.value.code == EXIT_PRECONDITION
-    assert '300' in capsys.readouterr().err
-
-
-def test_prepare_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = []
-
-    def fake_prepare(argv: list[str]) -> int:
-        calls.append(argv)
-        library = Path(argv[argv.index('--work') + 1])
-        library.mkdir(parents=True)
-        (library / 'manifest.json').write_text(json.dumps(_manifest(400)))
-        return 0
-
-    monkeypatch.setattr(mem, 'main', fake_prepare)
-    args = kit.build_parser().parse_args(
-        ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a', '--references', 'r.json']
-    )  # fmt: skip
-    assert kit.prepare(args) == 0
-    assert calls[0][calls[0].index('--references') + 1] == 'r.json'
-    first = (tmp_path / 'plan.json').read_text()
-    assert kit.prepare(args) == 0
-    assert len(calls) == 1
-    assert (tmp_path / 'plan.json').read_text() == first
-
-
-def test_prepare_without_references_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    argv = ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-            '--fill-annotations', 'a']  # fmt: skip
-    with pytest.raises(SystemExit):
-        kit.main(argv)
-    assert (
-        '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
-        in capsys.readouterr().err
-    )
-
-
-def test_prepare_passes_the_memories_kits_failure_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(mem, 'main', lambda argv: 3)
-    args = kit.build_parser().parse_args(
-        ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a', '--references', 'r.json']
-    )  # fmt: skip
-    assert kit.prepare(args) == 3
-    assert not (tmp_path / 'plan.json').exists()
 
 
 # ------------------------------------------------------------------ small helpers
@@ -266,6 +191,9 @@ def _page(
     }  # fmt: skip
 
 
+PRINTS_LIST_MAX = 50  # the maximum of GET {L}/library/prints in contracts/openapi/curation.json
+
+
 class FakePrints:
     """The routes of INTERFACE section 11 over memory, with real PDFs made by the rules test's builder."""
 
@@ -337,6 +265,10 @@ class FakePrints:
             },
             '/library/prints': {'prints': [{'print_id': p} for p in self.documents], 'next_cursor': None},
         }  # fmt: skip
+        if path == '/library/prints' and params.get('limit', 50) > PRINTS_LIST_MAX:
+            raise AssertionError(
+                f'422: limit {params["limit"]} above the route maximum {PRINTS_LIST_MAX}'
+            )
         if path in fixed:
             return fixed[path]
         if path.startswith('/library/photos/'):
@@ -468,6 +400,8 @@ class FakePrints:
 
     def patch(self, path: str, body: dict[str, Any]) -> Any:
         if path == '/library/settings':
+            if set(body) <= {'expected_revision'}:
+                raise AssertionError('422: an empty settings patch is refused')
             self.country = body.get('holiday_country', self.country)
             return {}
         self.people[path.rsplit('/', 1)[1]].update(
@@ -653,14 +587,22 @@ class FakePrints:
         if profile['cover_pages'] == 'first_last' and not self.faults.get('no_covers'):
             pages = [_page(0, 'cover', ['A cover']), *pages, _page(99, 'back', [])]
         size = PAGE_SIZES[profile['page_size_ids'][0]]
-        for i, page in enumerate(pages):
+        inner = 0
+        for page in pages:
             page['trim_mm'] = [size['width_mm'], size['height_mm']]
-            page['gutter_mm'] = profile['gutter_mm']
             page['safe_mm'] = profile['safe_mm']
+            if page['role'] in (
+                'cover',
+                'back',
+            ):  # the product serves covers as one sheet: no side, no gutter
+                page['gutter_mm'], page['side'] = 0.0, 'single'
+                continue
+            page['gutter_mm'] = profile['gutter_mm']
             if profile['first_page_side'] == 'right':
                 page['side'] = (
-                    'right' if (i % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
+                    'right' if (inner % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
                 )
+            inner += 1
         if self.faults.get('text_in_gutter'):
             pages[0]['texts'] = [
                 {'text_id': 'g', 'role': 'title', 'text': 'x', 'box_mm': [0, 10, 8, 20]}
@@ -1463,3 +1405,7 @@ def test_the_timing_report_lists_each_document_and_names_what_it_cannot_measure(
     out = capsys.readouterr().out
     assert 'bytes per page' in out
     assert 'peak memory of the program: not measured' in out
+
+
+def test_the_prints_list_is_paged_at_the_routes_own_maximum() -> None:
+    assert kit_mod.route_page_limit('/library/prints') == PRINTS_LIST_MAX

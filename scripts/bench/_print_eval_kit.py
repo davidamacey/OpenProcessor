@@ -36,6 +36,17 @@ BOOK_MEMORIES = 3  # per library: the largest memories
 PRINT_LADDER = (1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200, 8192)
 
 
+CURATION_CONTRACT = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi' / 'curation.json'
+
+
+def route_page_limit(path: str) -> int:
+    """The ``limit`` maximum the contract gives ``GET {L}<path>``; a page larger than it is refused with 422."""
+    paths = json.loads(CURATION_CONTRACT.read_text())['paths']
+    operation = paths[f'/curation/projects/{{project}}{path}']['get']
+    limit = next(p for p in operation['parameters'] if p['name'] == 'limit')
+    return int(limit['schema']['maximum'])
+
+
 def _zero(name: str, minimum: int, bound: float = 1.0) -> Bar:
     """A bar of "0 of n": the count must be 0 on at least ``minimum`` items."""
     return Bar(name, 0.0, bound, 'upper', minimum)
