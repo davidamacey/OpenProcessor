@@ -2296,17 +2296,13 @@ verify_image_digests() {
             fi
             IMAGE_DIGESTS+=("${repo}@${digest}")
         done
-        TRITON_DIGEST="$(lock_value "${OP_DIR}/images.lock" triton)"
-        TRITON_DIGEST="${TRITON_DIGEST##*@}"
         [[ "$OP_DRY_RUN" == 1 ]] || log_success "all ${#IMAGE_DIGESTS[@]} pinned image digests verified"
     else
         local img
-        TRITON_DIGEST=""
         for img in openprocessor openprocessor-server openprocessor-export openprocessor-triton openprocessor-frame-engine; do
             ref="${OP_IMAGE_REPO}/${img}:${OP_IMAGE_TAG}"
             digest="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
             [[ -n "$digest" ]] && IMAGE_DIGESTS+=("${ref}=${digest}")
-            if [[ "$img" == openprocessor-triton ]]; then TRITON_DIGEST="$digest"; fi
         done
     fi
 }
@@ -2381,7 +2377,6 @@ state_write() {
         echo "  \"gpu_plan\": $(_json_str "${GPU_PLAN_SUMMARY:-}"),"
         echo "  \"ports\": $(_json_str "${PORTS_SUMMARY%,}"),"
         echo "  \"image_digests\": $(_json_str "$(IFS=' '; echo "${IMAGE_DIGESTS[*]:-}")"),"
-        echo "  \"triton_image_digest\": $(_json_str "${TRITON_DIGEST:-}"),"
         echo "  \"health\": $(_json_str "${HEALTH_RESULT:-not-run}"),"
         echo "  \"groups\": {${groups}"
         echo "  }"
@@ -3856,8 +3851,6 @@ do_install() {
     PE_CROP_SIZE="$(crop_size_setting)"
     export PE_CROP_SIZE
     # shellcheck disable=SC2034
-    MODEL_SETUP_TRITON_DIGEST="$TRITON_DIGEST"
-    # shellcheck disable=SC2034
     MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
     local group_rc=0
     if [[ "$OP_SKIP_MODELS" == 1 ]]; then
@@ -3948,7 +3941,6 @@ main() {
     FORCED_MODE=""
     INSTALLED_AT=""
     HEALTH_RESULT="not-run"
-    TRITON_DIGEST=""
     IMAGE_DIGESTS=()
     PINNED_IMAGES=()
     OP_CROPWRIGHT_PORT=""

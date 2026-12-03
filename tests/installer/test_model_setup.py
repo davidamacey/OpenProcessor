@@ -136,52 +136,33 @@ def test_retry_step_unknown_gets_exactly_one_retry(tmp_path: Path, bash) -> None
     assert marker.read_text().strip() == '2'
 
 
-def test_group_should_skip_true_when_outputs_and_state_match(tmp_path: Path, bash) -> None:
+def test_group_should_skip_true_when_outputs_exist_and_models_are_ready(
+    tmp_path: Path, bash
+) -> None:
     out1 = tmp_path / 'a.plan'
     out1.write_text('x')
-    state = tmp_path / 'state.json'
-    state.write_text('{"triton_image_digest": "sha256:abc"}')
 
     script = _source(
-        f'group_should_skip "{out1}" "" "{state}" "sha256:abc" && echo SKIP || echo RUN'
+        f'triton_model_ready() {{ return 0; }}; '
+        f'group_should_skip "{out1}" "m1 m2" && echo SKIP || echo RUN'
     )
-    result = bash(script)
-    assert result.stdout.strip() == 'SKIP'
+    assert bash(script).stdout.strip() == 'SKIP'
 
 
-def test_group_should_skip_false_when_digest_differs(tmp_path: Path, bash) -> None:
+def test_group_should_skip_false_when_a_model_is_not_ready(tmp_path: Path, bash) -> None:
     out1 = tmp_path / 'a.plan'
     out1.write_text('x')
-    state = tmp_path / 'state.json'
-    state.write_text('{"triton_image_digest": "sha256:old"}')
 
     script = _source(
-        f'group_should_skip "{out1}" "" "{state}" "sha256:new" && echo SKIP || echo RUN'
+        f'triton_model_ready() {{ [[ "$1" == m1 ]]; }}; '
+        f'group_should_skip "{out1}" "m1 m2" && echo SKIP || echo RUN'
     )
-    result = bash(script)
-    assert result.stdout.strip() == 'RUN'
+    assert bash(script).stdout.strip() == 'RUN'
 
 
 def test_group_should_skip_false_when_output_missing(tmp_path: Path, bash) -> None:
-    state = tmp_path / 'state.json'
-    state.write_text('{"triton_image_digest": "sha256:abc"}')
-
-    script = _source(
-        f'group_should_skip "{tmp_path}/missing.plan" "" "{state}" "sha256:abc" && echo SKIP || echo RUN'
-    )
-    result = bash(script)
-    assert result.stdout.strip() == 'RUN'
-
-
-def test_group_should_skip_false_when_no_state_file(tmp_path: Path, bash) -> None:
-    out1 = tmp_path / 'a.plan'
-    out1.write_text('x')
-
-    script = _source(
-        f'group_should_skip "{out1}" "" "{tmp_path}/missing_state.json" "sha256:abc" && echo SKIP || echo RUN'
-    )
-    result = bash(script)
-    assert result.stdout.strip() == 'RUN'
+    script = _source(f'group_should_skip "{tmp_path}/missing.plan" "" && echo SKIP || echo RUN')
+    assert bash(script).stdout.strip() == 'RUN'
 
 
 def test_classify_failure_ignores_a_bare_403_count(tmp_path: Path, bash) -> None:
@@ -432,12 +413,11 @@ def test_a_degraded_group_is_not_skipped_as_up_to_date(tmp_path: Path, bash) -> 
     (models / 'pe_text_encoder' / '1').mkdir(parents=True)
     (models / 'pe_text_encoder' / '1' / 'model.plan').write_text('x')
     (tmp_path / '.install').mkdir()
-    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:abc"}')
     _put_onnx(tmp_path)
     (tmp_path / 'pytorch_models' / 'pe_crop_encoder.onnx').write_bytes(ONNX_BYTES)
     (tmp_path / '.install' / 'precision.tsv').write_text(_pe_stamps())
     base = (
-        f'source {LIB}; OP_DIR="{tmp_path}"; MODEL_SETUP_TRITON_DIGEST=sha256:abc; {STAMP_STUBS}'
+        f'source {LIB}; OP_DIR="{tmp_path}"; {STAMP_STUBS}'
         'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; '
         'dc() { echo STEP-RAN; return 0; }; '
     )
@@ -481,14 +461,13 @@ def _installed_pe(tmp_path: Path, *, stamp: str | None) -> str:
         (models / rel).parent.mkdir(parents=True, exist_ok=True)
         (models / rel).write_text('x')
     (tmp_path / '.install').mkdir(exist_ok=True)
-    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:abc"}')
     (tmp_path / '.install' / 'groups.tsv').write_text('pe\tok\t5\n')
     if stamp is not None:
         (tmp_path / '.install' / 'precision.tsv').write_text(stamp)
     _put_onnx(tmp_path)
     (tmp_path / 'pytorch_models' / 'pe_crop_encoder.onnx').write_bytes(ONNX_BYTES)
     return (
-        f'source {LIB}; OP_DIR="{tmp_path}"; MODEL_SETUP_TRITON_DIGEST=sha256:abc; {STAMP_STUBS}'
+        f'source {LIB}; OP_DIR="{tmp_path}"; {STAMP_STUBS}'
         'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; '
         'dc() { return 0; }; '
     )
