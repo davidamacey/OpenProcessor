@@ -247,6 +247,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'download': '',
         'blocked_writes': [],
         'new_log_failures': [],
+        'left_screen_gaps': [],
     }
     target = page.locator(f'[data-audit-id="{control["audit_id"]}"]')
     if target.count() != 1:
@@ -291,6 +292,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
     log_before = len(log.failures())
+    gaps_before = len(log.stub_gaps)
     blocked_before = len(log.blocked_writes)
     choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
 
@@ -330,6 +332,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record['left_screen'] = _path(before['href']) != _path(after['href'])
     if record['left_screen']:
         record['destination_loaded'] = _destination_loaded(page)
+        record['left_screen_gaps'] += log.park_gaps(gaps_before)
     record['dialog_opened'] = after['dialogs'] > before['dialogs']
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
@@ -351,6 +354,10 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     )
     record['new_log_failures'] = _failures_after(log, log_before, bool(record['blocked_writes']))
     if record['dialog_opened']:
+        if record['left_screen']:
+            # The destination's late reads (a viewer's neighbours) are in before it is closed; the
+            # view's own reads when it is shown again are its own and stay in `stub_gaps`.
+            record['left_screen_gaps'] += log.park_gaps(gaps_before)
         _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
 
