@@ -59,10 +59,14 @@ def _row(mapping: Any) -> KeyRow:
 
 
 _SELECT_KEY = """
-SELECT k.key_key, k.id, k.name, k.prefix, k.scopes, k.project_id, p.display_name AS project_name,
+SELECT k.key_key, k.id, k.name, k.prefix, k.scopes, k.project_id,
+       (SELECT p.display_name FROM projects p WHERE p.id = k.project_id) AS project_name,
        k.created_at, k.last_used_at, k.expires_at, k.revoked_at, {sort_columns}
-FROM api_keys k LEFT JOIN projects p ON p.id = k.project_id
+FROM api_keys k
 """
+"""The page walks ``api_keys`` by its own index; the library's name is read by the primary key of ``projects``
+for each row the page returns (a scalar subquery runs after the limit), not by a join that is planned over the
+whole of ``projects`` before the page is cut."""
 
 
 def person_keys_statement(

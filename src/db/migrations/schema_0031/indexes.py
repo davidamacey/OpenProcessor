@@ -81,6 +81,14 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_claims_face_confirmed ON claims (project_id, added_xid, claim_id) '
         "WHERE kind = 'face_confirmed'"
     ),
+    # A1 (lane L-RU): the lock of a favourite or archive action, ``EXISTS (SELECT 1 FROM claims WHERE photo_key =
+    # s.photo_key AND kind = 'favourite_set' ...)`` (``automation_runs._live_claim``, the preview and the
+    # candidates of a rule); partial, so only the mark claims pay for it. Without it the planner hashes the
+    # subquery and reads the whole of ``claims`` once per preview, a cost that grows with every claim
+    (
+        'CREATE INDEX ix_claims_mark_photo ON claims (photo_key, claim_id) '
+        "WHERE kind IN ('favourite_set', 'archived_set')"
+    ),
     # CU3 (lane L-CU): large videos, biggest first
     (
         'CREATE INDEX ix_library_videos_size ON library_videos (project_id, size_bytes DESC) '

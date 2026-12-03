@@ -62,7 +62,7 @@ UNIQUE_CONSTRAINTS = {'uq_storage_tree_links_link_path', 'uq_geo_points_gers_id'
 # indexes with a WHERE (the statement each serves is in schema_0031/indexes.py)
 PARTIAL_INDEXES = {
     'ix_person_details_pinned', 'ix_erased_originals_quarantine', 'ix_erased_originals_refused',
-    'ix_claims_face_confirmed',
+    'ix_claims_face_confirmed', 'ix_claims_mark_photo',
     'ix_face_state_review', 'ix_photo_places_point', 'ix_photo_signals_no_colours',
     'ix_library_health_open', 'ix_library_health_closed', 'ix_library_videos_size',
     'ix_library_health_findings_photo_key', 'ix_library_health_findings_job_id',

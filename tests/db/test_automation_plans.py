@@ -151,6 +151,25 @@ def _confirmed_faces(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+@seeded('claims')
+def _marks(conn: Any, project: uuid.UUID, base: int) -> None:
+    """A library that has marked its photos: one photo in twenty favourited and one in forty archived by a
+    person (a mark claim each), a tenth of them withdrawn again (the lock reads the live ones)."""
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload, added_xid) '
+        "SELECT %(p)s, 'human', 'human', CASE WHEN g %% 40 = 0 THEN 'archived_set' ELSE 'favourite_set' END, "
+        "'photo', %(base)s + g, '{\"value\": true}'::jsonb, (20000 + %(base)s + g / 1000)::text::xid8 "
+        'FROM generate_series(20, %(n)s, 20) g',
+        {'p': project, 'base': base, 'n': AUTOMATION_ROWS},
+    )
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, withdraws_claim_id, added_xid) '
+        "SELECT project_id, actor_kind, actor, 'withdraw', 'claim', claim_id, added_xid FROM claims "
+        "WHERE project_id = %(p)s AND kind IN ('favourite_set', 'archived_set') AND claim_id %% 10 = 0",
+        {'p': project},
+    )
+
+
 @seeded('label_operations')
 def _automation_operations(conn: Any, project: uuid.UUID, base: int) -> None:
     """The library keeps at most 6,000 operations; a rule's runs are a few of them."""
@@ -371,8 +390,10 @@ def test_a1_the_candidates_of_each_lock_with_the_exclusion_rules_probe_by_index(
     assert 'ix_item_state_photo_rank' in plan, plan  # the holdout probe
     if entity is not None:
         assert re.search(r'pk_membership_state|ix_membership_state_subject', plan), plan
-    if action in ('set_favourite', 'archive') or trigger == 'person_confirmed':
+    if trigger == 'person_confirmed':
         assert 'ix_claims_photo' in plan, plan
+    if action in ('set_favourite', 'archive'):
+        assert 'ix_claims_mark_photo' in plan, plan  # the partial index of the mark claims
     if trigger in ('text_read', 'meanings_done'):
         assert 'pk_analysis_ledger' in plan, plan
     _no_scan(

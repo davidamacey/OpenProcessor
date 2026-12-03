@@ -222,6 +222,7 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'oidc_claims_applied': 'Role or space set by the provider',
     'owner_setup': 'Owner account set up',
     'rate_limited': 'Too many attempts',
+    'device_forgotten': 'Phone forgotten',
 }
 
 DEVICE_UNKNOWN: Final[str] = 'Unknown browser'

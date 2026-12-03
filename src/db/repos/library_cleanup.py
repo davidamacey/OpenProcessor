@@ -8,17 +8,22 @@ application role):
   (``photos`` by its primary key). The builder's own conjuncts choose the index: ``pk_photo_state`` and the
   stacks probes for CU1, ``ix_membership_state_subject`` for CU2, ``ix_photo_signals_blur`` for CU4.
 - ``large_video_totals`` (CU3): ``ix_library_videos_size (project_id, size_bytes DESC)`` read in size order,
-  each video's trash read from its photo by ``pk_photo_state`` (a video is a photo, chapter 14), stopped at
+  each video's trash read from its photo by ``pk_photo_state`` (a video is a photo, chapter 14) in a lateral
+  probe, which PostgreSQL does not turn into a join that reads every library's ``photo_state``, stopped at
   the cap.
 - ``duplicate_files_page`` and ``duplicate_files_totals``: the project's folder sources, their files by
   ``ix_ingest_source_files_image (source_id, image_id)``, each file's photo by ``uq_photos_image_id``
   (``image_id`` of the file row is the 32 hex digits of the batch answer; PostgreSQL reads that form as a
-  uuid, https://www.postgresql.org/docs/18/datatype-uuid.html, so the cast sits on the file's side and the
-  photo is an index probe). A file repeats a stored photo when its path is not the photo's own: the
-  photo's ``source/<root>/<path>`` key is made absolute with the roots the caller passes.
+  uuid, https://www.postgresql.org/docs/18/datatype-uuid.html). The cast and the probe are lateral subqueries
+  with a ``LIMIT 1``: a qual with the cast in it cannot be an index condition under row-level security
+  (``uuid_in`` is not leakproof), but the value the cast gives can, and the probe is not flattened into a
+  hash join of every photo of the library before the page's ``LIMIT``. A file repeats a stored photo when its
+  path is not the photo's own: the photo's ``source/<root>/<path>`` key is made absolute with the roots the
+  caller passes.
 - ``near_copy_groups``: the groups of the run in the order of ``ix_near_dup_groups_run`` that hold a photo
   the category keeps (``ix_near_dup_members_group`` joined to ``photo_state`` by its primary key).
-- ``groups_of_lineages``: ``ix_near_dup_groups_lineage``, members by ``ix_near_dup_members_group``.
+- ``groups_of_lineages``: the run's groups with these lineage ids by ``ix_near_dup_groups_run``, the members of
+  each by ``ix_near_dup_members_group`` (a lateral aggregate).
 - ``lock_group``: the group's row by its primary key, ``FOR UPDATE SKIP LOCKED``.
 - ``keys_kept``, ``member_marks``, ``member_collections``: by ``pk_photo_state``, ``photos`` primary key
   and ``ix_membership_state_subject``.
@@ -103,8 +108,9 @@ async def category_totals(
 _VIDEOS = text(
     _SUMS.format(
         inner='SELECT v.size_bytes, v.path AS k FROM library_videos v '
-        'JOIN photo_state s ON s.photo_key = v.photo_key WHERE v.project_id = :project '
-        'AND s.trashed_at IS NULL AND v.size_bytes > :min_bytes '
+        'JOIN LATERAL (SELECT 1 FROM photo_state s WHERE s.photo_key = v.photo_key '
+        'AND s.trashed_at IS NULL LIMIT 1) alive ON TRUE WHERE v.project_id = :project '
+        'AND v.size_bytes > :min_bytes '
         'ORDER BY v.size_bytes DESC LIMIT :cu_cap'
     )
 )
@@ -124,7 +130,9 @@ _DUPLICATES = (
     'SELECT f.source_id, f.image_id AS file_image, f.file_key, src.name AS source_name, '  # nosec B608  constant fragments; values are bound
     "src.config->>'path' AS source_path, p.image_id, p.size_bytes "
     'FROM ingest_sources src JOIN ingest_source_files f ON f.source_id = src.id '
-    'JOIN photos p ON p.image_id = CAST(f.image_id AS uuid) AND p.project_id = src.project_id '
+    'CROSS JOIN LATERAL (SELECT CAST(f.image_id AS uuid) AS u LIMIT 1) cf '
+    'JOIN LATERAL (SELECT p0.image_id, p0.size_bytes, p0.storage_key FROM photos p0 '
+    'WHERE p0.project_id = src.project_id AND p0.image_id = cf.u LIMIT 1) p ON TRUE '
     "WHERE src.project_id = :project AND src.kind = 'folder' AND f.image_id IS NOT NULL "
     "AND f.status = 'done' "
     'AND split_part(f.file_key, :sep, 1) IS DISTINCT FROM ('
@@ -133,7 +141,12 @@ _DUPLICATES = (
     'WHERE starts_with(p.storage_key, r.key)){after} '
     'ORDER BY f.source_id, f.image_id, f.file_key'
 )
-_AFTER = ' AND (f.source_id, f.image_id, f.file_key) > (:a_source, :a_image, :a_file)'
+_AFTER = (
+    ' AND (f.source_id, f.image_id) >= (:a_source, :a_image)'
+    ' AND (f.source_id, f.image_id, f.file_key) > (:a_source, :a_image, :a_file)'
+)
+"""The keyset after a file: the first condition is the range of ``ix_ingest_source_files_image`` (which does not
+hold ``file_key``), the second the exact position inside it."""
 
 
 @dataclass(frozen=True)
@@ -207,7 +220,11 @@ async def near_copy_groups(
     limit: int,
 ) -> list[tuple[int, uuid.UUID]]:
     """``(member_count, lineage_id)`` of up to ``limit`` groups of the run, largest first after ``after``,
-    that hold a photo ``where`` keeps (the near-copy category's conjuncts)."""
+    that hold a photo ``where`` keeps (the near-copy category's conjuncts). The probe is a lateral subquery with a
+    ``LIMIT 1``, which PostgreSQL does not flatten (an ``EXISTS`` it turns into a semi-join of every member of
+    the run, which reads the whole run before the ``LIMIT``): the groups are walked in the order of
+    ``ix_near_dup_groups_run`` and each is probed through its members, so the page stops at ``limit`` groups
+    (https://www.postgresql.org/docs/18/queries-table-expressions.html#QUERIES-LATERAL)."""
     keyset = ''
     bound: dict[str, Any] = {**params, 'cu_project': project, 'cu_run': run_id, 'cu_lim': limit}
     if after is not None:
@@ -217,22 +234,24 @@ async def near_copy_groups(
         bound |= {'cu_mc': after[0], 'cu_lid': after[1]}
     sql = (
         'SELECT g.member_count, g.lineage_id FROM near_dup_groups g '  # nosec B608  constant fragments; values are bound
+        'JOIN LATERAL (SELECT 1 FROM near_dup_members nm JOIN photo_state s ON s.photo_key = nm.member_id '
+        f'WHERE nm.group_id = g.id AND {" AND ".join(where)} LIMIT 1) kept ON TRUE '
         f"WHERE g.project_id = :cu_project AND g.run_id = :cu_run AND g.purpose = 'dedup' {keyset}"
-        'AND EXISTS (SELECT 1 FROM near_dup_members nm JOIN photo_state s ON s.photo_key = nm.member_id '
-        f'WHERE nm.group_id = g.id AND {" AND ".join(where)}) '
         'ORDER BY g.member_count DESC, g.lineage_id LIMIT :cu_lim'
     )
     return [(int(r[0]), r[1]) for r in await session.execute(text(sql), bound)]
 
 
 _GROUPS = text(
-    'SELECT g.id, g.lineage_id, g.reason, g.has_holdout, '
-    'array_agg(nm.member_id ORDER BY nm.member_id) AS members '
-    'FROM near_dup_groups g JOIN near_dup_members nm ON nm.group_id = g.id '
+    'SELECT g.id, g.lineage_id, g.reason, g.has_holdout, m.members FROM near_dup_groups g '
+    'CROSS JOIN LATERAL (SELECT array_agg(nm.member_id ORDER BY nm.member_id) AS members '
+    'FROM near_dup_members nm WHERE nm.group_id = g.id) m '
     "WHERE g.project_id = :project AND g.run_id = :run AND g.purpose = 'dedup' "
-    'AND g.lineage_id = ANY(:lineages) '
-    'GROUP BY g.id, g.lineage_id, g.reason, g.has_holdout ORDER BY g.lineage_id'
+    'AND g.lineage_id = ANY(:lineages) AND m.members IS NOT NULL ORDER BY g.lineage_id'
 )
+"""The groups of at most 200 lineages, each with its members: the members of one group are read through
+``ix_near_dup_members_group`` for each group found (a lateral aggregate is not flattened into a join of the
+whole table of members)."""
 
 
 async def groups_of_lineages(

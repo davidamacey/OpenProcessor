@@ -12,6 +12,8 @@ from curation.cross_project_leak._constants import (
     crop_wire_id,
     image_id,
 )
+from curation.cross_project_leak._library_actors import PHONE, UNLOCKED
+from curation.cross_project_leak._library_running_rows import rule_body
 
 
 if TYPE_CHECKING:
@@ -589,7 +591,11 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'thresholds': {}, 'weights': {}, 'expected_revision': 0}
     },
     ('PATCH', '/library/settings'): lambda p: {
-        'json': {'memories_enabled': True, 'expected_revision': int(p['settings_revision'])}
+        'json': {
+            'memories_enabled': True,
+            'storage_tree': True,
+            'expected_revision': int(p['settings_revision']),
+        }
     },
     # stacks: the world's stack holds its third and fourth photos; a new one joins the last two
     ('POST', '/library/stacks'): lambda p: {
@@ -643,6 +649,91 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
             'licence_url': 'https://example.org/own',
         },
     },
+    # rules with actions: the world's rule is saved again, previewed, run and (last) deleted
+    ('PUT', '/library/automations/{rule_id}'): lambda _p: {'json': rule_body('Sweep rule renamed')},
+    ('POST', '/library/automations/{rule_id}/preview'): lambda _p: {'json': rule_body()},
+    # the phone's own routes (LIBRARY_ACTORS): the first device reports and is forgotten, the second is the one
+    # the feed, the acknowledgements and the backup checks name
+    ('PUT', '/library/phone/devices/{device_id}'): lambda _p: {
+        'json': {
+            'name': 'Sweep phone',
+            'platform': 'ios',
+            'os_version': '18.2',
+            'app_version': '1.0.0',
+            'backed_up': 3,
+            'waiting': 1,
+            'failed': 0,
+            'last_backup_at': None,
+            'last_error': None,
+            'settings': {},
+        }
+    },
+    ('POST', '/library/phone/sync/stream'): lambda p: {
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+    },
+    ('POST', '/library/phone/sync/ack'): lambda p: {
+        'json': {'device_id': p['sync_device_id'], 'acks': ['photo.v1:1:0:0']}
+    },
+    ('DELETE', '/library/phone/sync/ack'): lambda p: {
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+    },
+    ('POST', '/library/phone/backup/check'): lambda p: {
+        'json': {
+            'device_id': p['sync_device_id'],
+            'items': [{'ref': 'sweep-1', 'image_id': p['member_image_id']}],
+        }
+    },
+    ('POST', '/library/phone/backup/verify'): lambda p: {
+        'json': {
+            'device_id': p['sync_device_id'],
+            'items': [{'ref': 'sweep-1', 'image_id': p['member_image_id'], 'sha256': 'ab' * 32}],
+        }
+    },
+    # a zip of the second photo (the location choice every policy allows)
+    ('POST', '/library/exports/zip/estimate'): lambda p: {
+        'json': {'parts': [{'image_ids': [p['member_image_id']]}]}
+    },
+    ('POST', '/library/exports/zip'): lambda p: {
+        'json': {'parts': [{'image_ids': [p['member_image_id']]}], 'location': 'drop'}
+    },
+    # the locked folder (LIBRARY_ACTORS): the eighth photo goes in, the seventh (locked in the world) comes out
+    ('POST', '/library/locked/move_in'): lambda p: {
+        'json': {'selection': {'image_ids': [p['move_in_image_id']]}, 'dry_run': False}
+    },
+    ('POST', '/library/locked/move_out'): lambda p: {
+        'json': {'selection': {'image_ids': [p['locked_image_id']]}, 'dry_run': False}
+    },
+    ('POST', '/library/health_report/{finding_id}/dismiss'): lambda _p: {
+        'json': {'dismissed': True}
+    },
+    # a dry run over the world's stack
+    ('POST', '/library/cleanup/merge'): lambda p: {
+        'json': {'stack_ids': [p['group_id']], 'dry_run': True}
+    },
+    # the eighth photo: an import's text queues the photo's place for the geocoder, and a photo with a stage
+    # pending is not yet allowed in a created output (the memory and the print take the others)
+    ('POST', '/library/imports/{kind}/batch'): lambda p: {
+        'json': {
+            'items': [
+                {
+                    'subject_kind': 'photo',
+                    'source_ref': 'Google Photos/Sweep/IMG_0001.JPG',
+                    'image_id': p['move_in_image_id'],
+                    'description': 'The sweep import',
+                    'favourite': True,
+                }
+            ]
+        }
+    },
+    ('POST', '/library/photos/{image_id}/faces'): lambda _p: {
+        'json': {'box': [0.1, 0.1, 0.4, 0.4], 'name': 'Sweep person'}
+    },
+    ('POST', '/library/quarantine/restore'): lambda _p: {'json': {'item_ids': ['0' * 64]}},
+    ('POST', '/library/queues/{queue}/clear_failed'): lambda _p: {'json': {'confirm_count': 1}},
+    ('POST', '/library/search/save'): lambda _p: {
+        'json': {'title': 'Sweep saved search', 'filter': {'favourite': True}}
+    },
+    ('POST', '/library/stages/{stage}/run'): lambda _p: {'json': {'scope': 'missing'}},
 }
 CALENDAR_ALBUM_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ('GET', '/library/smart_albums/{smart_album_id}/candidates'),
@@ -661,8 +752,57 @@ a memory shares its exclusive group with the build, which the sweep also calls, 
 refresh goes first and the sweep cancels its queued job (as the cancel of a queued job does) so the build
 queues too. A new print document queues its layout job the same way: the relayout of the world's document
 (which runs after its edit and its export) would find the layout group held."""
+LIBRARY_ACTORS: dict[tuple[str, str], str] = {
+    ('PUT', '/library/phone/devices/{device_id}'): PHONE,
+    ('DELETE', '/library/phone/devices/{device_id}'): PHONE,
+    ('POST', '/library/phone/backup/check'): PHONE,
+    ('POST', '/library/phone/backup/verify'): PHONE,
+    ('GET', '/library/locked/photos'): UNLOCKED,
+    ('POST', '/library/locked/move_out'): UNLOCKED,
+}
+"""The routes that cannot answer the install owner's browser session, with who calls them (``_library_actors.py``)."""
+LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
+    ('POST', '/library/photos/{image_id}/lookup'): {'image_id': 'member_image_id'},
+    ('GET', '/library/photos/{image_id}/lookup/{job_id}'): {'image_id': 'member_image_id'},
+    ('POST', '/library/photos/{image_id}/faces'): {'image_id': 'member_image_id'},
+}
+"""Path parameters that take another value of the world than their name says: the trash route takes the first
+photo before these routes run, and the world's look-up is of the second."""
+LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
+    ('POST', '/library/photos/{image_id}/lookup'): (
+        409,
+        'vlm_not_configured',
+        (
+            "the world has no active model to ask; the photo is found first (404 for another library's), "
+            'so the refusal reads the library; the answer of a look-up is in '
+            'tests/library/test_photo_lookup.py'
+        ),
+    ),
+}
+"""Routes that answer a served refusal in the world, with the status, the error code and the reason: the sweep
+asserts that very refusal and no other, so a 404 for a photo it cannot find still fails."""
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
+    (
+        'POST',
+        '/library/automations/{rule_id}/preview',
+    ): 'a read with a rule in its body (READ_ONLY_POST)',
+    ('POST', '/library/phone/sync/stream'): 'a read: the feed since the last acknowledgement',
+    ('POST', '/library/points/install'): (
+        'queues a deployment-wide job (a row with no project), which no library owns; the install is in '
+        'tests/library/test_points_install_guard.py'
+    ),
+    ('POST', '/library/queues/{queue}/pause'): (
+        'the hold is deployment-wide (a row with no project), which no library owns'
+    ),
+    ('POST', '/library/phone/backup/check'): 'planning only: which of the files the library holds',
+    ('POST', '/library/phone/backup/verify'): 'a read: whether each stored copy is safe',
+    ('POST', '/library/exports/zip/estimate'): 'a read: the size of the zip and the choices',
+    ('POST', '/library/cleanup/merge'): 'dry run: the stacks it would merge are counted',
+    ('POST', '/library/quarantine/restore'): (
+        'nothing in the world is quarantined, so no file moves and no row changes; the moves back are in '
+        'tests/library/test_quarantine.py'
+    ),
     ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
     ('POST', '/library/trash/empty'): 'dry run: the counts and the copies a model keeps',
     ('POST', '/library/photos/restore'): 'restores what the trash holds; the world has none yet',

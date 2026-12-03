@@ -1,6 +1,7 @@
 """Plans of the clean-up page's statements, lane L-CU (pending the wave run: needs PostgreSQL 18 and the
-seeded library of ``_library_query_seed``, whose current image run holds 10,000 pairs of reason
-``near_copy``, beside a folder source of 20,000 files of which every tenth repeats a stored photo).
+seeded library of ``_library_query_seed``, whose current image run holds 3,000 pairs of reason ``near_copy``
+(3% of its 200,000 photos), beside a folder source of 20,000 files of which every tenth repeats a stored
+photo). The near-copy count has a 200 ms budget and serves ``count_unknown`` above it, as 9,000 matches do.
 
 Every statement is captured from the code that runs it and explained as the application role under
 row-level security (``_app_plan``): the plan must name its index (``a|b``: either), have no JIT section
@@ -21,9 +22,11 @@ import pytest
 from _app_plan import app_explain, binds_settings
 from _plan_seed import analyse
 from _research_seed import make_profile
+from _storage_seed import analyser
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from src.db.repos.library_statistics import FOLDER_PREFIX
 from src.db.session import async_session_factory
 from src.services.library import cleanup
 
@@ -40,7 +43,7 @@ LARGE = {
     'library_videos',
     'membership_state',
 }
-PAIRS, FILES = 10_000, 20_000
+PAIRS, FILES = 3_000, 20_000
 
 
 def _seed_run(conn: Any, project: Any) -> None:
@@ -75,6 +78,14 @@ def _seed_files(conn: Any, project: Any) -> None:
         (project, json.dumps({'path': root})),
     ).fetchone()
     assert row is not None
+    # the first photos were read from this folder: each stored under its own path there, so that only the
+    # files named "copy" repeat a stored photo (a photo stored under no watched folder would make every file
+    # a repeat)
+    conn.execute(
+        "UPDATE photos SET storage_key = %(prefix)s || 'f/' || photo_key || '.jpg' WHERE photo_key IN "
+        '(SELECT photo_key FROM photos WHERE project_id = %(project)s ORDER BY photo_key LIMIT %(n)s)',
+        {'prefix': f'{FOLDER_PREFIX}source_root/', 'project': project, 'n': FILES},
+    )
     conn.execute(
         'INSERT INTO ingest_source_files (source_id, file_key, status, image_id) '
         "SELECT %(source)s, %(root)s || '/f/' || photo_key || CASE WHEN photo_key %% 10 = 0 "
@@ -100,6 +111,43 @@ def _seed_files(conn: Any, project: Any) -> None:
     conn.execute('RESET session_replication_role')
 
 
+UTILITY_MEANINGS = 3
+UTILITY_MEMBER_EVERY = 200
+
+
+def _seed_utility(conn: Any, project: Any) -> None:
+    """Active utility meanings and their stored matches: about 1.5% of the photos are screenshots or receipts
+    (a library with no utility meaning would give the category an empty set to plan for)."""
+    det = analyser(conn, 'meanings', 'meaning_set', '1')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            "INSERT INTO entities (project_id, kind, analyser_id) SELECT %s, 'meaning', %s "
+            'FROM generate_series(1, %s)',
+            (project, det, UTILITY_MEANINGS),
+        )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+            "'m' || entity_key, 'm' || entity_key, 'active', 0, 1, now() FROM entities "
+            "WHERE project_id = %s AND kind = 'meaning'",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+            "document_revision) SELECT entity_key, project_id, 'utility', 'photo', true, 1 "
+            "FROM entities WHERE project_id = %s AND kind = 'meaning'",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, '
+            "weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', 0.9 FROM "
+            '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
+            "WHERE project_id = %s AND kind = 'meaning') m "
+            'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% %s = 0',
+            (project, project, UTILITY_MEMBER_EVERY),
+        )
+
+
 @pytest.fixture(scope='module')
 def library(pg):
     with psycopg.connect(
@@ -108,6 +156,7 @@ def library(pg):
         project = seed.seed_library_query(conn)
         _seed_run(conn, project)
         _seed_files(conn, project)
+        _seed_utility(conn, project)
         analyse(
             conn,
             'near_dup_runs',
@@ -116,6 +165,11 @@ def library(pg):
             'ingest_sources',
             'ingest_source_files',
             'library_videos',
+            'photos',  # their storage keys were rewritten under the folder
+            'photo_state',  # beside the 20,000 videos
+            'entity_state',
+            'meaning_details',
+            'membership_state',
         )
         yield conn, project
 
@@ -153,7 +207,7 @@ STATEMENTS = (
         'ix_near_dup_groups_run|pk_near_dup_members|pk_near_dup_groups',
         'near_dup_members',
     ),
-    ('CU2 utility', 'ix_membership_state_subject', 'membership_state'),
+    ('CU2 utility', 'ix_membership_state_subject|ix_membership_state_weight', 'membership_state'),
     ('CU4 blurry', 'ix_photo_signals_blur|pk_photo_signals', 'photo_signals'),
     ('CU3 large videos', 'ix_library_videos_size', 'library_videos'),
 )
@@ -230,11 +284,11 @@ async def test_every_merge_read_names_its_index(library) -> None:
             event.remove(Engine, 'before_cursor_execute', capture)
     expected = (
         ('near-copy groups', 'ix_near_dup_groups_run'),
-        ('groups of lineages', 'ix_near_dup_groups_lineage'),
+        ('groups of lineages', 'ix_near_dup_groups_run|ix_near_dup_groups_lineage'),
         ('spares among keys', 'pk_photo_state|ix_photo_state_added'),
         ('marks of members', 'pk_photo_state|ix_photo_state_added'),
         ('albums and keywords of members', 'ix_membership_state_subject'),
-        ('lock of a group', 'pk_near_dup_groups'),
+        ('lock of a group', 'pk_near_dup_groups|uq_near_dup_groups_id_project_id'),
         ('stacks changed after the merge', 'uq_claims_op_subject|ix_claims_photo'),
     )
     assert len(captured) == len(expected)

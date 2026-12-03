@@ -52,7 +52,8 @@ the NULL rows, what ``GET colours`` counts, https://www.postgresql.org/docs/18/i
 newest first), ``ix_library_import_items_op`` (I1 the undo of a batch, partial);
 ``ix_geo_points_point`` (PL1 the nearest landmark); ``ix_photo_places_point`` (PL1 the photos of a
 landmark); ``ix_photos_added_xid`` (A3 the pipeline triggers' cursor walk); ``ix_claims_face_confirmed`` (A3 the
-``person_confirmed`` trigger's cursor walk, partial: only confirmed faces); the primary keys of ``library_import_items`` (I1), of
+``person_confirmed`` trigger's cursor walk, partial: only confirmed faces); ``ix_claims_mark_photo`` (A1 the lock
+of a favourite or archive action, partial: only the mark claims); the primary keys of ``library_import_items`` (I1), of
 ``automation_runs`` (A1 "acted once"), of ``automation_cursors`` (A2), of ``library_statistics`` (S1), of
 ``queue_controls`` (J1) and the unique ``uq_storage_tree_links_link_path`` (T1 collisions and the rebuild).
 Seven more are foreign-key indexes no statement reads (15a section 1): the cascade of an erased photo

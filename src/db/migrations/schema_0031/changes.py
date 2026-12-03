@@ -93,6 +93,7 @@ DOWN_COLUMN_STATEMENTS: tuple[str, ...] = (
     'DROP INDEX ix_photos_uploaded',
     'DROP INDEX ix_library_videos_size',
     'DROP INDEX ix_claims_face_confirmed',
+    'DROP INDEX ix_claims_mark_photo',
     'DROP INDEX ix_photo_places_point',
     'ALTER TABLE photo_places DROP COLUMN point_gers_id',
     'ALTER TABLE near_dup_groups DROP COLUMN reason',

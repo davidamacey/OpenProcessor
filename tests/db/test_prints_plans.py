@@ -16,6 +16,7 @@ newest output of a document.
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -251,7 +252,12 @@ def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(p
         conn, params['p'], print_outputs.SWEEP_FACTS_SQL,
         {'project': params['p'], 'keys': params['keys']},
     )  # fmt: skip
-    assert 'pk_print_documents' in found, found
+    # the documents of the page are probed by key under the project, by either index that leads with it
+    assert re.search(
+        r'Index Scan using (pk_print_documents|ix_print_documents_recent) on print_documents d',
+        found,
+    ), found
+    assert 'print_key = ANY' in found, found
     assert 'ix_print_outputs_document' in found, found
     assert 'Seq Scan on print_documents' not in found, found
     assert 'Seq Scan on print_outputs' not in found, found
@@ -310,16 +316,29 @@ def birthday_library(pg):
         yield conn, mine
 
 
-def test_p7_the_birthdays_of_twelve_months_use_the_birthday_index(birthday_library) -> None:
+@pytest.mark.parametrize(
+    'months', [[5, 6], list(range(1, 13))], ids=['two_months', 'twelve_months']
+)
+def test_p7_the_birthdays_of_the_months_read_only_the_projects_people(
+    birthday_library, months: list[int]
+) -> None:
+    """A month page of the calendar with its neighbour, and a year's wall calendar: the project's own people
+    (300 of the table's 60,300) are read by an index that leads with the project, never the whole table, and
+    each person's name by the primary key of ``entity_state``. Both ``ix_person_details_birthday`` and
+    ``ix_person_details_project_id`` lead with the project and the project holds 300 rows, so the planner may
+    take either; what must not happen is a scan of the table or a read of another project's rows."""
     conn, project = birthday_library
     found = _plan(
         conn,
         project,
         BIRTHDAYS_IN_MONTHS_SQL,
-        {'project': project, 'months': list(range(1, 13)), 'excluded': [3, 4, 5]},
+        {'project': project, 'months': months, 'excluded': [3, 4, 5]},
     )
-    assert 'ix_person_details_birthday' in found, found
+    assert re.search(
+        r'Index Scan using ix_person_details_(birthday|project_id) on person_details d', found
+    ), found
     assert 'Seq Scan on person_details' not in found, found
+    assert 'pk_entity_state' in found, found
 
 
 @pytest.fixture(scope='module')

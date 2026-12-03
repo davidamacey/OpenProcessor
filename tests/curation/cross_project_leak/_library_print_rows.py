@@ -22,7 +22,7 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import bind_project
 from src.config.storage import storage_root_paths
 from src.db.session import async_session_factory
-from src.domain.storage_keys import make_key
+from src.domain.storage_keys import store_kind_key
 from src.schemas.curation.library_prints import ContactSheetOptions, PrintSource
 from src.services.library.prints import layout_job
 from src.services.projects.registry import get_project_registry
@@ -69,7 +69,11 @@ def seed_print_world(
         _processed(conn, project, printable, _analyser(conn))
     laid = asyncio.run(_laid(project, slug, image_ids))
     page = laid.layout['pages'][0]
-    store_key = make_key('projects', slug, 'library', 'prints', PRINT_FILE)
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        (project_key,) = conn.execute(
+            'SELECT lock_key FROM projects WHERE id = %s', (project,)
+        ).fetchone()  # type: ignore[misc]
+    store_key = store_kind_key(str(project_key), 'exports', 'prints', PRINT_FILE)
     build_rooted_store(storage_root_paths()).write_atomic(store_key, PRINT_BYTES)
     source = _source([image_ids[i] for i in (*ON_PAGE, SPARE)])
     with psycopg.connect(conninfo, autocommit=True) as conn:

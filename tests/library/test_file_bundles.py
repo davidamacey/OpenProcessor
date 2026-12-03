@@ -340,7 +340,7 @@ def _video(pg: PgDatabase, project: uuid.UUID, key: str, taken: str) -> int:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine')
 async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_next_run(
-    pg: PgDatabase, project: uuid.UUID
+    pg: PgDatabase, project: uuid.UUID, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clip = f'{DIR}IMG_1234.MOV'
     clip_photo = _video(pg, project, clip, '2023-05-01T10:00:01')
@@ -359,8 +359,12 @@ async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_ne
             'the member row is written first, with the size of the file'
         )
 
+    from _content_fake import FrontCalls
+
     from src.services.library.video.register import remove_registered_clips
 
+    # the erasure runner tells the Rust front to forget the clip's derived files; no front runs here
+    monkeypatch.setattr('src.services.erasure.files.get_photo_path_client', FrontCalls)
     job = insert_row(pg, project, 'running', kind='library_erasure')
     assert await remove_registered_clips(job, project, adopted.registered) == 1
     left = _rows(pg, 'SELECT path FROM library_videos WHERE project_id = %s', project)

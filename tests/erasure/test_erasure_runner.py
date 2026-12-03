@@ -433,7 +433,7 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
         'photos': 5,
         'items': 5,
         'faces': 5,
-        'files': 6,
+        'files': 10,
         'videos': 0,
         'tracks': 0,
         'track_points': 0,
