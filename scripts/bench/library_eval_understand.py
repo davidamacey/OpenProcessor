@@ -120,6 +120,8 @@ STUB_ROWS = {
     'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
 }
+MIN_SENTENCES_IN_LIBRARY = 50
+"""Fewest sentences a library must be able to serve before the bar means anything."""
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
@@ -137,8 +139,8 @@ CONTROL_QUESTION = 'xyzzy plugh quux'
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
     'sentences': (
-        Bar('sentences_fully_right', 0.90, 0.0, 'lower', 100),
-        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', 100),
+        Bar('sentences_fully_right', 0.90, 0.0, 'lower', MIN_SENTENCES_IN_LIBRARY),
+        Bar('sentences_silent_drops', 0.0, 1.0, 'upper', MIN_SENTENCES_IN_LIBRARY),
         Bar('sentences_drop_gives_words_back', 0.0, 1.0, 'upper', 50),
     ),
     'grounding': (Bar('grounding_photos_outside_the_filter', 0.0, 1.0, 'upper', 100),),
@@ -419,6 +421,8 @@ class Ctx:
     languages_sample: int = languages.DEFAULT_SAMPLE
     names: Matcher = field(default_factory=Matcher)
     day: dict[str, Any] = field(default_factory=dict)
+    not_in_library: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    extra_held: dict[str, int] = field(default_factory=dict)
 
     @property
     def vocab(self) -> dict[str, Any]:
@@ -431,10 +435,19 @@ def mismatch(message: str) -> NoReturn:
 
 
 def check_preconditions(ctx: Ctx) -> None:
-    """The sets and the library must agree before a sentence is scored: the vocabulary (by need) and the day."""
-    check = data.compare_vocabulary(ctx.vocab, data.live_held(ctx.api, ctx.vocab), ctx.sets)
-    if not check['ok']:
-        mismatch(f'the sets were written against another library: {json.dumps(check)}')
+    """What the library holds against what the sets need (a sentence needing an entry the library lacks is left
+    out of the bar and listed, not refused), and the day of the stack. Exit 3 only when too few sentences remain."""
+    held = data.live_held(ctx.api, ctx.vocab)
+    ctx.not_in_library = data.rows_not_in_library(ctx.vocab, held, ctx.sets.sentences)
+    ctx.extra_held = {
+        k: len(v)
+        for k, v in data.compare_vocabulary(ctx.vocab, held, ctx.sets)['extra_in_text'].items()
+    }
+    if len(ctx.sets.sentences) - len(ctx.not_in_library) < MIN_SENTENCES_IN_LIBRARY:
+        mismatch(
+            f'the library holds what only {len(ctx.sets.sentences) - len(ctx.not_in_library)} of '
+            f'{len(ctx.sets.sentences)} sentences need: {json.dumps(ctx.not_in_library)}'
+        )
     pin_day(ctx)
     ctx.names.make_of = {fold(c['model']): fold(c['make']) for c in ctx.vocab['cameras']}
     ctx.names.person = {
@@ -465,7 +478,8 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     right = silent = picked = 0
     back_failed = chips_tested = 0
     wrong: list[str] = []
-    for row in ctx.sets.sentences:
+    kept = [r for r in ctx.sets.sentences if r['id'] not in ctx.not_in_library]
+    for row in kept:
         got = fetch_understood(ctx.api, row['text'])
         if same_parse(row, got, ctx.vocab, ctx.names):
             right += 1
@@ -484,7 +498,7 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         silent += silent_drop(row['text'], row, got, little)
         chips_tested += len(got['chips'])
         back_failed += len(drop_failures(ctx.api, row['text'], got, little))
-    n = len(ctx.sets.sentences)
+    n = len(kept)
     low, high = wilson(right, n)
     return [
         score(
@@ -495,6 +509,10 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
             wilson95=[low, high],
             right_after_one_pick=picked,
             wrong=wrong[:30],
+            sentences_in_the_sets=len(ctx.sets.sentences),
+            not_in_library=ctx.not_in_library,
+            fully_right_if_those_count_as_wrong=right / len(ctx.sets.sentences),
+            library_names_that_are_words_of_the_texts=ctx.extra_held,
         ),
         score(bars, 'sentences_silent_drops', silent, n),
         score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested),
@@ -934,6 +952,23 @@ def print_row(row: dict[str, Any]) -> None:
         print(
             f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f})'
         )
+        if 'not_in_library' in row:
+            print(
+                json.dumps(
+                    {
+                        k: row[k]
+                        for k in (
+                            'sentences_in_the_sets',
+                            'not_in_library',
+                            'fully_right_if_those_count_as_wrong',
+                            'library_names_that_are_words_of_the_texts',
+                            'right_after_one_pick',
+                            'wrong',
+                        )
+                    },
+                    ensure_ascii=False,
+                )
+            )
 
 
 def rows_chosen(requested: Sequence[str]) -> list[str]:

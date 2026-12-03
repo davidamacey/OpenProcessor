@@ -718,7 +718,10 @@ def test_the_stacks_day_is_the_day_after_its_yesterday() -> None:
     assert day_mod.stack_day([]) is None
 
 
-def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing() -> None:
+def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(lu, 'MIN_SENTENCES_IN_LIBRARY', 1)
     api = live_api({}, set())
     api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
         [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
@@ -757,3 +760,73 @@ def test_pinning_the_day_leaves_questions_without_expected_chips_alone() -> None
     lu.pin_day(ctx)
     assert ctx.sets.questions == sets.questions
     assert ctx.day['stack_day'] == '2026-12-03'
+
+
+# ------------------------------------------------------------------ what the library cannot serve
+
+
+def test_a_sentence_needing_an_entry_the_library_lacks_is_listed_not_refused() -> None:
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    gone = next(
+        p['name']
+        for p in sets.vocabulary['people']
+        if any(
+            c['kind'] == 'person'
+            and {p['id']: p['name'] for p in sets.vocabulary['people']}[c['value']] == p['name']
+            for r in sets.sentences
+            for c in r['chips']
+        )
+    )
+    held.people.discard(gone)
+    listed = data.rows_not_in_library(sets.vocabulary, held, sets.sentences)
+    assert listed
+    assert all(gone in missing['people'] for missing in listed.values())
+    assert (
+        data.rows_not_in_library(sets.vocabulary, held_of_snapshot(sets.vocabulary), sets.sentences)
+        == {}
+    )
+
+
+def test_the_sentences_row_leaves_listed_sentences_out_of_the_bar_and_says_so() -> None:
+    row = {**EXPECTED, 'id': 'S1'}
+    other = {**EXPECTED, 'id': 'S2'}
+    sets = data.Sets(VOCAB, [row, other], [], [])
+    api = FakeApi({lu.UNDERSTAND: lambda q, **_: answer([ANNA, ITALY, JUNE], 'pizza')})
+    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    ctx.not_in_library = {'S2': {'people': ['Tina Fey']}}
+    out = lu.row_sentences(
+        ctx,
+        {
+            **lu.bars_by_name('sentences'),
+            'sentences_fully_right': lu.Bar('sentences_fully_right', 0.9, 0.0, 'lower', 1),
+        },
+    )
+    first = out[0]
+    assert first['n'] == 1
+    assert first['not_in_library'] == {'S2': {'people': ['Tina Fey']}}
+    assert first['fully_right_if_those_count_as_wrong'] == 0.5
+
+
+def test_too_few_servable_sentences_exit_3() -> None:
+    sets = real_sets()
+    api = live_api({}, set())
+    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    with pytest.raises(SystemExit) as exc:
+        lu.check_preconditions(ctx)
+    assert exc.value.code == 3
+
+
+def test_the_printed_sentences_row_names_the_sentences_left_out(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lu.print_row(
+        {
+            'bar': 'sentences_fully_right', 'verdict': 'pass', 'k': 1, 'n': 1, 'rate': 1.0,
+            'lower95': 0.2, 'upper95': 1.0, 'sentences_in_the_sets': 2,
+            'not_in_library': {'S2': {'people': ['Tina Fey']}},
+            'fully_right_if_those_count_as_wrong': 0.5,
+            'library_names_that_are_words_of_the_texts': {}, 'right_after_one_pick': 0, 'wrong': [],
+        }
+    )  # fmt: skip
+    assert '"S2": {"people": ["Tina Fey"]}' in capsys.readouterr().out

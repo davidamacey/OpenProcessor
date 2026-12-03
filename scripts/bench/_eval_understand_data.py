@@ -159,6 +159,22 @@ def _chip_needs(snapshot: Mapping[str, Any]) -> dict[str, tuple[str, Callable[[A
     }
 
 
+def rows_not_in_library(
+    snapshot: Mapping[str, Any], held: Held, rows: Sequence[Mapping[str, Any]]
+) -> dict[str, dict[str, list[Any]]]:
+    """The rows whose expected parse or text needs an entry the library does not hold, by row id, with the
+    missing entries by kind. The product cannot serve a chip for what the library lacks (a person its grouping
+    made no person for, a place the gazetteer names otherwise), so such a row cannot be scored against it."""
+    out: dict[str, dict[str, list[Any]]] = {}
+    for row in rows:
+        missing = compare_vocabulary(snapshot, held, Sets(dict(snapshot), [dict(row)], [], []))[
+            'missing_required'
+        ]
+        if any(missing.values()):
+            out[row['id']] = {k: v for k, v in missing.items() if v}
+    return out
+
+
 def required_entries(snapshot: Mapping[str, Any], sets: Sets) -> dict[str, set[Any]]:
     """What the held-out sets need from the library: entries an expected parse names, and entries whose name is
     a word run of a text (a text that holds a name the library lacks would parse differently)."""
