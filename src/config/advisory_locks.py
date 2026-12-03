@@ -111,3 +111,7 @@ LIBRARY_KEYWORD_NAME = 99
 # pg_try_advisory_xact_lock(103, 0): the one-minute tick that queues the video analysis jobs the engines can take
 # (chapter 14, lane L-VI2; the jobs themselves are one at a time per video by their exclusive group).
 LIBRARY_VIDEO_DISPATCH = 103
+# pg_try_advisory_xact_lock(104, 0): the two-minute tick that starts the sweep of the connection to the person's
+# OpenTranscribe server, and the daily one that also reads the week-old transcripts again (chapter 14, lane L-OT;
+# the sweep itself is one at a time by its exclusive group).
+LIBRARY_VIDEO_TRANSCRIPT = 104

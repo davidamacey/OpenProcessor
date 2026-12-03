@@ -1,0 +1,595 @@
+"""The two-minute sweep of the OpenTranscribe connection (``services/library/video/transcript_link.py`` and
+``services/periodic/video_transcript.py``): when the link row is written, no sign-in storm after a refusal, a
+local address only, the bounded polls, the 48-hour rule, the per-library switch and the idempotency keys. The
+database reads and the job start are replaced by fakes (the statements are in ``tests/db/test_video_plans.py``)."""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import datetime as dt
+import uuid
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
+from pydantic import SecretStr
+
+from src.clients import opentranscribe as ot
+from src.config.opentranscribe import TranscribeSettings
+from src.db.repos import video_transcripts as repo
+from src.domain import video_transcript as rules
+from src.services.library.video import transcript_link as link
+from src.services.periodic import video_transcript as sweep_module
+
+
+NOW = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.UTC)
+PROJECT = uuid.UUID(int=7)
+URL = 'http://192.168.1.20:5174'
+
+
+def settings(**kw: Any) -> TranscribeSettings:
+    base: dict[str, Any] = {'url': URL, 'username': USER, 'password': SecretStr(PASSWORD)}
+    return TranscribeSettings(**{**base, **kw})
+
+
+class MemoryCache:
+    def __init__(self) -> None:
+        self.token: str | None = None
+
+    async def get(self) -> str | None:
+        return self.token
+
+    async def set(self, token: str, ttl_s: int) -> None:
+        self.token = token
+
+    async def delete(self) -> None:
+        self.token = None
+
+
+def opener_for(fake: FakeOpenTranscribe) -> Any:
+    async def opener(found: TranscribeSettings) -> ot.OpenTranscribeClient:
+        return await link.open_client(found, MemoryCache(), transport=fake.transport())
+
+    return opener
+
+
+def old_link(
+    state: str,
+    *,
+    code: str | None = None,
+    ago_s: int = 0,
+    found: TranscribeSettings | None = None,
+    left: int = 0,
+) -> link.Link:
+    return link.Link(
+        state, code, NOW - dt.timedelta(seconds=ago_s), (found or settings()).config_id, left
+    )
+
+
+# --- the address ----------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'url', ['http://8.8.8.8:5174', 'https://1.1.1.1', 'http://no-such-host.invalid:5174']
+)
+async def test_an_address_off_this_network_is_refused_with_no_request_at_all(url: str) -> None:
+    fake = FakeOpenTranscribe()
+    with pytest.raises(ot.TranscribeRefusedError) as raised:
+        await link.open_client(settings(url=url), MemoryCache(), transport=fake.transport())
+    assert raised.value.code == 'transcribe_url_remote'
+    assert fake.requests == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'url', ['http://192.168.1.20:5174', 'http://127.0.0.1:5174', 'http://10.0.0.5']
+)
+async def test_a_private_or_loopback_address_is_accepted(url: str) -> None:
+    client = await link.open_client(
+        settings(url=url), MemoryCache(), transport=FakeOpenTranscribe().transport()
+    )
+    await client.aclose()
+
+
+# --- the probe and the link row -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_ready_server_and_a_good_login_is_connected_and_hands_back_the_client() -> None:
+    fake = FakeOpenTranscribe()
+    new, client = await link.probe(settings(), None, NOW, opener=opener_for(fake))
+    assert (new.state, new.code) == ('connected', None)
+    assert client is not None
+    assert len(fake.calls('POST', '/api/auth/token')) == 1
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_is_not_ready_or_down_is_unreachable_and_never_signs_in() -> None:
+    not_ready = FakeOpenTranscribe(ready=False)
+    new, client = await link.probe(settings(), None, NOW, opener=opener_for(not_ready))
+    assert (new.state, client) == ('unreachable', None)
+    assert not_ready.calls('POST', '/api/auth/token') == []
+    down = FakeOpenTranscribe(down=True)
+    new, client = await link.probe(settings(), None, NOW, opener=opener_for(down))
+    assert (new.state, client) == ('unreachable', None)
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_password_and_a_two_step_user_are_refused_with_their_codes() -> None:
+    new, _ = await link.probe(
+        settings(password=SecretStr('wrong')), None, NOW, opener=opener_for(FakeOpenTranscribe())
+    )
+    assert (new.state, new.code) == ('refused', 'transcribe_login')
+    new, _ = await link.probe(
+        settings(), None, NOW, opener=opener_for(FakeOpenTranscribe(mfa=True))
+    )
+    assert (new.state, new.code) == ('refused', 'transcribe_mfa')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('given', 'code'),
+    [({'username': ''}, 'missing_user'), ({'password': SecretStr('')}, 'missing_login')],
+)
+async def test_a_missing_user_or_password_is_not_configured_with_a_code_that_names_it(
+    given: dict[str, Any], code: str
+) -> None:
+    fake = FakeOpenTranscribe()
+    new, client = await link.probe(settings(**given), None, NOW, opener=opener_for(fake))
+    assert (new.state, new.code, client) == ('not_configured', code, None)
+    assert fake.requests == []
+
+
+@pytest.mark.asyncio
+async def test_no_sign_in_is_tried_again_within_an_hour_of_a_refusal() -> None:
+    fake = FakeOpenTranscribe()
+    refused = old_link('refused', code='transcribe_login', ago_s=3_599)
+    new, client = await link.probe(settings(), refused, NOW, opener=opener_for(fake))
+    assert new is refused
+    assert client is None
+    assert fake.requests == []
+
+
+@pytest.mark.asyncio
+async def test_after_an_hour_or_a_changed_user_the_sign_in_is_tried_again() -> None:
+    fake = FakeOpenTranscribe()
+    new, client = await link.probe(
+        settings(),
+        old_link('refused', code='transcribe_login', ago_s=3_601),
+        NOW,
+        opener=opener_for(fake),
+    )
+    assert new.state == 'connected'
+    assert client is not None
+    await client.aclose()
+    other = FakeOpenTranscribe()
+    stale_config = old_link(
+        'refused', code='transcribe_login', ago_s=10, found=settings(username='someone-else')
+    )
+    new, client = await link.probe(settings(), stale_config, NOW, opener=opener_for(other))
+    assert new.state == 'connected'
+    assert client is not None
+    await client.aclose()
+
+
+def test_the_link_row_is_written_on_a_change_and_after_ten_minutes_never_in_between() -> None:
+    same = old_link('connected', ago_s=599)
+    assert not link.should_write(same, dataclasses.replace(same, checked_at=NOW), NOW)
+    assert link.should_write(old_link('connected', ago_s=601), old_link('connected'), NOW)
+    assert link.should_write(same, old_link('unreachable'), NOW)
+    assert link.should_write(same, old_link('connected', found=settings(username='x')), NOW)
+    assert link.should_write(None, old_link('connected'), NOW)
+    assert link.should_write(
+        old_link('refused', code='transcribe_login'),
+        old_link('refused', code='transcribe_mfa'),
+        NOW,
+    )
+
+
+def test_the_link_row_round_trips_without_the_password() -> None:
+    value = old_link('refused', code='transcribe_login', left=4).as_value()
+    assert PASSWORD not in str(value)
+    assert link.Link.from_value(value) == old_link('refused', code='transcribe_login', left=4)
+
+
+# --- polling the files sent -----------------------------------------------------------------
+
+
+@dataclass
+class Jobs:
+    started: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    busy: set[str] = field(default_factory=set)
+    failed: list[int] = field(default_factory=list)
+    asked: list[int] = field(default_factory=list)
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> Jobs:
+    record = Jobs()
+
+    async def start(
+        project: Any, kind: str, key: str, *, params: dict[str, str] | None = None, **_k: Any
+    ) -> bool:
+        if key in record.busy:
+            return False
+        record.started.append((key, params or {}))
+        return True
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    async def analyser(_s: Any) -> int:
+        return 1
+
+    async def set_ledger(
+        _s: Any, _p: Any, photo: int, _a: int, state: str, reason: str | None
+    ) -> None:
+        assert (state, reason) == ('failed', 'ot_stuck')
+        record.failed.append(photo)
+
+    monkeypatch.setattr(link, 'start_job_or_busy', start)
+    monkeypatch.setattr(link, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(link, 'project_tx', tx)
+    monkeypatch.setattr(link, '_analyser', analyser)
+    monkeypatch.setattr(repo, 'set_ledger', set_ledger)
+    return record
+
+
+def client_for(fake: FakeOpenTranscribe) -> ot.OpenTranscribeClient:
+    return ot.OpenTranscribeClient(settings(), MemoryCache(), transport=fake.transport())
+
+
+def waiting_row(key: int, ref: str, *, ago_s: int = 60) -> repo.Waiting:
+    return repo.Waiting(key, uuid.UUID(int=key), ref, NOW - dt.timedelta(seconds=ago_s))
+
+
+@pytest.mark.asyncio
+async def test_a_finished_file_starts_its_video_job_a_running_one_does_not(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeOpenTranscribe()
+    done, running, failed = (fake.add_file(s) for s in ('completed', 'processing', 'error'))
+    rows = [waiting_row(1, done.uuid), waiting_row(2, running.uuid), waiting_row(3, failed.uuid)]
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        assert n == 200
+        return rows
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    started = await link.poll_waiting(
+        PROJECT, client_for(fake), NOW, deadline=1e9, clock=lambda: 0.0
+    )
+    assert started == 2
+    assert [k for k, _ in jobs.started] == [
+        f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed',
+        f'library_video_transcript:{uuid.UUID(int=3)}:{failed.uuid}:error',
+    ]
+    assert jobs.started[0][1] == {'image_id': str(uuid.UUID(int=1))}
+
+
+@pytest.mark.asyncio
+async def test_a_file_deleted_in_opentranscribe_starts_the_job_with_the_gone_key(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = str(uuid.uuid4())
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        return [waiting_row(1, ref)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    await link.poll_waiting(
+        PROJECT, client_for(FakeOpenTranscribe()), NOW, deadline=1e9, clock=lambda: 0.0
+    )
+    assert jobs.started[0][0] == f'library_video_transcript:{uuid.UUID(int=1)}:{ref}:gone'
+
+
+@pytest.mark.asyncio
+async def test_a_file_waiting_more_than_48_hours_fails_without_asking_opentranscribe(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeOpenTranscribe()
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        return [
+            waiting_row(5, str(uuid.uuid4()), ago_s=rules.STUCK_AFTER_S + 1),
+            waiting_row(6, str(uuid.uuid4()), ago_s=rules.STUCK_AFTER_S - 60),
+        ]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    await link.poll_waiting(PROJECT, client_for(fake), NOW, deadline=1e9, clock=lambda: 0.0)
+    assert jobs.failed == [5]
+    assert len(fake.calls('GET', '/info')) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_polls_stop_when_the_budget_is_spent(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeOpenTranscribe()
+    files = [fake.add_file('completed') for _ in range(5)]
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        return [waiting_row(i + 1, f.uuid) for i, f in enumerate(files)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    ticks = iter([0.0, 10.0, 20.0, 91.0, 92.0, 93.0])
+    await link.poll_waiting(
+        PROJECT, client_for(fake), NOW, deadline=90.0, clock=lambda: next(ticks)
+    )
+    assert len(fake.calls('GET', '/info')) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_job_already_live_for_the_same_file_is_not_counted_twice(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeOpenTranscribe()
+    done = fake.add_file('completed')
+    jobs.busy.add(f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed')
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        return [waiting_row(1, done.uuid)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    assert (
+        await link.poll_waiting(PROJECT, client_for(fake), NOW, deadline=1e9, clock=lambda: 0.0)
+        == 0
+    )
+
+
+# --- the videos still to send, the refreshes ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def to_send(
+        _s: Any, _p: Any, after: int, stale: dt.datetime, n: int
+    ) -> list[tuple[int, uuid.UUID]]:
+        assert (after, n) == (0, 200)
+        assert stale == NOW - dt.timedelta(minutes=5)
+        return [(1, uuid.UUID(int=1)), (2, uuid.UUID(int=2))]
+
+    monkeypatch.setattr(repo, 'to_send', to_send)
+    assert await link.queue_unsent(PROJECT, NOW) == 2
+    assert [k for k, _ in jobs.started] == [
+        f'library_video_transcript:{uuid.UUID(int=1)}:retry:2026120312',
+        f'library_video_transcript:{uuid.UUID(int=2)}:retry:2026120312',
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_is_asked_for_at_most_2000_transcripts_a_day_a_page_at_a_time(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served: list[int] = []
+
+    async def to_refresh(
+        _s: Any, _p: Any, after: int, before: dt.datetime, n: int
+    ) -> list[tuple[int, uuid.UUID]]:
+        assert before == NOW - dt.timedelta(days=7)
+        served.append(n)
+        return [(after + i + 1, uuid.UUID(int=after + i + 1)) for i in range(n)]
+
+    monkeypatch.setattr(repo, 'to_refresh', to_refresh)
+    assert await link.queue_refreshes(PROJECT, NOW) == 2_000
+    assert sum(served) == 2_000
+    assert max(served) <= 200
+    key, params = jobs.started[0]
+    assert key == f'library_video_transcript:{uuid.UUID(int=1)}:refresh:2026-12-03'
+    assert params['refresh'] == 'true'
+
+
+# --- the sweep ------------------------------------------------------------------------------
+
+
+def tick_project(slug: str, switch: bool) -> Any:
+    return SimpleNamespace(
+        id=uuid.uuid5(uuid.NAMESPACE_DNS, slug),
+        slug=slug,
+        record=SimpleNamespace(kind='library'),
+        switch=switch,
+    )
+
+
+@pytest.fixture
+def sweep_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    world = SimpleNamespace(calls=[], projects=[], writes=[], leftovers={}, old=None)
+
+    async def read_link() -> link.Link | None:
+        return world.old
+
+    async def write_link(new: link.Link) -> None:
+        world.writes.append(new)
+
+    async def poll(project: uuid.UUID, *_a: Any, **_k: Any) -> int:
+        world.calls.append(('poll', project))
+        return 0
+
+    async def unsent(project: uuid.UUID, *_a: Any) -> int:
+        world.calls.append(('unsent', project))
+        return 0
+
+    async def refreshes(project: uuid.UUID, *_a: Any) -> int:
+        world.calls.append(('refresh', project))
+        return 0
+
+    async def leftovers(project: uuid.UUID) -> list[Any]:
+        world.calls.append(('leftovers', project))
+        return world.leftovers.get(project, [])
+
+    async def remove(project: uuid.UUID, row: Any, _client: Any) -> Any:
+        world.calls.append(('remove', project))
+        return (
+            dataclasses.replace(row, pending_files=row.pending_files[1:])
+            if hasattr(row, '__dataclass_fields__')
+            else row
+        )
+
+    async def read_values(_s: Any, project: uuid.UUID) -> Any:
+        return SimpleNamespace(
+            video_transcript=next(p.switch for p in world.projects if p.id == project)
+        )
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    @contextlib.contextmanager
+    def bound(_record: Any) -> Any:
+        yield
+
+    @contextlib.contextmanager
+    def actor(_why: str) -> Any:
+        yield
+
+    for name, fn in (
+        ('read_link', read_link),
+        ('write_link', write_link),
+        ('poll_waiting', poll),
+        ('queue_unsent', unsent),
+        ('queue_refreshes', refreshes),
+        ('pending_transcript_rows', leftovers),
+    ):
+        monkeypatch.setattr(link, name, fn)
+    monkeypatch.setattr(sweep_module.erasure_files, 'remove_transcripts', remove)
+    monkeypatch.setattr(sweep_module, 'read_values', read_values)
+    monkeypatch.setattr(sweep_module, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(sweep_module, 'project_tx', tx)
+    monkeypatch.setattr(sweep_module, 'bind_project', bound)
+    monkeypatch.setattr(sweep_module, 'system_actor', actor)
+    monkeypatch.setattr(sweep_module, 'read_tick_projects', lambda: world.projects)
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
+    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    fake = FakeOpenTranscribe()
+    world.fake = fake
+
+    real_open = link.open_client
+
+    async def opener(found: TranscribeSettings) -> ot.OpenTranscribeClient:
+        return await real_open(found, MemoryCache(), transport=fake.transport())
+
+    monkeypatch.setattr(link, 'probe', _probe_with(opener))
+    return world
+
+
+def _probe_with(opener: Any) -> Any:
+    original = link.probe
+
+    async def probe(
+        found: TranscribeSettings, old: link.Link | None, now: dt.datetime, **_k: Any
+    ) -> Any:
+        return await original(found, old, now, opener=opener)
+
+    return probe
+
+
+class Ctx:
+    def cancelled(self) -> bool:
+        return False
+
+
+@pytest.mark.asyncio
+async def test_only_the_libraries_with_the_switch_on_are_polled_and_sent(
+    sweep_world: SimpleNamespace,
+) -> None:
+    on, off = tick_project('on', True), tick_project('off', False)
+    sweep_world.projects = [on, off]
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert answer['link'] == 'connected'
+    polled = {p for kind, p in sweep_world.calls if kind in ('poll', 'unsent')}
+    assert polled == {on.id}
+    assert ('refresh', on.id) not in sweep_world.calls
+
+
+@pytest.mark.asyncio
+async def test_the_daily_sweep_also_asks_for_the_refreshes(sweep_world: SimpleNamespace) -> None:
+    on = tick_project('on', True)
+    sweep_world.projects = [on]
+    await sweep_module.sweep(Ctx(), refresh=True)
+    assert ('refresh', on.id) in sweep_world.calls
+
+
+@pytest.mark.asyncio
+async def test_the_files_an_erasure_left_are_retried_for_every_library_even_with_the_switch_off(
+    sweep_world: SimpleNamespace,
+) -> None:
+    off = tick_project('off', False)
+    sweep_world.projects = [off]
+    row = SimpleNamespace(pending_files=(f'transcript:{uuid.UUID(int=4)}',))
+    sweep_world.leftovers = {off.id: [row]}
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert ('leftovers', off.id) in sweep_world.calls
+    assert ('poll', off.id) not in sweep_world.calls
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_done_for_a_library_while_the_connection_is_down(
+    sweep_world: SimpleNamespace,
+) -> None:
+    sweep_world.fake.down = True
+    sweep_world.projects = [tick_project('on', True)]
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert answer['link'] == 'unreachable'
+    assert sweep_world.calls == []
+    assert [w.state for w in sweep_world.writes] == ['unreachable']
+
+
+@pytest.mark.asyncio
+async def test_a_second_sweep_a_minute_later_writes_no_link_row(
+    sweep_world: SimpleNamespace,
+) -> None:
+    sweep_world.projects = []
+    await sweep_module.sweep(Ctx(), refresh=False)
+    sweep_world.old = sweep_world.writes[-1]
+    sweep_world.writes.clear()
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert sweep_world.writes == []
+
+
+# --- the tick -------------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_tick_starts_the_sweep_once_per_slot_and_nothing_when_not_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[tuple[str, dict[str, str]]] = []
+
+    @contextlib.asynccontextmanager
+    async def lock(_c: int, _o: int = 0) -> Any:
+        yield True
+
+    async def start(
+        _p: Any, kind: str, key: str, *, params: dict[str, str] | None = None, **_k: Any
+    ) -> bool:
+        started.append((key, params or {}))
+        return True
+
+    monkeypatch.setattr(sweep_module, 'tick_lock', lock)
+    monkeypatch.setattr(sweep_module, 'start_job_or_busy', start)
+    monkeypatch.delenv('OP_TRANSCRIBE_URL', raising=False)
+    assert await sweep_module.tick() is False
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    assert await sweep_module.tick() is True
+    assert await sweep_module.daily_tick() is True
+    assert started[0][0].startswith('library_video_transcript_sweep:poll:')
+    assert started[0][1] == {'refresh': 'false'}
+    assert started[1][0].startswith('library_video_transcript_sweep:refresh:')
+    assert started[1][1] == {'refresh': 'true'}

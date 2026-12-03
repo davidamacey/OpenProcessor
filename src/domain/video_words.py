@@ -164,3 +164,13 @@ TRANSCRIPT_DONE_WORDS: Final[dict[str, str]] = {
     'ot_deleted': 'Transcribed. The copy in OpenTranscribe was deleted, so speaker names here no longer update.',
 }
 """A finished transcript with a note on its row."""
+
+
+def transcripts_left_words(n: int) -> str:
+    """``3 transcripts are still in OpenTranscribe``: the erasure job's sentence while OpenTranscribe cannot take
+    the deletion. The photos and videos themselves are already erased."""
+    what = 'transcript is' if n == 1 else 'transcripts are'
+    return (
+        f'{n:,} {what} still in OpenTranscribe. The videos are erased here; OpenTranscribe is asked to delete '
+        'the rest each time it answers.'
+    )

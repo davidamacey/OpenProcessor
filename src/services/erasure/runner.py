@@ -48,6 +48,7 @@ from src.db.repos import (
     library_media_trash as media_rows,
     privacy_purges,
     storage_tree_links,
+    video_transcripts,
 )
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
@@ -55,6 +56,7 @@ from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
+from src.domain import video_words
 from src.domain.storage_keys import is_quarantinable
 from src.schemas.curation.library_trash import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import catalogue, copies, files, kept, media
@@ -65,6 +67,7 @@ from src.services.erasure.catalogue import (
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
+from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
@@ -139,6 +142,8 @@ class ErasureResult:
     """The videos among ``n_photos`` (a video is a photo row); the served answer counts them apart."""
     n_tracks: int = 0
     n_track_points: int = 0
+    transcripts_left: int = 0
+    """The OpenTranscribe files of erased videos that are still to be deleted there (the job ends with errors)."""
 
 
 async def project_of(project_id: uuid.UUID) -> ProjectRow:
@@ -217,6 +222,7 @@ async def _erase_rows(
         )
     await lock_items(session, await item_keys_of_photos(session, keys))
     links = files.link_entries(await storage_tree_links.paths_of(session, project.id, keys))
+    transcripts = await video_transcripts.speech_refs(session, project.id, keys)
     rows = await repo.chunk_rows(session, project.id, keys)
     videos = await media_rows.videos_among(session, project.id, rows.photo_keys)
     spaces = await repo.vector_spaces(session, project.id)
@@ -236,6 +242,7 @@ async def _erase_rows(
         photo_sha256s=rows.photo_sha256s,
         quarantine=quarantine,
         held_elsewhere=held,
+        transcripts=transcripts,
     )
     return rows, [*links, *entries], videos
 
@@ -343,7 +350,8 @@ async def _result(job_id: uuid.UUID) -> ErasureResult:
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
-    return _answer(sum_rows(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer)
+    left = sum(len(files.transcript_entries_of(r.pending_files)) for r in rows)
+    return _answer(sum_rows(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer, left)
 
 
 async def photos_erased(job_id: uuid.UUID) -> int:
@@ -351,7 +359,9 @@ async def photos_erased(job_id: uuid.UUID) -> int:
     return (await _result(job_id)).n_photos
 
 
-def _answer(totals: Mapping[str, int], kept_for_models: KeptForModels) -> ErasureResult:
+def _answer(
+    totals: Mapping[str, int], kept_for_models: KeptForModels, transcripts_left: int = 0
+) -> ErasureResult:
     return ErasureResult(
         n_photos=totals['photos'],
         n_items=totals['items'],
@@ -361,6 +371,7 @@ def _answer(totals: Mapping[str, int], kept_for_models: KeptForModels) -> Erasur
         n_videos=totals['videos'],
         n_tracks=totals['tracks'],
         n_track_points=totals['track_points'],
+        transcripts_left=transcripts_left,
     )
 
 
@@ -415,6 +426,7 @@ async def erase_photos(
         while more:
             row, more = await _photo_chunk(project, row, subject)
             row = await _settle(job_id, project, row, reach_copies=reach_copies)
+        await files.remove_pending(project, row, with_transcripts=True)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
     result = await _result(job_id)
@@ -673,6 +685,16 @@ def job_result(result: ErasureResult) -> dict[str, Any]:
     ).model_dump(mode='json')
 
 
+def photo_answer(result: ErasureResult) -> dict[str, Any]:
+    """The job's result; with OpenTranscribe files still to delete it also says how many and why (the local
+    erasure is complete: the sweep deletes the files when OpenTranscribe answers)."""
+    body = job_result(result)
+    if result.transcripts_left:
+        body['transcripts_left'] = result.transcripts_left
+        body['words'] = video_words.transcripts_left_words(result.transcripts_left)
+    return body
+
+
 async def run(ctx: JobContext) -> dict[str, Any]:
     """The body of job kind ``library_erasure``; ``params['subject']`` names what goes."""
     if ctx.project_id is None:
@@ -687,7 +709,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             TrashedBefore(_watermark(ctx.params)),
             reach_copies=project.kind == LIBRARY,
         )
-        return job_result(result)
+        return photo_answer(result)
     if subject == PHOTO:
         project = await project_of(ctx.project_id)
         result = await erase_photos(
@@ -696,7 +718,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             PhotoKeys(_photo_keys(ctx.params)),
             reach_copies=project.kind == LIBRARY,
         )
-        return job_result(result)
+        return photo_answer(result)
     if subject in (FACES_ALL, TEXT_ALL):
         from src.services.erasure import purges
 
@@ -734,3 +756,10 @@ async def _person_key(job_id: uuid.UUID, project_id: uuid.UUID, person_entity_id
         msg = f'library_erasure: no person {wanted} in the project'
         raise ErasureParamsError(msg)
     return found[wanted]
+
+
+async def run_job(ctx: JobContext) -> dict[str, Any] | JobResult:
+    """The task of job kind ``library_erasure``: :func:`run`, ending with errors (``completed_with_errors``)
+    when OpenTranscribe files of erased videos are still to be deleted."""
+    body = await run(ctx)
+    return JobResult(body, with_errors=True) if body.get('transcripts_left') else body

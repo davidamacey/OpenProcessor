@@ -38,6 +38,7 @@ ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
 ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 VIDEO_DISPATCH_INTERVAL_S = 60
+VIDEO_TRANSCRIPT_INTERVAL_S = 120
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
@@ -55,6 +56,8 @@ LIBRARY_STATISTICS_MINUTE = 15
 LIBRARY_AUTOMATION_INTERVAL_S = 300
 LIBRARY_ZIP_EXPIRE_MINUTE = 45
 LIBRARY_HEALTH_MINUTE = 45
+VIDEO_TRANSCRIPT_REFRESH_AT = (3, 40)
+"""The daily sweep that reads transcripts again runs at this hour and minute (server time)."""
 """The three library ticks run every hour at these minutes. Each tick starts a library's job once its
 local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
 exclusion check come before the memories build, which reads their results, in every time zone."""
@@ -77,6 +80,16 @@ def _hourly_at(task: str, minute: int) -> dict[str, Any]:
     return {
         'task': task,
         'schedule': crontab(minute=minute),
+        'options': {'expires': HOURLY_EXPIRES_S},
+    }
+
+
+def _daily_at(task: str, hour: int, minute: int) -> dict[str, Any]:
+    """A task once a day at ``hour``:``minute`` (Celery's ``crontab``); dropped like an hourly one when no consumer
+    takes it within :data:`HOURLY_EXPIRES_S`."""
+    return {
+        'task': task,
+        'schedule': crontab(hour=hour, minute=minute),
         'options': {'expires': HOURLY_EXPIRES_S},
     }
 
@@ -128,6 +141,12 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
     schedule['video_cache'] = _every('op.periodic.video_cache', VIDEO_CACHE_INTERVAL_S)
     schedule['video_dispatch'] = _every('op.periodic.video_dispatch', VIDEO_DISPATCH_INTERVAL_S)
+    schedule['video_transcript'] = _every(
+        'op.periodic.video_transcript', VIDEO_TRANSCRIPT_INTERVAL_S
+    )
+    schedule['video_transcript_refresh'] = _daily_at(
+        'op.periodic.video_transcript_refresh', *VIDEO_TRANSCRIPT_REFRESH_AT
+    )
     schedule['keyword_import'] = _every('op.periodic.keyword_import', KEYWORD_IMPORT_INTERVAL_S)
     schedule['library_person_assign'] = _every('op.periodic.library_person_assign', 15)
     schedule['library_trash_expire'] = _every(
