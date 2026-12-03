@@ -9,7 +9,8 @@ Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`
 - a video's ledger row: ``pk_analysis_ledger``; its ``speech`` row: ``uq_video_captions_track`` (leading ``photo_key``);
 - the files waiting for OpenTranscribe, oldest first: ``ix_analysis_ledger_open`` (the partial index of rows not done),
   then the photo by ``pk_photos`` and the ``speech`` row by ``uq_video_captions_track``;
-- the videos to send: ``ix_library_videos_recent`` walked backwards with an anti-join to ``pk_analysis_ledger``;
+- the videos to send: the newest ``2 * n`` of ``ix_library_videos_recent`` with an anti-join to ``pk_analysis_ledger``,
+  then the rows waiting for the connection through ``ix_analysis_ledger_open``;
 - the transcripts to read again: ``ix_video_captions_project_id``, the ledger by ``pk_analysis_ledger``;
 - the speakers of a video: the video's ``speech`` rows by ``uq_video_captions_track``, their cues by
   ``pk_video_caption_text``;
@@ -206,29 +207,51 @@ async def waiting(session: AsyncSession, project_id: uuid.UUID, n: int) -> list[
     return [Waiting(**r._mapping) for r in rows]
 
 
-# The analysed videos to send: no transcript row yet, or one that waits for the connection or whose upload was
-# interrupted before ``:stale``; not in the trash and not in a locked folder (a locked video is never sent).
-TO_SEND_SQL: Final = """SELECT v.video_key, ph.image_id
-FROM library_videos v
+# The analysed videos with no transcript row yet, newest first, among the project's ``2 * :n`` newest videos: the
+# subquery reads that window of ``ix_library_videos_recent`` (an index-only scan: the key alone, so the planner
+# cannot prefer the primary key's walk over every project's videos) whatever the library holds, so the cost of a
+# sweep does not grow with the videos already sent; the rows of the window are then read by primary key. Not in
+# the trash and not in a locked folder (a locked video is never sent). The follow-up job of an analysed video
+# writes its ledger row as its first act, so a video this list finds is one whose analysis ended while the
+# library's switch was off or whose job was lost.
+TO_SEND_SQL: Final = """SELECT w.video_key, ph.image_id
+FROM (SELECT k.video_key FROM library_videos k WHERE k.project_id = :project
+      ORDER BY k.video_key DESC LIMIT :n * 2) w
+JOIN library_videos v ON v.video_key = w.video_key
 JOIN photos ph ON ph.photo_key = v.photo_key
 JOIN photo_state s ON s.photo_key = v.photo_key
-LEFT JOIN analysis_ledger l ON l.photo_key = v.photo_key AND l.kind = 'video_transcript'
-WHERE v.project_id = :project AND v.video_key > :after AND v.analysed_at IS NOT NULL
-  AND s.trashed_at IS NULL AND NOT s.locked
-  AND (l.photo_key IS NULL
-       OR (l.state = 'pending' AND (l.reason = 'not_connected'
-                                   OR (l.reason = 'uploading' AND l.updated_at < :stale))))
-ORDER BY v.video_key LIMIT :n"""
+WHERE v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
+  AND NOT EXISTS (SELECT 1 FROM analysis_ledger l
+                  WHERE l.photo_key = v.photo_key AND l.kind = 'video_transcript')
+ORDER BY w.video_key DESC LIMIT :n"""
+
+# The analysed videos whose transcript row waits for the connection, or whose upload was interrupted before
+# ``:stale``: the open rows of the project (``ix_analysis_ledger_open``), each video, photo and state by key; the
+# rows are in the index's order, so the page stops at ``:n`` rows. Not in the trash and not in a locked folder.
+TO_RETRY_SQL: Final = """SELECT v.video_key, ph.image_id
+FROM analysis_ledger l
+JOIN library_videos v ON v.photo_key = l.photo_key
+JOIN photos ph ON ph.photo_key = l.photo_key
+JOIN photo_state s ON s.photo_key = l.photo_key
+WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pending'
+  AND (l.reason = 'not_connected' OR (l.reason = 'uploading' AND l.updated_at < :stale))
+  AND v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
+ORDER BY l.photo_key LIMIT :n"""
 
 
 async def to_send(
-    session: AsyncSession, project_id: uuid.UUID, after: int, stale: dt.datetime, n: int
+    session: AsyncSession, project_id: uuid.UUID, stale: dt.datetime, n: int
 ) -> list[tuple[int, uuid.UUID]]:
-    """``(video_key, image_id)`` of up to ``n`` videos to send, after the key ``after``."""
-    rows = await session.execute(
-        text(TO_SEND_SQL), {'project': project_id, 'after': after, 'stale': stale, 'n': n}
-    )
-    return [(r.video_key, r.image_id) for r in rows]
+    """``(video_key, image_id)`` of up to ``n`` videos to send: the newest ones with no transcript row, then the
+    rows that wait for the connection or whose upload stopped."""
+    fresh = await session.execute(text(TO_SEND_SQL), {'project': project_id, 'n': n})
+    found = [(r.video_key, r.image_id) for r in fresh]
+    if len(found) < n:
+        retry = await session.execute(
+            text(TO_RETRY_SQL), {'project': project_id, 'stale': stale, 'n': n - len(found)}
+        )
+        found.extend((r.video_key, r.image_id) for r in retry)
+    return found
 
 
 # Transcripts read more than a week ago, by ``caption_key`` after the last page; one that OpenTranscribe no longer
