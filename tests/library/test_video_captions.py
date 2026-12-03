@@ -629,10 +629,7 @@ def test_the_job_stores_each_sidecar_as_a_track_with_its_file_and_cues_and_a_rep
     pg_env, bound_async_engine, store: RootedStore
 ) -> None:
     project = _make_project(pg_env)
-    video_key, image_id = seed_video(pg_env, project, path='source/photos/clip.mp4')
-    [(photo_key,)] = _rows(
-        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', video_key
-    )
+    photo_key, image_id = seed_video(pg_env, project, path='source/photos/clip.mp4')
     store.local_path_for('source/photos/clip.mp4').write_bytes(
         b'\x00'
     )  # the job opens the original
@@ -689,7 +686,7 @@ def test_the_job_stores_an_embedded_stream_beside_the_sidecar_and_drops_it_when_
     pg_env, bound_async_engine, store: RootedStore
 ) -> None:
     project = _make_project(pg_env)
-    _video_key, image_id = seed_video(
+    _photo_key, image_id = seed_video(
         pg_env, project, path='source/photos/clip.mp4', container='mp4'
     )
     store.local_path_for('source/photos/clip.mp4').write_bytes(b'x')
@@ -736,10 +733,6 @@ def served_world(pg_env, monkeypatch, tmp_path, library_record):
         response_class=Response,
         dependencies=deps,
     )
-    [(photo_key,)] = _rows(
-        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', world.video_key
-    )
-    world.photo_key = photo_key
     return world
 
 
