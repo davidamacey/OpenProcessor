@@ -30,6 +30,8 @@ PAGE: Final = 500
 MAX_POOL: Final = 5_000
 """The most eligible photos one candidate's pool holds."""
 ANNIVERSARY_DAYS: Final = 14
+RECURRING_KINDS: Final = ('on_this_day', 'tradition')
+"""The kinds whose period is a week or day that comes back each year; their facts carry ``years``."""
 ENTITY_KINDS: Final = ('trip', 'event')
 """The memory kinds made from one event or trip entity; ``Candidate.entity_key`` of these names it."""
 

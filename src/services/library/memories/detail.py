@@ -45,7 +45,7 @@ from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, settings as library_settings
 from src.services.library.meanings import answers as meaning_answers
-from src.services.library.memories.candidate_types import midnight
+from src.services.library.memories.candidate_types import RECURRING_KINDS, midnight
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
 from src.services.library.tiles import keyed_tiles_for
@@ -106,6 +106,7 @@ def memory_card(
             'mood': row.mood,
             'stage': row.stage,
             'n_new_photos': row.n_new_photos,
+            'recurring': row.kind in RECURRING_KINDS,
             'surfaced': None if surfaced is None else surfaced.model_dump(),
         }
     )

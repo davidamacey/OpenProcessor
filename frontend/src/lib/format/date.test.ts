@@ -66,11 +66,27 @@ describe('formatDayRange', () => {
   });
 
   it('is one day when both ends are the same or the end is missing', () => {
-    expect(formatDayRange('2026-11-24', '2026-11-24', 'en-US')).toBe('Nov 24, 2026');
-    expect(formatDayRange('2026-11-24', null, 'en-US')).toBe('Nov 24, 2026');
+    expect(plain(formatDayRange('2026-11-24', '2026-11-24', 'en-US'))).toBe(
+      'Nov 24, 2026',
+    );
+    expect(plain(formatDayRange('2026-11-24', null, 'en-US'))).toBe('Nov 24, 2026');
   });
 
   it('returns an em dash without a start', () => {
     expect(formatDayRange(null, '2026-11-24')).toBe('—');
+  });
+});
+
+describe('formatDayRange without a year', () => {
+  it('drops the year of a span that recurs, even across years or New Year', () => {
+    expect(plain(formatDayRange('2020-09-10', '2024-09-13', 'en-US', false))).toBe(
+      'Sep 10 – 13',
+    );
+    expect(plain(formatDayRange('2023-12-30', '2024-01-03', 'en-US', false))).toBe(
+      'Dec 30 – Jan 3',
+    );
+    expect(plain(formatDayRange('2024-11-29', '2024-11-29', 'en-US', false))).toBe(
+      'Nov 29',
+    );
   });
 });

@@ -288,7 +288,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[CaldavRequ
     seen: list[CaldavRequest] = []
     shown = SimpleNamespace(
         account_id='a', provider='caldav', display_name='x', status='active',
-        last_sync_at=None, last_error=None, sources_enabled=0,
+        last_sync_at=None, last_error=None, sources_enabled=0, n_events=0, n_matches=0,
     )  # fmt: skip
 
     async def connect(session: Any, project: Any, body: CaldavRequest) -> Any:

@@ -47,7 +47,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import periods, shots
-from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL
+from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
 from src.services.library.memories.eligibility import eligibility
@@ -386,8 +386,8 @@ def _labels(
 
 
 def _subtitle(c: Candidate, days: int, templates: Mapping[str, object]) -> str | None:
-    """How long an event or trip lasted, or which years an on-this-day memory's photos are from."""
-    if c.kind == 'on_this_day':
+    """How long an event or trip lasted, or which years an on-this-day memory's or a tradition's photos are from."""
+    if c.kind in RECURRING_KINDS:
         return years_line(c.facts['years'], templates)
     return plural(days, 'day', templates) if c.kind in ENTITY_KINDS and days > 1 else None
 

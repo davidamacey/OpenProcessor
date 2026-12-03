@@ -12,13 +12,16 @@
 
   interface Props {
     className: string;
+    /** The words shown for the class (a served display name); the class name when absent. */
+    label?: string;
     /** Takes the class out of the list's filter. */
     onremove?: () => void;
   }
-  let { className, onremove }: Props = $props();
+  let { className, label, onremove }: Props = $props();
+  const shown = $derived(label ?? className);
 
   const extra = $derived(SLOTS['class.chip.menu'].flatMap((fill) => fill(className)));
-  const text = $derived(`Object: ${className}`);
+  const text = $derived(`Object: ${shown}`);
   const items = $derived<MenuItem[]>([
     ...(onremove
       ? [{ id: 'remove', label: 'Remove filter', icon: 'x' as const, onselect: onremove }]
@@ -31,11 +34,11 @@
   <FilterChip {text} {onremove} testid="class-chip" />
 {:else if items.length > 0}
   <Menu
-    label={onremove ? text : className}
+    label={onremove ? text : shown}
     {items}
     triggerClass="chip chip-accent min-h-6 gap-1"
     triggerTestid="class-chip"
   />
 {:else}
-  <Chip tone="accent">{className}</Chip>
+  <Chip tone="accent">{shown}</Chip>
 {/if}

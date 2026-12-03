@@ -89,6 +89,20 @@ describe('the info panel file section', () => {
   });
 });
 
+describe('the info panel objects', () => {
+  it('shows the served display name of a class, not its id', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: {
+        ...photo,
+        objects: [{ class_name: 'dining_table', display_name: 'Dining table', count: 2 }],
+      },
+    });
+    const list = panel.querySelector('[data-testid=info-objects]')!;
+    expect(list.textContent).toContain('Dining table');
+    expect(list.textContent).not.toContain('dining_table');
+  });
+});
+
 describe('the info panel file name', () => {
   it('keeps the folder in the tooltip, not as plain text', () => {
     const panel = mountUi(InfoPanel, { photo });

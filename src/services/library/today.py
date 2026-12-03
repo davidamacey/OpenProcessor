@@ -1,7 +1,7 @@
 """``GET {L}/today`` and ``POST {L}/memories/{memory_id}/opened``: the person's day.
 
 The answer is the day's picks (the library's day; before the night's pick has run, the day before's; never an
-older day's), the photos of this day in earlier years, whose birthday it is, at most two albums the calendar
+older day's), the featured photos from earlier years, whose birthday it is, at most two albums the calendar
 suggests, and the newest memory still collecting. Nothing is trusted from when it was picked: each pick is
 built as a card by keys through the one eligibility function, so a memory that was dismissed or deleted since,
 or whose photos a rule hides now, is left out, and the featured photos, the birthdays and the albums apply

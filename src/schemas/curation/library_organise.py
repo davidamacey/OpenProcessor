@@ -21,9 +21,10 @@ from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
+from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
 
 
@@ -338,6 +339,11 @@ class ObjectCount(LibraryResponse):
 
     class_name: str
     count: int
+
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def display_name(self) -> str:
+        return class_display_name(self.class_name)
 
 
 class PhotoText(LibraryResponse):

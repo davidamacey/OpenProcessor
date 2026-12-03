@@ -69,6 +69,8 @@ def to_wire(row: repo.AccountRow) -> CalendarAccount:
         last_sync_at=_iso(row.last_sync_at),
         last_error=row.last_error,
         sources_enabled=row.sources_enabled,
+        n_events=row.n_events,
+        n_matches=row.n_matches,
     )
 
 

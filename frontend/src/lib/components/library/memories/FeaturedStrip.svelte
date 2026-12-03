@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Today's photos from earlier years, in a row that scrolls sideways on a narrow screen. Each
+   * Today's featured photos from earlier years, in a row that scrolls sideways on a narrow screen. Each
    * photo opens in the viewer. The strip is left out when the server has none for today.
    */
   import { resolve } from '$app/paths';
@@ -16,7 +16,10 @@
   let { photos }: Props = $props();
 </script>
 
-<Section title="On this day" description="Photos from this date in earlier years">
+<Section
+  title="Featured photos"
+  description="Photos from earlier years, a new set each day"
+>
   <ul class="flex gap-3 overflow-x-auto pb-2" data-testid="featured-strip">
     {#each photos as p (p.image_id)}
       <li class="shrink-0">

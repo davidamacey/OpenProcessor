@@ -5,6 +5,7 @@ describe('memoryLine', () => {
   it('puts the served subtitle before the dates and the count', () => {
     const line = memoryLine({
       subtitle: 'Photos from 2020 and 2022',
+      recurring: false,
       period_start: '2022-11-24',
       period_end: '2022-11-30',
       photo_count: 27,
@@ -16,11 +17,25 @@ describe('memoryLine', () => {
   it('is the dates and the count when there is no subtitle', () => {
     const line = memoryLine({
       subtitle: null,
+      recurring: false,
       period_start: '2022-11-24',
       period_end: '2022-11-24',
       photo_count: 1,
     });
     expect(line.endsWith(', 1\u00a0photo')).toBe(true);
     expect(line).not.toContain('null');
+  });
+
+  it("prints a recurring memory's period without a year", () => {
+    const line = memoryLine({
+      subtitle: 'Photos from 2020 and 2024',
+      recurring: true,
+      period_start: '2020-09-10',
+      period_end: '2024-09-13',
+      photo_count: 40,
+    });
+    expect(line).toMatch(
+      /^Photos from 2020 and 2024, Sep 10\s?[–-]\s?13, 40\u00a0photos$/,
+    );
   });
 });
