@@ -36,6 +36,7 @@ import Group from '@lucide/svelte/icons/group';
 import Hand from '@lucide/svelte/icons/hand';
 import Info from '@lucide/svelte/icons/info';
 import Layers2 from '@lucide/svelte/icons/layers-2';
+import ListRestart from '@lucide/svelte/icons/list-restart';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 import Lock from '@lucide/svelte/icons/lock';
 import Maximize from '@lucide/svelte/icons/maximize';
@@ -132,6 +133,7 @@ export const ICONS = {
   hand: Hand,
   info: Info,
   'layers-2': Layers2,
+  'list-restart': ListRestart,
   'loader-circle': LoaderCircle,
   lock: Lock,
   maximize: Maximize,

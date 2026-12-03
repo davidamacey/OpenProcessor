@@ -33,4 +33,12 @@ describe('EventCard', () => {
     expect(chip.className).toContain('whitespace-nowrap');
     expect(chip.textContent!.trim()).toBe('To review');
   });
+
+  it('explains the review chip in its tooltip', () => {
+    const el = mountUi(EventCardView, { event });
+    const chip = el.querySelector('[data-testid="event-card-match"]')!.lastElementChild!;
+    expect(chip.getAttribute('title')).toBe(
+      'A calendar entry may match this event. Open the event to accept or reject it.',
+    );
+  });
 });
