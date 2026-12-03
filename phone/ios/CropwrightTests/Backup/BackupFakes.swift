@@ -183,7 +183,7 @@ final class BackupRig {
     library = FakeLibrary(assets, access: access)
     stub = try StubCoreFolder(scenario)
     (defaults, suite) = makeDefaults()
-    history = ChangeHistory(history: library, defaults: defaults, library: "family")
+    history = ChangeHistory(history: library, folder: stub.folder.appendingPathComponent("data"))
     exporter = ResourceExporter(writer: writer, folder: stub.folder.appendingPathComponent("export"))
     controller = BackupController(
       parts: BackupParts(

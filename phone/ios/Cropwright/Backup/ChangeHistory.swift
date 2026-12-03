@@ -29,7 +29,8 @@ protocol LibraryHistory: Sendable {
 
 /// The last token this library's backup read up to, and what a pass reads next: the changes since it,
 /// or the whole scope when there is no token or the history cannot reach it (a full scan costs no file
-/// reads for what the core already knows).
+/// reads for what the core already knows). The token is a file beside the core's store, so the two
+/// are made and removed together: a new store always starts with a full scan.
 struct ChangeHistory {
   enum Read: Equatable {
     /// List the whole scope; save `token` (taken before the scan) once the core has the listing.
@@ -38,17 +39,16 @@ struct ChangeHistory {
   }
 
   let history: any LibraryHistory
-  let defaults: UserDefaults
-  let key: String
+  let file: URL
 
-  init(history: any LibraryHistory, defaults: UserDefaults, library: String) {
+  /// `folder` is the library's data folder, where the core keeps its store.
+  init(history: any LibraryHistory, folder: URL) {
     self.history = history
-    self.defaults = defaults
-    key = "backup_change_token_" + library
+    file = folder.appendingPathComponent("photo_change_token", isDirectory: false)
   }
 
   func read() -> Read {
-    guard let saved = defaults.data(forKey: key) else { return .fullScan(token: try? history.currentToken()) }
+    guard let saved = try? Data(contentsOf: file) else { return .fullScan(token: try? history.currentToken()) }
     do {
       return .changes(try history.changes(since: saved))
     } catch {
@@ -56,17 +56,13 @@ struct ChangeHistory {
     }
   }
 
-  /// A full scan whatever is saved (the scope changed, or the system's processing task asked for one).
-  func readAll() -> Read {
-    .fullScan(token: try? history.currentToken())
-  }
-
   func save(_ token: Data?) {
-    defaults.set(token, forKey: key)
+    guard let token else { return forget() }
+    try? token.write(to: file, options: [.atomic])
   }
 
   func forget() {
-    defaults.removeObject(forKey: key)
+    try? FileManager.default.removeItem(at: file)
   }
 }
 
