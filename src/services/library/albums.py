@@ -101,13 +101,13 @@ def wire_of(row: repo.AlbumRow) -> Album:
         title=row.name or '',
         description=row.description,
         cover_url=None if row.cover is None else thumbnail_url(project_api_base(), row.cover),
-        sort=_sort(row),
+        sort=album_sort(row),
         member_count=row.member_count,
         revision=row.revision,
     )
 
 
-def _sort(row: repo.AlbumRow) -> AlbumSort:
+def album_sort(row: repo.AlbumRow) -> AlbumSort:
     return (
         'taken_asc'
         if row.sort == 'taken_asc'
@@ -328,7 +328,7 @@ async def _cover(
 # --- the album's photos -----------------------------------------------------------------------
 
 
-def _spec(
+def album_specs(
     album_id: str, row: repo.AlbumRow | None, *, favourites: bool
 ) -> tuple[query.ListSpec, query.ListSpec]:
     """``(the list, the list that counts it)`` of the album's photos in its sort."""
@@ -338,7 +338,7 @@ def _spec(
     members = LibraryFilterSpec(album=album_id)
     if row is None:
         return query.ListSpec(members), query.ListSpec(members)
-    match _sort(row):
+    match album_sort(row):
         case 'position':
             listed = query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=row.entity_key)
             return listed, query.ListSpec(members)
@@ -364,10 +364,10 @@ async def list_album_photos(
         total = None
         if cursor is None:
             total = await query.count(
-                session, scope, _spec(album_id, None, favourites=favourites)[1]
+                session, scope, album_specs(album_id, None, favourites=favourites)[1]
             )
         row = None if favourites else await album_row(session, project, album_id)
-        listed, counted = _spec(album_id, row, favourites=favourites)
+        listed, counted = album_specs(album_id, row, favourites=favourites)
         if total is None:
             total = query.carried_total(cursor, query.build(scope, listed).sort.sort_id)
         if total is None:

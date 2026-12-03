@@ -35,9 +35,13 @@ from _sharing_rows import (
     link_session,
     partner,
 )  # fmt: skip
+from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
-from src.db.repos import person_links, share_directory as directory
+from src.db.queries.library_filter import LibraryScope
+from src.db.repos import person_links, share_directory as directory, share_reads
+from src.domain.library_filter import LibraryFilterSpec
+from src.services.library import query
 
 
 pytestmark = [pytest.mark.db]
@@ -539,3 +543,182 @@ def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(pe
     )
     found = _scoped_plan(people_world, statement, owner.project)
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')
+
+
+# --- the share read path: S6 to S10 ---------------------------------------------------------------------------
+SHARE_RULE = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
+LINK_PHOTOS = 500
+
+
+@pytest.fixture(scope='module')
+def read_world(people_world):
+    """The shared library of the people world (30,000 photos, an album of 1,000), half of it dated over a year,
+    and a link of 500 of its photos."""
+    conn, owner = people_world['conn'], people_world['owner']
+    conn.execute(
+        "UPDATE photo_state SET taken_local = now() - mod(photo_key, 8000) * interval '1 hour' "
+        'WHERE project_id = %s AND mod(photo_key, 2) = 0',
+        (owner.project,),
+    )
+    mine = link(conn, owner, target='photos')
+    conn.execute(
+        'INSERT INTO share_link_photos (link_key, photo_key, project_id, position) '
+        'SELECT %s, photo_key, project_id, row_number() OVER (ORDER BY photo_key) FROM photo_state '
+        'WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+        (mine, owner.project, LINK_PHOTOS),
+    )
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO share_links (project_id, target, key_hash, expires_at, details, allow_download) '
+        "SELECT %s, 'photos', sha256(convert_to('rw' || n, 'UTF8')), now() + interval '7 days', 'keep', true "
+        'FROM generate_series(1, 100) n',
+        (owner.project,),
+    )
+    conn.execute(
+        'INSERT INTO share_link_photos (link_key, photo_key, project_id, position) '
+        'SELECT l.link_key, p.photo_key, l.project_id, p.n FROM share_links l CROSS JOIN LATERAL '
+        '(SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS n FROM photo_state '
+        'WHERE project_id = l.project_id LIMIT %s) p WHERE l.project_id = %s AND l.link_key <> %s',
+        (LINK_PHOTOS, owner.project, mine),
+    )
+    conn.execute(
+        'INSERT INTO photo_places (photo_key, project_id, analyser_id, locality) '
+        "SELECT photo_key, project_id, (SELECT min(analyser_id) FROM analysers), 'Lisbon' "
+        'FROM photo_state WHERE project_id = %s',
+        (owner.project,),
+    )
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id, guest_name) '
+        "SELECT s.share_key, p.photo_key, s.project_id, 'g' FROM album_shares s CROSS JOIN LATERAL "
+        '(SELECT photo_key FROM photos WHERE project_id = %s LIMIT 5) p',
+        (owner.project,),
+    )
+    conn.execute(
+        "WITH e AS (INSERT INTO entities (project_id, kind) SELECT %s, 'album' "
+        'FROM generate_series(1, 100) RETURNING entity_key) '
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, position) '
+        "SELECT e.entity_key, %s, 'photo', p.photo_key, 'human', p.photo_key FROM e CROSS JOIN LATERAL "
+        '(SELECT photo_key FROM photo_state WHERE project_id = %s LIMIT 1000) p',
+        (owner.project, owner.project, owner.project),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(
+        conn,
+        'photo_state',
+        'share_link_photos',
+        'photo_places',
+        'share_contributions',
+        'photos',
+        'membership_state',
+        'entities',
+    )
+    return {**people_world, 'link_key': mine}
+
+
+def _page_plan(world: dict[str, Any], spec: query.ListSpec, seg: str, after: Any) -> str:
+    owner: Library = world['owner']
+    built = query.build(LibraryScope(project_id=owner.project, location_policy='store'), spec)
+    sql, params = built.statement(seg, after, 51)  # type: ignore[arg-type]
+    return _scoped_plan(world, text(sql).bindparams(**params), owner.project)
+
+
+def test_s6_a_page_of_an_albums_photos_in_its_order_reads_the_position_index(read_world) -> None:
+    spec = query.ListSpec(
+        LibraryFilterSpec(),
+        'album_position',
+        album_key=read_world['album'],
+        also=query.Also(SHARE_RULE),
+    )
+    first = _page_plan(read_world, spec, 'v', None)
+    later = _page_plan(read_world, spec, 'v', [500, read_world['album'] + 500])
+    for found in (first, later):
+        assert 'ix_membership_state_position' in found, found
+        _no_scan(found, 'membership_state', 'photo_state')
+
+
+def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_world) -> None:
+    owner: Library = read_world['owner']
+    for after in (False, True):
+        statement = share_reads.link_page_stmt(SHARE_RULE, after=after).bindparams(
+            p=owner.project, link=read_world['link_key'], limit=51,
+            **({'after_position': 100, 'after_key': 1} if after else {}),
+        )  # fmt: skip
+        found = _scoped_plan(read_world, statement, owner.project)
+        assert 'ix_share_link_photos_position' in found, found
+        _no_scan(found, 'share_link_photos', 'photo_state')
+    count = share_reads.link_count_stmt(SHARE_RULE).bindparams(
+        p=owner.project, link=read_world['link_key'], cap=2001
+    )
+    found = _scoped_plan(read_world, count, owner.project)
+    assert 'pk_share_link_photos' in found or 'ix_share_link_photos_position' in found, found
+    _no_scan(found, 'share_link_photos', 'photo_state')
+
+
+def test_s8_a_page_of_a_partners_library_reads_the_taken_index_dated_then_undated(
+    read_world,
+) -> None:
+    spec = query.ListSpec(LibraryFilterSpec(), 'taken', also=query.Also(SHARE_RULE))
+    dated = _page_plan(read_world, spec, 'v', None)
+    undated = _page_plan(read_world, spec, 'n', None)
+    for found in (dated, undated):
+        assert 'ix_photo_state_taken' in found, found
+        _no_scan(found, 'photo_state')
+
+
+def test_s9_is_this_photo_in_this_share_reads_primary_keys_and_the_image_index(read_world) -> None:
+    owner: Library = read_world['owner']
+    one = (
+        read_world['conn']
+        .execute(
+            'SELECT p.image_id FROM photos p JOIN share_link_photos l ON l.photo_key = p.photo_key LIMIT 1'
+        )
+        .fetchone()[0]
+    )
+    refs = {
+        'album': {'album': read_world['album']},
+        'link': {'link': read_world['link_key']},
+        'link_album': {'share': 1},
+        'library': {},
+    }
+    for source, bound in refs.items():
+        statement = share_reads.photo_in_share_stmt(source, SHARE_RULE).bindparams(
+            p=owner.project, image_id=one, **bound
+        )
+        found = _scoped_plan(read_world, statement, owner.project)
+        assert 'uq_photos_image_id' in found, (source, found)
+        _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_link_photos')
+
+
+def test_s10_what_an_album_leaves_out_reads_the_albums_members_by_key(read_world) -> None:
+    owner: Library = read_world['owner']
+    statement = share_reads.not_shared_stmt(
+        SHARE_RULE[0], 'TRUE', 'TRUE', ' AND '.join(SHARE_RULE)
+    ).bindparams(p=owner.project, album=read_world['album'])
+    found = _scoped_plan(read_world, statement, owner.project)
+    assert 'ix_membership_state_' in found or 'pk_membership_state' in found, found
+    assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
+    _no_scan(found, 'membership_state', 'photo_state')
+
+
+def test_s10_the_tiles_of_a_page_and_the_names_read_primary_keys(read_world) -> None:
+    owner: Library = read_world['owner']
+    keys = [
+        r[0]
+        for r in read_world['conn']
+        .execute(
+            'SELECT photo_key FROM photo_state WHERE project_id = %s LIMIT 50', (owner.project,)
+        )
+        .fetchall()
+    ]
+    found = _scoped_plan(
+        read_world,
+        share_reads._TILES.bindparams(keys=keys, p=owner.project, share=1),
+        owner.project,
+    )
+    assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
+    _no_scan(found, 'photo_state', 'photos', 'photo_places', 'share_contributions')
+    users = [
+        r[0] for r in read_world['conn'].execute('SELECT user_key FROM users LIMIT 20').fetchall()
+    ]
+    names = _system_plan(read_world, directory.display_names_stmt(users))
+    assert 'users_pkey' in names or 'pk_users' in names, names

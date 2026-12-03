@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 from _accounts_rows import person
+from _share_registry import Registry
 from _sharing_rows import Library, exit_row, grant, group, group_member, library, partner
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
@@ -333,22 +334,6 @@ def test_a_session_expires_with_its_link_or_in_seven_days_whichever_is_first() -
 # --- the guard against a database ---------------------------------------------------------------------------
 
 
-class _Registry:
-    stale = False
-
-    async def lookup(self, slug: str) -> Any:
-        from src.services.projects.records import record_from_row
-        from src.services.projects.store import find_row
-
-        row = await find_row(slug)
-        return None if row is None else record_from_row(row)
-
-
-class _ConfigStore:
-    async def ensure_fresh(self) -> None:
-        return None
-
-
 async def _probe(session: Any, project_id: uuid.UUID) -> SharedEligibility:
     """The share rule's own read is a transaction of the bound share: the database's check is part of it."""
     async with project_tx(session, project_id):
@@ -357,23 +342,8 @@ async def _probe(session: Any, project_id: uuid.UUID) -> SharedEligibility:
 
 
 @pytest.fixture
-def served_real(monkeypatch: pytest.MonkeyPatch, bound_async_engine: Any) -> None:
-    """The registry and the config store are the test's; the share rule is read for real."""
-    monkeypatch.setattr(guard, 'get_project_registry', _Registry)
-    monkeypatch.setattr('src.services.config_store.get_config_store', _ConfigStore)
-
-
-@pytest.fixture
 def served(served_real: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(guard, 'shared_eligibility', _probe)
-
-
-@pytest.fixture
-def super_conn(pg: Any):
-    import psycopg
-
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        yield conn
 
 
 async def _outcome(binding: Any) -> Any:
@@ -512,7 +482,7 @@ async def test_a_share_of_a_library_is_never_served_as_another_library(
     lib, other = library(super_conn, 'guard-mine'), library(super_conn, 'guard-other')
     alice = person(super_conn)
     grant(super_conn, lib, user=alice)
-    truthful = _Registry()
+    truthful = Registry()
     other_slug = super_conn.execute(
         'SELECT slug FROM projects WHERE id = %s', (other.project,)
     ).fetchone()[0]
