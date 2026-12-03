@@ -127,6 +127,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/api_embeddingSpaces.ts',
   'lib/api_backup.ts',
   'lib/api_sharing.ts',
+  'lib/api_sharingRecipient.ts',
   'lib/api_libraryPhones.ts',
 ] as const;
 
@@ -140,6 +141,7 @@ const PROJECT_PREFIX_SCANNED_FILES = [
   'lib/api_projects.ts',
   'lib/api_combine.ts',
   'lib/api_libraryCalendar.ts',
+  'lib/api_sharingRecipient.ts',
 ] as const;
 
 function read(rel: string): string {
@@ -300,6 +302,18 @@ const MANUAL_OVERRIDES: Array<{
     file: 'lib/api_library.ts',
     marker: 'export function getTimelineBuckets(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnMonths(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_sharingRecipient.ts',
+    scan: 'projectPrefix',
+    marker: 'export function getOwnPhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit'],
   },
   {
     file: 'lib/api_library.ts',
@@ -695,6 +709,7 @@ const PENDING_ROUTES: Array<{
   { route: 'POST /account/devices/connect', lane: 'L-DC', chapter: 16, scope: 'global' },
   { route: 'GET /shared', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/partners', lane: 'L-PA', chapter: 15, scope: 'global' },
+  { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*/photos', lane: 'L-AL', chapter: 15, scope: 'global' },
   { route: 'GET /shared/albums/*/photos/*', lane: 'L-AL', chapter: 15, scope: 'global' },
