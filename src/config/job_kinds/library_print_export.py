@@ -23,8 +23,9 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=2 * 60 * 60,
         exclusive_group='library_print_export',
         gpu_affinity='none',
+        writes_store=True,
     ),
-    # Deletes files, so it runs on the library worker, which mounts the state volume read-write;
+    # Deletes files, so it runs on the library worker, which mounts the store read-write;
     # started by a tick, by an export when it ends and by the output file route when it answers 410.
     JobKind(
         name='library_print_sweep',
@@ -37,5 +38,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_print_sweep',
         auto_resume=True,
         maintenance=True,
+        writes_store=True,
     ),
 )

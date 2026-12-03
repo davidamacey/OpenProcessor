@@ -17,6 +17,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=15 * 60,
         exclusive_group='library_video_remux',
         exclusive_scope='image_id',
+        writes_store=True,
     ),
     # Deployment-wide, on the remux queue because it removes files and only the media workers
     # mount the store read-write; the periodic tick starts it every 10 minutes.
@@ -30,6 +31,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=10 * 60,
         exclusive_group='library_video_cache',
         maintenance=True,
+        writes_store=True,
     ),
     # Deployment-wide like the cache job, on the remux queue because it starts the versions of every project; the
     # periodic tick starts it every 10 minutes.
@@ -70,5 +72,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_video_transcode',
         exclusive_scope='image_id',
         gpu_affinity='none',
+        writes_store=True,
     ),
 )

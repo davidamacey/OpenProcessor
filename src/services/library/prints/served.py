@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.domain import print_words
 from src.schemas.curation.library_prints import (
+    MAX_WARNINGS,
     PrintCard,
     PrintDocument,
     PrintOutput,
@@ -116,9 +117,17 @@ def served_page(page: Mapping[str, Any], standing: Standing) -> PrintPage:
     )
 
 
-def served_warnings(layout: Mapping[str, Any], pages: list[PrintPage]) -> list[PrintWarning]:
+def warnings_note(shown: int, total: int) -> str | None:
+    """The served sentence for a warnings list cut at the bound, else ``None``."""
+    return print_words.warnings_capped(shown, total) if total > shown else None
+
+
+def served_warnings(
+    layout: Mapping[str, Any], pages: list[PrintPage]
+) -> tuple[list[PrintWarning], int]:
     """What the layout said, then each photo that can no longer be printed, then each photo that prints
-    soft or low, with the served sentence of each."""
+    soft or low, with the served sentence of each: the first ``MAX_WARNINGS`` and how many there were (a long
+    book of small photos warns on nearly every slot; a read never fails on a cap)."""
     out = [PrintWarning.model_validate(w) for w in layout.get('warnings', [])]
     for page in pages:
         out.extend(
@@ -142,21 +151,25 @@ def served_warnings(layout: Mapping[str, Any], pages: list[PrintPage]) -> list[P
             for slot in page.slots
             if slot.ppi_level in ('soft', 'low')
         )
-    return out
+    return out[:MAX_WARNINGS], len(out)
 
 
-def output_warnings(report: Mapping[str, Any] | None) -> list[PrintWarning]:
-    """What the export reported, each code with its served sentence; a code the words do not know is left out."""
-    return [
+def output_warnings(report: Mapping[str, Any] | None) -> tuple[list[PrintWarning], int]:
+    """What the export reported, each code with its served sentence, and how many warnings it had (the report
+    keeps the first ones; a report from before the count says its own length). A code the words do not know
+    is left out."""
+    held = (report or {}).get('warnings', [])
+    served = [
         PrintWarning(
             code=w['code'],
             sentence=print_words.EXPORT_WARNING_WORDS[w['code']],
             page_id=w.get('page_id'),
             slot_id=w.get('slot_id'),
         )
-        for w in (report or {}).get('warnings', [])
+        for w in held
         if w.get('code') in print_words.EXPORT_WARNING_WORDS
     ]
+    return served, max(len(served), int((report or {}).get('warnings_total', len(held))))
 
 
 def served_output(
@@ -166,6 +179,7 @@ def served_output(
     took, or whose document lost a photo (``stale``), reads ``stale``; the link is there only while it is done."""
     gone = row.file_deleted_at is not None or stale
     status = 'stale' if gone and row.status == 'done' else row.status
+    warnings, warnings_total = output_warnings(row.report)
     return PrintOutput.model_validate(
         {
             'output_id': row.output_id,
@@ -175,7 +189,9 @@ def served_output(
             'media': row.media,
             'size_bytes': row.size_bytes,
             'page_count': row.page_count,
-            'warnings': [w.model_dump() for w in output_warnings(row.report)],
+            'warnings': [w.model_dump() for w in warnings],
+            'warnings_total': warnings_total,
+            'warnings_note': warnings_note(len(warnings), warnings_total),
             'file_url': f'{base}/library/prints/{print_id}/output/file'
             if status == 'done'
             else None,
@@ -195,6 +211,7 @@ def served_document(
     """The document: its pages with eligibility applied, its warnings and its newest output (see
     :func:`served_output` for ``output_stale`` and ``output_progress``)."""
     pages = [served_page(p, standing) for p in row.layout.get('pages', [])]
+    warnings, warnings_total = served_warnings(row.layout, pages)
     return PrintDocument.model_validate(
         {
             'print_id': row.print_id,
@@ -207,7 +224,9 @@ def served_document(
             'state': row.state,
             'revision': row.revision,
             'pages': [p.model_dump() for p in pages],
-            'warnings': [w.model_dump() for w in served_warnings(row.layout, pages)],
+            'warnings': [w.model_dump() for w in warnings],
+            'warnings_total': warnings_total,
+            'warnings_note': warnings_note(len(warnings), warnings_total),
             'output': (
                 None
                 if output is None

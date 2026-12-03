@@ -19,5 +19,6 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=24 * 3600,
         exclusive_group='library_zip',
         auto_resume=True,
+        writes_store=True,
     ),
 )

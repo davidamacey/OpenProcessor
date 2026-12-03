@@ -173,6 +173,7 @@
     "gpu_affinity",
     "maintenance",
     "api_scopes",
+    "writes_store",
     "runtime"
   ],
   "kinds": [
@@ -193,7 +194,8 @@
       "runtime": "python",
       "slice_s": 600,
       "soft_limit_s": 1800,
-      "task_name": "op.assist_loop.run"
+      "task_name": "op.assist_loop.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -212,7 +214,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.jobs_a.assist_run"
+      "task_name": "op.jobs_a.assist_run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -231,7 +234,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.autolabel.run"
+      "task_name": "op.autolabel.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -250,7 +254,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 18000,
-      "task_name": "op.backup.prune"
+      "task_name": "op.backup.prune",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -269,7 +274,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 32400,
-      "task_name": "op.backup.restore"
+      "task_name": "op.backup.restore",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -288,7 +294,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.backup.restore_finish"
+      "task_name": "op.backup.restore_finish",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -307,7 +314,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 43200,
-      "task_name": "op.backup.run"
+      "task_name": "op.backup.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -326,7 +334,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 43200,
-      "task_name": "op.backup.verify"
+      "task_name": "op.backup.verify",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -345,7 +354,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.gpu_eval.bakeoff"
+      "task_name": "op.gpu_eval.bakeoff",
+      "writes_store": false
     },
     {
       "api_scopes": [
@@ -366,7 +376,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.families_c.bulk_ingest_run"
+      "task_name": "op.families_c.bulk_ingest_run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -385,7 +396,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.families_b.class_merge"
+      "task_name": "op.families_b.class_merge",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -404,7 +416,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.clustering.fill"
+      "task_name": "op.clustering.fill",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -423,7 +436,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 21600,
-      "task_name": "op.clustering.run"
+      "task_name": "op.clustering.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -442,7 +456,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.families_b.combine"
+      "task_name": "op.families_b.combine",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -461,7 +476,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.families_b.dataset_import"
+      "task_name": "op.families_b.dataset_import",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -480,7 +496,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.families_b.dataset_import_undo"
+      "task_name": "op.families_b.dataset_import_undo",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -499,7 +516,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.families_b.dataset_upload_extract"
+      "task_name": "op.families_b.dataset_upload_extract",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -518,7 +536,8 @@
       "runtime": "python",
       "slice_s": 600,
       "soft_limit_s": 1800,
-      "task_name": "op.jobs.embedding_reindex"
+      "task_name": "op.jobs.embedding_reindex",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -537,7 +556,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.jobs_a.embedding_viz"
+      "task_name": "op.jobs_a.embedding_viz",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -556,7 +576,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.record_derived.fold_rebuild"
+      "task_name": "op.record_derived.fold_rebuild",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -575,7 +596,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 21600,
-      "task_name": "op.region_text.purge"
+      "task_name": "op.region_text.purge",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -594,7 +616,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.jobs_a.item_scores"
+      "task_name": "op.jobs_a.item_scores",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -613,7 +636,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.jobs_a.label_op"
+      "task_name": "op.jobs_a.label_op",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -632,7 +656,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.jobs_a.label_undo"
+      "task_name": "op.jobs_a.label_undo",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -651,7 +676,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_albums.members"
+      "task_name": "op.library_albums.members",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -670,7 +696,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1200,
-      "task_name": "op.library_automation.run"
+      "task_name": "op.library_automation.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -689,7 +716,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_organise.bulk_op"
+      "task_name": "op.library_organise.bulk_op",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -708,7 +736,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1200,
-      "task_name": "op.library_calendar.sync"
+      "task_name": "op.library_calendar.sync",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -727,7 +756,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_cleanup_merge.run"
+      "task_name": "op.library_cleanup_merge.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -746,7 +776,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.library_erasure.run"
+      "task_name": "op.library_erasure.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -765,7 +796,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_events.run"
+      "task_name": "op.library_events.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -784,7 +816,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_exclusion.sweep"
+      "task_name": "op.library_exclusion.sweep",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -803,7 +836,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_metadata.face_regions"
+      "task_name": "op.library_metadata.face_regions",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -822,7 +856,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 900,
-      "task_name": "op.library_featured.run"
+      "task_name": "op.library_featured.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -841,7 +876,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_metadata.gpx_geotag"
+      "task_name": "op.library_metadata.gpx_geotag",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -860,7 +896,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 39600,
-      "task_name": "op.library_health.run"
+      "task_name": "op.library_health.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -879,7 +916,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_metadata.keyword_import"
+      "task_name": "op.library_metadata.keyword_import",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -898,7 +936,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 120,
-      "task_name": "op.library_lookup.run"
+      "task_name": "op.library_lookup.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -917,7 +956,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 7200,
-      "task_name": "op.library_meanings.run"
+      "task_name": "op.library_meanings.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -936,7 +976,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 7200,
-      "task_name": "op.library_memories.run"
+      "task_name": "op.library_memories.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -955,7 +996,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1200,
-      "task_name": "op.library_memory_from_prompt.run"
+      "task_name": "op.library_memory_from_prompt.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -974,7 +1016,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 600,
-      "task_name": "op.library_memory_ranking_fit.run"
+      "task_name": "op.library_memory_ranking_fit.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -993,7 +1036,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1200,
-      "task_name": "op.library_memory_refresh.run"
+      "task_name": "op.library_memory_refresh.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1012,7 +1056,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_metadata.edit"
+      "task_name": "op.library_metadata.edit",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1031,7 +1076,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 600,
-      "task_name": "op.library_metadata.report"
+      "task_name": "op.library_metadata.report",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1050,7 +1096,8 @@
       "runtime": "python",
       "slice_s": 600,
       "soft_limit_s": 1800,
-      "task_name": "op.library_scan.metadata"
+      "task_name": "op.library_scan.metadata",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1069,7 +1116,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_metadata.motion_photos"
+      "task_name": "op.library_metadata.motion_photos",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1088,7 +1136,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 900,
-      "task_name": "op.library_music.analyse"
+      "task_name": "op.library_music.analyse",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1107,7 +1156,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_people.assign"
+      "task_name": "op.library_people.assign",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1126,7 +1176,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_people.group"
+      "task_name": "op.library_people.group",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1145,7 +1196,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_places.run"
+      "task_name": "op.library_places.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1164,7 +1216,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 2700,
-      "task_name": "op.library_points.run"
+      "task_name": "op.library_points.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1183,7 +1236,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_print_export.export"
+      "task_name": "op.library_print_export.export",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1202,7 +1256,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 120,
-      "task_name": "op.library_print.layout"
+      "task_name": "op.library_print.layout",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1221,7 +1276,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 600,
-      "task_name": "op.library_print_export.sweep"
+      "task_name": "op.library_print_export.sweep",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1240,7 +1296,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 2700,
-      "task_name": "op.library_render.render"
+      "task_name": "op.library_render.render",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1259,7 +1316,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 600,
-      "task_name": "op.library_render.sweep"
+      "task_name": "op.library_render.sweep",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1278,7 +1336,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 21600,
-      "task_name": "op.library_send.send"
+      "task_name": "op.library_send.send",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1297,7 +1356,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_sidecar.export"
+      "task_name": "op.library_sidecar.export",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1316,7 +1376,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 7200,
-      "task_name": "op.library_source_scan.run"
+      "task_name": "op.library_source_scan.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1335,7 +1396,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_stack_rank.run"
+      "task_name": "op.library_stack_rank.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1354,7 +1416,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 900,
-      "task_name": "op.library_statistics.run"
+      "task_name": "op.library_statistics.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1373,7 +1436,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.library_storage_tree.build"
+      "task_name": "op.library_storage_tree.build",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1392,7 +1456,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.library_organise.trash_empty"
+      "task_name": "op.library_organise.trash_empty",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1411,7 +1476,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.library_organise.trash_expire"
+      "task_name": "op.library_organise.trash_expire",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1430,7 +1496,8 @@
       "runtime": "python",
       "slice_s": 1800,
       "soft_limit_s": 2400,
-      "task_name": "op.library_video.analyse"
+      "task_name": "op.library_video.analyse",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1449,7 +1516,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 600,
-      "task_name": "op.library_video.cache"
+      "task_name": "op.library_video.cache",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1506,7 +1574,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.library_video.remux"
+      "task_name": "op.library_video.remux",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1563,7 +1632,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 7200,
-      "task_name": "op.library_video.transcode"
+      "task_name": "op.library_video.transcode",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1582,7 +1652,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 14400,
-      "task_name": "op.library_zip.run"
+      "task_name": "op.library_zip.run",
+      "writes_store": true
     },
     {
       "api_scopes": [],
@@ -1601,7 +1672,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 14400,
-      "task_name": "op.export.model_export"
+      "task_name": "op.export.model_export",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1620,7 +1692,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.near_dup.group"
+      "task_name": "op.near_dup.group",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1639,7 +1712,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.near_dup.rescore"
+      "task_name": "op.near_dup.rescore",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1658,7 +1732,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.near_dup.score"
+      "task_name": "op.near_dup.score",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1677,7 +1752,8 @@
       "runtime": "rust",
       "slice_s": null,
       "soft_limit_s": 60,
-      "task_name": "op.infra.noop"
+      "task_name": "op.infra.noop",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1696,7 +1772,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.families_c.open_vocab_drain"
+      "task_name": "op.families_c.open_vocab_drain",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1715,7 +1792,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 1800,
-      "task_name": "op.phone.marks_rule"
+      "task_name": "op.phone.marks_rule",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1734,7 +1812,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.jobs_a.probe"
+      "task_name": "op.jobs_a.probe",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1753,7 +1832,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.b4_project.project_create"
+      "task_name": "op.b4_project.project_create",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1772,7 +1852,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.families_c.project_delete"
+      "task_name": "op.families_c.project_delete",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1791,7 +1872,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 7200,
-      "task_name": "op.record_derived.project_size_reconcile"
+      "task_name": "op.record_derived.project_size_reconcile",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1810,7 +1892,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.promote.run"
+      "task_name": "op.promote.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1829,7 +1912,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.clustering.region_fp_centroids"
+      "task_name": "op.clustering.region_fp_centroids",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1848,7 +1932,8 @@
       "runtime": "python",
       "slice_s": 600,
       "soft_limit_s": 7200,
-      "task_name": "op.region_text.reread"
+      "task_name": "op.region_text.reread",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1867,7 +1952,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.region_text.vote"
+      "task_name": "op.region_text.vote",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1886,7 +1972,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.b4_fanout.region_undo_batch"
+      "task_name": "op.b4_fanout.region_undo_batch",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1905,7 +1992,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 86400,
-      "task_name": "op.jobs_a.reprocess"
+      "task_name": "op.jobs_a.reprocess",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1924,7 +2012,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.b4_fanout.review_resolve_batch"
+      "task_name": "op.b4_fanout.review_resolve_batch",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1943,7 +2032,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.jobs_a.selection"
+      "task_name": "op.jobs_a.selection",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1962,7 +2052,8 @@
       "runtime": "rust",
       "slice_s": null,
       "soft_limit_s": 660,
-      "task_name": "op.infra.sleep_noop"
+      "task_name": "op.infra.sleep_noop",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -1981,7 +2072,8 @@
       "runtime": "python",
       "slice_s": 600,
       "soft_limit_s": 1800,
-      "task_name": "op.source_backfill.run"
+      "task_name": "op.source_backfill.run",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -2000,7 +2092,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 3600,
-      "task_name": "op.families_c.source_poll"
+      "task_name": "op.families_c.source_poll",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -2019,7 +2112,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 300,
-      "task_name": "op.record_derived.sum_compact"
+      "task_name": "op.record_derived.sum_compact",
+      "writes_store": false
     },
     {
       "api_scopes": [
@@ -2040,7 +2134,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 259200,
-      "task_name": "op.gpu_train.train"
+      "task_name": "op.gpu_train.train",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -2059,7 +2154,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.vlm.label_batch"
+      "task_name": "op.vlm.label_batch",
+      "writes_store": false
     },
     {
       "api_scopes": [],
@@ -2078,7 +2174,8 @@
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.vlm.verify_region_batch"
+      "task_name": "op.vlm.verify_region_batch",
+      "writes_store": false
     }
   ],
   "pause_reasons": [

@@ -425,7 +425,8 @@ def test_a_book_reads_its_photos_at_the_profiles_capacity(laying: Laying) -> Non
     laying.picks = [_pick(k) for k in range(1, 4)]
     _lay_out('book', KIND_OPTIONS['book'])
     office = load_catalogue().profile('office')
-    assert laying.asked['capacity'] == office.max_pages * layout_job.BOOK_PHOTOS_PER_PAGE
+    assert laying.asked['capacity'] == layout_job.capacity_of('book', office, 1)
+    assert laying.asked['capacity'] == layout_job.BOOK_AUTO_PAGES * layout_job.BOOK_PHOTOS_PER_PAGE
     assert laying.asked['kind'] == 'book'
 
 

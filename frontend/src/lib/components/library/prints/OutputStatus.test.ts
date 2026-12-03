@@ -16,6 +16,8 @@ const out = (over: Partial<PrintOutput & { layout_revision: number }> = {}) =>
     size_bytes: 1000,
     page_count: 2,
     warnings: [],
+    warnings_total: 0,
+    warnings_note: null,
     file_url: '/files/o1',
     created_at: '2026-12-01T10:00:00Z',
     ...over,
@@ -50,6 +52,24 @@ describe('OutputStatus', () => {
     });
     expect(q('export-status')!.textContent).toContain('The export failed');
     expect(q('export-status')!.textContent).toContain('The file was too large.');
+  });
+
+  it('shows the served sentence when the warnings are only the first ones', () => {
+    mountUi(OutputStatus, {
+      output: out({
+        warnings_total: 1638,
+        warnings_note: 'Showing the first 1,000 of 1,638 notes.',
+      }),
+      revision: 3,
+    });
+    expect(q('export-warnings-note')!.textContent).toContain(
+      'Showing the first 1,000 of 1,638 notes.',
+    );
+  });
+
+  it('shows no note when every warning is listed', () => {
+    mountUi(OutputStatus, { output: out(), revision: 3 });
+    expect(q('export-warnings-note')).toBeNull();
   });
 
   it('marks a file made from an earlier layout as out of date and offers no download', () => {

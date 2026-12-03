@@ -17,6 +17,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A capped warnings list says so.** A print document or export that lists only its first 1,000 warnings serves `warnings_note` ("Showing the first 1,000 of 1,638 notes."), and the editor and the export status show it.
+- **The automatic choice of a book aims at 100 pages**, not the profile's maximum: a range of a year became a 720-page book. `BOOK_AUTO_PAGES` in `layout_job.py` sets it; the profile maximum stays the limit of a book built or extended by hand.
+- **The library worker mounts the store read-write, so the print export, the zip export and the print sweep can write.** Every export failed with `Errno 30` because `library-worker` had `/data/store:ro`; `JobKind.writes_store` now declares the kinds that write the store and `tests/compose/test_store_write_policy.py` checks that every consumer of their queues mounts it writable.
+- **A print document or export with more than 1,000 warnings is served, not refused.** `GET /library/prints/{id}` answered 500 for a long book of small photos (a warning per slot); the document and the output now serve the first 1,000 warnings and `warnings_total` says how many there were.
 - **The package `src.services.projects` imports nothing.** Its eager imports pulled the project lifecycle (and so the vector role) into every importer of a leaf module such as `membership`; the modules are imported by name.
 - **The encoder switch recreates `media-analyse-worker` too**, and the video, prints and backup evaluation kits, the Apple import and the video sampling script send the person's API key; the backup command line, the offline restore and the direct gateway act as the system.
 - **The VLM endpoint policy denies the video engines, phone upload, the media-analyse and probe workers** as model endpoints.

@@ -29838,7 +29838,9 @@
                 "sentence": "May look soft at this size.",
                 "slot_id": "s1"
               }
-            ]
+            ],
+            "warnings_note": null,
+            "warnings_total": 1
           }
         ],
         "properties": {
@@ -29942,6 +29944,24 @@
             "maxItems": 1000,
             "title": "Warnings",
             "type": "array"
+          },
+          "warnings_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served sentence to show with the warnings when `warnings` holds only the first ones; null when it holds them all.",
+            "title": "Warnings Note"
+          },
+          "warnings_total": {
+            "description": "How many warnings the document has; `warnings` holds the first ones when it has more than 1000. Each slot still carries its own resolution level.",
+            "minimum": 0,
+            "title": "Warnings Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -29956,6 +29976,8 @@
           "revision",
           "pages",
           "warnings",
+          "warnings_total",
+          "warnings_note",
           "output"
         ],
         "title": "PrintDocument",
@@ -30112,7 +30134,9 @@
                 "sentence": "A photo of this page can no longer be printed.",
                 "slot_id": "s1"
               }
-            ]
+            ],
+            "warnings_note": null,
+            "warnings_total": 1
           }
         ],
         "properties": {
@@ -30199,6 +30223,24 @@
             "maxItems": 1000,
             "title": "Warnings",
             "type": "array"
+          },
+          "warnings_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The served sentence to show under the list when `warnings` holds only the first ones; null when it holds them all.",
+            "title": "Warnings Note"
+          },
+          "warnings_total": {
+            "description": "How many warnings the export had; `warnings` holds the first ones when it had more than 1000.",
+            "minimum": 0,
+            "title": "Warnings Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -30210,6 +30252,8 @@
           "size_bytes",
           "page_count",
           "warnings",
+          "warnings_total",
+          "warnings_note",
           "file_url",
           "created_at"
         ],

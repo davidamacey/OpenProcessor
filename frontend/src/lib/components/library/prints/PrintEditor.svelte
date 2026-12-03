@@ -253,6 +253,11 @@
             data-testid="editor-next"
           />
         </div>
+        {#if current.doc?.warnings_note}
+          <p class="text-center text-meta text-fg-2" data-testid="warnings-note">
+            {current.doc.warnings_note}
+          </p>
+        {/if}
       </div>
 
       {#if current.editError}

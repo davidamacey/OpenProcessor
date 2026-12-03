@@ -22,5 +22,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_scope='image_id',
         pausable=True,
         slice_s=1_800,
+        writes_store=True,
     ),
 )
