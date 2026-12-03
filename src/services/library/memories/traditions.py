@@ -137,7 +137,9 @@ async def _candidate(
         first,
         last,
         sum(n for _o, _w, n in used),
-        span_facts(first, last) | ({} if title is None else {'calendar_title': title}),
+        span_facts(first, last)
+        | {'years': [w[0].year for w in windows]}
+        | ({} if title is None else {'calendar_title': title}),
         ranges=windows,
         years_ago=anniversary_years(last, ctx.today),
     )

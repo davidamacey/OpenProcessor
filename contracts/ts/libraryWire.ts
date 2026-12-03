@@ -1236,6 +1236,7 @@ export interface Memory {
   mood: string | null;
   stage: string;
   n_new_photos: number;
+  recurring: boolean;
   surfaced: ReasonItem | null;
   chapters: MemoryChapter[];
   title_source: string;
@@ -1287,6 +1288,7 @@ export interface MemoryCard {
   mood: string | null;
   stage: string;
   n_new_photos: number;
+  recurring: boolean;
   surfaced: ReasonItem | null;
 }
 

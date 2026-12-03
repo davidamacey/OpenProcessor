@@ -430,3 +430,14 @@ async def test_a_private_series_is_titled_by_the_plain_row_and_names_nothing_of_
     await _make_traditions(world)
     ((_entity, title, how),) = _memories(world)
     assert (title, how) == ('Year after year', 'template')
+
+
+def test_a_tradition_keeps_the_years_it_used_and_says_them_as_its_subtitle(fake: World) -> None:
+    from src.domain.memory_titles import load_templates
+    from src.services.library.memories.builder import _subtitle
+
+    fake.looked[SERIES] = _years(2021, 2022, 2023, 2024)
+    fake.by_year = {2021: 8, 2022: 8, 2023: 3, 2024: 8}
+    (made,) = _produce()
+    assert made.facts['years'] == [2021, 2022, 2024]
+    assert _subtitle(made, 1, load_templates('en')) == 'Photos from 2021, 2022 and 2024'

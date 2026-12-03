@@ -31882,6 +31882,7 @@
                 "period_end": "2026-06-14",
                 "period_start": "2026-06-10",
                 "photo_count": 120,
+                "recurring": false,
                 "stage": "ready",
                 "state": "suggested",
                 "subtitle": "5 days",
@@ -32054,6 +32055,7 @@
                 "value": "92%"
               }
             ],
+            "recurring": false,
             "revision": 4,
             "score_terms": {
               "people": 1.1,
@@ -32185,6 +32187,12 @@
             "title": "Reasons",
             "type": "array"
           },
+          "recurring": {
+            "default": false,
+            "description": "The period is a week or day that recurs across years (on this day, traditions): show it without a year.",
+            "title": "Recurring",
+            "type": "boolean"
+          },
           "revision": {
             "description": "Send as `expected_revision` with a change.",
             "title": "Revision",
@@ -32277,6 +32285,7 @@
           "mood",
           "stage",
           "n_new_photos",
+          "recurring",
           "surfaced",
           "chapters",
           "title_source",
@@ -32494,6 +32503,7 @@
             "period_end": "2026-06-14",
             "period_start": "2026-06-10",
             "photo_count": 120,
+            "recurring": false,
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -32568,6 +32578,12 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "recurring": {
+            "default": false,
+            "description": "The period is a week or day that recurs across years (on this day, traditions): show it without a year.",
+            "title": "Recurring",
+            "type": "boolean"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -32628,6 +32644,7 @@
           "mood",
           "stage",
           "n_new_photos",
+          "recurring",
           "surfaced"
         ],
         "title": "MemoryCard",
@@ -57436,6 +57453,7 @@
                   "period_end": "2026-06-14",
                   "period_start": "2026-06-10",
                   "photo_count": 120,
+                  "recurring": false,
                   "stage": "ready",
                   "state": "suggested",
                   "subtitle": "5 days",
@@ -57572,6 +57590,7 @@
               "period_end": "2026-06-14",
               "period_start": "2026-06-10",
               "photo_count": 120,
+              "recurring": false,
               "stage": "ready",
               "state": "suggested",
               "subtitle": "5 days",

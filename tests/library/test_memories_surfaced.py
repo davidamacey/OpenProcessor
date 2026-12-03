@@ -103,3 +103,16 @@ def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
     assert shown is not None
     assert shown.label == SURFACED_LABEL['en']
     assert shown.value == reason_sentence('en', 'new', 'period', None)
+
+
+def test_a_card_is_recurring_when_its_period_is_a_week_that_comes_back_each_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')
+    kinds = ('on_this_day', 'tradition', 'period', 'trip')
+    recurring = {}
+    for kind in kinds:
+        row = _row(1)
+        row.kind = kind
+        recurring[kind] = detail.memory_card(row, 4, 'a' * 32).recurring
+    assert recurring == {'on_this_day': True, 'tradition': True, 'period': False, 'trip': False}

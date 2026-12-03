@@ -316,6 +316,7 @@ class MemoryCard(LibraryResponse):
         mood='warm',
         stage='ready',
         n_new_photos=0,
+        recurring=False,
         surfaced=None,
     )
 
@@ -335,6 +336,10 @@ class MemoryCard(LibraryResponse):
     )
     n_new_photos: int = Field(
         default=0, ge=0, description='Photos of a saved memory that arrived since it was built.'
+    )
+    recurring: bool = Field(
+        default=False,
+        description='The period is a week or day that recurs across years (on this day, traditions): show it without a year.',
     )
     surfaced: ReasonItem | None = Field(
         default=None, description='Why it is shown today; null when it is not.'
