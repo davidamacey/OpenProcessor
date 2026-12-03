@@ -4,6 +4,9 @@
 //! unchanged its hashes are never computed again, so a full re-scan after an expired PhotoKit
 //! change token reads nothing it already knows (`INTERFACE.md` section 8, item 1).
 
+use std::rc::Rc;
+
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::StoreError;
@@ -162,8 +165,9 @@ pub struct LocalAsset {
     pub key: AssetKey,
     /// Its modification date, in milliseconds since the epoch.
     pub modified_ms: i64,
-    /// Its size in bytes.
-    pub size: u64,
+    /// Its size in bytes when the platform says: PhotoKit gives none before iOS 27, so a resource is
+    /// then known by its modification date alone, and the size the hash read is recorded.
+    pub size: Option<u64>,
     /// The asset's creation date, in milliseconds since the epoch (the upload order).
     pub created_ms: i64,
 }
@@ -175,8 +179,8 @@ pub struct AssetRow {
     pub key: AssetKey,
     /// Its modification date, in milliseconds.
     pub modified_ms: i64,
-    /// Its size in bytes.
-    pub size: u64,
+    /// Its size in bytes, once the platform or a hash gave it.
+    pub size: Option<u64>,
     /// The asset's creation date, in milliseconds.
     pub created_ms: i64,
     /// The id the core derived, once hashed.
@@ -208,7 +212,7 @@ const COLUMNS: &str = "local_ref, resource_kind, modified_ms, size, created_ms, 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
     let kind: String = row.get(1)?;
     let state: String = row.get(8)?;
-    let size: i64 = row.get(3)?;
+    let size: Option<i64> = row.get(3)?;
     let Some(kind) = ResourceKind::parse(&kind) else {
         return Ok(Err(StoreError::Unknown {
             what: "resource kind",
@@ -227,7 +231,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
             kind,
         },
         modified_ms: row.get(2)?,
-        size: u64::try_from(size).unwrap_or(0),
+        size: size.map(|bytes| u64::try_from(bytes).unwrap_or(0)),
         created_ms: row.get(4)?,
         image_id: row.get(5)?,
         imohash: row.get(6)?,
@@ -246,8 +250,23 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, StoreError>> {
 /// A SQLite error.
 pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, StoreError> {
     let mut summary = SyncSummary::default();
+    let came_back: Rc<Vec<Value>> = Rc::new(
+        listed
+            .iter()
+            .map(|asset| Value::from(asset.key.local_ref.clone()))
+            .collect(),
+    );
+    // A photo listed again is on the phone (it came back from Recently Deleted): one statement for
+    // the whole list.
+    conn.execute(
+        "UPDATE local_assets SET local_deleted_ms = NULL
+         WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NOT NULL",
+        [came_back],
+    )?;
     for asset in listed {
-        let size = i64::try_from(asset.size).unwrap_or(i64::MAX);
+        let size = asset
+            .size
+            .map(|bytes| i64::try_from(bytes).unwrap_or(i64::MAX));
         match get(conn, &asset.key)? {
             None => {
                 conn.execute(
@@ -265,7 +284,13 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 summary.added += 1;
             }
             Some(row) if row.state == AssetState::ServerDeleted => summary.unchanged += 1,
-            Some(row) if row.modified_ms == asset.modified_ms && row.size == asset.size => {
+            Some(row) if row.modified_ms == asset.modified_ms && same_size(&row, asset) => {
+                if row.size.is_none() && size.is_some() {
+                    conn.execute(
+                        "UPDATE local_assets SET size = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
+                        params![asset.key.local_ref, asset.key.kind.as_str(), size],
+                    )?;
+                }
                 summary.unchanged += 1;
             }
             Some(_) => {
@@ -276,7 +301,8 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 conn.execute(
                     "UPDATE local_assets SET modified_ms = ?3, size = ?4, created_ms = ?5,
                          image_id = NULL, imohash = NULL, sha256 = NULL, state = 'new',
-                         last_error = NULL
+                         last_error = NULL, last_code = NULL, export_attempts = 0,
+                         export_due_at = 0
                      WHERE local_ref = ?1 AND resource_kind = ?2",
                     params![
                         asset.key.local_ref,
@@ -291,6 +317,15 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
         }
     }
     Ok(summary)
+}
+
+/// Whether the listed size says the stored file changed: an unknown size on either side is no
+/// evidence, so the modification date alone decides.
+fn same_size(row: &AssetRow, asset: &LocalAsset) -> bool {
+    match (row.size, asset.size) {
+        (Some(stored), Some(listed)) => stored == listed,
+        _ => true,
+    }
 }
 
 /// One resource.
@@ -327,7 +362,8 @@ pub fn in_state(
     rows.map(|row| row?).collect()
 }
 
-/// Record what the core computed for a resource: `new` becomes `hashed`.
+/// Record what the core computed for a resource: `new` becomes `hashed`, and the size the hash
+/// read is kept (the platform may not have said it).
 ///
 /// # Errors
 ///
@@ -338,15 +374,16 @@ pub fn record_hashes(
     hashes: &FileHashes,
 ) -> Result<(), StoreError> {
     conn.execute(
-        "UPDATE local_assets SET image_id = ?3, imohash = ?4, sha256 = ?5, state = 'hashed',
-                                 last_error = NULL
+        "UPDATE local_assets SET image_id = ?3, imohash = ?4, sha256 = ?5, size = ?6,
+                                 state = 'hashed', last_error = NULL
          WHERE local_ref = ?1 AND resource_kind = ?2 AND state = 'new'",
         params![
             key.local_ref,
             key.kind.as_str(),
             hashes.image_id,
             hashes.imohash,
-            hashes.sha256
+            hashes.sha256,
+            i64::try_from(hashes.size).unwrap_or(i64::MAX)
         ],
     )?;
     Ok(())

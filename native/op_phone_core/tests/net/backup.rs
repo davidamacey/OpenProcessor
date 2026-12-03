@@ -48,7 +48,7 @@ fn hashed(store: &Arc<Mutex<Store>>, n: usize) {
         .map(|i| LocalAsset {
             key: key(&format!("L{i:04}")),
             modified_ms: 1,
-            size: 10,
+            size: Some(10),
             created_ms: i64::try_from(i).unwrap(),
         })
         .collect();
@@ -319,7 +319,7 @@ async fn an_exported_file_is_hashed_once_and_recorded() {
         .list(&[LocalAsset {
             key: key("L1"),
             modified_ms: 1,
-            size: 5000,
+            size: Some(5000),
             created_ms: 1,
         }])
         .unwrap();

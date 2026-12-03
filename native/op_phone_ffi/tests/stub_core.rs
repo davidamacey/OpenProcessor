@@ -91,7 +91,7 @@ async fn the_backup_calls_run_end_to_end_over_the_stub() {
             local_ref: "L1".into(),
             kind: ResourceKind::Photo,
             modified_ms: 1,
-            size: 4096,
+            size: Some(4096),
             created_ms: 1,
         }])
         .unwrap();

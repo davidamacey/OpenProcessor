@@ -277,8 +277,9 @@ pub struct LocalResource {
     pub kind: ResourceKind,
     /// Modification time, milliseconds since the epoch.
     pub modified_ms: i64,
-    /// Size in bytes.
-    pub size: u64,
+    /// Size in bytes, when the platform says (PhotoKit gives none before iOS 27); the size the hash
+    /// read is recorded either way.
+    pub size: Option<u64>,
     /// Creation time, milliseconds since the epoch.
     pub created_ms: i64,
 }

@@ -1,0 +1,197 @@
+//! The backup object: hash, check, upload, verify, describe, report. The rules are the core's
+//! (`op_phone_core::backup`); this module turns its calls into the interface a shell uses.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use op_phone_core::backup::Backup as CoreBackup;
+use op_phone_core::store::assets::AssetKey;
+use op_phone_core::wire::DeviceReport;
+
+use crate::records::{
+    AssetDescription, BackupStatus, CheckSummary, DescribeSummary, DeviceInfo, DeviceStatus,
+    FileHashes, ListSummary, LocalResource, ResourceKind, UploadPlan, UploadResult, VerifySummary,
+};
+use crate::{CancelToken, PhoneError, Shared};
+
+/// The backup run: hash, check, upload, verify, describe, report.
+#[derive(uniffi::Object)]
+pub struct Backup {
+    shared: Arc<Shared>,
+    inner: CoreBackup,
+}
+
+impl Backup {
+    pub(crate) fn new(shared: Arc<Shared>, inner: CoreBackup) -> Arc<Self> {
+        Arc::new(Self { shared, inner })
+    }
+}
+
+fn key_of(local_ref: String, kind: ResourceKind) -> AssetKey {
+    AssetKey {
+        local_ref,
+        kind: kind.into(),
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl Backup {
+    /// Take the list of resources from PhotoKit; new or changed ones wait to be exported.
+    pub fn list(&self, resources: Vec<LocalResource>) -> Result<ListSummary, PhoneError> {
+        let listed: Vec<_> = resources.into_iter().map(Into::into).collect();
+        Ok(self.inner.list(&listed)?.into())
+    }
+
+    /// Resources the shell must export to a file so the core can read them, oldest first.
+    pub fn to_export(&self, limit: u32) -> Result<Vec<LocalResource>, PhoneError> {
+        Ok(self
+            .inner
+            .to_hash(limit as usize)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Read an exported file once (SHA-256 and imohash in one pass) and record what it is.
+    pub async fn hash(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        file_path: String,
+    ) -> Result<FileHashes, PhoneError> {
+        let hashes = self
+            .inner
+            .hash(&key_of(local_ref, kind), Path::new(&file_path))
+            .await?;
+        Ok(FileHashes {
+            image_id: hashes.image_id,
+            sha256: hashes.sha256,
+            size: hashes.size,
+        })
+    }
+
+    /// Ask the library which hashed resources it holds; absent ones are queued for upload.
+    pub async fn check(&self, cancel: Arc<CancelToken>) -> Result<CheckSummary, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self.inner.check(&config, &cancel.inner).await?.into())
+    }
+
+    /// The uploads that may start at `now` (seconds since the epoch): originals first.
+    pub fn due_uploads(&self, now: i64, limit: u32) -> Result<Vec<UploadPlan>, PhoneError> {
+        Ok(self
+            .inner
+            .due(now, limit as usize)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The shell's own upload session started sending this resource.
+    pub fn upload_started(&self, local_ref: String, kind: ResourceKind) -> Result<(), PhoneError> {
+        Ok(self.inner.started(&key_of(local_ref, kind))?)
+    }
+
+    /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.
+    pub fn upload_finished(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        server_image_id: String,
+    ) -> Result<(), PhoneError> {
+        Ok(self
+            .inner
+            .uploaded(&key_of(local_ref, kind), &server_image_id)?)
+    }
+
+    /// An attempt failed; returns the time (seconds since the epoch) it may start again.
+    pub fn upload_failed(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        now: i64,
+        error: String,
+    ) -> Result<i64, PhoneError> {
+        Ok(self.inner.failed(&key_of(local_ref, kind), now, &error)?)
+    }
+
+    /// Upload one due resource from `file_path` over tus 1.0, from the offset the server holds
+    /// (the fallback when the platform has no resumable session); the outcome is recorded.
+    pub async fn tus_upload(
+        &self,
+        local_ref: String,
+        kind: ResourceKind,
+        file_path: String,
+        now: i64,
+        cancel: Arc<CancelToken>,
+    ) -> Result<UploadResult, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self
+            .inner
+            .tus_upload(
+                &config,
+                &key_of(local_ref, kind),
+                Path::new(&file_path),
+                now,
+                None,
+                &cancel.inner,
+            )
+            .await?
+            .into())
+    }
+
+    /// Prove the stored copies byte for byte; only `kept` ones may be offered for deletion.
+    pub async fn verify(&self, cancel: Arc<CancelToken>) -> Result<VerifySummary, PhoneError> {
+        let config = self.shared.config(&cancel.inner).await?;
+        Ok(self.inner.verify(&config, &cancel.inner).await?.into())
+    }
+
+    /// Send what PhotoKit knows of photos now on the server (the server keeps what the person
+    /// changed there).
+    pub async fn describe(
+        &self,
+        descriptions: Vec<AssetDescription>,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DescribeSummary, PhoneError> {
+        let descriptions: Vec<_> = descriptions.into_iter().map(Into::into).collect();
+        Ok(self
+            .inner
+            .describe(&descriptions, &cancel.inner)
+            .await?
+            .into())
+    }
+
+    /// The local counts of this device's backup.
+    pub fn status(&self) -> Result<BackupStatus, PhoneError> {
+        let counts = self.inner.counts()?;
+        Ok(BackupStatus {
+            backed_up: counts.backed_up,
+            waiting: counts.waiting,
+            failed: counts.failed,
+        })
+    }
+
+    /// Report this device to the server after a run; the counts come from the store.
+    pub async fn report_device(
+        &self,
+        info: DeviceInfo,
+        cancel: Arc<CancelToken>,
+    ) -> Result<DeviceStatus, PhoneError> {
+        let report = DeviceReport {
+            name: info.name,
+            platform: info.platform.into(),
+            os_version: info.os_version,
+            app_version: info.app_version,
+            backed_up: 0,
+            waiting: 0,
+            failed: 0,
+            last_backup_at: info.last_backup_at,
+            last_error: info.last_error,
+            settings: info
+                .settings
+                .into_iter()
+                .map(|(k, v)| (k, v.into()))
+                .collect(),
+        };
+        Ok(self.inner.report(report, &cancel.inner).await?.into())
+    }
+}

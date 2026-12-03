@@ -15,9 +15,10 @@ op_local_file = { path = "../op_local_file" }
 # phone and no aws-lc (https://docs.rs/reqwest/0.13.5/reqwest/#optional-features).
 reqwest = { workspace = true, features = ["rustls-no-provider"] }
 rustls = { workspace = true, features = ["ring", "std"] }
-# `bundled` compiles SQLite into the library, so a phone never depends on the system's copy
+# `bundled` compiles SQLite into the library, so a phone never depends on the system's copy; `array`
+# binds a list of references once as a table, so a list of any length is one statement
 # (https://docs.rs/rusqlite/0.43.0/rusqlite/#optional-features).
-rusqlite = { workspace = true, features = ["bundled"] }
+rusqlite = { workspace = true, features = ["array", "bundled"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

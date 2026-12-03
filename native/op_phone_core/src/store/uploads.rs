@@ -200,7 +200,7 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
+            row.get::<_, Option<i64>>(2)?,
             row.get::<_, Option<String>>(3)?,
             row.get::<_, Option<String>>(4)?,
             row.get::<_, u32>(5)?,
@@ -214,7 +214,7 @@ pub fn due(conn: &Connection, now: i64, limit: usize) -> Result<Vec<DueUpload>, 
             what: "resource kind",
             value: kind,
         })?;
-        let (Some(image_id), Some(sha256)) = (image_id, sha256) else {
+        let (Some(image_id), Some(sha256), Some(size)) = (image_id, sha256, size) else {
             continue;
         };
         let role = kind.role();

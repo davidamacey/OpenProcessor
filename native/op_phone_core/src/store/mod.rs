@@ -39,6 +39,12 @@ pub enum StoreError {
         /// The value found.
         value: String,
     },
+    /// A migration left rows that break a foreign key (`PRAGMA foreign_key_check`).
+    #[error("the migration to version {version} left rows that break a foreign key")]
+    Integrity {
+        /// The version being migrated to.
+        version: u32,
+    },
     /// A value the caller passed (a cursor, a month) is not one this app gave or accepts.
     #[error("not a valid {what}: {value:?}")]
     Invalid {
@@ -96,6 +102,8 @@ impl Store {
     fn prepare(mut conn: Connection) -> Result<Self, StoreError> {
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // `rarray(?)`: a list of references bound once (<https://docs.rs/rusqlite/0.43.0/rusqlite/vtab/array/>).
+        rusqlite::vtab::array::load_module(&conn)?;
         migrate::migrate(&mut conn)?;
         Ok(Self { conn })
     }

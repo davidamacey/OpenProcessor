@@ -23,7 +23,7 @@ fn asset(local_ref: &str, kind: ResourceKind, created_ms: i64) -> LocalAsset {
     LocalAsset {
         key: key(local_ref, kind),
         modified_ms: 100,
-        size: 10,
+        size: Some(10),
         created_ms,
     }
 }
@@ -235,7 +235,7 @@ fn a_server_deleted_asset_is_never_queued_and_stays_through_a_rescan() {
 
     // Listed again, even changed, it is not re-planned; the check never offers it.
     let mut edited = a.clone();
-    edited.size = 99;
+    edited.size = Some(99);
     list_assets(&mut store, &[edited]).unwrap();
     assert_eq!(state(&store, &a.key), AssetState::ServerDeleted);
     assert!(check_batch(&store).unwrap().is_empty());
@@ -435,4 +435,67 @@ fn the_check_and_verify_batches_respect_the_server_limits() {
         })
         .unwrap();
     assert_eq!(verify_batch(&store).unwrap().len(), 500);
+}
+
+#[test]
+fn a_resource_listed_without_a_size_is_not_hashed_again_when_listed_with_the_hashed_size_or_without_one()
+ {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut a = asset("L1", ResourceKind::Photo, 1);
+    a.size = None;
+    list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
+    record_hashes(&mut store, &a.key, &hashes("p1")).unwrap();
+    let stored = assets::get(store.conn(), &a.key).unwrap().unwrap();
+    assert_eq!(stored.size, Some(10), "the hash records the size it read");
+
+    let mut with_size = a.clone();
+    with_size.size = Some(10);
+    for listed in [&with_size, &a] {
+        let again = list_assets(&mut store, std::slice::from_ref(listed)).unwrap();
+        assert_eq!((again.changed, again.unchanged), (0, 1));
+        assert_eq!(state(&store, &a.key), AssetState::Hashed);
+        assert!(needs_hashing(&store, 10).unwrap().is_empty());
+    }
+    let mut other = a.clone();
+    other.size = Some(11);
+    assert_eq!(list_assets(&mut store, &[other]).unwrap().changed, 1);
+}
+
+#[test]
+fn a_stored_null_size_is_filled_by_a_later_listing_and_is_not_a_change() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut a = asset("L1", ResourceKind::Video, 1);
+    a.size = None;
+    list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
+    a.size = Some(7);
+    let again = list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
+    assert_eq!((again.changed, again.unchanged), (0, 1));
+    let row = assets::get(store.conn(), &a.key).unwrap().unwrap();
+    assert_eq!((row.size, row.state), (Some(7), AssetState::New));
+}
+
+#[test]
+fn listing_a_phone_deleted_resource_clears_the_mark() {
+    let mut store = Store::open_in_memory().unwrap();
+    let a = asset("L1", ResourceKind::Photo, 1);
+    let b = asset("L2", ResourceKind::Photo, 2);
+    list_assets(&mut store, &[a.clone(), b.clone()]).unwrap();
+    store
+        .conn()
+        .execute("UPDATE local_assets SET local_deleted_ms = 5", [])
+        .unwrap();
+    list_assets(&mut store, std::slice::from_ref(&a)).unwrap();
+    let marks: Vec<(String, Option<i64>)> = store
+        .conn()
+        .prepare("SELECT local_ref, local_deleted_ms FROM local_assets ORDER BY local_ref")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        marks,
+        [("L1".into(), None), ("L2".into(), Some(5))],
+        "the photo that came back is unmarked, the one still gone stays marked"
+    );
 }
