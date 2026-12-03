@@ -1043,3 +1043,20 @@ def test_a_wrong_field_and_a_second_run_that_writes_fail_their_bars(
         for v in rows_apple.row_apple(apple_ctx(world2, tmp_path / 'again', monkeypatch))
     }
     assert got2['apple_second_run_writes'] == 'fail'
+
+
+def test_the_store_root_the_kit_reads_is_where_the_compose_file_mounts_the_store() -> None:
+    import pathlib
+
+    import yaml
+
+    compose = yaml.safe_load(
+        (pathlib.Path(__file__).resolve().parents[2] / 'docker-compose.yml').read_text()
+    )['services']
+    for service in (wire.API_SERVICE, wire.WORKER_SERVICE):
+        mounted = {
+            v.split(':')[1]
+            for v in compose[service]['volumes']
+            if isinstance(v, str) and v.startswith('openprocessor-store:')
+        }
+        assert wire.STORE_ROOT_IN_STACK in mounted, service
