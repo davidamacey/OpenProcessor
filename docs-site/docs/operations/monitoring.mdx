@@ -271,7 +271,7 @@ bound to `127.0.0.1`, or the browser cannot connect. Set `OP_UI_BIND_ADDRESS=0.0
 DCGM, Loki, Triton metrics and the model APIs stay on `OP_BIND_ADDRESS`.
 The resource-link host is derived from the request host the browser used, with the
 port from the published port. Security: Grafana ships `admin`/`admin` (set
-`GF_SECURITY_ADMIN_PASSWORD` before exposing it); MLflow and Prometheus have no auth. Behind a single-origin reverse
+`GF_SECURITY_ADMIN_PASSWORD` before exposing it); MLflow and Prometheus have no login of their own (the gateway sub-paths need an administrator). Behind a single-origin reverse
 proxy, set the `OP_*_URL` overrides to the proxied addresses instead.
 
 ## Gateway mode (one port)

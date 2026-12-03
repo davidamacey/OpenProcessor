@@ -149,8 +149,8 @@ Decided by the owner on 2026-11-15:
   gallery mode, and the roadmap's features. Pushes after green sweeps continue; a tag does not.
 - **No in-place upgrade from 0.6.0.** 0.7.0 is a new build for speed; a 0.6.0 installation
   moves its work by exporting and importing labelled datasets.
-- **No authentication for now.** The API stays unpublished beyond loopback, a LAN or a private
-  network.
+- **Accounts and sign-in, no internet hardening.** The API asks who is calling on every route
+  but the public ones. It still stays unpublished beyond loopback, a LAN or a private network.
 - **A trained model is kept when a photo of its training set is erased later;** the missing
   photo is recorded.
 

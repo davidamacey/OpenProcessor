@@ -261,7 +261,7 @@ def test_committed_images_lock_has_a_digest_on_every_line_and_no_latest() -> Non
 _LAN_SENTENCES = (
     'Cropwright is reachable on your LAN by default, for homelab or\nsmall-business use.',
     'The API itself stays bound to 127.0.0.1.',
-    'On a LAN bind the\ninstaller puts a shared HTTP basic-auth login in front of Cropwright',
+    'On a LAN bind,\npeople sign in to Cropwright with their own accounts',
     'Pass `--local-only` to opt out and keep\neverything on 127.0.0.1.',
 )
 

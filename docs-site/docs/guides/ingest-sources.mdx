@@ -167,9 +167,9 @@ bucket-wide notification can feed several sources. A body that is not an S3 even
 from real AWS S3 has not been exercised; the AWS notification shape was replayed against
 the route.
 
-:::warning No authentication
-The events route has no signature or shared-secret check (S3 sends none) and the API has
-no authentication. Keep the API on loopback or a trusted LAN (`OP_BIND_ADDRESS`); do not
+:::warning Events from a bucket
+The events route has no signature or shared-secret check (S3 sends none), and a sender
+has no account. Keep the API on loopback or a trusted LAN (`OP_BIND_ADDRESS`); do not
 publish it to receive events. See [Security](../deployment/security.mdx).
 :::
 

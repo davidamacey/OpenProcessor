@@ -5,15 +5,14 @@ title: Security
 
 # Security
 
-:::danger[No authentication]
-OpenProcessor's API (port 4603 by default) has **no authentication,
-authorization or rate limiting** on any route, core or curation. Run it on
-a trusted machine or private network behind your own reverse proxy that
-enforces authentication. Never map its ports to a public interface.
+:::danger[Sign-in is not hardening for the internet]
+OpenProcessor's API (port 4603 by default) asks who is calling on every route
+except the probes, the docs assets and the sign-in routes. People sign in with
+their own accounts or use API keys with limited scopes. This does not make it
+safe on the open internet: run it on a trusted machine or private network, put
+a reverse proxy with authentication and TLS in front of anything wider, and
+never map its ports to a public interface.
 :::
-
-This is the deliberate, current state of the project, not a bug.
-Optional API authentication is on the [Roadmap](/roadmap).
 
 ## Routes that are dangerous without access control
 
@@ -22,7 +21,7 @@ Optional API authentication is on the [Roadmap](/roadmap).
   promoted model from Triton and removes it.
 - `DELETE /curation/projects/{project}` deletes a project's indexes and
   files. It needs `?confirm=<slug>` and is refused for the `default` project,
-  but there is no authentication behind it.
+  but a signed-in caller with access to the project can do it.
 - `POST /curation/vlm/endpoints` registers a URL the API will send images
   to; see [VLM endpoints](#vlm-endpoints-and-server-side-requests).
 - `POST /ingest/directory` reads a server-side folder, but only one under a
@@ -48,7 +47,7 @@ who can reach the API can read, write and delete any project.
 
 ## VLM endpoints and server-side requests
 
-Anyone who can reach the API can register a VLM endpoint URL and make the
+A signed-in caller who may configure endpoints can register a VLM endpoint URL and make the
 API send requests to it. Endpoint URLs are checked before use: this stack's
 own services, link-local and cloud-metadata addresses, and anything that
 resolves to them are refused, redirects are never followed, and keys are

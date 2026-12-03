@@ -76,8 +76,9 @@ editors, the VLM registry, model sharing, the keymap) are
 each probed once and shown only when served, so one Cropwright build works
 against backends at different versions.
 
-## No database, no auth, of its own
+## No database, no accounts, of its own
 
-Cropwright keeps no state beyond what the current page needs. It also
-implements **no authentication** — see [Security](../operations/security.md)
-before deploying anywhere but a trusted network.
+Cropwright keeps no state beyond what the current page needs. People sign in
+to the API with their own accounts; Cropwright holds none — see
+[Security](../operations/security.md) before deploying anywhere but a trusted
+network.

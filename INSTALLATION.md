@@ -284,7 +284,7 @@ direct upload, a CORS rule with the origin of your frontend, the methods `POST` 
 ### Network access
 
 Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
+small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
 people sign in to Cropwright with their own accounts (an administrator adds them). Pass `--local-only` to opt out and keep
 everything on 127.0.0.1.
 `--bind <ip>` publishes the backend ports after a typed `expose` (unattended: `OP_ALLOW_PUBLIC_BIND=1`).

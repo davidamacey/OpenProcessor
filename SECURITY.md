@@ -1,14 +1,23 @@
 # Security Policy
 
-## No authentication — do not expose this service to the internet
+## Sign-in is required, but do not expose this service to the internet
 
-**OpenProcessor's API (port 4603 by default) has no authentication,
-authorization, or rate limiting of any kind.** It is designed to run on
-a trusted internal network behind your own reverse proxy / auth layer,
-not to be reachable directly from the internet.
+**OpenProcessor's API (port 4603 by default) asks who is calling on every
+route except the public ones.** The public routes are the probes (`/live`,
+`/ready`, `/health`, `/metrics`), the API docs assets, the root route and the
+sign-in routes themselves. Everything else answers 401 `not_signed_in` without a
+credential: a session cookie from signing in with an account, or an API key
+(`Authorization: Bearer op_<prefix>_<secret>`) that a person makes for
+themselves and limits to scopes. A route nobody classified is closed, not open.
+Administrator routes need an administrator.
 
-This matters because several routes are genuinely dangerous without
-access control:
+Sign-in is not hardening for the open internet. The service is designed to run
+on a trusted machine or private network. For anything wider, put your own
+reverse proxy with authentication and TLS in front of it, and never map its
+ports to a public interface.
+
+Several routes are dangerous in the wrong hands, so keep accounts and keys to
+people you trust:
 
 - `DELETE /query/image/{id}` — deletes indexed data with no confirmation.
 - `DELETE /curation/projects/{project}/models/{model_name}` — unloads and
@@ -16,7 +25,7 @@ access control:
 - `DELETE /curation/projects/{project}` — deletes a project's rows and
   directories. A real delete needs only `?confirm=<slug>`.
 - `POST /ingest/directory` — performs an arbitrary server-side
-  filesystem path read; anyone who can reach this endpoint can make the
+  filesystem path read; any signed-in caller with access can make the
   server read any path it has filesystem access to.
 - `POST /curation/projects/{project}/ingest/batch` and
   `POST /curation/projects/{project}/datasets/preview` — read server-side paths
@@ -25,10 +34,11 @@ access control:
 
 The `curation` subsystem (see [`docs/CURATION.md`](docs/CURATION.md), opt-in
 behind the `curation` compose profile) adds about 310 operations, about 165 of
-them writes, all under the same no-authentication model. Projects isolate data
+them writes, all behind the same sign-in. Projects isolate data
 from each other inside the application (row-level security in PostgreSQL refuses
-cross-project reads and writes), but that is a correctness boundary, not an access
-control: any caller can address any project.
+cross-project reads and writes), and a person who is not a member of a project gets
+the answer of a project that does not exist (404 `project_not_found`). Members
+can reach everything in their project.
 
 Within that boundary, image bytes are authorized per object (OWASP API1:2023,
 [broken object level authorization](https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/)).
@@ -47,8 +57,8 @@ interface.**
 ### LAN access from the one-line installer
 
 **Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-people sign in to Cropwright with their own accounts (see
+small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
+people sign in to Cropwright with their own accounts (an administrator adds them; see
 below). Pass `--local-only` to opt out and keep
 everything on 127.0.0.1.**
 
@@ -74,7 +84,7 @@ command that set that login no longer exists and the installer no longer creates
   `fullchain.pem` and `privkey.pem` at `secrets/tls` so the Cropwright port speaks https, or put a
   TLS-terminating reverse proxy in front, for anything beyond a trusted network.
 - The monitoring UIs keep no login of their own; they stay on loopback unless you publish them.
-  Never port-forward any OpenProcessor port to the public internet; put a reverse proxy with its own
+  Never port-forward any OpenProcessor port to the public internet; put a reverse proxy with
   authentication in front for anything wider.
 
 ### Release checksums are integrity, not authenticity
@@ -96,12 +106,12 @@ the files it covers. Release signing is follow-up work.
   sets the password when the `grafana_data` volume is first created; on an
   existing volume change it with
   `docker compose exec grafana grafana cli admin reset-admin-password <new>`.
-- **Prometheus and MLflow** have no authentication at all. In gateway mode
-  (see [the monitoring guide](docs-site/docs/operations/monitoring.mdx)) anyone
-  who can reach the gateway port can read Prometheus and read and write MLflow
-  experiments and registered models, exactly as they can already use the API. The
-  gateway moves these from "one port each" to "behind the one gateway port"; it
-  adds no login. Publish the gateway only on a trusted network or behind an
+- **Prometheus and MLflow** have no login of their own. In gateway mode
+  (see [the monitoring guide](docs-site/docs/operations/monitoring.mdx)) the
+  gateway sub-paths need an administrator's sign-in, and that person can read
+  Prometheus and read and write MLflow experiments and registered models. The
+  gateway moves these from "one port each" to "behind the one gateway port".
+  Outside gateway mode they have no login. Publish the gateway only on a trusted network or behind an
   authenticating reverse proxy. Gateway mode also refuses to start the four UIs
   when they are published beyond loopback.
 - **Saved clustering state.** The saved FAISS index and its metadata (JSON) are plain
@@ -110,7 +120,7 @@ the files it covers. Release signing is follow-up work.
 
 ### VLM endpoints and server-side requests
 
-Any caller can register a VLM endpoint URL (there is no authentication) and
+Any signed-in caller who may configure endpoints can register a VLM endpoint URL and
 make the API send requests to it (a test call, a probe, and every labeling
 call once it is activated). Endpoint URLs are therefore checked before use:
 this stack's own services, link-local and cloud-metadata addresses, and
@@ -216,7 +226,7 @@ key: a reading is plain text or it is not stored.
 - **Where a reading lives in `raw`.** The readings of the region stage (`box_texts`), the folded text
   of each box (`box_state`) and its fragment search copy, the claims that hold a typed reading or the
   text of a box a person drew, and whole-photo text lines and their search document where they lie on
-  such a box. Any caller that can reach the API can read and search them.
+  such a box. Any member of the project can read and search them.
 - **Where it never lives.** Logs, job rows, job events, operations, the run records of the region
   text jobs, exports (no mode puts a reading in an export), a cloned project (a clone copies the
   settings, mode included, never a reading), a combined project (a combine copies readings only into a
@@ -247,7 +257,7 @@ key: a reading is plain text or it is not stored.
   the project's region stage while it runs and resumes it after (a pause you set stays). It refuses
   unless that project's own mode is `off` and an active region profile marks identity text; a purge of
   one project needs no change to the others or to the deployment ceiling. No re-read or vote runs while
-  it does. It is a command line action only: the API has no authentication, so it has no purge route.
+  it does. It is a command line action only; the API has no purge route.
 - **What the purge does not reach:** database dumps you took yourself, backups of `data/`, container
   or Loki logs written by older versions, exports, training sets and experiment artifacts made before
   the export manifest dropped its text field (they hold the text per box), the readings a combine
@@ -269,13 +279,12 @@ send to a third party.
 ## Stored recognized text
 
 Recognized text (OCR lines, region text, registration plates) is ordinary,
-searchable label data. Any caller that can reach the API can read and search
+searchable label data. Any signed-in caller with access to the project can read and search
 it. Curation projects keep it in their own record rows and project delete removes
 it. The core `/search/ocr` index is deployment-wide and outside project
 isolation; empty it with `./openprocessor ocr purge --dry-run` (counts)
 and `--yes` (delete). It writes a counts-only
-row to the `privacy_purges` table. There is no purge route, because the
-API has no authentication. Parse-failure logs of the labelers record reply
+row to the `privacy_purges` table. There is no purge route. Parse-failure logs of the labelers record reply
 lengths, never reply text.
 
 ## Capture metadata and location
