@@ -191,6 +191,11 @@ READ_TIME_ONLY: Final = {
         "an item's class is its item_state row (T10), which carries the photo key; an item deleted takes "
         'its item_state row with it by cascade, and that DELETE marks the photo'
     ),
+    'video_object_tracks': (
+        "a video's object tracks are written once, by the analysis job, one window per transaction; a class "
+        'rule that hides the video by them reaches a phone at the daily reconcile (chapter 14, lane L-VOB); '
+        'open (coordinator): a trigger here would need a migration, which no lane of the chapter owns'
+    ),
     'near_dup_runs': (
         "the stack fields of a tile (its size, the photo's stack): a near-duplicate run replaces a "
         "library's stacks at once when it turns current, and never moves a photo into or out of the "

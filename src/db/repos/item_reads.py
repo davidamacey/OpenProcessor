@@ -254,6 +254,21 @@ async def _training_scope(
     return out
 
 
+async def class_names_of(
+    session: AsyncSession, project_id: uuid.UUID, class_ids: Sequence[int]
+) -> dict[int, str]:
+    """The registry's name of each class id of ``class_ids`` (the primary key ``(project_id, class_id)``);
+    an id the project lacks is absent. A video's object track stores the name, never the id."""
+    if not class_ids:
+        return {}
+    rows = await session.execute(
+        select(ProjectClass.class_id, ProjectClass.name).where(
+            ProjectClass.project_id == project_id, ProjectClass.class_id.in_(sorted(set(class_ids)))
+        )
+    )
+    return {r.class_id: r.name for r in rows}
+
+
 async def resolve_scope(
     session: AsyncSession,
     project_id: uuid.UUID,

@@ -78,7 +78,10 @@ def _rule(kind: str, subject: dict[str, object], rule_key: int | None) -> Active
 
 def _view_sql(rule: ActiveRule) -> str:
     scope = LibraryScope(
-        project_id=uuid.uuid4(), location_policy='store', class_families={'dog': (1, 2)}
+        project_id=uuid.uuid4(),
+        location_policy='store',
+        class_families={'dog': (1, 2)},
+        class_family_names={'dog': ('dog', 'puppy')},
     )
     where = ' AND '.join(view_clauses([rule], ExclusionSql(scope, Binder())))
     # the clauses test the row of ``photo_state s``, as ``query.build()`` and ``view_filter`` apply them

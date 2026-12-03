@@ -7,6 +7,7 @@ A class is a name (the registry's spelling), never an index.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -15,6 +16,7 @@ from _video_fakes import IMAGE_ID, World, install
 
 from src.db.repos.video_object_reads import ObjectTrack
 from src.domain import video_words
+from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_video import VideoDetail
 from src.schemas.curation.library_video_analysis import MAX_OBJECTS_PER_VIDEO, MAX_SPANS_PER_VIDEO
 from src.services.library.video.detail import read_video_detail
@@ -117,3 +119,87 @@ async def test_a_video_the_view_leaves_out_serves_no_objects_and_reads_no_tracks
     world.in_view = False
     assert (await _detail()).objects == []
     assert 'objects' not in world.calls
+
+
+# --- the Objects filter and the facet, against a database (pending the wave run) --------------------------
+
+db = pytest.mark.db
+
+
+@pytest.fixture(params=['pe', 'mobileclip'])
+def objects_world(
+    request: pytest.FixtureRequest, pg: Any, bound_async_engine: Any, monkeypatch: Any
+) -> Any:
+    """The library of videos under each core encoder: objects read no vector, so every result below must be
+    the same under both."""
+    from _video_object_world import object_world
+
+    from src.config.settings import TritonModelConfig
+
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', request.param)
+    return object_world(pg, f'vobj-{request.param}')
+
+
+@db
+def test_a_video_with_a_dog_track_is_listed_by_the_objects_filter(objects_world: Any) -> None:
+    from _video_object_world import listed
+
+    w = objects_world
+    got = asyncio.run(listed(w, LibraryFilterSpec(class_name=('dog',), media_kind='video')))
+    assert set(got) == {w.videos[0], w.videos[1]}, 'video 1 holds Canine, merged into dog'
+    assert w.videos[2] not in got
+
+
+@db
+def test_a_class_merged_into_dog_lists_the_video_and_a_name_the_registry_lacks_lists_nothing(
+    objects_world: Any,
+) -> None:
+    from _video_object_world import listed
+
+    w = objects_world
+    assert w.videos[1] in asyncio.run(listed(w, LibraryFilterSpec(class_name=('dog',))))
+    assert asyncio.run(listed(w, LibraryFilterSpec(class_name=('unicorn',)))) == []
+
+
+@db
+def test_every_class_named_is_needed_by_the_video(
+    objects_world: Any,
+) -> None:
+    from _video_object_world import listed
+
+    w = objects_world
+    assert asyncio.run(listed(w, LibraryFilterSpec(class_name=('dog', 'car')))) == [w.videos[0]]
+
+
+@db
+def test_another_projects_dog_is_never_listed(objects_world: Any) -> None:
+    from _video_object_world import listed
+
+    w = objects_world
+    assert w.media.other_photo_key not in asyncio.run(
+        listed(w, LibraryFilterSpec(class_name=('dog',)))
+    )
+
+
+@db
+def test_the_class_facet_counts_a_video_once_per_class_by_the_name_of_its_root(
+    objects_world: Any,
+) -> None:
+    from sqlalchemy import text
+
+    from src.db.queries.library_filter import facet_sql
+    from src.db.session import async_session_factory, project_tx
+
+    w = objects_world
+
+    async def counts() -> dict[str, int]:
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            rows = await session.execute(
+                text(facet_sql('class_name', ['s.media_kind = :kind'], limit_param='lim')),
+                {'kind': 'video', 'lim': 20},
+            )
+            return {r.value: r.n for r in rows}
+
+    got = asyncio.run(counts())
+    # video 0: three dog tracks and a car; video 1: Canine (root dog); video 2: two car tracks
+    assert got == {'dog': 2, 'car': 2}

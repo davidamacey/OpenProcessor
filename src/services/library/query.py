@@ -59,7 +59,7 @@ from src.db.repos import (
     near_dup as near_dup_repo,
     settings as settings_repo,
 )
-from src.db.repos.item_reads import resolve_scope
+from src.db.repos.item_reads import class_names_of, resolve_scope
 from src.db.repos.photos import photo_keys_by_image_id
 from src.domain.calendar_albums import album_window, during_entries
 from src.domain.item_filter import ItemFilter
@@ -234,6 +234,13 @@ async def library_scope(
     for name in sorted(names):
         resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
         families[name] = resolved.class_family
+    registry_names = await class_names_of(
+        session, project_id, sorted({c for family in families.values() for c in family})
+    )
+    family_names = {
+        name: tuple(sorted({registry_names[c] for c in family if c in registry_names}))
+        for name, family in families.items()
+    }
     person_keys = await _person_keys(session, project_id, sorted(named_persons))
     run = await near_dup_repo.current_run(session, project_id, 'image')
     held = await points_repo.loaded_ids(session, sorted(wanted_points))
@@ -241,6 +248,7 @@ async def library_scope(
         location_policy=policy,
         project_id=project_id,
         class_families=families,
+        class_family_names=family_names,
         smart_album_rules=stored,
         calendar_albums=await _calendar_albums(session, project_id, calendar_rows),
         person_keys=person_keys,

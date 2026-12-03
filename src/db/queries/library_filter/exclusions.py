@@ -504,19 +504,30 @@ def _album_keys(rule: ActiveRule, project: str, b: Binder) -> list[str]:
 
 def _class_keys(name: str, scope: FilterScope, project: str, b: Binder) -> list[str]:
     """The photos holding an object of a class family (``ix_item_state_class_updated``, led by the
-    project and the class, then the primary key of ``items``)."""
+    project and the class, then the primary key of ``items``) and the videos with a track of one of
+    its names (``ix_video_object_tracks_class``, led by the project and the class name; a video holds
+    many tracks of one class, hence ``DISTINCT``)."""
     families = scope.class_families if isinstance(scope, LibraryScope) else {}
     if name not in families:
         msg = f'class_name: {name!r} was not resolved for this request'
         raise ValueError(msg)
     if not families[name]:
         return []
+    names = scope.class_family_names.get(name) if isinstance(scope, LibraryScope) else None
+    if not names:
+        msg = f'class_name: the names of {name!r} were not resolved for this request'
+        raise ValueError(msg)
     return [
         (
             'SELECT xi.photo_key FROM item_state xst JOIN items xi ON xi.item_key = xst.item_key '  # nosec B608  constant fragments; values are bound
             f'WHERE xst.project_id = {project} AND xi.project_id = {project} '
             f'AND xst.class_id = ANY({b.bind(list(families[name]), cast="integer[]")})'
-        )
+        ),
+        (
+            'SELECT DISTINCT xv.photo_key FROM video_object_tracks xv '  # nosec B608  constant fragments; values are bound
+            f'WHERE xv.project_id = {project} '
+            f'AND xv.class_name = ANY({b.bind(list(names), cast="text[]")})'
+        ),
     ]
 
 

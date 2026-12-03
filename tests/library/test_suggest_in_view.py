@@ -38,6 +38,7 @@ def test_the_view_names_the_classes_and_words_a_hide_rule_names() -> None:
             project_id=uuid.UUID(int=3),
             location_policy='store',
             class_families={'kayak': (1,), 'car': (2,)},
+            class_family_names={'kayak': ('kayak',), 'car': ('car',)},
             exclusion_rules=rules,
         )
     )
