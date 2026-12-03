@@ -104,8 +104,8 @@ def store(tmp_path: Path) -> RootedStore:
 @pytest.fixture
 def world(pg_env, bound_async_engine, broker):
     project = make_project(pg_env)
-    video_key, image_id = seed_video(pg_env, project)
-    return pg_env, project, lifecycle.PlayableSource(video_key, image_id, facts())
+    photo_key, image_id = seed_video(pg_env, project)
+    return pg_env, project, lifecycle.PlayableSource(photo_key, image_id, facts())
 
 
 def run_prepare(world: Any, store: RootedStore, source: Any = None, mode: str = 'remux') -> Any:
@@ -124,7 +124,7 @@ def run_view(world: Any, mode: str = 'remux', source: Any = None) -> Any:
 
     async def read() -> Any:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await lifecycle.view(session, project, source.video_key, mode)
+            return await lifecycle.view(session, project, source.photo_key, mode)
 
     return asyncio.run(read())
 
@@ -210,7 +210,7 @@ def test_a_second_video_starts_a_second_job(world, store) -> None:
 @pytest.mark.db
 def test_a_recent_unsupported_failure_is_served_and_not_restarted(world, store, broker) -> None:
     pg, project, source = world
-    key = seed_playable(pg, project, source.video_key, state='failed', failure='unsupported_input')
+    key = seed_playable(pg, project, source.photo_key, state='failed', failure='unsupported_input')
     view = run_prepare(world, store)
     assert (view.state, view.failure, view.can_retry, view.playable_key) == (
         'failed', 'unsupported_input', False, key,
@@ -222,7 +222,7 @@ def test_a_recent_unsupported_failure_is_served_and_not_restarted(world, store, 
 @pytest.mark.db
 def test_an_old_unsupported_failure_is_replaced(world, store) -> None:
     pg, project, source = world
-    key = seed_playable(pg, project, source.video_key, state='failed', failure='unsupported_input')
+    key = seed_playable(pg, project, source.photo_key, state='failed', failure='unsupported_input')
     sql(
         pg,
         "UPDATE video_playables SET updated_at = now() - interval '11 minutes' WHERE project_id = %s",
@@ -295,7 +295,7 @@ def test_a_preparing_row_whose_job_died_is_failed_job_lost_and_replaced(
 @pytest.mark.db
 def test_a_row_with_no_job_is_dead_only_after_the_grace(world) -> None:
     pg, project, source = world
-    seed_playable(pg, project, source.video_key, age_s=30)
+    seed_playable(pg, project, source.photo_key, age_s=30)
     assert run_view(world).state == 'preparing'
     sql(
         pg,
@@ -340,14 +340,14 @@ def test_a_busy_group_is_answered_by_the_row_that_was_read_again(world, store, b
 @pytest.mark.db
 def test_touch_sets_last_played_at_and_nothing_else(world) -> None:
     pg, project, source = world
-    key = seed_playable(pg, project, source.video_key, state='ready', played_ago_s=7200)
+    key = seed_playable(pg, project, source.photo_key, state='ready', played_ago_s=7200)
     before = sql(
         pg, 'SELECT updated_at, state, bytes FROM video_playables WHERE playable_key = %s', key
     )
 
     async def touch() -> bool:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await lifecycle.record_play(session, project, source.video_key, 'remux')
+            return await lifecycle.record_play(session, project, source.photo_key, 'remux')
 
     assert asyncio.run(touch()) is True
     after = sql(
@@ -366,7 +366,7 @@ def test_a_version_over_half_the_cache_is_refused_and_starts_nothing(
 ) -> None:
     pg, project, source = world
     monkeypatch.setenv('OP_MEDIA_CACHE_MAX_GB', '1')
-    big = lifecycle.PlayableSource(source.video_key, source.image_id, facts(size_bytes=GB))
+    big = lifecycle.PlayableSource(source.photo_key, source.image_id, facts(size_bytes=GB))
     view = run_prepare(world, store, big)
     assert (view.state, view.refused) == ('none', True)
     assert jobs(pg, project) == []
@@ -379,8 +379,8 @@ def test_a_ready_version_is_returned_even_when_its_size_is_over_the_bound(
     world, store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pg, project, source = world
-    key = seed_playable(pg, project, source.video_key, state='ready', size_bytes=100)
+    key = seed_playable(pg, project, source.photo_key, state='ready', size_bytes=100)
     monkeypatch.setenv('OP_MEDIA_CACHE_MAX_GB', '1')
-    big = lifecycle.PlayableSource(source.video_key, source.image_id, facts(size_bytes=GB))
+    big = lifecycle.PlayableSource(source.photo_key, source.image_id, facts(size_bytes=GB))
     view = run_prepare(world, store, big)
     assert (view.state, view.playable_key, view.refused) == ('ready', key, False)

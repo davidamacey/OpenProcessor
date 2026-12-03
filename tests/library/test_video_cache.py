@@ -53,12 +53,12 @@ class Library:
 
     def row(self, project: uuid.UUID, **columns: Any) -> int:
         """A row with its video and a folder holding one file; returns the playable key."""
-        video_key, video_id = seed_video(self.pg, project)
-        key = seed_playable(self.pg, project, video_key, **columns)
+        photo_key, video_id = seed_video(self.pg, project)
+        key = seed_playable(self.pg, project, photo_key, **columns)
         folder = self.folder(project, video_id, columns.get('mode', 'remux'), key)
         folder.mkdir(parents=True)
         (folder / 'remux.mp4').write_bytes(b'x')
-        self.videos.setdefault(project, []).append((video_key, video_id))
+        self.videos.setdefault(project, []).append((photo_key, video_id))
         return key
 
     def folder(self, project: uuid.UUID, video_id: uuid.UUID, mode: str, key: int) -> Path:
@@ -68,8 +68,7 @@ class Library:
     def folder_of(self, project: uuid.UUID, key: int) -> Path:
         [(video_id,)] = sql(
             self.pg,
-            'SELECT ph.image_id FROM video_playables p JOIN library_videos v '
-            'ON v.video_key = p.video_key JOIN photos ph ON ph.photo_key = v.photo_key '
+            'SELECT ph.image_id FROM video_playables p JOIN photos ph ON ph.photo_key = p.photo_key '
             'WHERE p.playable_key = %s',
             key,
         )
@@ -263,13 +262,13 @@ def test_the_folders_of_a_video_that_became_a_live_photo_clip_are_removed(librar
     clip = library.row(project, state='ready', size_bytes=700)
     kept = library.row(project, state='ready', size_bytes=300)
     clip_folder, kept_folder = library.folder_of(project, clip), library.folder_of(project, kept)
-    (clip_video_key, _), _ = library.videos[project]
+    (clip_photo_key, _), _ = library.videos[project]
 
     # what the removal of a registered clip does with its rows: the photo goes, its video rows by cascade
     sql(
         library.pg,
-        'DELETE FROM photos WHERE photo_key = (SELECT photo_key FROM library_videos WHERE video_key = %s)',
-        clip_video_key,
+        'DELETE FROM photos WHERE photo_key = %s',
+        clip_photo_key,
     )
     assert playable_row(library.pg, clip) is None, 'the rows went with the video'
     assert clip_folder.exists(), 'the library worker cannot touch the store'

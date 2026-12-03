@@ -133,10 +133,10 @@ def world(pg_env, bound_async_engine):
     pg = pg_env
     project = make_project(pg)
     job_id = uuid.uuid4()
-    video_key, image_id = seed_video(pg, project)
-    playable = seed_playable(pg, project, video_key, job_id=job_id)
+    photo_key, image_id = seed_video(pg, project)
+    playable = seed_playable(pg, project, photo_key, job_id=job_id)
     ctx = FakeJobContext(project, job_id, {'image_id': str(image_id), 'mode': 'remux'})
-    return pg, project, video_key, image_id, playable, ctx
+    return pg, project, photo_key, image_id, playable, ctx
 
 
 def folder_path(store: RootedStore, image_id: uuid.UUID, playable: int) -> Path:
@@ -187,8 +187,8 @@ def test_a_null_container_fails_the_row_before_ffmpeg_starts(
 ) -> None:
     project = make_project(pg_env)
     job_id = uuid.uuid4()
-    video_key, image_id = seed_video(pg_env, project, container=None)
-    playable = seed_playable(pg_env, project, video_key, job_id=job_id)
+    photo_key, image_id = seed_video(pg_env, project, container=None)
+    playable = seed_playable(pg_env, project, photo_key, job_id=job_id)
     ctx = FakeJobContext(project, job_id, {'image_id': str(image_id)})
     runner = Runner()
     with pytest.raises(JobFailedError):

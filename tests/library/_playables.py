@@ -46,7 +46,7 @@ def video_photo(
 def seed_video(pg: Any, project: uuid.UUID, **columns: Any) -> tuple[int, uuid.UUID]:
     """A scanned video as the library holds it: a photo of kind ``video``, its state and its
     ``library_videos`` facts; ``columns`` override the defaults of the facts. Returns
-    ``(video_key, image_id)``."""
+    ``(photo_key, image_id)``: the key a prepared copy is made for."""
     values: dict[str, Any] = {
         'content_key': f'ck-{uuid.uuid4().hex}',
         'path': 'source/photos/clip.mov',
@@ -71,13 +71,14 @@ def seed_video(pg: Any, project: uuid.UUID, **columns: Any) -> tuple[int, uuid.U
         photo_key,
         *values.values(),
     )
-    return key, image_id
+    del key
+    return photo_key, image_id
 
 
 def seed_playable(
     pg: Any,
     project: uuid.UUID,
-    video_key: int,
+    photo_key: int,
     *,
     mode: str = 'remux',
     state: str = 'preparing',
@@ -90,11 +91,11 @@ def seed_playable(
     """One ``video_playables`` row created ``age_s`` seconds ago and last played ``played_ago_s`` ago."""
     [(key,)] = sql(
         pg,
-        'INSERT INTO video_playables (project_id, video_key, mode, state, job_id, bytes, failure, '
+        'INSERT INTO video_playables (project_id, photo_key, mode, state, job_id, bytes, failure, '
         'created_at, last_played_at) VALUES (%s, %s, %s, %s, %s, %s, %s, '
         'now() - make_interval(secs => %s), now() - make_interval(secs => %s)) RETURNING playable_key',
         project,
-        video_key,
+        photo_key,
         mode,
         state,
         job_id,

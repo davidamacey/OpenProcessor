@@ -71,3 +71,13 @@ def test_the_best_highlights_are_read_in_score_order_from_their_index_and_stop_a
     assert 'Seq Scan on video_highlights' not in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
     assert 'Sort' not in plan, plan
+
+
+def test_the_modes_made_are_read_by_the_photo_mode_key_never_by_a_scan(planner) -> None:
+    for statement, extra in (
+        (reads.TODAYS_PICK_SQL, {'day': dt.datetime.now(dt.UTC).date()}),
+        (reads.BEST_HIGHLIGHTS_SQL, {}),
+    ):
+        plan = _seeded_plan(planner, statement, extra)
+        assert 'uq_video_playables_photo_mode' in plan, plan
+        assert 'Seq Scan on video_playables' not in plan, plan

@@ -74,7 +74,7 @@ async def _read(
         if video is None:
             return None
         views = {
-            mode: await lifecycle.view(session, project, video['video_key'], mode)
+            mode: await lifecycle.view(session, project, video['photo_key'], mode)
             for mode in video_keys.PREPARED_MODES
         }
         workers = Workers(
@@ -236,7 +236,7 @@ async def prepare(
     decision = _decision(world, [request.mode], [])
     if decision.mode != request.mode:
         return _plan_of(decision, world, image_id)
-    source = lifecycle.PlayableSource(world.video['video_key'], image_id, world.facts)
+    source = lifecycle.PlayableSource(world.video['photo_key'], image_id, world.facts)
     view = await lifecycle.prepare(
         session_factory,
         project,
@@ -249,5 +249,5 @@ async def prepare(
     if view.refused:
         return _unavailable('too_large_for_cache', world)
     async with session_factory() as session, project_tx(session, project):
-        await lifecycle.record_play(session, project, source.video_key, request.mode)
+        await lifecycle.record_play(session, project, source.photo_key, request.mode)
     return _prepared(request.mode, view, world, image_id)

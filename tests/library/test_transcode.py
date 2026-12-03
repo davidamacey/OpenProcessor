@@ -413,10 +413,10 @@ def make_world(pg_env: Any, **columns: Any) -> tuple[Any, ...]:
         'duration_s': 18.0,
         **columns,
     }
-    video_key, image_id = seed_video(pg_env, project, **columns)
-    playable = seed_playable(pg_env, project, video_key, mode='transcode', job_id=job_id)
+    photo_key, image_id = seed_video(pg_env, project, **columns)
+    playable = seed_playable(pg_env, project, photo_key, mode='transcode', job_id=job_id)
     ctx = FakeJobContext(project, job_id, {'image_id': str(image_id), 'mode': 'transcode'})
-    return pg_env, project, video_key, image_id, playable, ctx
+    return pg_env, project, photo_key, image_id, playable, ctx
 
 
 @pytest.fixture

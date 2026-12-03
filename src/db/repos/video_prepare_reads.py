@@ -10,7 +10,7 @@ missing and no statement runs per video. Statements and the index each uses (pla
   its primary key;
 * ``best_highlights``: ``ix_video_highlights_score`` ``(project_id, score DESC, photo_key DESC)``, read from the best
   and stopped at the limit;
-* the modes made, per video: ``uq_video_playables_video_mode`` ``(project_id, video_key, mode)`` by its first two columns.
+* the modes made, per photo: ``uq_video_playables_photo_mode`` ``(photo_key, mode)`` by its first column.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 class Candidate:
     """A video to prepare for, with what is already made."""
 
-    video_key: int
+    photo_key: int
     image_id: uuid.UUID
     facts: VideoFacts
     made: frozenset[str]
@@ -42,11 +42,11 @@ class Candidate:
 
 
 _COLUMNS = (
-    'v.video_key, ph.image_id, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
+    'ph.photo_key, ph.image_id, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
     'v.width, v.height, v.rotation_deg, v.frame_rate, v.size_bytes, v.duration_s, '
     'v.storyboard IS NOT NULL AS has_storyboard, '
     '(SELECT COALESCE(array_agg(p.mode), CAST(ARRAY[] AS text[])) FROM video_playables p '
-    'WHERE p.project_id = :project AND p.video_key = v.video_key) AS made '
+    'WHERE p.project_id = :project AND p.photo_key = ph.photo_key) AS made '
 )
 _LIVE = 's.project_id = :project AND s.trashed_at IS NULL AND NOT s.locked'
 TODAYS_PICK_SQL = text(
@@ -68,7 +68,7 @@ BEST_HIGHLIGHTS_SQL = text(
 def _candidate(row: object) -> Candidate:
     r = row._mapping  # type: ignore[attr-defined]
     return Candidate(
-        r['video_key'],
+        r['photo_key'],
         r['image_id'],
         facts_of_row(r),
         frozenset(r['made']),

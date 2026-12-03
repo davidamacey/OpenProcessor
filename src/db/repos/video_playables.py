@@ -1,4 +1,5 @@
-"""``video_playables``: one row per prepared copy of a video (a remux or a transcode).
+"""``video_playables``: one row per prepared copy of a photo's video (a remux, a transcode, a preview) or of a Live
+still's clip, keyed by ``photo_key`` (D-F2-1).
 
 Every function takes a session already inside a project transaction (the cache eviction a
 deployment transaction) and never commits. A job writes its row by ``playable_key``, an identity
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.repos.playable_sources import JOB_SOURCE_SQL
 from src.domain import job_states
 from src.domain.video_codec import VideoFacts, facts_of_row
 
@@ -62,24 +64,15 @@ class JobPlayable:
     """The row a job prepares and the video it prepares it from."""
 
     playable_key: int
-    video_key: int
+    photo_key: int
     image_id: uuid.UUID
     path: str
     source_state: str
     facts: VideoFacts
 
 
-# The unique index uq_video_playables_video_mode and uq_photos_image_id: the video is named by the
-# job's params, the job id only proves this is still the row that job was made for.
-_FOR_JOB = text(
-    'SELECT p.playable_key, v.video_key, ph.image_id, v.path, v.source_state, v.container, v.codec, '
-    'v.codec_string, v.audio_codec, v.bit_depth, v.transfer, v.width, v.height, v.rotation_deg, '
-    'v.frame_rate, v.size_bytes, v.duration_s '
-    'FROM library_videos v JOIN photos ph ON ph.photo_key = v.photo_key '
-    'JOIN video_playables p ON p.video_key = v.video_key '
-    'WHERE ph.project_id = :project AND ph.image_id = :image_id AND p.project_id = :project '
-    'AND p.mode = :mode AND p.job_id = :job_id'
-)
+# The video or the clip is named by the job's params; the job id only proves this is still the row that job was made for
+# (``playable_sources.JOB_SOURCE_SQL``).
 _PROGRESS = text(
     'UPDATE video_playables SET ready_s = :ready_s, bytes = :bytes, updated_at = now() '
     "WHERE playable_key = :key AND state = 'preparing' RETURNING playable_key"
@@ -101,14 +94,15 @@ async def get_for_job(
     """The row ``job_id`` was started for with its video, or ``None`` when the row was replaced."""
     row = (
         await session.execute(
-            _FOR_JOB, {'project': project, 'image_id': image_id, 'mode': mode, 'job_id': job_id}
+            JOB_SOURCE_SQL,
+            {'project': project, 'image_id': image_id, 'mode': mode, 'job_id': job_id},
         )
     ).one_or_none()
     if row is None:
         return None
     facts = facts_of_row(row._mapping)
     return JobPlayable(
-        row.playable_key, row.video_key, row.image_id, row.path, row.source_state, facts
+        row.playable_key, row.photo_key, row.image_id, row.path, row.source_state, facts
     )
 
 
@@ -152,29 +146,30 @@ _VIEW_COLUMNS = (
 _VIEW = text(
     f'SELECT {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
     'FROM video_playables p LEFT JOIN jobs j ON j.id = p.job_id '
-    'WHERE p.project_id = :project AND p.video_key = :video_key AND p.mode = :mode'
+    'WHERE p.project_id = :project AND p.photo_key = :photo_key AND p.mode = :mode'
 )
-# The video by its image id (uq_photos_image_id, then uq_library_videos_photo) with its row of one mode,
-# if any (uq_video_playables_video_mode): the play routes' one statement. A video with no row still
-# answers, with NULL playable columns. A trashed or locked video is not found (its state's ``trashed_at``,
+# The photo by its image id (uq_photos_image_id) with its row of one mode, if any (uq_video_playables_photo_mode):
+# the play routes' one statement. It answers for a video (``library_videos`` by uq_library_videos_photo) and for a
+# Live still with a stored clip (``motion_clips`` by its primary key), and for no other photo. A photo with no row
+# still answers, with NULL playable columns. A trashed or locked photo is not found (its state's ``trashed_at``,
 # ``locked``: chapter 13's locked folder).
-_VIEW_BY_VIDEO = text(
-    f'SELECT v.video_key, {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
+_VIEW_BY_PHOTO = text(
+    f'SELECT ph.photo_key, {_VIEW_COLUMNS} '  # nosec B608  the fixed _DEAD fragment, values bound
     'FROM photos ph JOIN photo_state s ON s.photo_key = ph.photo_key '
-    'JOIN library_videos v ON v.photo_key = ph.photo_key '
-    'LEFT JOIN video_playables p ON p.project_id = :project AND p.video_key = v.video_key '
+    'LEFT JOIN video_playables p ON p.photo_key = ph.photo_key AND p.project_id = :project '
     'AND p.mode = :mode LEFT JOIN jobs j ON j.id = p.job_id '
     'WHERE ph.project_id = :project AND ph.image_id = :image_id AND s.trashed_at IS NULL '
-    'AND NOT s.locked'
+    'AND NOT s.locked AND (EXISTS (SELECT 1 FROM library_videos v WHERE v.photo_key = ph.photo_key) '
+    'OR EXISTS (SELECT 1 FROM motion_clips mc WHERE mc.photo_key = ph.photo_key))'
 )
 _INSERT = text(
-    'INSERT INTO video_playables (project_id, video_key, mode, state) '
-    "VALUES (:project, :video_key, :mode, 'preparing') "
-    'ON CONFLICT (project_id, video_key, mode) DO NOTHING RETURNING playable_key'
+    'INSERT INTO video_playables (project_id, photo_key, mode, state) '
+    "VALUES (:project, :photo_key, :mode, 'preparing') "
+    'ON CONFLICT (photo_key, mode) DO NOTHING RETURNING playable_key'
 )
 _FIND = text(
     'SELECT playable_key FROM video_playables '
-    'WHERE project_id = :project AND video_key = :video_key AND mode = :mode'
+    'WHERE project_id = :project AND photo_key = :photo_key AND mode = :mode'
 )
 _DELETE_ONE = text(
     "DELETE FROM video_playables WHERE playable_key = :key AND project_id = :project AND state <> 'ready' "
@@ -186,13 +181,12 @@ _SET_JOB = text(
 )
 _TOUCH = text(
     'UPDATE video_playables SET last_played_at = now() '
-    'WHERE project_id = :project AND video_key = :video_key AND mode = :mode RETURNING playable_key'
+    'WHERE project_id = :project AND photo_key = :photo_key AND mode = :mode RETURNING playable_key'
 )
 _TOTAL = text('SELECT COALESCE(sum(bytes), 0) FROM video_playables')
 _FOLDER_ROW = (
     'SELECT p.playable_key, pr.lock_key AS project_key, ph.image_id, p.mode, p.bytes, p.last_played_at '
-    'FROM video_playables p JOIN library_videos v ON v.video_key = p.video_key '
-    'JOIN photos ph ON ph.photo_key = v.photo_key '
+    'FROM video_playables p JOIN photos ph ON ph.photo_key = p.photo_key '
     'JOIN projects pr ON pr.id = p.project_id '
 )
 # The unplayed-for-an-hour rows, least recently played first, from ix_video_playables_lru; the
@@ -210,14 +204,15 @@ _DEAD_ROWS = text(
     _FOLDER_ROW + 'LEFT JOIN jobs j ON j.id = p.job_id '
     f'WHERE {_DEAD} ORDER BY p.playable_key LIMIT :limit'
 )
-# The library projects, and the videos among a list of image ids that have no row in one project (the
-# unique index (project_id, image_id) through the project's unique lock key): the cache removes the
-# folders of the latter.
+# The library projects, and the ids among a list of image ids that are no video and no Live still with a stored
+# clip in one project (the unique index (project_id, image_id) through the project's unique lock key; a clip by
+# the primary key of ``motion_clips``): the cache removes the folders of the latter.
 _PROJECT_KEYS = text('SELECT lock_key FROM projects ORDER BY lock_key')
 _WITHOUT_ROW = text(
     'SELECT u.id FROM unnest(CAST(:image_ids AS uuid[])) AS u(id) '
     'WHERE NOT EXISTS (SELECT 1 FROM photos ph JOIN projects pr ON pr.id = ph.project_id '
-    "WHERE pr.lock_key = :project_key AND ph.image_id = u.id AND ph.media_kind = 'video') "
+    "WHERE pr.lock_key = :project_key AND ph.image_id = u.id AND (ph.media_kind = 'video' "
+    'OR EXISTS (SELECT 1 FROM motion_clips mc WHERE mc.photo_key = ph.photo_key))) '
     'ORDER BY u.id'
 )
 _DELETE_BY_KEY = text(
@@ -242,18 +237,18 @@ def _row(row: Any) -> PlayableRow:
 async def view(
     session: AsyncSession,
     project: uuid.UUID,
-    video_key: int,
+    photo_key: int,
     mode: str,
     *,
     grace_s: float,
 ) -> PlayableRow | None:
-    """The row of ``(project, video, mode)`` with its job joined, or ``None`` when there is none."""
+    """The row of ``(project, photo, mode)`` with its job joined, or ``None`` when there is none."""
     row = (
         await session.execute(
             _VIEW,
             {
                 'project': project,
-                'video_key': video_key,
+                'photo_key': photo_key,
                 'mode': mode,
                 'grace': grace_s,
                 'dead': list(DEAD_JOB_STATUSES),
@@ -271,11 +266,11 @@ async def view_by_image_id(
     *,
     grace_s: float,
 ) -> tuple[int, PlayableRow | None] | None:
-    """``(video_key, row)`` of a live video and its row of ``mode`` (``None`` when it has none), in
-    one statement; ``None`` when the library holds no such video (or it is in the trash)."""
+    """``(photo_key, row)`` of a live video or Live still and its row of ``mode`` (``None`` when it has none), in
+    one statement; ``None`` when the library holds no such video or clip (or it is in the trash)."""
     row = (
         await session.execute(
-            _VIEW_BY_VIDEO,
+            _VIEW_BY_PHOTO,
             {
                 'project': project,
                 'image_id': image_id,
@@ -287,17 +282,17 @@ async def view_by_image_id(
     ).one_or_none()
     if row is None:
         return None
-    return row.video_key, None if row.playable_key is None else _row(row)
+    return row.photo_key, None if row.playable_key is None else _row(row)
 
 
 async def insert_or_get(
-    session: AsyncSession, project: uuid.UUID, video_key: int, mode: str
+    session: AsyncSession, project: uuid.UUID, photo_key: int, mode: str
 ) -> tuple[int | None, bool]:
     """``(playable_key, created)``: the row this call made, or the winner's when it lost the race.
 
     The key is ``None`` only when the winner's row was removed again before it could be read.
     """
-    params = {'project': project, 'video_key': video_key, 'mode': mode}
+    params = {'project': project, 'photo_key': photo_key, 'mode': mode}
     made = (await session.execute(_INSERT, params)).scalar_one_or_none()
     if made is not None:
         return made, True
@@ -305,7 +300,7 @@ async def insert_or_get(
 
 
 async def supersede(
-    session: AsyncSession, project: uuid.UUID, old_key: int, video_key: int, mode: str
+    session: AsyncSession, project: uuid.UUID, old_key: int, photo_key: int, mode: str
 ) -> tuple[int | None, bool]:
     """Delete the dead or failed row ``old_key`` and insert the next attempt: ``(key, created)``.
 
@@ -314,7 +309,7 @@ async def supersede(
     gone = await session.execute(_DELETE_ONE, {'key': old_key, 'project': project})
     if gone.first() is None:
         return None, False
-    return await insert_or_get(session, project, video_key, mode)
+    return await insert_or_get(session, project, photo_key, mode)
 
 
 async def set_job(session: AsyncSession, playable_key: int, job_id: uuid.UUID) -> bool:
@@ -323,10 +318,10 @@ async def set_job(session: AsyncSession, playable_key: int, job_id: uuid.UUID) -
     return result.first() is not None
 
 
-async def mark_played(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
+async def mark_played(session: AsyncSession, project: uuid.UUID, photo_key: int, mode: str) -> bool:
     """Record that the version was played now (``last_played_at`` only); ``False``: no such row."""
     result = await session.execute(
-        _TOUCH, {'project': project, 'video_key': video_key, 'mode': mode}
+        _TOUCH, {'project': project, 'photo_key': photo_key, 'mode': mode}
     )
     return result.first() is not None
 
@@ -376,7 +371,7 @@ async def project_keys(session: AsyncSession) -> list[int]:
 async def videos_without_row(
     session: AsyncSession, project_key: int, image_ids: Sequence[uuid.UUID]
 ) -> list[uuid.UUID]:
-    """The ids among ``image_ids`` that no video of the project has (one statement), ascending."""
+    """The ids among ``image_ids`` that no video or Live clip of the project has (one statement), ascending."""
     if not image_ids:
         return []
     result = await session.execute(

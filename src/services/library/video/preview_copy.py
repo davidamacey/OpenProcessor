@@ -47,7 +47,7 @@ async def _convert(
 ) -> dict[str, Any]:
     async with ctx.session() as session:
         highlight = await video_highlight_reads.start_of(
-            session, job_common.project_of(ctx), playable.video_key
+            session, job_common.project_of(ctx), playable.photo_key
         )
     start = preview_start(playable.facts, highlight)
     nvdec = await transcode.nvdec_proven(ctx)

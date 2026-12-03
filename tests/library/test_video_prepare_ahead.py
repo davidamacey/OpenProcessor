@@ -123,14 +123,14 @@ class World:
         async def prepare(
             _f: Any, project: uuid.UUID, source: Any, mode: str, kind: str, **kw: Any
         ) -> Any:
-            self.prepared.append((project, source.video_key, mode, kind, kw['cap_bytes']))
+            self.prepared.append((project, source.photo_key, mode, kind, kw['cap_bytes']))
             return lifecycle.PlayableView('preparing', 1)
 
         async def in_use(_f: Any) -> int:
             return self.in_use
 
         async def start_storyboard(_project: Any, found: reads.Candidate, _clock: float) -> bool:
-            self.storyboards.append(found.video_key)
+            self.storyboards.append(found.photo_key)
             return True
 
         monkeypatch.setattr(ahead, 'get_project_registry', lambda: registry)

@@ -1,6 +1,6 @@
 """The lifecycle of a prepared version of a video (INTERFACE 15.4 "Lifecycle"), for both modes.
 
-One row per (project, video, mode) in ``video_playables``. The row is inserted first, then the
+One row per (photo, mode) in ``video_playables``: a video's own versions, and a Live still's clip's. The row is inserted first, then the
 job starts with the idempotency key ``video-playable:<playable_key>``: ``uq_jobs_idempotency``
 covers finished jobs too, so every attempt gets a fresh row (and key) instead of reusing a failed
 one. A row is *dead* when it prepares and its job cannot finish (ended any way but completed,
@@ -51,9 +51,9 @@ class Store(Protocol):
 
 @dataclass(frozen=True)
 class PlayableSource:
-    """The video a version is made from: its keys and the stream facts the size rule reads."""
+    """The video (or Live clip) a version is made from: its keys and the stream facts the size rule reads."""
 
-    video_key: int
+    photo_key: int
     image_id: uuid.UUID
     facts: VideoFacts
 
@@ -132,34 +132,34 @@ def _present(row: repo.PlayableRow | None) -> PlayableView:
 
 
 async def view(
-    session: AsyncSession, project: uuid.UUID, video_key: int, mode: str
+    session: AsyncSession, project: uuid.UUID, photo_key: int, mode: str
 ) -> PlayableView:
-    """The state of one mode of one video: one statement over the row and its job."""
-    row = await repo.view(session, project, video_key, mode, grace_s=PLAYABLE_START_GRACE_S)
+    """The state of one mode of one photo's video or clip: one statement over the row and its job."""
+    row = await repo.view(session, project, photo_key, mode, grace_s=PLAYABLE_START_GRACE_S)
     return _present(row)
 
 
 async def view_of_video(
     session: AsyncSession, project: uuid.UUID, image_id: uuid.UUID, mode: str
 ) -> PlayableView | None:
-    """:func:`view` of the video ``image_id`` names, in the same statement that finds the video;
-    ``None`` when the library holds no such video."""
+    """:func:`view` of the video or Live clip ``image_id`` names, in the same statement that finds it;
+    ``None`` when the library holds neither."""
     found = await repo.view_by_image_id(
         session, project, image_id, mode, grace_s=PLAYABLE_START_GRACE_S
     )
     return None if found is None else _present(found[1])
 
 
-async def record_play(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
+async def record_play(session: AsyncSession, project: uuid.UUID, photo_key: int, mode: str) -> bool:
     """Record a play (``last_played_at`` only), so the cache keeps what is being watched."""
-    return await repo.mark_played(session, project, video_key, mode)
+    return await repo.mark_played(session, project, photo_key, mode)
 
 
 async def _read(
-    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, video_key: int, mode: str
+    session_factory: async_sessionmaker[AsyncSession], project: uuid.UUID, photo_key: int, mode: str
 ) -> repo.PlayableRow | None:
     async with session_factory() as session, project_tx(session, project):
-        return await repo.view(session, project, video_key, mode, grace_s=PLAYABLE_START_GRACE_S)
+        return await repo.view(session, project, photo_key, mode, grace_s=PLAYABLE_START_GRACE_S)
 
 
 async def _new_attempt(
@@ -178,13 +178,13 @@ async def _new_attempt(
     """
     async with session_factory() as session, project_tx(session, project):
         if old is None:
-            key, created = await repo.insert_or_get(session, project, source.video_key, mode)
+            key, created = await repo.insert_or_get(session, project, source.photo_key, mode)
             return key if created else None
     folder = video_keys.playable_folder(project_key, source.image_id, mode, old.playable_key)
     await asyncio.to_thread(store.delete_prefix, folder)
     async with session_factory() as session, project_tx(session, project):
         key, created = await repo.supersede(
-            session, project, old.playable_key, source.video_key, mode
+            session, project, old.playable_key, source.photo_key, mode
         )
     return key if created else None
 
@@ -239,7 +239,7 @@ async def prepare(
     Raises:
         src.core.exceptions.RequestRejectedError: the job queue refused the start (503, 422).
     """
-    old = await _read(session_factory, project, source.video_key, mode)
+    old = await _read(session_factory, project, source.photo_key, mode)
     if old is not None and not _restartable(old):
         return _present(old)
     if refuse_size(source.facts, mode, cache_cap_bytes() if cap_bytes is None else cap_bytes):
@@ -247,4 +247,4 @@ async def prepare(
     key = await _new_attempt(session_factory, project, source, mode, old, project_key, store)
     if key is not None:
         await _start(session_factory, project, source, mode, kind, key)
-    return _present(await _read(session_factory, project, source.video_key, mode))
+    return _present(await _read(session_factory, project, source.photo_key, mode))

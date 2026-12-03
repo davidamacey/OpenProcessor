@@ -160,7 +160,7 @@ class _Db:
         facts = self._facts
         assert facts is not None  # facts() ran
         return lifecycle.PlayableSource(
-            facts.video_key,
+            facts.photo_key,
             self._image,
             VideoFacts(None, None, None, None, None, None, facts.width, facts.height,
                        facts.rotation_deg, facts.frame_rate, facts.size_bytes, facts.duration_s),

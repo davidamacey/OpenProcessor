@@ -6,11 +6,14 @@ The routes run on a bare app over a real database and a temporary store (``_play
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from _playables import seed_playable
 from _playback_app import World, build
 from fixtures.job_rows import sql
 
+from src.domain import video_keys
 from src.services.library.video import transcode
 
 
@@ -33,7 +36,7 @@ def world(pg_env, monkeypatch, tmp_path, library_record) -> World:
 
 
 def remux_ready(world: World) -> int:
-    key = seed_playable(world.pg, world.project, world.video_key, state='ready')
+    key = seed_playable(world.pg, world.project, world.photo_key, state='ready')
     folder = world.folder('remux', key)
     folder.mkdir(parents=True)
     (folder / 'remux.mp4').write_bytes(DATA)
@@ -41,7 +44,7 @@ def remux_ready(world: World) -> int:
 
 
 def hls(world: World, state: str = 'preparing', *, segments: int = 1) -> int:
-    key = seed_playable(world.pg, world.project, world.video_key, mode='transcode', state=state)
+    key = seed_playable(world.pg, world.project, world.photo_key, mode='transcode', state=state)
     folder = world.folder('transcode', key)
     folder.mkdir(parents=True)
     (folder / 'index.m3u8').write_text(PLAYLIST)
@@ -52,9 +55,66 @@ def hls(world: World, state: str = 'preparing', *, segments: int = 1) -> int:
     return key
 
 
+def _still(world: World, *, clip: bool) -> tuple[int, str]:
+    """A photo of kind ``photo`` in the world's project; with ``clip`` it is a Live still with a stored clip."""
+    [(photo, image)] = sql(
+        world.pg,
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, frame, '
+        "decode_route, source) VALUES (%s, gen_random_uuid(), decode(md5(random()::text), 'hex'), "
+        "'source/live/IMG_1.HEIC', 10, 4, 3, 1, 'gpu', 'test') RETURNING photo_key, image_id",
+        world.project,
+    )
+    sql(
+        world.pg,
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) VALUES (%s, %s, 1, now())',
+        photo,
+        world.project,
+    )
+    if clip:
+        sql(
+            world.pg,
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+            "VALUES (%s, %s, 'motion', 'source/live/IMG_1.MOV', 900)",
+            photo,
+            world.project,
+        )
+        sql(
+            world.pg,
+            'INSERT INTO motion_clips (project_id, photo_key, storage_key, tracks_reader, size_bytes) '
+            "VALUES (%s, %s, 'source/live/IMG_1.MOV', '3', 900)",
+            world.project,
+            photo,
+        )
+    return photo, str(image)
+
+
+def test_a_plain_photo_has_no_prepared_copy_and_answers_the_sentence_of_an_unknown_video(
+    world: World,
+) -> None:
+    _photo, image = _still(world, clip=False)
+    for tail in ('remux', 'preview', 'hls/index.m3u8'):
+        got = world.client.get(f'/videos/{image}/{tail}')
+        assert got.status_code == 404, tail
+        unknown = world.client.get(f'/videos/{uuid.uuid4()}/{tail}')
+        assert got.json()['detail']['error'] == unknown.json()['detail']['error'] == 'not_found'
+
+
+def test_a_live_stills_ready_copy_is_served_by_the_same_route_as_a_videos(world: World) -> None:
+    photo, image = _still(world, clip=True)
+    assert world.client.get(f'/videos/{image}/remux').status_code == 404  # no copy yet
+    key = seed_playable(world.pg, world.project, photo, state='ready')
+    folder = world.store.local_path_for(
+        video_keys.playable_folder(7, uuid.UUID(image), 'remux', key), write=True
+    )
+    folder.mkdir(parents=True)
+    (folder / 'remux.mp4').write_bytes(DATA)
+    got = world.client.get(f'/videos/{image}/remux')
+    assert (got.status_code, got.content) == (200, DATA)
+
+
 def test_a_remux_that_is_not_ready_is_404_playable_not_ready(world: World) -> None:
     assert world.client.get(world.url('remux')).status_code == 404  # no row
-    seed_playable(world.pg, world.project, world.video_key)  # preparing
+    seed_playable(world.pg, world.project, world.photo_key)  # preparing
     got = world.client.get(world.url('remux'))
     assert got.status_code == 404
     assert got.json()['detail']['error'] == 'playable_not_ready'
@@ -81,7 +141,7 @@ def test_two_ranges_are_answered_for_the_first_only(world: World) -> None:
 
 def test_a_preview_is_served_only_once_its_row_is_ready(world: World) -> None:
     assert world.client.get(world.url('preview')).status_code == 404  # no row
-    key = seed_playable(world.pg, world.project, world.video_key, mode='preview')  # preparing
+    key = seed_playable(world.pg, world.project, world.photo_key, mode='preview')  # preparing
     folder = world.folder('preview', key)
     folder.mkdir(parents=True)
     (folder / 'preview.mp4').write_bytes(DATA)
@@ -160,7 +220,7 @@ def test_a_segment_past_the_end_of_a_ready_version_is_404_not_503(world: World) 
 
 
 def test_a_missing_playlist_is_404_even_while_the_job_is_alive(world: World) -> None:
-    key = seed_playable(world.pg, world.project, world.video_key, mode='transcode')
+    key = seed_playable(world.pg, world.project, world.photo_key, mode='transcode')
     world.folder('transcode', key).mkdir(parents=True)
     assert world.client.get(world.url('hls/index.m3u8')).status_code == 404
 

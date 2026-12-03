@@ -130,7 +130,7 @@ async def _start_storyboard(project: uuid.UUID, candidate: reads.Candidate, cloc
                 storyboard_job.KIND,
                 project,
                 params={'image_id': to_wire(candidate.image_id)},
-                idempotency_key=f'video-storyboard:{candidate.video_key}:{int(clock // STORYBOARD_SLOT_S)}',
+                idempotency_key=f'video-storyboard:{candidate.photo_key}:{int(clock // STORYBOARD_SLOT_S)}',
                 requested_by=REQUESTER,
             )
         except RequestRejectedError as exc:
@@ -151,7 +151,7 @@ async def _prepare_candidate(
     clock: float,
 ) -> int:
     """Start what ``candidate`` lacks while the budget allows; how many starts it made."""
-    source = lifecycle.PlayableSource(candidate.video_key, candidate.image_id, candidate.facts)
+    source = lifecycle.PlayableSource(candidate.photo_key, candidate.image_id, candidate.facts)
     started = 0
     for mode in missing_modes(candidate, encoder=encoder):
         expected = lifecycle.expected_bytes(candidate.facts, mode)
