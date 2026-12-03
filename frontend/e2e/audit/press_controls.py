@@ -109,12 +109,20 @@ OWN_STATE_JS = """
 ])
 """
 
+# What covers the middle of a control: null when nothing does, else the covering element's test id
+# (or its tag) and whether it is a dialog or overlay, which stays until it is closed. A cover that
+# is not one (a strip still loading in) goes away by itself.
 COVERED_JS = """
 (el) => {
   el.scrollIntoView({ block: 'center', inline: 'center' });
   const r = el.getBoundingClientRect();
   const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-  return !!hit && !el.contains(hit);
+  if (!hit || el.contains(hit)) return null;
+  const named = hit.closest('[data-testid]');
+  return {
+    by: named ? named.getAttribute('data-testid') : hit.tagName.toLowerCase(),
+    overlay: !!hit.closest('[role=dialog], [role=alertdialog], [aria-modal=true], dialog'),
+  };
 }
 """
 
@@ -266,8 +274,18 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
         record['skipped'] = 'already chosen'
         return record
-    if target.evaluate(COVERED_JS):
-        record['skipped'] = 'covered by another element (an open dialog or overlay)'
+    cover = target.evaluate(COVERED_JS)
+    if cover and not cover['overlay']:
+        # Not a dialog: a strip or list still loading in. Press once it has settled.
+        with contextlib.suppress(collect_controls.PlaywrightError):
+            page.wait_for_function(
+                f'([el]) => !({COVERED_JS.strip()})(el)',
+                arg=[target.element_handle()],
+                timeout=DESTINATION_WAIT_MS,
+            )
+        cover = target.evaluate(COVERED_JS)
+    if cover:
+        record['skipped'] = f'covered by another element ({cover["by"]}: an open dialog or overlay)'
         return record
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
