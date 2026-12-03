@@ -190,8 +190,9 @@ faces count only the photos in view. The album list leaves out an album a hide r
 whose photos are all hidden (it stays ordered by its stored photo count, which includes hidden photos).
 The search suggestions leave out the class, keyword and text a hide rule names. Send to project checks
 the rules again when it copies each page, so a rule turned on after the request still applies and the
-photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists (a video has no faces, objects, text,
-place or album rows, so the other kinds do not cover it). The inference API's searches, clusters and
+photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists, and so does a class rule when the
+video holds an object of the class (see Video analysis); a video has no faces, text, place or album rows,
+so the other kinds do not cover it. The inference API's searches, clusters and
 duplicates over the built-in `core` library honour its rules the same way.
 
 ## Stacks and assisted culling
@@ -389,6 +390,13 @@ minutes). The video's page, its tile and the jobs page say where each video stan
 videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
 you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
 lists the engines.
+
+The objects the engine followed are part of the library. A video's page lists each class it holds by name, most
+seen first, with the stretches of the video in which it is seen ("A dog, seen 3 times."). The Objects filter and a
+typed class name ("dog") list the videos holding that class beside the photos that do, and a class merged into
+another counts as the other. The class facet counts a video once per class. A class exclusion rule hides a video
+that holds the class from every list and search (at `block`, from every output made from the library), a video in
+the locked folder is listed nowhere, and a video that is not analysed yet holds no objects.
 
 ## Settings and the config store
 
