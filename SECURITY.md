@@ -47,8 +47,8 @@ interface.**
 ### LAN access from the one-line installer
 
 **Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-people sign in to Cropwright with their own accounts (see
+small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
+people sign in to Cropwright with their own accounts (an administrator adds them; see
 below). Pass `--local-only` to opt out and keep
 everything on 127.0.0.1.**
 

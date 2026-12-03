@@ -142,8 +142,8 @@ releases are follow-up work.
 ### Network access
 
 Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind the
-people sign in to Cropwright with their own accounts. Pass
+small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
+people sign in to Cropwright with their own accounts (an administrator adds them). Pass
 `--local-only` to opt out and keep everything on 127.0.0.1. Never port-forward
 any OpenProcessor port to the public internet; use a reverse proxy with
 authentication if you need remote access. Policy: [SECURITY.md](SECURITY.md);
