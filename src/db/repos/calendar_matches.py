@@ -132,11 +132,15 @@ async def keys_of(
     return [r[0] for r in rows]
 
 
+# ``lo - make_interval`` is not leakproof, so as a qual under row-level security it would not be an index
+# condition (https://www.postgresql.org/docs/18/ddl-rowsecurity.html): the floor is computed in a
+# MATERIALIZED CTE and the qual compares columns to it.
 _CANDIDATE_EVENTS = text(
-    'SELECT w.k AS key, d.entity_key, d.place_label '
-    'FROM unnest(:keys, :los, :his) AS w(k, lo, hi) '
+    'WITH w AS MATERIALIZED (SELECT k, lo, hi, lo - make_interval(days => :span) AS floor_from '
+    'FROM unnest(:keys, :los, :his) AS u(k, lo, hi)) '
+    'SELECT w.k AS key, d.entity_key, d.place_label FROM w '
     'JOIN event_details d ON d.project_id = :p AND d.start_local < w.hi '
-    'AND d.start_local >= w.lo - make_interval(days => :span) AND d.end_local >= w.lo'
+    'AND d.start_local >= w.floor_from AND d.end_local >= w.lo'
 ).bindparams(
     bindparam('keys', type_=_KEYS), bindparam('los', type_=_TIMES), bindparam('his', type_=_TIMES)
 )

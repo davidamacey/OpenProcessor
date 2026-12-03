@@ -437,7 +437,10 @@ def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
     """The photos taken on the days of a yearly date in each year the library holds photos of (the
     years of ``sum_timeline_now``, which equals a ``GROUP BY`` of ``photo_state``): one range of
     ``ix_photo_state_taken`` per year and day. A 29 February in a common year reads the 1st of March,
-    a superset the caller's test narrows."""
+    a superset the caller's test narrows. The day's end is computed beside its start in a lateral subquery
+    with a LIMIT, which is not flattened into the join: ``day + interval`` is not leakproof, so as a qual under
+    row-level security it would not be an index condition
+    (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)."""
     days = subject_days(subject)
     undated = b.bind(UNDATED_BUCKET, cast='date')
     return (
@@ -445,9 +448,10 @@ def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
         f'FROM sum_timeline_now xt WHERE xt.project_id = {project} AND xt.bucket > {undated}) xy '
         f'CROSS JOIN unnest({b.bind(days, cast="integer[]")}) AS xd(d) '
         'CROSS JOIN LATERAL (SELECT CAST(make_date(xy.y, xd.d / 100, 1) + (mod(xd.d, 100) - 1) AS '
-        'timestamp) AS day) xs '
+        'timestamp) AS day, CAST(make_date(xy.y, xd.d / 100, 1) + mod(xd.d, 100) AS timestamp) AS day_end '
+        'LIMIT 1) xs '
         f'JOIN photo_state s ON s.project_id = {project} AND s.taken_local >= xs.day '
-        "AND s.taken_local < xs.day + interval '1 day'"
+        'AND s.taken_local < xs.day_end'
     )
 
 

@@ -317,6 +317,17 @@ def test_each_calendar_matching_statement_uses_its_index_and_never_scans_its_tab
     assert f'Parallel Seq Scan on {table}' not in found, found
 
 
+def test_the_candidate_events_floor_is_an_index_condition_not_a_filter(planner) -> None:
+    """``start_local >= lo - make_interval(..)`` is not leakproof, so under row-level security it was a filter
+    after the range scan; computed beside the window it is a plain comparison and part of the index condition."""
+    conn, params = planner
+    found = _explain(conn, _sql(repo._CANDIDATE_EVENTS), params)
+    cond = next(
+        line for line in found.splitlines() if 'Index Cond' in line and 'start_local <' in line
+    )
+    assert 'start_local >=' in cond, found
+
+
 def test_the_calendar_event_rule_reads_the_accepted_matches_by_the_entry_id(planner) -> None:
     """The keys subquery of the ``calendar_event`` rule field, built by the family itself: the entries by
     ``uq_calendar_events_event_id`` and their matches by ``uq_calendar_matches_pair``, no scan of either."""

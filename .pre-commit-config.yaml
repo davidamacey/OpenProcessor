@@ -178,6 +178,13 @@ repos:
         files: ^(src/.*\.py|scripts/codegen/check_process_state\.py|scripts/codegen/baselines/process_state\.txt)$
         pass_filenames: false
 
+      - id: check-rls-leakproof
+        name: No SQL qual under src/db that row-level security keeps from an index
+        entry: python3 scripts/codegen/check_rls_leakproof.py
+        language: system
+        files: ^(src/db/.*\.py|scripts/codegen/check_rls_leakproof\.py|scripts/codegen/baselines/rls_leakproof\.txt)$
+        pass_filenames: false
+
       - id: check-cited-paths
         name: Comments and docstrings cite files that exist
         entry: python3 scripts/codegen/check_cited_paths.py
