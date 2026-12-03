@@ -324,7 +324,7 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
 
 
-def _verdicts(path: Path) -> dict[str, bool]:
+def read_verdicts(path: Path) -> dict[str, bool]:
     """Judge files are JSON lists (or {"verdicts": [...]}) of {"case", "right"}; sheets may be concatenated."""
     doc = json.loads(path.read_text())
     entries = doc['verdicts'] if isinstance(doc, dict) else doc
@@ -351,8 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         paths = write_judge_sheets(cases, a.out)
         print(f'{len(cases)} cases, {len(paths)} sheets in {a.out}')
         return 0
-    settled = _verdicts(a.settled) if a.settled else None
-    verdicts, open_cases = merge_judges(_verdicts(a.judge_a), _verdicts(a.judge_b), settled)
+    settled = read_verdicts(a.settled) if a.settled else None
+    verdicts, open_cases = merge_judges(read_verdicts(a.judge_a), read_verdicts(a.judge_b), settled)
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
         reply = parse_reply(r.get('content'))
