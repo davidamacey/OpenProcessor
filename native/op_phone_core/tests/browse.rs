@@ -437,7 +437,7 @@ fn every_statement_names_its_index_in_its_query_plan() {
     assert_plan(
         "months",
         &plan(c, browse::MONTHS_SQL, &[]),
-        "USING INDEX photos_timeline (in_timeline=?)",
+        "COVERING INDEX photos_months (in_timeline=?)",
         false,
     );
     assert_plan(

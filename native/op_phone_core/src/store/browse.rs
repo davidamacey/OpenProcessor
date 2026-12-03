@@ -49,9 +49,11 @@ macro_rules! timeline_order {
 }
 
 /// Months with their counts, newest first, the undated (empty month) last. A covering scan of
-/// `photos_timeline`: no table row is read and nothing is sorted.
-pub const MONTHS_SQL: &str = "SELECT taken_month, count(*) FROM photos
-     WHERE in_timeline = 1 GROUP BY taken_month ORDER BY taken_month DESC";
+/// `photos_months`: no table row is read and nothing is sorted. The expression is `taken_month`'s
+/// own, spelled out so the expression index matches (see the schema's version 5).
+pub const MONTHS_SQL: &str = "SELECT substr(ifnull(taken_local, ''), 1, 7), count(*) FROM photos
+     WHERE in_timeline = 1 GROUP BY substr(ifnull(taken_local, ''), 1, 7)
+     ORDER BY substr(ifnull(taken_local, ''), 1, 7) DESC";
 
 /// The first page of a month of the timeline (`?1` month, `?2` limit).
 pub const TIMELINE_FIRST_SQL: &str = concat!(
