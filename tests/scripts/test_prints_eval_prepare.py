@@ -143,3 +143,30 @@ def test_too_few_high_resolution_photos_stop_the_preparation(tmp_path: Path) -> 
         plant.add_hires(manifest, tmp_path, _hires(tmp_path, count=5))
     assert stop.value.code == EXIT_PRECONDITION
     assert len(manifest['photos']) == 400
+
+
+def test_a_person_with_twenty_photos_is_planted_in_the_largest_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    times: dict[str, str] = {}
+    monkeypatch.setattr(
+        plant, 'write_exif_time', lambda path, taken: times.__setitem__(path.name, taken)
+    )
+    manifest = _manifest(400)
+    for photo in manifest['photos'][:5]:  # series 0 becomes the largest
+        photo['series'] = 0
+    before = sum(p['series'] == 0 for p in manifest['photos'])
+    identity = plant.plant_person(manifest, tmp_path)
+    assert identity == 'id0'  # the identity with the most photos
+    theirs = [p for p in manifest['photos'] if p['identity'] == identity]
+    assert sum(p['series'] == 0 for p in theirs) >= 20
+    moved = [p for p in theirs if p['file'] in times]
+    assert sorted(times.values()) == [mem.taken(0, before + k) for k in range(len(moved))]
+    assert all(p['series'] == 0 for p in moved)
+
+
+def test_no_identity_with_twenty_photos_stops_the_preparation(tmp_path: Path) -> None:
+    manifest = _manifest(40)  # three identities of about 13 photos
+    with pytest.raises(SystemExit) as stop:
+        plant.plant_person(manifest, tmp_path)
+    assert stop.value.code == EXIT_PRECONDITION
