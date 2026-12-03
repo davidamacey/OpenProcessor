@@ -253,6 +253,49 @@ _put(
     'BASE_SQL',
 )
 _put(
+    _repo('library_photo_reads'),
+    'video_aware',
+    "L-VI2: the people coverage counts the videos whose faces the analysis has not detected yet, by the ledger's "
+    "open face_detector rows and the photo's media_kind = 'video'",
+    'VIDEO_FACES_WAITING_SQL',
+)
+# --- video_aware, the share statements of chapter 15: the share rule is the photo-only predicate ----------------
+
+_put(
+    _repo('share_reads'),
+    'video_aware',
+    'ch15: the caller binds the share rule (eligibility.shared_where), whose last conjunct is PHOTO_ONLY, '
+    "s.media_kind = 'photo': a share serves no video, whatever the list, the count or the month says",
+    '_LINK_PAGE',
+    '_LINK_COUNT',
+    '_MONTHS',
+    '_NOT_SHARED',
+    '_PHOTO_IN_SHARE',
+)
+_put(
+    _repo('person_links'),
+    'video_aware',
+    'ch15: the persons and the cover photo of an album share read under the share rule (shared_where), whose '
+    "last conjunct is PHOTO_ONLY, s.media_kind = 'photo'",
+    '_IN_ALBUMS',
+    '_PHOTO_OF',
+)
+_put(
+    _repo('notifications'),
+    'video_aware',
+    "ch15: the count of an album's photos that pass the share rule (shared_where, PHOTO_ONLY included)",
+    'count_shared',
+)
+_put(
+    _repo('share_reads'),
+    'both',
+    "a read by the photo's key after the share rule let it through (the tile facts, the file name): the key "
+    'names one row, a photo or a video',
+    '_FILE_NAME',
+    '_TILES',
+)
+
+_put(
     _repo('photo_state'),
     'video_aware',
     'B14: the fold input carries photos.media_kind into photo_state',
@@ -295,6 +338,7 @@ _put(
     '_VIDEO',
     'WAITING_SQL',
     'TO_SEND_SQL',
+    'TO_RETRY_SQL',
     'TO_REFRESH_SQL',
 )
 _put(
@@ -984,7 +1028,7 @@ def problems(
         kind, reason = inventory[key]
         if kind not in KINDS or not reason.strip():
             out.append(f'{key}: needs a kind of {KINDS} and a reason')
-        elif kind == 'video_aware' and not re.search(r'\b(?:L-[A-Z0-9]+|B14|W14)', reason):
+        elif kind == 'video_aware' and not re.search(r'\b(?:L-[A-Z0-9]+|B14|W14|ch15)', reason):
             out.append(f'{key}: video_aware names the lane that owns it')
         elif kind == 'photo_only':
             text = found[key]

@@ -9,10 +9,10 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING
 
-from src.db.repos import photo_reads, share_reads
+from src.db.repos import share_reads
 from src.domain.wire_ids import to_uuid
 from src.services.curation.image_facts import stored_file_name
-from src.services.curation.image_serving import may_read
+from src.services.curation.image_serving import read_photo
 from src.services.sharing.refusals import not_found
 from src.services.sharing.views import share_read, shared_photo_key
 
@@ -36,8 +36,8 @@ async def shared_source(scope: ShareScope, image_id: str) -> SharedSource:
     download. A photo outside the share, not shared now, or whose file no process may read is the one 404."""
     async with share_read(scope) as session:
         key = await shared_photo_key(session, scope, image_id)
-        found = await photo_reads.photo_source(session, scope.project_id, to_uuid(image_id))
+        found = await read_photo(session, scope.project_id, to_uuid(image_id))
         parts = await share_reads.file_name_parts(session, key)
-    if found is None or not await may_read(found):
+    if found is None:
         raise not_found('photo_gone')
     return SharedSource(found, stored_file_name(*parts))
