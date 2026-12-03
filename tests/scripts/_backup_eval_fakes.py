@@ -115,6 +115,7 @@ class World:
         self.walk_rc = 0
         self.tamper: Callable[[dict[str, Any]], None] = lambda lib: None
         self.tree_extra: list[str] = []
+        self.tree_links = 1
         self.calls: list[list[str]] = []
         self.on_run: Callable[[str], None] | None = None
         self.db_snapshot = 'dbsnap'
@@ -222,7 +223,9 @@ class World:
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
         runner = self
         stack = stk.Stack('op-test', tmp_path, tmp_path, runner, FakeClock())
-        return make_ctx(stack, tmp_path, api=self.api(), **options)
+        papi = FakeApi()
+        papi.on('GET', wire.STORAGE_TREE, lambda _p: {'enabled': True, 'n_links': self.tree_links})
+        return make_ctx(stack, tmp_path, api=self.api(), papi=papi, **options)
 
 
 def planted(
@@ -362,6 +365,7 @@ class Rollback(World):
     def ctx(self, tmp_path: Path, **options: Any) -> cx.Ctx:
         ctx = super().ctx(tmp_path, **options)
         ctx.papi = self.papi()
+        ctx.wapi = ctx.papi
         return ctx
 
 

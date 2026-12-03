@@ -328,7 +328,7 @@ async def _unexplained(
     wanted = [k for k in keys.values() if k is not None]
     named = await asyncio.to_thread(snapshot.named_keys, wanted)
     held = await deps.keys_held(sorted(named)) if named else set()
-    readable = setup.store_dir / 'readable' if setup.store_dir is not None else None
+    readable = setup.store_dir / sources.READABLE_FOLDER if setup.store_dir is not None else None
     left = []
     for path in paths:
         key = keys[path]

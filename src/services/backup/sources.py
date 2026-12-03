@@ -35,6 +35,9 @@ INSTALL_DIR: Final = Path('/install')
 """Where the backup worker mounts the settings file and the compose file (read-only)."""
 MAX_LISTED_FILES: Final = 50_000
 """The most files listed for the models and install files of one run: a bound, not a limit anyone meets."""
+READABLE_FOLDER: Final = 'readable'
+"""The readable tree of uploaded originals, a folder of the store beside ``projects/`` (``storage_tree.py``): copied
+when the library keeps one, absent when it does not."""
 STATE_FOLDERS: Final = ('projects', 'training_runs')
 """The state volume's folders a run copies whole (the restore puts them back the same way)."""
 _INSTALL_NAMES: Final = ('.env',)
@@ -94,7 +97,7 @@ def _originals(env: SourceEnv) -> list[Path]:
             'the store folder is not mounted here, so the originals cannot be copied'
         )
     per_project = sorted(p for p in (store / 'projects').glob('*/originals') if p.is_dir())
-    return [*per_project, *_existing(store / 'readable')]
+    return [*per_project, *_existing(store / READABLE_FOLDER)]
 
 
 def _files_below(folder: Path, budget: int) -> list[Path]:
