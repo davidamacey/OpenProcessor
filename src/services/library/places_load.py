@@ -13,7 +13,10 @@ zip) is the readme's "Boundaries" format: a ``geoNameId`` and ``geoJSON`` header
 line per country, the country's geonameId and its GeoJSON ``Polygon`` or ``MultiPolygon``;
 ``countryInfo.txt`` gives each country's ISO code (column 0) beside its geonameId (column 16). Every
 ring of every polygon becomes a ``geo_country_shapes`` row (ring 0 the outer boundary, then its holes),
-which the place job uses for a position with no town in reach. The data is CC BY 4.0 (credited in
+which the place job uses for a position with no town in reach. The sections of a populated place
+(feature code ``PPLX``, a city's districts) are not loaded, so a photo in a city is placed at the city
+(:data:`SECTION_CODE`); ``geo_places.dataset_version`` is the fetched version plus that filter
+(:func:`stored_version`). The data is CC BY 4.0 (credited in
 ``ATTRIBUTION.md``).
 
 One deployment transaction per chunk (``geo_places`` belongs to no project): rows are upserted by
@@ -48,6 +51,13 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CITIES_COLUMNS = 19
+SECTION_CODE = 'PPLX'
+"""The GeoNames feature code of a section of a populated place (a district: Paris's "Paris 03 Temple",
+Rome's "Pigna"). A photo is placed at the nearest row of ``geo_places``; with the districts in, the nearest
+row in a city is always a district and the city's own row (``PPLC``, ``PPLA``, ``PPL``) is never held, so a
+typed city name names no place. The districts are not loaded; their photos take the city
+(https://www.geonames.org/export/codes.html)."""
+STORED_FILTER = 'sections-out'
 MAX_ROWS = 2_000_000
 MAX_UNZIPPED_BYTES = 1 << 30
 MAX_RINGS = 500_000
@@ -67,6 +77,12 @@ class PlaceDataError(ValueError):
     """A data file that is not what the GeoNames export documents."""
 
 
+def stored_version(manifest_version: str) -> str:
+    """The version ``geo_places`` stores: the fetched data set's, named by the filter its rows went through,
+    so a reload of the same fetch replaces rows loaded without it (and the places job runs again)."""
+    return f'{manifest_version}+{STORED_FILTER}'
+
+
 def parse_names(text: str) -> dict[str, str]:
     """``code`` to ``name`` from an ``admin1CodesASCII.txt`` or ``admin2Codes.txt`` body (the ASCII
     name column when the name is empty)."""
@@ -83,10 +99,13 @@ def parse_names(text: str) -> dict[str, str]:
 def parse_cities(
     lines: Iterator[str], admin1: Mapping[str, str], admin2: Mapping[str, str], version: str
 ) -> Iterator[GeoRow]:
-    """The ``geo_places`` rows of ``cities500.txt`` lines. A row with a bad shape, coordinate or id
-    raises :class:`PlaceDataError`; nothing is skipped silently."""
+    """The ``geo_places`` rows of ``cities500.txt`` lines, but the sections of a populated place
+    (:data:`SECTION_CODE`). A row with a bad shape, coordinate or id raises :class:`PlaceDataError`,
+    a section's included; nothing else is skipped."""
     for number, line in enumerate(lines, 1):
         fields = line.rstrip('\n').split('\t')
+        if number > MAX_ROWS:
+            raise PlaceDataError(f'more than {MAX_ROWS} rows: not cities500')
         if len(fields) != CITIES_COLUMNS:
             raise PlaceDataError(f'cities500 line {number}: {len(fields)} columns, not 19')
         try:
@@ -96,6 +115,8 @@ def parse_cities(
             raise PlaceDataError(f'cities500 line {number}: {exc}') from exc
         if not (-90 <= lat <= 90 and -180 <= lon <= 180) or not fields[8]:
             raise PlaceDataError(f'cities500 line {number}: no valid position or country')
+        if fields[7] == SECTION_CODE:
+            continue
         country, a1, a2 = fields[8], fields[10] or None, fields[11] or None
         a1_name = admin1.get(f'{country}.{a1}') if a1 else None
         a2_name = admin2.get(f'{country}.{a1}.{a2}') if a1 and a2 else None
@@ -103,8 +124,6 @@ def parse_cities(
             geonames_id, fields[1], fields[2], country, a1, a1_name, a2_name,
             lat, lon, population, version,
         )  # fmt: skip
-        if number > MAX_ROWS:
-            raise PlaceDataError(f'more than {MAX_ROWS} rows: not cities500')
 
 
 def parse_country_ids(text: str) -> dict[int, str]:
@@ -202,7 +221,7 @@ def _unzipped(path: Path, member: str) -> Iterator[str]:
 
 def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow]]:
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
-    version = str(manifest['dataset_version'])
+    version = stored_version(str(manifest['dataset_version']))
     admin1 = parse_names((directory / 'admin1CodesASCII.txt').read_text(encoding='utf-8'))
     admin2 = parse_names((directory / 'admin2Codes.txt').read_text(encoding='utf-8'))
     countries = parse_country_ids((directory / 'countryInfo.txt').read_text(encoding='utf-8'))
