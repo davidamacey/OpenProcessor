@@ -151,7 +151,7 @@ def test_no_places_says_why_and_offers_the_photos(stub, page, app_url):
     _go(stub, page, app_url, PLACES)
     empty = page.get_by_test_id('empty-state')
     expect(empty).to_contain_text('No places yet', timeout=ACTION_TIMEOUT_MS)
-    expect(empty.get_by_role('link', name='Go to Photos')).to_be_visible()
+    expect(empty.get_by_role('link', name='Back to the library')).to_be_visible()
 
 
 def test_a_failed_places_read_shows_the_served_sentence(stub, page, app_url):

@@ -7,6 +7,7 @@
    */
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -150,9 +151,7 @@
         description="No photo is below the limits culling uses. Change the limits in Culling settings to see more suggestions."
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-            Go to Photos
-          </a>
+          <LibraryHomeLink />
         {/snippet}
       </EmptyState>
     {:else}

@@ -9,6 +9,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import CollectionGrid from '$components/library/collections/CollectionGrid.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -160,9 +161,7 @@
       description={EMPTY[shown]?.description}
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-          Go to Photos
-        </a>
+        <LibraryHomeLink />
       {/snippet}
     </EmptyState>
   {:else if list.cards.length > 0}

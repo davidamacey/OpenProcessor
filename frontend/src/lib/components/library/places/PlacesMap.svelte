@@ -8,6 +8,7 @@
    */
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import MapView from '$components/map/MapView.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -15,7 +16,6 @@
   import { apiErrorText } from '$lib/api_errors';
   import { getLibraryMapCells } from '$lib/api_map';
   import { plural } from '$lib/format/plural';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
@@ -96,9 +96,7 @@
       : 'Photos with a location are drawn on the map. None of the photos in this library has one.'}
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-        Go to Photos
-      </a>
+      <LibraryHomeLink />
     {/snippet}
   </EmptyState>
 {:else}

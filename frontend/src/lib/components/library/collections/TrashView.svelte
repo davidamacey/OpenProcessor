@@ -5,10 +5,10 @@
    * erase (the served counts of the three kinds and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -37,7 +37,6 @@
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
   import { pluralTotal } from '$lib/format/count';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -339,9 +338,7 @@
       description="Photos, videos and GPS tracks you trash wait here before they are erased, so you can still get them back."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-          Back to the library
-        </a>
+        <LibraryHomeLink />
       {/snippet}
     </EmptyState>
   {:else}

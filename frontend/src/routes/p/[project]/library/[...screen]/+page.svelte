@@ -5,11 +5,11 @@
    * A screen's own route replaces this as soon as it exists.
    */
   import { page } from '$app/state';
-  import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
+  import { libraryPathOf } from '$lib/library/libraryUrl';
   import { entryOf } from '$lib/library/navEntries';
 
   const path = $derived(libraryPathOf(page.url.pathname) ?? '/library');
@@ -31,9 +31,7 @@
       : 'Check the address, or go back to your photos.'}
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-        Go to Photos
-      </a>
+      <LibraryHomeLink />
     {/snippet}
   </EmptyState>
 </PageShell>

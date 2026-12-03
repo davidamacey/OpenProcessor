@@ -6,6 +6,7 @@
    */
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -72,9 +73,7 @@
     description="GPS tracks from a GPX file or a video appear here, with the photos taken along them."
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-        Go to Photos
-      </a>
+      <LibraryHomeLink />
     {/snippet}
   </EmptyState>
 {:else}

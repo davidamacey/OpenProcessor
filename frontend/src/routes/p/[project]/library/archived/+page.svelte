@@ -1,11 +1,10 @@
 <script lang="ts">
   /** Archived: photos put away from Photos but kept. */
-  import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import { UNARCHIVE } from '$components/library/collections/collectionActs';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
   const filter = { ...NO_FILTER, visibility: 'archived' } as const;
@@ -24,9 +23,7 @@
       description="Select photos in Photos and choose Archive to put them away without deleting them."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-          Go to Photos
-        </a>
+        <LibraryHomeLink />
       {/snippet}
     </EmptyState>
   {/snippet}

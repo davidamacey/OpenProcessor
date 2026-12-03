@@ -8,6 +8,7 @@
    */
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import PlaceCard from '$components/library/places/PlaceCard.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -138,12 +139,11 @@
       : 'Photos with a location appear here by country, region and town.'}
   >
     {#snippet action()}
-      <a
-        class="btn btn-primary"
-        href={resolve((trail.length > 0 ? here([]) : libraryHref('/library')) as '/')}
-      >
-        {trail.length > 0 ? 'Show all places' : 'Go to Photos'}
-      </a>
+      {#if trail.length > 0}
+        <a class="btn btn-primary" href={resolve(here([]) as '/')}>Show all places</a>
+      {:else}
+        <LibraryHomeLink />
+      {/if}
     {/snippet}
   </EmptyState>
 {:else}
