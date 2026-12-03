@@ -45,6 +45,8 @@
     title: string;
     /** A line under the title when the list has photos, beside their count. */
     help?: string;
+    /** The page this list hangs under: the one back link above the title. */
+    back?: { label: string; href: string };
     filter: LibraryFilter;
     order?: TimelineOrder;
     /** Buttons beside the title. */
@@ -65,6 +67,7 @@
   let {
     title,
     help,
+    back,
     filter,
     order,
     actions,
@@ -212,6 +215,7 @@
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       {title}
+      {back}
       description={store.status === 'ready' && store.total > 0
         ? [
             pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),

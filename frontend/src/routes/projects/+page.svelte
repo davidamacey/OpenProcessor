@@ -175,21 +175,15 @@
   <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
     <span class="shrink-0 text-body font-semibold tracking-tight">{appName}</span>
     <span class="grow"></span>
-    {#if home}
-      <a
-        data-sveltekit-preload-data="tap"
-        href={resolve(projectHref('/dashboard', home.slug))}
-        class="inline-flex min-h-6 touch:min-h-11 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
-        title="Open {home.display_name}"
-        data-testid="projects-back"
-      >
-        Open {home.display_name}
-      </a>
-    {/if}
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 p-4">
-    <PageHeader title="Projects">
+    <PageHeader
+      title="Projects"
+      back={home
+        ? { label: home.display_name, href: projectHref('/dashboard', home.slug) }
+        : undefined}
+    >
       {#snippet actions()}
         <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine">
           Combine projects…

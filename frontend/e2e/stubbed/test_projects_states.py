@@ -73,4 +73,4 @@ def test_the_selects_have_visible_labels_and_the_small_targets_are_24px(stub, pa
     expect(page.get_by_label('Sort by')).to_have_attribute('data-testid', 'projects-sort')
     archived = page.get_by_test_id('projects-include-archived').locator('xpath=..')
     assert archived.bounding_box()['height'] >= 24
-    assert page.get_by_test_id('projects-back').bounding_box()['height'] >= 24
+    assert page.get_by_test_id('page-back').bounding_box()['height'] >= 24

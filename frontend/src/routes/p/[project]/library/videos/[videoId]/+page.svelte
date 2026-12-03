@@ -5,7 +5,6 @@
    * out of the timeline: this page opens from a track.
    */
   import { untrack } from 'svelte';
-  import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import MoveToTrashButton from '$components/library/MoveToTrashButton.svelte';
   import VideoOnMap from '$components/library/video/VideoOnMap.svelte';
@@ -51,19 +50,17 @@
 </script>
 
 <PageShell width="full">
-  <PageHeader title={video?.file_name ?? 'Video'} titleLoading={status === 'loading'}>
+  <PageHeader
+    title={video?.file_name ?? 'Video'}
+    titleLoading={status === 'loading'}
+    back={{ label: 'All tracks', href: libraryHref('/library/places?view=tracks') }}
+  >
     {#snippet meta()}
       {#if video?.codec_label}<Chip>{video.codec_label}</Chip>{/if}
       {#if source}<Chip>{source}</Chip>{/if}
     {/snippet}
     {#snippet actions()}
       {#if video}<MoveToTrashButton kind="video" id={videoId} />{/if}
-      <a
-        class="btn touch:min-h-11"
-        href={resolve(libraryHref('/library/places?view=tracks') as '/')}
-      >
-        All tracks
-      </a>
     {/snippet}
   </PageHeader>
 

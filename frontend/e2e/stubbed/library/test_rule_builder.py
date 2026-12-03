@@ -194,7 +194,7 @@ def test_a_smart_album_says_what_its_rule_matches_and_links_back(stub, page, app
     serve_collections(stub)
     _open(page, app_url, f'{LIST}/s-summer', 'photo-tile')
     expect(page.get_by_test_id('timeline')).to_contain_text('Matches all of: Favourite is yes')
-    page.get_by_test_id('all-smart-albums').click()
+    page.get_by_test_id('page-back').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Smart albums')
 
 

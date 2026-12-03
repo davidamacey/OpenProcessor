@@ -37,6 +37,8 @@
   }
   let { eventId }: Props = $props();
 
+  const back = { label: 'Events and trips', href: libraryHref('/library/events') };
+
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let event = $state.raw<Event | null>(null);
@@ -135,26 +137,20 @@
 </script>
 
 <PageShell data-testid="event-page">
-  <p class="mb-2">
-    <a
-      class="btn-sm btn-ghost touch:min-h-11"
-      href={resolve(libraryHref('/library/events') as '/')}
-      data-testid="events-back"
-    >
-      <Icon name="arrow-left" size={14} />Events and trips
-    </a>
-  </p>
   {#if status === 'loading'}
+    <PageHeader title="Event" titleLoading {back} />
     <div data-testid="event-loading" class="flex flex-col gap-4">
       <Skeleton lines={2} class="w-1/2" />
       <Skeleton block class="aspect-[16/7]" />
       <Skeleton lines={4} />
     </div>
   {:else if status === 'failed' || !event}
+    <PageHeader title="Event" {back} />
     <ErrorState title="This event did not load" {error} onretry={() => attempt++} />
   {:else}
     <PageHeader
       title={event.title}
+      {back}
       description={`${formatSpan(event.start_local, event.end_local)}${event.place_label ? `, ${event.place_label}` : ''}`}
     >
       {#snippet meta()}

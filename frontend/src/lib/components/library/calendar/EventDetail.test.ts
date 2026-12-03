@@ -47,6 +47,29 @@ beforeEach(() => {
   setScopedPrefix('/curation/projects/holiday');
 });
 
+describe('EventDetail back link', () => {
+  const back = (el: HTMLElement) =>
+    el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]');
+
+  it('is the page header back link in every state, named for where it goes', async () => {
+    let done: (e: unknown) => void = () => {};
+    getEvent.mockImplementationOnce(() => new Promise((r) => (done = r)));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    expect(back(el)!.textContent!.trim()).toBe('Events and trips');
+    done(event());
+    await settle();
+    expect(back(el)!.getAttribute('href')).toContain('/library/events');
+    expect(el.querySelectorAll('[data-testid="page-back"]')).toHaveLength(1);
+    expect(el.querySelector('[data-testid="events-back"]')).toBeNull();
+    const failed =
+      (getEvent.mockRejectedValueOnce(new Error('down')),
+      mountUi(EventDetail, { eventId: 'ev2' }));
+    await settle();
+    expect(failed.textContent).toContain('This event did not load');
+    expect(back(failed)!.textContent!.trim()).toBe('Events and trips');
+  });
+});
+
 describe('EventDetail note', () => {
   it('shows the stored note and writes an edit against the revision it read', async () => {
     getEvent.mockResolvedValue(event({ note: 'Grandma came' }));
