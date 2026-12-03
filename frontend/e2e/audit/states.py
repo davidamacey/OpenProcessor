@@ -35,6 +35,7 @@ import export_views
 import identity_text_views
 import memories_views
 import people_settings_views
+import phone_views
 import prints_views
 import project_views
 import running_views
@@ -1367,6 +1368,7 @@ def all_views() -> list[View]:
         + prints_views.build()
         + backup_views.build()
         + admin_views.build()
+        + phone_views.build()
         + account_views.build()
     )
 
