@@ -17,6 +17,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **The upgrade's restore point is taken before any migration, with the install's own images.** The installer's backup used `docker compose run`, whose `depends_on` started `db-migrate` first, so a new image migrated the database before the point existed, and it called `backup now --direct`, which an older install does not know. It now starts only postgres, valkey and backup-worker (`--no-deps`), runs the server half's `now --offline` (the same direct call) and unsets `OP_IMAGE_TAG`, `OP_IMAGE_REPO` and `OP_API_IMAGE` for it. An install with no backup place is told so and upgraded.
 - **A capped warnings list says so.** A print document or export that lists only its first 1,000 warnings serves `warnings_note` ("Showing the first 1,000 of 1,638 notes."), and the editor and the export status show it.
 - **The automatic choice of a book aims at 100 pages**, not the profile's maximum: a range of a year became a 720-page book. `BOOK_AUTO_PAGES` in `layout_job.py` sets it; the profile maximum stays the limit of a book built or extended by hand.
 - **The library worker mounts the store read-write, so the print export, the zip export and the print sweep can write.** Every export failed with `Errno 30` because `library-worker` had `/data/store:ro`; `JobKind.writes_store` now declares the kinds that write the store and `tests/compose/test_store_write_policy.py` checks that every consumer of their queues mounts it writable.

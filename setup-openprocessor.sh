@@ -613,13 +613,48 @@ postgres_holds_data() {
     [[ -n "$vols" ]]
 }
 
+# pre_upgrade_cli ARGS... -- the running install's server half (`scripts.backup.cli`) in a one-off
+# backup-worker container: `--no-deps`, so db-migrate is never started (the point is of the data as the
+# running release left it, before any schema change), and the images are the ones the install's own .env
+# names, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_API_IMAGE the caller exported for the new release.
+# The backup tables live in the database, so only the code that matches that schema may read them:
+# the new image has not migrated them yet.
+pre_upgrade_cli() {
+    ( unset OP_IMAGE_TAG OP_IMAGE_REPO OP_API_IMAGE; dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@" )
+}
+
+# take_restore_point -- the restore point of the database, taken by the running install before the upgrade.
+# Postgres is up (the caller made sure). valkey and backup-worker (the queue's only consumer) are started
+# alone (`--no-deps`: no db-migrate) and the ones that were not running are stopped again. `--offline` is
+# the server half's direct call, the same as `--direct` (which only the shell tool of a newer install knows)
+# and it needs no API key, which the installer does not have. rc 0: taken, or no backup place exists (said
+# plainly: nothing to restore to, so the files and .env backup is all there is); rc 1: the backup failed.
+take_restore_point() {
+    local places target s i rc=0
+    local -a to_stop=()
+    places="$(pre_upgrade_cli target list)" || return 1
+    # the default place `local` when there is one, else the first place listed
+    target="$(awk -F'\t' 'NF >= 4 {if ($1 == "local") {print $1; exit} if (first == "") first = $1} END {if (first != "" ) print first}' <<<"$places" | head -n 1)"
+    if [[ -z "$target" ]]; then
+        log_warn "no backup place is set up on this install, so no database restore point is taken before the upgrade (./openprocessor backup init makes one; only the files and .env are backed up now)"
+        return 0
+    fi
+    for s in valkey backup-worker; do
+        [[ -n "$(dc ps -q "$s" 2>/dev/null)" ]] || to_stop+=("$s")
+    done
+    if [[ " ${to_stop[*]:-} " == *" valkey "* ]]; then dc up -d --wait valkey >&2 || rc=1; fi
+    if (( ! rc )) && [[ " ${to_stop[*]:-} " == *" backup-worker "* ]]; then dc up -d --no-deps --wait backup-worker >&2 || rc=1; fi
+    if (( ! rc )); then pre_upgrade_cli now --offline --target "$target" >&2 || rc=1; fi
+    for (( i = ${#to_stop[@]} - 1; i >= 0; i-- )); do dc stop "${to_stop[i]}" >&2 || rc=1; done
+    return "$rc"
+}
+
 # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
-# (`backup now` to the default target) is the way back. With the API running it is `backup now --direct`
-# (the server's own tool, straight into the services: no API key, which the installer does not have);
-# otherwise `backup now --offline` runs it in backup-worker. A postgres that is running is used as it is. Otherwise, when the data volume
-# (or data dir) exists, postgres is started alone from the current files, dumped and put back the
-# way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
-# stop` removes it). An install with no data has no database. A failed start or dump fails the upgrade.
+# (take_restore_point, to the default target) is the way back. A postgres that is running is used as it is.
+# Otherwise, when the data volume (or data dir) exists, postgres is started alone from the current files,
+# dumped and put back the way it was: stopped if its container existed (`docker stop`), removed if it did
+# not (`openprocessor stop` removes it). An install with no data has no database. A failed start or dump fails
+# the upgrade.
 dump_database_before_upgrade() {
     [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
     local started=0 existed=0 rc=0
@@ -630,13 +665,7 @@ dump_database_before_upgrade() {
         started=1
         dc up -d --wait postgres >&2 || rc=1
     fi
-    if (( ! rc )); then
-        if [[ -n "$(dc ps -q api 2>/dev/null)" ]]; then
-            "${OP_DIR}/openprocessor" backup now --direct --target local >&2 || rc=1
-        else
-            "${OP_DIR}/openprocessor" backup now --offline --target local >&2 || rc=1
-        fi
-    fi
+    (( rc )) || take_restore_point || rc=1
     if (( started )); then
         if (( existed )); then dc stop postgres >&2 || rc=1; else dc rm -s -f postgres >&2 || rc=1; fi
     fi

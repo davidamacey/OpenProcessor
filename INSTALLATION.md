@@ -775,8 +775,9 @@ export-and-import case above.
 
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
 different version (release files and `.env`; it does not restore data). The upgrade itself
-takes a restore point first (`./openprocessor backup now`, or `--offline` when the API is down; a postgres that is not running, also after `openprocessor stop`, is
-started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails.
+takes a restore point first (the install's own `backup now`, in its own images and without starting `db-migrate`, so it is the data before the migration; a postgres that is not running, also after `openprocessor stop`, is
+started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails. An install with no backup place
+gets a warning and no restore point (run `./openprocessor backup init`).
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the
