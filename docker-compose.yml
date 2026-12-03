@@ -1253,6 +1253,8 @@ services:
       - OP_DB_OWNER_USER=${OP_DB_OWNER_USER:-op_owner}
       - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
       - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
+      # The restore's prepare runs the migrations (`roles.ensure_roles` sets the op_vector login too).
+      - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       # The promoted models are found in the model repository.
@@ -1269,6 +1271,7 @@ services:
       # pg_restore creates extensions and keeps the owners of the vector and text tables: only the
       # superuser can, and the swap renames the live database.
       - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       # The repository passwords and bucket keys of the backup targets (secrets/backup/<name>/...), written by

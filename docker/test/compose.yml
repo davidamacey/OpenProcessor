@@ -604,6 +604,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
@@ -614,6 +615,7 @@ services:
       OP_DB_DIRECT_HOST: postgres
       OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
       OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
     command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
     depends_on: *worker-deps
     healthcheck:
