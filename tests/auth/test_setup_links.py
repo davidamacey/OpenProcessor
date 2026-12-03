@@ -125,7 +125,7 @@ async def test_a_refused_password_does_not_spend_the_link(client: TestClient, wo
     person = world.add_user(state='pending', password_hash=None)
     token = await _link(world, person.user_key)
     short = client.post(
-        f'/curation/auth/setup/{token}/password', json={'password': 'x' * 14}, headers=HEADERS
+        f'/curation/auth/setup/{token}/password', json={'password': 'x' * 7}, headers=HEADERS
     )
     assert (short.status_code, short.json()['detail']['error']) == (422, 'password_too_short')
     assert world.flows[0]['used_at'] is None

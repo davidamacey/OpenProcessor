@@ -82,7 +82,7 @@
             "email_editable": true,
             "last_sign_in_at": "2026-12-01T09:30:00Z",
             "password_changed_at": null,
-            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "password_hint": "A phrase of several words is easy to remember and hard to guess.",
             "sign_in_methods": [
               {
                 "label": "Email and password",
@@ -136,7 +136,7 @@
             "title": "Password Changed At"
           },
           "password_hint": {
-            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "default": "A phrase of several words is easy to remember and hard to guess.",
             "description": "One line of help under the new-password field.",
             "title": "Password Hint",
             "type": "string"
@@ -2793,7 +2793,7 @@
               }
             ],
             "password_max_length": 256,
-            "password_min_length": 15,
+            "password_min_length": 8,
             "secure_context": true,
             "setup_message": null,
             "setup_required": false
@@ -35476,9 +35476,9 @@
                 "reason_code": "passkey_unavailable"
               }
             ],
-            "password_hint": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "password_hint": "A phrase of several words is easy to remember and hard to guess.",
             "password_max_length": 256,
-            "password_min_length": 15,
+            "password_min_length": 8,
             "require_passkey": false
           }
         ],
@@ -35515,7 +35515,7 @@
             "type": "array"
           },
           "password_hint": {
-            "default": "Use at least 15 characters. A phrase of several words is easy to remember and hard to guess.",
+            "default": "A phrase of several words is easy to remember and hard to guess.",
             "description": "One line of help under the new-password field.",
             "title": "Password Hint",
             "type": "string"

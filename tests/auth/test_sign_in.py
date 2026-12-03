@@ -308,7 +308,7 @@ def test_the_status_route_is_public_and_offers_the_ways_in(
     assert [m['method'] for m in body['methods']] == ['password', 'passkey', 'oidc']
     assert body['methods'][0]['offered'] is True
     assert body['methods'][2]['reason_code'] == 'oidc_not_configured'
-    assert body['password_min_length'] == 15
+    assert body['password_min_length'] == 8
 
 
 def test_secret_routes_need_https_when_the_server_is_published_beyond_this_host(

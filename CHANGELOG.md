@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- **The shortest password is a setting, `OP_PASSWORD_MIN_LENGTH`, 8 to 64 and 8 by default** (it was fixed at 15); a value outside the range refuses the start, and a public install should raise it to 15. The common-password list is optional: with no `src/domain/common_passwords.txt` there is no blocklist and the API logs that once at start, instead of answering 503 `password_list_unavailable` (that code is gone). The gate kits give the people they make one generic password, `OP_TEST_PASSWORD` or `openprocessor-test`.
+
 ### Fixed
 
 - **The package `src.services.projects` imports nothing.** Its eager imports pulled the project lifecycle (and so the vector role) into every importer of a leaf module such as `membership`; the modules are imported by name.

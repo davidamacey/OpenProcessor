@@ -11,14 +11,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.domain.access import (
-    ELEVATION,
-    PASSWORD_MAX_LENGTH,
-    PASSWORD_MIN_LENGTH,
-    PIN_LENGTH,
-    PIN_LOCK,
-    PIN_WRONG_LIMIT,
-)
+from src.domain.access import ELEVATION, PASSWORD_MAX_LENGTH, PIN_LENGTH, PIN_LOCK, PIN_WRONG_LIMIT
 
 
 ACCOUNT_REFUSALS: Final[dict[str, str]] = {
@@ -39,14 +32,10 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     ),
     'too_many_attempts': 'Too many attempts. Wait a little and try again.',
     'rate_limiter_unavailable': 'Sign-in is paused while the server restores a service it needs. Try again shortly.',
-    'password_too_short': f'A password needs at least {PASSWORD_MIN_LENGTH} characters.',
+    'password_too_short': 'That password is too short. Choose a longer one.',
     'password_too_long': f'A password can have at most {PASSWORD_MAX_LENGTH} characters.',
     'password_common': (  # nosec B105
         'That password is on the list of the most common ones. Choose a longer, less usual phrase.'
-    ),
-    'password_list_unavailable': (  # nosec B105
-        'A new password cannot be checked right now because the server has no list of common passwords. '
-        'Ask an administrator to restore it.'
     ),
     'setup_link_invalid': 'This link has expired or was already used. Ask an administrator for a new one.',
     'email_taken': 'Another account already uses that email address.',
@@ -87,8 +76,7 @@ LOGIN_MESSAGES: Final[dict[str, str]] = {c: ACCOUNT_REFUSALS[c] for c in LOGIN_E
 """The sentence of each of those codes, served in ``AuthStatus.messages``."""
 
 PASSWORD_HINT: Final[str] = (  # nosec B105
-    f'Use at least {PASSWORD_MIN_LENGTH} characters. A phrase of several words is easy to '
-    'remember and hard to guess.'
+    'A phrase of several words is easy to remember and hard to guess.'
 )
 
 API_KEY_SHOWN_ONCE: Final[str] = (

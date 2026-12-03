@@ -189,7 +189,7 @@ class AuthStatus(LibraryResponse):
                 'failure_message': None,
             },
         ],
-        password_min_length=15,
+        password_min_length=8,
         password_max_length=256,
         secure_context=True,
         messages={
@@ -394,7 +394,7 @@ class SetupInfo(LibraryResponse):
         email_editable=False,
         methods=[sample(AuthMethodOffer)],
         expires_at='2026-12-04T09:30:00Z',
-        password_min_length=15,
+        password_min_length=8,
         password_max_length=256,
         require_passkey=False,
         password_hint=PASSWORD_HINT,

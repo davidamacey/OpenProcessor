@@ -7,10 +7,11 @@ for a wrong password and ``InvalidHashError`` for a stored value that does not p
 ``check_needs_rehash`` is called after each good sign-in. Every hash and verify runs through
 :func:`src.services.accounts.hash_limiter.run_hashing`.
 
-The policy is NIST SP 800-63B-4 section 3.1.1.2: 15 to 256 characters after NFKC normalisation, no
-composition rules, and a blocklist: ``src/domain/common_passwords.txt``, one lower-case password a
-line. A server with no readable list refuses to accept a new password (503
-``password_list_unavailable``): the check fails closed, never open. Signing in does not read the list.
+The policy follows NIST SP 800-63B-4 section 3.1.1.2: ``OP_PASSWORD_MIN_LENGTH`` (default 8; a public
+install raises it to 15) to 256 characters after NFKC normalisation, no composition rules, and an
+optional blocklist: ``src/domain/common_passwords.txt``, one lower-case password a line. With no
+such file there is no blocklist (the start says so once); a file that is there is always applied.
+Signing in does not read the list.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING, Final
 from argon2.exceptions import InvalidHashError, VerificationError
 
 from src.config.accounts import account_settings
-from src.domain.access import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from src.domain.access import PASSWORD_MAX_LENGTH
 from src.services.accounts import AccountRefusalError
 from src.services.accounts.hash_limiter import run_hashing
 
@@ -65,22 +66,27 @@ def _read_common_passwords(path: Path) -> frozenset[str]:
 
 
 def common_passwords() -> frozenset[str]:
-    """The blocklist, read once per process; 503 ``password_list_unavailable`` when it cannot be read.
+    """The blocklist, read once per process; empty when there is no list file.
 
-    A failed read is not cached: the file may be put in place while the server runs.
+    A list that is absent is not cached: the file may be put in place while the server runs. A list
+    that exists but cannot be read still raises: it was meant to apply, so the check does not open.
     """
-    try:
-        return _read_common_passwords(COMMON_PASSWORDS_FILE)
-    except (OSError, UnicodeDecodeError) as exc:
-        logger.error('common-password list unreadable: %s', type(exc).__name__)
-        raise AccountRefusalError(503, 'password_list_unavailable') from None
+    if not COMMON_PASSWORDS_FILE.is_file():
+        return frozenset()
+    return _read_common_passwords(COMMON_PASSWORDS_FILE)
+
+
+def log_blocklist_state() -> None:
+    """Say once, at start, that new passwords are not checked against a common-password list."""
+    if not COMMON_PASSWORDS_FILE.is_file():
+        logger.warning('no common-password list; set one for a public install')
 
 
 def check_policy(password: str) -> str:
     """The normalised password when it may be chosen; else 422 with ``password_too_short``,
-    ``password_too_long`` or ``password_common``, or 503 when the list cannot be read."""
+    ``password_too_long`` or ``password_common``."""
     normalised = normalise(password)
-    if len(normalised) < PASSWORD_MIN_LENGTH:
+    if len(normalised) < account_settings().password_min_length:
         raise AccountRefusalError(422, 'password_too_short')
     if len(normalised) > PASSWORD_MAX_LENGTH:
         raise AccountRefusalError(422, 'password_too_long')

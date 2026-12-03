@@ -105,8 +105,10 @@ def argon_params(encoded: str) -> dict[str, Any] | None:
 def judge_passwords(o: Mapping[str, Any], expected: Mapping[str, Any]) -> dict[str, Any]:
     failed = []
     if (o.get('short') or (0, None))[1] != wire.PASSWORD_SHORT:
-        failed.append('14 characters not refused as password_too_short')
-    if (o.get('common') or (0, None))[1] != wire.PASSWORD_COMMON:
+        failed.append('7 characters not refused as password_too_short')
+    if 'common' in o and o['common'] is None:
+        pass  # the install has no common-password list: nothing to refuse
+    elif (o.get('common') or (0, None))[1] != wire.PASSWORD_COMMON:
         failed.append('a listed password not refused as password_common')
     if o.get('stored') != dict(expected):
         failed.append('stored hash parameters differ from the recorded ones')

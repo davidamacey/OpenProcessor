@@ -22,11 +22,17 @@ from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 
-from src.config.env import EnvError, env_bool, env_optional_str, env_str
+from src.config.env import EnvError, env_bool, env_int, env_optional_str, env_str
+from src.domain.access import (
+    PASSWORD_MIN_LENGTH_CEILING,
+    PASSWORD_MIN_LENGTH_DEFAULT,
+    PASSWORD_MIN_LENGTH_FLOOR,
+)
 
 
 PUBLIC_URL_VAR: Final = 'OP_PUBLIC_URL'
 BIND_ADDRESS_VAR: Final = 'OP_BIND_ADDRESS'
+PASSWORD_MIN_LENGTH_VAR: Final = 'OP_PASSWORD_MIN_LENGTH'
 LOOPBACK_PORTS_VAR: Final = 'OP_LOOPBACK_PORTS'
 EXTRA_ORIGINS_VAR: Final = 'OP_EXTRA_ORIGINS'
 TRUSTED_PROXIES_VAR: Final = 'OP_TRUSTED_PROXIES'
@@ -137,6 +143,7 @@ class AccountSettings:
     loopback_ports: tuple[int, ...]
     extra_origins: tuple[str, ...]
     trusted_proxies: tuple[str, ...]
+    password_min_length: int = PASSWORD_MIN_LENGTH_DEFAULT
     # Not read from the environment, so no deployment can weaken it: argon2-cffi's defaults (the
     # RFC 9106 low-memory profile). Tests build settings with ``argon2.profiles.CHEAPEST`` so a hash
     # does not hold 64 MiB under host load.
@@ -173,6 +180,12 @@ class AccountSettings:
                 origin_of(item, name=EXTRA_ORIGINS_VAR) for item in _csv(EXTRA_ORIGINS_VAR)
             ),
             trusted_proxies=_trusted_proxies(),
+            password_min_length=env_int(
+                PASSWORD_MIN_LENGTH_VAR,
+                PASSWORD_MIN_LENGTH_DEFAULT,
+                minimum=PASSWORD_MIN_LENGTH_FLOOR,
+                maximum=PASSWORD_MIN_LENGTH_CEILING,
+            ),
         )
 
     @property

@@ -16,8 +16,9 @@ from scripts.bench import (
     _accounts_judge as judge,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with, new_password
+from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with
 from scripts.bench._accounts_judge import verdict
+from scripts.bench._test_password import generic_password
 
 
 if TYPE_CHECKING:
@@ -177,7 +178,7 @@ def add_person(ctx: Ctx, name: str, quota: int | None = None) -> Person:
     """A disposable person made through the admin route (the owner steps up first)."""
     owner = ctx.session('a')
     reauth(owner, ctx.people['a'])
-    person = Person(name, f'{name}@example.test', new_password())
+    person = Person(name, f'{name}@example.test', generic_password())
     ctx.people[name] = person
     _create_person(ctx, owner, person, quota)
     ctx.save()
@@ -198,7 +199,7 @@ def setup_token(ctx: Ctx) -> str:
 
 def setup_owner(ctx: Ctx) -> Person:
     """The owner sets a password from the setup link; the session stays in the kit's jar for person ``a``."""
-    owner = Person('a', 'a@example.test', new_password())
+    owner = Person('a', 'a@example.test', generic_password())
     ctx.people['a'] = owner
     ctx.set_session('a', _redeem(ctx, setup_token(ctx), owner))
     me = ctx.session('a').send('GET', wire.SESSION).json() or {}

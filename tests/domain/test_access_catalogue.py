@@ -110,7 +110,8 @@ def test_the_lifetimes_are_the_interface_numbers() -> None:
     assert timedelta(hours=24) == access.JOB_KEY_MAX_TTL
     assert timedelta(days=400) == access.AUDIT_RETENTION
     assert timedelta(days=7) == access.DELETE_GRACE
-    assert (access.PASSWORD_MIN_LENGTH, access.PASSWORD_MAX_LENGTH) == (15, 256)
+    assert (access.PASSWORD_MIN_LENGTH_DEFAULT, access.PASSWORD_MAX_LENGTH) == (8, 256)
+    assert (access.PASSWORD_MIN_LENGTH_FLOOR, access.PASSWORD_MIN_LENGTH_CEILING) == (8, 64)
     assert access.PIN_LENGTH == 6
     assert (access.HASH_CONCURRENCY, access.HASH_WAIT_SECONDS) == (2, 2.0)
 

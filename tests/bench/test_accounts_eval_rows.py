@@ -426,12 +426,17 @@ PASSWORDS_OK: dict[str, Any] = {
 }  # fmt: skip
 
 
+def test_passwords_pass_when_the_install_has_no_list_and_the_rest_holds() -> None:
+    assert jc.judge_passwords({**PASSWORDS_OK, 'common': None}, EXPECT)['verdict'] == 'pass'
+
+
 def test_passwords_pass_and_fail_on_each_break() -> None:
     assert jc.judge_passwords(PASSWORDS_OK, EXPECT)['verdict'] == 'pass'
     old = {'variant': 'argon2id', 'm': 1024, 't': 1, 'p': 1}
     for broken in (
         {'short': (200, None)},
         {'common': (200, None)},
+        {'common': None, 'short': (200, None)},
         {'stored': old},
         {'after_rehash': old},
     ):
