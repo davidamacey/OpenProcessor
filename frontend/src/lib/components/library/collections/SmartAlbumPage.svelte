@@ -246,7 +246,7 @@
                 data-testid="album-mode-toggle"
                 {...attrs}
               >
-                {modeWord(current.mode)}
+                Album mode: {modeWord(current.mode)}
                 <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
               </button>
             {/snippet}
@@ -288,7 +288,6 @@
           </a>
         {/if}
         <Button
-          variant="danger"
           icon="trash"
           onclick={() => (deleting = true)}
           data-testid="delete-smart-album"
