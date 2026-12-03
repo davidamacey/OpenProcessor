@@ -85,6 +85,36 @@ describe('PhotoPickDialog', () => {
     ).toContain('Nothing is left.');
   });
 
+  it('with nothing to choose there is no Add button: the dialog only closes', async () => {
+    const { onclose } = render(
+      vi.fn().mockResolvedValue({ photos: [], next_cursor: null }),
+    );
+    await settle();
+    expect(document.querySelector('[data-testid="add-photos-submit"]')).toBeNull();
+    const close = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent!.trim() === 'Close',
+    )!;
+    close.click();
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  it('Add says why it waits until a photo is chosen, and the tick is a 24 px target', async () => {
+    render(vi.fn().mockResolvedValue({ photos: [candidate('p1')], next_cursor: null }));
+    await settle();
+    const submit = document.querySelector<HTMLButtonElement>(
+      '[data-testid="add-photos-submit"]',
+    )!;
+    expect(submit.getAttribute('aria-disabled')).toBe('true');
+    expect(submit.title).toBe('Choose at least one photo first.');
+    const tick = document.querySelector('[data-testid="add-photo-check"]')!;
+    expect(tick.className).toContain('size-6');
+    expect(tick.className).toContain('touch:size-8');
+    document.querySelector<HTMLInputElement>('[data-image-id="p1"]')!.click();
+    flushSync();
+    expect(submit.hasAttribute('aria-disabled')).toBe(false);
+    expect(submit.textContent).toContain('Add 1 photo');
+  });
+
   it("keeps the add dialogs' own words: the heading and the count on the button", async () => {
     render(vi.fn().mockResolvedValue({ photos: [candidate('p1')], next_cursor: null }));
     await settle();
@@ -133,7 +163,7 @@ describe('PhotoPickDialog in single-choice mode', () => {
     expect(checks.map((c) => c.type)).toEqual(['radio', 'radio']);
     const submit = () =>
       document.querySelector<HTMLButtonElement>('[data-testid="add-photos-submit"]')!;
-    expect(submit().disabled).toBe(true);
+    expect(submit().getAttribute('aria-disabled')).toBe('true');
     checks[0]!.click();
     flushSync();
     checks[1]!.click();

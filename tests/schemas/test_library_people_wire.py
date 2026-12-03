@@ -260,3 +260,10 @@ def test_a_drawn_face_is_a_box_inside_the_photo_and_one_of_a_person_or_a_name() 
 
 def test_a_drawn_face_answer_says_whether_it_has_a_vector() -> None:
     assert {'face', 'person', 'has_vector', 'op_id'} <= set(wire.PhotoFaceDrawn.model_fields)
+
+
+def test_an_object_count_serves_a_display_name_next_to_the_class_name() -> None:
+    wire = ObjectCount(class_name='dining_table', count=2).model_dump(mode='json')
+    assert wire == {'class_name': 'dining_table', 'count': 2, 'display_name': 'Dining table'}
+    typed = ObjectCount(class_name='Toyota Corolla', count=1).model_dump(mode='json')
+    assert typed['display_name'] == 'Toyota Corolla'

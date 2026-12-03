@@ -86,6 +86,7 @@
 <PageShell width="full">
   <PageHeader
     title={track?.title ?? 'Track'}
+    back={{ label: 'All tracks', href: libraryHref('/library/places?view=tracks') }}
     description={track
       ? `${formatUtc(from)} to ${formatUtc(to)}, ${plural(track.n_points, 'point')}`
       : undefined}
@@ -111,12 +112,6 @@
           <Icon name="play" size={16} />Play the video
         </a>
       {/if}
-      <a
-        class="btn touch:min-h-11"
-        href={resolve(libraryHref('/library/places?view=tracks') as '/')}
-      >
-        All tracks
-      </a>
     {/snippet}
   </PageHeader>
 

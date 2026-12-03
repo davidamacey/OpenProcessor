@@ -5,6 +5,7 @@
    * what it would erase (the served counts and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
+  import ShowMore from '$components/library/ShowMore.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
@@ -29,7 +30,7 @@
   import { moveTracks } from '$lib/api_libraryVideo';
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
-  import { pluralTotal } from '$lib/format/count';
+  import { formatTotal, pluralTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
@@ -41,9 +42,12 @@
   let media = $state.raw<TrashTrackTile[]>([]);
   /** The tab counts: photos from the last photo page, tracks from every page. */
   let nPhotos = $state(0);
+  let nPhotosCapped = $state(false);
+  let nPhotosUnknown = $state(false);
   let nTracks = $state(0);
   let total = $state(0);
   let totalCapped = $state(false);
+  let totalUnknown = $state(false);
   let retentionDays = $state(0);
   let nextCursor = $state<string | null>(null);
   let loadingMore = $state(false);
@@ -58,10 +62,15 @@
       const page = await listTrash(null, signal, kind);
       photos = page.photos;
       media = page.tracks;
-      if (kind === 'photo') nPhotos = page.total;
+      if (kind === 'photo') {
+        nPhotos = page.total;
+        nPhotosCapped = page.total_capped;
+        nPhotosUnknown = page.total_unknown;
+      }
       nTracks = page.n_tracks;
       total = page.total;
       totalCapped = page.total_capped;
+      totalUnknown = page.total_unknown;
       retentionDays = page.retention_days;
       nextCursor = page.next_cursor;
       status = 'ready';
@@ -99,6 +108,7 @@
   }
 
   const NOUN = { photo: 'photo', track: 'GPS track' } as const;
+  const PLURAL_NOUN = { photo: 'photos', track: 'GPS tracks' } as const;
 
   async function restoreSelected(): Promise<{ n: number; opId: string | null }> {
     if (kind === 'photo') {
@@ -163,7 +173,12 @@
 
   const shown = $derived(kind === 'photo' ? photos.length : media.length);
   const tabs = $derived([
-    { id: 'photo', label: 'Photos', icon: 'library' as const, count: nPhotos },
+    {
+      id: 'photo',
+      label: 'Photos',
+      icon: 'library' as const,
+      count: formatTotal(nPhotos, nPhotosCapped, nPhotosUnknown),
+    },
     { id: 'track', label: 'Tracks', icon: 'track' as const, count: nTracks },
   ]);
 
@@ -319,7 +334,7 @@
   {:else if shown === 0}
     <EmptyState
       icon="trash"
-      title={kind === 'photo' ? 'The trash is empty' : `No ${NOUN[kind]}s in the trash`}
+      title="No {PLURAL_NOUN[kind]} in the trash"
       description="Photos, videos and GPS tracks you trash wait here before they are erased, so you can still get them back."
     >
       {#snippet action()}
@@ -379,11 +394,16 @@
       </ul>
     {/if}
     {#if nextCursor}
-      <div class="mt-4 flex justify-center">
-        <Button loading={loadingMore} onclick={() => void more()} data-testid="load-more">
-          Show more
-        </Button>
-      </div>
+      <ShowMore
+        shown={kind === 'photo' ? photos.length : media.length}
+        {total}
+        capped={totalCapped}
+        unknown={totalUnknown}
+        noun={PLURAL_NOUN[kind]}
+        loading={loadingMore}
+        testid="load-more"
+        onmore={() => void more()}
+      />
     {/if}
   {/if}
 </PageShell>

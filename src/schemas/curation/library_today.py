@@ -159,7 +159,9 @@ class Today(LibraryResponse):
 
     day: dt.date = Field(description="The library's day (its time zone), not the server's.")
     memories: list[TodayMemory] = Field(max_length=MAX_TODAY_MEMORIES)
-    featured: list[FeaturedPhoto] = Field(description='This day in earlier years.')
+    featured: list[FeaturedPhoto] = Field(
+        description='Photos from earlier years, a new set each day.'
+    )
     birthdays: list[TodayBirthday]
     album_suggestions: list[CalendarAlbumCard] = Field(max_length=MAX_TODAY_ALBUMS)
     collecting: MemoryCard | None = Field(description='The newest draft: "still collecting".')

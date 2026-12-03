@@ -323,7 +323,8 @@ Under `src/lib/contract/`:
   Structurally read-only: the `guarded_page` fixture aborts any non-GET/HEAD request under
   the API prefix and its teardown fails if one was attempted; the one exception is a POST
   the generated contract marks `x-op-read-only` (a preview or preflight, a read with a body;
-  `e2e/fixtures/read_only_posts.py`), so nothing is allowed by a hand-kept list. It is project-aware
+  `e2e/fixtures/read_only_posts.py`), so nothing is allowed by a hand-kept list; the view beacon (`x-op-telemetry`, a write the product sends
+  on its own as a side effect of viewing) is answered 204 locally and never reaches the backend. It is project-aware
   (`live_project` resolves the served default slug; reads go through
   `api_get(live_url, live_project, path)` and navigation through `page_path(...)`), and it
   preflights the global `/health`. Tests assert no page error, no unexpected 4xx/5xx

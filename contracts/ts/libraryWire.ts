@@ -546,6 +546,8 @@ export interface CalendarAccount {
   last_sync_at: string | null;
   last_error: string | null;
   sources_enabled: number;
+  n_events: number;
+  n_matches: number;
 }
 
 export interface CalendarAccounts {
@@ -632,6 +634,7 @@ export interface CalendarMatch {
 }
 
 export interface CalendarMatchRef {
+  match_id: string;
   calendar_event_id: string;
   summary: string;
   state: string;
@@ -2254,6 +2257,7 @@ export interface Memory {
   mood: string | null;
   stage: string;
   n_new_photos: number;
+  recurring: boolean;
   surfaced: ReasonItem | null;
   chapters: MemoryChapter[];
   title_source: string;
@@ -2313,6 +2317,7 @@ export interface MemoryCard {
   mood: string | null;
   stage: string;
   n_new_photos: number;
+  recurring: boolean;
   surfaced: ReasonItem | null;
 }
 
@@ -2546,6 +2551,7 @@ export interface OAuthStart {
 export interface ObjectCount {
   class_name: string;
   count: number;
+  display_name: string;
 }
 
 export interface OpSample {

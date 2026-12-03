@@ -52,7 +52,12 @@ def build() -> list[Any]:
 
         def reveal(shows: str) -> Callable[[Any], None]:
             def run(page: Any) -> None:
-                page.locator(f'[data-tab={kind}]').click()
+                # Below the tab breakpoint a strip that overflows is one native select.
+                picker = page.get_by_test_id('tabs-select')
+                if picker.count():
+                    picker.select_option(kind)
+                else:
+                    page.locator(f'[data-tab={kind}]').click()
                 page.locator(shows).first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
             return run

@@ -382,16 +382,21 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
     return a
 
 
+async def resolve_and_run(a: argparse.Namespace) -> dict[str, Any]:
+    """Resolve the slug and time the rows as the application role: the hardened images mount only
+    that role's password, and every read here is one it may do."""
+    from src.services.config_store.bound_project import project_id_for
+
+    return await run(a, await project_id_for(a.project))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    from scripts.validation.ch2_seed_rows import connect_super, project_id_of, raw_of
     from src.db.engine import run_with_engine
     from src.services.projects.script_binding import bind_script_actor
 
     a = parse(argv)
     bind_script_actor('library bench budgets')
-    with connect_super() as sa:
-        project = project_id_of(raw_of(sa), a.project)
-    report = asyncio.run(run_with_engine(run(a, project), 'op-library-bench'))
+    report = asyncio.run(run_with_engine(resolve_and_run(a), 'op-library-bench'))
     for row in report['rows']:
         sys.stdout.write(json.dumps(row) + '\n')
     return 1 if any(r['verdict'] == 'over' for r in report['rows']) else 0

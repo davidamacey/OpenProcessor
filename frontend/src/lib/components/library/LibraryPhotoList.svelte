@@ -23,6 +23,7 @@
   import Button from '$components/ui/Button.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import Popover from '$components/ui/Popover.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -54,6 +55,8 @@
     title: string;
     /** A line under the title when the list has photos, beside their count. */
     help?: string;
+    /** The page this list hangs under: the one back link above the title. */
+    back?: { label: string; href: string };
     filter: LibraryFilter;
     order?: TimelineOrder;
     /** Buttons beside the title. */
@@ -74,6 +77,7 @@
   let {
     title,
     help,
+    back,
     filter,
     order,
     actions,
@@ -232,6 +236,26 @@
   });
 </script>
 
+{#snippet phoneHelp()}
+  <Popover
+    label="About this list"
+    panelClass="w-72 p-3"
+    rootClass="inline-block align-middle"
+  >
+    {#snippet trigger({ attrs })}
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="info"
+        aria-label="About this list"
+        class="touch:min-h-11 touch:min-w-11"
+        data-testid="list-help-open"
+        {...attrs}
+      />
+    {/snippet}
+    <p class="text-meta text-fg-2" data-testid="list-help">{help}</p>
+  </Popover>
+{/snippet}
 {#snippet headerActions()}
   {@render actions?.()}
   <ZoomControl {zoom} onchange={setZoom} />
@@ -241,16 +265,20 @@
   <PageShell width="full" class="relative pb-0">
     <PageHeader
       {title}
+      {back}
       actions={headerActions}
       description={store.status === 'ready' && store.total > 0
         ? [
             pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),
-            // On a phone the pinned header is the count alone: the sentence under it took three
-            // lines of a 640 px window the photos need.
+            // On a phone the pinned header is the count alone (the sentence under it took three
+            // lines of a 640 px window the photos need); the help is behind the info button.
             phone.current ? null : help,
           ]
             .filter(Boolean)
             .join(' · ')
+        : undefined}
+      meta={phone.current && help && store.status === 'ready' && store.total > 0
+        ? phoneHelp
         : undefined}
     />
     <div class="md:pointer-events-none md:absolute md:inset-0">
@@ -296,7 +324,7 @@
     <div class="px-4 md:px-gutter">{@render empty()}</div>
   {:else}
     <div
-      class="flex min-h-0 flex-1 touch-pan-y"
+      class="flex min-h-96 flex-1 touch-pan-y"
       use:pinch={{
         onpinch: (dir) => setZoom(dir === 'in' ? zoomIn(zoom) : zoomOut(zoom)),
       }}

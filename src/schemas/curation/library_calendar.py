@@ -53,6 +53,8 @@ class CalendarAccount(LibraryResponse):
         last_sync_at='2026-11-24T06:00:00Z',
         last_error=None,
         sources_enabled=2,
+        n_events=412,
+        n_matches=37,
     )
 
     account_id: str
@@ -62,6 +64,8 @@ class CalendarAccount(LibraryResponse):
     last_sync_at: str | None
     last_error: str | None
     sources_enabled: int = Field(description='How many of its calendars are switched on.')
+    n_events: int = Field(description='Stored events a disconnect that deletes would remove.')
+    n_matches: int = Field(description='Stored matches a disconnect that deletes would remove.')
 
 
 class CalendarLabels(LibraryResponse):

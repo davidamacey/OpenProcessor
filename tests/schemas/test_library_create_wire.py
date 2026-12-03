@@ -377,6 +377,8 @@ def test_the_calendar_account_has_no_secret_field() -> None:
         'last_sync_at',
         'last_error',
         'sources_enabled',
+        'n_events',
+        'n_matches',
     } == set(calendar_wire.CalendarAccount.model_fields)
 
 

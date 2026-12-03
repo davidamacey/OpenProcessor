@@ -19,11 +19,13 @@ from __future__ import annotations
 import contextlib
 import functools
 import importlib
+import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from playwright.sync_api import Error as PlaywrightError
 
@@ -61,9 +63,44 @@ def views_of(routes: list[Any]) -> list[Any]:
     ]
 
 
+PHOTO_ROUTE = '/p/[project]/library/photo/[photoId]'
+MIDDLE_PHOTO_ROUTE = f'{PHOTO_ROUTE} middle'
+MIDDLE_PHOTO_READ = 25  # photos of the newest month read to find one with a photo each side
+
+
+def middle_photo_route(routes: list[Any], api: Callable[[str], Any]) -> Any | None:
+    """The viewer opened on a photo in the middle of the newest month, so Previous and Next are
+    both on: the first photo (the route table's) has no Previous. None when the photo route has no
+    address; an unresolved, non-required route (a note) when the month holds under three photos."""
+    first = next((r for r in routes if r.pattern == PHOTO_ROUTE and r.resolved), None)
+    if first is None:
+        return None
+    prefix = next(
+        p['prefix']
+        for p in api(f'{API_PREFIX}/projects?limit=200')['projects']
+        if p['slug'] == first.project
+    )
+    buckets = api(f'{prefix}/library/timeline/buckets?granularity=month').get('buckets') or []
+    month = next((b['key'] for b in buckets if b.get('count', 0) > 0), None)
+    photos = []
+    if month is not None:
+        sub = f'/library/timeline/photos?bucket={quote(str(month), safe="")}&limit={MIDDLE_PHOTO_READ}'
+        photos = api(f'{prefix}{sub}').get('photos') or []
+    if len(photos) < 3:
+        reason = 'the newest month holds fewer than three photos, so none has both neighbours'
+        return live_routes.LiveRoute(MIDDLE_PHOTO_ROUTE, None, False, reason, '', first.project)
+    image_id = quote(str(photos[len(photos) // 2]['image_id']), safe='')
+    path = f'/p/{first.project}/library/photo/{image_id}'
+    return live_routes.LiveRoute(MIDDLE_PHOTO_ROUTE, path, project=first.project)
+
+
 def resolve(app_url: str) -> list[Any]:
-    """Every route of the app against the deployment at `app_url`."""
-    return live_routes.resolve_live(app_url)  # type: ignore[no-any-return]
+    """Every route of the app against the deployment at `app_url`, and the viewer's middle photo."""
+    routes: list[Any] = live_routes.resolve_live(app_url)
+    middle = middle_photo_route(
+        routes, lambda path: live_routes.http_get_json(app_url, path, dict(os.environ))
+    )
+    return routes if middle is None else [*routes, middle]
 
 
 def failures_of(routes: list[Any]) -> list[str]:
@@ -78,6 +115,12 @@ def guard_patterns() -> tuple[re.Pattern[str], ...]:
     return tuple(read_only_posts.load_read_only_post_patterns())
 
 
+@functools.cache
+def telemetry_patterns() -> tuple[re.Pattern[str], ...]:
+    """The contract's beacons (`x-op-telemetry`): answered 204 here, never sent to the backend."""
+    return tuple(read_only_posts.load_telemetry_post_patterns())
+
+
 def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     """Refuse every write under the API prefix before it leaves the browser (each is listed in
     `log.blocked_writes`) and carry the owner's session cookie. The rule is the live tier's
@@ -90,6 +133,7 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     scratch. A request waits for the answer below, so a write that is not judged does not leave:
     the guard fails closed. The session cookie is bound to the app's own address."""
     patterns = guard_patterns()
+    beacons = telemetry_patterns()
     token = live_auth.session_cookie(app_url)
     if token is not None:
         page.context.add_cookies(
@@ -110,11 +154,21 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     def judge(event: dict[str, Any]) -> None:
         request = event['request']
         path = urlsplit(request['url']).path
-        writes = f'{API_PREFIX}/' in path and not read_only_posts.is_allowed_request(
-            request['method'], path, patterns
+        beacon = f'{API_PREFIX}/' in path and read_only_posts.is_telemetry_request(
+            request['method'], path, beacons
+        )
+        writes = (
+            f'{API_PREFIX}/' in path
+            and not beacon
+            and not read_only_posts.is_allowed_request(request['method'], path, patterns)
         )
         with contextlib.suppress(PlaywrightError):  # the page closed while the request waited
-            if writes:
+            if beacon:
+                cdp.send(
+                    'Fetch.fulfillRequest',
+                    {'requestId': event['requestId'], 'responseCode': 204},
+                )
+            elif writes:
                 log.blocked_writes.append(f'{request["method"]} {request["url"]}')
                 cdp.send(
                     'Fetch.failRequest',

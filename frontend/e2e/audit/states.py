@@ -41,6 +41,7 @@ import today_views
 import trash_views
 import video_views
 import viewer9_views
+from held_reads import degraded
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -56,6 +57,8 @@ def load(module: str) -> Any:
 
 
 STATE_NAMES = ('full', 'empty', 'loading', 'failed', 'many')
+# The viewer's info panel sits beside the photo from this width (PhotoViewer's `infoBeside`).
+VIEWER_INFO_BESIDE_PX = 1024
 # States whose failed requests are the point of the picture.
 QUIET_STATES = frozenset({'loading', 'failed'})
 # `full` pages of the axe list that show a failure on purpose (a source file that is missing).
@@ -63,11 +66,6 @@ _SHOWS_FAILURE = frozenset({'cluster-detail-source-missing', 'review-source-miss
 STEP_TIMEOUT_MS = 15_000
 SETTLE_MS = 800
 
-# Requests the app makes on every route before it shows anything; a loading or failed state keeps
-# them answering so the page itself mounts.
-_BOOTSTRAP = re.compile(
-    r'/projects$|/health$|/map(\?|$)|(thumbnail|region_thumbnail|preview|/source)(/|$|\?)'
-)
 # Routes that only redirect; they show no screen of their own.
 _REDIRECT_ONLY = frozenset({'/', '/[...legacy]', '/p/[project]'})
 
@@ -102,38 +100,6 @@ class View:
         return next((s for s in self.states if s.name == name), None)
 
 
-# What a failed list read says when a state names no sentence of its own: a cause and a next step,
-# as the backend's served errors do.
-LIST_FAILED = 'The list could not be read. Try again in a moment.'
-
-
-def _hold_api(stub: Any, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED) -> None:
-    """Every data request but the bootstrap ones waits forever (`loading`) or answers 500 with
-    `detail`. With `only`, just the reads whose path matches it do, the bootstrap ones too: the
-    screen whose own bootstrap read is the data (the project list) is held on it."""
-    body = json.dumps({'detail': detail})
-    pattern = re.compile(only) if only else None
-
-    def handle(route: Any) -> None:
-        path = urlparse(route.request.url).path
-        if (pattern.search(path) is None) if pattern else _BOOTSTRAP.search(path):
-            route.fallback()
-        elif fail:
-            route.fulfill(status=500, content_type='application/json', body=body)
-
-    stub.page.route(f'**{stub.api_prefix}/**', handle)
-
-
-def degraded(
-    serve: Serve, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED
-) -> Serve:
-    def run(stub: Any) -> None:
-        serve(stub)
-        _hold_api(stub, fail=fail, only=only, detail=detail)
-
-    return run
-
-
 # Screens whose own data is a bootstrap read: `loading` and `failed` hold that read (view id: path).
 _HELD_READS = {'projects': r'/projects$'}
 
@@ -149,8 +115,8 @@ def _from_axe_pages() -> list[View]:
         if reveal is None:
             only = _HELD_READS.get(view_id)
             states += [
-                State('loading', degraded(serve, fail=False, only=only)),
-                State('failed', degraded(serve, fail=True, only=only)),
+                State('loading', degraded(serve, fail=False, only=only, own_query=bool(only))),
+                State('failed', degraded(serve, fail=True, only=only, own_query=bool(only))),
             ]
         views.append(View(view_id, path, tuple(states)))
     return views
@@ -273,6 +239,7 @@ def _viewer_views() -> list[View]:
     data = load('library.stub_data')
     viewer = load('library.viewer_stub')
     photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
+    first_photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 0)}'
     image = '[data-testid=viewer-image]'
 
     def full(stub: Any) -> None:
@@ -330,8 +297,8 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('face-box').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     def info_open(page: Any) -> None:
-        # The panel is a column beside the picture at desktop width and closed at 430 px.
-        if page.viewport_size['width'] < 768:
+        # The panel is a column beside the picture from 1024 px and a closed drawer below it.
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('info-panel').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
@@ -339,7 +306,7 @@ def _viewer_views() -> list[View]:
         """Opens the edit dialog behind `button` of the info panel and waits for `wait`."""
 
         def run(page: Any) -> None:
-            if page.viewport_size['width'] < 768:
+            if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
                 page.get_by_test_id('viewer-info-toggle').click()
             page.get_by_test_id(button).click()
             page.get_by_test_id('edit-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -403,7 +370,7 @@ def _viewer_views() -> list[View]:
         )
 
     def text_form(page: Any) -> None:
-        if page.viewport_size['width'] < 768:
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('text-edit').click()
         page.get_by_test_id('text-form').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -471,6 +438,12 @@ def _viewer_views() -> list[View]:
                 State('loading', held(fail=False), '[data-testid=viewer-loading]'),
                 State('failed', held(fail=True), '[data-testid=error-state]'),
             ),
+        ),
+        # The first photo has no Previous: the arrow is off, and the viewer must still draw whole.
+        View(
+            'library-photo-first',
+            first_photo,
+            (State('full', full, '[data-testid=viewer-previous][aria-disabled=true]'),),
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
         View(
@@ -1347,7 +1320,7 @@ def _bundle_views() -> list[View]:
         page.get_by_text('Show edited').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     def info(page: Any) -> None:
-        if page.viewport_size['width'] < 768:
+        if page.viewport_size['width'] < VIEWER_INFO_BESIDE_PX:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('member-files').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 

@@ -45,6 +45,8 @@
       (render !== null && (RENDER_ACTIVE as readonly string[]).includes(render.status)),
   );
   const facts = $derived(presetFacts(chosen));
+  const finished = $derived(render?.status === 'done' && !!render.file_url);
+  const heading = $derived(finished ? 'Your video' : 'Make a video');
 
   async function make(): Promise<void> {
     ctrl.abort();
@@ -73,15 +75,15 @@
 </script>
 
 <Modal
-  label="Make a video"
+  label={heading}
   {onclose}
   data-testid="render-dialog"
   panelClass="max-h-full w-full max-w-2xl overflow-y-auto rounded-modal border border-line bg-surface-3 p-5 shadow-e3"
 >
-  <h2 class="mb-1 text-title font-semibold text-fg-1">Make a video</h2>
+  <h2 class="mb-1 text-title font-semibold text-fg-1">{heading}</h2>
   <p class="mb-3 text-meta text-fg-2">{title}</p>
 
-  {#if render?.status === 'done' && render.file_url}
+  {#if finished && render?.file_url}
     <div class="flex flex-col gap-3" data-testid="render-done">
       <VideoPlayer
         src={resolveApiUrl(render.file_url)}
@@ -96,14 +98,14 @@
       <div class="flex flex-wrap justify-end gap-2">
         <!-- eslint-disable svelte/no-navigation-without-resolve -- the served file of the render, not a page of the app -->
         <a
-          class="btn touch:min-h-11"
+          class="btn btn-primary touch:min-h-11"
           href={resolveApiUrl(render.file_url)}
           download
           data-testid="render-download"
         >
           Download video
         </a>
-        <Button class="touch:min-h-11" variant="primary" onclick={onclose}>Close</Button>
+        <Button class="touch:min-h-11" onclick={onclose}>Close</Button>
       </div>
     </div>
   {:else}

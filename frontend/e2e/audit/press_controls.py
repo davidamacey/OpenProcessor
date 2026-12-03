@@ -109,12 +109,20 @@ OWN_STATE_JS = """
 ])
 """
 
+# What covers the middle of a control: null when nothing does, else the covering element's test id
+# (or its tag) and whether it is a dialog or overlay, which stays until it is closed. A cover that
+# is not one (a strip still loading in) goes away by itself.
 COVERED_JS = """
 (el) => {
   el.scrollIntoView({ block: 'center', inline: 'center' });
   const r = el.getBoundingClientRect();
   const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-  return !!hit && !el.contains(hit);
+  if (!hit || el.contains(hit)) return null;
+  const named = hit.closest('[data-testid]');
+  return {
+    by: named ? named.getAttribute('data-testid') : hit.tagName.toLowerCase(),
+    overlay: !!hit.closest('[role=dialog], [role=alertdialog], [aria-modal=true], dialog'),
+  };
 }
 """
 
@@ -241,8 +249,18 @@ def _skip_reason(page: Any, target: Any, control: dict[str, Any]) -> str:
     pressed_now = target.get_attribute('aria-pressed') == 'true'
     if (control['role'] in CHOSEN_ROLES or pressed_now) and target.evaluate(CHOSEN_JS):
         return 'already chosen'
-    if target.evaluate(COVERED_JS):
-        return 'covered by another element (an open dialog or overlay)'
+    cover = target.evaluate(COVERED_JS)
+    if cover and not cover['overlay']:
+        # Not a dialog: a strip or list still loading in. Press once it has settled.
+        with contextlib.suppress(collect_controls.PlaywrightError):
+            page.wait_for_function(
+                f'([el]) => !({COVERED_JS.strip()})(el)',
+                arg=[target.element_handle()],
+                timeout=DESTINATION_WAIT_MS,
+            )
+        cover = target.evaluate(COVERED_JS)
+    if cover:
+        return f'covered by another element ({cover["by"]}: an open dialog or overlay)'
     return ''
 
 
@@ -263,6 +281,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'download': '',
         'blocked_writes': [],
         'new_log_failures': [],
+        'left_screen_gaps': [],
     }
     target = page.locator(f'[data-audit-id="{control["audit_id"]}"]')
     if target.count() != 1:
@@ -277,6 +296,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
     log_before = len(log.failures())
+    gaps_before = len(log.stub_gaps)
     blocked_before = len(log.blocked_writes)
     choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
 
@@ -316,6 +336,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record['left_screen'] = _path(before['href']) != _path(after['href'])
     if record['left_screen']:
         record['destination_loaded'] = _destination_loaded(page)
+        record['left_screen_gaps'] += log.park_gaps(gaps_before)
     record['dialog_opened'] = after['dialogs'] > before['dialogs']
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
@@ -337,6 +358,10 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     )
     record['new_log_failures'] = _failures_after(log, log_before, bool(record['blocked_writes']))
     if record['dialog_opened']:
+        if record['left_screen']:
+            # The destination's late reads (a viewer's neighbours) are in before it is closed; the
+            # view's own reads when it is shown again are its own and stay in `stub_gaps`.
+            record['left_screen_gaps'] += log.park_gaps(gaps_before)
         _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
 

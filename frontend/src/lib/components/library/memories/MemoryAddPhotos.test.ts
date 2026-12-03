@@ -60,7 +60,7 @@ describe('Add photos to a memory', () => {
     addMemoryPhotos.mockImplementation(() => new Promise((r) => (finish = r)));
     const { onadded } = render();
     await settle();
-    expect(submit().disabled).toBe(true);
+    expect(submit().getAttribute('aria-disabled')).toBe('true');
     checks()[1]!.click();
     flushSync();
     expect(submit().textContent).toContain('Add 1 photo');

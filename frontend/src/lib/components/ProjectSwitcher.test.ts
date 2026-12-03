@@ -34,7 +34,12 @@ vi.mock('$lib/api_projects', async (orig) => ({
           (!f.selectable || p.selectable) &&
           (p.slug.includes(q) || p.display_name.toLowerCase().includes(q)),
       );
-      return { projects: hit.slice(0, f.limit ?? hit.length), total: hit.length };
+      const limit = f.limit ?? hit.length;
+      return {
+        projects: hit.slice(0, limit),
+        total: hit.length,
+        next_cursor: hit.length > limit ? 'next' : null,
+      };
     },
   ),
 }));
@@ -186,6 +191,11 @@ describe('ProjectSwitcher', () => {
     expect(
       target.querySelector('[data-testid="project-switcher-more"]')!.textContent,
     ).toContain('of 43');
+    expect(
+      target
+        .querySelector('[data-testid="project-switcher-more-button"]')!
+        .textContent!.trim(),
+    ).toBe('Show more projects');
 
     const input = target.querySelector<HTMLInputElement>(
       '[data-testid="project-switcher-filter"]',

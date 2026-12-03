@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mountUi, snip } from '$lib/test/mountUi';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { toastStore } from '$stores/toast.svelte';
 import Button from './Button.svelte';
 
 const btn = (props: Record<string, unknown>) =>
@@ -39,6 +42,13 @@ describe('Button', () => {
     expect(b.className).toContain('btn-icon');
     expect(b.getAttribute('aria-label')).toBe('Close');
     expect(b.querySelector('svg')).not.toBeNull();
+  });
+
+  it('an icon-only button never shrinks below its square when a flex row is short of room', () => {
+    const b = mountUi(Button, { icon: 'x', 'aria-label': 'Close' }).querySelector(
+      'button',
+    )!;
+    expect(b.className).toContain('shrink-0');
   });
 
   it('an icon-only button without a title gets its aria-label as the tooltip', () => {
@@ -109,11 +119,31 @@ describe('Button', () => {
       expect(mountReason({}).host.textContent).toMatch(/Save$/);
     });
 
-    it('the reason is also a caption class that a screen without hover draws (UX rule 3.5)', () => {
+    it('keeps the reason as screen-reader text that is never drawn beside the button', () => {
       const { b, host } = mountReason({ disabled: true, disabledReason: 'Why' });
       const caption = host.querySelector('span.btn-reason')!;
       expect(caption.textContent).toBe('Why');
       expect(b.getAttribute('aria-describedby')).toBe(caption.id);
+      const css = readFileSync(resolve(__dirname, '../../../app.css'), 'utf8');
+      const rule = css.slice(css.indexOf('.btn-reason {'));
+      expect(rule.slice(0, rule.indexOf('}'))).toContain('position: absolute');
+      // a drawn caption (a hover: none override, or a parent that wraps for it) broke the viewer
+      expect(css).not.toMatch(/:has\(> \.btn-reason\)/);
+      expect(css).not.toMatch(/@media \(hover: none\)\s*\{\s*\.btn-reason/);
+    });
+
+    it('a press on it shows the reason as one toast, so a finger can read it', () => {
+      toastStore.toasts = [];
+      const { b } = mountReason({ disabled: true, disabledReason: 'Why' });
+      b.click();
+      b.click();
+      expect(toastStore.toasts.map((t) => [t.kind, t.text])).toEqual([['info', 'Why']]);
+    });
+
+    it('a press on an enabled button shows no toast', () => {
+      toastStore.toasts = [];
+      mountReason({ disabledReason: 'Why' }).b.click();
+      expect(toastStore.toasts).toEqual([]);
     });
 
     it('a disabled button without a reason stays natively disabled', () => {

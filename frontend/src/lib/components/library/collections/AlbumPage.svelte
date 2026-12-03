@@ -9,7 +9,6 @@
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
@@ -34,6 +33,7 @@
 
   let { albumId }: { albumId: string } = $props();
 
+  const back = { label: 'All albums', href: libraryHref('/library/albums') };
   const isFavourites = $derived(albumId === 'favourites');
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -95,12 +95,12 @@
 
 {#if status === 'loading'}
   <PageShell width="full" data-testid="album-loading">
-    <PageHeader title="Album" />
+    <PageHeader title="Album" {back} />
     <PhotoGridSkeleton />
   </PageShell>
 {:else if status === 'failed' || !album}
   <PageShell width="full">
-    <PageHeader title={isFavourites ? 'Favourites' : 'Album'} />
+    <PageHeader title={isFavourites ? 'Favourites' : 'Album'} {back} />
     <ErrorState
       title={isFavourites ? 'Your favourites did not load' : 'This album did not load'}
       {error}
@@ -111,6 +111,7 @@
   {@const current = album}
   <LibraryPhotoList
     title={current.title}
+    {back}
     help={current.kind === 'favourites'
       ? 'Every photo you marked with the heart.'
       : (current.description ?? undefined)}
@@ -120,13 +121,6 @@
       : 'The photos of this album did not load'}
   >
     {#snippet actions()}
-      <a
-        class="btn"
-        href={resolve(libraryHref('/library/albums') as '/')}
-        data-testid="all-albums"
-      >
-        <Icon name="arrow-left" size={16} />All albums
-      </a>
       <Button
         icon="prints"
         onclick={() =>

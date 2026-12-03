@@ -34,20 +34,39 @@ cd "$FRONTEND" || exit 1
 if [[ -z "${SKIP_BUILD:-}" ]]; then
   nice -n 5 timeout 900 npm run build > "$OUT/build.log" 2>&1 || { echo "build failed: $OUT/build.log"; exit 1; }
 fi
-timeout 21600 node node_modules/.bin/vite preview --port "$PORT" --strictPort > "$OUT/preview.log" 2>&1 &
-PREVIEW=$!
-trap 'kill "$PREVIEW" 2>/dev/null' EXIT
+# The preview server and each script run in their own process group (`setsid`), so one group kill
+# at exit takes a script's browsers and workers with it. The trap runs on an outer timeout's TERM
+# as well as on a normal exit; without it the scripts kept running against a dead server.
+GROUPS_TO_KILL=()
+stop_groups() {
+  trap - EXIT
+  local g
+  for g in "${GROUPS_TO_KILL[@]}"; do kill -TERM -- "-$g" 2>/dev/null || true; done
+  sleep 1
+  for g in "${GROUPS_TO_KILL[@]}"; do kill -KILL -- "-$g" 2>/dev/null || true; done
+}
+trap stop_groups EXIT
+trap 'exit 143' TERM INT
+setsid timeout 21600 node node_modules/.bin/vite preview --port "$PORT" --strictPort > "$OUT/preview.log" 2>&1 &
+GROUPS_TO_KILL+=($!)
 for _ in $(seq 60); do curl -sf -o /dev/null "$URL" && break; sleep 1; done
 curl -sf -o /dev/null "$URL" || { echo "preview did not start: $OUT/preview.log"; exit 1; }
 
 PIDS=()
 for script in collect_controls press_controls collect_words; do
-  (
-    nice -n 5 timeout 14400 "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" ${WIDTHS:+--widths "$WIDTHS"} "${ROUTES[@]}" \
-      > "$OUT/$script.log" 2>&1
-    echo "exit $?" >> "$OUT/$script.log"
-  ) &
+  # `timeout` makes its own process group, out of reach of a kill on this one: this shell passes
+  # TERM to it, and `timeout` then signals its whole group (the script, its browsers, its workers).
+  LOG="$OUT/$script.log" setsid bash -c '
+    nice -n 5 timeout 14400 "$@" > "$LOG" 2>&1 &
+    job=$!
+    trap "kill -TERM $job 2>/dev/null" TERM
+    wait "$job"
+    rc=$?
+    while kill -0 "$job" 2>/dev/null; do wait "$job"; rc=$?; done
+    echo "exit $rc" >> "$LOG"
+  ' _ "$PY" "e2e/audit/$script.py" "$OUT" --app-url "$URL" --jobs "$JOBS" ${WIDTHS:+--widths "$WIDTHS"} "${ROUTES[@]}" &
   PIDS+=($!)
+  GROUPS_TO_KILL+=($!)
 done
 wait "${PIDS[@]}" || true
 for script in collect_controls press_controls collect_words; do

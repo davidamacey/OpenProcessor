@@ -72,6 +72,8 @@
   const chosen = new SvelteSet<string>();
   let ctrl = new AbortController();
   const radioName = $props.id();
+  // With nothing to choose there is nothing to add: the dialog only closes.
+  const offersAdd = $derived(status === 'ready' && candidates.length > 0);
 
   async function load(more = false): Promise<void> {
     ctrl.abort();
@@ -155,7 +157,7 @@
             <input
               type={single ? 'radio' : 'checkbox'}
               name={single ? radioName : undefined}
-              class="absolute right-1 top-1 size-5"
+              class="absolute right-1 top-1 size-6 touch:size-8"
               checked={chosen.has(c.image_id)}
               onchange={() => toggle(c.image_id)}
               aria-label="{single ? 'Use' : 'Add'} {c.alt}"
@@ -198,27 +200,27 @@
   {/if}
   <div class="mt-4 flex flex-wrap justify-end gap-2">
     <Button class="touch:min-h-11" variant="ghost" disabled={adding} onclick={onclose}>
-      Cancel
+      {offersAdd ? 'Cancel' : 'Close'}
     </Button>
-    <Button
-      class="touch:min-h-11"
-      variant="primary"
-      icon={single ? 'check' : 'plus'}
-      loading={adding}
-      disabled={chosen.size === 0}
-      title={chosen.size === 0
-        ? single
-          ? 'Choose a photo first'
-          : 'Choose photos first'
-        : undefined}
-      onclick={() => void add()}
-      data-testid="add-photos-submit"
-    >
-      {single
-        ? submitLabel
-        : chosen.size === 0
-          ? 'Add photos'
-          : `Add ${plural(chosen.size, 'photo')}`}
-    </Button>
+    {#if offersAdd}
+      <Button
+        class="touch:min-h-11"
+        variant="primary"
+        icon={single ? 'check' : 'plus'}
+        loading={adding}
+        disabled={chosen.size === 0}
+        disabledReason={single
+          ? 'Choose a photo first.'
+          : 'Choose at least one photo first.'}
+        onclick={() => void add()}
+        data-testid="add-photos-submit"
+      >
+        {single
+          ? submitLabel
+          : chosen.size === 0
+            ? 'Add photos'
+            : `Add ${plural(chosen.size, 'photo')}`}
+      </Button>
+    {/if}
   </div>
 </Modal>

@@ -16,6 +16,8 @@
     /** What the list holds, plural: "people", "photos". */
     noun: string;
     loading?: boolean;
+    /** One line (the count, then the button) for a small panel such as a menu or a table foot. */
+    compact?: boolean;
     onmore: () => void;
     testid?: string;
   }
@@ -26,14 +28,27 @@
     unknown,
     noun,
     loading = false,
+    compact = false,
     onmore,
     testid,
   }: Props = $props();
 </script>
 
-<div class="flex flex-col items-center gap-2 py-4">
+<div
+  class={compact
+    ? 'flex flex-wrap items-center gap-3 py-1'
+    : 'flex flex-col items-center gap-2 py-4'}
+>
   <p class="text-meta text-fg-2 tabular-nums" data-testid="show-more-count">
     {`Showing ${shownOfTotal(shown, total, capped, unknown)} ${noun}`}
   </p>
-  <Button {loading} data-testid={testid} onclick={onmore}>Show more {noun}</Button>
+  <Button
+    size={compact ? 'sm' : 'md'}
+    class="touch:min-h-11"
+    {loading}
+    data-testid={testid}
+    onclick={onmore}
+  >
+    Show more {noun}
+  </Button>
 </div>

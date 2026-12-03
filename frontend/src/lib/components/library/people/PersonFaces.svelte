@@ -22,6 +22,7 @@
   import { plural } from '$lib/format/plural';
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import type { SearchReturn } from '$lib/library/searchReturn.svelte';
 
   interface Props {
     person: Person;
@@ -29,11 +30,21 @@
     onchanged: () => void;
     /** A face was chosen as the cover. */
     oncover: (faceId: string) => Promise<void>;
+    /** The person's page records which face's photo the viewer opened and, back from it, brings
+     *  that face into view. It is made by the page: this tab mounts after the person is read, too
+     *  late to be told that the person came back from the viewer. */
+    viewerReturn: SearchReturn;
     /** Set while this tab shows its empty state, so the header keeps the card's act as the only
      *  primary one. */
     empty?: boolean;
   }
-  let { person, onchanged, oncover, empty = $bindable(false) }: Props = $props();
+  let {
+    person,
+    onchanged,
+    oncover,
+    viewerReturn,
+    empty = $bindable(false),
+  }: Props = $props();
 
   let shown = $state('all');
   const list = new CursorList<FaceCard>((cursor, signal) =>
@@ -54,6 +65,21 @@
   $effect(() => {
     empty = list.status === 'ready' && list.items.length === 0;
     return () => (empty = false);
+  });
+
+  // Back from the viewer: read on until the face whose photo was opened is in the list, then put
+  // the focus on its link (the tile it came from is a new element after the screen is rebuilt).
+  $effect(() => {
+    if (list.status !== 'ready' || list.items.length === 0) return;
+    untrack(
+      () =>
+        void viewerReturn.settle(
+          (id) => list.items.some((f) => f.image_id === id),
+          () => list.nextCursor !== null && list.moreError === null,
+          () => list.more(),
+          (tile) => tile.querySelector<HTMLElement>('a')?.focus(),
+        ),
+    );
   });
 
   const chosen = new SvelteSet<string>();
@@ -152,7 +178,12 @@
       onact={(id) => void act(id)}
     />
   {/if}
-  <FaceGrid {list} selected={chosen} failedTitle="The faces did not load">
+  <FaceGrid
+    {list}
+    selected={chosen}
+    onopen={(face) => viewerReturn.opened(face.image_id)}
+    failedTitle="The faces did not load"
+  >
     {#snippet empty()}
       <EmptyState
         icon="faces"

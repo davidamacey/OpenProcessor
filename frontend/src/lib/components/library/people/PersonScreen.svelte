@@ -10,7 +10,6 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '$components/ui/Button.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -30,6 +29,7 @@
   import { plural } from '$lib/format/plural';
   import { birthText } from '$lib/components/library/people/birthText';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { SearchReturn } from '$lib/library/searchReturn.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -49,28 +49,40 @@
 
   const person = $derived(store.person);
   const tab = $derived(page.url.searchParams.get('tab') === 'faces' ? 'faces' : 'photos');
+  const back = { label: 'All people', href: libraryHref('/library/people') };
   const base = $derived<`/library/people/${string}`>(
     `/library/people/${encodeURIComponent(personId)}`,
   );
   let renaming = $state(false);
   let editingBirth = $state(false);
   let forgetting = $state(false);
+  let facesEl = $state<HTMLElement | null>(null);
+  const viewerReturn = new SearchReturn(() => facesEl);
   /** The shown tab is empty: its card carries the one primary act, the header acts are plain. */
   let tabEmpty = $state(false);
 
   const UNDO_TTL_MS = 8000;
 
-  /** A dialog opened from the menu closes onto the menu button: the menu item that opened it is
-   *  gone, so the dialog has nothing of its own to return the focus to. The birth date dialog is
-   *  opened by a button that stays, which takes the focus back. */
+  /** The control that opened the open dialog, by test id. A menu item is gone once the menu
+   *  closes, so the menu's own button is where focus goes back to when the item opened it. */
+  let openedFrom = $state('person-menu');
+
+  function openDialog(open: () => void, from: string): void {
+    openedFrom = from;
+    open();
+  }
+
+  /** Closes the dialog and puts focus back on its opener; a button that left the page (the
+   *  "Name this person" button once the person is named) leaves the menu button. */
   async function closeDialog(): Promise<void> {
-    const fromButton = editingBirth;
     renaming = false;
     editingBirth = false;
     forgetting = false;
     await tick();
-    const back = fromButton ? 'person-birth' : 'person-menu';
-    document.querySelector<HTMLElement>(`[data-testid="${back}"]`)?.focus();
+    const back =
+      document.querySelector<HTMLElement>(`[data-testid="${openedFrom}"]`) ??
+      document.querySelector<HTMLElement>('[data-testid="person-menu"]');
+    back?.focus();
   }
 
   async function rename(name: string): Promise<boolean> {
@@ -111,7 +123,7 @@
 >
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
-      <PageHeader title="Loading the person" titleLoading describing>
+      <PageHeader title="Loading the person" titleLoading describing {back}>
         {#snippet meta()}
           <div class="size-10 shrink-0" data-testid="person-avatar-skeleton">
             <Skeleton block class="rounded-full" />
@@ -124,24 +136,16 @@
         {/snippet}
       </PageHeader>
     {:else if store.status === 'failed' || !person}
-      <PageHeader title="Person" />
+      <PageHeader title="Person" {back} />
       <PeopleErrorState
         title="This person did not load"
         error={store.error}
         onretry={() => void store.load()}
       />
     {:else}
-      <p class="mb-2">
-        <a
-          class="btn-sm btn-ghost touch:min-h-11"
-          href={resolve(libraryHref('/library/people') as '/')}
-          data-testid="person-back"
-        >
-          <Icon name="arrow-left" size={14} />All people
-        </a>
-      </p>
       <PageHeader
         title={person.name ?? 'Unnamed person'}
+        {back}
         description="{plural(person.photo_count, 'photo')}, {plural(
           person.face_count,
           'face',
@@ -163,7 +167,7 @@
               icon="pencil"
               class="touch:min-h-11"
               data-testid="person-name"
-              onclick={() => (renaming = true)}
+              onclick={() => openDialog(() => (renaming = true), 'person-name')}
             >
               Name this person
             </Button>
@@ -174,7 +178,7 @@
               icon="calendar"
               class="touch:min-h-11"
               data-testid="person-birth"
-              onclick={() => (editingBirth = true)}
+              onclick={() => openDialog(() => (editingBirth = true), 'person-birth')}
             >
               {person.birth_date
                 ? birthText(person.birth_date, person.age_years)
@@ -192,10 +196,10 @@
           {/if}
           <PersonMenu
             {person}
-            onrename={() => (renaming = true)}
+            onrename={() => openDialog(() => (renaming = true), 'person-menu')}
             onhide={() => void setHidden(!person.hidden)}
             onpin={() => void setPinned(!person.pinned)}
-            onforget={() => (forgetting = true)}
+            onforget={() => openDialog(() => (forgetting = true), 'person-menu')}
           />
         {/snippet}
       </PageHeader>
@@ -235,9 +239,10 @@
         bind:empty={tabEmpty}
       />
     {:else}
-      <div class="min-h-0 flex-1 overflow-y-auto pt-4">
+      <div class="min-h-0 flex-1 overflow-y-auto pt-4" bind:this={facesEl}>
         <PersonFaces
           {person}
+          {viewerReturn}
           bind:empty={tabEmpty}
           onchanged={() => void store.load(true)}
           oncover={setCover}
@@ -251,7 +256,7 @@
   <RenamePersonDialog
     name={person.name}
     onsave={rename}
-    onclose={() => (renaming = false)}
+    onclose={() => void closeDialog()}
   />
 {/if}
 {#if editingBirth && person}

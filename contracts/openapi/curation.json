@@ -9216,6 +9216,8 @@
             "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
             "display_name": "anna@example.org",
             "last_sync_at": "2026-11-24T06:00:00Z",
+            "n_events": 412,
+            "n_matches": 37,
             "provider": "google",
             "sources_enabled": 2,
             "status": "active"
@@ -9252,6 +9254,16 @@
             ],
             "title": "Last Sync At"
           },
+          "n_events": {
+            "description": "Stored events a disconnect that deletes would remove.",
+            "title": "N Events",
+            "type": "integer"
+          },
+          "n_matches": {
+            "description": "Stored matches a disconnect that deletes would remove.",
+            "title": "N Matches",
+            "type": "integer"
+          },
           "provider": {
             "enum": [
               "google",
@@ -9284,7 +9296,9 @@
           "status",
           "last_sync_at",
           "last_error",
-          "sources_enabled"
+          "sources_enabled",
+          "n_events",
+          "n_matches"
         ],
         "title": "CalendarAccount",
         "type": "object"
@@ -9298,6 +9312,8 @@
                 "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
                 "display_name": "anna@example.org",
                 "last_sync_at": "2026-11-24T06:00:00Z",
+                "n_events": 412,
+                "n_matches": 37,
                 "provider": "google",
                 "sources_enabled": 2,
                 "status": "active"
@@ -9797,6 +9813,7 @@
             "library_event": {
               "calendar_match": {
                 "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                 "state": "accepted",
                 "summary": "Anna`s birthday"
               },
@@ -9874,6 +9891,7 @@
         "examples": [
           {
             "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
             "state": "accepted",
             "summary": "Anna`s birthday"
           }
@@ -9882,6 +9900,11 @@
           "calendar_event_id": {
             "description": "The entry; what \"Make an album\" is asked for.",
             "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "match_id": {
+            "description": "The match; what Accept and Reject are asked for.",
+            "title": "Match Id",
             "type": "string"
           },
           "state": {
@@ -9900,6 +9923,7 @@
           }
         },
         "required": [
+          "match_id",
           "calendar_event_id",
           "summary",
           "state"
@@ -9950,6 +9974,7 @@
                 "library_event": {
                   "calendar_match": {
                     "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                    "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                     "state": "accepted",
                     "summary": "Anna`s birthday"
                   },
@@ -21240,6 +21265,7 @@
           {
             "calendar_match": {
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -21407,6 +21433,7 @@
           {
             "calendar_match": {
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -21686,6 +21713,7 @@
               {
                 "calendar_match": {
                   "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                   "state": "accepted",
                   "summary": "Anna`s birthday"
                 },
@@ -38846,6 +38874,7 @@
                 "period_end": "2026-06-14",
                 "period_start": "2026-06-10",
                 "photo_count": 120,
+                "recurring": false,
                 "stage": "ready",
                 "state": "suggested",
                 "subtitle": "5 days",
@@ -39019,6 +39048,7 @@
                 "value": "92%"
               }
             ],
+            "recurring": false,
             "revision": 4,
             "score_terms": {
               "people": 1.1,
@@ -39150,6 +39180,12 @@
             "title": "Reasons",
             "type": "array"
           },
+          "recurring": {
+            "default": false,
+            "description": "The period is a week or day that recurs across years (on this day, traditions): show it without a year.",
+            "title": "Recurring",
+            "type": "boolean"
+          },
           "revision": {
             "description": "Send as `expected_revision` with a change.",
             "title": "Revision",
@@ -39253,6 +39289,7 @@
           "mood",
           "stage",
           "n_new_photos",
+          "recurring",
           "surfaced",
           "chapters",
           "title_source",
@@ -39563,6 +39600,7 @@
             "period_end": "2026-06-14",
             "period_start": "2026-06-10",
             "photo_count": 120,
+            "recurring": false,
             "stage": "ready",
             "state": "suggested",
             "subtitle": "5 days",
@@ -39637,6 +39675,12 @@
             "title": "Photo Count",
             "type": "integer"
           },
+          "recurring": {
+            "default": false,
+            "description": "The period is a week or day that recurs across years (on this day, traditions): show it without a year.",
+            "title": "Recurring",
+            "type": "boolean"
+          },
           "stage": {
             "default": "ready",
             "description": "`draft` while the period is still collecting photos.",
@@ -39697,6 +39741,7 @@
           "mood",
           "stage",
           "n_new_photos",
+          "recurring",
           "surfaced"
         ],
         "title": "MemoryCard",
@@ -42628,11 +42673,18 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "display_name": {
+            "description": "The name to show; `class_name` is the id.",
+            "readOnly": true,
+            "title": "Display Name",
+            "type": "string"
           }
         },
         "required": [
           "class_name",
-          "count"
+          "count",
+          "display_name"
         ],
         "title": "ObjectCount",
         "type": "object"
@@ -72732,6 +72784,7 @@
                   "period_end": "2026-06-14",
                   "period_start": "2026-06-10",
                   "photo_count": 120,
+                  "recurring": false,
                   "stage": "ready",
                   "state": "suggested",
                   "subtitle": "5 days",
@@ -72778,7 +72831,7 @@
             "type": "string"
           },
           "featured": {
-            "description": "This day in earlier years.",
+            "description": "Photos from earlier years, a new set each day.",
             "items": {
               "$ref": "#/components/schemas/FeaturedPhoto"
             },
@@ -72868,6 +72921,7 @@
               "period_end": "2026-06-14",
               "period_start": "2026-06-10",
               "photo_count": 120,
+              "recurring": false,
               "stage": "ready",
               "state": "suggested",
               "subtitle": "5 days",
@@ -113627,7 +113681,8 @@
         "tags": [
           "Curation",
           "Library"
-        ]
+        ],
+        "x-op-telemetry": true
       }
     },
     "/curation/projects/{project}/library/photos/{image_id}": {
@@ -122237,7 +122292,7 @@
     },
     "/curation/projects/{project}/library/today": {
       "get": {
-        "description": "Today's memories each with the reason it is shown, the photos of this day in earlier years, the\nbirthdays of the day, at most two albums the calendar suggests, and the newest memory still collecting.\nEvery part is checked against the library's rules when read.",
+        "description": "Today's memories each with the reason it is shown, the featured photos from earlier years, the\nbirthdays of the day, at most two albums the calendar suggests, and the newest memory still collecting.\nEvery part is checked against the library's rules when read.",
         "operationId": "get_today_curation_projects__project__library_today_get",
         "parameters": [
           {

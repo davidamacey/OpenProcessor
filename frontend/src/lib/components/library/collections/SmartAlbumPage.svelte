@@ -47,6 +47,7 @@
 
   const isNew = $derived(smartAlbumId === 'new');
   const listHref = libraryHref('/library/smart-albums');
+  const back = { label: 'All smart albums', href: listHref };
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -196,12 +197,12 @@
 
 {#if status === 'loading'}
   <PageShell width="full">
-    <PageHeader title="Smart album" />
+    <PageHeader title="Smart album" {back} />
     <div data-testid="smart-album-loading"><PhotoGridSkeleton /></div>
   </PageShell>
 {:else if status === 'failed' || (!isNew && !album)}
   <PageShell width="full">
-    <PageHeader title="Smart album" />
+    <PageHeader title="Smart album" {back} />
     <ErrorState
       title="This smart album did not load"
       {error}
@@ -212,6 +213,7 @@
   <PageShell width="full">
     <PageHeader
       title={isNew ? 'New smart album' : `Edit ${album?.title ?? 'smart album'}`}
+      {back}
     />
     {#key smartAlbumId}
       <SmartAlbumEditor
@@ -228,6 +230,7 @@
   {#key photosVersion}
     <LibraryPhotoList
       title={current.title}
+      {back}
       help={current.kind === 'calendar_album'
         ? `${followed(current)} · ${counts(current)}`
         : `${wordsOf(ALBUM_KIND_LABELS, current.kind)}. ${ruleSummary(current.rule, fields)}`}
@@ -235,9 +238,6 @@
       failedTitle="The photos of this smart album did not load"
     >
       {#snippet actions()}
-        <a class="btn" href={resolve(listHref as '/')} data-testid="all-smart-albums">
-          <Icon name="arrow-left" size={16} />All smart albums
-        </a>
         {#if current.kind === 'calendar_album'}
           <Popover label="Album mode" panelClass="w-80 p-3">
             {#snippet trigger({ open, attrs })}
@@ -247,7 +247,7 @@
                 data-testid="album-mode-toggle"
                 {...attrs}
               >
-                {modeWord(current.mode)}
+                Album mode: {modeWord(current.mode)}
                 <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
               </button>
             {/snippet}
@@ -289,7 +289,6 @@
           </a>
         {/if}
         <Button
-          variant="danger"
           icon="trash"
           onclick={() => (deleting = true)}
           data-testid="delete-smart-album"

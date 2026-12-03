@@ -125,7 +125,7 @@ def build() -> list[Any]:
             State(
                 'matches-failed',
                 held(r'/library/calendar/matches$', fail=True),
-                accounts,
+                '[data-testid=calendar-matches] [data-testid=error-state]',
                 expects_failures=True,
             ),
             State(
@@ -263,6 +263,12 @@ def build() -> list[Any]:
                 album_page,
                 '[data-testid=album-mode-toggle]',
                 press('album-mode-toggle', '[data-testid=album-mode-sync]'),
+            ),
+            State(
+                'add-photos',
+                album_page,
+                '[data-testid=add-to-album]',
+                press('add-to-album', '[data-testid=add-photo-check]'),
             ),
             State('loading', album_held(fail=False), '[data-testid=smart-album-loading]'),
             State(

@@ -87,7 +87,11 @@
         onchange={() => (purge = true)}
       />
       <span>
-        Delete the stored events and matches too
+        Delete the {plural(account.n_events, 'stored event')} and {plural(
+          account.n_matches,
+          'match',
+          'matches',
+        )} too
         <span class="block text-meta text-fg-3">Accepted matches go with them.</span>
       </span>
     </label>

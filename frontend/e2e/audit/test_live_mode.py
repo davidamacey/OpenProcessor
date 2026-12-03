@@ -123,6 +123,33 @@ def test_a_library_screen_with_no_id_is_a_failure_that_names_why():
     assert line.startswith(PHOTO_ROUTE) and 'project lib' in line
 
 
+def test_a_middle_photo_is_opened_beside_the_first_so_both_arrows_are_on():
+    answers = library_lists()
+    answers['/curation/projects/lib/library/timeline/photos'] = {
+        'photos': [{'image_id': f'img-{i}'} for i in range(5)]
+    }
+    api = fake_api(answers)
+    routes = live_routes.resolve_routes([PHOTO_ROUTE], api, api('/curation/projects'))
+    middle = live_views.middle_photo_route(routes, api)
+    assert middle.path == '/p/lib/library/photo/img-2'
+    assert [v.path for v in live_views.views_of([*routes, middle])] == [
+        '/p/lib/library/photo/img-0',
+        '/p/lib/library/photo/img-2',
+    ]
+
+
+def test_a_month_with_two_photos_leaves_a_note_not_a_failure():
+    answers = library_lists()
+    answers['/curation/projects/lib/library/timeline/photos'] = {
+        'photos': [{'image_id': 'a'}, {'image_id': 'b'}]
+    }
+    api = fake_api(answers)
+    routes = live_routes.resolve_routes([PHOTO_ROUTE], api, api('/curation/projects'))
+    middle = live_views.middle_photo_route(routes, api)
+    assert not middle.resolved and not middle.required and 'three photos' in middle.reason
+    assert live_views.middle_photo_route([], api) is None
+
+
 MEMORY_ROUTE = '/p/[project]/library/memories/[memoryId]'
 STACK_ROUTE = '/p/[project]/library/stacks/[group_id]'
 RULE_ROUTE = '/p/[project]/library/exclusions/[ruleId]'

@@ -28,6 +28,9 @@ READ_ONLY_POSTS = (
 )
 
 
+TELEMETRY_POSTS = (f'{SCOPED}/library/photos/viewed',)
+
+
 @pytest.fixture(scope='module')
 def paths() -> dict[str, Any]:
     from src.main import app
@@ -51,3 +54,14 @@ def test_the_flag_is_on_exactly_the_listed_post_routes(paths: dict[str, Any]) ->
 @pytest.mark.parametrize('path', READ_ONLY_POSTS)
 def test_every_listed_route_is_a_post_in_the_contract(paths: dict[str, Any], path: str) -> None:
     assert 'post' in paths[path]
+
+
+def test_the_telemetry_flag_is_on_exactly_the_view_beacon(paths: dict[str, Any]) -> None:
+    flagged = {
+        (method.upper(), path)
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        if isinstance(operation, dict) and operation.get('x-op-telemetry') is True
+    }
+    assert flagged == {('POST', path) for path in TELEMETRY_POSTS}
+    assert not flagged & _flagged(paths), 'a route is a beacon or a read, never both'

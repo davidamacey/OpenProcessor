@@ -44,7 +44,7 @@ describe('AlbumPage', () => {
     const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
     expect(q('edit-album')).not.toBeNull();
     expect(q('delete-album')).not.toBeNull();
-    expect(q('all-albums')).not.toBeNull();
+    expect(q('page-back')!.textContent).toContain('All albums');
     q('album-print')!.click();
     expect(openPrint).toHaveBeenCalledWith(
       { memory_id: null, album_id: 'a1', range: null, selection: null },

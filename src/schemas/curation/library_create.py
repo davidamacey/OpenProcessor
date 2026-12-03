@@ -115,11 +115,13 @@ class EventMeaning(PhotoMeaning):
 
 class CalendarMatchRef(LibraryResponse):
     model_config = example(
+        match_id='0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64',
         calendar_event_id='c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87',
         summary='Anna`s birthday',
         state='accepted',
     )
 
+    match_id: str = Field(description='The match; what Accept and Reject are asked for.')
     calendar_event_id: str = Field(description='The entry; what "Make an album" is asked for.')
     summary: str = Field(description='Masked for a private entry.')
     state: CalendarMatchState
@@ -414,6 +416,7 @@ class MemoryCard(LibraryResponse):
         mood='warm',
         stage='ready',
         n_new_photos=0,
+        recurring=False,
         surfaced=None,
     )
 
@@ -433,6 +436,10 @@ class MemoryCard(LibraryResponse):
     )
     n_new_photos: int = Field(
         default=0, ge=0, description='Photos of a saved memory that arrived since it was built.'
+    )
+    recurring: bool = Field(
+        default=False,
+        description='The period is a week or day that recurs across years (on this day, traditions): show it without a year.',
     )
     surfaced: ReasonItem | None = Field(
         default=None, description='Why it is shown today; null when it is not.'

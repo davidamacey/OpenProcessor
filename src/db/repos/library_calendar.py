@@ -69,6 +69,8 @@ class AccountRow:
     last_error: str | None
     sources_enabled: int
     provider_subject: str | None = None
+    n_events: int = 0
+    n_matches: int = 0
 
 
 _ENABLED = (
@@ -80,6 +82,26 @@ _ENABLED = (
     .correlate(CalendarAccount)
     .scalar_subquery()
 )
+_N_EVENTS = (
+    select(func.count())
+    .select_from(CalendarEvent)
+    .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+    .where(CalendarSource.account_key == CalendarAccount.account_key)
+    .correlate(CalendarAccount)
+    .scalar_subquery()
+)
+_N_MATCHES = (
+    select(func.count())
+    .select_from(CalendarMatch)
+    .join(CalendarEvent, CalendarEvent.calendar_event_key == CalendarMatch.calendar_event_key)
+    .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+    .where(CalendarSource.account_key == CalendarAccount.account_key)
+    .correlate(CalendarAccount)
+    .scalar_subquery()
+)
+"""What a disconnect that deletes would take, counted with the account row in the one statement: the
+entries by ``uq_calendar_events_source_external`` (it leads with ``source_key``), the matches by
+``uq_calendar_matches_pair`` (it leads with the entry), under the account's few sources."""
 _ROW = (
     CalendarAccount.account_key,
     CalendarAccount.account_id,
@@ -90,6 +112,8 @@ _ROW = (
     CalendarAccount.last_error,
     _ENABLED.label('sources_enabled'),
     CalendarAccount.provider_subject,
+    _N_EVENTS.label('n_events'),
+    _N_MATCHES.label('n_matches'),
 )
 
 

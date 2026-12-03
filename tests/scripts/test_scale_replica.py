@@ -265,3 +265,35 @@ async def test_settle_makes_the_timeline_true_and_the_bench_runs_every_statement
         .startswith(('Sort', 'GroupAggregate', 'HashAggregate', 'Aggregate', 'Finalize'))
     )
     assert (tmp_path / 'bench.json').exists()
+
+
+def test_the_budgets_kit_never_asks_for_the_super_password(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    import scripts.validation.ch2_seed_rows as seed
+    import src.services.config_store.bound_project as bound
+    from src.db import engine
+
+    def no_super() -> None:
+        raise AssertionError('the budgets kit asked for the super connection')
+
+    project = uuid.uuid4()
+    seen: list[Any] = []
+
+    async def fake_project_id_for(slug: str) -> uuid.UUID:
+        seen.append(slug)
+        return project
+
+    async def fake_run(a: Any, p: uuid.UUID) -> dict[str, Any]:
+        assert p == project
+        return {'rows': []}
+
+    async def fake_engine(awaitable: Any, name: str) -> Any:
+        return await awaitable
+
+    monkeypatch.setattr(seed, 'connect_super', no_super)
+    monkeypatch.setattr(bound, 'project_id_for', fake_project_id_for)
+    monkeypatch.setattr(engine, 'run_with_engine', fake_engine)
+    monkeypatch.setattr(bench, 'run', fake_run)
+    assert bench.main(['--project', 'p', '--scale', '5m', '--out', str(tmp_path)]) == 0
+    assert seen == ['p']

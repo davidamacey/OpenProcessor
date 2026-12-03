@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Icon from '$components/ui/Icon.svelte';
   /**
    * Top-bar project switcher (review §7.3). Lists the served `selectable`
@@ -374,17 +375,20 @@
           class="flex items-center gap-2 px-3 py-1 text-caption text-fg-3"
           data-testid="project-switcher-more"
         >
-          <span>Showing {picker.projects.length} of {picker.total}</span>
           {#if picker.hasMore}
-            <button
-              type="button"
-              class="rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:border-fg-3"
-              disabled={picker.loading}
-              data-testid="project-switcher-more-button"
-              onclick={() => void picker.more()}
-            >
-              Show more
-            </button>
+            <ShowMore
+              compact
+              shown={picker.projects.length}
+              total={picker.total}
+              capped={false}
+              unknown={false}
+              noun="projects"
+              loading={picker.loading}
+              testid="project-switcher-more-button"
+              onmore={() => void picker.more()}
+            />
+          {:else}
+            <span>Showing {picker.projects.length} of {picker.total}</span>
           {/if}
         </div>
       {/if}

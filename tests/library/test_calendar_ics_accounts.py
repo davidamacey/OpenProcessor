@@ -241,7 +241,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[tuple[Any,
     seen: list[tuple[Any, ...]] = []
     shown = SimpleNamespace(
         account_id='a', provider='ics_url', display_name='x', status='active',
-        last_sync_at=None, last_error=None, sources_enabled=1,
+        last_sync_at=None, last_error=None, sources_enabled=1, n_events=0, n_matches=0,
     )  # fmt: skip
 
     async def add_link(session: Any, project: Any, url: str) -> Any:
@@ -301,3 +301,13 @@ def test_a_bad_json_body_is_422_and_never_echoes_the_link(
 
 def test_the_account_never_carries_the_link_in_its_wire_model() -> None:
     assert not [f for f in CalendarAccount.model_fields if 'url' in f or 'secret' in f]
+
+
+def test_an_account_serves_how_many_events_and_matches_a_disconnect_could_delete() -> None:
+    from src.services.library.calendar.accounts import to_wire
+
+    row = AccountRow(
+        7, uuid.uuid4(), 'google', 'anna@example.org', 'active', None, None, 2, None, 412, 37
+    )
+    wire = to_wire(row)
+    assert (wire.n_events, wire.n_matches) == (412, 37)

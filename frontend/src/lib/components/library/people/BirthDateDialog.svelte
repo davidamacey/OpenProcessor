@@ -5,7 +5,9 @@
    * refuses; "Remove birth date" clears it.
    */
   import Modal from '$components/Modal.svelte';
+  import Button from '$components/ui/Button.svelte';
   import type { BirthDate } from '$contracts/ts/libraryWire';
+  import { formatMonth } from '$lib/format/date';
 
   interface Props {
     /** The date now, or null while the person has none. */
@@ -31,7 +33,7 @@
   const has = $derived(birth !== null);
   const months = Array.from({ length: 12 }, (_, i) => ({
     value: String(i + 1),
-    label: new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2000, i, 1)),
+    label: formatMonth(i + 1),
   }));
   const ready = $derived(day.trim() !== '' && month !== '');
 
@@ -117,28 +119,28 @@
     {/if}
     <div class="flex flex-wrap justify-end gap-2">
       {#if has}
-        <button
-          type="button"
-          class="btn btn-ghost mr-auto touch:min-h-11"
+        <Button
+          variant="ghost"
+          class="mr-auto touch:min-h-11"
           disabled={busy}
           data-testid="birth-remove"
           onclick={() => void run(null)}
         >
           Remove birth date
-        </button>
+        </Button>
       {/if}
-      <button type="button" class="btn touch:min-h-11" disabled={busy} onclick={onclose}>
-        Cancel
-      </button>
-      <button
+      <Button class="touch:min-h-11" disabled={busy} onclick={onclose}>Cancel</Button>
+      <Button
         type="submit"
-        class="btn btn-primary touch:min-h-11"
-        disabled={!ready || busy}
-        aria-busy={busy}
+        variant="primary"
+        class="touch:min-h-11"
+        loading={busy}
+        disabled={!ready}
+        disabledReason="Enter a day and choose a month first."
         data-testid="birth-save"
       >
-        {busy ? 'Saving…' : 'Save birth date'}
-      </button>
+        Save birth date
+      </Button>
     </div>
   </form>
 </Modal>

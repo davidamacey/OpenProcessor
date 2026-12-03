@@ -11,7 +11,7 @@ const answer = (over: Record<string, unknown> = {}) => ({
   dry_run: true,
   n_photos: 2,
   n_items: 3,
-  classes: [{ class_name: 'dog', count: 2 }],
+  classes: [{ class_name: 'dog', display_name: 'Dog', count: 2 }],
   n_left_out_by_rules: 0,
   n_left_out_trashed: 0,
   job_id: null,

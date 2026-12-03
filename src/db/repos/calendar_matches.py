@@ -601,7 +601,7 @@ async def event_rows(
 
 _REFS = text(
     'SELECT DISTINCT ON (m.event_entity_key) m.event_entity_key, m.state, c.summary, c.visibility, '
-    'c.calendar_event_id '
+    'c.calendar_event_id, m.match_id '
     'FROM calendar_matches m JOIN calendar_events c ON c.calendar_event_key = m.calendar_event_key '
     "WHERE m.event_entity_key = ANY(:keys) AND m.state <> 'rejected' "
     "ORDER BY m.event_entity_key, (m.state = 'accepted') DESC, m.score DESC, m.match_key"
@@ -615,6 +615,7 @@ class MatchRef:
     summary: str
     visibility: str
     calendar_event_id: uuid.UUID
+    match_id: uuid.UUID
 
 
 async def refs_of(session: AsyncSession, entity_keys: Sequence[int]) -> dict[int, MatchRef]:
@@ -625,7 +626,12 @@ async def refs_of(session: AsyncSession, entity_keys: Sequence[int]) -> dict[int
     rows = await session.execute(_REFS, {'keys': sorted(set(entity_keys))})
     return {
         r.event_entity_key: MatchRef(
-            r.event_entity_key, r.state, r.summary, r.visibility, r.calendar_event_id
+            r.event_entity_key,
+            r.state,
+            r.summary,
+            r.visibility,
+            r.calendar_event_id,
+            r.match_id,
         )
         for r in rows
     }

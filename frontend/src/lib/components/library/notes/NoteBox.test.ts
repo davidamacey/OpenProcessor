@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import NoteBox from './NoteBox.svelte';
+import { ApiError } from '$lib/api_errors';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
 
@@ -23,12 +24,56 @@ beforeEach(() => {
   toastStore.toasts = [];
 });
 
+describe('NoteBox refusal', () => {
+  const stale = () =>
+    new ApiError(409, '/x', {
+      detail: 'The event changed since you opened it. Reload and try again.',
+    });
+
+  it('offers Reload beside a refusal that says the note changed, and Reload reads again', async () => {
+    const onreload = vi.fn();
+    const { el, area } = render({ onsave: vi.fn().mockRejectedValue(stale()), onreload });
+    type(area, 'New');
+    area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(el.querySelector('[data-testid="note-error"]')!.textContent).toContain(
+      'Reload and try again',
+    );
+    el.querySelector<HTMLButtonElement>('[data-testid="note-reload"]')!.click();
+    expect(onreload).toHaveBeenCalledOnce();
+  });
+
+  it('offers no Reload for another refusal, or when the screen cannot reload', async () => {
+    const other = render({
+      onsave: vi.fn().mockRejectedValue(new ApiError(422, '/x', { detail: 'Too long.' })),
+      onreload: vi.fn(),
+    });
+    type(other.area, 'New');
+    other.area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(other.el.querySelector('[data-testid="note-reload"]')).toBeNull();
+    const none = render({ onsave: vi.fn().mockRejectedValue(stale()) });
+    type(none.area, 'New');
+    none.area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(none.el.querySelector('[data-testid="note-reload"]')).toBeNull();
+  });
+});
+
 describe('NoteBox', () => {
   it('shows the stored note under its label and the help line', () => {
     const { el, area } = render({ help: 'Only you can see this' });
     expect(area.value).toBe('Grandma came');
     expect(el.querySelector('label')!.textContent).toBe('Note');
     expect(el.textContent).toContain('Only you can see this');
+  });
+
+  it('a help line of the caller keeps the line that says when the note saves', () => {
+    const { el } = render({ help: 'Only you can see this' });
+    const help = el.querySelector('[id$="-help"]')!.textContent!;
+    expect(help).toContain('Only you can see this');
+    expect(help).toContain('Saved when you leave the field');
+    expect(help).toContain('Ctrl+Enter');
   });
 
   it('saves the trimmed text when the field is left, and offers Undo', async () => {
@@ -39,6 +84,24 @@ describe('NoteBox', () => {
     expect(onsave).toHaveBeenCalledExactlyOnceWith('Grandma came, and Ana');
     expect(toastStore.toasts[0]!.text).toBe('Note saved');
     expect(toastStore.toasts[0]!.action!.label).toBe('Undo');
+  });
+
+  it('says Saving while the write is on its way and Saved after, until the next keystroke', async () => {
+    let finish: (kept: boolean) => void = () => {};
+    const onsave = vi.fn(() => new Promise<boolean>((r) => (finish = r)));
+    const { el, area } = render({ onsave });
+    const state = () =>
+      el.querySelector('[data-testid="note-state"]')!.textContent!.trim();
+    expect(state()).toBe('');
+    type(area, 'A');
+    area.dispatchEvent(new FocusEvent('blur'));
+    await settle();
+    expect(state()).toBe('Saving');
+    finish(true);
+    await settle();
+    expect(state()).toBe('Saved');
+    type(area, 'AB');
+    expect(state()).toBe('');
   });
 
   it('saves on Ctrl+Enter and writes nothing when the text did not change', async () => {

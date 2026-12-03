@@ -21,11 +21,12 @@ from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from src.domain import phone_words
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
 from src.domain.colours import index_of
+from src.domain.display_names import class_display_name
 from src.domain.library_filter import Quality
 from src.schemas.curation.phone_hints import PhotoHint
 from src.schemas.curation.wire_base import LibraryResponse, LibraryWire, example, sample
@@ -377,6 +378,11 @@ class ObjectCount(LibraryResponse):
 
     class_name: str
     count: int
+
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @property
+    def display_name(self) -> str:
+        return class_display_name(self.class_name)
 
 
 class PhotoText(LibraryResponse):

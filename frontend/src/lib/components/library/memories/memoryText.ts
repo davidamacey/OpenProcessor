@@ -2,9 +2,10 @@
 import { formatDayRange } from '$lib/format/date';
 import { plural } from '$lib/format/plural';
 
-/** "Jun 10, 2026", or "Jun 10 – 14, 2026" for a span, in the person's locale. */
-export function periodText(start: string, end: string): string {
-  return formatDayRange(start, end);
+/** "Jun 10, 2026", or "Jun 10 – 14, 2026" for a span, in the person's locale; without the year
+ *  when the period recurs each year. */
+export function periodText(start: string, end: string, recurring = false): string {
+  return formatDayRange(start, end, undefined, !recurring);
 }
 
 /** The line under a memory's title: when it was and how many photos it holds. */
@@ -12,9 +13,10 @@ function cardDetail(card: {
   period_start: string;
   period_end: string;
   photo_count: number;
+  recurring: boolean;
 }): string {
   // A no-break space keeps "photos" with its number when the line wraps.
-  return `${periodText(card.period_start, card.period_end)}, ${plural(card.photo_count, 'photo').replace(' ', '\u00a0')}`;
+  return `${periodText(card.period_start, card.period_end, card.recurring)}, ${plural(card.photo_count, 'photo').replace(' ', '\u00a0')}`;
 }
 
 /** "1 year ago", "3 years ago" for a featured photo. */
@@ -29,6 +31,7 @@ export function memoryLine(memory: {
   period_start: string;
   period_end: string;
   photo_count: number;
+  recurring: boolean;
 }): string {
   return [memory.subtitle, cardDetail(memory)].filter(Boolean).join(', ');
 }

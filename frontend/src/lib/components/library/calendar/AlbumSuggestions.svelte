@@ -4,6 +4,7 @@
    * dates, the photo count and a cover; "Make album" keeps it, "Not now" dismisses it for good.
    * The list, the counts and the order are the server's; answering a suggestion removes its row.
    */
+  import ShowMore from '$components/library/ShowMore.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -80,7 +81,18 @@
 >
   <div data-testid="album-suggestions">
     {#if status === 'loading'}
-      <div data-testid="suggestions-loading"><Skeleton lines={3} /></div>
+      <ul class="flex flex-col gap-2" data-testid="suggestions-loading">
+        {#each [0, 1, 2] as n (n)}
+          <li
+            class="flex items-center gap-3 rounded-card bg-surface-2 p-3"
+            data-testid="suggestions-loading-row"
+          >
+            <Skeleton block class="size-14 shrink-0" />
+            <Skeleton lines={3} class="min-w-0 flex-1" />
+            <Skeleton block class="h-8 w-28 shrink-0" />
+          </li>
+        {/each}
+      </ul>
     {:else if status === 'failed'}
       <ErrorState
         title="The album suggestions did not load"
@@ -110,7 +122,7 @@
                 />
               {/if}
             </span>
-            <div class="min-w-0 flex-1">
+            <div class="min-w-0 grow basis-48">
               <p class="truncate text-body font-medium text-fg-1" title={a.title}>
                 {a.title}
               </p>
@@ -156,15 +168,16 @@
         {/each}
       </ul>
       {#if cursor}
-        <div class="mt-3 flex justify-center">
-          <Button
-            loading={more}
-            data-testid="suggestions-more"
-            onclick={() => void load(true)}
-          >
-            Show more
-          </Button>
-        </div>
+        <ShowMore
+          shown={albums.length}
+          total={0}
+          capped={false}
+          unknown
+          noun="album suggestions"
+          loading={more}
+          testid="suggestions-more"
+          onmore={() => void load(true)}
+        />
       {/if}
     {/if}
   </div>

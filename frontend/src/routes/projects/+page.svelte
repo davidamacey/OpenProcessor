@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShowMore from '$components/library/ShowMore.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -175,21 +176,15 @@
   <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
     <span class="shrink-0 text-body font-semibold tracking-tight">{appName}</span>
     <span class="grow"></span>
-    {#if home}
-      <a
-        data-sveltekit-preload-data="tap"
-        href={resolve(projectHref('/dashboard', home.slug))}
-        class="inline-flex min-h-6 touch:min-h-11 min-w-0 items-center truncate text-body text-fg-2 hover:text-white"
-        title="Open {home.display_name}"
-        data-testid="projects-back"
-      >
-        Open {home.display_name}
-      </a>
-    {/if}
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 p-4">
-    <PageHeader title="Projects">
+    <PageHeader
+      title="Projects"
+      back={home
+        ? { label: home.display_name, href: projectHref('/dashboard', home.slug) }
+        : undefined}
+    >
       {#snippet actions()}
         <a href={resolve('/projects/combine')} class="btn" data-testid="projects-combine">
           Combine projects…
@@ -410,22 +405,25 @@
         class="mt-2 flex items-center gap-3 text-meta text-fg-3"
         data-testid="projects-pager"
       >
-        <span>Showing {admin.list.length} of {admin.total}</span>
+        {#if admin.hasMore}
+          <ShowMore
+            compact
+            shown={admin.list.length}
+            total={admin.total}
+            capped={false}
+            unknown={false}
+            noun="projects"
+            loading={admin.loading}
+            testid="projects-more"
+            onmore={() => void admin.more()}
+          />
+        {:else}
+          <span>Showing {admin.list.length} of {admin.total}</span>
+        {/if}
         {#if admin.sortCap !== null}
           <span data-testid="projects-sort-cap">
             Ranked among the {admin.sortCap} most recently updated.
           </span>
-        {/if}
-        {#if admin.hasMore}
-          <button
-            type="button"
-            class="btn"
-            disabled={admin.loading}
-            data-testid="projects-more"
-            onclick={() => void admin.more()}
-          >
-            Show more
-          </button>
         {/if}
       </div>
     {/if}

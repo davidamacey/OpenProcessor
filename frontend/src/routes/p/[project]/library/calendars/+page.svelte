@@ -122,6 +122,9 @@
     {#snippet actions()}
       {#if !empty && status === 'ready'}
         {@render connectActs(headerPrimary)}
+      {:else if status === 'loading'}
+        <Skeleton block class="h-9 w-48" />
+        <Skeleton block class="h-9 w-44" />
       {/if}
     {/snippet}
   </PageHeader>
@@ -140,9 +143,21 @@
   {/if}
 
   {#if status === 'loading'}
-    <div data-testid="calendars-loading" class="flex flex-col gap-3">
-      <Skeleton block class="h-20" />
-      <Skeleton block class="h-20" />
+    <div data-testid="calendars-loading">
+      <div
+        class="flex items-center gap-4 rounded-card border border-line bg-surface-1 p-4"
+        data-testid="calendars-loading-account"
+      >
+        <Skeleton block class="size-5 shrink-0" />
+        <Skeleton lines={2} class="min-w-0 flex-1" />
+        <Skeleton block class="h-8 w-28 shrink-0" />
+      </div>
+      <div class="mt-8 flex flex-col gap-3" data-testid="calendars-loading-sections">
+        <Skeleton lines={1} class="w-48" />
+        {#each [0, 1, 2] as n (n)}
+          <Skeleton block class="h-16" />
+        {/each}
+      </div>
     </div>
   {:else if status === 'failed'}
     <ErrorState title="Your calendars did not load" {error} onretry={() => void load()} />

@@ -113,7 +113,7 @@ def test_an_event_opens_with_its_chapters_and_things(stub, page, app_url):
     expect(page.get_by_text('Anna`s birthday')).to_be_visible()
     photos = page.get_by_test_id('event-photos').get_by_test_id('photo-tile')
     expect(photos).to_have_count(data.events[0]['photo_count'], timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('events-back').click()
+    page.get_by_test_id('page-back').click()
     expect(page.get_by_test_id('events-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 

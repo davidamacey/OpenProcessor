@@ -21,7 +21,13 @@
   import type { Event } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
-  import { createCalendarAlbum, getEvent, patchEvent } from '$lib/api_libraryCalendar';
+  import {
+    acceptMatch,
+    createCalendarAlbum,
+    getEvent,
+    patchEvent,
+    rejectMatch,
+  } from '$lib/api_libraryCalendar';
   import { toastStore } from '$stores/toast.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -36,6 +42,8 @@
     eventId: string;
   }
   let { eventId }: Props = $props();
+
+  const back = { label: 'Events and trips', href: libraryHref('/library/events') };
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -88,6 +96,24 @@
     }
   }
 
+  let deciding = $state<'accept' | 'reject' | null>(null);
+
+  /** Answers the suggested match, then reads the event again so the page shows what the server
+   *  now holds: the accepted state, or no match after a reject. */
+  async function decide(matchId: string, accept: boolean): Promise<void> {
+    if (deciding) return;
+    deciding = accept ? 'accept' : 'reject';
+    try {
+      await (accept ? acceptMatch(matchId) : rejectMatch(matchId));
+      event = await getEvent(eventId);
+      toastStore.success(accept ? 'Match accepted' : 'Match rejected');
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      deciding = null;
+    }
+  }
+
   let using = $state(false);
 
   async function useSuggestion(suggestion: string): Promise<void> {
@@ -135,26 +161,29 @@
 </script>
 
 <PageShell data-testid="event-page">
-  <p class="mb-2">
-    <a
-      class="btn-sm btn-ghost touch:min-h-11"
-      href={resolve(libraryHref('/library/events') as '/')}
-      data-testid="events-back"
-    >
-      <Icon name="arrow-left" size={14} />Events and trips
-    </a>
-  </p>
   {#if status === 'loading'}
+    <PageHeader title="Event" titleLoading {back} />
     <div data-testid="event-loading" class="flex flex-col gap-4">
-      <Skeleton lines={2} class="w-1/2" />
-      <Skeleton block class="aspect-[16/7]" />
-      <Skeleton lines={4} />
+      <Skeleton block class="aspect-[3/2] w-full max-w-sm" />
+      <Skeleton lines={1} class="w-32" />
+      <div
+        class="grid grid-cols-2 gap-2 md:grid-cols-4"
+        data-testid="event-loading-photos"
+      >
+        {#each [0, 1, 2, 3] as n (n)}
+          <Skeleton block class="aspect-[4/3]" />
+        {/each}
+      </div>
+      <Skeleton lines={1} class="w-32" />
+      <Skeleton block class="h-24" />
     </div>
   {:else if status === 'failed' || !event}
+    <PageHeader title="Event" {back} />
     <ErrorState title="This event did not load" {error} onretry={() => attempt++} />
   {:else}
     <PageHeader
       title={event.title}
+      {back}
       description={`${formatSpan(event.start_local, event.end_local)}${event.place_label ? `, ${event.place_label}` : ''}`}
     >
       {#snippet meta()}
@@ -201,11 +230,34 @@
             >
               Make an album
             </Button>
+            {#if event.calendar_match.state === 'suggested'}
+              <Button
+                size="sm"
+                class="touch:min-h-11"
+                loading={deciding === 'accept'}
+                disabled={deciding !== null}
+                data-testid="event-match-accept"
+                onclick={() => void decide(event!.calendar_match!.match_id, true)}
+              >
+                Accept
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="touch:min-h-11"
+                loading={deciding === 'reject'}
+                disabled={deciding !== null}
+                data-testid="event-match-reject"
+                onclick={() => void decide(event!.calendar_match!.match_id, false)}
+              >
+                Reject
+              </Button>
+            {/if}
             <a
               class="btn-sm btn-ghost touch:min-h-11"
               href={resolve(libraryHref('/library/calendars') as '/')}
             >
-              Review matches
+              Review matches on Calendars
             </a>
           </p>
         </Card>
@@ -222,7 +274,10 @@
             class="flex flex-wrap items-start justify-between gap-2 rounded-card bg-surface-2 p-3"
             data-testid="note-suggestion"
           >
-            <p class="min-w-0 break-words text-body text-fg-2">{event.note_suggestion}</p>
+            <div class="min-w-0">
+              <p class="text-meta font-medium text-fg-1">From the calendar entry</p>
+              <p class="break-words text-body text-fg-2">{event.note_suggestion}</p>
+            </div>
             <Button
               size="sm"
               class="touch:min-h-11"
@@ -234,7 +289,7 @@
             </Button>
           </div>
         {/if}
-        <NoteBox value={event.note ?? ''} onsave={saveNote} />
+        <NoteBox value={event.note ?? ''} onsave={saveNote} onreload={() => attempt++} />
       </div>
     </Section>
 
