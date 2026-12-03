@@ -108,11 +108,15 @@ LOCATED_TRACKS = (
     'SELECT count(*) AS n_tracks, min(t.min_lon) AS w, min(t.min_lat) AS so, '
     'max(t.max_lon) AS e, max(t.max_lat) AS n FROM media_tracks t '
     'WHERE t.project_id = :project AND t.trashed_at IS NULL '
-    'AND NOT EXISTS (SELECT 1 FROM library_videos v JOIN photo_state s ON s.photo_key = v.photo_key '
-    'WHERE v.video_key = t.video_key AND s.trashed_at IS NOT NULL)'
+    'AND NOT EXISTS (SELECT 1 FROM photo_state s '
+    'JOIN LATERAL (SELECT v.video_key FROM library_videos v WHERE v.photo_key = s.photo_key LIMIT 1) v ON true '
+    'WHERE s.project_id = :project AND s.trashed_at IS NOT NULL AND v.video_key = t.video_key)'
 )
-"""The same visibility as :data:`VISIBLE`, written as an anti-join on the trashed videos only: a video is
-found by its primary key and its state by its own, so the read scans no video table."""
+"""The same visibility as :data:`VISIBLE`, written as an anti-join on the trashed videos only: the library's
+trashed photos (a small share, ``ix_photo_state_trashed``) each probe their video's facts by
+``uq_library_videos_photo``. The LIMIT 1 says the probe is one row to the planner, which does not flatten a
+lateral subquery that has one; without it the join reads the whole of ``library_videos`` in sequence to match
+the trashed ones."""
 
 
 async def located_tracks(

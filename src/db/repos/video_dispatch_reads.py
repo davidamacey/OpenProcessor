@@ -46,21 +46,27 @@ FRESH_SQL = text(
     "AND l.reason IS DISTINCT FROM 'analysis_copy' AND l.photo_key < :before "
     'ORDER BY l.photo_key DESC LIMIT :n'
 )
+_PENDING_VIDEO = (
+    'JOIN LATERAL (SELECT 1 FROM analysis_ledger l WHERE l.photo_key = ps.photo_key '
+    "AND l.kind = 'video_analysis' AND l.state = 'pending' "
+    "AND l.reason IS DISTINCT FROM 'analysis_copy' LIMIT 1) pending ON true "
+)
+"""The video is waiting: its ledger row (the primary key is ``(photo_key, kind)``, so one row; the LIMIT 1 says
+so to the planner, which does not flatten a lateral subquery that has one). Without it the planner prices the
+join by the share of the ledger that is pending, which the statistics get wrong (the kinds and states of the
+ledger go together), and reads every pending row of the kind to sort them; with it the backlog is the videos
+in capture order, each probed in the ledger, and the page stops at its limit."""
 BACKLOG_SQL = text(
-    'SELECT ps.photo_key, p.image_id, p.created_at, ps.taken_local FROM photo_state ps '
-    "JOIN analysis_ledger l ON l.photo_key = ps.photo_key AND l.kind = 'video_analysis' "
-    "AND l.state = 'pending' AND l.reason IS DISTINCT FROM 'analysis_copy' "
-    'JOIN photos p ON p.photo_key = ps.photo_key '
+    'SELECT ps.photo_key, p.image_id, p.created_at, ps.taken_local FROM photo_state ps '  # nosec B608  constant fragments
+    f'{_PENDING_VIDEO}JOIN photos p ON p.photo_key = ps.photo_key '
     "WHERE ps.project_id = :project AND ps.media_kind = 'video' AND ps.trashed_at IS NULL "
     'AND (ps.taken_local < :after_taken '
     'OR (ps.taken_local = :after_taken AND ps.photo_key < :after_key)) '
     'ORDER BY ps.taken_local DESC, ps.photo_key DESC LIMIT :n'
 )
 UNDATED_SQL = text(
-    'SELECT ps.photo_key, p.image_id, p.created_at FROM photo_state ps '
-    "JOIN analysis_ledger l ON l.photo_key = ps.photo_key AND l.kind = 'video_analysis' "
-    "AND l.state = 'pending' AND l.reason IS DISTINCT FROM 'analysis_copy' "
-    'JOIN photos p ON p.photo_key = ps.photo_key '
+    'SELECT ps.photo_key, p.image_id, p.created_at FROM photo_state ps '  # nosec B608  constant fragments
+    f'{_PENDING_VIDEO}JOIN photos p ON p.photo_key = ps.photo_key '
     "WHERE ps.project_id = :project AND ps.media_kind = 'video' AND ps.trashed_at IS NULL "
     'AND ps.taken_local IS NULL AND ps.photo_key < :after_key '
     'ORDER BY ps.photo_key DESC LIMIT :n'

@@ -120,6 +120,13 @@ Index(
     Photo.checked_at.asc().nulls_first(),
     Photo.photo_key,
 )
+# H4 (lane L-HR): the photos whose original the product kept, in key order (see ``schema_0031.indexes``)
+Index(
+    'ix_photos_uploaded',
+    Photo.project_id,
+    Photo.photo_key,
+    postgresql_where=text("starts_with(storage_key, 'store/')"),
+)
 Index(
     'ix_photos_run_tag',
     Photo.project_id,

@@ -34,6 +34,8 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('boun
 
 LARGE = {'photo_state', 'library_videos', 'media_tracks', 'media_track_points'}
 PHOTO_TRASH_INDEX, TRACK_INDEX = 'ix_photo_state_trashed', 'ix_media_tracks_trashed'
+VIDEOS_OF_A_CHUNK = 'videos of a chunk'
+VIDEO_POINTS_OF_A_CHUNK = 'videos of a chunk, the points of their embedded tracks'
 
 
 @pytest.fixture(scope='module')
@@ -64,11 +66,14 @@ def _nodes(plan: dict[str, Any]):
 
 
 def _problems(conn: Any, name: str, indexes: set[str], statement: str, params: Any) -> list[str]:
+    """``indexes`` names what the plan must use; ``a|b`` is either of two (the photo state is found by its
+    primary key or by the project-led key index, which hold the same keys)."""
     plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
     plan = plan if isinstance(plan, list) else json.loads(plan)
     nodes = list(_nodes(plan[0]['Plan']))
     used = {n.get('Index Name') for n in nodes}
-    problems = [f'{name}: the plan does not use {sorted(indexes - used)}'] if indexes - used else []
+    unmet = sorted(i for i in indexes if not any(u in used for u in i.split('|')))
+    problems = [f'{name}: the plan does not use {unmet}'] if unmet else []
     problems += [
         f'{name}: sequential scan of {n["Relation Name"]}'
         for n in nodes
@@ -90,7 +95,10 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
         if statement.lstrip().upper().startswith(('SELECT', 'UPDATE')) and not binds_settings(
             statement
         ):
-            captured.append((label['name'], statement, parameters))
+            name = label['name']
+            if name == VIDEOS_OF_A_CHUNK and 'library_videos' in statement:
+                name = VIDEO_POINTS_OF_A_CHUNK
+            captured.append((name, statement, parameters))
 
     steps: list[tuple[str, set[str], Any]] = []
     event.listen(Engine, 'before_cursor_execute', capture)
@@ -107,7 +115,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
                 ('trash tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=True)),
                 ('restore tracks', {'uq_media_tracks_track_id'}, repo.set_trashed(session, project, [track[1]], trash=False)),
                 ('embedded probe', {'uq_media_tracks_track_id'}, repo.embedded_track_ids(session, project, [track[1]])),
-                ('videos of a chunk', {'pk_photo_state', 'uq_library_videos_photo'}, repo.videos_among(session, project, [video[0]])),
+                (VIDEOS_OF_A_CHUNK, {'pk_photo_state|ix_photo_state_added'}, repo.videos_among(session, project, [video[0]])),
                 ('track by id', {'uq_media_tracks_track_id'}, library_track_reads.track_by_id(session, project, track[1])),
                 ('track span', {'uq_media_tracks_track_id'}, library_metadata.track_span(session, project, track[1])),
                 ('covering track', {'ix_media_tracks_start'}, library_metadata.covering_track_id(session, project, track[2].replace(tzinfo=None))),
@@ -118,7 +126,8 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(world) -
                 label['name'] = name
                 expected[name] = indexes
                 await call
-            steps = [(n, i, None) for n, i, _ in reads]
+            expected[VIDEO_POINTS_OF_A_CHUNK] = {'uq_library_videos_photo'}
+            steps = [(n, i, None) for n, i in expected.items()]
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)
 

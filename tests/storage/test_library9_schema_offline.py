@@ -329,6 +329,10 @@ def test_the_key_statements_are_written_as_the_interface_gives_them() -> None:
         ),
         'CREATE INDEX ix_photos_checked ON photos (project_id, checked_at NULLS FIRST, photo_key);',
         (
+            'CREATE INDEX ix_photos_uploaded ON photos (project_id, photo_key) '
+            "WHERE starts_with(storage_key, 'store/');"
+        ),
+        (
             'CREATE UNIQUE INDEX uq_library_health_findings_target ON library_health_findings '
             "(project_id, kind, coalesce(photo_key, 0), coalesce(path, ''));"
         ),

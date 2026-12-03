@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import text
 
@@ -60,23 +60,42 @@ EDIT_KEYS_SQL = text(
     "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND c.software IS NOT NULL "
     'ORDER BY s.photo_key DESC LIMIT :lim'
 )
+CANDIDATES_PER_PHOTO: Final = 500
+"""The most photos looked at in the window of one photo: a window of two seconds holds a handful, and 500 is a
+burst of one scene (or a batch stamped with one time), not the copies of a photo. The bound is also what keeps
+the planner to a probe of the window of each named photo (see the note below :data:`CANDIDATES_SQL`)."""
 CANDIDATES_SQL = text(
-    'SELECT p.photo_key, o.photo_key AS other_key, pc.software, oc.software AS other_software, '
-    'pc.camera_model '
+    'WITH named AS MATERIALIZED (SELECT p.photo_key, '
+    'p.taken_local - make_interval(secs => :window) AS window_from, '
+    'p.taken_local + make_interval(secs => :window) AS window_to, '
+    'pc.camera_make, pc.camera_model, pc.camera_serial, pc.software '
     'FROM photo_state p JOIN photo_capture pc ON pc.photo_key = p.photo_key '
-    'JOIN LATERAL (SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
-    'AND s.taken_local >= p.taken_local - make_interval(secs => :window) '
-    'AND s.taken_local <= p.taken_local + make_interval(secs => :window) '
-    "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND s.photo_key <> p.photo_key) o ON true "
-    'JOIN photo_capture oc ON oc.photo_key = o.photo_key '
     'WHERE p.photo_key = ANY(:keys) AND p.project_id = :project AND p.trashed_at IS NULL '
     "AND p.media_kind = 'photo' "
-    'AND p.taken_local IS NOT NULL AND pc.camera_make IS NOT NULL AND pc.camera_model IS NOT NULL '
-    'AND oc.camera_make = pc.camera_make AND oc.camera_model = pc.camera_model '
-    'AND (pc.camera_serial IS NULL OR oc.camera_serial IS NULL OR pc.camera_serial = oc.camera_serial) '
-    'AND oc.software IS DISTINCT FROM pc.software '
-    'ORDER BY p.photo_key, o.photo_key'
+    'AND p.taken_local IS NOT NULL AND pc.camera_make IS NOT NULL AND pc.camera_model IS NOT NULL) '
+    'SELECT n.photo_key, o.photo_key AS other_key, n.software, oc.software AS other_software, '
+    'n.camera_model '
+    'FROM named n JOIN LATERAL (SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+    'AND s.taken_local >= n.window_from AND s.taken_local <= n.window_to '
+    "AND s.trashed_at IS NULL AND s.media_kind = 'photo' AND s.photo_key <> n.photo_key "
+    'ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT :per_photo) o ON true '
+    'JOIN photo_capture oc ON oc.photo_key = o.photo_key '
+    'WHERE oc.camera_make = n.camera_make AND oc.camera_model = n.camera_model '
+    'AND (n.camera_serial IS NULL OR oc.camera_serial IS NULL OR n.camera_serial = oc.camera_serial) '
+    'AND oc.software IS DISTINCT FROM n.software '
+    'ORDER BY n.photo_key, o.photo_key'
 )
+# Two things keep the window from being an index range of ix_photo_state_taken, and both are met here.
+# 1. The planner may use a qual as an index condition under row-level security only if it is leakproof
+#    (https://www.postgresql.org/docs/18/ddl-rowsecurity.html), and ``timestamp - interval`` and
+#    ``make_interval`` are not (pg_proc.proleakproof), though ``timestamp >= timestamp`` is. The bounds are
+#    therefore computed once per named photo in a MATERIALIZED CTE (not flattened into the lateral
+#    subquery, https://www.postgresql.org/docs/18/queries-with.html) and the window is two plain comparisons.
+# 2. A range against two bounds taken from the outer row is priced by PostgreSQL at a fixed share of the
+#    table (0.5 percent) however narrow it is, so a join of the two sides looks cheaper than a probe per
+#    photo. A lateral subquery with a LIMIT is not flattened into the join
+#    (https://www.postgresql.org/docs/18/sql-select.html, LATERAL), so the planner has only the probe of
+#    ``ix_photo_state_taken`` per named photo, with ``photo_capture`` by primary key afterwards.
 
 
 async def edit_keys_page(
@@ -96,10 +115,16 @@ async def candidate_pairs(
 ) -> list[CandidatePair]:
     """The pairs of each named photo (not trashed, with a capture time and a camera) with every photo
     not trashed whose capture time is within :data:`WINDOW_SECONDS`, the same camera make and model (and
-    serial when both have one) and another software tag (one side may have none)."""
+    serial when both have one) and another software tag (one side may have none), among the first
+    :data:`CANDIDATES_PER_PHOTO` photos of each window."""
     found = await session.execute(
         CANDIDATES_SQL,
-        {'project': project_id, 'keys': list(photo_keys), 'window': WINDOW_SECONDS},
+        {
+            'project': project_id,
+            'keys': list(photo_keys),
+            'window': WINDOW_SECONDS,
+            'per_photo': CANDIDATES_PER_PHOTO,
+        },
     )
     return [CandidatePair(r[0], r[1], r[2], r[3], r[4]) for r in found]
 

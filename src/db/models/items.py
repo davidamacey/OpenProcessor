@@ -268,7 +268,7 @@ class Face(Base):
         fk_index('faces', 'person_item_key', partial=True),
         # the cascade of a deleted video frame (chapter 14): its faces are found by this key
         fk_index('faces', 'video_frame_key', partial=True),
-        # V4: the faces of a video's track
+        # V4: the highest track number among a video's faces (``video_frames._TRACK_BASE``)
         Index(
             'ix_faces_video_track',
             'photo_key',

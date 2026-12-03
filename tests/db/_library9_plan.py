@@ -67,7 +67,7 @@ PARTIAL_INDEXES = {
     'ix_library_health_open', 'ix_library_health_closed', 'ix_library_videos_size',
     'ix_library_health_findings_photo_key', 'ix_library_health_findings_job_id',
     'ix_library_import_items_photo_key', 'ix_library_import_items_entity_key',
-    'ix_library_import_items_op',
+    'ix_library_import_items_op', 'ix_photos_uploaded',
 }  # fmt: skip
 PLAIN_INDEXES = {
     'ix_photo_signals_colours', 'ix_photos_storage_key_c', 'ix_photos_checked', 'ix_photos_added_xid',
