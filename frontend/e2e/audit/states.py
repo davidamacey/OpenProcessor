@@ -270,6 +270,7 @@ def _viewer_views() -> list[View]:
     data = load('library.stub_data')
     viewer = load('library.viewer_stub')
     photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
+    first_photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 0)}'
     image = '[data-testid=viewer-image]'
 
     def full(stub: Any) -> None:
@@ -468,6 +469,12 @@ def _viewer_views() -> list[View]:
                 State('loading', held(fail=False), '[data-testid=viewer-loading]'),
                 State('failed', held(fail=True), '[data-testid=error-state]'),
             ),
+        ),
+        # The first photo has no Previous: the arrow is off, and the viewer must still draw whole.
+        View(
+            'library-photo-first',
+            first_photo,
+            (State('full', full, '[data-testid=viewer-previous][aria-disabled=true]'),),
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
         View(
