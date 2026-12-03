@@ -30,6 +30,7 @@ WARNING_WORDS: Final[dict[str, str]] = {
     'caption_moved': 'A caption moved so that it does not cover a face.',
     'caption_dropped': 'A caption was left out: both places for it would cover a face.',
     'text_shortened': 'A text was shortened to fit its box.',
+    'marks_hidden': 'Some days have more holidays or birthdays than their box holds: the rest are left out.',
     'month_without_photo': 'This month has no photo: choose one for it.',
 }
 
@@ -95,6 +96,14 @@ NO_HOLIDAY_COUNTRY: Final = (
 def birthday_text(name: str) -> str:
     """The text of a person's birthday in a day of a printed calendar."""
     return f"{name}'s birthday"
+
+
+def birthday_shorter(name: str) -> tuple[str, ...]:
+    """Shorter forms of ``birthday_text(name)`` for a narrow day cell: the first name with "'s birthday", then
+    the first name alone (the forms that equal the full text are left out)."""
+    first = name.split(maxsplit=1)[0] if name.split() else name
+    forms = (birthday_text(first), first)
+    return tuple(f for f in forms if f != birthday_text(name))
 
 
 def calendar_period_words(year: int, start_month: int) -> str:

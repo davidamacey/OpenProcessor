@@ -53,6 +53,8 @@ class DayMark:
 
     day: dt.date
     text: str
+    shorter: tuple[str, ...] = ()
+    """Shorter forms of ``text``, longest first, for a day cell too narrow for it."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,7 @@ async def _birthdays(
         DayMark(
             dt.date(year, month, kept_day(year, month, row.day)),
             print_words.birthday_text(row.name),
+            print_words.birthday_shorter(row.name),
         )
         for year, month in months
         for row in rows
