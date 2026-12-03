@@ -33,6 +33,10 @@ class JobKind:
     kind never calls the API over HTTP). The key acts as the person who started the job, is limited to
     the job's project and is revoked when the run ends (``src.tasks.runtime.job_keys``). Only a
     project kind may have one.
+
+    ``writes_store``: the run writes files under the durable store (``store/projects/<n>/derived/...``). Every
+    service that consumes the kind's queue must mount ``/data/store`` read-write, or the run fails with
+    ``Errno 30``; ``tests/compose/test_store_write_policy.py`` checks it against the compose file.
     """
 
     name: str
@@ -51,6 +55,7 @@ class JobKind:
     gpu_affinity: GpuAffinity = 'none'
     maintenance: bool = False
     api_scopes: tuple[str, ...] = ()
+    writes_store: bool = False
 
     def __post_init__(self) -> None:
         if self.queue not in TaskQueues.ALL:

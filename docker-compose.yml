@@ -1551,7 +1551,11 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - openprocessor-state:/var/lib/openprocessor
-      - openprocessor-store:/data/store:ro
+      # Read-write: the zip export and the print export write their files, and the print sweep deletes them,
+      # under store/projects/<n>/derived/exports. A subpath cannot narrow it (the <n> folders appear with the
+      # projects, and a subpath must exist when the container starts); the code writes only the derived
+      # kinds (src/domain/storage_keys.py is_store_writable) and never an original.
+      - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data

@@ -57,6 +57,7 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=9 * HOUR + 900,
         max_queue_wait_s=HOUR,
         exclusive_group='backup',
+        writes_store=True,
     ),
     # Undo hands the kept database to the executor; discard drops it: statements, not hours.
     JobKind(

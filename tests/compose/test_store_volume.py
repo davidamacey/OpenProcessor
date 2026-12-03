@@ -43,7 +43,9 @@ PYTHON_SERVICES = (
 # The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
 # and the prepared video versions (kind `video`) of the two media workers (the analysis worker keeps the stills
 # of a video's faces and poster under the same kind), and the files a restore puts back
-# (`restic restore --overwrite never`, only keys the store lacks) by the backup worker.
+# (`restic restore --overwrite never`, only keys the store lacks) by the backup worker, and the library worker's
+# exports (the zip and the print export write them, the print sweep deletes them;
+# tests/compose/test_store_write_policy.py derives the writing job kinds from the code).
 STORE_WRITERS = (
     'api-py',
     'curation-trainer',
@@ -51,6 +53,7 @@ STORE_WRITERS = (
     'media-transcode-worker',
     'backup-worker',
     'media-analyse-worker',
+    'library-worker',
 )
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
