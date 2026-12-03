@@ -1,0 +1,163 @@
+"""``0040_installed_catchup`` brings an install that applied 0039 before three in-place edits to a fresh head.
+
+The installed state is made from a fresh head by taking away what the edits added after the install had run
+the revisions (measured on the first install, at ``0039_phone_sync``): the whole of ``0038_sharing`` (its own
+downgrade), the moment search's two word indexes and two key readers of ``0037``, and the
+``double precision`` of ``membership_state.position`` (back to ``numeric``). Upgraded to head, the catalogue
+then equals a fresh head's: tables, columns with types, indexes, constraints, functions, triggers, policies
+and grants.
+"""
+
+from __future__ import annotations
+
+import decimal
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
+
+from scripts.db import migrate
+from src.db.migrations.schema_0037 import moment_search
+from src.db.migrations.schema_0038 import apply as sharing
+from src.services.curation.list_cursor import encode_cursor, encode_value
+
+
+if TYPE_CHECKING:
+    from fixtures.postgres import PgDatabase
+
+pytestmark = pytest.mark.db
+
+INSTALLED = '0039_phone_sync'
+HEAD = '0040_installed_catchup'
+_SCHEMAS = "('public', 'vec', 'txt')"
+
+# Each query returns rows that name an object by schema and name, never by oid, so two databases compare.
+CATALOGUE: dict[str, str] = {
+    'relations': f"""
+SELECT n.nspname, c.relname, c.relkind::text, c.relrowsecurity, c.relforcerowsecurity,
+       c.relowner::regrole::text,
+       ARRAY(SELECT a::text FROM unnest(coalesce(c.relacl, '{{}}'::aclitem[])) a ORDER BY 1)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname IN {_SCHEMAS} AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')""",
+    'columns': f"""
+SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
+       pg_get_expr(d.adbin, d.adrelid), a.attidentity::text, a.attgenerated::text,
+       row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum),
+       ARRAY(SELECT x::text FROM unnest(coalesce(a.attacl, '{{}}'::aclitem[])) x ORDER BY 1)
+  FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+ WHERE n.nspname IN {_SCHEMAS} AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+   AND a.attnum > 0 AND NOT a.attisdropped""",
+    'indexes': f"""
+SELECT n.nspname, ic.relname, pg_get_indexdef(i.indexrelid), i.indisvalid, i.indisready
+  FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
+  JOIN pg_namespace n ON n.oid = ic.relnamespace
+ WHERE n.nspname IN {_SCHEMAS}""",
+    'constraints': f"""
+SELECT n.nspname, c.relname, k.conname, k.contype::text, pg_get_constraintdef(k.oid), k.convalidated
+  FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname IN {_SCHEMAS}""",
+    'functions': f"""
+SELECT n.nspname, p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
+       CASE WHEN p.prokind IN ('a', 'w') THEN p.prokind::text ELSE pg_get_functiondef(p.oid) END,
+       p.proowner::regrole::text,
+       ARRAY(SELECT a::text FROM unnest(coalesce(p.proacl, '{{}}'::aclitem[])) a ORDER BY 1)
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname IN {_SCHEMAS}""",
+    'triggers': f"""
+SELECT n.nspname, c.relname, t.tgname, pg_get_triggerdef(t.oid), t.tgenabled::text
+  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname IN {_SCHEMAS} AND NOT t.tgisinternal""",
+    'policies': f"""
+SELECT schemaname, tablename, policyname, permissive, roles::text[], cmd, qual, with_check
+  FROM pg_policies WHERE schemaname IN {_SCHEMAS}""",
+}
+
+
+def _hashable(row: tuple[Any, ...]) -> tuple[Any, ...]:
+    return tuple(tuple(v) if isinstance(v, list) else v for v in row)
+
+
+def catalogue(pg: PgDatabase) -> dict[str, list[tuple[Any, ...]]]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return {
+            kind: sorted((_hashable(r) for r in conn.execute(query).fetchall()), key=repr)
+            for kind, query in CATALOGUE.items()
+        }
+
+
+def _make_installed(pg: PgDatabase) -> None:
+    """A fresh head back to what the first install held at ``0039_phone_sync``."""
+    engine = pg.engine('owner')
+    with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        sharing.downgrade_all()
+        op.execute(moment_search.DROP_STATEMENT)
+        for statement in moment_search.INDEXES:
+            op.execute(f'DROP INDEX {statement.split()[2]}')
+        op.execute(
+            'ALTER TABLE membership_state ALTER COLUMN position TYPE numeric USING position::numeric'
+        )
+        op.execute(f"UPDATE alembic_version SET version_num = '{INSTALLED}'")
+    engine.dispose()
+
+
+def _position_value(pg: PgDatabase) -> object:
+    """``position`` as the driver reads it from a row of the table's own type (no seed row needed)."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT m.position FROM jsonb_populate_record(NULL::membership_state, '
+            '\'{"position": 1.5}\') AS m'
+        ).fetchone()
+    assert row is not None
+    return row[0]
+
+
+def _album_cursor(position: object) -> str:
+    """The cursor the album page's ``position`` sort writes (``library_filter``: ``m.position``, double)."""
+    return encode_cursor('position', [encode_value('double', position), 7])
+
+
+def test_the_catchup_brings_an_installed_database_to_the_fresh_head(
+    pg: PgDatabase, pg_own: PgDatabase
+) -> None:
+    fresh = catalogue(pg)
+    _make_installed(pg_own)
+    installed = catalogue(pg_own)
+    assert installed != fresh  # the simulation took something away
+    with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
+        assert conn.execute("SELECT to_regclass('public.album_shares')").fetchone() == (None,)
+    assert isinstance(_position_value(pg_own), decimal.Decimal)
+    with pytest.raises(TypeError, match='Decimal'):
+        _album_cursor(_position_value(pg_own))  # the 500 of an album's second page
+
+    migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
+
+    assert migrate.current(pg_own.settings) == HEAD
+    caught_up = catalogue(pg_own)
+    for kind in CATALOGUE:
+        missing = sorted(set(fresh[kind]) - set(caught_up[kind]), key=repr)
+        extra = sorted(set(caught_up[kind]) - set(fresh[kind]), key=repr)
+        assert (missing, extra) == ([], []), kind
+    migrate.check(pg_own.settings)
+
+
+def test_the_album_keyset_reads_a_float_position_from_a_migrated_database(pg: PgDatabase) -> None:
+    """The column is ``double precision`` by design: the encoder takes JSON scalars and is not taught Decimal."""
+    position = _position_value(pg)
+    assert type(position) is float
+    assert _album_cursor(position)
+
+
+def test_the_catchup_changes_nothing_on_a_fresh_head(pg: PgDatabase) -> None:
+    before = catalogue(pg)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(f"UPDATE alembic_version SET version_num = '{INSTALLED}'")
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert migrate.current(pg.settings) == HEAD
+    assert catalogue(pg) == before
