@@ -48,7 +48,7 @@
         <Icon name={kind === 'video' ? 'video' : 'track'} size={18} />
         <span class="min-w-0 flex-1">
           <span class="block truncate text-body text-fg-1">{r.file_name}</span>
-          <span class="block truncate text-meta text-fg-2">{detail(r)}</span>
+          <span class="block text-meta break-words text-fg-2">{detail(r)}</span>
         </span>
         <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="days-left">
           {plural(r.days_left, 'day')} left
