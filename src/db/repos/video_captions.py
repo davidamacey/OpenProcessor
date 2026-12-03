@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ARRAY, BigInteger, bindparam, delete, insert, text, update
 
 from src.db.models.library_video import VideoCaption, VideoCaptionText
+from src.domain.storage_keys import make_key
 
 
 if TYPE_CHECKING:
@@ -94,7 +95,7 @@ async def write_track(
                 source=source,
                 language=language,
                 label=label,
-                vtt_key=vtt_key,
+                vtt_key=make_key(*vtt_key.split('/')),
                 cue_count=len(cues),
             )
             .returning(VideoCaption.caption_key)
@@ -105,7 +106,7 @@ async def write_track(
         await session.execute(
             update(VideoCaption)
             .where(VideoCaption.caption_key == key)
-            .values(label=label, vtt_key=vtt_key, cue_count=len(cues))
+            .values(label=label, vtt_key=make_key(*vtt_key.split('/')), cue_count=len(cues))
         )
         await session.execute(delete(VideoCaptionText).where(VideoCaptionText.caption_key == key))
     rows = [
