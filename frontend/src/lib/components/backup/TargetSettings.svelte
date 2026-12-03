@@ -26,18 +26,55 @@
     | 'verify_every_days';
   type FlagKey = 'enabled' | IncludeKey;
 
-  const NUMBERS: { key: NumberKey; id: string; label: string; help?: string }[] = [
+  const NUMBERS: {
+    key: NumberKey;
+    id: string;
+    label: string;
+    unit: string;
+    help: string;
+  }[] = [
     {
       key: 'schedule_hour',
       id: 'hour',
       label: 'Hour the backup starts',
-      help: 'A whole hour of the day, in the time zone above.',
+      unit: ':00',
+      help: 'The hour of the day a backup starts, from 0 to 23, in the time zone above.',
     },
-    { key: 'every_hours', id: 'every-hours', label: 'Back up at least every (hours)' },
-    { key: 'keep_daily', id: 'keep-daily', label: 'Daily copies to keep' },
-    { key: 'keep_weekly', id: 'keep-weekly', label: 'Weekly copies to keep' },
-    { key: 'keep_monthly', id: 'keep-monthly', label: 'Monthly copies to keep' },
-    { key: 'verify_every_days', id: 'verify-days', label: 'Check a copy every (days)' },
+    {
+      key: 'every_hours',
+      id: 'every-hours',
+      label: 'Back up at least every',
+      unit: 'hours',
+      help: 'A new backup starts once this long has passed since the last one.',
+    },
+    {
+      key: 'keep_daily',
+      id: 'keep-daily',
+      label: 'Daily copies to keep',
+      unit: 'copies',
+      help: 'How many daily copies are kept before the oldest is removed.',
+    },
+    {
+      key: 'keep_weekly',
+      id: 'keep-weekly',
+      label: 'Weekly copies to keep',
+      unit: 'copies',
+      help: 'How many weekly copies are kept before the oldest is removed.',
+    },
+    {
+      key: 'keep_monthly',
+      id: 'keep-monthly',
+      label: 'Monthly copies to keep',
+      unit: 'copies',
+      help: 'How many monthly copies are kept before the oldest is removed.',
+    },
+    {
+      key: 'verify_every_days',
+      id: 'verify-days',
+      label: 'Check a copy every',
+      unit: 'days',
+      help: 'How often a stored copy is restored on a scratch server and checked.',
+    },
   ];
   function served(t: BackupTarget): {
     numbers: Record<NumberKey, number>;
@@ -75,6 +112,7 @@
     };
   }
 
+  const uid = $props.id();
   let draft = $state(fresh());
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -130,13 +168,20 @@
 </script>
 
 <div class="flex flex-col gap-4" data-testid="target-settings">
-  <label class="flex items-center gap-2 text-body text-fg-1 touch:min-h-11">
+  <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
     <input
       type="checkbox"
+      class="mt-1"
       data-testid="settings-enabled"
+      aria-describedby="{uid}-enabled"
       bind:checked={draft.flags.enabled}
     />
-    Back up on schedule
+    <span>
+      <span class="block">Back up on schedule</span>
+      <span class="block text-caption text-fg-3" id="{uid}-enabled" data-help>
+        Turn off to stop scheduled backups. Back up now still works.
+      </span>
+    </span>
   </label>
 
   <label class="block text-body">
@@ -147,6 +192,7 @@
       list="backup-time-zones-{target.target_id}"
       autocomplete="off"
       data-testid="settings-time-zone"
+      aria-describedby="{uid}-zone"
       bind:value={draft.zone}
     />
     <datalist id="backup-time-zones-{target.target_id}">
@@ -154,6 +200,9 @@
         <option value={zone}></option>
       {/each}
     </datalist>
+    <span class="mt-1 block text-caption text-fg-3" id="{uid}-zone" data-help>
+      The start hour below is read in this time zone.
+    </span>
     {#if zoneError}
       <span class="mt-1 block text-caption text-danger-text" role="alert">
         {zoneError}
@@ -165,16 +214,20 @@
     {#each NUMBERS as field (field.key)}
       <label class="block text-body">
         <span class="mb-1 block text-meta text-fg-2">{field.label}</span>
-        <input
-          class="input w-full tabular-nums touch:min-h-11"
-          type="number"
-          inputmode="numeric"
-          data-testid="settings-{field.id}"
-          bind:value={draft.numbers[field.key]}
-        />
-        {#if field.help}
-          <span class="mt-1 block text-caption text-fg-3">{field.help}</span>
-        {/if}
+        <span class="flex items-center gap-2">
+          <input
+            class="input w-28 tabular-nums touch:min-h-11"
+            type="number"
+            inputmode="numeric"
+            data-testid="settings-{field.id}"
+            aria-describedby="{uid}-{field.id}"
+            bind:value={draft.numbers[field.key]}
+          />
+          <span class="text-body text-fg-2">{field.unit}</span>
+        </span>
+        <span class="mt-1 block text-caption text-fg-3" id="{uid}-{field.id}" data-help>
+          {field.help}
+        </span>
         {#if numberErrors[field.key]}
           <span class="mt-1 block text-caption text-danger-text" role="alert">
             {numberErrors[field.key]}
@@ -187,13 +240,20 @@
   <fieldset class="flex flex-col gap-1">
     <legend class="mb-1 text-meta text-fg-2">What is copied</legend>
     {#each INCLUDES as field (field.key)}
-      <label class="flex items-center gap-2 text-body text-fg-1 touch:min-h-11">
+      <label class="flex items-start gap-2 text-body text-fg-1 touch:min-h-11">
         <input
           type="checkbox"
+          class="mt-1"
           data-testid="settings-{field.id}"
+          aria-describedby="{uid}-{field.id}"
           bind:checked={draft.flags[field.key]}
         />
-        {field.label}
+        <span>
+          <span class="block">{field.label}</span>
+          <span class="block text-caption text-fg-3" id="{uid}-{field.id}" data-help>
+            {field.help}
+          </span>
+        </span>
       </label>
     {/each}
   </fieldset>
