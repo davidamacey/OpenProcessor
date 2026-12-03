@@ -30,6 +30,7 @@ describe('PageHeader', () => {
     expect(h1.className).toContain('text-h1');
     expect(el.textContent).toContain('Audit and duplicates');
     expect(el.querySelector('p')!.className).toContain('max-w-prose');
+    expect(el.querySelector('p')!.className).toContain('text-pretty');
     expect(el.querySelector('button')!.textContent).toBe('Run');
   });
 
