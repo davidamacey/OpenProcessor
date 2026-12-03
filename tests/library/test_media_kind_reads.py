@@ -274,6 +274,13 @@ _put(
     'ADDED_DAYS_SQL',
 )
 
+_put(
+    _repo('library_storage_use'),
+    'both',
+    'L-ST: the storage bars count the originals of photos and videos apart, by the media kind itself',
+    'ORIGINALS_SQL',
+)
+
 _VIDEO_OF_PHOTO = (
     'L-VI1b: a video is its photo row; this read takes its trash and kind from the state row'
 )

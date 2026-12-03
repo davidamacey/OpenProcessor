@@ -70658,6 +70658,164 @@
         "title": "StatisticsDay",
         "type": "object"
       },
+      "StorageBar": {
+        "additionalProperties": false,
+        "description": "The bytes one kind of file takes on one root.",
+        "examples": [
+          {
+            "kind": "videos",
+            "label": "Videos",
+            "share": 0.31,
+            "size_bytes": 48200000000,
+            "size_words": "48.2 GB"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "photos",
+              "videos",
+              "live_clips",
+              "thumbnails",
+              "storyboards",
+              "prepared_videos",
+              "renders",
+              "exports"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served name of the kind.",
+            "title": "Label",
+            "type": "string"
+          },
+          "share": {
+            "description": "Of the root's used bytes.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "size_words": {
+            "description": "`size_bytes` as served words, e.g. `48.2 GB`.",
+            "title": "Size Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "size_bytes",
+          "size_words",
+          "share"
+        ],
+        "title": "StorageBar",
+        "type": "object"
+      },
+      "StorageRoot": {
+        "additionalProperties": false,
+        "description": "One place files live (a folder of this server or a bucket) and what is on it.",
+        "examples": [
+          {
+            "bars": [
+              {
+                "kind": "videos",
+                "label": "Videos",
+                "share": 0.31,
+                "size_bytes": 48200000000,
+                "size_words": "48.2 GB"
+              }
+            ],
+            "free_bytes": 840000000000,
+            "free_words": "840 GB free",
+            "kind": "local",
+            "kind_words": "A folder on this server",
+            "label": "/mnt/photos",
+            "root_id": "store",
+            "used_bytes": 155000000000,
+            "used_words": "155 GB"
+          }
+        ],
+        "properties": {
+          "bars": {
+            "description": "Largest first.",
+            "items": {
+              "$ref": "#/components/schemas/StorageBar"
+            },
+            "maxItems": 16,
+            "title": "Bars",
+            "type": "array"
+          },
+          "free_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a bucket, and for a session that may not see host space.",
+            "title": "Free Bytes"
+          },
+          "free_words": {
+            "description": "The served sentence: the free space or why it is not shown.",
+            "title": "Free Words",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "local",
+              "bucket"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "kind_words": {
+            "description": "The served words for `kind`.",
+            "title": "Kind Words",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "root_id": {
+            "description": "A stable name of the root within this library.",
+            "title": "Root Id",
+            "type": "string"
+          },
+          "used_bytes": {
+            "minimum": 0.0,
+            "title": "Used Bytes",
+            "type": "integer"
+          },
+          "used_words": {
+            "title": "Used Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "label",
+          "kind",
+          "kind_words",
+          "bars",
+          "used_bytes",
+          "used_words",
+          "free_bytes",
+          "free_words"
+        ],
+        "title": "StorageRoot",
+        "type": "object"
+      },
       "StorageTree": {
         "additionalProperties": false,
         "description": "``GET {L}/storage_tree``: the readable tree of hard links to uploaded originals.",
@@ -70731,6 +70889,71 @@
           "sentence"
         ],
         "title": "StorageTree",
+        "type": "object"
+      },
+      "StorageUse": {
+        "additionalProperties": false,
+        "description": "``GET {L}/storage``.",
+        "examples": [
+          {
+            "note": "",
+            "roots": [
+              {
+                "bars": [
+                  {
+                    "kind": "videos",
+                    "label": "Videos",
+                    "share": 0.31,
+                    "size_bytes": 48200000000,
+                    "size_words": "48.2 GB"
+                  }
+                ],
+                "free_bytes": 840000000000,
+                "free_words": "840 GB free",
+                "kind": "local",
+                "kind_words": "A folder on this server",
+                "label": "/mnt/photos",
+                "root_id": "store",
+                "used_bytes": 155000000000,
+                "used_words": "155 GB"
+              }
+            ],
+            "snapshot_at": "2026-12-01T03:10:00Z"
+          }
+        ],
+        "properties": {
+          "note": {
+            "description": "The served sentence when there is no snapshot yet; else empty.",
+            "title": "Note",
+            "type": "string"
+          },
+          "roots": {
+            "items": {
+              "$ref": "#/components/schemas/StorageRoot"
+            },
+            "maxItems": 20,
+            "title": "Roots",
+            "type": "array"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UTC time the snapshot was taken; null before one.",
+            "title": "Snapshot At"
+          }
+        },
+        "required": [
+          "roots",
+          "snapshot_at",
+          "note"
+        ],
+        "title": "StorageUse",
         "type": "object"
       },
       "StrategyEntry": {
@@ -120263,6 +120486,50 @@
           }
         },
         "summary": "Refresh Library Statistics",
+        "tags": [
+          "Curation",
+          "Library running"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/storage": {
+      "get": {
+        "description": "The bars of the last snapshot with its time, or no bars and the served \"not counted yet\" note.",
+        "operationId": "get_library_storage_curation_projects__project__library_storage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Storage",
         "tags": [
           "Curation",
           "Library running"

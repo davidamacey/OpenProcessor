@@ -6,7 +6,7 @@ there is no second count of them; a video is a photo row, so the shown videos ar
 the videos, the photos with a motion file (live photos) and with a raw file
 (raw pairs), the bytes of the originals the product kept and of those read from watched folders (every stored
 photo, the trash included: the bytes are on disk; the videos' bytes are counted apart), and the photos added per day of the last 365 days (days
-with none are left out). It writes one ``library_statistics`` row.
+with none are left out). It also measures the storage bars (``storage_use``). It writes one ``library_statistics`` row.
 
 ``GET {L}/statistics`` reads that row by its primary key and never counts; before the first run every
 figure is 0 and ``computed_at`` is null. ``POST {L}/statistics/refresh`` starts the job, or answers the job
@@ -27,7 +27,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import LibraryStatistics, StatisticsDay
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
-from src.services.library import settings
+from src.services.library import settings, storage_use
 
 
 if TYPE_CHECKING:
@@ -78,11 +78,23 @@ async def compute(
 
 
 async def run_statistics_job(ctx: JobContext) -> dict[str, Any]:
-    """``library_statistics``: count and replace the library's snapshot."""
-    async with bound_job_project(ctx) as project, ctx.session() as session:
-        body = await compute(session, project)
-        await repo.write_snapshot(session, project, body)
+    """``library_statistics``: count and replace the library's snapshot.
+
+    The walk of the store (``storage_use``) runs on the blocking pool between two sessions, so no session is
+    held while it reads a disk or a bucket."""
+    async with bound_job_project(ctx) as project:
+        async with ctx.session() as session:
+            body = await compute(session, project)
+            inputs = await storage_use.read_inputs(session, project)
+        body['storage'] = await storage_use.measure_in_thread(inputs)
+        async with ctx.session() as session:
+            await repo.write_snapshot(session, project, body)
     return {'n_photos': body['n_photos'], 'n_videos': body['n_videos']}
+
+
+def figures_of(body: dict[str, Any]) -> dict[str, Any]:
+    """The snapshot's counts and sums: every part of the body but the storage bars (``GET {L}/storage``)."""
+    return {key: value for key, value in body.items() if key != 'storage'}
 
 
 async def get_statistics(session: AsyncSession, project: uuid.UUID) -> LibraryStatistics:
@@ -104,7 +116,8 @@ async def get_statistics(session: AsyncSession, project: uuid.UUID) -> LibrarySt
             sentence=NOT_YET,
         )
     computed = snapshot.computed_at.astimezone(dt.UTC)
-    body = {**snapshot.body, 'days': [StatisticsDay(**d) for d in snapshot.body['days']]}
+    figures = figures_of(snapshot.body)
+    body = {**figures, 'days': [StatisticsDay(**d) for d in figures['days']]}
     return LibraryStatistics(
         computed_at=computed.isoformat().replace('+00:00', 'Z'),
         sentence=COMPUTED.format(day=computed.date().isoformat()),

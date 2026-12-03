@@ -693,3 +693,26 @@ def test_v26_a_videos_analysis_and_the_videos_of_a_selection_are_read_by_key(wor
     assert_plan(conn, one, sql, 'photos', 'uq_photos_image_id')
     assert_plan(conn, one, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, _own(reads.VIDEOS_AMONG_SQL), 'photos', 'pk_photos')
+
+
+def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_project_indexes(
+    world,
+) -> None:
+    """L-ST: the bytes of a library's originals by place and kind, two grouped reads of the project's own
+    rows (the photos by their project index, the Live clips by ``ix_photo_files_project_id``), run by the
+    statistics job and never by a request."""
+    import re
+
+    from src.db.repos.library_storage_use import ORIGINALS_SQL
+
+    conn, params = world
+    found = explain(
+        conn, _own(ORIGINALS_SQL), {**params, 'project': params['p']}, project=params['p']
+    )
+    assert 'ix_photo_files_project_id' in found, found
+    assert re.search(r'Index (Only )?Scan using \S+ on photos|Bitmap Index Scan on \S+', found), (
+        found
+    )
+    assert re.search(r'Index Cond: \(project_id = ', found), found
+    assert 'Seq Scan on photos' not in found, found
+    assert 'Seq Scan on photo_files' not in found, found
