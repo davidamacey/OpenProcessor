@@ -62,13 +62,24 @@ RUN ctest --test-dir /build --output-on-failure
 FROM ${DS_BASE} AS runtime
 
 # The libraries the binary links that the base does not carry (grpc++ and protobuf it does).
+# Then the image sheds what a runtime never runs, so the Trivy CRITICAL gate and the file audit pass
+# with no allow-list: the compilers and cmake (nothing compiles here); linux-libc-dev, the kernel
+# headers (39 CRITICAL, dpkg-purged past libc6-dev's dependency because `apt-get purge --auto-remove`
+# of the -dev chain would also pull GStreamer runtime libraries); the samples/ tree (NVIDIA demo
+# .onnx models; the engine's configs are copied from native/video_engine/configs, none read samples/);
+# Nsight Systems CLI (a profiler with a Go binary carrying a stdlib CVE); and fixed anyio and certifi.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        libprometheus-cpp-core1.0=1.0.2-2build2 \
        libprometheus-cpp-pull1.0=1.0.2-2build2 \
+    && apt-get purge -y build-essential cmake cmake-data g++ gcc make \
+    && dpkg --purge --force-depends linux-libc-dev \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /root/.cache/gstreamer-1.0 /var/cache/gstreamer-1.0 \
+    && rm -rf /opt/nvidia/deepstream/deepstream-9.2/samples \
+       /usr/local/cuda-13.2/NsightSystems-cli-* \
+    && pip3 install --no-cache-dir --break-system-packages anyio==4.14.2 certifi==2026.10.18 \
     && groupadd --system --gid 10001 engine \
     && useradd --system --uid 10001 --gid engine --groups video --no-create-home \
        --home-dir /var/tmp/op-video-engine --shell /usr/sbin/nologin engine \
