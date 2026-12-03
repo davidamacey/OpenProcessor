@@ -15,7 +15,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _app_plan import APP_ROLE
+from _app_plan import APP_ROLE, app_explain, rows_read
 from _library9_frame import (
     assert_plan,
     explain,
@@ -1112,6 +1112,20 @@ def test_v36_the_files_waiting_for_opentranscribe_walk_the_open_ledger_index(wor
     assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
 
 
+PAGE = 200
+"""The page a sweep reads; a plan that reads more than twice this walks the table."""
+
+
+def _analysed(conn: Any, params: dict[str, Any], statement: str) -> dict[str, Any]:
+    """The top node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of a statement as the application role bound to the
+    frame's project; the statement runs in a transaction that is rolled back."""
+    rows = app_explain(
+        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + statement, params, project=params['p']
+    ).fetchone()
+    assert rows is not None
+    return rows[0][0]['Plan']
+
+
 def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_ledger_by_key(
     world,
 ) -> None:
@@ -1133,6 +1147,10 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     assert_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    # an index scan that filters every video still "uses the index": the page reads a page of videos
+    plan = _analysed(conn, bound, sql)
+    assert int(plan['Actual Rows']) == PAGE
+    assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
 
 
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
@@ -1147,12 +1165,15 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
         **params,
         'project': params['p'],
         'after': 0,
-        'before': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'before': dt.datetime.now(dt.UTC) + dt.timedelta(days=1),
         'n': 200,
     }
     sql = psycopg_style(repo.TO_REFRESH_SQL)
     assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_project_id')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    plan = _analysed(conn, bound, sql)
+    assert int(plan['Actual Rows']) == PAGE
+    assert rows_read(plan, 'video_captions') <= 2 * PAGE, plan
 
 
 def test_v39_the_speakers_of_a_video_read_its_speech_rows_and_their_cues_by_key(world) -> None:

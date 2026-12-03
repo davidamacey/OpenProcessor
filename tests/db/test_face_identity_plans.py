@@ -17,7 +17,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
+from _app_plan import app_explain, scanned
 
 from src.db.repos import person_faces as repo
 from src.db.repos.vector_stream import vectors_by_keys_sql
@@ -101,10 +101,6 @@ def test_the_work_list_reads_the_pending_rows_and_never_the_done_ones(planner) -
     ).fetchone()[0]
     done = conn.execute("SELECT count(*) FROM analysis_ledger WHERE state = 'done'").fetchone()[0]
     assert done > 1_000_000
-
-    def scanned(node: dict[str, Any]) -> int:
-        own = int(node.get('Actual Rows', 0)) + int(node.get('Rows Removed by Filter', 0))
-        return max([own, *(scanned(child) for child in node.get('Plans', []))])
 
     top = rows[0]['Plan']
     assert int(top['Actual Rows']) == params['n']
