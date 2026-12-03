@@ -23,6 +23,7 @@ data class RunLogValues(
   @SerialName("media_access") val mediaAccess: String = "denied",
   @SerialName("last_run_at") val lastRunAt: String? = null,
   @SerialName("last_error") val lastError: String? = null,
+  @SerialName("last_run_bytes") val lastRunBytes: Long = 0,
 )
 
 class RunLog(
@@ -56,6 +57,7 @@ class RunLog(
         mediaAccess = access.media.name.lowercase(),
         lastRunAt = at,
         lastError = report.lastError,
+        lastRunBytes = report.uploadedBytes,
       )
     file.parentFile?.mkdirs()
     val temporary = File(file.parentFile, "${file.name}.new")

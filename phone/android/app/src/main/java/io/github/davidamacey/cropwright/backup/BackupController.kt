@@ -43,6 +43,8 @@ data class RunReport(
   val scanned: Long = 0,
   val hashed: Int = 0,
   val uploaded: Int = 0,
+  /** Bytes of the originals this run uploaded (what a second run with nothing new must leave at zero). */
+  val uploadedBytes: Long = 0,
   val failed: Int = 0,
   /** Assets the core marked as deleted from the phone in this run. */
   val deleted: ULong = 0UL,
@@ -212,7 +214,7 @@ class BackupController(
         }
       try {
         core.tusUpload(plan.localRef, plan.kind, file.path, clock(), token)
-        report = report.copy(uploaded = report.uploaded + 1)
+        report = report.copy(uploaded = report.uploaded + 1, uploadedBytes = report.uploadedBytes + plan.size.toLong())
         describe[plan.localRef] = item
         reader.discard(item)
       } catch (error: PhoneException.Offline) {

@@ -47,6 +47,16 @@ class RunLogTest {
   }
 
   @Test
+  fun theBytesOfTheLastRunAreKeptSoASecondRunWithNothingNewReadsZero() {
+    val log = RunLog(file)
+    log.record(Trigger.UserInitiated, full, RunReport(uploadedBytes = 5_000_000), "t1")
+    assertEquals(5_000_000L, log.read().lastRunBytes)
+
+    log.record(Trigger.UserInitiated, full, RunReport(), "t2")
+    assertEquals(0L, log.read().lastRunBytes)
+  }
+
+  @Test
   fun theFileHasTheNamesTheEvaluationKitReads() {
     RunLog(file).record(Trigger.UserInitiated, full, RunReport(), "t")
 

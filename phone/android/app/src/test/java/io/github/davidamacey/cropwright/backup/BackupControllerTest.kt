@@ -179,6 +179,7 @@ class BackupControllerTest {
       assertEquals("bytes of 1", String(planner.read.getValue(ref(1))))
       assertEquals("bytes of 1", String(planner.sent.getValue(ref(1))))
       assertEquals(1, report.uploaded)
+      assertEquals("bytes of 1".length.toLong(), report.uploadedBytes)
       assertEquals(0, report.failed)
       assertEquals(emptyList<String>(), File(tmp.root, "exports").list().orEmpty().toList())
     }
