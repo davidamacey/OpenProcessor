@@ -49,7 +49,7 @@
             size={20}
             class="text-fg-2"
           />
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 grow basis-56">
             <p class="truncate text-body font-medium text-fg-1" title={a.display_name}>
               {a.display_name}
             </p>

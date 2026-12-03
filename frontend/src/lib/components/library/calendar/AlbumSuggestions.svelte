@@ -111,7 +111,7 @@
                 />
               {/if}
             </span>
-            <div class="min-w-0 flex-1">
+            <div class="min-w-0 grow basis-48">
               <p class="truncate text-body font-medium text-fg-1" title={a.title}>
                 {a.title}
               </p>
