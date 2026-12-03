@@ -1,0 +1,111 @@
+package io.github.davidamacey.cropwright.backup
+
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/** An original that could not be copied out of the media store. */
+class ExportFailed(
+  message: String,
+  cause: Throwable? = null,
+) : IOException(message, cause)
+
+/**
+ * Copies one item's original into the app's cache folder, where the core reads it (SHA-256 and imohash in one pass)
+ * and uploads it. The core needs a real file: its tus client keeps the upload's address in a `.tus` file beside the
+ * one it sends, which a media store stream or `/proc/self/fd` cannot offer, and that file is what lets a stopped
+ * upload continue from the server's offset.
+ *
+ * The file name is the item's reference and kind, so the same item always lands in the same place: a copy that is
+ * still there with the right size is reused, and an interrupted upload finds its `.tus` file again.
+ */
+class ResourceReader(
+  private val library: MediaLibrary,
+  private val opener: OriginalOpener,
+  private val folder: File,
+  private val io: CoroutineDispatcher,
+) {
+  /** The items the references name, found by listing the library once; a reference with no item is not returned. */
+  suspend fun resolve(refs: Set<String>): Map<String, MediaItem> =
+    withContext(io) {
+      val found = HashMap<String, MediaItem>()
+      for (volume in library.volumes()) {
+        for (kind in MediaKind.entries) {
+          library.items(volume, kind, null).use { rows ->
+            while (found.size < refs.size) {
+              coroutineContext.ensureActive()
+              val chunk = rows.next(CHUNK)
+              if (chunk.isEmpty()) break
+              chunk.forEach { item -> AssetRef.of(item).takeIf { it in refs }?.let { found[it] = item } }
+            }
+          }
+        }
+      }
+      found
+    }
+
+  /** The copy of `item`, made now or kept from an earlier run. Throws [ExportFailed]. */
+  suspend fun export(item: MediaItem): File =
+    withContext(io) {
+      val target = fileOf(item)
+      val stamp = item.modifiedSeconds * MILLIS
+      if (target.isFile && target.length() == item.size && target.lastModified() == stamp) {
+        return@withContext target
+      }
+      folder.mkdirs()
+      if (folder.usableSpace < item.size + FREE_MARGIN_BYTES) {
+        throw ExportFailed("not enough free space on the phone to copy ${item.size} bytes")
+      }
+      val part = File(folder, "${target.name}.part")
+      try {
+        copy(item, part)
+        if (!part.renameTo(target)) throw ExportFailed("the copy of item ${item.id} could not be put in place")
+        target.setLastModified(stamp)
+      } catch (error: IOException) {
+        throw error as? ExportFailed ?: ExportFailed("item ${item.id} cannot be read: ${error.message}", error)
+      } catch (error: SecurityException) {
+        // Access to a picked photo expires; a revoked grant reads as a refusal, not as a missing file.
+        throw ExportFailed("the phone no longer lets the app read item ${item.id}", error)
+      } finally {
+        part.delete()
+      }
+      target
+    }
+
+  private suspend fun copy(
+    item: MediaItem,
+    part: File,
+  ) {
+    opener.open(item).use { input ->
+      part.outputStream().use { output ->
+        val buffer = ByteArray(BUFFER_BYTES)
+        while (true) {
+          coroutineContext.ensureActive()
+          val read = input.read(buffer)
+          if (read < 0) break
+          output.write(buffer, 0, read)
+        }
+      }
+    }
+  }
+
+  /** Removes a copy and the upload address kept beside it (the file is finished with, or was only needed to read). */
+  fun discard(item: MediaItem) {
+    val target = fileOf(item)
+    target.delete()
+    File(folder, "${target.name}.tus").delete()
+  }
+
+  /** Where the copy of an item lives. */
+  fun fileOf(item: MediaItem) = File(folder, "${AssetRef.of(item)}-${item.kind.name.lowercase()}")
+
+  private companion object {
+    const val CHUNK = 1000
+    const val MILLIS = 1000L
+    const val BUFFER_BYTES = 1 shl 20
+    const val FREE_MARGIN_BYTES = 256L * 1024 * 1024
+  }
+}
