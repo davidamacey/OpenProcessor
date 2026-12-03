@@ -21,7 +21,13 @@
   import type { Event } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
-  import { createCalendarAlbum, getEvent, patchEvent } from '$lib/api_libraryCalendar';
+  import {
+    acceptMatch,
+    createCalendarAlbum,
+    getEvent,
+    patchEvent,
+    rejectMatch,
+  } from '$lib/api_libraryCalendar';
   import { toastStore } from '$stores/toast.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -87,6 +93,24 @@
       toastStore.error(apiErrorText(e));
     } finally {
       makingAlbum = false;
+    }
+  }
+
+  let deciding = $state<'accept' | 'reject' | null>(null);
+
+  /** Answers the suggested match, then reads the event again so the page shows what the server
+   *  now holds: the accepted state, or no match after a reject. */
+  async function decide(matchId: string, accept: boolean): Promise<void> {
+    if (deciding) return;
+    deciding = accept ? 'accept' : 'reject';
+    try {
+      await (accept ? acceptMatch(matchId) : rejectMatch(matchId));
+      event = await getEvent(eventId);
+      toastStore.success(accept ? 'Match accepted' : 'Match rejected');
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      deciding = null;
     }
   }
 
@@ -206,6 +230,29 @@
             >
               Make an album
             </Button>
+            {#if event.calendar_match.state === 'suggested'}
+              <Button
+                size="sm"
+                class="touch:min-h-11"
+                loading={deciding === 'accept'}
+                disabled={deciding !== null}
+                data-testid="event-match-accept"
+                onclick={() => void decide(event!.calendar_match!.match_id, true)}
+              >
+                Accept
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="touch:min-h-11"
+                loading={deciding === 'reject'}
+                disabled={deciding !== null}
+                data-testid="event-match-reject"
+                onclick={() => void decide(event!.calendar_match!.match_id, false)}
+              >
+                Reject
+              </Button>
+            {/if}
             <a
               class="btn-sm btn-ghost touch:min-h-11"
               href={resolve(libraryHref('/library/calendars') as '/')}
@@ -213,12 +260,6 @@
               Review matches on Calendars
             </a>
           </p>
-          {#if event.calendar_match.state === 'suggested'}
-            <p class="mt-2 text-meta text-fg-2" data-testid="event-match-pending">
-              This match is waiting for your answer. Accept or reject it on the Calendars
-              page.
-            </p>
-          {/if}
         </Card>
       </Section>
     {/if}

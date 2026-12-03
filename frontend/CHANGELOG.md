@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The event page offers Accept and Reject on a calendar match that is still suggested (they ask for the match by the served `match_id`, then the page reads the event again; a refusal shows the server's sentence), in place of the line that sent you to the Calendars page.
 - The memory editor can add photos (Add photos lists the served candidates of the memory's days, paged by the served cursor, a utility photo carries the served mark) and take a photo out of the memory (Remove from memory on each photo of the play order); both offer Undo, and both wait until the slideshow's own changes are saved.
 - A memory page has Finish now for a memory that is still collecting, Refresh with N new photos for a saved one (a job; the button is busy until it ends, then the page reads the memory again), the reason it is shown today, a note box (saved with the memory's revision) and a Facts block of served label and value pairs whose people and places link to their screens.
 - Memories can be narrowed by kind (a chip per served kind with its count, sent as `kind`), memories that are still collecting photos are their own group (`stage=draft`), and a memory card shows "Still collecting" and the served count of new photos.

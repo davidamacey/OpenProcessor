@@ -1468,6 +1468,7 @@
             "library_event": {
               "calendar_match": {
                 "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                 "state": "accepted",
                 "summary": "Anna`s birthday"
               },
@@ -1546,6 +1547,7 @@
         "examples": [
           {
             "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
             "state": "accepted",
             "summary": "Anna`s birthday"
           }
@@ -1554,6 +1556,11 @@
           "calendar_event_id": {
             "description": "The entry; what \"Make an album\" is asked for.",
             "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "match_id": {
+            "description": "The match; what Accept and Reject are asked for.",
+            "title": "Match Id",
             "type": "string"
           },
           "state": {
@@ -1572,6 +1579,7 @@
           }
         },
         "required": [
+          "match_id",
           "calendar_event_id",
           "summary",
           "state"
@@ -1623,6 +1631,7 @@
                 "library_event": {
                   "calendar_match": {
                     "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                    "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                     "state": "accepted",
                     "summary": "Anna`s birthday"
                   },
@@ -3744,6 +3753,7 @@
           {
             "calendar_match": {
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -3915,6 +3925,7 @@
           {
             "calendar_match": {
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
               "state": "accepted",
               "summary": "Anna`s birthday"
             },
@@ -4182,6 +4193,7 @@
               {
                 "calendar_match": {
                   "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "match_id": "0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64",
                   "state": "accepted",
                   "summary": "Anna`s birthday"
                 },
