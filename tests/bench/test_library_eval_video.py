@@ -803,7 +803,9 @@ def test_help_lists_the_search_and_people_rows(capsys: pytest.CaptureFixture[str
         ('h264_1080p', 'mp4', 'firefox', 'direct'),
         ('hevc_4k_10bit', 'mp4', 'chrome', 'direct'),
         ('hevc_4k_10bit', 'mp4', 'firefox', 'transcode'),
-        ('hevc_4k_10bit', 'mov', 'safari', 'remux'),
+        # a .mov is served as video/mp4 (the same ISO base media boxes): a browser that decodes the codec plays it
+        ('hevc_4k_10bit', 'mov', 'safari', 'direct'),
+        ('h264_1080p', 'mov', 'chrome', 'direct'),
         ('av1', 'mp4', 'safari', 'transcode'),
         ('av1', 'mp4', 'firefox', 'direct'),
         ('prores', 'mov', 'chrome', 'transcode'),

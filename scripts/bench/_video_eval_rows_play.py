@@ -58,7 +58,9 @@ PLAYBACK_TIMEOUT_S = 900.0
 PREVIEW_SAMPLE = 10  # hover previews fetched and probed
 
 
-BROWSER_CONTAINERS = frozenset({'mp4', 'm4v', 'webm'})  # containers a browser opens without a remux
+# The ISO base media family: the server sends .mov as video/mp4 (the same boxes; MDN media container formats lists
+# MP4 in Chrome, Firefox and Safari), so a browser that decodes the codec plays a .mov as it is.
+BROWSER_CONTAINERS = frozenset({'mp4', 'm4v', 'mov', '3gp'})
 
 
 SDR_CLASSES = ('prores', 'hevc_hdr10', 'hevc_hlg')  # codec classes a transcode must bring to SDR
