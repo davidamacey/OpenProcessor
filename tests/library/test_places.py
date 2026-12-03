@@ -226,14 +226,14 @@ def test_a_cities_line_becomes_a_place_with_its_region_names() -> None:
         )
     )
     assert rows == [
-        (3038832, 'Vila', 'Vila', 'AD', '03', 'Encamp', 'Anyplace', 42.5, 1.5, 1418, 'v1')
+        (3038832, 'Vila', 'Vila', 'AD', '03', 'Encamp', 'Anyplace', 42.5, 1.5, 1418, None, 'v1')
     ]
 
 
 def test_a_neighbourhood_row_is_not_a_place_of_its_own() -> None:
-    """GeoNames lists the districts of a city as sections of a populated place (``PPLX``: "Paris 03
-    Temple", Rome's "Pigna"). Left in, the nearest row of a photo in the old town is always a district, so
-    a library never holds the city itself and a typed "Paris" or "Rome" names no place."""
+    """GeoNames lists some districts of a city as sections of a populated place (``PPLX``: Rome's "Pigna"). Left
+    in, the nearest row of a photo in the old town is always a district, so a library never holds the city itself
+    and a typed "Rome" names no place."""
     section = _line(**{'0': '2973189', '1': 'Paris 03 Temple', '2': 'Paris 03 Temple', '7': 'PPLX'})
     city = _line(**{'0': '2988507', '1': 'Paris', '2': 'Paris', '7': 'PPLC'})
     rows = list(load.parse_cities(iter([section + '\n', city + '\n']), {}, {}, 'v'))
@@ -246,7 +246,10 @@ def test_a_section_line_with_a_bad_shape_still_raises() -> None:
 
 
 def test_the_stored_version_names_the_row_filter_so_a_reload_replaces_the_old_rows() -> None:
-    assert load.stored_version('geonames-2026-12-01') == 'geonames-2026-12-01+sections-out'
+    assert (
+        load.stored_version('geonames-2026-12-01')
+        == 'geonames-2026-12-01+sections-of-no-town-out+districts-up'
+    )
 
 
 @pytest.mark.parametrize(
@@ -393,3 +396,83 @@ def test_the_place_job_is_a_library_job_with_its_task_route_and_tick() -> None:
     kind = KINDS['library_places']
     assert ROUTES[kind.task_name] == kind.queue == 'library'
     assert LIBRARY_PLACES == 35
+
+
+# rows of GeoNames cities500 (2026-12): id, name, lat, lon, feature code, admin1, admin2, admin3, admin4
+_PARIS = (2988507, 'Paris', '48.85341', '2.3488', 'PPLC', '11', '75', '751', '75056')
+_TEMPLE = (2973189, 'Paris 03 Temple', '48.8637', '2.3615', 'PPL', '11', '75', '751', '75056')
+_HOTEL_DE_VILLE = (
+    3013131,
+    'Paris 04 Hôtel-de-Ville',
+    '48.8601',
+    '2.3507',
+    'PPL',
+    '11',
+    '75',
+    '751',
+    '75056',
+)
+_VAUGIRARD = (2970479, 'Paris 15 Vaugirard', '48.8412', '2.3003', 'PPL', '11', '75', '751', '75056')
+_VANVES = (2970761, 'Vanves', '48.82345', '2.29025', 'PPL', '11', '92', '923', '92075')
+_MARSEILLE = (2995469, 'Marseille', '43.29695', '5.38107', 'PPLA', '93', '13', '133', '13055')
+_MARSEILLE_2 = (7284883, 'Marseille 02', '43.29664', '5.37034', 'PPLA5', '93', '13', '133', '13055')
+_AIX = (3038354, 'Aix-en-Provence', '43.5283', '5.44973', 'PPLA3', '93', '13', '131', '13001')
+
+
+def _real(row: tuple[object, ...]) -> str:
+    gid, name, lat, lon, code, a1, a2, a3, a4 = row
+    return _line(**{
+        '0': str(gid), '1': str(name), '2': str(name), '4': str(lat), '5': str(lon), '7': str(code),
+        '8': 'FR', '10': str(a1), '11': str(a2), '12': str(a3), '13': str(a4),
+    }) + '\n'  # fmt: skip
+
+
+def _parents(*rows: tuple[object, ...]) -> dict[int, int | None]:
+    return {r[0]: r[10] for r in load.parse_cities(iter([_real(x) for x in rows]), {}, {}, 'v')}
+
+
+def test_the_arrondissements_of_paris_and_marseille_belong_to_the_city() -> None:
+    """GeoNames files them as towns (Paris's as ``PPL``, Marseille's as ``PPLA5``): the nearest row of a photo in
+    the city is a district, so the city was held by no photo and listed at no level."""
+    got = _parents(_TEMPLE, _PARIS, _MARSEILLE_2, _HOTEL_DE_VILLE, _MARSEILLE, _AIX, _VANVES)
+    assert got == {
+        2973189: 2988507, 2988507: None, 3013131: 2988507,
+        7284883: 2995469, 2995469: None, 3038354: None, 2970761: None,
+    }  # fmt: skip
+
+
+def test_a_town_of_another_municipality_is_not_a_district_whatever_its_hierarchy_says() -> None:
+    """The hierarchy file lists Vanves and Neuilly as the parents of Paris 15 and 16; the admin4 code says Paris."""
+    got = _parents(_VAUGIRARD, _VANVES, _PARIS)
+    assert (got[2970479], got[2970761], got[2988507]) == (2988507, None, None)
+
+
+def test_a_municipality_with_no_seat_code_or_two_equal_ones_names_no_town() -> None:
+    plain = (7, 'Hameau', '48.0', '2.0', 'PPL', '11', '75', '751', '75099')
+    other = (8, 'Lieu', '48.01', '2.01', 'PPL', '11', '75', '751', '75099')
+    seat_a = (9, 'Un', '49.0', '3.0', 'PPLA4', '11', '75', '751', '75100')
+    seat_b = (10, 'Deux', '49.01', '3.01', 'PPLA4', '11', '75', '751', '75100')
+    assert set(_parents(plain, other, seat_a, seat_b).values()) == {None}
+
+
+def test_a_country_without_an_admin4_code_rolls_nothing_up() -> None:
+    city = (1, 'Stadt', '50.0', '8.0', 'PPLA2', '05', '06', '064', '')
+    near = (2, 'Dorf', '50.01', '8.01', 'PPL', '05', '06', '064', '')
+    assert set(_parents(city, near).values()) == {None}
+
+
+def test_the_district_parents_pick_the_highest_seat_code() -> None:
+    units = {
+        ('FR', '11', '75', '751', '75056'): [(1, 'PPL'), (2, 'PPLA'), (3, 'PPLA3'), (4, 'PPLA5')]
+    }
+    assert load.district_parents(units) == {1: 2, 3: 2, 4: 2}
+
+
+def test_a_section_of_a_city_is_loaded_as_a_district_and_one_of_no_town_is_not() -> None:
+    """Lyon's arrondissements are ``PPLX`` in GeoNames; with the town named they anchor positions of the city,
+    and Rome's "Pigna", whose unit has no seat code in the file, is dropped as before."""
+    lyon = (2996944, 'Lyon', '45.74846', '4.84671', 'PPLA', '84', '69', '691', '69123')
+    lyon_2 = (6543968, 'Lyon 02', '45.7484', '4.8277', 'PPLX', '84', '69', '691', '69123')
+    pigna = (99, 'Pigna', '41.89', '12.48', 'PPLX', '07', 'RM', '058', '')
+    rows = list(load.parse_cities(iter([_real(x) for x in (lyon_2, lyon, pigna)]), {}, {}, 'v'))
+    assert [(r[0], r[10]) for r in rows] == [(6543968, 2996944), (2996944, None)]

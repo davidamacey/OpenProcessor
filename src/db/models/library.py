@@ -382,6 +382,9 @@ class GeoPlace(Base):
     lon: Mapped[float] = mapped_column(DOUBLE_PRECISION)
     population: Mapped[int | None] = mapped_column(Integer)
     dataset_version: Mapped[str]
+    parent_geonames_id: Mapped[int | None] = mapped_column(Integer)
+    """The town this row is a district of (the seat of its municipality); a photo nearest this row is placed
+    at that town. No foreign key: the loader upserts the rows in chunks. Last, as ``ADD COLUMN`` puts it."""
 
 
 Index(
