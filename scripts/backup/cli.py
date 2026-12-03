@@ -240,7 +240,7 @@ def cmd_recovery_sheet(_args: argparse.Namespace) -> int:
 
 
 def _gateway(args: argparse.Namespace) -> gateway.Gateway:
-    return gateway.DirectGateway() if args.offline else gateway.ApiGateway(args=args)
+    return gateway.DirectGateway() if args.offline or args.direct else gateway.ApiGateway(args=args)
 
 
 def _choose(gate: gateway.Gateway, name: str | None) -> gateway.Target:
@@ -409,6 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
         api_auth.add_api_key_argument(sub)
         if name != 'restore':
             sub.add_argument('--offline', action='store_true')
+            sub.add_argument('--direct', action='store_true')
         sub.set_defaults(run=run)
         if name == 'verify':
             sub.add_argument('--run', help='The restore point to check (default: the newest).')

@@ -103,3 +103,8 @@ def test_a_failed_job_exits_one_with_its_reason(capsys: pytest.CaptureFixture[st
 def test_offline_is_not_an_option_of_restore() -> None:
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(['restore', 'latest', '--offline'])
+
+
+def test_direct_selects_the_direct_gateway_and_needs_no_api_key() -> None:
+    args = cli.build_parser().parse_args(['now', '--direct'])
+    assert isinstance(cli._gateway(args), gateway.DirectGateway)
