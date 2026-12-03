@@ -529,6 +529,10 @@ services:
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe"):
+      # a page only reads what the sweep found, so it needs the address and user, never the password.
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
       - OP_LIBRARY_SECRETS_DIR=${OP_LIBRARY_SECRETS_DIR:-}
       # The tiers the installer set up; empty (a checkout, a harness) counts every tier as installed.
       - OP_TIERS=${OP_TIERS:-}
@@ -1154,6 +1158,8 @@ services:
       # The one-minute video dispatch tick reads each video engine's status.
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}
       - OP_VIDEO_ENGINE_URLS=${OP_VIDEO_ENGINE_URLS:-}
+      # The two-minute transcript tick starts nothing while OpenTranscribe is not configured.
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       # reload_promoted reads the model repository and asks Triton to load; serving_inventory
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
@@ -1528,6 +1534,10 @@ services:
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
       - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
+      # The connection to the person's own OpenTranscribe server (docs/CURATION.md, "Transcripts from OpenTranscribe").
+      - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
+      - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
+      - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The front's internal listener (never published): the metadata scan, source scan, sidecar
       # export, send and erasure jobs call it for photo paths.
@@ -1584,6 +1594,13 @@ services:
     init: true
     <<: *media-worker
     mem_reservation: 1g
+    # The transcript job sends the sound to the person's OpenTranscribe with the token the sweep keeps in Valkey;
+    # it gets the address and user name but never the password (a worker that parses untrusted files has none): the
+    # library worker's sweep signs in.
+    environment:
+      <<: *media-env
+      OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
+      OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
     command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_remux"]

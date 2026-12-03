@@ -22,9 +22,10 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.opentranscribe import (
     OpenTranscribeClient,
@@ -32,8 +33,13 @@ from src.clients.opentranscribe import (
     TranscribeRefusedError,
     TranscribeUnreachableError,
 )
-from src.config.opentranscribe import PASSWORD_ENV, USERNAME_ENV, TranscribeSettings
-from src.db.repos import config as config_repo, video_transcripts as repo
+from src.config.opentranscribe import PASSWORD_ENV, URL_ENV, USERNAME_ENV, TranscribeSettings
+from src.core.exceptions import RequestRejectedError
+from src.db.repos import (
+    config as config_repo,
+    library_video_reads as library_reads,
+    video_transcripts as repo,
+)
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.session import async_session_factory, project_tx
 from src.domain.video_transcript import (
@@ -41,13 +47,24 @@ from src.domain.video_transcript import (
     LINK_RETRY_AFTER_S,
     LINK_STATES,
     LINK_WRITE_EVERY_S,
+    MAX_SPEAKERS,
     REASON_STUCK,
     REFRESH_AFTER_S,
     REFRESH_PER_PROJECT,
     STUCK_AFTER_S,
     SWEEP_BATCH,
+    TranscriptFacts,
+    link_words,
+    transcript_view,
+)
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_video_analysis import (
+    CaptionTrack,
+    TranscriptState,
+    VideoTranscript,
 )
 from src.services.config_store import documents
+from src.services.jobs.service import start_job
 from src.services.labeling.vlm_url_policy import (
     UrlSyntaxError,
     compute_locality,
@@ -68,11 +85,13 @@ logger = logging.getLogger(__name__)
 LINK_KEY: Final = 'opentranscribe_link'
 TOKEN_KEY: Final = 'op:opentranscribe:token'
 JOB_KIND: Final = 'library_video_transcript'
+JOB_LABEL: Final = 'Video transcript'
 SWEEP_KIND: Final = 'library_video_transcript_sweep'
 UPLOAD_STALE_S: Final = 300
 """An upload with no news this long is taken up again by the sweep."""
 MISSING_CODES: Final = {USERNAME_ENV: 'missing_user', PASSWORD_ENV: 'missing_login'}
 _SETTING_ATTEMPTS: Final = 3
+_LINK_READ_ERRORS: Final = (TimeoutError, OSError, RuntimeError, SQLAlchemyError)
 
 
 @dataclass(frozen=True)
@@ -167,14 +186,16 @@ async def open_client(
 ) -> OpenTranscribeClient:
     """The client of this deployment's OpenTranscribe, after the checks that need no request.
 
+    Only the address is needed to open it: a worker with no password (the media workers) sends with the token the
+    sweep keeps in Valkey, and the client itself names the missing user or password when it must sign in.
+
     Raises:
-        TranscribeNotConfiguredError: the address, user or password is not set.
+        TranscribeNotConfiguredError: the address is not set.
         TranscribeRefusedError: ``transcribe_url_remote``: the address is not local.
     """
     found = settings if settings is not None else TranscribeSettings.from_env()
-    missing = found.missing()
-    if missing is not None:
-        raise TranscribeNotConfiguredError(missing)
+    if not found.configured:
+        raise TranscribeNotConfiguredError(URL_ENV)
     await asyncio.to_thread(check_local, found.url)
     return OpenTranscribeClient(
         found, cache if cache is not None else ValkeyTokenCache(), transport=transport
@@ -385,3 +406,123 @@ async def pending_transcript_rows(project_id: uuid.UUID) -> list[JobRow]:
     """The erasure rows of the project that still hold OpenTranscribe files to delete."""
     async with async_session_factory()() as session, project_tx(session, project_id):
         return await repo.pending_rows(session, project_id, SWEEP_BATCH)
+
+
+# --- what a page and the health report say -----------------------------------------------------
+
+
+async def read_transcript(session: Any, project_id: uuid.UUID, photo_key: int) -> VideoTranscript:
+    """Where a video's transcript stands, in served words: its ledger row, whether its ``speech`` row names a
+    file, the library's switch, the settings and the link the sweep last stored. Reads only; it never calls
+    OpenTranscribe."""
+    from src.services.library.settings import read_values
+
+    switch_on = (await read_values(session, project_id)).video_transcript
+    settings = TranscribeSettings.from_env()
+    row = await repo.detail_row(session, photo_key)
+    stored = await read_link() if settings.configured else None
+    current = stored if stored is not None and stored.config_id == settings.config_id else None
+    state, words = transcript_view(
+        TranscriptFacts(
+            switch_on=switch_on,
+            configured=settings.configured,
+            link_state=None if current is None else current.state,
+            link_code=None if current is None else current.code,
+            ledger_state=row.ledger_state,
+            ledger_reason=row.ledger_reason,
+            speech_row=row.speech_row,
+        )
+    )
+    return VideoTranscript(state=cast('TranscriptState', state), words=words)
+
+
+async def with_speakers(
+    session: Any, photo_key: int, tracks: list[CaptionTrack]
+) -> list[CaptionTrack]:
+    """The tracks with the speaker names of a ``speech`` track (in order of first speech, at most
+    :data:`MAX_SPEAKERS`); one read for all of the video's transcript, none when it has no such track."""
+    if not any(t.source == 'speech' for t in tracks):
+        return tracks
+    names = await repo.speakers(session, photo_key, MAX_SPEAKERS)
+    return [t.model_copy(update={'speakers': names}) if t.source == 'speech' else t for t in tracks]
+
+
+TRANSCRIPT_PROBLEMS: Final = {
+    'off': 'transcript_off',
+    'not_connected': 'transcript_not_connected',
+    'no_audio': 'transcript_no_audio',
+}
+"""The error a refresh answers for a state that has nothing to read or send again."""
+
+
+async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
+    """Read a finished transcript again (speakers named in OpenTranscribe since), or send a failed video's sound
+    again: the answer is the video's job.
+
+    Raises:
+        RequestRejectedError: 404 ``video_not_found`` (no such video in this library, in its trash or in the
+            locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound is
+            being sent or transcribed; 409 ``transcript_off`` / ``transcript_not_connected`` /
+            ``transcript_no_audio`` with the served words when there is nothing to do.
+    """
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        video = await library_reads.video_by_image_id(session, project_id, image_id)
+        if video is None:
+            raise RequestRejectedError(404, {'error': 'video_not_found'})
+        shown = await read_transcript(session, project_id, video['photo_key'])
+    if shown.state in ('waiting', 'transcribing'):
+        raise RequestRejectedError(409, {'error': 'transcript_busy', 'message': shown.words})
+    if shown.state in TRANSCRIPT_PROBLEMS:
+        raise RequestRejectedError(
+            409, {'error': TRANSCRIPT_PROBLEMS[shown.state], 'message': shown.words}
+        )
+    minute = dt.datetime.now(dt.UTC).strftime('%Y%m%d%H%M')
+    async with async_session_factory()() as session:
+        started = await start_job(
+            session,
+            JOB_KIND,
+            project_id,
+            params={'image_id': str(image_id), 'refresh': 'true'},
+            requested_by='api',
+            idempotency_key=f'{JOB_KIND}:{image_id}:refresh:{minute}',
+        )
+    return JobRefWire(kind=JOB_KIND, kind_label=JOB_LABEL, id=str(started.job.id), label=JOB_LABEL)
+
+
+async def health_entry() -> dict[str, Any]:
+    """The ``services.opentranscribe`` entry of the readiness report: informational, it never changes
+    readiness (OpenTranscribe is optional) and never calls OpenTranscribe."""
+    settings = TranscribeSettings.from_env()
+    if not settings.configured:
+        return {
+            'configured': False,
+            'state': 'not_configured',
+            'detail': link_words('not_configured', None),
+            'checked_at': None,
+            'transcripts_left': 0,
+        }
+    try:
+        stored = await read_link()
+    except _LINK_READ_ERRORS as exc:
+        return {
+            'configured': True,
+            'state': 'unknown',
+            'detail': f'link state unknown: {type(exc).__name__}',
+            'checked_at': None,
+            'transcripts_left': 0,
+        }
+    if stored is None or stored.config_id != settings.config_id:
+        return {
+            'configured': True,
+            'state': 'unknown',
+            'detail': 'Not checked yet.',
+            'checked_at': None,
+            'transcripts_left': 0,
+        }
+    return {
+        'configured': True,
+        'state': stored.state,
+        'detail': link_words(stored.state, stored.code),
+        'checked_at': stored.checked_at.isoformat(),
+        'transcripts_left': stored.transcripts_left,
+    }

@@ -339,7 +339,10 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_the_routes_of_the
         timeout=120,
         cwd=Path(__file__).resolve().parents[2],
     )
-    assert done.stdout.split('\n')[:2] == ['True', "['/library/videos/analyse']"]
+    assert done.stdout.split('\n')[:2] == [
+        'True',
+        "['/library/videos/analyse', '/library/videos/{image_id}/transcript/refresh']",
+    ]
 
 
 def test_a_video_the_engine_failed_three_times_is_a_refusal_with_its_own_words() -> None:

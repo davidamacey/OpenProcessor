@@ -2216,6 +2216,42 @@ estimated one never replaces a position the library has. People are not imported
 regions. One batch is one operation (`library_import`) you can undo from the operations list; undoing it also forgets what it
 remembered, so a new run brings the details in again.
 
+## Transcripts from OpenTranscribe
+
+If you run OpenTranscribe on your own server, OpenProcessor can ask it for the
+transcript of each of your videos that has sound. The transcript becomes a caption track the video player offers (the speakers are
+named in it), and its words are searched by the video search. OpenProcessor runs no speech model of its own.
+
+**Privacy.** OpenProcessor sends only the sound of a video (never a picture) and only to the OpenTranscribe address in `.env`, which
+must be on this server or the person's own network; it follows no redirect and sends media to no other host. What OpenTranscribe
+then does with the sound follows its own settings (its "Processing pipeline" page says whether it uses a cloud speech provider; on
+local models nothing leaves the network).
+
+To connect it:
+
+1. In OpenTranscribe, make a user for OpenProcessor. OpenTranscribe has no service tokens yet, so this is a normal user; use one
+   without two-step sign-in. Five wrong passwords lock a user for 15 minutes, so OpenProcessor tries a refused sign-in again only
+   once an hour, or when the address or the user changes.
+2. Set `OP_TRANSCRIBE_URL` (the server's address, such as `http://opentranscribe.example:5174`), `OP_TRANSCRIBE_USERNAME` and
+   `OP_TRANSCRIBE_PASSWORD` in `.env` and restart. The password is read from `.env` by the library worker only (the workers that open your video files never see it) and kept nowhere else. An address that is not on
+   this server or your own network is refused. With the address empty, OpenProcessor is simply not connected.
+3. In the library's settings, turn on "Send speech to OpenTranscribe" (the library setting `video_transcript`, off by default).
+
+A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
+that are analysed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or
+what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
+sent. A video whose transcript is done keeps it while OpenTranscribe is down. A file OpenTranscribe has not finished two days after it
+was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
+checked, how many files an erasure still has to delete there); it never makes the server not ready, because OpenTranscribe is
+optional.
+
+Speaker names you give in OpenTranscribe reach OpenProcessor when the transcript is read again: once a week for every transcript, or
+at once with `POST /curation/projects/{project}/library/videos/{image_id}/transcript/refresh`, which also sends the sound of a failed
+video again. The track and its words stay in OpenProcessor if you turn the library setting off again; they go when the video is
+erased. Erasing a video also deletes its file in OpenTranscribe (to its trash, then for good). While OpenTranscribe cannot be
+reached, the erasure job still erases the videos here, ends "completed with errors" and says how many files are left there; the
+sweep deletes them when OpenTranscribe answers.
+
 ## What leaves this host
 
 `GET /curation/projects/{project}/library/outbound` lists every place the product can send data away from the host and its
@@ -2223,7 +2259,9 @@ state now (`on`, `off` or `not_configured`, with the words for the state and the
 of the library (on only when its address is outside this host and your network), memory titles from a hosted model (the
 library setting `vlm_titles`; text only), Google, CalDAV and web-address calendars (on while an account is connected), the map
 tile server (`OP_MAP_TILE_URL`, fetched by your browser), a bucket for photo storage (`OP_STORAGE_URL`), the starter music
-download and model downloads (`HF_HUB_OFFLINE`). The list comes from one registry in `src/domain/outbound.py`; a test parses
+download and model downloads (`HF_HUB_OFFLINE`). The sound of a video, to your own OpenTranscribe server when you connect one
+(see [Transcripts from OpenTranscribe](#transcripts-from-opentranscribe)), is not on that page: the address must be on this server or
+your own network, and the registry names its client as internal. The list comes from one registry in `src/domain/outbound.py`; a test parses
 the source and fails for any module that builds an HTTP, S3, Google or CalDAV client and is not named there or in its short
 list of calls that stay inside the compose network. A destination that cannot be resolved counts as outside the host.
 

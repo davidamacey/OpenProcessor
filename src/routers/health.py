@@ -32,6 +32,7 @@ from src.db.schema_check import ProbeFailed
 from src.services import core_library
 from src.services.core_encoder import core_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
+from src.services.library.video import transcript_link
 from src.services.models.model_readiness import (
     crop_input_problem,
     encoder_input_problem,
@@ -285,6 +286,7 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
         }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()
+    services['opentranscribe'] = await transcript_link.health_entry()
     services['disk'] = await _disk_entry()
     all_ok = all_ok and services['disk']['ok']
     services['maintenance'] = _maintenance_entry()

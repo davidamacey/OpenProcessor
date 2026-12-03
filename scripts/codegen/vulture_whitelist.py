@@ -444,5 +444,3 @@ _.HintBatchAnswer  # src/schemas/curation/phone.py: wire model of a chapter 17 r
 _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
-_.transcript_view  # src/domain/video_transcript.py: the state a video's transcript shows: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit
-_.MAX_SPEAKERS  # src/domain/video_transcript.py: the speakers a track lists: first caller is this lane's transcript job, link or detail commit (L-OT, chapter 14); entry removed by that commit

@@ -225,6 +225,12 @@ class InternalCall:
 
 _COMPOSE = 'talks to a service of this compose stack, never to a public host'
 INTERNAL: Final[tuple[InternalCall, ...]] = (
+    InternalCall(
+        'src.clients.opentranscribe',
+        "the person's own OpenTranscribe server, which must be on this server or their own network (any other "
+        'address is refused before a request): only the sound of a video is sent, and only after a library turns '
+        'on transcripts',
+    ),
     InternalCall('src.clients.photo_path', f'the photo-path server (op-api): {_COMPOSE}'),
     InternalCall('src.routers.curation.models', f'Triton model control: {_COMPOSE}'),
     InternalCall('src.services.curation.bulk_ingest.sender', 'this API itself, by its own address'),

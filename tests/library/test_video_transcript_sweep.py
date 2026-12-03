@@ -21,6 +21,7 @@ from src.clients import opentranscribe as ot
 from src.config.opentranscribe import TranscribeSettings
 from src.db.repos import video_transcripts as repo
 from src.domain import video_transcript as rules
+from src.domain.video_transcript import link_words
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
@@ -93,6 +94,35 @@ async def test_a_private_or_loopback_address_is_accepted(url: str) -> None:
         settings(url=url), MemoryCache(), transport=FakeOpenTranscribe().transport()
     )
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_worker_with_no_password_opens_the_client_and_names_the_variable_only_when_it_must_sign_in() -> (
+    None
+):
+    fake = FakeOpenTranscribe()
+    client = await link.open_client(
+        settings(password=SecretStr('')), MemoryCache(), transport=fake.transport()
+    )
+    with pytest.raises(ot.TranscribeNotConfiguredError) as raised:
+        await client.info(str(uuid.uuid4()))
+    assert raised.value.variable == 'OP_TRANSCRIBE_PASSWORD'
+    assert fake.requests == []
+    cache = MemoryCache()
+    cache.token = 'token-kept-by-the-sweep'
+    fake.tokens.add('token-kept-by-the-sweep')
+    sending = await link.open_client(
+        settings(password=SecretStr('')), cache, transport=fake.transport()
+    )
+    assert await sending.info(fake.add_file().uuid) is not None
+    assert fake.calls('POST', '/api/auth/token') == []
+
+
+@pytest.mark.asyncio
+async def test_no_address_is_not_configured_and_opens_nothing() -> None:
+    with pytest.raises(ot.TranscribeNotConfiguredError) as raised:
+        await link.open_client(settings(url=''), MemoryCache())
+    assert raised.value.variable == 'OP_TRANSCRIBE_URL'
 
 
 # --- the probe and the link row -------------------------------------------------------------
@@ -593,3 +623,170 @@ async def test_the_tick_starts_the_sweep_once_per_slot_and_nothing_when_not_conf
     assert started[0][1] == {'refresh': 'false'}
     assert started[1][0].startswith('library_video_transcript_sweep:refresh:')
     assert started[1][1] == {'refresh': 'true'}
+
+
+# --- the health entry and the refresh route -------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_health_entry_says_not_configured_without_an_address_and_reads_no_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def boom() -> Any:
+        raise AssertionError('the link is not read for an unset address')
+
+    monkeypatch.delenv('OP_TRANSCRIBE_URL', raising=False)
+    monkeypatch.setattr(link, 'read_link', boom)
+    entry = await link.health_entry()
+    assert entry['configured'] is False
+    assert entry['state'] == 'not_configured'
+
+
+@pytest.mark.asyncio
+async def test_the_health_entry_reports_the_stored_link_and_never_calls_opentranscribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
+    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    found = TranscribeSettings.from_env()
+
+    async def stored() -> link.Link:
+        return link.Link('refused', 'transcribe_login', NOW, found.config_id, 3)
+
+    monkeypatch.setattr(link, 'read_link', stored)
+    entry = await link.health_entry()
+    assert entry == {
+        'configured': True,
+        'state': 'refused',
+        'detail': link_words('refused', 'transcribe_login'),
+        'checked_at': NOW.isoformat(),
+        'transcripts_left': 3,
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_health_entry_says_unknown_when_the_link_cannot_be_read_or_is_for_another_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
+    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+
+    async def down() -> Any:
+        raise OperationalError('select', {}, Exception('db down'))
+
+    monkeypatch.setattr(link, 'read_link', down)
+    assert (await link.health_entry())['state'] == 'unknown'
+
+    async def other() -> link.Link:
+        return old_link('connected', found=settings(username='someone-else'))
+
+    monkeypatch.setattr(link, 'read_link', other)
+    assert (await link.health_entry())['state'] == 'unknown'
+
+
+def test_the_refresh_route_is_a_202_job_ref_on_the_one_video_resolver() -> None:
+    from _route_helpers import api_routes
+
+    from src.db.repos import library_video_reads
+    from src.main import app
+    from src.schemas.curation.config_common import JobRefWire
+
+    routes = [
+        r
+        for r in api_routes(app)
+        if r.path.endswith('/library/videos/{image_id}/transcript/refresh')
+    ]
+    assert len(routes) == 1
+    assert routes[0].response_model is JobRefWire
+    assert routes[0].status_code == 202
+    assert 'NOT s.locked' in library_video_reads._LIVE
+
+
+@pytest.fixture
+def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
+
+    world = SimpleNamespace(video={'photo_key': 41}, state='done', started=[])
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield object()
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    async def by_image(_s: Any, _p: Any, _i: Any) -> Any:
+        return world.video
+
+    async def shown(_s: Any, _p: Any, _k: int) -> Any:
+        from src.domain.video_words import TRANSCRIPT_STATE_WORDS
+        from src.schemas.curation.library_video_analysis import VideoTranscript
+
+        return VideoTranscript(state=world.state, words=TRANSCRIPT_STATE_WORDS[world.state])
+
+    async def start(_s: Any, kind: str, project: Any, **kw: Any) -> Any:
+        world.started.append((kind, kw['params'], kw['idempotency_key']))
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=77)))
+
+    monkeypatch.setattr(link, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(link, 'project_tx', tx)
+    monkeypatch.setattr(link.library_reads, 'video_by_image_id', by_image)
+    monkeypatch.setattr(link, 'read_transcript', shown)
+    monkeypatch.setattr(link, 'start_job', start)
+    return world
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_of_a_video_the_library_does_not_serve_is_a_404_and_starts_nothing(
+    refresh_world: Any,
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    refresh_world.video = None
+    with pytest.raises(RequestRejectedError) as raised:
+        await link.refresh(PROJECT, uuid.UUID(int=9))
+    assert raised.value.status_code == 404
+    assert refresh_world.started == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('state', 'error'),
+    [
+        ('waiting', 'transcript_busy'),
+        ('transcribing', 'transcript_busy'),
+        ('off', 'transcript_off'),
+        ('not_connected', 'transcript_not_connected'),
+        ('no_audio', 'transcript_no_audio'),
+    ],
+)
+async def test_a_refresh_with_nothing_to_read_or_send_is_a_409_with_the_served_words(
+    refresh_world: Any, state: str, error: str
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    refresh_world.state = state
+    with pytest.raises(RequestRejectedError) as raised:
+        await link.refresh(PROJECT, uuid.UUID(int=9))
+    assert raised.value.status_code == 409
+    assert raised.value.detail['error'] == error
+    assert raised.value.detail['message']
+    assert refresh_world.started == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['done', 'failed'])
+async def test_a_refresh_of_a_finished_or_failed_transcript_starts_its_job_with_the_refresh_flag(
+    refresh_world: Any, state: str
+) -> None:
+    refresh_world.state = state
+    answer = await link.refresh(PROJECT, uuid.UUID(int=9))
+    assert answer.id == str(uuid.UUID(int=77))
+    ((kind, params, key),) = refresh_world.started
+    assert kind == 'library_video_transcript'
+    assert params == {'image_id': str(uuid.UUID(int=9)), 'refresh': 'true'}
+    assert key.startswith(f'library_video_transcript:{uuid.UUID(int=9)}:refresh:')

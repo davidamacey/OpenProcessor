@@ -448,3 +448,127 @@ async def test_a_failed_video_is_sent_again_only_when_a_refresh_asks(tmp_path: P
     assert w.fake.requests == []
     assert 'sent' in await run(w, refresh=True)
     assert len(w.fake.calls('POST', '/prepare')) == 1
+
+
+# --- what a video's page says ----------------------------------------------------------------
+
+
+@pytest.fixture
+def page(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The reads behind ``read_transcript``, replaced: the library's switch, the ledger and speech row of the
+    video, and the link the sweep stored."""
+    from types import SimpleNamespace
+
+    from src.services.library import settings as library_settings
+    from src.services.library.video import transcript_link as link
+
+    world = SimpleNamespace(
+        switch=True,
+        detail=repo.DetailRow(None, None, False),
+        link=None,
+        reads=0,
+    )
+
+    async def read_values(_s: Any, _p: Any) -> Any:
+        return SimpleNamespace(video_transcript=world.switch)
+
+    async def detail_row(_s: Any, _k: int) -> repo.DetailRow:
+        return world.detail
+
+    async def read_link() -> Any:
+        world.reads += 1
+        return world.link
+
+    monkeypatch.setattr(library_settings, 'read_values', read_values)
+    monkeypatch.setattr(repo, 'detail_row', detail_row)
+    monkeypatch.setattr(link, 'read_link', read_link)
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
+    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    return world
+
+
+def stored_link(state: str = 'connected', **kw: Any) -> Any:
+    from src.services.library.video import transcript_link as link
+
+    found = TranscribeSettings.from_env()
+    return link.Link(state, kw.get('code'), NOW, kw.get('config_id', found.config_id), 0)
+
+
+@pytest.mark.asyncio
+async def test_a_page_says_off_when_the_library_switch_is_off(page: Any) -> None:
+    from src.services.library.video import transcript_link as link
+
+    page.switch = False
+    shown = await link.read_transcript(None, PROJECT, 41)
+    assert shown.state == 'off'
+
+
+@pytest.mark.asyncio
+async def test_a_page_says_not_connected_with_the_variable_to_set_and_never_calls_the_link_when_unset(
+    page: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.library.video import transcript_link as link
+
+    monkeypatch.delenv('OP_TRANSCRIBE_URL')
+    shown = await link.read_transcript(None, PROJECT, 41)
+    assert shown.state == 'not_connected'
+    assert page.reads == 0
+    monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
+    monkeypatch.delenv('OP_TRANSCRIBE_PASSWORD')
+    page.link = stored_link(
+        'not_configured', code='missing_login', config_id=TranscribeSettings.from_env().config_id
+    )
+    shown = await link.read_transcript(None, PROJECT, 41)
+    assert (shown.state, 'OP_TRANSCRIBE_PASSWORD' in shown.words) == ('not_connected', True)
+
+
+@pytest.mark.asyncio
+async def test_a_page_follows_the_ledger_and_the_link(page: Any) -> None:
+    from src.services.library.video import transcript_link as link
+
+    page.link = stored_link('connected')
+    assert (await link.read_transcript(None, PROJECT, 41)).state == 'waiting'
+    page.detail = repo.DetailRow('pending', 'submitted', True)
+    assert (await link.read_transcript(None, PROJECT, 41)).state == 'transcribing'
+    page.detail = repo.DetailRow('done', None, True)
+    page.link = stored_link('unreachable')
+    assert (await link.read_transcript(None, PROJECT, 41)).state == 'done'
+    page.detail = repo.DetailRow('skipped', 'no_audio', False)
+    assert (await link.read_transcript(None, PROJECT, 41)).state == 'no_audio'
+
+
+@pytest.mark.asyncio
+async def test_a_link_stored_for_another_address_or_user_is_not_believed(page: Any) -> None:
+    from src.services.library.video import transcript_link as link
+
+    page.link = stored_link('connected', config_id='0' * 64)
+    assert (await link.read_transcript(None, PROJECT, 41)).state == 'not_connected'
+
+
+def caption(source: str) -> Any:
+    from src.schemas.curation.library_organise import sample
+    from src.schemas.curation.library_video_analysis import CaptionTrack
+
+    return CaptionTrack.model_validate({**sample(CaptionTrack), 'source': source, 'speakers': []})
+
+
+@pytest.mark.asyncio
+async def test_the_speakers_of_a_speech_track_are_read_once_and_a_video_without_one_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.library.video import transcript_link as link
+
+    asked: list[tuple[int, int]] = []
+
+    async def speakers(_s: Any, photo_key: int, limit: int) -> list[str]:
+        asked.append((photo_key, limit))
+        return ['Ana Souza', 'Speaker 2']
+
+    monkeypatch.setattr(repo, 'speakers', speakers)
+    plain = [caption('sidecar')]
+    assert await link.with_speakers(None, 41, plain) == plain
+    assert asked == []
+    tracks = await link.with_speakers(None, 41, [caption('sidecar'), caption('speech')])
+    assert [t.speakers for t in tracks] == [[], ['Ana Souza', 'Speaker 2']]
+    assert asked == [(41, 50)]

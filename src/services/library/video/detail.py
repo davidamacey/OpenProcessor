@@ -21,6 +21,7 @@ from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo
 from src.schemas.curation.library_video_analysis import VideoAnalysis
 from src.services.library.query import library_scope
 from src.services.library.video.track import choose_track
+from src.services.library.video.transcript_link import read_transcript, with_speakers
 
 
 if TYPE_CHECKING:
@@ -109,7 +110,8 @@ async def read_video_detail(
     facts = video_facts(video)
     size = display_size(facts)
     analysis = await dispatch_reads.analysis_row(session, project_id, image_id)
-    return VideoDetail(
+    transcript = await read_transcript(session, project_id, video['photo_key'])
+    detail = VideoDetail(
         image_id=str(image_id),
         file_name=video['path'].rsplit('/', 1)[-1],
         taken_local=video['taken_local'],
@@ -126,4 +128,7 @@ async def read_video_detail(
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,
         analysis=None if analysis is None else build_analysis(analysis, on=analysis_enabled()),
+        transcript=transcript,
     )
+    captions = await with_speakers(session, video['photo_key'], detail.captions)
+    return detail.model_copy(update={'captions': captions})

@@ -20,6 +20,7 @@ IMAGE_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
 def video_row(**over: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         'video_key': 1,
+        'photo_key': 41,
         'image_id': IMAGE_ID,
         'path': 'source/phone/IMG_0001.MOV',
         'source_state': 'present',
@@ -125,6 +126,12 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     async def analysis_row(*_a: Any) -> Any:
         return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
 
+    async def read_transcript(*_a: Any) -> Any:
+        from src.schemas.curation.library_video_analysis import VideoTranscript
+
+        return VideoTranscript(state='off', words='Transcripts are off for this library.')
+
+    monkeypatch.setattr(detail, 'read_transcript', read_transcript)
     monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
