@@ -14,8 +14,13 @@ restic 0.20.0 is the backup engine (https://restic.readthedocs.io/en/stable/). E
   https://restic.readthedocs.io/en/stable/040_backup.html, so a failed dump makes no snapshot).
 * ``--host`` is fixed on every call that reads or writes snapshots: restic picks a backup's parent snapshot by host
   and paths, and a container's hostname changes on every recreate.
-* ``restic dump`` and ``restic cat config`` give no JSON lines of the kind the other commands do (``dump`` writes the
-  file; ``cat config`` prints the repository's config document), ``check`` and ``restore`` give JSON lines.
+* The scripting page: "several commands output a single JSON document that can be parsed in its entirety.
+  Depending on the command, the output consists of either a single or multiple lines". ``backup``, ``restore``,
+  ``check`` and ``ls`` print JSON lines (one message per line, read as they arrive); ``snapshots``, ``stats``,
+  ``forget`` (with ``--prune`` its prune messages follow the document), ``init`` and ``cat config`` print a
+  document whose layout is the command's own: restic 0.20.0 prints ``cat config --json`` indented over several
+  lines. Those are read whole and parsed as a sequence of JSON values, whatever their line breaks. ``dump``
+  writes the file and no JSON.
 * Credentials reach the child only as files named by the repository settings: the password through
   ``RESTIC_PASSWORD_FILE`` and the backend variables (``AWS_*``, ``RESTIC_REST_*``) read from their files when the
   call starts. Neither the argument list nor any message or log line carries a value.
@@ -54,7 +59,7 @@ logger = logging.getLogger(__name__)
 #: Fixed on every call that reads or writes snapshots (see the module doc).
 HOST: Final = 'openprocessor'
 MAX_LINE_BYTES: Final = 8 * 1024 * 1024
-"""The longest stdout line read: a ``snapshots`` document is one line, so the bound is generous."""
+"""The longest stdout line read, and the most a one-document command (``snapshots``, ``cat config``) may print."""
 MAX_DETAIL_CHARS: Final = 2000
 MAX_UNREADABLE: Final = 10_000
 """Unreadable paths kept from one ``backup``; a larger number sets ``unreadable_truncated``."""
@@ -62,6 +67,8 @@ MAX_TIMEOUT_S: Final = 7 * 24 * 3600.0
 PROGRESS_INTERVAL_S: Final = 1.0
 KILL_GRACE_S: Final = 30.0
 MAX_KEEP: Final = 1000
+Stdout = Literal['lines', 'document', 'discard']
+"""How a call's stdout is read: JSON lines as they arrive, whole JSON values at the end, or not at all."""
 Overwrite = Literal['always', 'if-changed', 'if-newer', 'never']
 OVERWRITE_MODES: Final = frozenset({'always', 'if-changed', 'if-newer', 'never'})
 STATS_MODES: Final = frozenset({'raw-data', 'restore-size'})
@@ -341,6 +348,7 @@ class ResticClient:
             ['cat', 'config', '--json'],
             timeout_s,
             on_value=lambda v: configs.append(_as_dict(v)),
+            stdout='document',
         )
         if len(configs) != 1 or not isinstance(configs[0].get('id'), str):
             raise ResticFailedError('restic cat config gave no repository config')
@@ -354,6 +362,7 @@ class ResticClient:
             ['init', '--json', '--repository-version', '2'],
             timeout_s,
             on_value=lambda v: made.append(_as_dict(v)),
+            stdout='document',
         )
         ids = [
             m['id']
@@ -477,7 +486,7 @@ class ResticClient:
         if tags:
             args += ['--tag', ','.join(_check_tags(tags))]
         docs: list[Any] = []
-        self._ok('snapshots', args, timeout_s, on_value=docs.append)
+        self._ok('snapshots', args, timeout_s, on_value=docs.append, stdout='document')
         if len(docs) != 1 or not isinstance(docs[0], list | None):
             raise ResticFailedError('restic snapshots gave no list')
         return [_snapshot(_as_dict(d)) for d in docs[0] or []]
@@ -529,7 +538,7 @@ class ResticClient:
             _snapshot_ref(snapshot),
             _inside_path(file),
         ]
-        self._ok('dump', args, timeout_s, json_stdout=False)
+        self._ok('dump', args, timeout_s, stdout='discard')
 
     def restore(
         self,
@@ -633,6 +642,7 @@ class ResticClient:
             args,
             timeout_s,
             on_value=lambda v: groups.append(v) if isinstance(v, list) else None,
+            stdout='document',
         )
         if out.exit_code == 3:
             raise SourceUnreadableError(
@@ -660,6 +670,7 @@ class ResticClient:
             ['stats', '--json', '--host', HOST, '--mode', mode],
             timeout_s,
             on_value=lambda v: found.append(_as_dict(v)),
+            stdout='document',
         )
         if len(found) != 1:
             raise ResticFailedError('restic stats gave no document')
@@ -679,9 +690,9 @@ class ResticClient:
         timeout_s: float,
         *,
         on_value: Callable[[Any], None] | None = None,
-        json_stdout: bool = True,
+        stdout: Stdout = 'lines',
     ) -> _Outcome:
-        out = self._run(name, args, timeout_s, on_value=on_value, json_stdout=json_stdout)
+        out = self._run(name, args, timeout_s, on_value=on_value, stdout=stdout)
         if out.exit_code != 0:
             raise _failure(name, out)
         return out
@@ -725,7 +736,7 @@ class ResticClient:
         timeout_s: float,
         *,
         on_value: Callable[[Any], None] | None = None,
-        json_stdout: bool = True,
+        stdout: Stdout = 'lines',
         extra_env: Mapping[str, str] | None = None,
     ) -> _Outcome:
         _check_timeout(timeout_s)
@@ -750,9 +761,7 @@ class ResticClient:
         side.start()
         deadline = _Deadline(proc, timeout_s, self._end)
         try:
-            self._read_stdout(
-                name, proc, on_value if json_stdout else None, discard=not json_stdout
-            )
+            self._read_stdout(name, proc, on_value, stdout)
             _await_exit(proc)
         except BaseException:
             deadline.close()
@@ -774,17 +783,21 @@ class ResticClient:
         name: str,
         proc: subprocess.Popen[bytes],
         on_value: Callable[[Any], None] | None,
-        *,
-        discard: bool,
+        mode: Stdout,
     ) -> None:
         assert proc.stdout is not None  # nosec B101 - PIPE
+        if mode == 'document':
+            for value in _json_values(name, self._read_whole(name, proc.stdout)):
+                if on_value is not None:
+                    on_value(value)
+            return
         while True:
             line = proc.stdout.readline(MAX_LINE_BYTES + 1)
             if not line:
                 return
             if len(line) > MAX_LINE_BYTES:
                 raise ResticFailedError(f'restic {name} printed a line over {MAX_LINE_BYTES} bytes')
-            if discard or not line.strip():
+            if mode == 'discard' or not line.strip():
                 continue
             try:
                 value = json.loads(line)
@@ -792,6 +805,20 @@ class ResticClient:
                 raise ResticFailedError(f'restic {name} printed a line that is not JSON') from None
             if on_value is not None:
                 on_value(value)
+
+    @staticmethod
+    def _read_whole(name: str, stream: Any) -> bytes:
+        """All of stdout up to the bound; more is refused as soon as it is seen so the caller ends the child."""
+        chunks: list[bytes] = []
+        size = 0
+        while chunk := stream.read1(65536):
+            size += len(chunk)
+            if size > MAX_LINE_BYTES:
+                raise ResticFailedError(
+                    f'restic {name} printed a document over {MAX_LINE_BYTES} bytes'
+                )
+            chunks.append(chunk)
+        return b''.join(chunks)
 
     def _end(self, proc: subprocess.Popen[bytes]) -> None:
         """SIGTERM to the group (restic cancels and unlocks), SIGKILL after the grace period.
@@ -855,6 +882,29 @@ def _parse_error(text: str) -> dict[str, Any] | None:
     if isinstance(value, dict) and value.get('message_type') == 'error':
         return value
     return None
+
+
+_DECODER: Final = json.JSONDecoder()
+
+
+def _json_values(name: str, raw: bytes) -> list[Any]:
+    """Every JSON value in ``raw``, in order, whatever the whitespace between and inside them."""
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        raise ResticFailedError(f'restic {name} printed output that is not JSON') from None
+    values: list[Any] = []
+    at = 0
+    while True:
+        while at < len(text) and text[at].isspace():
+            at += 1
+        if at >= len(text):
+            return values
+        try:
+            value, at = _DECODER.raw_decode(text, at)
+        except ValueError:
+            raise ResticFailedError(f'restic {name} printed output that is not JSON') from None
+        values.append(value)
 
 
 def _as_dict(value: Any) -> dict[str, Any]:

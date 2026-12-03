@@ -5888,7 +5888,8 @@
                   "backup_queue_paused",
                   "restore_running",
                   "kept_database_exists",
-                  "jobs_still_running"
+                  "jobs_still_running",
+                  "backup_interrupted"
                 ],
                 "type": "string"
               },
@@ -6649,7 +6650,8 @@
                   "backup_queue_paused",
                   "restore_running",
                   "kept_database_exists",
-                  "jobs_still_running"
+                  "jobs_still_running",
+                  "backup_interrupted"
                 ],
                 "type": "string"
               },

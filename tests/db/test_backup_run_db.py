@@ -155,13 +155,14 @@ async def test_a_run_row_is_written_running_then_finished_and_a_stale_one_is_fai
         )
         assert await runs_repo.last_bytes_added(session, key) == 777
     rows = conn.execute(
-        'SELECT run_id, status, db_snapshot, files_snapshots, manifest, finished_at IS NOT NULL '
+        'SELECT run_id, status, db_snapshot, files_snapshots, manifest, finished_at IS NOT NULL, error_code '
         'FROM backup_runs WHERE target_key = %s ORDER BY run_key',
         (key,),
     ).fetchall()
     assert [r[1] for r in rows] == ['failed', 'succeeded']
     assert rows[1][2:5] == ('abcd1234', ['aaaa', 'bbbb'], {'row_counts': {'photos': 3}})
     assert all(r[5] for r in rows)
+    assert [r[6] for r in rows] == ['backup_interrupted', None]
 
 
 @pytest.mark.asyncio

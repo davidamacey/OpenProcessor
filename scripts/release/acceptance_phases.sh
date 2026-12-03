@@ -669,16 +669,37 @@ registry_state() {
 
 REFUSAL_SENTENCE="this version cannot upgrade in place; export your datasets and import them"
 
+# restore_point_since EPOCH: fail unless some backup place holds a restore point made at or after EPOCH
+# (an upgrade takes a backup first, chapter 11). Newest first, so the first point of a place is its newest.
+restore_point_since() {
+    local since="$1" target taken made targets
+    api GET /curation/backup; expect 200
+    targets="$(jqb '.targets[].target_id')"
+    for target in $targets; do
+        api GET "/curation/backup/targets/${target}/restore_points?limit=1"; expect 200
+        taken="$(jqb '.points[0].taken_at // empty')"
+        [[ -n "$taken" ]] || continue
+        made="$(date -d "$taken" +%s 2>/dev/null)" || fail "restore point time not readable: ${taken}"
+        if ((made >= since)); then
+            ev "restore point ${taken} on target ${target} is newer than the start of the upgrade"
+            return 0
+        fi
+    done
+    fail "no restore point newer than the start of the upgrade: it must take a backup first"
+}
+
 ph_installer_upgrade() {
     need_install_dir
     [[ -n "$UPGRADE_VERSION" ]] || skip "pass --upgrade-version vX.Y.Z to enable the upgrade checks"
-    local state="${INSTALL_DIR}/.install/state.json" recorded out rc
+    local state="${INSTALL_DIR}/.install/state.json" recorded out rc started
+    started="$(date +%s)"
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "$state" | head -n1)"
     [[ -n "$recorded" ]] || fail "no recorded version in ${state}"
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "upgrade to the recorded version ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
     api GET /health; expect 200
     ev "upgrade to the recorded version ${recorded} worked; API healthy"
+    restore_point_since "$started"
     # An install recorded as 0.6.0 cannot move to a later release in place. The recorded version is
     # restored whatever the outcome, so the later phases run on the true state.
     sed -i -E 's/^(  "version": ")[^"]*(",?)$/\1v0.6.0\2/' "$state"

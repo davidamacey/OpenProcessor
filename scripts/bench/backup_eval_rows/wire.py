@@ -67,7 +67,8 @@ RENAME_DONE_STEP: Final = (
 MANIFEST_ROW_COUNTS: Final = 'row_counts'  # manifest.row_counts: {table: exact count}
 
 # --- paths and services inside the stack -------------------------------------------------------------------------
-STORE_ROOT_IN_STACK: Final = '/var/lib/openprocessor/store'  # STORE_ROOT of src/domain/storage_keys.py under the state volume
+# where docker-compose.yml mounts openprocessor-store in api and backup-worker
+STORE_ROOT_IN_STACK: Final = '/data/store'
 SCRATCH_IN_STACK: Final = '/var/lib/openprocessor/scratch/backup'  # INTERFACE section 9
 READABLE_IN_SNAPSHOT: Final = '/data/store/readable'
 DB_SERVICE: Final = 'postgres'

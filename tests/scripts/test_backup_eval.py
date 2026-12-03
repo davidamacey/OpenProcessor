@@ -568,9 +568,9 @@ def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
 
 
 def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as exc:
+    # a refusal that is a missed bar of the row (a run error), not an exit before the report
+    with pytest.raises(stk.StackError, match='rollback row'):
         rows_restore.row_undo(Rollback().ctx(tmp_path))
-    assert exc.value.code == EXIT_PRECONDITION
 
 
 @pytest.mark.parametrize(
@@ -1043,3 +1043,53 @@ def test_a_wrong_field_and_a_second_run_that_writes_fail_their_bars(
         for v in rows_apple.row_apple(apple_ctx(world2, tmp_path / 'again', monkeypatch))
     }
     assert got2['apple_second_run_writes'] == 'fail'
+
+
+def test_the_store_root_the_kit_reads_is_where_the_compose_file_mounts_the_store() -> None:
+    import pathlib
+
+    import yaml
+
+    compose = yaml.safe_load(
+        (pathlib.Path(__file__).resolve().parents[2] / 'docker-compose.yml').read_text()
+    )['services']
+    for service in (wire.API_SERVICE, wire.WORKER_SERVICE):
+        mounted = {
+            v.split(':')[1]
+            for v in compose[service]['volumes']
+            if isinstance(v, str) and v.startswith('openprocessor-store:')
+        }
+        assert wire.STORE_ROOT_IN_STACK in mounted, service
+
+
+def test_roundtrip_stops_the_api_before_the_offline_restore_the_cli_refuses_while_it_answers(
+    tmp_path: Path,
+) -> None:
+    world = World()
+    rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
+
+    def at(match: Callable[[list[str]], bool]) -> int:
+        return next(i for i, c in enumerate(world.calls) if match(c))
+
+    def compose_verb(call: list[str], *verb: str) -> bool:
+        return call[:3] == ['docker', 'compose', '-p'] and call[4 : 4 + len(verb)] == list(verb)
+
+    up = at(lambda c: compose_verb(c, 'up'))
+    stop = at(lambda c: compose_verb(c, 'stop', wire.API_SERVICE))
+    restore = at(lambda c: c[0] == 'env' and 'restore' in c)
+    assert up < stop < restore
+
+
+def test_a_rollback_that_raised_does_not_stop_the_run_before_the_report(tmp_path: Path) -> None:
+    def rollback_fails(_ctx: Any) -> list[dict[str, Any]]:
+        raise stk.StackError('the backup of target local ended failed')
+
+    ctx = make_ctx(make_stack(tmp_path), tmp_path)
+    funcs = {'rollback': rollback_fails, 'undo': rows_restore.row_undo}
+    verdicts = kit.run_rows(ctx, ['rollback', 'undo'], funcs)
+    assert {(v['row'], v['bar'], v['verdict']) for v in verdicts} == {
+        ('rollback', 'rollback_ran', 'fail'),
+        ('undo', 'undo_ran', 'fail'),
+    }
+    kit.write_report(tmp_path / 'report', verdicts)
+    assert (tmp_path / 'report' / 'rows.jsonl').is_file()

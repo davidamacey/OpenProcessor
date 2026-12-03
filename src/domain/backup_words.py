@@ -20,7 +20,13 @@ if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Mapping, Sequence
 
+INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
+INTERRUPTED_CODE: Final = 'backup_interrupted'
+"""The code of a run that ended with no reason of its own (a restic call failed, the job was cancelled, the worker
+stopped): every failed run row carries a code, so none is left to read as "no reason given"."""
+
 ERROR_WORDS: Final[Mapping[str, str]] = {
+    INTERRUPTED_CODE: INTERRUPTED,
     'target_missing': (
         'This backup place was not found. If it is a disk, check that it is plugged in and mounted. '
         'Nothing was copied, and no new backup place was made on another disk.'
@@ -97,8 +103,6 @@ RESTORE_FRESH_NOT_EMPTY: Final = (
     'which keeps the library of today so the restore can be undone. Nothing was changed.'
 )
 NOTHING_KEPT: Final = 'No library is kept from before a restore, so there is nothing to undo or free. Nothing was changed.'
-INTERRUPTED: Final = 'This backup did not finish. Nothing was kept from it.'
-"""A run row left ``running`` by a worker that stopped: marked failed with no code."""
 
 TARGET_STATE_TONES: Final[Mapping[str, str]] = {
     'ok': 'ok',

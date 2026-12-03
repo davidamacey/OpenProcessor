@@ -248,7 +248,7 @@ def _deps(client: FakeClient, snapshot: FakeSnapshot, **over: Any) -> Deps:
         keys_held=keys_held,
         progress=progress,
         free_bytes=over.get('free_bytes', lambda _p: 10 * 1024**3),
-        cancelled=lambda: False,
+        cancelled=over.get('cancelled', lambda: False),
     )
 
 
@@ -451,6 +451,39 @@ def test_a_repository_that_will_not_open_stops_the_run_before_anything_is_copied
     assert raised.value.code == code
     assert log == ['cat_config']
     assert not hasattr(client, 'init')
+
+
+def test_a_restic_failure_with_no_reason_of_its_own_still_carries_a_code(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    # The 3 Dec gate: restic's cat config failed in the client, the run row was written with error_code NULL.
+    log: list[str] = []
+    client = FakeClient(log, config_error=ResticFailedError('restic cat gave no config'))
+    with pytest.raises(BackupFailedError) as raised:
+        _run(_setup(tmp_path, settings), _deps(client, FakeSnapshot(log)))
+    assert raised.value.code == 'backup_interrupted'
+    assert str(raised.value) == 'backup_interrupted'
+
+
+def test_a_cancelled_run_carries_the_interrupted_code(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    log: list[str] = []
+    snap = FakeSnapshot(log)
+    deps = _deps(FakeClient(log), snap, cancelled=lambda: True)
+    with pytest.raises(BackupFailedError) as raised:
+        _run(_setup(tmp_path, settings), deps)
+    assert raised.value.code == 'backup_interrupted'
+
+
+def test_the_interrupted_code_has_its_words_and_is_on_the_wire_list() -> None:
+    from typing import get_args
+
+    from src.domain import backup_words as words
+    from src.schemas.curation import backup as wire
+
+    assert words.INTERRUPTED_CODE in get_args(wire.BackupErrorCode)
+    assert words.ERROR_WORDS[words.INTERRUPTED_CODE] == words.INTERRUPTED
 
 
 def test_a_local_target_with_too_little_room_is_refused_and_leaves_no_snapshot(
