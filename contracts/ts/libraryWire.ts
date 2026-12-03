@@ -117,6 +117,8 @@ export interface CalendarAccount {
   last_sync_at: string | null;
   last_error: string | null;
   sources_enabled: number;
+  n_events: number;
+  n_matches: number;
 }
 
 export interface CalendarAccounts {

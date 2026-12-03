@@ -792,6 +792,8 @@
             "display_name": "anna@example.org",
             "last_error": null,
             "last_sync_at": "2026-11-24T06:00:00Z",
+            "n_events": 412,
+            "n_matches": 37,
             "provider": "google",
             "sources_enabled": 2,
             "status": "active"
@@ -828,6 +830,16 @@
             ],
             "title": "Last Sync At"
           },
+          "n_events": {
+            "description": "Stored events a disconnect that deletes would remove.",
+            "title": "N Events",
+            "type": "integer"
+          },
+          "n_matches": {
+            "description": "Stored matches a disconnect that deletes would remove.",
+            "title": "N Matches",
+            "type": "integer"
+          },
           "provider": {
             "enum": [
               "google",
@@ -860,7 +872,9 @@
           "status",
           "last_sync_at",
           "last_error",
-          "sources_enabled"
+          "sources_enabled",
+          "n_events",
+          "n_matches"
         ],
         "title": "CalendarAccount",
         "type": "object"
@@ -875,6 +889,8 @@
                 "display_name": "anna@example.org",
                 "last_error": null,
                 "last_sync_at": "2026-11-24T06:00:00Z",
+                "n_events": 412,
+                "n_matches": 37,
                 "provider": "google",
                 "sources_enabled": 2,
                 "status": "active"
