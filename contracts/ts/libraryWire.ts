@@ -3267,6 +3267,7 @@ export interface PrintDocument {
   revision: number;
   pages: PrintPage[];
   warnings: PrintWarning[];
+  warnings_total: number;
   output: PrintOutput | null;
 }
 
@@ -3292,6 +3293,7 @@ export interface PrintOutput {
   size_bytes: number | null;
   page_count: number | null;
   warnings: PrintWarning[];
+  warnings_total: number;
   file_url: string | null;
   created_at: string;
 }

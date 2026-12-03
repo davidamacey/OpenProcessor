@@ -78,6 +78,7 @@ MAX_PAGE_TEXTS = 300
 MAX_PAGE_SHAPES = 300
 MAX_TEXT_CHARS = 2_000
 MAX_WARNINGS = 1_000
+"""The most warnings a document or an output serves; ``warnings_total`` says how many there were."""
 
 PRINT_ID = '01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10'
 OUTPUT_ID = '01934f30-2a44-7c10-9b6e-5d1e8f3a7c21'
@@ -574,6 +575,7 @@ class PrintOutput(LibraryResponse):
         size_bytes=48_000_000,
         page_count=24,
         warnings=[sample(PrintWarning)],
+        warnings_total=1,
         file_url=f'{_LIB}/prints/{PRINT_ID}/output/file',
         created_at='2026-12-04T10:15:00Z',
     )
@@ -593,6 +595,11 @@ class PrintOutput(LibraryResponse):
     size_bytes: int | None = Field(ge=0)
     page_count: int | None = Field(ge=0)
     warnings: list[PrintWarning] = Field(max_length=MAX_WARNINGS)
+    warnings_total: int = Field(
+        ge=0,
+        description='How many warnings the export had; `warnings` holds the first ones when it had more '
+        f'than {MAX_WARNINGS}.',
+    )
     file_url: str | None = Field(description='Null until `done`, and once the file is swept.')
     created_at: str
 
@@ -760,6 +767,7 @@ DOCUMENT_EXAMPLE: dict[str, Any] = {
             'slot_id': 's1',
         }
     ],
+    'warnings_total': 1,
     'output': None,
 }
 
@@ -780,6 +788,11 @@ class PrintDocument(LibraryResponse):
     revision: int = Field(description='Send as `expected_revision` with an edit.')
     pages: list[PrintPage] = Field(max_length=MAX_EDIT_PAGES)
     warnings: list[PrintWarning] = Field(max_length=MAX_WARNINGS)
+    warnings_total: int = Field(
+        ge=0,
+        description='How many warnings the document has; `warnings` holds the first ones when it has more '
+        f'than {MAX_WARNINGS}. Each slot still carries its own resolution level.',
+    )
     output: PrintOutput | None = Field(
         description='The newest output; null before the first export.'
     )

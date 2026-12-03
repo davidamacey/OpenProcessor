@@ -13,6 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A print document or export with more than 1,000 warnings is served, not refused.** `GET /library/prints/{id}` answered 500 for a long book of small photos (a warning per slot); the document and the output now serve the first 1,000 warnings and `warnings_total` says how many there were.
 - **The package `src.services.projects` imports nothing.** Its eager imports pulled the project lifecycle (and so the vector role) into every importer of a leaf module such as `membership`; the modules are imported by name.
 - **The encoder switch recreates `media-analyse-worker` too**, and the video, prints and backup evaluation kits, the Apple import and the video sampling script send the person's API key; the backup command line, the offline restore and the direct gateway act as the system.
 - **The VLM endpoint policy denies the video engines, phone upload, the media-analyse and probe workers** as model endpoints.

@@ -7,8 +7,9 @@ looked up by code when the output is served (``print_words.EXPORT_WARNING_WORDS`
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
+from src.schemas.curation.library_prints import MAX_WARNINGS
 from src.services.library.prints import render_document
 
 
@@ -16,9 +17,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from src.clients.print_engine import PdfReport
-
-MAX_WARNINGS: Final = 1_000
-"""The served list is bounded (``PrintOutput.warnings``); the counts say how many there were."""
 
 
 def _page_id(pages: Sequence[Mapping[str, Any]], page: int) -> str | None:
@@ -65,4 +63,5 @@ def report_of(
         'levels': levels,
         'texts': texts,
         'warnings': warnings[:MAX_WARNINGS],
+        'warnings_total': len(warnings),
     }
