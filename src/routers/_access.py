@@ -207,6 +207,13 @@ _SESSION = {
     **_routes('session', 'PUT', '/curation/account/notifications'),
 }
 
+# chapter 15's share routes: one line per route, each lane appends its own
+_SHARED = {
+    # activity (lane L-AC)
+    **_routes('shared', 'POST', '/curation/shared/albums/{share_id}/activity'),
+    **_routes('shared', 'DELETE', '/curation/shared/albums/{share_id}/activity/{activity_id}'),
+}
+
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 
 ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
@@ -215,6 +222,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_ADMIN,
     **_ADMIN_USERS,
     **_SESSION,
+    **_SHARED,
     **_INFERENCE,
 }
 """(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""

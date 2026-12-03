@@ -27,7 +27,15 @@ ScopeRole = Literal['viewer', 'contributor', 'editor', 'visitor', 'partner']
 
 _ALBUM_RANK: Final[dict[str, int]] = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
 
-ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+_ALBUM: Final = '/curation/shared/albums/{share_id}'
+
+ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
+    {
+        # activity (lane L-AC): a viewer may comment, like, and delete their own line
+        ('POST', f'{_ALBUM}/activity'): VIEWER,
+        ('DELETE', f'{_ALBUM}/activity/{{activity_id}}'): VIEWER,
+    }
+)
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane
 adds its rows to the literal. ``HEAD`` is read as ``GET``."""
 
