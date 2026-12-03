@@ -214,6 +214,16 @@ describe('row actions follow served flags only', () => {
     expect(q('project-open-default')).not.toBeNull();
   });
 
+  it('explains the Images, Items and Validated columns', async () => {
+    await render();
+    const heads = [...document.querySelectorAll('[data-testid="projects-table"] th')];
+    const help = (name: string) =>
+      heads.find((h) => h.textContent?.trim() === name)?.getAttribute('title');
+    expect(help('Images')).toBeTruthy();
+    expect(help('Items')).toBeTruthy();
+    expect(help('Validated')).toContain('confirmed');
+  });
+
   it('the row actions are one More menu, closed until opened', async () => {
     listed = [DEFAULT, testProject({ slug: 'alpha' })];
     await render();
