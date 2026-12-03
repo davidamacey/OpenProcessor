@@ -91,8 +91,9 @@ def test_a_photo_stored_after_the_export_is_neither_counted_nor_named_and_the_sn
     pg_env: PgDatabase, conn: Any
 ) -> None:
     project = make_project(conn, f'bk-{uuid.uuid4().hex[:6]}')
-    before = f'store/projects/7/originals/aa/{"a" * 64}'
-    after = f'store/projects/7/originals/bb/{"b" * 64}'
+    # keys no other test of this database holds: the snapshot names every project's photos
+    before = f'store/projects/7/originals/aa/{uuid.uuid4().hex * 2}'
+    after = f'store/projects/7/originals/bb/{uuid.uuid4().hex * 2}'
     _photo(conn, project, before)
     export = SnapshotExport()
     export.open()
