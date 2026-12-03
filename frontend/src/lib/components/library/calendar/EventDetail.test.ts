@@ -70,6 +70,31 @@ describe('EventDetail back link', () => {
   });
 });
 
+describe('EventDetail calendar entry', () => {
+  const entry = (state: string) => ({
+    calendar_event_id: 'ce1',
+    summary: 'Pancake morning',
+    state,
+  });
+
+  it('says a match still to review is waiting, and names where the link goes', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: entry('suggested') }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(
+      el.querySelector('[data-testid="event-match-pending"]')!.textContent,
+    ).toContain('waiting for your answer');
+    expect(el.textContent).toContain('Review matches on Calendars');
+  });
+
+  it('says nothing is pending for an accepted match', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: entry('accepted') }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(el.querySelector('[data-testid="event-match-pending"]')).toBeNull();
+  });
+});
+
 describe('EventDetail note', () => {
   it('shows the stored note and writes an edit against the revision it read', async () => {
     getEvent.mockResolvedValue(event({ note: 'Grandma came' }));

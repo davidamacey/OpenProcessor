@@ -201,9 +201,15 @@
               class="btn-sm btn-ghost touch:min-h-11"
               href={resolve(libraryHref('/library/calendars') as '/')}
             >
-              Review matches
+              Review matches on Calendars
             </a>
           </p>
+          {#if event.calendar_match.state === 'suggested'}
+            <p class="mt-2 text-meta text-fg-2" data-testid="event-match-pending">
+              This match is waiting for your answer. Accept or reject it on the Calendars
+              page.
+            </p>
+          {/if}
         </Card>
       </Section>
     {/if}
