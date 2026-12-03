@@ -647,3 +647,23 @@ def test_a_thin_exact_keyword_does_not_hide_the_singular_one_with_the_photos():
     # "cats" is a keyword on 1 photo, "Cat" on 26
     vocab = _with_names(keyword=names('keyword', _keyword('cats', 1), _keyword('cat', 26)))
     assert parsed('cats taken last winter', vocab).chips[0].chip_id == 'keyword:cat'
+
+
+def _galaxy() -> qs.Vocabulary:
+    return vocabulary(cameras=[('SAMSUNG', 'Galaxy S21'), ('Apple', 'iPhone 12')])
+
+
+def test_a_camera_that_is_an_everyday_word_reads_after_on_a_or_with_a():
+    # "Prague with a Galaxy", "donut on a Galaxy": the cue words of the live sets
+    for text in (
+        'Anna with a Galaxy',
+        'Anna on a Galaxy',
+        'Anna using a Galaxy',
+        'Anna using Galaxy',
+    ):
+        assert 'camera:galaxy' in [c.chip_id for c in parsed(text, _galaxy()).chips], text
+
+
+def test_the_everyday_word_without_a_camera_cue_stays_a_word():
+    for text in ('galaxy photos', 'Anna and a galaxy', 'the Milky Way galaxy'):
+        assert 'camera:galaxy' not in [c.chip_id for c in parsed(text, _galaxy()).chips], text
