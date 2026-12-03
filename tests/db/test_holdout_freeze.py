@@ -329,7 +329,7 @@ def test_an_item_frozen_with_no_class_gets_none_from_later_opinions(cohort: Seed
     assert cohort.state(3)['holdout'] is True
 
 
-def test_the_cohort_is_validated_human_items_and_an_item_with_no_class_is_its_own_stratum(
+def test_the_cohort_is_validated_items_whoever_validated_them_and_no_class_is_its_own_stratum(
     cohort: Seeded,
 ) -> None:
     with _connect(cohort) as conn:
@@ -351,11 +351,28 @@ def test_the_cohort_is_validated_human_items_and_an_item_with_no_class_is_its_ow
     assert [(r.item_key, r.class_id) for r in rows] == [
         (cohort.items[0], 0),
         (cohort.items[1], 0),
+        (cohort.items[2], 1),
         (cohort.items[3], holdout_repo.NO_CLASS_STRATUM),
     ]
-    assert [r.crop_id for r in rows] == [cohort.crops[0], cohort.crops[1], cohort.crops[3]], (
-        'the wire id, as the freeze writes it'
-    )
+    assert [r.crop_id for r in rows] == [
+        cohort.crops[0],
+        cohort.crops[1],
+        cohort.crops[2],
+        cohort.crops[3],
+    ], 'the wire id, as the freeze writes it'
+
+
+def test_a_workspace_of_imported_labels_only_can_freeze(cohort: Seeded) -> None:
+    """C11-8: no item was labelled by a person, every validated class came from an import."""
+    with _connect(cohort) as conn:
+        conn.execute(
+            "UPDATE item_state SET class_source = 'import' WHERE project_id = %s", (cohort.project,)
+        )
+
+    result = _freeze()
+
+    assert (result.n_frozen, result.per_class_counts) == (3, {'0': 2, '1': 1})
+    assert _held(cohort) == [0, 1, 2]
 
 
 def test_the_cohort_is_read_in_key_pages_that_cover_it_once(cohort: Seeded) -> None:

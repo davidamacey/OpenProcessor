@@ -108,7 +108,7 @@ async def _cohort(target: ProjectRecord) -> dict[int, list[str]]:
     after = 0
     while True:
         async with async_session_factory()() as session, project_tx(session, target.id):
-            page = await cohort_page(session, target.id, after=after, human_only=False)
+            page = await cohort_page(session, target.id, after=after)
         if not page:
             return by_class
         for row in page:

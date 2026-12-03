@@ -2112,7 +2112,7 @@ path.
 | `processing` | `none` (default), `propose` | `propose` runs the detector on the imported images for proposals |
 | `label_trust` | `validated` (default), `suggestion` | `validated` writes locked labels. `suggestion` writes unvalidated labels (and `proposed` boxes) that the machine pipeline may still replace |
 | `parents` | `auto` (default), `labels`, `detect` | where the parent items of region labels come from |
-| `freeze_test_split` | bool or unset | freeze the imported `test` split as the test holdout |
+| `freeze_test_split` | bool or unset | freeze the imported `test` split as the test holdout; unset freezes it when the dataset has one |
 | `missing_label` | `unlabeled` (default), `negative` | how a frame with an empty label file is treated |
 | `region_negatives` | bool, default true | |
 | `region_containment` | 0.5 to 1.0, default 0.9 | how much of a region box must lie inside a parent |

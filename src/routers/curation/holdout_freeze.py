@@ -25,14 +25,13 @@ async def freeze_test_holdout(
     session: DbSessionDep,
     force: bool = Query(False, description='Allow re-running freeze (overwrites existing).'),
 ) -> TestHoldoutFreezeResponse:
-    """Deterministic per-class sample of human-validated crops to ``test_holdout=true``.
+    """Deterministic per-class sample of validated crops to ``test_holdout=true``.
 
-    Cohort: ``class_validated=true AND class_source='human'`` (Appendix C
-    Decision 2). Selection: SHA1-of-``crop_id`` deterministic per-class
-    sampling with a 5-crop floor via :func:`select_test_holdout` — the
-    single canonical holdout algorithm shared with
-    an offline promotion script (Appendix C
-    Decision 1). No seed (a ``seed`` field is a ``422``): the same cohort
+    Cohort: ``class_validated=true``, whoever validated the class (a person, an import or a
+    combine: a workspace built from an imported dataset has no other).
+    Selection: SHA1-of-``crop_id`` deterministic per-class sampling with a 5-crop floor via
+    :func:`select_test_holdout` — the single canonical holdout algorithm shared with an offline
+    promotion script (Appendix C Decision 1). No seed (a ``seed`` field is a ``422``): the same cohort
     always freezes the same set. The response names the method in
     ``selection`` (``sha1_per_class``).
 
