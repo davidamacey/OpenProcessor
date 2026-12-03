@@ -45,6 +45,7 @@ from src.services.periodic import (
     video_cache,
     video_dispatch,
     video_prepare,
+    video_transcript,
 )
 from src.services.periodic.runner import run_periodic
 from src.services.phone import prune as phone_prune, reconcile as phone_reconcile
@@ -168,6 +169,18 @@ def video_dispatch_tick() -> None:
 def video_prepare_tick() -> None:
     """Start the job that makes the video versions the app is about to show, ahead of any request."""
     run_periodic('video_prepare', video_prepare.tick())
+
+
+@app.task(name='op.periodic.video_transcript', **_TICK)
+def video_transcript_tick() -> None:
+    """Start the sweep of the connection to OpenTranscribe (probe it, poll the files sent, send the rest)."""
+    run_periodic('video_transcript', video_transcript.tick())
+
+
+@app.task(name='op.periodic.video_transcript_refresh', **_TICK)
+def video_transcript_refresh_tick() -> None:
+    """Start the sweep that also reads the week-old transcripts again (speakers named since)."""
+    run_periodic('video_transcript_refresh', video_transcript.daily_tick())
 
 
 @app.task(name='op.periodic.keyword_import', **_TICK)

@@ -110,8 +110,8 @@ def test_an_object_is_a_reason_a_moment_matched() -> None:
     assert analysis.VideoMoment.model_validate(body).why == 'object'
 
 
-def test_the_transcript_states_are_the_six_the_plan_names() -> None:
-    states = ('off', 'not_connected', 'waiting', 'transcribing', 'done', 'failed')
+def test_the_transcript_states_are_the_seven_the_plan_names() -> None:
+    states = ('off', 'not_connected', 'no_audio', 'waiting', 'transcribing', 'done', 'failed')
     assert get_args(analysis.TranscriptState) == states
     assert tuple(video_words.TRANSCRIPT_STATE_WORDS) == states
 

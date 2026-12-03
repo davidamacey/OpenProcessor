@@ -6,4 +6,4 @@ from src.services.erasure import runner
 from src.tasks.runtime.register import register_job
 
 
-register_job('library_erasure', runner.run)
+register_job('library_erasure', runner.run_job)

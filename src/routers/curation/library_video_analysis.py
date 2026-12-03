@@ -4,6 +4,7 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 
 - ``POST {L}/videos/analyse``                 re-analyse the chosen videos (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/captions/{caption_id}.vtt``  one caption track as WebVTT
+- ``POST {L}/videos/{image_id}/transcript/refresh``  read a transcript again, or send a failed one again (``JobRefWire``)
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
 - ``GET  {L}/videos/{image_id}/people``       ``VideoPeople``
 - ``PUT  {L}/videos/{image_id}/trim``         ``VideoTrimEdit`` in, ``VideoDetail`` out
@@ -38,7 +39,7 @@ from src.schemas.curation.library_video import MotionPlayback, PlaybackQuery
 from src.schemas.curation.library_video_analysis import VideoMoments, VideoPeople
 from src.services.library import search
 from src.services.library.scope import require_library
-from src.services.library.video import captions, motion_play, reanalyse
+from src.services.library.video import captions, motion_play, reanalyse, transcript_link
 from src.services.library.video.people import read_video_people
 
 
@@ -148,3 +149,19 @@ async def get_video_people_route(image_id: str, session: DbSessionDep) -> VideoP
     if found is None:
         raise missing('video', image_id)
     return found
+
+
+@router.post(
+    '/library/videos/{image_id}/transcript/refresh',
+    response_model=JobRefWire,
+    status_code=202,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def refresh_transcript(image_id: str) -> JobRefWire:
+    """Read the video's transcript again from OpenTranscribe (the speakers may have been named there since), or
+    send the sound of a video whose transcript failed again. The answer is the job. 404 for a video this
+    library does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the
+    sound is being sent or transcribed, and 409 `transcript_off`, `transcript_not_connected` or
+    `transcript_no_audio` (with the served words) when there is nothing to do."""
+    return await transcript_link.refresh(current_project_id(), wire_uuid('video', image_id))

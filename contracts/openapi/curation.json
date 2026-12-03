@@ -77789,6 +77789,7 @@
             "enum": [
               "off",
               "not_connected",
+              "no_audio",
               "waiting",
               "transcribing",
               "done",
@@ -124652,6 +124653,59 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/transcript/refresh": {
+      "post": {
+        "description": "Read the video's transcript again from OpenTranscribe (the speakers may have been named there since), or\nsend the sound of a video whose transcript failed again. The answer is the job. 404 for a video this\nlibrary does not serve (one in the trash or in the locked folder too); 409 `transcript_busy` while the\nsound is being sent or transcribed, and 409 `transcript_off`, `transcript_not_connected` or\n`transcript_no_audio` (with the served words) when there is nothing to do.",
+        "operationId": "refresh_transcript_curation_projects__project__library_videos__image_id__transcript_refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Transcript",
+        "tags": [
+          "Curation",
+          "Library video analysis"
         ]
       }
     },

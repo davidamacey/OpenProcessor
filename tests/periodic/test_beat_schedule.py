@@ -36,6 +36,8 @@ EXPECTED = {
     'video_cache',
     'video_dispatch',
     'video_prepare',
+    'video_transcript',
+    'video_transcript_refresh',
     'keyword_import',
     'library_person_assign',
     'library_trash_expire',
@@ -67,6 +69,7 @@ EVERY_HOUR = {
     'library_statistics',
     'library_zip_expire',
     'library_health',
+    'video_transcript_refresh',
 }
 
 
@@ -155,3 +158,11 @@ def test_the_incremental_meanings_tick_runs_every_slot_of_the_job_key() -> None:
     entry = build_schedule()['library_meanings_incremental']
     assert entry['schedule'] == float(INCREMENTAL_SLOT_S)
     assert entry['task'] == 'op.periodic.library_meanings_incremental'
+
+
+def test_the_transcript_sweep_ticks_every_two_minutes_and_once_a_day_at_twenty_to_four() -> None:
+    schedule = build_schedule()
+    assert schedule['video_transcript']['schedule'] == 120.0
+    assert schedule['video_transcript']['task'] == 'op.periodic.video_transcript'
+    assert schedule['video_transcript_refresh']['schedule'] == crontab(hour=3, minute=40)
+    assert schedule['video_transcript_refresh']['task'] == 'op.periodic.video_transcript_refresh'

@@ -31,6 +31,7 @@ TASK_FAMILIES = (
     'library_video_analyse',
     'library_video_tracks',
     'library_video_captions',
+    'library_video_transcript',
     'library_people',
     'library_scan',
     'library_erasure',

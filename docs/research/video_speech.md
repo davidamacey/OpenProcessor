@@ -1,3 +1,5 @@
+> Superseded by the OpenTranscribe connection, chapter 14: OpenProcessor runs no speech model. The script and its tests were removed; they remain in git history at commit 8aa7636fa.
+
 # Run RV4: speech to text on the host, adopt or not
 
 Measured 2026-12-01 at commit `04cd63408` plus the follow-up that removed one diagnostic (the script in this tree is the

@@ -10,6 +10,9 @@ under the project's uploads folder (``source/project_state/<slug>/uploads/...``)
 section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays).
 ``link:<path under the tree>`` names the hard link of an uploaded original in the readable tree
 (``readable/<project slug>/<path>``; it is removed before the original, so no name outlives its photo).
+``transcript:<uuid>`` names the file OpenTranscribe holds of an erased video's transcript (its ``speech``
+caption row's ``external_ref``; the file step deletes it there last, after every local file, and leaves it pending
+while OpenTranscribe is not connected: an entry is never dropped unanswered).
 ``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
 (``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder).
 ``quarantine:<sha256>:<key>`` names a folder original (``source/<root>/<path>``) that the library's
@@ -21,9 +24,12 @@ from a source folder has no other entry: with quarantine off it is never touched
 from __future__ import annotations
 
 import asyncio
+import logging
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from src.clients.opentranscribe import TranscribeError, TranscribeHeldError
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.storage.roots import build_rooted_store
@@ -40,11 +46,13 @@ from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Iterable, Sequence
 
+    from src.clients.opentranscribe import OpenTranscribeClient
     from src.clients.storage.roots import RootedStore
     from src.db.repos.projects import ProjectRow
+
+logger = logging.getLogger(__name__)
 
 DERIVED = 'derived'
 SIDECAR = 'sidecar'
@@ -54,6 +62,7 @@ FACE = 'face'
 RAW_PREVIEW = 'rawpreview'
 LINK = 'link'
 QUARANTINE = 'quarantine'
+TRANSCRIPT = 'transcript'
 _SOURCE = 'source/'
 SOURCE = _SOURCE
 """The key prefix of a read-only source folder."""
@@ -101,6 +110,7 @@ def chunk_entries(
     photo_sha256s: Sequence[str | None] = (),
     quarantine: bool = False,
     held_elsewhere: frozenset[str] = frozenset(),
+    transcripts: Iterable[str] = (),
 ) -> list[str]:
     """The pending entries of a chunk: each photo's derived files, its original or upload copy, its
     sidecar and, for a camera RAW, the picture kept under its content (``photo_sha256s`` holds the
@@ -108,7 +118,8 @@ def chunk_entries(
     upload copy; each entry once, in a stable order. With ``quarantine`` a photo whose original sits in a
     source folder also gets its ``quarantine:`` entry, unless its key is in ``held_elsewhere``: another
     photo row of the deployment still names that file (a kept combine copy, a second library on the
-    same root), so it stays in place."""
+    same root), so it stays in place. ``transcripts`` are the OpenTranscribe file ids of the chunk's ``speech``
+    rows, read before the rows go; each becomes a ``transcript:`` entry after every local one."""
     entries = [f'{DERIVED}:{i.hex}' for i in image_ids]
     shas = iter(photo_sha256s)
     for key in photo_keys:
@@ -119,6 +130,7 @@ def chunk_entries(
             entries += _quarantine(key, sha)
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)
+    entries += [f'{TRANSCRIPT}:{file_id}' for file_id in transcripts]
     return list(dict.fromkeys(entries))
 
 
@@ -151,12 +163,27 @@ class Pending:
     """entry -> path under the project's readable tree"""
     quarantines: dict[str, tuple[str, str]] = field(default_factory=dict)
     """entry -> (source key, SHA-256 hex)"""
+    transcripts: dict[str, str] = field(default_factory=dict)
+    """entry -> OpenTranscribe file id"""
 
 
 def _quarantine_entry(value: str) -> tuple[str, str] | None:
     """``(key, sha256)`` of a ``quarantine:<sha256>:<key>`` value, or ``None`` when it is not one."""
     sha, _, key = value.partition(':')
     return (key, sha) if SHA256.fullmatch(sha) and is_quarantinable(key) else None
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def transcript_entries_of(entries: Iterable[str]) -> list[str]:
+    """The ``transcript:`` entries among ``entries``, in their order."""
+    return [e for e in entries if e.startswith(f'{TRANSCRIPT}:')]
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -174,6 +201,8 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.links[entry] = value
         elif kind == QUARANTINE and (found := _quarantine_entry(value)) is not None:
             pending.quarantines[entry] = found
+        elif kind == TRANSCRIPT and _is_uuid(value):
+            pending.transcripts[entry] = value
         elif kind == UPLOAD:
             pending.uploads[entry] = value
         elif kind == FACE and '/' in value:
@@ -187,10 +216,16 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
     return pending
 
 
-async def _clear(project: ProjectRow, row: JobRow, done: Iterable[str], removed: int) -> JobRow:
-    async with async_session_factory()() as session, project_tx(session, project.id):
-        pending, counts = await repo.clear_pending(session, project.id, row.id, list(done), removed)
+async def _clear_in(
+    project_id: uuid.UUID, row: JobRow, done: Iterable[str], removed: int
+) -> JobRow:
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        pending, counts = await repo.clear_pending(session, project_id, row.id, list(done), removed)
     return JobRow(row.id, row.project_id, row.state, counts, pending)
+
+
+async def _clear(project: ProjectRow, row: JobRow, done: Iterable[str], removed: int) -> JobRow:
+    return await _clear_in(project.id, row, done, removed)
 
 
 async def _remove_originals(
@@ -243,12 +278,55 @@ async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str])
     return row
 
 
+async def remove_transcripts(
+    project_id: uuid.UUID, row: JobRow, client: OpenTranscribeClient
+) -> JobRow:
+    """Delete each ``transcript:`` file of the row in OpenTranscribe (to its trash, then for good) and clear its
+    entry. A file the server no longer holds counts as deleted; a file it holds back (a hold or a takedown review)
+    stays pending, and so does everything after an answer that is no answer (not connected, refused, down): the
+    entries wait for the next try, and the local erasure is never failed by them."""
+    for entry in transcript_entries_of(row.pending_files):
+        file_id = entry.partition(':')[2]
+        try:
+            await client.delete(file_id)
+            await client.purge(file_id)
+        except TranscribeHeldError:
+            logger.warning('transcript_held_in_opentranscribe file=%s', file_id)
+            continue
+        except TranscribeError:
+            break
+        row = await _clear_in(project_id, row, [entry], 0)
+    return row
+
+
+async def _remove_transcripts(project: ProjectRow, row: JobRow) -> JobRow:
+    """The file step of the transcripts: only while OpenTranscribe is configured and the sweep found it connected
+    (the sweep retries the rest)."""
+    from src.services.library.video import transcript_link
+
+    if not await transcript_link.link_usable():
+        return row
+    try:
+        client = await transcript_link.open_client()
+    except TranscribeError:
+        return row
+    try:
+        return await remove_transcripts(project.id, row, client)
+    finally:
+        await client.aclose()
+
+
 async def remove_pending(
-    project: ProjectRow, row: JobRow, *, store: RootedStore | None = None
+    project: ProjectRow,
+    row: JobRow,
+    *,
+    store: RootedStore | None = None,
+    with_transcripts: bool = False,
 ) -> JobRow:
     """Remove the files of the row's pending list, after the rows that named them were committed,
     and clear each kind when it is done; the row after. Repeating it is safe: a file already gone
-    counts as done."""
+    counts as done. The OpenTranscribe files go last, after every local one, and only when ``with_transcripts``
+    (the end of a job: a chunk loop must not wait for a server that is down once per chunk)."""
     if not row.pending_files:
         return row
     pending = split_entries(row.pending_files, project.lock_key)
@@ -281,4 +359,6 @@ async def remove_pending(
         row = await _remove_links(project, row, pending.links)
     if pending.originals:
         row = await _remove_originals(project, row, pending.originals)
+    if with_transcripts and pending.transcripts:
+        row = await _remove_transcripts(project, row)
     return row

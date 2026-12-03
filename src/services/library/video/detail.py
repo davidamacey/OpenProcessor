@@ -23,6 +23,7 @@ from src.services.library.query import library_scope
 from src.services.library.video import captions, storyboard_files
 from src.services.library.video.objects import objects_of_video
 from src.services.library.video.track import choose_track
+from src.services.library.video.transcript_link import read_transcript, with_speakers
 
 
 if TYPE_CHECKING:
@@ -111,7 +112,8 @@ async def read_video_detail(
     facts = video_facts(video)
     size = display_size(facts)
     analysis = await dispatch_reads.analysis_row(session, project_id, image_id)
-    return VideoDetail(
+    transcript = await read_transcript(session, project_id, video['photo_key'])
+    detail = VideoDetail(
         image_id=str(image_id),
         file_name=video['path'].rsplit('/', 1)[-1],
         taken_local=video['taken_local'],
@@ -133,4 +135,7 @@ async def read_video_detail(
         storyboard_url=None
         if storyboard_files.recorded(video['storyboard']) is None
         else f'{project_api_base()}/library/videos/{image_id}/storyboard.vtt',
+        transcript=transcript,
     )
+    named = await with_speakers(session, video['photo_key'], detail.captions)
+    return detail.model_copy(update={'captions': named})

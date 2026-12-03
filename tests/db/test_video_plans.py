@@ -217,6 +217,62 @@ def _caption_text(conn: Any, project: uuid.UUID, base: int) -> None:
     )
 
 
+TRANSCRIPT_VIDEOS = 2_000
+"""Videos with an OpenTranscribe transcript: a ``speech`` row, three cues and a ``video_transcript`` ledger row."""
+
+
+@seeded('video_captions')
+def _speech_captions(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO video_captions (project_id, photo_key, source, language, label, vtt_key, cue_count, '
+        'external_ref) '
+        "SELECT %(p)s, %(base)s + v * %(every)s, 'speech', 'en', 'Transcript', 'derived/vtt/s' || v, 3, "
+        "'00000000-0000-4000-8000-' || lpad(v::text, 12, '0') "
+        'FROM generate_series(1, %(n)s) v',
+        {'p': project, 'base': base, 'n': TRANSCRIPT_VIDEOS, 'every': VIDEO_EVERY},
+    )
+
+
+@seeded('video_caption_text')
+def _speech_cues(conn: Any, project: uuid.UUID, base: int) -> None:
+    conn.execute(
+        'INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text, speaker) '
+        "SELECT c.caption_key, %(p)s, s, s, s + 1, 'words ' || s, CASE WHEN s = 0 THEN 'Ana' ELSE 'Speaker 2' END "
+        "FROM video_captions c, generate_series(0, 2) s WHERE c.project_id = %(p)s AND c.source = 'speech'",
+        {'p': project},
+    )
+
+
+@seeded('analysis_ledger')
+def _transcript_ledger(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The ``video_transcript`` row of the first 2,000 videos: waiting for OpenTranscribe for one in seven, done
+    for the rest; the other videos have none (the sweep's list of videos to send)."""
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason) '
+        "SELECT %(base)s + v * %(every)s, %(p)s, 'video_transcript', %(a)s, "
+        "CASE WHEN v %% 7 = 0 THEN 'pending' ELSE 'done' END, CASE WHEN v %% 7 = 0 THEN 'submitted' END "
+        'FROM generate_series(1, %(n)s) v',
+        {
+            'p': project,
+            'base': base,
+            'n': TRANSCRIPT_VIDEOS,
+            'every': VIDEO_EVERY,
+            'a': analyser(conn),
+        },
+    )
+
+
+@seeded('erasure_jobs')
+def _transcript_erasures(conn: Any, project: uuid.UUID, base: int) -> None:
+    """3,000 finished erasure rows of the project, one in sixty still holding an OpenTranscribe file."""
+    conn.execute(
+        'INSERT INTO erasure_jobs (project_id, subject_kind, state, pending_files) '
+        "SELECT %(p)s, 'photo', 'done', CASE WHEN g %% 60 = 0 THEN ARRAY['transcript:00000000-0000-4000-8000-' "
+        "|| lpad(g::text, 12, '0'), 'derived:abc'] ELSE '{}'::text[] END FROM generate_series(1, 3000) g",
+        {'p': project},
+    )
+
+
 @seeded('video_highlights')
 def _highlights(conn: Any, project: uuid.UUID, base: int) -> None:
     conn.execute(
@@ -1006,4 +1062,123 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
         _own(video_face_tracks._TRACK_OF),
         'video_face_tracks',
         'pk_video_face_tracks',
+    )
+
+
+# --- the statements of the OpenTranscribe transcripts (lane L-OT): V34 to V40 ------------------
+
+
+def test_v34_the_video_of_a_transcript_job_is_read_by_its_unique_image_id_then_its_keys(
+    world,
+) -> None:
+    """V34: the photo by ``uq_photos_image_id``, its state by ``pk_photo_state``, its video by ``photo_key``."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    row = conn.execute(
+        'SELECT image_id FROM photos WHERE photo_key = %s', (params['video'],)
+    ).fetchone()
+    bound = {**params, 'project': params['p'], 'image_id': row[0]}
+    sql = _own(repo._VIDEO)
+    assert_plan(conn, bound, sql, 'photos', 'uq_photos_image_id')
+    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+    assert_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
+
+
+def test_v35_a_videos_ledger_row_speech_row_and_page_read_use_their_keys(world) -> None:
+    """V35: the transcript ledger row by its primary key, the ``speech`` row and the page's one read by the
+    unique ``(photo_key, source, language)`` index."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {**params, 'photo': params['video'], 'kind': 'video_transcript'}
+    assert_plan(conn, bound, _own(repo._LEDGER), 'analysis_ledger', 'pk_analysis_ledger')
+    assert_plan(conn, bound, _own(repo._SPEECH), 'video_captions', 'uq_video_captions_track')
+    detail = _own(repo._DETAIL)
+    assert_plan(conn, bound, detail, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_plan(conn, bound, detail, 'video_captions', 'uq_video_captions_track')
+
+
+def test_v36_the_files_waiting_for_opentranscribe_walk_the_open_ledger_index(world) -> None:
+    """V36: the sent files, oldest first, through ``ix_analysis_ledger_open`` (the partial index of rows not
+    done), each photo by ``pk_photos`` and each ``speech`` row by the unique track index."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {**params, 'project': params['p'], 'n': 200}
+    sql = psycopg_style(repo.WAITING_SQL)
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
+    assert_plan(conn, bound, sql, 'photos', 'pk_photos')
+    assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
+
+
+def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_ledger_by_key(
+    world,
+) -> None:
+    """V37: the analysed videos after a key by ``ix_library_videos_recent``, each transcript ledger row by its
+    primary key (the anti-join), each photo and its state by key."""
+    import datetime as dt
+
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'after': 0,
+        'stale': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'n': 200,
+    }
+    sql = psycopg_style(repo.TO_SEND_SQL)
+    assert_plan(conn, bound, sql, 'library_videos', 'ix_library_videos_recent')
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+    assert_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
+
+
+def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
+    """V38: the ``speech`` rows of the project after a ``caption_key`` through ``ix_video_captions_project_id``,
+    each ledger row by its primary key and each photo by ``pk_photos``."""
+    import datetime as dt
+
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'after': 0,
+        'before': dt.datetime(2026, 12, 3, tzinfo=dt.UTC),
+        'n': 200,
+    }
+    sql = psycopg_style(repo.TO_REFRESH_SQL)
+    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_project_id')
+    assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
+
+
+def test_v39_the_speakers_of_a_video_read_its_speech_rows_and_their_cues_by_key(world) -> None:
+    """V39: the video's ``speech`` rows by the unique track index, their cues by the primary key."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    bound = {**params, 'photo': params['video'], 'n': 50}
+    sql = _own(repo._SPEAKERS)
+    assert_plan(conn, bound, sql, 'video_captions', 'uq_video_captions_track')
+    assert_plan(conn, bound, sql, 'video_caption_text', 'pk_video_caption_text')
+
+
+def test_v40_the_files_of_a_chunk_and_the_erasure_leftovers_are_read_by_index(world) -> None:
+    """V40: the ``speech`` file ids of a chunk of photo keys through the unique track index, and the erasure rows
+    of the project that still hold OpenTranscribe files through ``ix_erasure_jobs_project_id``."""
+    from src.db.repos import video_transcripts as repo
+
+    conn, params = world
+    refs = {**params, 'project': params['p'], 'keys': params['videos']}
+    assert_plan(conn, refs, named(repo._SPEECH_REFS), 'video_captions', 'uq_video_captions_track')
+    leftovers = {**params, 'project': params['p'], 'n': 200}
+    assert_plan(
+        conn,
+        leftovers,
+        psycopg_style(repo.PENDING_ROWS_SQL),
+        'erasure_jobs',
+        'ix_erasure_jobs_project_id',
     )

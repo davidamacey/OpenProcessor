@@ -152,6 +152,13 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         return [r for r in world.captions if r.cue_count >= min_cues]
 
     monkeypatch.setattr(captions.repo, 'tracks_of', tracks_of)
+
+    async def read_transcript(*_a: Any) -> Any:
+        from src.schemas.curation.library_video_analysis import VideoTranscript
+
+        return VideoTranscript(state='off', words='Transcripts are off for this library.')
+
+    monkeypatch.setattr(detail, 'read_transcript', read_transcript)
     monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
