@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import text
@@ -108,6 +108,15 @@ _TUPLE_FIELDS = (
 
 
 @dataclass(frozen=True)
+class Also:
+    """The conjuncts of another rule over ``photo_state s`` (a share's :class:`Eligibility`-style rule) and
+    their bound values; :func:`build` appends them after the view clauses."""
+
+    where: tuple[str, ...]
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class ListSpec:
     """What one list reads: its filter, its order (a key of ``ORDERS``), the timeline buckets it is
     narrowed to (``None``: all), the largest photo key it may hold (``None``: no bound) and a valid
@@ -124,6 +133,9 @@ class ListSpec:
     meaning_key: int | None = None
     """The key of a meaning: the list keeps only its stored matches, inside the filter and the
     views."""
+    also: Also | None = None
+    """Conjuncts a photo must pass besides the filter and the views (the share rule). A list with
+    ``also`` is never counted from the summary."""
 
 
 @dataclass(frozen=True)
@@ -401,7 +413,15 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
         where.append(buckets_clause(spec.buckets, b))
     if spec.max_key is not None:
         where.append(f's.photo_key <= {b.bind(spec.max_key, cast="bigint")}')
-    return BuiltList(tuple(where), dict(b.params), order.sort, _segments(spec, order.sort), joins)
+    params = dict(b.params)
+    if spec.also is not None:
+        clash = params.keys() & spec.also.params.keys()
+        if clash:
+            msg = f'also: {sorted(clash)} are already bound by the list'
+            raise ValueError(msg)
+        where.extend(spec.also.where)
+        params.update(spec.also.params)
+    return BuiltList(tuple(where), params, order.sort, _segments(spec, order.sort), joins)
 
 
 async def walk_rows(
@@ -473,6 +493,7 @@ def _listed_vis(spec: ListSpec) -> tuple[int, ...] | None:
         spec.max_key is not None
         or spec.rule is not None
         or spec.meaning_key is not None
+        or spec.also is not None
         or set_fields(spec.filter) - {'visibility'}
     ):
         return None
