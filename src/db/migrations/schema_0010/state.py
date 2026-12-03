@@ -147,7 +147,7 @@ MEMBERSHIP_STATE = Table(
         'subject_kind text NOT NULL',
         'subject_key bigint NOT NULL',
         'source text NOT NULL',
-        'position numeric NULL',
+        'position double precision NULL',
         'weight real NULL',
     ),
     (

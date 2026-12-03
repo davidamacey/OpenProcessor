@@ -496,7 +496,7 @@ CREATE UNIQUE INDEX uq_entity_state_keyword ON entity_state (project_id, parent_
 CREATE TABLE membership_state (              -- fold of entity_edges and membership claims (albums, keywords, memories, person confirm/reject)
   entity_key bigint NOT NULL REFERENCES entities(entity_key) ON DELETE CASCADE, PROJECT,
   subject_kind text NOT NULL, subject_key bigint NOT NULL,
-  source text NOT NULL CHECK (source IN ('machine','human')), position numeric NULL, weight real NULL,
+  source text NOT NULL CHECK (source IN ('machine','human')), position double precision NULL, weight real NULL,
   PRIMARY KEY (entity_key, subject_kind, subject_key)
 );
 CREATE TABLE face_state (                    -- fold: the face's person (grouping result + confirm/reject claims)

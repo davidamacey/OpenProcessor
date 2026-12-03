@@ -4,7 +4,6 @@ pending the wave run)."""
 from __future__ import annotations
 
 import asyncio
-import decimal
 import random
 import sys
 import uuid
@@ -55,27 +54,30 @@ def test_album_position_reads_the_members_through_the_position_index_order() -> 
     assert built.segments == ('v', 'n')
 
 
-def test_album_position_pages_after_a_numeric_cursor_without_losing_precision() -> None:
+def test_album_position_pages_after_a_double_cursor_without_losing_precision() -> None:
     built = query.build(
         _scope(), query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=1)
     )
-    position = decimal.Decimal('1.00000000000000000000000000001')
-    cursor = encode_cursor(built.sort.sort_id, [str(position), 7], seg='v')
+    position = 1.0000000000000002
+    cursor = encode_cursor(built.sort.sort_id, [position, 7], seg='v')
     state = decode_cursor_state(cursor, built.sort)
     assert state.after == [position, 7]
     sql, params = built.statement('v', state.after, 201)
-    assert '(m.position, m.subject_key) > (CAST(:ks0 AS numeric), CAST(:ks1 AS bigint))' in sql
+    assert (
+        '(m.position, m.subject_key) > (CAST(:ks0 AS double precision), CAST(:ks1 AS bigint))'
+        in sql
+    )
     assert params['ks0'] == position
 
 
-def test_a_numeric_cursor_value_that_is_not_a_finite_number_is_refused() -> None:
+def test_a_double_cursor_value_that_is_not_a_finite_number_is_refused() -> None:
     sort = sort_spec(
         'n',
-        [SortKey('m.position', 'numeric', 'asc')],
+        [SortKey('m.position', 'double', 'asc')],
         tiebreak='m.subject_key',
         tiebreak_kind='bigint',
     )
-    for bad in ('abc', 'NaN', 'Infinity', 5, [1]):
+    for bad in ('abc', '5', True, float('nan'), float('inf'), [1]):
         with pytest.raises(CursorError):
             decode_cursor_state(encode_cursor('n', [bad, 1]), sort)
 

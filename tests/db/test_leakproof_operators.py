@@ -8,7 +8,7 @@ type compares with leakproof operators. This reads ``pg_operator`` and ``pg_proc
 the suite runs on, and pins what ``src/db`` relies on (read on PostgreSQL 18):
 
 * the ordering of ``bigint``, ``integer``, ``timestamp``, ``timestamptz``, ``date``, ``uuid``, ``real``,
-  ``boolean``, ``text`` and ``xid8`` is leakproof, so a keyset over them can be an index condition;
+  ``double precision``, ``boolean``, ``text`` and ``xid8`` is leakproof, so a keyset over them can be an index condition;
 * the ordering of ``numeric`` is not;
 * ``timestamp +/- interval`` and ``make_interval`` are not, so a qual that holds one over a column is a filter
   (``scripts/codegen/check_rls_leakproof.py`` fails on a new one).
@@ -33,6 +33,7 @@ LEAKPROOF_TYPES = (
     'date',
     'uuid',
     'real',
+    'double precision',
     'boolean',
     'text',
     'xid8',

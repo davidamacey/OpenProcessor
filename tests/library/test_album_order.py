@@ -3,13 +3,11 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 from src.services.library.album_order import Placement, positions_between, renumbered
 
 
-def _order(*positions: str) -> list[tuple[int, Decimal]]:
-    return [(i + 1, Decimal(p)) for i, p in enumerate(positions)]
+def _order(*positions: str) -> list[tuple[int, float]]:
+    return [(i + 1, float(p)) for i, p in enumerate(positions)]
 
 
 def _halved_until_used_up() -> float:
@@ -17,7 +15,7 @@ def _halved_until_used_up() -> float:
     high = 2.0
     for _ in range(200):
         try:
-            (high,) = positions_between(Placement(Decimal(1), Decimal(repr(high))), 1)
+            (high,) = positions_between(Placement(1.0, high), 1)
         except ValueError:
             return high
     msg = 'a float gap is not finite'
@@ -27,7 +25,7 @@ def _halved_until_used_up() -> float:
 def test_a_gap_halved_for_ever_is_used_up_and_a_renumbering_opens_it() -> None:
     squeezed = _halved_until_used_up()
     assert 1.0 < squeezed < 1.0 + 1e-9
-    order = [(1, Decimal('1')), (2, Decimal(repr(squeezed))), (3, Decimal('2')), (4, Decimal('3'))]
+    order = [(1, 1.0), (2, squeezed), (3, 2.0), (4, 3.0)]
     got = renumbered(order, moved=[4], anchor=1)
     assert got == {4: 2.0, 2: 3.0, 3: 4.0}, 'the moved photo after the anchor, whole gaps again'
 
