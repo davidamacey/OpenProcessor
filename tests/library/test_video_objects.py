@@ -17,6 +17,7 @@ from _video_fakes import IMAGE_ID, World, install
 from src.db.repos.video_object_reads import ObjectTrack
 from src.domain import video_words
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.video_analysis import SAMPLE_EVERY_S
 from src.schemas.curation.library_video import VideoDetail
 from src.schemas.curation.library_video_analysis import MAX_OBJECTS_PER_VIDEO, MAX_SPANS_PER_VIDEO
 from src.services.library.video.detail import read_video_detail
@@ -60,6 +61,7 @@ def test_the_classes_are_most_seen_first_then_by_name_and_the_spans_in_time_orde
 def test_a_track_seen_in_one_frame_still_serves_a_span_that_ends_after_it_starts() -> None:
     (only,) = objects_of([_track(1, 'dog', 20.0, 20.0)])
     assert only.spans[0].end_s > only.spans[0].start_s
+    assert (only.spans[0].start_s, only.spans[0].end_s) == (20.0, 20.0 + SAMPLE_EVERY_S)
 
 
 def test_the_field_is_bounded_to_fifty_classes_and_two_hundred_spans() -> None:

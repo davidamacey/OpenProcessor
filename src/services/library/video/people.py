@@ -16,7 +16,7 @@ from src.db.repos import (
     video_dispatch_reads as dispatch_reads,
     video_people_reads as people_reads,
 )
-from src.domain.video_analysis import SAMPLE_EVERY_S
+from src.domain.video_analysis import shown_span
 from src.domain.video_words import span_words
 from src.schemas.curation.library_video_analysis import (
     MAX_PEOPLE_PER_VIDEO,
@@ -37,12 +37,9 @@ if TYPE_CHECKING:
 
 
 def _span(track: people_reads.TrackSpan) -> VideoPersonSpan:
-    """A track's span; a face seen in one sample is seen for the sample's stretch (the wire span ends after it
-    starts)."""
-    end_s = max(track.end_s, track.start_s + SAMPLE_EVERY_S)
-    return VideoPersonSpan(
-        start_s=track.start_s, end_s=end_s, words=span_words(track.start_s, end_s)
-    )
+    """A track's span as served (a face seen in one sample is seen for the sample's stretch)."""
+    start_s, end_s = shown_span(track.start_s, track.end_s)
+    return VideoPersonSpan(start_s=start_s, end_s=end_s, words=span_words(start_s, end_s))
 
 
 async def read_video_people(

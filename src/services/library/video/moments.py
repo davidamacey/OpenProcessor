@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Final
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import video_moment_reads as reads
 from src.domain.embedding_spaces import Target
-from src.domain.video_analysis import SAMPLE_EVERY_S
+from src.domain.video_analysis import SAMPLE_EVERY_S, shown_span
 from src.domain.video_words import MOMENT_WHY_WORDS, format_duration
 from src.schemas.curation.library_video_analysis import MAX_SPANS_PER_VIDEO, VideoMoment
 from src.services.vector_index.search import search_space
@@ -86,10 +86,8 @@ def spans_of_frames(frames: Iterable[tuple[float, float]], why: str) -> list[Spa
     spans = []
     for run in runs:
         best = max(run, key=lambda f: (f[1], -f[0]))
-        start, last = run[0][0], run[-1][0]
-        spans.append(
-            Span(why, best[0], start, last if last > start else start + SAMPLE_EVERY_S, best[1])
-        )
+        start, end = shown_span(run[0][0], run[-1][0])
+        spans.append(Span(why, best[0], start, end, best[1]))
     return spans
 
 
@@ -147,12 +145,17 @@ async def text_arm(
     return _arm_of_frames('text', rows, bounded=len(frames) >= WORDS_DEPTH)
 
 
+def _cue_span(cue: reads.CueAt) -> Span:
+    start_s, end_s = shown_span(cue.start_s, cue.end_s)
+    return Span('caption', cue.start_s, start_s, end_s, cue.rank)
+
+
 def _arm_of_cues(cues: Sequence[reads.CueAt], *, bounded: bool) -> Arm:
     best: dict[int, Span] = {}
     for cue in cues:
         have = best.get(cue.photo_key)
         if have is None or cue.rank > have.strength:
-            best[cue.photo_key] = Span('caption', cue.start_s, cue.start_s, cue.end_s, cue.rank)
+            best[cue.photo_key] = _cue_span(cue)
     keys = sorted(best, key=lambda k: (-best[k].strength, -k))
     return Arm('caption', keys, best, bounded=bounded)
 
@@ -241,7 +244,7 @@ async def moments_in_video(
     spans += spans_of_frames([(f.t_s, 1.0) for f in seen], 'text')
     cues = await reads.cues_with_words(session, project_id, photo_key, words, cap=WORDS_DEPTH)
     spans += sorted(
-        (Span('caption', c.start_s, c.start_s, c.end_s, c.rank) for c in cues),
+        (_cue_span(c) for c in cues),
         key=lambda s: (-s.strength, s.t_s),
     )
     return spans[:MAX_SPANS_PER_VIDEO]

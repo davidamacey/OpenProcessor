@@ -57,7 +57,7 @@ def _floor(minimum: float) -> Any:
 
 def test_frames_at_40_and_41_seconds_are_one_span_from_40_to_41() -> None:
     spans = moments.spans_of_frames([(41.0, 0.30), (40.0, 0.35)], 'picture')
-    assert spans == [Span('picture', 40.0, 40.0, 41.0, 0.35)]
+    assert spans == [Span('picture', 40.0, 40.0, 40.0 + SAMPLE_EVERY_S, 0.35)]
 
 
 def test_frames_further_apart_than_a_missed_sample_are_two_spans_and_a_lone_frame_stands_for_its_sample() -> (
@@ -92,7 +92,7 @@ async def test_the_picture_arm_gives_one_entry_per_video_with_its_span_and_cosin
     monkeypatch.setattr(reads, 'frames_by_key', frames_by_key)
     arm = await moments.picture_arm(SESSION, PROJECT, SPACE, '[0.1]', _NoFilter, _keep_all)
     assert arm.keys == [70, 80], 'a video is one entry however many frames match, best video first'
-    assert (arm.spans[70].start_s, arm.spans[70].end_s) == (40.0, 41.0)
+    assert (arm.spans[70].start_s, arm.spans[70].end_s) == (40.0, 40.0 + SAMPLE_EVERY_S)
     assert arm.spans[70].why == 'picture'
     assert arm.cosines == {70: pytest.approx(0.40), 80: pytest.approx(0.33)}
 
@@ -254,6 +254,13 @@ def test_the_filter_probe_and_the_statements_read_the_video_by_its_key_under_the
     assert 'public.op_video_cues_matching(' in cues
     assert 's.photo_key = cap.photo_key AND NOT s.locked' in cues
     assert all(':moment_words' in sql and 'OFFSET' not in sql for sql in (frames, cues))
+
+
+def test_a_caption_cue_with_no_length_is_served_as_a_span_of_one_sample() -> None:
+    arm = moments._arm_of_cues([reads.CueAt(70, 30.0, 30.0, 0.5)], bounded=False)
+    span = arm.spans[70]
+    assert (span.t_s, span.start_s, span.end_s) == (30.0, 30.0, 30.0 + SAMPLE_EVERY_S)
+    assert moments.wire(span).end_s > moments.wire(span).start_s
 
 
 @pytest.mark.asyncio
