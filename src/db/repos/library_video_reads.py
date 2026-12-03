@@ -45,7 +45,7 @@ COVERING_MAX = 5
 _VIDEO = (
     'v.video_key, v.photo_key, ph.image_id, v.path, v.source_state, v.size_bytes, v.duration_s, v.start_utc, '
     'v.end_utc, v.container, v.codec, v.codec_string, v.audio_codec, v.bit_depth, v.transfer, '
-    "v.width, v.height, v.rotation_deg, v.frame_rate, v.capture ->> 'taken_local' AS taken_local"
+    "v.width, v.height, v.rotation_deg, v.frame_rate, v.storyboard, v.capture ->> 'taken_local' AS taken_local"
 )
 _TRACK = 't.track_key, t.track_id, t.source_kind, t.file_name, t.n_points, t.policy_applied, t.start_utc, t.end_utc'
 

@@ -53,7 +53,7 @@ async def _view(
         return await lifecycle.view_of_video(session, project, image_id, mode)
 
 
-async def _answer(key: str, *, retry: bool = False) -> PreparedFile:
+async def file_answer(key: str, *, retry: bool = False) -> PreparedFile:
     """The file ``key`` names when it exists, else the answer for a file that is not there.
 
     An object of a bucket store has no path: it is answered by its key alone (``path`` is ``None``).
@@ -81,7 +81,7 @@ async def remux_answer(
     if view.state != 'ready' or view.playable_key is None:
         return PreparedFile(None)
     folder = video_keys.playable_folder(current_project_key(), image_id, 'remux', view.playable_key)
-    return await _answer(video_keys.remux_file(folder))
+    return await file_answer(video_keys.remux_file(folder))
 
 
 async def hls_answer(
@@ -106,6 +106,6 @@ async def hls_answer(
     folder = video_keys.playable_folder(
         current_project_key(), image_id, 'transcode', view.playable_key
     )
-    return await _answer(
+    return await file_answer(
         video_keys.hls_file(folder, name), retry=view.state == 'preparing' and name != INDEX_NAME
     )

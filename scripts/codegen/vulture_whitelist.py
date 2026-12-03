@@ -445,3 +445,4 @@ _.TitleRequests  # src/schemas/curation/phone_titles.py: wire model of a chapter
 _.TitleDraftBatch  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chapter 17 route: first caller lane L-HN (chapter 17); entry removed by that lane
 _.universal_version  # src/domain/video_playback.py: the one version made ahead of a request: first caller lane L-TP prepare-ahead (chapter 14); entry removed by that lane
+_.layout  # src/services/library/video/storyboard_files.py: the tile grid of a video: first caller lane L-TP sheet job (chapter 14); entry removed by that lane

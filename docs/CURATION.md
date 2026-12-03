@@ -873,6 +873,12 @@ disk: the API checks the project and the request, then answers with an empty bod
 naming the file, which nginx serves from read-only mounts of the store and the source folder, with its own byte
 ranges. A request that does not come through Cropwright's nginx is answered by the API with the bytes, as before.
 
+A video's scrubbing previews are a storyboard: JPEG sheets of 160 px tiles, ten by ten, one tile every 2 seconds (the
+interval widens for a video that would need more than 200 tiles). `GET /curation/projects/{project}/library/videos/{image_id}/storyboard.vtt`
+answers the WebVTT track the player reads, one cue per tile, each naming its rectangle on a sheet with `#xywh=`, and
+`GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
+answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
+
 Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
 (default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90
 percent of the bound; a version played in the last hour is kept, and a version that is still being prepared is never

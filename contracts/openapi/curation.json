@@ -123450,6 +123450,107 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/videos/{image_id}/storyboard.vtt": {
+      "get": {
+        "description": "The scrubbing previews as a WebVTT metadata track: one cue per tile, its text the relative URL of the\nsheet with the tile's `#xywh=` rectangle. 404 for an id this library does not hold (a locked or trashed\nvideo included), and `playable_not_ready` until the previews were made.",
+        "operationId": "get_video_storyboard_route_curation_projects__project__library_videos__image_id__storyboard_vtt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Storyboard Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}": {
+      "get": {
+        "description": "One JPEG sheet of the storyboard (`<n>.jpg`, ten tiles by ten). 404 for a video this library does not\nhold, for a name that is not one of its sheets and for a sheet the store no longer has.",
+        "operationId": "get_video_storyboard_sheet_route_curation_projects__project__library_videos__image_id__storyboard__sheet__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sheet",
+            "required": true,
+            "schema": {
+              "title": "Sheet",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Storyboard Sheet Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/videos/{image_id}/track": {
       "get": {
         "description": "Where the video was, on the video's own timeline: the positions in seconds from its start, split\nwhere the recording has holes and thinned to a bound, with the served sentences for a missing route.\nThe track is the video's own, else the GPX track that covers its time the most.",
