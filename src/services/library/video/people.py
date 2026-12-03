@@ -26,7 +26,7 @@ from src.schemas.curation.library_video_analysis import (
     VideoPersonSpan,
 )
 from src.services.library.exclusion_filters import people_filter
-from src.services.library.people.listing import person_wire
+from src.services.library.people.listing import face_thumbnail_url, person_wire
 from src.services.library.video.detail import build_analysis
 
 
@@ -40,6 +40,15 @@ def _span(track: people_reads.TrackSpan) -> VideoPersonSpan:
     """A track's span as served (a face seen in one sample is seen for the sample's stretch)."""
     start_s, end_s = shown_span(track.start_s, track.end_s)
     return VideoPersonSpan(start_s=start_s, end_s=end_s, words=span_words(start_s, end_s))
+
+
+def _cover_url(spans: list[people_reads.TrackSpan]) -> str | None:
+    """The face tile of a person in this video: the exemplar of their best track (the highest quality, the
+    earliest track on a tie), cut from this video's still."""
+    if not spans:
+        return None
+    best = min(spans, key=lambda s: (-(s.quality if s.quality is not None else -1.0), s.start_s))
+    return face_thumbnail_url(best.exemplar_face_id)
 
 
 async def read_video_people(
@@ -63,7 +72,7 @@ async def read_video_people(
         VideoPerson(
             person_id=person_wire(card.person_id),
             name=card.name,
-            cover_url=None,
+            cover_url=_cover_url([s for s in spans if s.person_key == key]),
             spans=[_span(s) for s in spans if s.person_key == key][:MAX_SPANS_PER_VIDEO],
         )
         for key, card in cards.items()

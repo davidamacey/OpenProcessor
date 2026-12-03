@@ -1068,6 +1068,7 @@ def test_the_people_of_a_video_read_its_tracks_by_the_primary_key_and_the_exempl
     assert_plan(
         conn, spans, _own(video_people_reads._SPANS), 'video_face_tracks', 'pk_video_face_tracks'
     )
+    assert_plan(conn, spans, _own(video_people_reads._SPANS), 'faces', 'pk_faces')
     track_of = {**params, 'faces': params['faces']}
     assert_plan(conn, track_of, _own(video_face_tracks._TRACK_OF), 'faces', 'pk_faces')
     assert_plan(
