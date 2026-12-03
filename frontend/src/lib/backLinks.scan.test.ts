@@ -13,7 +13,7 @@ const SCREENS = [
   'lib/components/library/collections/AlbumPage.svelte',
   'lib/components/library/collections/SmartAlbumPage.svelte',
   'routes/p/[project]/library/tracks/[trackId]/+page.svelte',
-  'routes/p/[project]/library/videos/[videoId]/+page.svelte',
+  'routes/p/[project]/library/videos/[imageId]/+page.svelte',
   'lib/components/library/people/PersonScreen.svelte',
   'lib/components/library/calendar/EventDetail.svelte',
   'routes/projects/+page.svelte',
