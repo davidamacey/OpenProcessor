@@ -24,6 +24,8 @@ async function open(items: ReturnType<typeof activityItem>[], over = {}, props =
     items,
     next_after: null,
     comments_enabled: true,
+    comments_off_sentence: null,
+    comment_max_length: 2000,
     ...over,
   });
   const feed = new ActivityFeed('s1');

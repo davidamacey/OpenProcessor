@@ -16,6 +16,7 @@ export function sharedAlbum(over: Partial<SharedAlbum> = {}): SharedAlbum {
     description: null,
     owner_name: 'Sam',
     role: 'contributor',
+    role_label: 'Contributor',
     cover_url: `${base}/p1/thumbnail`,
     photo_count: 2,
     sort: 'position',
@@ -28,6 +29,8 @@ export function sharedAlbum(over: Partial<SharedAlbum> = {}): SharedAlbum {
     can_edit: false,
     can_comment: true,
     can_leave: true,
+    comments_off_sentence: null,
+    comment_max_length: 2000,
     ...over,
   };
 }
@@ -37,6 +40,7 @@ export function sharedPhoto(id: string, over: Partial<SharedPhoto> = {}): Shared
     image_id: id,
     width: 4032,
     height: 3024,
+    alt: `Photo ${id}`,
     thumbnail_url: `${base}/${id}/thumbnail`,
     preview_url: `${base}/${id}/preview`,
     full_url: `${base}/${id}/full`,
@@ -57,6 +61,7 @@ export function activityItem(over: Partial<ShareActivityItem> = {}): ShareActivi
     image_id: null,
     thumbnail_url: null,
     n_photos: null,
+    sentence: 'Sam commented.',
     created_at: '2026-12-01T09:30:00Z',
     can_delete: false,
     ...over,

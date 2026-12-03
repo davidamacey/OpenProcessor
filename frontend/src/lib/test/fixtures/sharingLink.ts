@@ -33,6 +33,7 @@ export function sharedPhoto(id: string, over: Partial<SharedPhoto> = {}): Shared
     image_id: id,
     width: 4000,
     height: 3000,
+    alt: `Photo ${id}`,
     thumbnail_url: `${BASE}/${id}/thumbnail`,
     preview_url: `${BASE}/${id}/preview`,
     full_url: `${BASE}/${id}/full`,
@@ -73,6 +74,8 @@ export function photoDetail(
     people: [],
     can_download: true,
     can_comment: false,
+    liked_by_me: false,
+    comment_max_length: 2000,
     ...over,
   };
 }
