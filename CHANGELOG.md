@@ -13,6 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Changed
 
+- **A transcript from OpenTranscribe is a caption track written by the one caption store and read by the one caption parser.** Its cues keep their speakers (the WebVTT voice span, `Cue.speaker`), a finished transcript with no speech stays a finished, empty transcript, and a language change writes the new file and removes the old after the commit. OpenTranscribe's own statements, parser and key helper are gone; `tests/library/test_caption_writers.py` fails for a second writer of the caption rows or a second importer of webvtt-py.
 - **The shortest password is a setting, `OP_PASSWORD_MIN_LENGTH`, 8 to 64 and 8 by default** (it was fixed at 15); a value outside the range refuses the start, and a public install should raise it to 15. The common-password list is optional: with no `src/domain/common_passwords.txt` there is no blocklist and the API logs that once at start, instead of answering 503 `password_list_unavailable` (that code is gone). The gate kits give the people they make one generic password, `OP_TEST_PASSWORD` or `openprocessor-test`.
 
 ### Fixed
