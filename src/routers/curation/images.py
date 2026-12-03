@@ -108,6 +108,15 @@ def resolve_or_source_missing(path: str, root: Path) -> Path:
         raise
 
 
+def source_in_place_response(
+    image_path: str, headers: dict[str, str], *, filename: str | None = None
+) -> FileResponse:
+    """A photo read in place from its source folder, the typed ``source_missing`` 404 when the file is
+    gone. The one place a route turns an image path into a local file."""
+    path = resolve_or_source_missing(image_path, resolve_crop_root(image_path))
+    return FileResponse(path, headers=headers, filename=filename)
+
+
 async def _photo(session: AsyncSession, image_id: str) -> tuple[DerivedPhoto, tuple[int, int]]:
     """The bound project's photo ``image_id`` as the derived-file readers take it, with its stored
     size (404 for any other id, so a photo another project holds is neither readable nor
@@ -144,9 +153,10 @@ async def image_file(
             return await send_stored_original(
                 kept, photo.image_path, _IMAGE_CACHE_HEADERS, locked=photo.locked
             )
-        path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
         # a source folder read in place
-        return FileResponse(path, headers=protected(_IMAGE_CACHE_HEADERS, locked=photo.locked))
+        return source_in_place_response(
+            photo.image_path, protected(_IMAGE_CACHE_HEADERS, locked=photo.locked)
+        )
     return await send_derived(
         whole_frame_store_key(photo, max_dim),
         photo.image_path,

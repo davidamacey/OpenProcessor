@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Literal
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 
 from src.core.exceptions import RequestRejectedError
 from src.core.store_response import content_disposition
@@ -23,7 +23,7 @@ from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
 from src.domain.share_words import KEEP
 from src.routers.curation._derived_send import send_derived, send_stored_original
-from src.routers.curation.images import resolve_crop_root, resolve_or_source_missing
+from src.routers.curation.images import source_in_place_response
 from src.routers.curation.library_photos import PREVIEW_SIDE
 from src.schemas.curation.config_common import error_body
 from src.services.curation.derived_files import rendition_store_key, whole_frame_store_key
@@ -132,5 +132,4 @@ async def _original(photo: DerivedPhoto, name: str) -> Response:
     kept = stored_original_key(photo)
     if kept is not None:
         return await send_stored_original(kept, photo.image_path, headers)
-    path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
-    return FileResponse(path, headers=PICTURE_HEADERS, filename=name)
+    return source_in_place_response(photo.image_path, PICTURE_HEADERS, filename=name)
