@@ -39,6 +39,7 @@ import phone_views
 import prints_views
 import project_views
 import running_views
+import sharing_views
 import stacks_views
 import things_views
 import tidy_views
@@ -1369,6 +1370,7 @@ def all_views() -> list[View]:
         + backup_views.build()
         + admin_views.build()
         + phone_views.build()
+        + sharing_views.build()
         + account_views.build()
     )
 
