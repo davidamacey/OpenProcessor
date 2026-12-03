@@ -662,14 +662,22 @@ class FakePrints:
         if profile['cover_pages'] == 'first_last' and not self.faults.get('no_covers'):
             pages = [_page(0, 'cover', ['A cover']), *pages, _page(99, 'back', [])]
         size = PAGE_SIZES[profile['page_size_ids'][0]]
-        for i, page in enumerate(pages):
+        inner = 0
+        for page in pages:
             page['trim_mm'] = [size['width_mm'], size['height_mm']]
-            page['gutter_mm'] = profile['gutter_mm']
             page['safe_mm'] = profile['safe_mm']
+            if page['role'] in (
+                'cover',
+                'back',
+            ):  # the product serves covers as one sheet: no side, no gutter
+                page['gutter_mm'], page['side'] = 0.0, 'single'
+                continue
+            page['gutter_mm'] = profile['gutter_mm']
             if profile['first_page_side'] == 'right':
                 page['side'] = (
-                    'right' if (i % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
+                    'right' if (inner % 2 == 0) != bool(self.faults.get('bad_sides')) else 'left'
                 )
+            inner += 1
         if self.faults.get('text_in_gutter'):
             pages[0]['texts'] = [
                 {'text_id': 'g', 'role': 'title', 'text': 'x', 'box_mm': [0, 10, 8, 20]}

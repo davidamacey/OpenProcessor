@@ -117,7 +117,7 @@ def boxes_differ(
 
 
 def structure_faults(document: dict[str, Any], profile: dict[str, Any]) -> list[str]:
-    """Covers first and last, the first page's side, the gutter of each page and text inside the safe area."""
+    """Covers first and last, the first inner page's side, the gutter of each inner page and text inside the safe area."""
     pages = document['pages']
     faults: list[str] = []
     if profile['cover_pages'] == 'first_last' and (
@@ -126,11 +126,13 @@ def structure_faults(document: dict[str, Any], profile: dict[str, Any]) -> list[
         faults.append('covers')
     if profile['cover_pages'] == 'none' and any(p['role'] in ('cover', 'back') for p in pages):
         faults.append('covers')
+    # covers are served as one sheet (side "single", gutter 0): sides and gutter are the inner pages' rule
+    inner = [p for p in pages if p['role'] not in ('cover', 'back')]
     if profile['first_page_side'] == 'right':
-        sides = ['right' if i % 2 == 0 else 'left' for i in range(len(pages))]
-        if [p['side'] for p in pages] != sides:
+        sides = ['right' if i % 2 == 0 else 'left' for i in range(len(inner))]
+        if [p['side'] for p in inner] != sides:
             faults.append('sides')
-    for page in pages:
+    for page in inner:
         if abs(page['gutter_mm'] - profile['gutter_mm']) > MM_TOLERANCE:
             faults.append('gutter')
             break
