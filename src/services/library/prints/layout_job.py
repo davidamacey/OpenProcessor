@@ -68,6 +68,11 @@ logger = get_logger(__name__)
 STORED_VERSION: Final = 'print_layout/1'
 BOOK_PHOTOS_PER_PAGE: Final = 2
 """Photos a book reads per page it may hold at most: the capacity of the automatic choice."""
+BOOK_AUTO_PAGES: Final = 100
+"""The pages the automatic choice of a book aims at. Apple Photos books stop at 100 pages and print services
+work in the 20 to 100 range, so a year of photos becomes a book a person can look through (the choice once
+read ``max_pages`` pairs and made a 720-page book). The profile's maximum stays the hard limit of a book the
+person builds or extends by hand; nothing they add is refused for this."""
 COLLAGE_CAPACITY: Final = 60
 CONTACT_SHEET_CAPACITY: Final = 2_000
 MAX_PAGES: Final = 1_000
@@ -103,7 +108,8 @@ def capacity_of(kind: str, profile: Profile, size_count: int) -> int:
     """How many photos a document of ``kind`` reads at most: the automatic choice picks that many from a
     larger source."""
     if kind == 'book':
-        return profile.max_pages * BOOK_PHOTOS_PER_PAGE
+        pages = min(profile.max_pages, max(BOOK_AUTO_PAGES, profile.min_pages))
+        return pages * BOOK_PHOTOS_PER_PAGE
     if kind == 'prints':
         return max(1, MAX_PAGES // max(1, size_count))
     return COLLAGE_CAPACITY if kind == 'collage' else CONTACT_SHEET_CAPACITY
