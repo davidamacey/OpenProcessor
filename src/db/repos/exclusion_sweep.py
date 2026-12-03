@@ -51,24 +51,28 @@ _PROTOTYPES = text(
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
 
 # Which of some photos have a photo of the person within :window seconds of their own capture time:
-# the capture-time range reads ix_photo_state_taken, the person's face in that photo
-# ix_faces_photo_key and the primary key of face_state. ``timestamp - interval`` and ``make_interval``
-# are not leakproof, so under row-level security a qual holding them is never an index condition
-# (https://www.postgresql.org/docs/18/ddl-rowsecurity.html): the window's bounds are computed once per
-# photo in a MATERIALIZED CTE (https://www.postgresql.org/docs/18/queries-with.html) and the range is two
-# plain comparisons.
+# for each photo of the page one probe of the capture-time range reads ix_photo_state_taken, the
+# person's face in a photo found there ix_faces_photo_key and the primary key of face_state.
+# ``timestamp - interval`` and ``make_interval`` are not leakproof, so under row-level security a qual
+# holding them is never an index condition (https://www.postgresql.org/docs/18/ddl-rowsecurity.html):
+# the window's bounds are computed once per photo in a MATERIALIZED CTE
+# (https://www.postgresql.org/docs/18/queries-with.html) and the range is two plain comparisons. The probe
+# is a LATERAL subquery with a LIMIT, which the planner does not flatten into a semi-join
+# (https://www.postgresql.org/docs/18/queries-table-expressions.html#QUERIES-LATERAL): as an ``EXISTS`` it
+# started from the person's own faces and, for a person with tens of thousands, read ``faces`` and
+# ``photo_state`` whole for every page (tests/db/test_exclusion_sweep_plans.py).
 _CONTEXT_LINKED = text(
     'WITH c AS MATERIALIZED (SELECT photo_key, '
     'taken_local - make_interval(secs => :window) AS window_from, '
     'taken_local + make_interval(secs => :window) AS window_to '
     'FROM photo_state WHERE photo_key = ANY(:photos) AND project_id = :p '
     'AND taken_local IS NOT NULL) '
-    'SELECT c.photo_key FROM c WHERE EXISTS ('
+    'SELECT c.photo_key FROM c CROSS JOIN LATERAL ('
     'SELECT 1 FROM photo_state o WHERE o.project_id = :p AND o.photo_key <> c.photo_key '
     'AND o.taken_local BETWEEN c.window_from AND c.window_to AND EXISTS ('
     'SELECT 1 FROM faces xf JOIN face_state xfs ON xfs.face_key = xf.face_key '
     'WHERE xf.photo_key = o.photo_key AND xfs.person_entity_key = :person '
-    'AND xfs.person_state = ANY(:states)))'
+    'AND xfs.person_state = ANY(:states)) LIMIT 1) near'
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('states', type_=ARRAY(Text())))
 
 # The rule row, shared: a delete of the rule waits for the writing transaction and the sweep sees a
