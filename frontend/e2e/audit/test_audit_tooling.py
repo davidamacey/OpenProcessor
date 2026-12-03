@@ -932,25 +932,33 @@ def test_a_failed_read_says_what_failed_and_what_to_do_not_the_word_failed(page)
     assert 'Try again' in detail
 
 
-def test_the_projects_list_itself_fails_in_the_projects_failed_state(page):
+def test_the_projects_page_own_list_read_fails_in_the_failed_state_and_the_root_read_is_served(
+    page,
+):
+    # The root load reads the list bare and must succeed or the page never mounts; the page's own
+    # read carries a query and is the one that fails.
     stub = open_served_state(page, 'projects', 'failed')
-    status, body = answer_of(page, f'{stub.api_prefix}/projects')
+    assert answer_of(page, f'{stub.api_prefix}/projects')[0] == 200
+    status, body = answer_of(page, f'{stub.api_prefix}/projects?limit=50')
     assert status == 500
     assert 'could not be read' in json.loads(body)['detail']
 
 
-def test_the_projects_list_is_served_in_the_full_state_and_held_in_loading(page):
+def test_the_projects_page_own_list_read_is_served_in_full_and_held_in_loading(page):
     stub = open_served_state(page, 'projects', 'full')
+    own = f'{stub.api_prefix}/projects?limit=50'
     assert answer_of(page, f'{stub.api_prefix}/projects')[0] == 200
+    assert answer_of(page, own)[0] == 200
     page.unroute_all()
     stub = open_served_state(page, 'projects', 'loading')
+    assert answer_of(page, f'{stub.api_prefix}/projects')[0] == 200
     held = page.evaluate(
         """async (p) => {
           const ctl = new AbortController();
           setTimeout(() => ctl.abort(), 700);
           try { await fetch(p, { signal: ctl.signal }); return 'answered'; } catch { return 'held'; }
         }""",
-        f'{stub.api_prefix}/projects',
+        own,
     )
     assert held == 'held'
 
