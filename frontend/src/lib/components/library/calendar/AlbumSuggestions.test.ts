@@ -66,6 +66,9 @@ describe('AlbumSuggestions', () => {
     getCalendarAlbums.mockReturnValue(new Promise(() => {}));
     const el = mountUi(AlbumSuggestions);
     expect(el.querySelector('[data-testid="suggestions-loading"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-testid="suggestions-loading-row"]')).toHaveLength(
+      3,
+    );
   });
 
   it('renders each suggestion as the server worded it, with a capped count', async () => {
@@ -144,12 +147,25 @@ describe('AlbumSuggestions', () => {
     expect(toastStore.toasts[0]!.kind).toBe('error');
   });
 
+  it('keeps a readable text column and lets the buttons wrap below it on a narrow screen', async () => {
+    getCalendarAlbums.mockResolvedValue(page([card('a1', 'Easter 2026')]));
+    const el = mountUi(AlbumSuggestions);
+    await settle();
+    const text = rows(el)[0]!.querySelector('p')!.parentElement!;
+    expect(text.className).toContain('basis-48');
+    expect(text.className).not.toContain('flex-1');
+    expect(rows(el)[0]!.className).toContain('flex-wrap');
+  });
+
   it('Show more reads the next page by its cursor and appends it', async () => {
     getCalendarAlbums
       .mockResolvedValueOnce(page([card('a1', 'One')], 'c2'))
       .mockResolvedValueOnce(page([card('a2', 'Two')]));
     const el = mountUi(AlbumSuggestions);
     await settle();
+    expect(
+      el.querySelector('[data-testid="suggestions-more"]')!.textContent!.trim(),
+    ).toBe('Show more album suggestions');
     press(el, 'suggestions-more');
     await settle();
     expect(getCalendarAlbums.mock.calls[1]![0]).toBe('c2');

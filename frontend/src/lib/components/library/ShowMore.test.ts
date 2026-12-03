@@ -45,4 +45,20 @@ describe('ShowMore', () => {
     el.querySelector('button')!.click();
     expect(onmore).toHaveBeenCalledOnce();
   });
+
+  it('compact is one small line, and the button still names what it loads', () => {
+    const el = mountUi(ShowMore, {
+      shown: 3,
+      total: 9,
+      capped: false,
+      unknown: false,
+      noun: 'projects',
+      compact: true,
+      onmore: vi.fn(),
+    });
+    expect(el.firstElementChild!.className).not.toContain('flex-col');
+    const button = el.querySelector('button')!;
+    expect(button.className).toContain('btn-sm');
+    expect(button.textContent).toContain('Show more projects');
+  });
 });

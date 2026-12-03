@@ -47,6 +47,76 @@ beforeEach(() => {
   setScopedPrefix('/curation/projects/holiday');
 });
 
+describe('EventDetail loading', () => {
+  it('has the shape of the page: the title bar, the cover, a photo grid and the note', () => {
+    getEvent.mockReturnValue(new Promise(() => {}));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    expect(el.querySelector('[data-testid="title-skeleton"]')).not.toBeNull();
+    expect(
+      el.querySelectorAll('[data-testid="event-loading-photos"] [role="status"]'),
+    ).toHaveLength(4);
+  });
+});
+
+describe('EventDetail back link', () => {
+  const back = (el: HTMLElement) =>
+    el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]');
+
+  it('is the page header back link in every state, named for where it goes', async () => {
+    let done: (e: unknown) => void = () => {};
+    getEvent.mockImplementationOnce(() => new Promise((r) => (done = r)));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    expect(back(el)!.textContent!.trim()).toBe('Events and trips');
+    done(event());
+    await settle();
+    expect(back(el)!.getAttribute('href')).toContain('/library/events');
+    expect(el.querySelectorAll('[data-testid="page-back"]')).toHaveLength(1);
+    expect(el.querySelector('[data-testid="events-back"]')).toBeNull();
+    const failed =
+      (getEvent.mockRejectedValueOnce(new Error('down')),
+      mountUi(EventDetail, { eventId: 'ev2' }));
+    await settle();
+    expect(failed.textContent).toContain('This event did not load');
+    expect(back(failed)!.textContent!.trim()).toBe('Events and trips');
+  });
+});
+
+describe('EventDetail calendar entry', () => {
+  const entry = (state: string) => ({
+    calendar_event_id: 'ce1',
+    summary: 'Pancake morning',
+    state,
+  });
+
+  it('says a match still to review is waiting, and names where the link goes', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: entry('suggested') }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(
+      el.querySelector('[data-testid="event-match-pending"]')!.textContent,
+    ).toContain('waiting for your answer');
+    expect(el.textContent).toContain('Review matches on Calendars');
+  });
+
+  it('says nothing is pending for an accepted match', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: entry('accepted') }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(el.querySelector('[data-testid="event-match-pending"]')).toBeNull();
+  });
+});
+
+describe('EventDetail note suggestion', () => {
+  it('has a heading saying where the suggested note comes from', async () => {
+    getEvent.mockResolvedValue(event({ note_suggestion: 'Bring the cake' }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    const bar = el.querySelector('[data-testid="note-suggestion"]')!;
+    expect(bar.textContent).toContain('From the calendar entry');
+    expect(bar.textContent).toContain('Bring the cake');
+  });
+});
+
 describe('EventDetail note', () => {
   it('shows the stored note and writes an edit against the revision it read', async () => {
     getEvent.mockResolvedValue(event({ note: 'Grandma came' }));

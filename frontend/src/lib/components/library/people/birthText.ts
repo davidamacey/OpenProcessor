@@ -1,11 +1,22 @@
+import { formatDay, formatMonthDay } from '$lib/format/date';
 import { plural } from '$lib/format/plural';
 import type { BirthDate } from '$contracts/ts/libraryWire';
 
-/** "12 March 2020, 3 years old" or "12 March": the served date and the served age. */
-export function birthText(birth: BirthDate, ageYears: number | null | undefined): string {
-  const month = new Intl.DateTimeFormat('en', { month: 'long' }).format(
-    new Date(2000, birth.month - 1, 1),
-  );
-  const date = `${birth.day} ${month}${birth.year === null ? '' : ` ${birth.year}`}`;
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** "Mar 12, 2020, 3 years old" or "March 12": the served date in the person's locale and the
+ *  served age. */
+export function birthText(
+  birth: BirthDate,
+  ageYears: number | null | undefined,
+  locale?: string,
+): string {
+  const date =
+    birth.year === null
+      ? formatMonthDay(birth.month, birth.day, locale)
+      : formatDay(
+          `${String(birth.year).padStart(4, '0')}-${two(birth.month)}-${two(birth.day)}`,
+          locale,
+        );
   return ageYears == null ? date : `${date}, ${plural(ageYears, 'year')} old`;
 }

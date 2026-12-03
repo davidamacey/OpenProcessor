@@ -50,7 +50,7 @@
         data-testid="player-start"
         onclick={() => player.toggle()}
       >
-        <span class="btn btn-primary pointer-events-none">
+        <span class="btn pointer-events-none">
           <Icon name="play" size={16} />Play preview
         </span>
       </button>

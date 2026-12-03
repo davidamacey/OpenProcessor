@@ -58,6 +58,15 @@ describe('RankingSection', () => {
     expect(patchRanking).toHaveBeenCalledWith({ state: 'on', reset: false });
   });
 
+  it('a failed read names the section instead of "This did not load"', async () => {
+    vi.mocked(getRanking).mockRejectedValue(new Error('down'));
+    mountUi(RankingSection, {});
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Memories that learn did not load'),
+    );
+    expect(document.body.textContent).not.toContain('This did not load');
+  });
+
   it('cannot be pressed twice while busy', async () => {
     vi.mocked(getRanking).mockResolvedValue(status('on'));
     let release: (s: RankingStatus) => void = () => {};

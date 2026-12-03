@@ -154,18 +154,15 @@
       {error}
     </p>
   {/if}
-  <div class="flex flex-wrap gap-2">
-    <Button
-      class="touch:min-h-11"
-      variant="primary"
-      loading={busy}
-      disabled={!dirty}
-      title={dirty ? undefined : 'Change the order or the music first'}
-      onclick={() => void save()}
-      data-testid="slideshow-save"
-    >
-      Save slideshow
-    </Button>
+  <div
+    class="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-card border border-line bg-surface-1/95 px-4 py-3 backdrop-blur"
+    data-testid="slideshow-bar"
+  >
+    <span class="grow text-meta text-fg-2" role="status" data-testid="slideshow-status">
+      {dirty
+        ? 'The photo order or the music changed. Save writes both.'
+        : 'No changes to the photo order or the music.'}
+    </span>
     <Button
       class="touch:min-h-11"
       variant="ghost"
@@ -174,6 +171,17 @@
       data-testid="slideshow-discard"
     >
       Discard changes
+    </Button>
+    <Button
+      class="touch:min-h-11"
+      variant="primary"
+      loading={busy}
+      disabled={!dirty}
+      disabledReason="Change the photo order or the music first."
+      onclick={() => void save()}
+      data-testid="slideshow-save"
+    >
+      Save slideshow
     </Button>
   </div>
 </div>

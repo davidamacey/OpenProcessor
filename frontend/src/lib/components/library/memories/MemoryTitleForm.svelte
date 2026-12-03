@@ -85,6 +85,9 @@
       type="submit"
       loading={busy}
       disabled={!changed || title.trim() === ''}
+      disabledReason={title.trim() === ''
+        ? 'Give the memory a title first.'
+        : 'Change the title or the subtitle first.'}
       data-testid="title-save"
     >
       Save title

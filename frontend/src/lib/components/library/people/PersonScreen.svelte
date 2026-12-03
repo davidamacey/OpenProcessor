@@ -10,7 +10,6 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import Button from '$components/ui/Button.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -48,6 +47,7 @@
 
   const person = $derived(store.person);
   const tab = $derived(page.url.searchParams.get('tab') === 'faces' ? 'faces' : 'photos');
+  const back = { label: 'All people', href: libraryHref('/library/people') };
   const base = $derived<`/library/people/${string}`>(
     `/library/people/${encodeURIComponent(personId)}`,
   );
@@ -97,7 +97,7 @@
 >
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
-      <PageHeader title="Loading the person" titleLoading describing>
+      <PageHeader title="Loading the person" titleLoading describing {back}>
         {#snippet meta()}
           <div class="size-10 shrink-0" data-testid="person-avatar-skeleton">
             <Skeleton block class="rounded-full" />
@@ -110,24 +110,16 @@
         {/snippet}
       </PageHeader>
     {:else if store.status === 'failed' || !person}
-      <PageHeader title="Person" />
+      <PageHeader title="Person" {back} />
       <ErrorState
         title="This person did not load"
         error={store.error}
         onretry={() => void store.load()}
       />
     {:else}
-      <p class="mb-2">
-        <a
-          class="btn-sm btn-ghost touch:min-h-11"
-          href={resolve(libraryHref('/library/people') as '/')}
-          data-testid="person-back"
-        >
-          <Icon name="arrow-left" size={14} />All people
-        </a>
-      </p>
       <PageHeader
         title={person.name ?? 'Unnamed person'}
+        {back}
         description="{plural(person.photo_count, 'photo')}, {plural(
           person.face_count,
           'face',

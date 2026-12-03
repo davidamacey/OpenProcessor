@@ -9,12 +9,13 @@
    * `disabledReason` says why a disabled button is disabled. A natively disabled button shows
    * no tooltip in every browser and cannot be focused, so with a reason the button is
    * `aria-disabled` instead (still focusable and hoverable), the press does nothing, and the
-   * reason is its tooltip and its accessible description. A finger has no hover, so on a
-   * screen without one (`hover: none`) the reason is also drawn as a caption after the button
-   * (`.btn-reason` in app.css; UX rule 3.5).
+   * reason is its tooltip and its accessible description. A finger has no hover, so pressing
+   * the button also shows the reason as a toast (UX rule 3.5). The reason is never drawn
+   * beside the button: a caption would be a sibling in the parent's layout and could break it.
    */
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
+  import { toastStore } from '$stores/toast.svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './iconRegistry';
 
@@ -57,9 +58,12 @@
   const tooltip = $derived(
     explained ? disabledReason : (title ?? (iconOnly ? rest['aria-label'] : undefined)),
   );
+  let shownToast = '';
   function press(e: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) {
     if (explained) {
       e.preventDefault();
+      if (shownToast) toastStore.dismiss(shownToast);
+      shownToast = toastStore.info(disabledReason!);
       return;
     }
     onclick?.(e);

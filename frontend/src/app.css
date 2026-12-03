@@ -508,7 +508,9 @@ button {
     min-height: 1.5rem;
   }
   /* Why a button is disabled (ui/Button.svelte `disabledReason`): read out by assistive tech
-     always, drawn as a caption only where there is no hover to show the tooltip. */
+     always, never drawn. A drawn caption is a sibling of the button, so it takes part in the
+     parent's layout (a flex column lost its stage to it); a finger gets the reason as a toast
+     on press instead. */
   .btn-reason {
     position: absolute;
     width: 1px;
@@ -518,28 +520,6 @@ button {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  @media (hover: none) {
-    .btn-reason {
-      position: static;
-      display: block;
-      width: auto;
-      height: auto;
-      margin: 0.25rem 0 0;
-      overflow: visible;
-      clip-path: none;
-      white-space: normal;
-      /* a full line in a wrapping row: a max-width would let a short row keep it beside the button */
-      flex-basis: 100%;
-      font-size: var(--text-meta);
-      line-height: var(--text-meta--line-height);
-      color: var(--color-fg-2);
-    }
-    /* A row of buttons (a flex row that does not wrap) would put the caption beside its button:
-       the row wraps and the caption takes the line below. */
-    :has(> .btn-reason) {
-      flex-wrap: wrap;
-    }
   }
   /* A standalone text link in a header or toolbar: a 24px target (WCAG 2.2, 2.5.8). */
   .link-meta {

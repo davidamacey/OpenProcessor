@@ -88,7 +88,7 @@ def test_loading_and_failed_states(stub, page, app_url):
     hold(stub, r'/library/memories_ranking$', fail=True)
     page.goto(f'{app_url}{SETTINGS}')
     error = page.get_by_test_id('ranking-status').get_by_test_id('error-state')
-    expect(error).to_contain_text('This did not load', timeout=ACTION_TIMEOUT_MS)
+    expect(error).to_contain_text('Memories that learn did not load', timeout=ACTION_TIMEOUT_MS)
     expect(error.get_by_role('button', name='Retry')).to_be_visible()
 
 

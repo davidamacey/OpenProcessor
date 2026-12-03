@@ -40,6 +40,23 @@ export function formatDay(
   }).format(parsed.date);
 }
 
+/** "March": the name of month 1 to 12 in the person's language. */
+export function formatMonth(month: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(
+    new Date(Date.UTC(2000, month - 1, 1)),
+  );
+}
+
+/** "March 12": a day and month whose year is not known (a birthday without its year). Leap
+ *  year 2000 stands in for the year, so 29 February is a valid day. */
+export function formatMonthDay(month: number, day: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2000, month - 1, day)));
+}
+
 /** "Nov 24 – 30, 2026" for a span of days; one day when the two are the same. `withYear` false
  *  drops the year ("Nov 24 – 30") for a span that recurs each year. */
 export function formatDayRange(

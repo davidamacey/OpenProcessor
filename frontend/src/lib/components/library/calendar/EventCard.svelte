@@ -68,14 +68,19 @@
     {/if}
     <p class="text-meta text-fg-2 tabular-nums">{plural(event.photo_count, 'photo')}</p>
     {#if event.calendar_match}
-      <p class="mt-1 flex min-w-0 items-center gap-1 text-meta text-fg-2">
-        <Icon name="calendar" size={14} />
-        <span class="truncate" title={event.calendar_match.summary}>
+      <p
+        class="mt-1 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-meta text-fg-2"
+        data-testid="event-card-match"
+      >
+        <Icon name="calendar" size={14} class="shrink-0" />
+        <span class="min-w-0 truncate" title={event.calendar_match.summary}>
           {event.calendar_match.summary}
         </span>
-        <Badge tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}>
-          {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
-        </Badge>
+        <span class="shrink-0 whitespace-nowrap">
+          <Badge tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}>
+            {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
+          </Badge>
+        </span>
       </p>
     {/if}
   </div>

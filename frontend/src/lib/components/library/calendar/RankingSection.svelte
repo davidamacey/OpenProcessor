@@ -77,7 +77,11 @@
     {#if status === 'loading'}
       <Skeleton lines={2} />
     {:else if status === 'failed' || !ranking}
-      <ErrorState title="This did not load" error={loadError} onretry={() => attempt++} />
+      <ErrorState
+        title="Memories that learn did not load"
+        error={loadError}
+        onretry={() => attempt++}
+      />
     {:else}
       <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
         <Badge tone={ranking.state === 'on' ? 'success' : 'neutral'}>

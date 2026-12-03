@@ -268,6 +268,16 @@ describe('row actions follow served flags only', () => {
   });
 });
 
+describe('back link', () => {
+  it('is the page header back link to the project that was open, not a link in the top bar', async () => {
+    await render();
+    const back = q<HTMLAnchorElement>('page-back')!;
+    expect(back.textContent!.trim()).toBe('Default');
+    expect(back.getAttribute('href')).toContain('/p/default/dashboard');
+    expect(q('projects-back')).toBeNull();
+  });
+});
+
 describe('create', () => {
   it('opens the create dialog on the kind a /projects?create=<kind> link asks for', async () => {
     pageState.page.url = new URL('http://x/projects?create=library');
