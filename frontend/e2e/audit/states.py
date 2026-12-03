@@ -27,6 +27,7 @@ import admin_views
 import backup_views
 import baseline
 import browse_views
+import bundle_views
 import calendar_views
 import confirm_views
 import exclusions_views
@@ -1322,85 +1323,6 @@ def _places_search_views() -> list[View]:
     ]
 
 
-def _bundle_views() -> list[View]:
-    """Photos that are several files (lane L-F4), on `library/bundles_stub.py`."""
-    data = load('library.stub_data')
-    bundles = load('library.bundles_stub')
-    image = '[data-testid=viewer-image]'
-
-    def at(i: int) -> str:
-        return f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", i)}'
-
-    def served(stub: Any) -> None:
-        bundles.serve_bundles(stub)
-
-    def playing(page: Any) -> None:
-        page.get_by_test_id('motion-player').hover()
-        page.get_by_test_id('motion-video').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-        page.locator('[data-testid=motion-toggle][aria-pressed=true]').wait_for(
-            state='visible', timeout=STEP_TIMEOUT_MS
-        )
-
-    def unplayable(page: Any) -> None:
-        page.get_by_test_id('motion-player').hover()
-        page.get_by_test_id('motion-failed').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
-    def original(page: Any) -> None:
-        page.get_by_test_id('version-toggle').click()
-        page.get_by_text('Show edited').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
-    def info(page: Any) -> None:
-        if page.viewport_size['width'] < 768:
-            page.get_by_test_id('viewer-info-toggle').click()
-        page.get_by_test_id('member-files').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
-    def files_section(page: Any) -> None:
-        # The File section is the last of a long panel, below the first screen.
-        info(page)
-        page.get_by_test_id('member-files').scroll_into_view_if_needed(timeout=STEP_TIMEOUT_MS)
-
-    return [
-        View(
-            'library-bundles-timeline',
-            data.LIBRARY_URL,
-            (State('full', served, '[data-badge=live]'),),
-        ),
-        View(
-            'library-photo-live',
-            at(bundles.LIVE),
-            (
-                State('full', served, image),
-                State('playing', served, image, playing),
-            ),
-        ),
-        View(
-            'library-photo-live-unplayable',
-            at(bundles.BROKEN),
-            (State('failed', served, image, unplayable),),
-        ),
-        View(
-            'library-photo-edited',
-            at(bundles.EDITED),
-            (State('full', served, image), State('original', served, image, original)),
-        ),
-        View(
-            'library-photo-raw',
-            at(bundles.RAW),
-            (State('full', served, image), State('files', served, image, files_section)),
-        ),
-        View(
-            'library-photo-bundle-files',
-            at(bundles.ALL),
-            (State('full', served, image, info), State('files', served, image, files_section)),
-        ),
-        View(
-            'library-photo-orphan-file',
-            at(bundles.ORPHAN),
-            (State('full', served, image, info), State('files', served, image, files_section)),
-        ),
-    ]
-
-
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
 EXTRA_VIEWS: list[View] = [
     *_library_views(),
@@ -1410,7 +1332,7 @@ EXTRA_VIEWS: list[View] = [
     *_people_views(),
     *_collection_views(),
     *_places_search_views(),
-    *_bundle_views(),
+    *bundle_views.build(),
 ]
 
 
