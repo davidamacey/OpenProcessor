@@ -624,7 +624,7 @@ def test_ec2_the_edit_keys_page_walks_the_added_index_by_key(planner) -> None:
 
 
 def test_ec1_the_candidates_of_a_page_probe_the_taken_index_of_the_window(planner) -> None:
-    from src.db.repos.library_edited_copies import CANDIDATES_SQL
+    from src.db.repos.library_edited_copies import CANDIDATES_PER_PHOTO, CANDIDATES_SQL
     from src.domain.edited_copies import WINDOW_SECONDS
 
     conn, params = planner
@@ -633,6 +633,7 @@ def test_ec1_the_candidates_of_a_page_probe_the_taken_index_of_the_window(planne
         'project': params['p'],
         'keys': list(range(40_000, 40_200)),
         'window': WINDOW_SECONDS,
+        'per_photo': CANDIDATES_PER_PHOTO,
     }
     found = explain(conn, _named(CANDIDATES_SQL), named, project=params['p'])
     assert 'ix_photo_state_taken' in found, found
