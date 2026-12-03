@@ -71,6 +71,17 @@ def _install_fakes(monkeypatch: pytest.MonkeyPatch, engine_bytes: bytes = b'PLAN
     return rec
 
 
+class _HostMemory:
+    """A TensorRT ``IHostMemory`` stand-in: a buffer with ``nbytes`` and no ``len()``."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+        self.nbytes = len(data)
+
+    def __buffer__(self, flags: int) -> memoryview:
+        return memoryview(self._data)
+
+
 @pytest.fixture
 def builder(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.syspath_prepend(str(EXPORT_DIR))
@@ -177,3 +188,34 @@ def test_the_workspace_must_be_a_whole_number_of_gb(builder) -> None:
                 '--max-shapes', 'x:1x1', '--workspace-gb', '0',
             ]
         )  # fmt: skip
+
+
+def test_a_host_memory_plan_is_written_and_reported_without_len(
+    builder, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Polygraphy returns TensorRT's ``IHostMemory``, which has the buffer protocol and ``nbytes``
+    but no ``len()`` (TensorRT Python ``IHostMemory``): the build must not exit 1 after writing."""
+    rec = _install_fakes(monkeypatch)
+    rec.engine_bytes = _HostMemory(b'PLAN')  # type: ignore[assignment]
+    written: list[tuple[bytes, Path]] = []
+    monkeypatch.setattr(
+        builder.trt_utils,
+        'atomic_write_plan',
+        lambda data, path: written.append((data, Path(path))),
+    )
+    plan = tmp_path / 'm' / '1' / 'model.plan'
+
+    rc = builder.main(
+        [
+            '--onnx', str(tmp_path / 'pe.onnx'),
+            '--plan', str(plan),
+            '--min-shapes', 'images:1x3x336x336',
+            '--opt-shapes', 'images:8x3x336x336',
+            '--max-shapes', 'images:32x3x336x336',
+            '--workspace-gb', '8',
+        ]
+    )  # fmt: skip
+
+    assert rc == 0
+    assert written == [(b'PLAN', plan)]
+    assert '4 bytes' in capsys.readouterr().out

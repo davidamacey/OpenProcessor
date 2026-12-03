@@ -78,7 +78,9 @@ def build_plan_bytes(onnx_path: Path, profile: Profile, workspace_bytes: int) ->
         memory_pool_limits={trt.MemoryPoolType.WORKSPACE: workspace_bytes},
         tf32=True,
     )
-    return EngineBytesFromNetwork(NetworkFromOnnxPath(str(onnx_path)), config=config)() or b''
+    serialized = EngineBytesFromNetwork(NetworkFromOnnxPath(str(onnx_path)), config=config)()
+    # TensorRT's IHostMemory has the buffer protocol and ``nbytes`` but no ``len()``: copy it out.
+    return b'' if serialized is None else bytes(serialized)
 
 
 def _workspace_gb(raw: str) -> int:
