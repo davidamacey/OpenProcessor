@@ -1,0 +1,40 @@
+---
+sidebar_position: 24
+title: Browse, search and tidy
+---
+
+# Browse, search and tidy
+
+Finding things in a big library and keeping it clean. Nothing here changes your source files unless you
+turn on quarantine, and every change can be undone from the operations list.
+
+## What you can do
+
+1. **Folders.** The Folders screen shows the folders your originals sit in, with counts; open one to
+   see its photos and everything below it. Uploaded photos are under `Uploads`.
+2. **Zoom the timeline** by year, month and day, and jump to a date.
+3. **Filters and presets.** Grouped filters, a set of ready-made smart albums, search by colour and
+   by an area of the map. Save any search to find it again.
+4. **Copy text.** The words the library read in a photo can be selected and copied over the picture.
+5. **More file types.** Common modern formats (AVIF, JPEG XL, TIFF, PSD, SVG and others) are accepted
+   through one list of accepted types; a 360 photo opens in a viewer; a motion photo plays on hover.
+6. **People.** Pin people you care about; draw a face the detector missed; see "25 faces to review";
+   read and write face regions in the photo files.
+7. **Clean up.** One page lists what takes space: repeats of a stored file, near copies, screenshots
+   and receipts, blurry photos, large videos, each with the space it holds. "Keep the best" of a stack
+   moves the others to the trash and carries their albums, favourite, keywords and place to the
+   survivor, as one undoable step. A stack with a photo a trained model used, a test-holdout photo or
+   a pick of yours is left whole.
+8. **Edited copies.** An edited copy is stacked with its original, never counted as a near copy.
+9. **Quarantine (optional).** When on, emptying the trash moves a file you read from a folder into a
+   hidden `.op-quarantine` folder instead of leaving it. Nothing is deleted for you.
+10. **Rules.** "Receipts go to my Receipts album": a trigger, a filter and actions from a closed list
+    (add to album, add a keyword, favourite, archive). Preview first; Undo takes a run back.
+
+## Limits
+
+- Quarantine is off by default and needs the overlay `docker-compose.quarantine.yml`, because the
+  stack mounts your folders read-only. It is a rename inside the same folder, so it frees no space.
+- A library holds at most 200 rules and 50 pinned people.
+- Folder counts stop at 10,000.
+- Developer view: [Browse and tidy, for developers](../developer-guide/library-browse-dev.mdx).
