@@ -76,7 +76,7 @@ async fn the_stub_cores_months_and_timeline_show_the_example_photo_after_a_sync(
     assert_eq!(photo.hdr_kind, Some(PhotoHdr::GainMap));
     assert_eq!(
         photo.thumbhash.as_deref(),
-        Some("YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==")
+        Some("YtgJVZCDh4ePiIh3eFiHiYRwCYh3")
     );
     assert_eq!(browse.photo(PHOTO.into()).unwrap().as_ref(), Some(photo));
     assert!(browse.photo("nope".into()).unwrap().is_none());

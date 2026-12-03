@@ -814,6 +814,16 @@ pub struct ObjectCount {
     pub display_name: String,
 }
 
+/// The refusal of a motion photo's clip (`PhotoDetail.motion`): the check's code and its served sentence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct PhotoMotionWire {
+    /// The check's refusal, a closed list the server owns.
+    pub code: String,
+    /// The served sentence for `code`.
+    pub note: String,
+}
+
 /// One other file of a photo: motion clip, edited copy, recipe, raw file or sidecar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
@@ -907,7 +917,7 @@ pub struct PhotoDetail {
     /// `photo`, or `video` for a video file.
     pub media_kind: DetailMediaKind,
     /// Why the clip of a motion photo was not taken out of the file.
-    pub motion_note: Option<String>,
+    pub motion: Option<PhotoMotionWire>,
     /// How the file carries HDR; null until the photo has been read.
     pub hdr_kind: Option<HdrKind>,
     /// Served words for `hdr_kind`.
