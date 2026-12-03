@@ -38,7 +38,7 @@ class Generations(
       emptyMap()
     } else {
       try {
-        json.decodeFromString(file.readText())
+        json.decodeFromString<Map<String, VolumeMark>>(file.readText())
       } catch (_: IllegalArgumentException) {
         // A file that cannot be read is no memory: the next scan is a full one, which is always safe.
         emptyMap()

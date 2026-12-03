@@ -11,6 +11,7 @@ import io.github.davidamacey.cropwright.core.CoreInterface
 import io.github.davidamacey.cropwright.support.SecretAccount
 import io.github.davidamacey.cropwright.ui.root.AppEnvironment
 import java.io.File
+import kotlinx.coroutines.withContext
 
 // One DataStore per file for the whole process (the delegate is the documented way to hold that rule).
 private val Context.backupStore by preferencesDataStore(name = "backup")
@@ -43,7 +44,7 @@ object BackupServices {
         credential = key,
         cacheCapBytes = env.settings.current().capBytes,
       )
-    val core = env.openCore(config)
+    val core = withContext(env.io) { env.openCore(config) }
     return build(app, env, core, library)
   }
 

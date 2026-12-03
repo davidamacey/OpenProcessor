@@ -70,7 +70,7 @@ class MediaScanner(
               if (rowsRead.isEmpty()) break
               val chunk = rowsRead.filter(scope::contains)
               if (chunk.isEmpty()) continue
-              val summary = core.list(chunk.map(::resource))
+              val summary = core.list(chunk.map { resource(it) })
               report =
                 report.copy(
                   listed = report.listed + chunk.size,
