@@ -247,7 +247,7 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
                 {'project': project, 'run': run[0]},
             )
         analyse(conn, 'phone_sync_marks', 'near_dup_runs', 'near_dup_groups', 'near_dup_members')
-        conn.info.runs = runs  # type: ignore[attr-defined]
+        conn.near_dup_runs = runs  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
         yield conn, project
 
 
@@ -296,7 +296,7 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     assert 'Seq Scan on photo_state' not in view, view
     assert 'Seq Scan on faces' not in view, view
     assert 'Seq Scan on analysis_ledger' not in view, view
-    run = str(conn.info.runs[-1])
+    run = str(conn.near_dup_runs[-1])
     extras = _feed_plan(conn, project, phone_sync.S2_EXTRAS, {'keys': keys, 'run': run})
     assert 'pk_near_dup_members' in extras, extras
     assert 'Seq Scan on photo_state' not in extras, extras
@@ -400,7 +400,7 @@ def test_the_stack_marks_read_both_runs_by_the_members_primary_key(feed_seed) ->
     from src.db.repos import phone_sync
 
     conn, project = feed_seed
-    previous, current = (str(r) for r in conn.info.runs)
+    previous, current = (str(r) for r in conn.near_dup_runs)
     found = _feed_plan(
         conn, project, phone_sync.STACK_CHANGES, {'run': current, 'previous': previous}
     )
