@@ -60,9 +60,16 @@ from src.domain.query_sentence_text import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+KEYWORD_SUPPORT: Final = 5
+"""The fewest photos a keyword may hold and still be a chip. A library imports the keywords its files carry,
+many of them ordinary words on one to three photos (``blue``, ``park``, ``bench``); such a word would take the
+span of a class or leave a plain word as a one-photo filter. Below this the word goes to the text search,
+which reads keywords too (``src/db/queries/library_filter/text.py``), so no photo is lost. The floor of a
+faceted search's minimum document count (Elasticsearch ``min_doc_count``, Solr ``facet.mincount``)."""
 KIND_ORDER: Final = ('date', 'person', 'place', 'camera', 'album', 'keyword', 'class', 'meaning')
 
 __all__ = [
+    'KEYWORD_SUPPORT',
     'KIND_ORDER',
     'MAX_RUN',
     'MAX_WORDS',
@@ -139,6 +146,8 @@ def _readings(
                 hits = [meaning] if meaning else []
             else:
                 hits = list(vocab.names.get(kind, {}).get(joined, []))
+                if kind == 'keyword':
+                    hits = [h for h in hits if h.photos >= KEYWORD_SUPPORT]
             if hits:
                 out += hits[:1]
                 break

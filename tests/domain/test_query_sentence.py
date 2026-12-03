@@ -609,3 +609,41 @@ def test_a_function_word_is_never_a_chip_even_when_a_keyword_has_its_name():
 def test_every_little_word_of_the_language_file_is_a_function_word():
     vocab = _with_names(keyword=names('keyword', *(_keyword(w, 9) for w in ('at', 'on', 'the'))))
     assert parsed('at on the', vocab).chips == ()
+
+
+def test_a_keyword_on_a_few_photos_is_a_word_not_a_chip():
+    # the live library holds 566 file keywords, about 50 of them ordinary words on 1 to 3 photos
+    # ("blue", "park", "bench"); the text search reads keywords too, so the word loses nothing
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('blue', 1), _keyword('park', 3), _keyword('garden', 5))
+    )
+    r = parsed('blue park garden', vocab)
+    assert shape(r) == [('keyword', 'keyword:garden')]
+    assert r.words == ('blue', 'park')
+
+
+def test_a_thin_keyword_leaves_the_span_to_the_class_of_the_same_name():
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('bench', 2)),
+        **{
+            'class': names(
+                'class', ('bench', read('class', 'bench', 'bench', class_name=['bench']))
+            )
+        },
+    )
+    chip = parsed('bench on Brandtow Strasse', vocab).chips[0]
+    assert (chip.chip_id, chip.alternatives) == ('class:bench', ())
+
+
+def test_a_keyword_on_enough_photos_still_outranks_the_class_of_the_same_name():
+    vocab = _with_names(
+        keyword=names('keyword', _keyword('Cat', 26)),
+        **{'class': names('class', ('cat', read('class', 'cat', 'cat', class_name=['cat'])))},
+    )
+    assert parsed('cat', vocab).chips[0].chip_id == 'keyword:Cat'
+
+
+def test_a_thin_exact_keyword_does_not_hide_the_singular_one_with_the_photos():
+    # "cats" is a keyword on 1 photo, "Cat" on 26
+    vocab = _with_names(keyword=names('keyword', _keyword('cats', 1), _keyword('cat', 26)))
+    assert parsed('cats taken last winter', vocab).chips[0].chip_id == 'keyword:cat'
