@@ -21,6 +21,9 @@ UPLOAD_BYTES_DEFAULT: Final = 2 * GIB
 SHARE_ZIP_KEEP_HOURS: Final = 24
 SESSION_DAYS: Final = 7
 
+SHARE_NOT_FOUND_WORDS: Final = 'This link or share is not available.'
+"""The one sentence of the one 404 of every share route: it never says which of the causes it was."""
+
 KEEP: Final = 'keep'
 COARSE: Final = 'coarse'
 DROP: Final = 'drop'

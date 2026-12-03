@@ -33,7 +33,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger, get_request_id
-from src.db.session import actor_refusal, async_session_factory
+from src.db.session import actor_refusal, async_session_factory, is_share_not_live
+from src.domain.share_words import SHARE_NOT_FOUND_WORDS
 from src.schemas.curation.config_common import error_body
 
 
@@ -123,6 +124,13 @@ async def database_role_unavailable_response(
 
 async def actor_refused_response(request: Request, exc: ProgrammingError) -> JSONResponse:
     """The database refused the actor of the request's transaction (``op_bind_scope``)."""
+    if is_share_not_live(exc):
+        # a share revoked between the guard and a later transaction of the same request
+        logger.info('share_refused path=%s reason=not_live', request.url.path)
+        return JSONResponse(
+            status_code=404,
+            content={'detail': error_body('share_not_found', SHARE_NOT_FOUND_WORDS)},
+        )
     refusal = actor_refusal(exc)
     if refusal is None:
         raise exc
