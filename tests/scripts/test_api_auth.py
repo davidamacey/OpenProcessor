@@ -69,3 +69,12 @@ def test_lan_http_allowed_with_flag() -> None:
     args = _parser().parse_args(['--allow-insecure-http'])
     headers = api_auth.headers_for('http://192.168.1.20:4603', args, {'OP_API_KEY': KEY})
     assert headers['Authorization'] == f'Bearer {KEY}'
+
+
+def test_a_refused_key_says_why_on_stderr_and_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
+    """``SystemExit`` prints its argument only when ``code`` is that argument; the class sets ``code`` to 2,
+    so the message was lost and ``backup now`` exited 2 with nothing on the screen."""
+    with pytest.raises(api_auth.ApiKeyError) as err:
+        api_auth.api_key(_parser().parse_args([]), {})
+    assert err.value.code == api_auth.EXIT_USAGE
+    assert 'OP_API_KEY' in capsys.readouterr().err
