@@ -1,0 +1,67 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import type { TrashPage } from '$contracts/ts/libraryWire';
+import { mountUi } from '$lib/test/mountUi';
+import TrashView from './TrashView.svelte';
+
+const listTrash = vi.fn();
+vi.mock('$lib/api_libraryCollections', () => ({
+  listTrash: (...a: unknown[]) => listTrash(...a),
+  emptyTrash: vi.fn(),
+  restorePhotos: vi.fn(),
+}));
+vi.mock('$lib/api_libraryVideo', () => ({ moveTracks: vi.fn(), moveVideos: vi.fn() }));
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+const page = (over: Partial<TrashPage> = {}): TrashPage => ({
+  next_cursor: null,
+  total: 0,
+  total_capped: false,
+  total_unknown: false,
+  photos: [],
+  videos: [],
+  tracks: [],
+  n_videos: 3,
+  n_tracks: 2,
+  retention_days: 30,
+  ...over,
+});
+const tile = (id: string) => ({
+  image_id: id,
+  thumbnail_url: `/t/${id}`,
+  alt: id,
+  days_left: 5,
+  aspect: 1.5,
+});
+
+beforeEach(() => listTrash.mockReset());
+
+describe('TrashView', () => {
+  it('an empty photo tab says there are no photos, not that the trash is empty while videos wait', async () => {
+    listTrash.mockResolvedValue(page());
+    const el = mountUi(TrashView);
+    await settle();
+    expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(
+      'No photos in the trash',
+    );
+    expect(el.textContent).not.toContain('The trash is empty');
+  });
+
+  it('Show more names what it loads and how far the list is', async () => {
+    listTrash.mockResolvedValue(
+      page({ total: 450, next_cursor: 'c2', photos: [tile('p1'), tile('p2')] as never }),
+    );
+    const el = mountUi(TrashView);
+    await settle();
+    expect(el.querySelector('[data-testid="show-more-count"]')!.textContent).toBe(
+      'Showing 2 of 450 photos',
+    );
+    expect(el.querySelector('[data-testid="load-more"]')!.textContent!.trim()).toBe(
+      'Show more photos',
+    );
+  });
+});

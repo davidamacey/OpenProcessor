@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ShowMore from '$components/library/ShowMore.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -404,22 +405,25 @@
         class="mt-2 flex items-center gap-3 text-meta text-fg-3"
         data-testid="projects-pager"
       >
-        <span>Showing {admin.list.length} of {admin.total}</span>
+        {#if admin.hasMore}
+          <ShowMore
+            compact
+            shown={admin.list.length}
+            total={admin.total}
+            capped={false}
+            unknown={false}
+            noun="projects"
+            loading={admin.loading}
+            testid="projects-more"
+            onmore={() => void admin.more()}
+          />
+        {:else}
+          <span>Showing {admin.list.length} of {admin.total}</span>
+        {/if}
         {#if admin.sortCap !== null}
           <span data-testid="projects-sort-cap">
             Ranked among the {admin.sortCap} most recently updated.
           </span>
-        {/if}
-        {#if admin.hasMore}
-          <button
-            type="button"
-            class="btn"
-            disabled={admin.loading}
-            data-testid="projects-more"
-            onclick={() => void admin.more()}
-          >
-            Show more
-          </button>
         {/if}
       </div>
     {/if}

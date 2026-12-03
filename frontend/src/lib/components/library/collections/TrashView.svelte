@@ -5,6 +5,7 @@
    * erase (the served counts of the three kinds and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
+  import ShowMore from '$components/library/ShowMore.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
@@ -51,6 +52,7 @@
   let nTracks = $state(0);
   let total = $state(0);
   let totalCapped = $state(false);
+  let totalUnknown = $state(false);
   let retentionDays = $state(0);
   let nextCursor = $state<string | null>(null);
   let loadingMore = $state(false);
@@ -70,6 +72,7 @@
       nTracks = page.n_tracks;
       total = page.total;
       totalCapped = page.total_capped;
+      totalUnknown = page.total_unknown;
       retentionDays = page.retention_days;
       nextCursor = page.next_cursor;
       status = 'ready';
@@ -107,6 +110,7 @@
   }
 
   const NOUN = { photo: 'photo', video: 'video', track: 'GPS track' } as const;
+  const PLURAL_NOUN = { photo: 'photos', video: 'videos', track: 'GPS tracks' } as const;
 
   async function restoreSelected(): Promise<{ n: number; opId: string | null }> {
     if (kind === 'photo') {
@@ -327,7 +331,7 @@
   {:else if shown === 0}
     <EmptyState
       icon="trash"
-      title={kind === 'photo' ? 'The trash is empty' : `No ${NOUN[kind]}s in the trash`}
+      title="No {PLURAL_NOUN[kind]} in the trash"
       description="Photos, videos and GPS tracks you trash wait here before they are erased, so you can still get them back."
     >
       {#snippet action()}
@@ -387,11 +391,16 @@
       </ul>
     {/if}
     {#if nextCursor}
-      <div class="mt-4 flex justify-center">
-        <Button loading={loadingMore} onclick={() => void more()} data-testid="load-more">
-          Show more
-        </Button>
-      </div>
+      <ShowMore
+        shown={kind === 'photo' ? photos.length : media.length}
+        {total}
+        capped={totalCapped}
+        unknown={totalUnknown}
+        noun={PLURAL_NOUN[kind]}
+        loading={loadingMore}
+        testid="load-more"
+        onmore={() => void more()}
+      />
     {/if}
   {/if}
 </PageShell>

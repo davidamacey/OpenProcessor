@@ -4,6 +4,7 @@
    * dates, the photo count and a cover; "Make album" keeps it, "Not now" dismisses it for good.
    * The list, the counts and the order are the server's; answering a suggestion removes its row.
    */
+  import ShowMore from '$components/library/ShowMore.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -156,15 +157,16 @@
         {/each}
       </ul>
       {#if cursor}
-        <div class="mt-3 flex justify-center">
-          <Button
-            loading={more}
-            data-testid="suggestions-more"
-            onclick={() => void load(true)}
-          >
-            Show more
-          </Button>
-        </div>
+        <ShowMore
+          shown={albums.length}
+          total={0}
+          capped={false}
+          unknown
+          noun="album suggestions"
+          loading={more}
+          testid="suggestions-more"
+          onmore={() => void load(true)}
+        />
       {/if}
     {/if}
   </div>

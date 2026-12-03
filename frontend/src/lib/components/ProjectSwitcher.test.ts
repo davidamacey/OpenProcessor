@@ -186,6 +186,11 @@ describe('ProjectSwitcher', () => {
     expect(
       target.querySelector('[data-testid="project-switcher-more"]')!.textContent,
     ).toContain('of 43');
+    expect(
+      target
+        .querySelector('[data-testid="project-switcher-more-button"]')!
+        .textContent!.trim(),
+    ).toBe('Show more projects');
 
     const input = target.querySelector<HTMLInputElement>(
       '[data-testid="project-switcher-filter"]',

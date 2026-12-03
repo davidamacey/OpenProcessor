@@ -150,6 +150,9 @@ describe('AlbumSuggestions', () => {
       .mockResolvedValueOnce(page([card('a2', 'Two')]));
     const el = mountUi(AlbumSuggestions);
     await settle();
+    expect(
+      el.querySelector('[data-testid="suggestions-more"]')!.textContent!.trim(),
+    ).toBe('Show more album suggestions');
     press(el, 'suggestions-more');
     await settle();
     expect(getCalendarAlbums.mock.calls[1]![0]).toBe('c2');
