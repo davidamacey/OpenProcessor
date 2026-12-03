@@ -176,6 +176,16 @@ public address and its scheme, https, the mail account and whether links reach b
 network, and says in one sentence what is wrong. The step-by-step guide is
 [Remote access and share links](docs-site/docs/deployment/remote-access.mdx).
 
+**Email.** Share emails go from your own mail account (`OP_SMTP_HOST` and the settings beside it) and are
+the only mail this server sends. An email holds words, a count and a link to an account page of the share:
+no picture, no file name, no place, no person's name but the sender's and no comment text. Its
+`List-Unsubscribe` address carries a token in the path that can switch off one kind of email for one
+person and nothing else; web server logs keep the path, so treat the token as that small. The mail
+password is read from a file only the periodic worker mounts (`secrets/smtp/password`), never from
+the environment or the database. Unencrypted mail (`OP_SMTP_SECURITY=none`) is refused to a host that is
+not on your network. The page of what leaves this host (`GET /curation/projects/{project}/library/outbound`)
+lists the mail account when it is set. The provider that sends your mail signs it (DKIM); this server cannot.
+
 Photos that show other people are their personal data. Sharing inside your own household is
 outside the GDPR (Recital 18); sharing more widely is not. This is not legal advice.
 

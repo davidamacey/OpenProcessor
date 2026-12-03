@@ -390,6 +390,14 @@ videos can be started again with `POST /curation/projects/{project}/library/vide
 you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
 lists the engines.
 
+## Email from sharing
+
+People hear about what is shared with them by email, through your own mail account. Set `OP_SMTP_HOST`, `OP_SMTP_FROM` and the settings beside them in `.env` (see `env.template`), and put the account's password in `secrets/smtp/password`. Until the account and an https `OP_PUBLIC_URL` are set, nothing is written or sent; the admin's Remote access page and the outbound page say so.
+
+Four kinds are sent: an album shared with you, photos added to an album (one email for each album every 15 minutes, with the count taken when it is sent: photos that are hidden, kept out, not yet processed or videos are not counted, and none left means no email), a comment on your album, and a partner share. An email holds words, a count and a link to the share's page after you sign in: no picture, no file name, no place, no person's name but the sender's, and no comment text. Each kind can be turned off in the account settings (`GET` and `PUT /curation/account/notifications`) or from the email itself (one click, `POST /curation/notifications/unsubscribe/{token}`).
+
+Sending runs in the periodic worker, never in a request. A failed send is tried again after 1, 5, 30 and 120 minutes; after six attempts it is dropped. An administrator can email a person's setup or reset link instead of copying it (`POST /curation/admin/users/{user_id}/setup_link?channel=email`); the answer says it was queued and does not hold the link.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM
