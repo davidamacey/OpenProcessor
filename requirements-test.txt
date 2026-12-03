@@ -219,3 +219,5 @@ tinydb==4.9.0
 # scripts/bench/accounts_eval.py (the accounts gate's single sign-on overlay): Dex reads its static users'
 # passwords as bcrypt hashes, which the kit makes from random passwords at run time.
 bcrypt==5.0.0
+# scripts/research/video/trackers_eval.py (run RV6) scores tracks with the CLEAR MOT and identity measures; pandas 3.1.1 arrives with it.
+motmetrics==1.4.0
