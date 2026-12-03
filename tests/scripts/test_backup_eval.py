@@ -568,9 +568,9 @@ def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
 
 
 def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> None:
-    with pytest.raises(SystemExit) as exc:
+    # a refusal that is a missed bar of the row (a run error), not an exit before the report
+    with pytest.raises(stk.StackError, match='rollback row'):
         rows_restore.row_undo(Rollback().ctx(tmp_path))
-    assert exc.value.code == EXIT_PRECONDITION
 
 
 @pytest.mark.parametrize(
@@ -1078,3 +1078,18 @@ def test_roundtrip_stops_the_api_before_the_offline_restore_the_cli_refuses_whil
     stop = at(lambda c: compose_verb(c, 'stop', wire.API_SERVICE))
     restore = at(lambda c: c[0] == 'env' and 'restore' in c)
     assert up < stop < restore
+
+
+def test_a_rollback_that_raised_does_not_stop_the_run_before_the_report(tmp_path: Path) -> None:
+    def rollback_fails(_ctx: Any) -> list[dict[str, Any]]:
+        raise stk.StackError('the backup of target local ended failed')
+
+    ctx = make_ctx(make_stack(tmp_path), tmp_path)
+    funcs = {'rollback': rollback_fails, 'undo': rows_restore.row_undo}
+    verdicts = kit.run_rows(ctx, ['rollback', 'undo'], funcs)
+    assert {(v['row'], v['bar'], v['verdict']) for v in verdicts} == {
+        ('rollback', 'rollback_ran', 'fail'),
+        ('undo', 'undo_ran', 'fail'),
+    }
+    kit.write_report(tmp_path / 'report', verdicts)
+    assert (tmp_path / 'report' / 'rows.jsonl').is_file()

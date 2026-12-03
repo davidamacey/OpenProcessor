@@ -205,8 +205,10 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
     """Undo the rollback row's restore (counts equal the ones before it), then restore again and discard."""
     state = ctx.shared.get('rollback')
     if not state:
-        refuse(
-            'the undo row follows the rollback row of the same run: pass --row rollback --row undo'
+        # `--row undo` without `--row rollback` is refused when the arguments are read, so this is a rollback that
+        # did not complete: a missed bar of this row, never an exit before the report is written
+        raise StackError(
+            'the undo row needs the restore of the rollback row, which did not complete'
         )
     bars = bars_for('undo')
     status = cx.finish_job(ctx, ctx.api.post(wire.RESTORE_UNDO, {}), ctx.options.restore_seconds)
