@@ -1658,7 +1658,7 @@
       "slice_s": null,
       "soft_limit_s": 600,
       "task_name": "op.library_video.transcript",
-      "writes_store": false
+      "writes_store": true
     },
     {
       "api_scopes": [],

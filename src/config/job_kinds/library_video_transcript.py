@@ -19,6 +19,7 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=6 * 60 * 60,
         exclusive_group='library_video_transcript',
         exclusive_scope='image_id',
+        writes_store=True,
     ),
     # The two-minute tick's job: probe the connection, ask about the files sent, start the videos still to send
     # and retry the files left in OpenTranscribe by an erasure. Deployment-wide, one at a time.
