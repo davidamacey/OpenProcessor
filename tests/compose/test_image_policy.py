@@ -180,7 +180,7 @@ def _dockerfile_stage(text: str, name: str) -> str:
 
 
 def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
-    """The pinned Rust image and the cargo cache mounts of ``docker/op-server/Dockerfile`` (O1)."""
+    """The pinned Rust image and the locked cargo registry cache of ``docker/op-server/Dockerfile`` (O1)."""
     stage = _dockerfile_stage(
         (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8'), _OP_PRINT_STAGE
     )
@@ -190,9 +190,13 @@ def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
     assert stage.splitlines()[0].split()[1] == server.splitlines()[0].split()[1], (
         'the same Rust image'
     )
-    for mount in ('target=/usr/local/cargo/registry', 'target=/repo/native/target'):
-        assert f'--mount=type=cache,{mount}' in stage
-        assert f'--mount=type=cache,{mount}' in server
+    # Only the registry cache, locked: crates are content-addressed. A shared target-dir cache is
+    # keyed by file mtime and let an older checkout reuse newer artifacts.
+    registry = '--mount=type=cache,target=/usr/local/cargo/registry,sharing=locked'
+    assert registry in stage
+    assert registry in server
+    assert 'target=/repo/native/target' not in stage
+    assert 'target=/repo/native/target' not in server
     assert 'cargo build --release --locked --manifest-path native/Cargo.toml -p op_print' in stage
 
 
