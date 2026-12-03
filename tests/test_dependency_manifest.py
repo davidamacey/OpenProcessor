@@ -59,6 +59,7 @@ _IMPORT_TO_DIST = {
     'exiftool': 'pyexiftool',
     'google_auth_oauthlib': 'google-auth-oauthlib',
     'argon2': 'argon2-cffi',
+    'webvtt': 'webvtt-py',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*

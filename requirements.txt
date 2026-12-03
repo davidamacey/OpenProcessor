@@ -154,6 +154,10 @@ dateparser==1.5.1
 # text, thread-safe (Apache-2.0, https://github.com/pemistahl/lingua-py, 2.2.0). About 170 MB wheel and 290 MB
 # installed in the shared image; the image-slimming chapter's first candidate (py3langid 0.4.0 under the same tests).
 lingua-language-detector==2.2.0
+
+# Caption files of a video (src/domain/webvtt.py): webvtt-py reads SRT and WebVTT and writes WebVTT (MIT,
+# https://webvtt-py.readthedocs.io/en/latest/, 0.8.0).
+webvtt-py==0.8.0
 pytz==2026.6
 tzlocal==5.4.5
 

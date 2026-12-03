@@ -97,6 +97,8 @@ class World:
     """The ``ObjectTrack`` rows of the video's tracker."""
     in_view: bool = True
     """Whether the library's view keeps the video (a hide rule or the locked folder leaves it out)."""
+    captions: list[Any] = field(default_factory=list)
+    """``video_captions.TrackRow`` rows the caption read answers."""
     calls: list[str] = field(default_factory=list)
     point_args: dict[str, Any] = field(default_factory=dict)
 
@@ -108,7 +110,7 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         video_dispatch_reads as dispatch_reads,
         video_object_reads,
     )
-    from src.services.library.video import detail, objects, track
+    from src.services.library.video import captions, detail, objects, track
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         world.calls.append('video')
@@ -144,6 +146,11 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
 
     monkeypatch.setattr(objects, 'visible_photo_keys', visible_photo_keys)
     monkeypatch.setattr(video_object_reads, 'tracks_of_video', tracks_of_video)
+
+    async def tracks_of(*_a: Any, min_cues: int) -> list[Any]:
+        return [r for r in world.captions if r.cue_count >= min_cues]
+
+    monkeypatch.setattr(captions.repo, 'tracks_of', tracks_of)
     monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)

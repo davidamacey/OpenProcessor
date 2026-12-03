@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 COPY_KIND: Final = 'library_video_transcode'
 COPY_MODE: Final = 'analysis'
 FOLLOW_UP_KINDS: Final = (
+    'library_video_captions',
     'library_video_tracks',
     'library_video_highlight',
     'library_video_transcript',

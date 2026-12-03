@@ -58,6 +58,8 @@ ROLE_BY_SUFFIX: Final[dict[str, str]] = {
     **dict.fromkeys(RAW_EXTENSIONS, 'raw'),
     '.aae': 'recipe',
     '.xmp': 'sidecar',
+    '.srt': 'subtitle',
+    '.vtt': 'subtitle',
 }
 
 
@@ -120,9 +122,12 @@ def _sibling_keys(storage_key: str, stem: str, suffixes: tuple[str, ...]) -> lis
 def photo_candidates(storage_key: str, role: str) -> list[str]:
     """The storage keys of the photo a member can belong to, best first: the still of the same
     stem in the same directory; an edited render's original has the stem without its ``E``; a
-    sidecar named ``photo.jpg.xmp`` belongs to ``photo.jpg``."""
+    sidecar named ``photo.jpg.xmp`` belongs to ``photo.jpg``; a subtitle file belongs to the video of its
+    stem (a video is a photo row, its storage key the file's)."""
     path = PurePosixPath(storage_key)
     stem = path.stem
+    if role == 'subtitle':
+        return _sibling_keys(storage_key, stem, MOTION_SUFFIXES)
     if role == 'edited':
         stem = original_stem(stem) or stem
     elif role == 'sidecar' and PurePosixPath(stem).suffix.lower() in STILL_SUFFIXES:
@@ -199,6 +204,8 @@ class Linked:
     plain: list[str] = field(default_factory=list)
     own: list[str] = field(default_factory=list)
     """RAW files that are photos of their own: members of nothing, orphans of nothing."""
+    subtitled: list[int] = field(default_factory=list)
+    """The videos (photo keys, ascending) a subtitle file was linked to: their captions are read again."""
 
 
 async def record_photo_files(
@@ -289,6 +296,7 @@ async def link_members(
     await record_photo_files(session, project_id, project_lock_key, files)
     await insert_orphans(session, project_id, orphans)
     await delete_orphans(session, project_id, [*result.linked, *result.own])
+    result.subtitled = sorted({f.photo_key for f in files if f.role == 'subtitle'})
     return result
 
 

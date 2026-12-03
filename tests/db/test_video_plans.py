@@ -342,15 +342,23 @@ def test_statement_7_from_a_persons_faces_to_their_video_spans_reads_the_exempla
 
 
 def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(world) -> None:
+    """V8: the statement the detail, the caption route and the captions job run (``video_captions.tracks_of``),
+    served (``min_cues`` 1) and for the writer (0); and the videos among a set of photo keys that a new
+    subtitle file names (``video_captions.video_image_ids``)."""
+    from src.db.repos import video_captions
+
     conn, params = world
-    assert_plan(
-        conn,
-        params,
-        'SELECT caption_key, source, language, label, cue_count FROM video_captions '
-        'WHERE photo_key = %(video)s',
-        'video_captions',
-        'uq_video_captions_track',
-    )
+    for min_cues in (0, 1):
+        bound = {**params, 'project': params['p'], 'photo': params['video'], 'min_cues': min_cues}
+        assert_plan(
+            conn,
+            bound,
+            _own(video_captions.TRACKS_SQL),
+            'video_captions',
+            'uq_video_captions_track',
+        )
+    ids = {**params, 'project': params['p'], 'keys': params['videos']}
+    assert_plan(conn, ids, _own(video_captions.IMAGE_IDS_SQL), 'photos', 'pk_photos')
 
 
 def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_key(world) -> None:
