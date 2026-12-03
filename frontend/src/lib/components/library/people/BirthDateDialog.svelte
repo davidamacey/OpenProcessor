@@ -80,6 +80,9 @@
           maxlength="2"
           inputmode="numeric"
           data-testid="birth-day"
+          placeholder="DD"
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? 'birth-error' : undefined}
           use:focus
         />
       </label>
@@ -105,6 +108,9 @@
           maxlength="4"
           inputmode="numeric"
           data-testid="birth-year"
+          placeholder="YYYY"
+          aria-invalid={error ? 'true' : undefined}
+          aria-describedby={error ? 'birth-error' : undefined}
         />
       </label>
     </div>
@@ -113,7 +119,12 @@
       birthday is used.
     </p>
     {#if error}
-      <p class="mb-3 text-body text-danger-text" role="alert" data-testid="birth-error">
+      <p
+        id="birth-error"
+        class="mb-3 text-body text-danger-text"
+        role="alert"
+        data-testid="birth-error"
+      >
         {error}
       </p>
     {/if}

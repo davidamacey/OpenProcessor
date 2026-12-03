@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { birthText } from '$lib/components/library/people/birthText';
+import { birthButtonLabel, birthText } from '$lib/components/library/people/birthText';
 
 describe('birthText', () => {
   it('writes the date and the served age', () => {
@@ -21,6 +21,12 @@ describe('birthText', () => {
   it('has no age without one, and no year without one', () => {
     expect(birthText({ day: 29, month: 2, year: null }, null, 'en-US')).toBe(
       'February 29',
+    );
+  });
+
+  it('puts a word before the date on the button that changes it', () => {
+    expect(birthButtonLabel({ day: 12, month: 3, year: 2020 }, 3, 'en-US')).toBe(
+      'Born Mar 12, 2020, 3 years old',
     );
   });
 });

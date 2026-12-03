@@ -53,7 +53,7 @@
     />
     <span class="flex w-full min-w-0 flex-col items-center text-center">
       <span
-        class="w-full truncate text-body font-medium {person.name
+        class="line-clamp-2 w-full text-center text-body font-medium break-words {person.name
           ? 'text-fg-1'
           : 'text-fg-3'}"
         title={label}

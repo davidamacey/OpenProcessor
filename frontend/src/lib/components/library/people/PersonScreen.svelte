@@ -26,7 +26,7 @@
   import RenamePersonDialog from '$lib/components/library/people/RenamePersonDialog.svelte';
   import { PersonStore } from '$lib/components/library/people/personStore.svelte';
   import { plural } from '$lib/format/plural';
-  import { birthText } from '$lib/components/library/people/birthText';
+  import { birthButtonLabel } from '$lib/components/library/people/birthText';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { projectHref } from '$lib/projectPaths';
   import { toastStore } from '$stores/toast.svelte';
@@ -151,10 +151,11 @@
               icon="calendar"
               class="touch:min-h-11"
               data-testid="person-birth"
+              title={person.birth_date ? 'Change birth date' : undefined}
               onclick={() => (editingBirth = true)}
             >
               {person.birth_date
-                ? birthText(person.birth_date, person.age_years)
+                ? birthButtonLabel(person.birth_date, person.age_years)
                 : 'Add birth date'}
             </Button>
           {/if}
