@@ -112,6 +112,7 @@ def build() -> list[Any]:
             'maintenance-offline',
             served(maintenance=offline),
             '[data-testid=maintenance-screen]',
+            expects_failures=True,  # offline answers every read 503 on purpose; the screen is what shows
         ),
     )
     return [
