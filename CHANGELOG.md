@@ -17,6 +17,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **A local build of Cropwright is named what the installer asks for.** `docker-compose.dev.yml` tagged it `openprocessor-cropwright:dev`, so an install of a locally built tag stopped on "image op-local/cropwright:<tag> is neither local nor pullable"; the overlay now keeps the base file's name, and a test compares both file lists.
 - **The upgrade's restore point is taken before any migration, with the install's own images.** The installer's backup used `docker compose run`, whose `depends_on` started `db-migrate` first, so a new image migrated the database before the point existed, and it called `backup now --direct`, which an older install does not know. It now starts only postgres, valkey and backup-worker (`--no-deps`), runs the server half's `now --offline` (the same direct call) and unsets `OP_IMAGE_TAG`, `OP_IMAGE_REPO` and `OP_API_IMAGE` for it. An install with no backup place is told so and upgraded.
 - **A capped warnings list says so.** A print document or export that lists only its first 1,000 warnings serves `warnings_note` ("Showing the first 1,000 of 1,638 notes."), and the editor and the export status show it.
 - **The automatic choice of a book aims at 100 pages**, not the profile's maximum: a range of a year became a 720-page book. `BOOK_AUTO_PAGES` in `layout_job.py` sets it; the profile maximum stays the limit of a book built or extended by hand.

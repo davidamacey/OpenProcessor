@@ -178,7 +178,6 @@ services:
       # The build reads the generated contracts/ts, which sit outside ./frontend.
       additional_contexts:
         contracts: ./contracts
-    image: ${OP_CROPWRIGHT_IMAGE:-openprocessor-cropwright:dev}
 
   curation-detection-worker:
     build: *root-build
