@@ -90,7 +90,7 @@
 </script>
 
 <div class="flex flex-col gap-1" data-testid="note-box">
-  <label class="text-meta text-fg-2" for={id}>{label}</label>
+  <label class="text-body text-fg-1" for={id}>{label}</label>
   <textarea
     {id}
     class="input h-auto min-h-24 w-full"
@@ -106,14 +106,14 @@
     {onkeydown}
     data-testid="note-text"></textarea>
   <div class="flex flex-wrap items-baseline justify-between gap-x-3">
-    <p id="{id}-help" class="text-caption text-fg-3">
+    <p id="{id}-help" class="text-meta text-fg-3">
       {help ?? 'Saved when you leave the field. Press Ctrl+Enter to save now.'}
     </p>
-    <p class="text-caption text-fg-2" role="status" data-testid="note-state">
+    <p class="text-meta text-fg-2" role="status" data-testid="note-state">
       {busy ? 'Saving' : kept ? 'Saved' : ''}
     </p>
     {#if nearLimit}
-      <p class="text-caption text-fg-2 tabular-nums" data-testid="note-count">
+      <p class="text-meta text-fg-2 tabular-nums" data-testid="note-count">
         {formatCount(draft.length)} of {formatCount(maxLength)}
       </p>
     {/if}

@@ -68,6 +68,14 @@ describe('NoteBox', () => {
     expect(el.textContent).toContain('Only you can see this');
   });
 
+  it('sets its label at the body size beside the body-size text area, and its help at meta', () => {
+    const { el } = render({ help: 'Only you can see this' });
+    const label = el.querySelector('label')!;
+    expect(label.classList).toContain('text-body');
+    expect(label.classList).not.toContain('text-meta');
+    expect(el.querySelector('[id$="-help"]')!.classList).toContain('text-meta');
+  });
+
   it('saves the trimmed text when the field is left, and offers Undo', async () => {
     const { area, onsave } = render();
     type(area, '  Grandma came, and Ana  ');
