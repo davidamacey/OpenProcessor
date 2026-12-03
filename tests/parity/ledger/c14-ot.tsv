@@ -1,0 +1,7 @@
+tests/research_scripts/test_speech_eval.py::test_clean_cue_text_keeps_only_spoken_words	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_clean_cue_text_drops_speaker_dashes_per_line	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_clean_cue_text_of_a_sound_only_cue_is_empty	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_real_time_factor_and_gpu_minutes	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_pooled_ratio_weights_by_words_not_by_clip	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_bootstrap_interval_contains_the_point_and_is_seeded	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
+tests/research_scripts/test_speech_eval.py::test_group_by_window_uses_the_span_middle	gone: RV4 speech-to-text script removed (chapter 14 L-OT: OpenProcessor runs no speech model; transcripts come from OpenTranscribe)
