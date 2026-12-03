@@ -652,8 +652,6 @@ const PENDING_ROUTES: Array<{
 }> = [
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
-  { route: 'GET /library/videos/*/moments', lane: 'L-VSR', chapter: 14 },
-  { route: 'GET /library/videos/*/people', lane: 'L-VFT', chapter: 14 },
   { route: 'GET /library/shares/choices', lane: 'L-AL', chapter: 15 },
   { route: 'GET /library/albums/*/share', lane: 'L-AL', chapter: 15 },
   { route: 'PUT /library/albums/*/share', lane: 'L-AL', chapter: 15 },
