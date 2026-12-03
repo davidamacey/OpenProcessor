@@ -10,7 +10,8 @@ them. The kit runs once per image encoder: one project on PE, one on MobileCLIP 
     # 1. the public library (the memories kit's prepare: commons_faces series + COCO fill + utility photos), the
     #    plan (five birth dates, one on 29 February; the album of 300 in a fixed order; the year)
     python -I scripts/bench/library_eval_prints.py --prepare --work <dir> --commons <commons_faces dir> \
-        --utility <utility_photos dir> --fill <coco val2017 images> --fill-annotations <instances_val2017.json>
+        --utility <utility_photos dir> --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \
+        --hires <commons_hires dir>
 
     # 2. once per library: ingest, group people, build memories, make the album; then a row (or ``--row all``)
     python -I scripts/bench/library_eval_prints.py --project <slug> --work <dir> --library
@@ -43,6 +44,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import (
+    _print_eval_plant as plant,
     _print_eval_rows_book as rows_book,
     _print_eval_rows_calendar as rows_calendar,
     _print_eval_rows_eligibility as rows_eligibility,
@@ -87,9 +89,11 @@ def capture_dates(photos: list[dict[str, Any]]) -> list[date]:
 
 
 def plan_of(manifest: dict[str, Any], seed: int) -> dict[str, Any]:
-    """The fixed plan of the kit: the album of 300 (a seeded order of the manifest's files) and the busiest year."""
+    """The fixed plan of the kit: the album of 300 (the high-resolution photos, then a seeded pick of the rest) and the busiest year."""
     photos = manifest['photos']
     files = [p['file'] for p in photos]
+    hires = [p['file'] for p in photos if p.get('kind') == plant.HIRES_KIND]
+    others = [f for f in files if f not in hires]
     if len(files) < ALBUM_SIZE:
         refuse(f'the library holds {len(files)} photos, the album of the kit needs {ALBUM_SIZE}')
     years: dict[int, int] = {}
@@ -97,10 +101,17 @@ def plan_of(manifest: dict[str, Any], seed: int) -> dict[str, Any]:
         years[day.year] = years.get(day.year, 0) + 1
     return {
         'seed': seed,
-        'album_files': random.Random(seed).sample(files, ALBUM_SIZE),
+        'album_files': hires + random.Random(seed).sample(others, ALBUM_SIZE - len(hires)),
         'year': max(years, key=lambda y: (years[y], -y)),
         'birth_dates': [list(d) for d in BIRTH_DATES],
     }
+
+
+def plant_into(library: Path, manifest_path: Path, hires: Path) -> None:
+    """Add the high-resolution photos and the planted person to the library once (see ``_print_eval_plant``)."""
+    manifest = json.loads(manifest_path.read_text())
+    if plant.plant(manifest, library, hires):
+        manifest_path.write_text(json.dumps(manifest))
 
 
 def prepare(args: argparse.Namespace) -> int:
@@ -119,6 +130,7 @@ def prepare(args: argparse.Namespace) -> int:
         )  # fmt: skip
         if code:
             return code
+    plant_into(library, manifest_path, args.hires)
     plan_path = args.work / 'plan.json'
     if not plan_path.is_file():
         plan_path.write_text(json.dumps(plan_of(json.loads(manifest_path.read_text()), args.seed)))
@@ -157,6 +169,11 @@ def build_parser() -> argparse.ArgumentParser:
         help='--prepare: the curated identity_references.json (identity_references_review.py)',
     )
     ap.add_argument('--utility', type=Path, help='the utility_photos folder')
+    ap.add_argument(
+        '--hires',
+        type=Path,
+        help='--prepare: the commons_hires folder (the size ladder of the prints row)',
+    )
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
     ap.add_argument('--series', type=int, default=mem.DEFAULT_SERIES)
@@ -254,9 +271,10 @@ def main(argv: list[str] | None = None, api: Prints | None = None) -> int:
             and args.fill
             and args.fill_annotations
             and args.references
+            and args.hires
         ):
             ap.error(
-                '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
+                '--prepare needs --commons, --utility, --fill, --fill-annotations, --work, --references and --hires'
             )
         return prepare(args)
     if not (args.project and args.work and (args.row or args.library)):

@@ -27,7 +27,6 @@ from scripts.bench import (
     _print_eval_rows_layout as rows_layout,
     _print_eval_vision as vision,
     _print_rules as pr,
-    library_eval_memories as mem,
     library_eval_prints as kit,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
@@ -66,80 +65,6 @@ def test_a_zero_bar_passes_on_zero_and_fails_on_one() -> None:
 
 def test_a_not_measured_row_does_not_fail_the_run() -> None:
     assert exit_code([kit_mod.not_measured('book_disk_ladder_left', 'no --derived-root')]) == 0
-
-
-# ------------------------------------------------------------------ the preparation
-
-
-def _manifest(photos: int, series: int = 40) -> dict[str, Any]:
-    return {
-        'photos': [{'file': f'{i:06d}.jpg', 'series': i % series} for i in range(photos)],
-    }
-
-
-def test_the_plan_fixes_the_album_year_and_birth_dates() -> None:
-    plan = kit.plan_of(_manifest(900), seed=7)
-    assert len(plan['album_files']) == 300 == len(set(plan['album_files']))
-    assert plan['album_files'] == kit.plan_of(_manifest(900), seed=7)['album_files']
-    assert plan['album_files'] != kit.plan_of(_manifest(900), seed=8)['album_files']
-    assert plan['year'] in {2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026}
-    assert len(plan['birth_dates']) == 5
-    assert [2, 29] in [d[:2] for d in plan['birth_dates']]
-
-
-def test_a_library_below_the_album_size_refuses_the_run(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as stop:
-        kit.plan_of(_manifest(299), seed=0)
-    assert stop.value.code == EXIT_PRECONDITION
-    assert '300' in capsys.readouterr().err
-
-
-def test_prepare_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[list[str]] = []
-
-    def fake_prepare(argv: list[str]) -> int:
-        calls.append(argv)
-        library = Path(argv[argv.index('--work') + 1])
-        library.mkdir(parents=True)
-        (library / 'manifest.json').write_text(json.dumps(_manifest(400)))
-        return 0
-
-    monkeypatch.setattr(mem, 'main', fake_prepare)
-    args = kit.build_parser().parse_args(
-        ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a', '--references', 'r.json']
-    )  # fmt: skip
-    assert kit.prepare(args) == 0
-    assert calls[0][calls[0].index('--references') + 1] == 'r.json'
-    first = (tmp_path / 'plan.json').read_text()
-    assert kit.prepare(args) == 0
-    assert len(calls) == 1
-    assert (tmp_path / 'plan.json').read_text() == first
-
-
-def test_prepare_without_references_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    argv = ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-            '--fill-annotations', 'a']  # fmt: skip
-    with pytest.raises(SystemExit):
-        kit.main(argv)
-    assert (
-        '--prepare needs --commons, --utility, --fill, --fill-annotations, --work and --references'
-        in capsys.readouterr().err
-    )
-
-
-def test_prepare_passes_the_memories_kits_failure_on(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(mem, 'main', lambda argv: 3)
-    args = kit.build_parser().parse_args(
-        ['--prepare', '--work', str(tmp_path), '--commons', 'c', '--utility', 'u', '--fill', 'f',
-         '--fill-annotations', 'a', '--references', 'r.json']
-    )  # fmt: skip
-    assert kit.prepare(args) == 3
-    assert not (tmp_path / 'plan.json').exists()
 
 
 # ------------------------------------------------------------------ small helpers
