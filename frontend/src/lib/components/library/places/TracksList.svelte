@@ -15,7 +15,7 @@
   import { getTracks } from '$lib/api_libraryPlaces';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { formatUtc } from '$lib/library/trackTime';
+  import { formatRange } from '$lib/library/trackTime';
   import { createPager } from '$lib/pager.svelte';
 
   interface Props {
@@ -50,7 +50,7 @@
   });
 
   const when = (t: TrackCard): string =>
-    `${formatUtc(Date.parse(t.start_utc))} to ${formatUtc(Date.parse(t.end_utc))}`;
+    formatRange(Date.parse(t.start_utc), Date.parse(t.end_utc));
 </script>
 
 {#if pager.loading}
@@ -97,6 +97,9 @@
               {track.title}
             </span>
             <span class="block text-meta text-fg-2">{when(track)}</span>
+            <span class="block truncate text-meta text-fg-2" title={track.file_name}>
+              {track.file_name}
+            </span>
             <span class="block text-meta text-fg-2 tabular-nums">
               {plural(track.n_points, 'point')}{track.device ? `, ${track.device}` : ''}
             </span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TrackPoint } from '$contracts/ts/libraryWire';
-import { formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
+import { formatRange, formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
 
 const at = (t: string, lat = 38.7): TrackPoint => ({
   t_utc: t,
@@ -43,5 +43,13 @@ describe('finding the served point for a moment of a track', () => {
 
   it('writes a moment as a date and a time in UTC', () => {
     expect(formatUtc(ms('2019-06-14T08:05:00Z'))).toMatch(/2019.*8:05|8:05.*2019/);
+  });
+
+  it('writes a range with its clock, and a single moment once when the ends are the same', () => {
+    const a = ms('2019-06-14T08:05:00Z');
+    const b = ms('2019-06-14T09:30:00Z');
+    expect(formatRange(a, b)).toBe(`${formatUtc(a)} to ${formatUtc(b)} UTC`);
+    expect(formatRange(a, a)).toBe(`${formatUtc(a)} UTC`);
+    expect(formatRange(a, a + 20_000)).toBe(`${formatUtc(a)} UTC`);
   });
 });

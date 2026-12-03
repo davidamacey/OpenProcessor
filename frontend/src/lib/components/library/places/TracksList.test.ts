@@ -41,4 +41,15 @@ describe('TracksList', () => {
     expect(title.textContent?.trim()).toBe(track.title);
     expect(title.getAttribute('title')).toContain(track.title);
   });
+
+  it('names the file on the card so two tracks of one day can be told apart, and the clock', async () => {
+    const el = mountUi(TracksList, {});
+    for (let i = 0; i < 20 && !el.querySelector('[data-testid=track-card]'); i++) {
+      await tick();
+      await Promise.resolve();
+    }
+    const text = el.querySelector('[data-testid=track-card]')!.textContent ?? '';
+    expect(text).toContain('GX010042.MP4');
+    expect(text).toContain('UTC');
+  });
 });
