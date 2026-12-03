@@ -12,8 +12,12 @@ sampled frames that match join into one span (:func:`spans_of_frames`). The sear
 photo lists (:func:`src.services.library.search.rank`); :func:`pick` keeps, for each video, the span of the arm that
 ranks it best. :func:`moments_in_video` lists every span of one video.
 
-The ``object`` moments (class names matched in ``video_object_tracks``) come from the objects
-lane's ``spans_of_classes``, which is not on this line yet, so no arm reads them.
+The ``object`` moments are not an arm: a video's span is where its best track of the classes the person asked
+for is seen. The classes are the request's class filter (each name's family, read once with the request's
+scope) or, with no class filter, the class that the typed words name; a class named only by a hide rule or a
+smart album gives none. A video that no arm placed gets its object span after the page's keys are known
+(:func:`object_names`, :func:`object_spans`); one video's moments list every track
+(:func:`moments_in_video`).
 """
 
 from __future__ import annotations
@@ -22,11 +26,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from src.db.queries.item_filter.registry import FilterSql
-from src.db.repos import video_moment_reads as reads
+from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import video_moment_reads as reads, video_object_reads as object_reads
 from src.domain.embedding_spaces import Target
 from src.domain.video_analysis import SAMPLE_EVERY_S, shown_span
 from src.domain.video_words import MOMENT_WHY_WORDS, format_duration
 from src.schemas.curation.library_video_analysis import MAX_SPANS_PER_VIDEO, VideoMoment
+from src.services.library.video import objects
 from src.services.vector_index.search import search_space
 
 
@@ -36,6 +42,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.item_filter.scope import FilterScope
     from src.db.repos.vector_search import Hit
     from src.domain.embedding_spaces import ResolvedSpace
 
@@ -194,6 +201,50 @@ async def library_arms(
     return arms
 
 
+async def object_names(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    scope: FilterScope,
+    class_filter: Sequence[str],
+    words: str | None,
+) -> tuple[str, ...]:
+    """The registry names whose tracks are the object moments of a request: the families of the request's own
+    class filter, read from the scope (never its other families: a smart album's or a hide rule's class is not
+    one the person asked about), or, with no class filter, the family of the class the typed ``words`` name (one
+    read). Empty when the request asks for no class."""
+    if class_filter:
+        families = scope.class_family_names if isinstance(scope, LibraryScope) else {}
+        return tuple(sorted({n for name in class_filter for n in families.get(name, ())}))
+    if words is None:
+        return ()
+    return await object_reads.family_names_of(session, project_id, words)
+
+
+async def object_spans(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    names: Sequence[str],
+) -> dict[int, Span]:
+    """The object moment of each video of ``photo_keys`` that has a track of the named classes: its best track
+    (the highest score, the earliest on a tie), opening at the second the tracker saw it best. One read (V27)."""
+    best: dict[int, object_reads.ObjectTrack] = {}
+    for track in await objects.spans_of_classes(session, project_id, photo_keys, names):
+        have = best.get(track.photo_key)
+        if have is None or (-track.score, track.start_s, track.track_no) < (
+            -have.score,
+            have.start_s,
+            have.track_no,
+        ):
+            best[track.photo_key] = track
+    return {key: _object_span(track) for key, track in best.items()}
+
+
+def _object_span(track: object_reads.ObjectTrack) -> Span:
+    start_s, end_s = shown_span(track.start_s, track.end_s)
+    return Span('object', track.best_t_s, start_s, end_s, track.score)
+
+
 def pick(arms: Sequence[Arm]) -> dict[int, Span]:
     """The span to show for each video: that of the arm in which the video ranks best (the first place),
     a tie going to the earlier arm of the order of the arms."""
@@ -226,10 +277,11 @@ async def moments_in_video(
     vector: str | None,
     space: ResolvedSpace | None,
     floor: Callable[[Sequence[Hit], ResolvedSpace], list[Hit]],
+    object_names: Sequence[str] = (),
 ) -> list[Span]:
     """Every span of the video ``photo_key`` that matches ``words``: the picture spans (best cosine first),
-    then the text spans, then the caption cues (best words first), at most 200. The caller has checked that the
-    video may be shown."""
+    then the text spans, then the caption cues (best words first), then every track of the ``object_names``
+    classes (best first), at most 200. The caller has checked that the video may be shown."""
     spans: list[Span] = []
     if vector is not None and space is not None and space.target is Target.VIDEO_FRAME:
         only = FilterSql('s.photo_key = :moment_video', {'moment_video': photo_key})
@@ -247,4 +299,7 @@ async def moments_in_video(
         (_cue_span(c) for c in cues),
         key=lambda s: (-s.strength, s.t_s),
     )
+    if object_names:
+        tracks = await objects.spans_of_classes(session, project_id, [photo_key], object_names)
+        spans += sorted((_object_span(t) for t in tracks), key=lambda s: (-s.strength, s.start_s))
     return spans[:MAX_SPANS_PER_VIDEO]
