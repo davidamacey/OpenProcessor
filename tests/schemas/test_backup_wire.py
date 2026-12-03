@@ -198,6 +198,7 @@ def test_the_confirmation_is_a_plain_string_the_service_compares() -> None:
                 'pooler_in_path',
                 'schema_too_new',
                 'backup_queue_paused',
+                'backup_interrupted',
                 'restore_running',
                 'kept_database_exists',
                 'jobs_still_running',
