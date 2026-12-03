@@ -216,7 +216,9 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
             )
         elif kind == 'person' and f.get('person_any'):
             members.append(fold(chip['label']))
-        elif kind in ('person', 'place', 'album', 'meaning'):
+        elif kind == 'place':
+            keys.append((kind, fold(data.place_name(chip['label'], data.served_place_key(chip)))))
+        elif kind in ('person', 'album', 'meaning'):
             keys.append((kind, fold(chip['label'])))
         elif kind == 'keyword':
             keys.append(('keyword', fold(f['keyword'][0].rsplit('/', 1)[-1])))

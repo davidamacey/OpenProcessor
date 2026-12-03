@@ -559,9 +559,25 @@ def make_keywords(api: Any, manifest: dict[str, Any]) -> int:
     return len(manifest['keywords'])
 
 
+def place_name(label: str, place_key: str | None) -> str:
+    """The name a served place label gives. A first-level region is served as ``<name>, <country>``
+    (``understand._places`` and the suggestions), so its name is the label without the country; a town or a
+    country is served by its name."""
+    if place_key and place_key.startswith('admin1:') and ', ' in label:
+        return label.rsplit(', ', 1)[0]
+    return label
+
+
+def served_place_key(item: Mapping[str, Any]) -> str | None:
+    """The ``place`` filter value of a suggestion or a chip (the place's key), when it has one."""
+    places = (item.get('filter') or {}).get('place') or []
+    return places[0] if places else None
+
+
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     """What the running library serves of the snapshot's names, by the product's own routes: the named people,
-    the albums, the keywords and, by search suggestion, the places and cameras (by name, as typed)."""
+    the albums, the keywords, the places by their served name (``place_name``: the product's ids are its own, the
+    snapshot's are RQ1's) and the cameras by the ``camera_model`` facet filtered to the model."""
     from scripts.bench._eval_api import paged
 
     held = Held(
@@ -574,10 +590,16 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     )
     for place in snapshot['places']:
         items = api.get('/library/search/suggest', q=place['name'])['items']
-        if any(i['kind'] == 'place' and fold(i['label']) == fold(place['name']) for i in items):
+        if any(
+            i['kind'] == 'place'
+            and fold(place_name(i['label'], served_place_key(i))) == fold(place['name'])
+            for i in items
+        ):
             held.places.add((place['kind'], place['name']))
     for cam in snapshot['cameras']:
-        items = api.get('/library/search/suggest', q=cam['model'])['items']
-        if any(i['kind'] == 'camera' and fold(cam['model']) in fold(i['label']) for i in items):
+        served = api.get(
+            '/library/facets', fields=['camera_model'], camera_model=[cam['model']], limit=1
+        )
+        if any(fold(v['value']) == fold(cam['model']) for v in served['fields']['camera_model']):
             held.cameras.add((cam['make'], cam['model']))
     return held

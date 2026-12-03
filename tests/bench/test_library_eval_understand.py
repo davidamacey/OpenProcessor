@@ -532,6 +532,10 @@ def test_a_mismatch_of_the_library_and_the_sets_exits_3() -> None:
             '/library/albums': {'albums': [], 'next_cursor': None},
             '/library/keywords': {'keywords': [], 'next_cursor': None},
             '/library/search/suggest': {'items': []},
+            '/library/facets': {
+                'fields': {'camera_model': []},
+                'values_total': {'camera_model': 0},
+            },
         }
     )
     ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
@@ -554,8 +558,12 @@ def test_a_stack_on_another_day_than_the_sets_exits_3() -> None:
             'next_cursor': None,
         },
         '/library/keywords': {'keywords': [{'name': 'pizza'}], 'next_cursor': None},
-        '/library/search/suggest': lambda q: {
-            'items': [{'kind': 'place', 'label': q}, {'kind': 'camera', 'label': q}]
+        '/library/search/suggest': lambda q: {'items': [{'kind': 'place', 'label': q}]},
+        '/library/facets': lambda camera_model, **_: {
+            'fields': {
+                'camera_model': [{'value': m, 'label': m, 'count': 1} for m in camera_model]
+            },
+            'values_total': {'camera_model': len(camera_model)},
         },
         lu.UNDERSTAND: lambda q, **_: answer(
             [
@@ -636,3 +644,70 @@ def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
         api,
     )
     assert code == 8  # truth missing (no languages manifest yet), not a precondition error (3)
+
+
+# ------------------------------------------------------------------ places and cameras as the product serves them
+
+
+def place_item(label: str, key: str) -> dict[str, Any]:
+    return {'kind': 'place', 'label': label, 'filter': {'place': [key]}}
+
+
+def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> FakeApi:
+    def facets(fields: list[str], camera_model: list[str] | None = None, **_: Any) -> Any:
+        shown = [m for m in sorted(models) if camera_model is None or m in camera_model]
+        return {
+            'fields': {'camera_model': [{'value': m, 'label': m, 'count': 1} for m in shown]},
+            'values_total': {'camera_model': len(shown)},
+        }
+
+    return FakeApi(
+        {
+            '/library/people': {'people': [], 'next_cursor': None},
+            '/library/albums': {'albums': [], 'next_cursor': None},
+            '/library/keywords': {'keywords': [], 'next_cursor': None},
+            '/library/search/suggest': lambda q: {'items': suggest.get(q, [])},
+            '/library/facets': facets,
+        }
+    )
+
+
+def test_a_region_is_held_by_the_served_label_name_before_its_country_suffix() -> None:
+    snapshot = {
+        **VOCAB,
+        'places': [
+            {'key': 'admin1:US.CA', 'kind': 'admin1', 'name': 'California'},
+            {'key': 'locality:7', 'kind': 'locality', 'name': 'Paris'},
+        ],
+        'cameras': [],
+    }
+    api = live_api(
+        {
+            'California': [
+                place_item('California, United States', 'admin1:US.CA'),
+                {'kind': 'keyword', 'label': 'California', 'filter': {'keyword': ['California']}},
+            ],
+            'Paris': [place_item('Paris 03 Temple', 'locality:2973189')],
+        },
+        set(),
+    )
+    held = data.live_held(api, snapshot)
+    assert held.places == {('admin1', 'California')}
+
+
+def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
+    snapshot = {**VOCAB, 'places': []}
+    api = live_api({}, {'iPhone 14 Pro', 'X-T3 II'})
+    held = data.live_held(api, snapshot)
+    assert held.cameras == {('Apple', 'iPhone 14 Pro')}
+
+
+def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None:
+    region = chip(
+        'place',
+        'California, United States',
+        'California',
+        {'place': ['admin1:US.CA']},
+        'place:admin1:US.CA',
+    )
+    assert lu.served_keys(answer([region]), names()) == [('place', 'california')]
