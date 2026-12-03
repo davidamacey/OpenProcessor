@@ -59,14 +59,26 @@
 
   const UNDO_TTL_MS = 8000;
 
-  /** A dialog opened from the menu closes onto the menu button: the menu item that opened it is
-   *  gone, so the dialog has nothing of its own to return the focus to. */
+  /** The control that opened the open dialog, by test id. A menu item is gone once the menu
+   *  closes, so the menu's own button is where focus goes back to when the item opened it. */
+  let openedFrom = $state('person-menu');
+
+  function openDialog(open: () => void, from: string): void {
+    openedFrom = from;
+    open();
+  }
+
+  /** Closes the dialog and puts focus back on its opener; a button that left the page (the
+   *  "Name this person" button once the person is named) leaves the menu button. */
   async function closeDialog(): Promise<void> {
     renaming = false;
     editingBirth = false;
     forgetting = false;
     await tick();
-    document.querySelector<HTMLElement>('[data-testid="person-menu"]')?.focus();
+    const back =
+      document.querySelector<HTMLElement>(`[data-testid="${openedFrom}"]`) ??
+      document.querySelector<HTMLElement>('[data-testid="person-menu"]');
+    back?.focus();
   }
 
   async function rename(name: string): Promise<boolean> {
@@ -140,7 +152,7 @@
               icon="pencil"
               class="touch:min-h-11"
               data-testid="person-name"
-              onclick={() => (renaming = true)}
+              onclick={() => openDialog(() => (renaming = true), 'person-name')}
             >
               Name this person
             </Button>
@@ -151,7 +163,7 @@
               icon="calendar"
               class="touch:min-h-11"
               data-testid="person-birth"
-              onclick={() => (editingBirth = true)}
+              onclick={() => openDialog(() => (editingBirth = true), 'person-birth')}
             >
               {person.birth_date
                 ? birthText(person.birth_date, person.age_years)
@@ -169,9 +181,9 @@
           {/if}
           <PersonMenu
             {person}
-            onrename={() => (renaming = true)}
+            onrename={() => openDialog(() => (renaming = true), 'person-menu')}
             onhide={() => void setHidden(!person.hidden)}
-            onforget={() => (forgetting = true)}
+            onforget={() => openDialog(() => (forgetting = true), 'person-menu')}
           />
         {/snippet}
       </PageHeader>
@@ -226,7 +238,7 @@
   <RenamePersonDialog
     name={person.name}
     onsave={rename}
-    onclose={() => (renaming = false)}
+    onclose={() => void closeDialog()}
   />
 {/if}
 {#if editingBirth && person}
