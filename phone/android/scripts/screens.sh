@@ -7,7 +7,8 @@
 # Each `@PreviewTest @ScreenMatrix` function in app/src/screenshotTest renders at 360, 411 and 600 dp, at the
 # default font scale and at 200 percent (chapter 17 INTERFACE section 13, rules 2 and 5).
 # Output: $OP_RESULTS_DIR/screens/<state>_<size>.png and a count in $OP_RESULTS_DIR/screens-summary.txt.
-#   --only <prefix>   keep only the files whose state name starts with the prefix (for example `Settings`)
+#   --only <prefix>   keep only the files whose state name starts with the prefix (for example `Settings`, `Timeline`,
+#                     `Albums`, `Viewer` or `Info`)
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
