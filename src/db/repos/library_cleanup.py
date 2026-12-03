@@ -143,10 +143,13 @@ _DUPLICATES = (
 )
 _AFTER = (
     ' AND (f.source_id, f.image_id) >= (:a_source, :a_image)'
-    ' AND (f.source_id, f.image_id, f.file_key) > (:a_source, :a_image, :a_file)'
+    ' AND ((f.source_id, f.image_id) > (:a_source, :a_image) OR f.file_key > :a_file)'
 )
-"""The keyset after a file: the first condition is the range of ``ix_ingest_source_files_image`` (which does not
-hold ``file_key``), the second the exact position inside it."""
+"""The keyset after a file, as ``a >= :a AND (a > :a OR b > :b)`` over the index's own columns: the first
+condition is the range of ``ix_ingest_source_files_image`` (which does not hold ``file_key``), the second the
+exact position inside it. One row comparison over all three ordering columns is not used: its estimate was a
+single row, which made a sequential scan of every file the cheapest plan whatever the page size, where the
+range's estimate lets the ``LIMIT`` stop the index scan early."""
 
 
 @dataclass(frozen=True)
