@@ -4,7 +4,7 @@
    * that opens a tooltip panel with the id and a Copy button. `what` names the id in words
    * ("Project address", "Metadata reader version"). The button's accessible name carries the id
    * itself ("Show Project address: street-cars"), so a column of them reads as different buttons
-   * to a screen reader; the tooltip stays the short "Show: <what>". It is inline, so it stays
+   * to a screen reader; the tooltip stays the short "Show the <what>". It is inline, so it stays
    * on the line of the label it follows instead of dropping onto its own.
    */
   import Button from './Button.svelte';
@@ -18,6 +18,12 @@
     value: string;
   }
   let { what, value }: Props = $props();
+
+  // "Show the project address": the noun is sentence case in the middle of a sentence, but an
+  // acronym ("GPS track id") keeps its capitals.
+  const tooltip = $derived(
+    `Show the ${/^[A-Z][a-z]/.test(what) ? what[0]!.toLowerCase() + what.slice(1) : what}`,
+  );
 
   async function copy(): Promise<void> {
     try {
@@ -35,7 +41,7 @@
       type="button"
       class="btn-ghost btn-sm btn-icon"
       aria-label="Show {what}: {value}"
-      title="Show: {what}"
+      title={tooltip}
       data-testid="copy-id-open"
       {...attrs}
     >
