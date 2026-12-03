@@ -72,12 +72,11 @@ def format_path(template: str, **parts: str) -> str:
 
 
 def filtered_ids(api: Reader, filt: dict[str, Any], *, limit: int = BUCKET_PAGE) -> Iterator[str]:
-    """Every image id the timeline lists under ``filt``: its buckets in order, each paged to its end."""
-    buckets = api.get(BUCKETS, **filt)
-    keys = [b['key'] for b in buckets['buckets']]
-    if buckets.get('undated_count'):
-        keys.append('undated')
-    for key in keys:
+    """Every image id the timeline lists under ``filt``: its buckets in order, each paged to its end.
+
+    The route serves the ``undated`` bucket itself (last, when it holds a photo), so no key is added here.
+    """
+    for key in [b['key'] for b in api.get(BUCKETS, **filt)['buckets']]:
         for photo in paged(api, TIMELINE_PHOTOS, 'photos', limit=limit, bucket=key, **filt):
             yield photo['image_id']
 

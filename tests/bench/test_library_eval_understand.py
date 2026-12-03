@@ -278,7 +278,9 @@ def timeline_api(
     """A timeline of buckets (each served one page at a time with a cursor) and a search page."""
 
     def buckets(**_: Any) -> dict[str, Any]:
-        return {'buckets': [{'key': k} for k in per_bucket], 'undated_count': len(undated or [])}
+        # the route serves the undated bucket itself, last, whenever it holds a photo
+        keys = [*per_bucket, *(['undated'] if undated else [])]
+        return {'buckets': [{'key': k} for k in keys], 'undated_count': len(undated or [])}
 
     def photos(
         bucket: str, limit: int = 100, cursor: str | None = None, **_: Any
@@ -317,6 +319,11 @@ def test_grounding_walks_every_bucket_page_and_the_undated_bucket() -> None:
     pages = [c for c in api.calls if c[0] == lu.wire.TIMELINE_PHOTOS]
     assert {c[1]['bucket'] for c in pages} == {'2019-05', '2019-06', 'undated'}
     assert len(pages) == 4  # 1 + 2 (one photo a page) + 1
+
+
+def test_filtered_ids_lists_each_undated_photo_once() -> None:
+    api = timeline_api({'2019-05': ['a1']}, [], undated=['u1', 'u2'])
+    assert lu.wire.list_ids(api, {}) == ['a1', 'u1', 'u2']
 
 
 def test_grounding_counts_a_search_photo_outside_the_filter() -> None:
@@ -483,6 +490,17 @@ def test_a_missing_name_the_sets_use_is_a_mismatch_and_an_unused_one_is_not() ->
     assert data.compare_vocabulary(sets.vocabulary, held, sets)['ok']
 
 
+def test_a_keyword_the_library_spells_with_other_case_is_the_same_entry() -> None:
+    # the product keeps a file's own spelling ('Cat'); the snapshot's name is 'cat'; the chip compares folded
+    sets = real_sets()
+    held = held_of_snapshot(sets.vocabulary)
+    held.keywords = {k.capitalize() for k in held.keywords}
+    held.albums = {a.upper() for a in held.albums}
+    check = data.compare_vocabulary(sets.vocabulary, held, sets)
+    assert check['ok'], check
+    assert not data.rows_not_in_library(sets.vocabulary, held, sets.sentences)
+
+
 def test_an_extra_place_whose_name_is_a_word_of_a_text_is_a_mismatch() -> None:
     sets = data.Sets(VOCAB, [{**EXPECTED, 'text': 'photos of Paris', 'chips': []}], [], [])
     held = held_of_snapshot(VOCAB)
@@ -500,16 +518,43 @@ def test_every_place_of_the_snapshot_has_a_site() -> None:
 
 def test_fixture_names_replace_spare_identities_only() -> None:
     identities = [f'Person {i}' for i in range(10)]
-    named = data.plan_person_names(identities, {'Person 0', 'Person 1'}, ['Anna', 'Ben'], seed=0)
+    everyone = set(identities)
+    named = data.plan_person_names(
+        identities, {'Person 0', 'Person 1'}, ['Anna', 'Ben'], hosts=everyone, seed=0
+    )
     assert sorted(v for v in named.values() if v in ('Anna', 'Ben')) == ['Anna', 'Ben']
     assert named['Person 0'] == 'Person 0'
     assert named['Person 1'] == 'Person 1'
     assert (
-        data.plan_person_names(identities, set(identities[:9]), ['Anna'], seed=0)['Person 9']
+        data.plan_person_names(identities, set(identities[:9]), ['Anna'], hosts=everyone, seed=0)[
+            'Person 9'
+        ]
         == 'Anna'
     )
     with pytest.raises(data.VocabularyError):
-        data.plan_person_names(identities, set(identities), ['Anna'], seed=0)
+        data.plan_person_names(identities, set(identities), ['Anna'], hosts=everyone, seed=0)
+
+
+def test_a_fixture_name_goes_only_to_an_identity_the_references_can_group() -> None:
+    # w2: Sam, Mia and Leo landed on identities with no reference face (refused) or one in two photos, so
+    # the product made no person for them and 5 sentences could not be served
+    identities = [f'Person {i}' for i in range(10)]
+    hosts = {'Person 3', 'Person 7'}
+    for seed in range(20):
+        named = data.plan_person_names(identities, set(), ['Anna', 'Ben'], hosts=hosts, seed=seed)
+        assert {i for i, n in named.items() if n in ('Anna', 'Ben')} == hosts
+    with pytest.raises(data.VocabularyError):
+        data.plan_person_names(identities, set(), ['Anna', 'Ben', 'Cy'], hosts=hosts, seed=0)
+
+
+def test_the_hosts_of_the_fixture_names_hold_the_faces_a_person_needs() -> None:
+    boxed = {'Few': 2, 'Enough': 9, 'Refused': 0}
+    photos = [
+        {'kind': 'face', 'identity': i, 'main_box': [0, 0, 1, 1] if k < n else None}
+        for i, n in boxed.items()
+        for k in range(10)
+    ]
+    assert data.fixture_hosts(photos) == {'Enough'}
 
 
 def test_geotagged_selection_covers_the_wanted_cameras_first_and_is_deterministic() -> None:
@@ -606,11 +651,13 @@ def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
 # ------------------------------------------------------------------ places and cameras as the product serves them
 
 
-def place_item(label: str, key: str) -> dict[str, Any]:
-    return {'kind': 'place', 'label': label, 'filter': {'place': [key]}}
+def live_api(places: dict[str, list[str]], models: set[str]) -> FakeApi:
+    """A library serving ``places`` by level (the names of ``GET {L}/places?level=``) and camera models."""
 
+    def served_places(level: str, **_: Any) -> Any:
+        rows = [{'key': f'{level}:{n}', 'name': n, 'photo_count': 3} for n in places.get(level, [])]
+        return {'level': level, 'places': rows, 'next_cursor': None}
 
-def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> FakeApi:
     def facets(fields: list[str], camera_model: list[str] | None = None, **_: Any) -> Any:
         shown = [m for m in sorted(models) if camera_model is None or m in camera_model]
         return {
@@ -623,33 +670,39 @@ def live_api(suggest: dict[str, list[dict[str, Any]]], models: set[str]) -> Fake
             '/library/people': {'people': [], 'next_cursor': None},
             '/library/albums': {'albums': [], 'next_cursor': None},
             '/library/keywords': {'keywords': [], 'next_cursor': None},
-            '/library/search/suggest': lambda q: {'items': suggest.get(q, [])},
+            '/library/places': served_places,
             '/library/facets': facets,
         }
     )
 
 
-def test_a_region_is_held_by_the_served_label_name_before_its_country_suffix() -> None:
+def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() -> None:
     snapshot = {
         **VOCAB,
         'places': [
             {'key': 'admin1:US.CA', 'kind': 'admin1', 'name': 'California'},
+            {'key': 'admin1:FR.11', 'kind': 'admin1', 'name': 'Ile-de-France'},
             {'key': 'locality:7', 'kind': 'locality', 'name': 'Paris'},
+            {'key': 'admin1:PT.14', 'kind': 'admin1', 'name': 'Algarve'},
+            {'key': 'locality:9', 'kind': 'locality', 'name': 'Tokyo'},
         ],
         'cameras': [],
     }
+    # the product serves the accented name; a city is served as its districts (Paris 03 Temple), never 'Paris';
+    # 'Algarve' is served at no level (its region is 'Faro'); a name at another level than the snapshot's counts
     api = live_api(
         {
-            'California': [
-                place_item('California, United States', 'admin1:US.CA'),
-                {'kind': 'keyword', 'label': 'California', 'filter': {'keyword': ['California']}},
-            ],
-            'Paris': [place_item('Paris 03 Temple', 'locality:2973189')],
+            'admin1': ['California', 'Île-de-France', 'Faro', 'Tokyo'],
+            'locality': ['Paris 03 Temple', 'Sakuragaokachō'],
         },
         set(),
     )
     held = data.live_held(api, snapshot)
-    assert held.places == {('admin1', 'California')}
+    assert held.places == {
+        ('admin1', 'California'),
+        ('admin1', 'Ile-de-France'),
+        ('locality', 'Tokyo'),
+    }
 
 
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:

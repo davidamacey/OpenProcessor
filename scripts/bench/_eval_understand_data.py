@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import random
 import shutil
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -208,9 +209,16 @@ def required_entries(snapshot: Mapping[str, Any], sets: Sets) -> dict[str, set[A
     return need
 
 
+def _unheld(names: Iterable[str], held: Iterable[str]) -> list[str]:
+    """The ``names`` the ``held`` entries do not spell (compared folded: the product keeps a file's own
+    spelling of a keyword, 'Cat', where the snapshot has 'cat', and the chip compares them folded too)."""
+    held_folded = {fold(h) for h in held}
+    return sorted(n for n in names if fold(n) not in held_folded)
+
+
 def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> dict[str, Any]:
     """The check of the snapshot against what the library holds; ``ok`` is false on any required entry missing
-    or any held extra whose name is a word of a text."""
+    or any held extra whose name is a word of a text. People, albums and keywords compare by folded name."""
     need = required_entries(snapshot, sets)
     folded = [fold(t) for t in sets.texts]
     snap_people = {p['name'] for p in snapshot['people']}
@@ -220,10 +228,10 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
     snap_keywords = {k['name'] for k in snapshot['keywords']}
     snap_meanings = {m['name'] for m in snapshot['meanings']}
     missing: dict[str, list[Any]] = {
-        'people': sorted(need['people'] - held.people),
+        'people': _unheld(need['people'], held.people),
         'places': sorted(need['places'] - held.places),
-        'albums': sorted(need['albums'] - held.albums),
-        'keywords': sorted(need['keywords'] - held.keywords),
+        'albums': _unheld(need['albums'], held.albums),
+        'keywords': _unheld(need['keywords'], held.keywords),
         'meanings': sorted(need['meanings'] - held.meanings),
         'cameras': sorted(
             [
@@ -239,18 +247,18 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
         ),
     }
     unused = {
-        'people': len(snap_people - held.people - need['people']),
+        'people': len(_unheld(snap_people - need['people'], held.people)),
         'places': len(snap_places - held.places - need['places']),
         'cameras': len(snap_cameras - held.cameras),
-        'albums': len(snap_albums - held.albums - need['albums']),
-        'keywords': len(snap_keywords - held.keywords - need['keywords']),
+        'albums': len(_unheld(snap_albums - need['albums'], held.albums)),
+        'keywords': len(_unheld(snap_keywords - need['keywords'], held.keywords)),
         'meanings': len(snap_meanings - held.meanings - need['meanings']),
     }
     extras = {
-        'people': held.people - snap_people,
+        'people': set(_unheld(held.people, snap_people)),
         'places': {n for _, n in held.places - snap_places},
-        'albums': held.albums - snap_albums,
-        'keywords': held.keywords - snap_keywords,
+        'albums': set(_unheld(held.albums, snap_albums)),
+        'keywords': set(_unheld(held.keywords, snap_keywords)),
         'cameras': {md for _, md in held.cameras - snap_cameras},
     }
     in_text = {
@@ -270,23 +278,36 @@ def compare_vocabulary(snapshot: Mapping[str, Any], held: Held, sets: Sets) -> d
 # ------------------------------------------------------------------ choosing the photos
 
 
+def fixture_hosts(photos: Iterable[Mapping[str, Any]]) -> set[str]:
+    """The identities that can carry a fixture name: those with at least ``MIN_GATED_FACES`` photos whose main
+    face the curated references mapped (``main_box``). The library names a person by the faces its references
+    vote for; an identity the references refused, or map in a few photos, gets no person, and a sentence that
+    names it cannot be served (w2: Sam, Mia and Leo landed on such identities)."""
+    from scripts.bench.library_eval_exclusion import MIN_GATED_FACES
+
+    boxed = Counter(p['identity'] for p in photos if p['kind'] == 'face' and p.get('main_box'))
+    return {i for i, n in boxed.items() if n >= MIN_GATED_FACES}
+
+
 def plan_person_names(
     eligible: Iterable[str],
     required_people: set[str],
     fixtures: Sequence[str],
+    hosts: set[str],
     seed: int,
 ) -> dict[str, str]:
     """The name each identity is given in the library: its own, except that each fixture name (an invented first
-    name the sets use) replaces the name of one identity nothing in the sets needs (seeded choice).
+    name the sets use) replaces the name of one of the ``hosts`` that nothing in the sets needs (seeded choice).
 
-    Raises ``VocabularyError`` when too few identities are spare for the fixtures.
+    Raises ``VocabularyError`` when too few hosts are spare for the fixtures.
     """
     identities = sorted(eligible)
-    spare = [i for i in identities if i not in required_people]
+    spare = [i for i in identities if i not in required_people and i in hosts]
     random.Random(seed).shuffle(spare)
     if len(spare) < len(fixtures):
         raise VocabularyError(
-            f'{len(fixtures)} fixture names need {len(fixtures)} spare identities; {len(spare)} are spare'
+            f'{len(fixtures)} fixture names need {len(fixtures)} spare identities with faces the references '
+            f'map; {len(spare)} are spare'
         )
     renamed = dict(zip(spare, fixtures, strict=False))
     return {i: renamed.get(i, i) for i in identities}
@@ -423,7 +444,11 @@ def write_library(
     eligible = {i for i, why in eligibility.items() if why is None}
     extra_people = sorted((need['people'] & eligible) - planned)
     names = plan_person_names(
-        planned & eligible | set(extra_people), need['people'], fixtures, seed
+        planned & eligible | set(extra_people),
+        need['people'],
+        fixtures,
+        fixture_hosts(photos),
+        seed,
     )
     first = int(memories['series'])
     slots: dict[int, int] = {}
@@ -603,10 +628,14 @@ def served_place_key(item: Mapping[str, Any]) -> str | None:
     return places[0] if places else None
 
 
+PLACE_LEVELS = ('country', 'admin1', 'locality')
+
+
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     """What the running library serves of the snapshot's names, by the product's own routes: the named people,
-    the albums, the keywords, the places by their served name (``place_name``: the product's ids are its own, the
-    snapshot's are RQ1's) and the cameras by the ``camera_model`` facet filtered to the model."""
+    the albums, the keywords, the places by the names ``GET {L}/places`` lists at any level (compared folded: the
+    product's ids are its own, the snapshot's are RQ1's, and its suggestions do not match an unaccented name) and
+    the cameras by the ``camera_model`` facet filtered to the model."""
     from scripts.bench._eval_api import paged
 
     held = Held(
@@ -617,18 +646,17 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         keywords={k['name'] for k in paged(api, '/library/keywords', 'keywords')},
         meanings={m['name'] for m in snapshot['meanings']},
     )
-    for place in snapshot['places']:
-        items = api.get('/library/search/suggest', q=place['name'])['items']
-        if any(
-            i['kind'] == 'place'
-            and fold(place_name(i['label'], served_place_key(i))) == fold(place['name'])
-            for i in items
-        ):
-            held.places.add((place['kind'], place['name']))
+    # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
+    served = {
+        fold(p['name'])
+        for level in PLACE_LEVELS
+        for p in paged(api, '/library/places', 'places', level=level)
+    }
+    held.places = {(p['kind'], p['name']) for p in snapshot['places'] if fold(p['name']) in served}
     for cam in snapshot['cameras']:
-        served = api.get(
+        facet = api.get(
             '/library/facets', fields=['camera_model'], camera_model=[cam['model']], limit=1
         )
-        if any(fold(v['value']) == fold(cam['model']) for v in served['fields']['camera_model']):
+        if any(fold(v['value']) == fold(cam['model']) for v in facet['fields']['camera_model']):
             held.cameras.add((cam['make'], cam['model']))
     return held

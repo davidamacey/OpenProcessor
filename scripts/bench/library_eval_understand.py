@@ -68,6 +68,7 @@ from scripts.bench import (
     _eval_languages as languages,
     _eval_understand_data as data,
     _eval_understand_day as day_pin,
+    _eval_understand_lookup as lookups,
     _eval_wire_ch9 as wire,
     identity_references as refs,
 )
@@ -416,7 +417,8 @@ class Ctx:
     manifest: dict[str, Any]
     recording: Path | None = None
     questions_expected: Path | None = None
-    lookup_verdicts: Path | None = None
+    lookup_verdicts: list[Path] = field(default_factory=list)
+    lookup_settled: Path | None = None
     lookup_rate: tuple[float, int] | None = None
     captions: Path | None = None
     languages_captions: Path | None = None
@@ -802,36 +804,54 @@ def row_lookup(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         'lower95': 0.0,
         'upper95': 0.0,
     }
-    if ctx.lookup_verdicts is None or not ctx.lookup_verdicts.is_file() or ctx.lookup_rate is None:
-        answers = ctx.work / 'lookup_answers.jsonl'
-        with answers.open('w') as out:
-            for p in photos:
-                answer, _ = lookup(ctx.api, p['image_id'])
-                out.write(
-                    json.dumps(
-                        {'file': p['file'], 'answer': answer['answer'], 'state': answer['state']}
-                    )
-                    + '\n'
-                )
-        return [
-            ledger,
-            p95_row,
-            not_measured(
-                _one('lookup_right_rate'),
-                'lookup_right_rate',
-                f'judge verdicts missing: answers written to {answers} (--lookup-verdicts, --lookup-rate, --lookup-n)',
-            ),
-        ]
-    verdicts = {r['file']: r['verdict'] == 'right' for r in data.read_jsonl(ctx.lookup_verdicts)}
+    return [ledger, p95_row, _lookup_right_rate(ctx, photos)]
+
+
+def _lookup_right_rate(ctx: Ctx, photos: list[dict[str, Any]]) -> dict[str, Any]:
+    name = 'lookup_right_rate'
+    if not photos:
+        return not_measured(
+            _one(name),
+            name,
+            "the library holds none of RQ12's held-out photos: --prepare with --plantnet-root, "
+            '--gldv2-root and --cub-root, then --build',
+        )
+    if not ctx.lookup_verdicts or ctx.lookup_rate is None:
+        answers = lookups.write_answers(ctx.work, [_lookup_answer(ctx, p) for p in photos])
+        return not_measured(
+            _one(name),
+            name,
+            f'judge verdicts missing: answers in {answers}, blind sheets in {ctx.work / lookups.SHEETS_DIR} '
+            '(--lookup-verdicts one or two judge files, --lookup-settled, --lookup-rate, --lookup-n)',
+        )
+    verdicts, open_files = lookups.judged(
+        [p['file'] for p in photos], ctx.lookup_verdicts, ctx.lookup_settled
+    )
+    if open_files:
+        return not_measured(
+            _one(name),
+            name,
+            f'{len(open_files)} of {len(photos)} photos have no settled verdict (a judge skipped them or '
+            'two judges disagreed: --lookup-settled)',
+        )
     rate, n_run = ctx.lookup_rate
     low, high = wilson(round(rate * n_run), n_run)
-    bar = Bar('lookup_right_rate', rate - (high - low) / 2, 0.0, 'lower', len(photos))
-    right = sum(verdicts.get(p['file'], False) for p in photos)
-    return [
-        ledger,
-        p95_row,
-        score({bar.name: bar}, bar.name, right, len(photos), registered_point=bar.point),
-    ]
+    bar = Bar(name, rate - (high - low) / 2, 0.0, 'lower', len(photos))
+    return score(
+        {bar.name: bar}, bar.name, sum(verdicts.values()), len(photos), registered_point=bar.point
+    )
+
+
+def _lookup_answer(ctx: Ctx, photo: dict[str, Any]) -> dict[str, Any]:
+    answer, _ = lookup(ctx.api, photo['image_id'])
+    return {
+        'file': photo['file'],
+        'case': lookups.case_of(photo['file']),
+        'set': photo['set'],
+        'label': photo['label'],
+        'answer': answer.get('answer'),
+        'state': answer['state'],
+    }
 
 
 def _one(name: str) -> dict[str, Bar]:
@@ -995,7 +1015,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
         )
         ctx = Ctx(
             client, project, args.work, data.load_sets(vocabulary=args.vocabulary), manifest, args.recording,
-            args.questions_expected, args.lookup_verdicts,
+            args.questions_expected, args.lookup_verdicts or [], args.lookup_settled,
             (args.lookup_rate, args.lookup_n) if args.lookup_rate is not None and args.lookup_n else None,
             args.captions, args.languages_captions, args.languages_sample,
         )  # fmt: skip
@@ -1028,6 +1048,10 @@ def prepare_library(args: argparse.Namespace) -> int:
     from scripts.bench._eval_sets_ch9 import ExifToolSession
     from scripts.bench.library_eval_exclusion import identity_eligibility, photo_records
 
+    roots = (args.plantnet_root, args.gldv2_root, args.cub_root)
+    if any(roots) and not all(roots):
+        print('--plantnet-root, --gldv2-root and --cub-root go together', file=sys.stderr)
+        return EXIT_PRECONDITION
     args.series = args.series or mem.DEFAULT_SERIES
     sets = data.load_sets(vocabulary=args.vocabulary)
     faces = args.faces or args.commons / 'commons_faces.npz'
@@ -1067,6 +1091,19 @@ def prepare_library(args: argparse.Namespace) -> int:
             commons_root=args.commons, commons_rows=rows, eligibility=eligibility, main_boxes=boxes,
             meaning_names=_meaning_names(), taken=mem.taken, write_tags=exif.set_tags, seed=args.seed,
         )  # fmt: skip
+    if all(roots):
+        manifests = data.REPO_ROOT / 'scripts/datasets/manifests'
+        lookups.add_lookup_photos(
+            manifest,
+            args.work,
+            lookups.held_out_items(
+                manifests / 'plantnet_subset.json',
+                args.plantnet_root,
+                manifests / 'gldv2_subset.json',
+                args.gldv2_root,
+                args.cub_root,
+            ),
+        )
     refs.stamp(manifest, args.references, refused)
     (args.work / 'understand_manifest.json').write_text(json.dumps(manifest))
     print(
@@ -1099,8 +1136,8 @@ def _meaning_names() -> list[str]:
 
 
 def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
-    """Ingest, group, name the people, make the albums and keywords. ``<work>/lookup`` (RQ12's held-out photos),
-    when it exists, is ingested too, as photos of kind ``lookup``."""
+    """Ingest the manifest's photos (RQ12's held-out photos among them, as kind ``lookup``), group, name the
+    people, make the albums and keywords."""
     path = args.work / 'understand_manifest.json'
     manifest = json.loads(path.read_text())
     try:
@@ -1114,19 +1151,6 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
         timeout=args.timeout,
         headers=api_auth.headers_for(args.api, args),
     )
-    known = {p['file'] for p in manifest['photos']}
-    for extra in (
-        sorted((args.work / 'lookup').glob('*')) if (args.work / 'lookup').is_dir() else []
-    ):
-        if f'lookup/{extra.name}' not in known:
-            manifest['photos'].append(
-                {
-                    'file': f'lookup/{extra.name}',
-                    'kind': 'lookup',
-                    'identity': None,
-                    'main_box': None,
-                }
-            )
     failed = ingest(client, manifest['photos'], args.ingest_root or str(args.work), data.SOURCE)
     path.write_text(json.dumps(manifest))
     if failed:
@@ -1259,8 +1283,22 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         '--lookup-verdicts',
         type=Path,
-        help="the judges' verdicts (JSONL of file and right or wrong)",
+        nargs='+',
+        help="the judges' files for the look-up sheets (JSON lists of case and right): one judge's, "
+        'or judge A and B (agreeing verdicts stand)',
     )
+    ap.add_argument(
+        '--lookup-settled',
+        type=Path,
+        help="the coordinator's verdicts for the cases the two judges disagree on (same format)",
+    )
+    ap.add_argument(
+        '--plantnet-root',
+        type=Path,
+        help="RQ12's Pl@ntNet folder: with --gldv2-root and --cub-root --prepare adds RQ12's held-out photos",
+    )
+    ap.add_argument('--gldv2-root', type=Path, help="RQ12's Google Landmarks v2 folder")
+    ap.add_argument('--cub-root', type=Path, help="RQ12's CUB-200-2011 folder")
     ap.add_argument(
         '--build-languages',
         action='store_true',
