@@ -452,3 +452,4 @@ _.ShareGrantExit  # src/db/models/sharing.py: a table of chapter 15 (0038_sharin
 _.ShareLinkPhoto  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SL (chapter 15); entry removed by that lane
 _.ShareLinkSession  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SG (chapter 15); entry removed by that lane
 _.UserGroupMember  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-UG (chapter 15); entry removed by that lane
+_.shared_eligibility  # src/services/library/memories/eligibility.py: the share rule: first caller the share guard (lane L-SG, a later commit); entry removed there

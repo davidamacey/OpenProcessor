@@ -14,6 +14,12 @@ a photo under another one of its stack stays; it never passes the trash, a hidde
 missing capture time, an unprocessed photo or an exclusion rule. :func:`member_clause` is the one place the
 two rules are combined; every read of a memory's members applies it.
 
+A share has a third rule (:func:`shared_where`, read through :func:`shared_eligibility`): what
+a person's rule keeps, without the capture-time test (an undated photo is still a photo of an album a
+person shared) and with one more, that it is a photo (a video is never shared). It is derived from the same
+``shown`` list, so a conjunct added to ``shown`` later reaches a share too; a share reads neither the
+meanings, the culling profile nor the stacks, so an unreadable culling profile stops a memory and no share.
+
 ``eligibility`` opens its own transactions: call it with a session that is not inside ``project_tx``.
 """
 
@@ -38,7 +44,13 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.library_filter.objects import LibraryScope
+
 PREFIX = 'xe'
+DATED = 's.taken_local IS NOT NULL'
+"""The capture-time conjunct of ``shown``: a memory needs a date, a share does not."""
+PHOTO_ONLY = "s.media_kind = 'photo'"
+"""The conjunct a share adds: a video is a ``photos`` row since chapter 14, and no share serves one."""
 
 
 class EligibilityError(RuntimeError):
@@ -89,6 +101,53 @@ def added_clause(e: Eligibility, member: str = 'm') -> str:
     return f"({member}.source = 'human' AND {_all(e.where_added)})"
 
 
+def shared_where(shown: tuple[str, ...]) -> tuple[str, ...]:
+    """The share rule of a ``shown`` list (the one place it is derived)."""
+    return (*(c for c in shown if c != DATED), PHOTO_ONLY)
+
+
+@dataclass(frozen=True)
+class SharedEligibility:
+    """What a share reads of the library's rules: the conjuncts over ``photo_state s`` and their values."""
+
+    where_shared: tuple[str, ...]
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Shown:
+    """The library's rules as they stand now, and the ``shown`` conjuncts built from them."""
+
+    scope: LibraryScope
+    binder: Binder
+    clauses: tuple[str, ...]
+
+
+async def shown_clauses(session: AsyncSession, project: uuid.UUID) -> Shown:
+    """Read the library's rules and build the ``shown`` conjuncts: the one function :func:`eligibility`
+    and :func:`shared_eligibility` both start from."""
+    async with project_tx(session, project):
+        scope = await query.library_scope(session, project, positions=False)
+    b = Binder(prefix=PREFIX)
+    clauses = (
+        visibility_clause('default'),
+        DATED,
+        f'NOT ({ExclusionSql(scope, b).unprocessed()})',
+        *created_clauses(rules_of(scope), ExclusionSql(scope, b)),
+    )
+    return Shown(scope, b, clauses)
+
+
+async def shared_eligibility(session: AsyncSession, project: uuid.UUID) -> SharedEligibility:
+    """The share rule of the library as its rules stand now (a rule added a second ago is in it).
+
+    Opens its own transaction: call it with a session that is not inside ``project_tx``. The culling
+    profile is not read, so an unreadable one does not stop a share.
+    """
+    shown = await shown_clauses(session, project)
+    return SharedEligibility(shared_where(shown.clauses), dict(shown.binder.params))
+
+
 async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
     """The eligibility of the library's photos as its rules stand now.
 
@@ -97,25 +156,18 @@ async def eligibility(session: AsyncSession, project: uuid.UUID) -> Eligibility:
             longer fits its model): no photo is then known to be sharp enough.
     """
     on = await meanings_on(session, project)
-    async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
-        b = Binder(prefix=PREFIX)
-        if scope.blur_max is None:
-            msg = 'the stored culling profile cannot be read, so no photo is eligible'
-            raise EligibilityError(msg)
-        shown = [
-            visibility_clause('default'),
-            's.taken_local IS NOT NULL',
-            f'NOT ({ExclusionSql(scope, b).unprocessed()})',
-            *created_clauses(rules_of(scope), ExclusionSql(scope, b)),
-        ]
-        where = [
-            *shown,
-            *utility_clause(on),
-            quality.condition('quality', 'is', 'ok', scope, b),
-            stacks.condition('collapse_stacks', 'is', True, scope, b),
-        ]
-        weight = show_less_weight(rules_of(scope), ExclusionSql(scope, b))
+    shown = await shown_clauses(session, project)
+    scope, b = shown.scope, shown.binder
+    if scope.blur_max is None:
+        msg = 'the stored culling profile cannot be read, so no photo is eligible'
+        raise EligibilityError(msg)
+    where = [
+        *shown.clauses,
+        *utility_clause(on),
+        quality.condition('quality', 'is', 'ok', scope, b),
+        stacks.condition('collapse_stacks', 'is', True, scope, b),
+    ]
+    weight = show_less_weight(rules_of(scope), ExclusionSql(scope, b))
     return Eligibility(
-        tuple(where), dict(b.params), weight, tuple(shown), tuple(utility_clause(on))
+        tuple(where), dict(b.params), weight, shown.clauses, tuple(utility_clause(on))
     )
