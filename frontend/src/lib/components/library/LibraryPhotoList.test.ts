@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync } from 'svelte';
+import { mountUi, snip } from '$lib/test/mountUi';
+import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+import LibraryPhotoList from './LibraryPhotoList.svelte';
+
+vi.mock('$app/navigation', () => ({
+  goto: vi.fn(),
+  afterNavigate: vi.fn(),
+  beforeNavigate: vi.fn(),
+}));
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
+vi.mock('$lib/api_library', async () => {
+  const actual =
+    await vi.importActual<typeof import('$lib/api_library')>('$lib/api_library');
+  return {
+    ...actual,
+    getTimelineBuckets: vi.fn().mockResolvedValue({
+      granularity: 'month',
+      buckets: [
+        {
+          key: '2024-05',
+          label: 'May 2024',
+          count: 3,
+          first_taken_local: null,
+          last_taken_local: null,
+        },
+      ],
+      undated_count: 0,
+      total: 3,
+      revision: 1,
+    }),
+    getTimelinePhotos: vi.fn().mockResolvedValue({
+      next_cursor: null,
+      total: 3,
+      total_capped: false,
+      total_unknown: false,
+      bucket: '2024-05',
+      photos: [],
+    }),
+  };
+});
+
+const HELP = 'Grouped by the month each photo was taken.';
+const settle = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  flushSync();
+};
+
+function mountList(narrow: boolean) {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal('matchMedia', () => ({
+    matches: narrow,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  return mountUi(LibraryPhotoList, {
+    title: 'Recently added',
+    help: HELP,
+    filter: NO_FILTER,
+    failedTitle: 'Recently added did not load',
+    empty: snip('<p>Nothing</p>'),
+  });
+}
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('LibraryPhotoList help line', () => {
+  it('on a phone the help is behind an info button instead of dropped', async () => {
+    const el = mountList(true);
+    await settle();
+    expect(el.querySelector('header p')!.textContent).not.toContain(HELP);
+    const open = el.querySelector<HTMLButtonElement>('[data-testid="list-help-open"]')!;
+    expect(open.getAttribute('aria-label')).toBe('About this list');
+    open.click();
+    flushSync();
+    expect(el.querySelector('[data-testid="list-help"]')!.textContent).toBe(HELP);
+  });
+
+  it('on a wide screen the help stays under the title and there is no button', async () => {
+    const el = mountList(false);
+    await settle();
+    expect(el.querySelector('header p')!.textContent).toContain(HELP);
+    expect(el.querySelector('[data-testid="list-help-open"]')).toBeNull();
+  });
+});

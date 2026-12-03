@@ -21,6 +21,7 @@
   import Button from '$components/ui/Button.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import Popover from '$components/ui/Popover.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -186,6 +187,27 @@
   });
 </script>
 
+{#snippet phoneHelp()}
+  <Popover
+    label="About this list"
+    panelClass="w-72 p-3"
+    rootClass="inline-block align-middle"
+  >
+    {#snippet trigger({ attrs })}
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="info"
+        aria-label="About this list"
+        class="touch:min-h-11 touch:min-w-11"
+        data-testid="list-help-open"
+        {...attrs}
+      />
+    {/snippet}
+    <p class="text-meta text-fg-2" data-testid="list-help">{help}</p>
+  </Popover>
+{/snippet}
+
 <div class="flex h-full min-h-0 w-full max-w-page-wide flex-col" data-testid="timeline">
   <PageShell width="full" class="relative pb-0">
     <PageHeader
@@ -193,12 +215,15 @@
       description={store.status === 'ready' && store.total > 0
         ? [
             pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'),
-            // On a phone the pinned header is the count alone: the sentence under it took three
-            // lines of a 640 px window the photos need.
+            // On a phone the pinned header is the count alone (the sentence under it took three
+            // lines of a 640 px window the photos need); the help is behind the info button.
             phone.current ? null : help,
           ]
             .filter(Boolean)
             .join(' · ')
+        : undefined}
+      meta={phone.current && help && store.status === 'ready' && store.total > 0
+        ? phoneHelp
         : undefined}
       {actions}
     />
