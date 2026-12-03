@@ -297,7 +297,7 @@ class PhotoTile(LibraryResponse):
     model_config = example(
         image_id=IMAGE_ID,
         aspect=1.5,
-        thumbhash='YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==',
+        thumbhash='YtgJVZCDh4ePiIh3eFiHiYRwCYh3',
         thumbnail_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
         taken_local='2019-06-14T18:22:05',
         favourite=False,
@@ -375,7 +375,7 @@ class PlaceWire(LibraryResponse):
 
 
 class ObjectCount(LibraryResponse):
-    model_config = example(class_name='car', count=2)
+    model_config = example(class_name='car', count=2, display_name='Car')
 
     class_name: str
     count: int
