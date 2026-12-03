@@ -116,11 +116,13 @@ class EventMeaning(PhotoMeaning):
 
 class CalendarMatchRef(LibraryResponse):
     model_config = example(
+        match_id='0192f3a4-7b1c-7d2e-9a40-5c8e1f2b3a64',
         calendar_event_id='c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87',
         summary='Anna`s birthday',
         state='accepted',
     )
 
+    match_id: str = Field(description='The match; what Accept and Reject are asked for.')
     calendar_event_id: str = Field(description='The entry; what "Make an album" is asked for.')
     summary: str = Field(description='Masked for a private entry.')
     state: CalendarMatchState
