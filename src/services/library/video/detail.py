@@ -20,6 +20,7 @@ from src.domain.video_track_time import iso_utc
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
 from src.schemas.curation.library_video_analysis import VideoAnalysis
 from src.services.library.query import library_scope
+from src.services.library.video import captions
 from src.services.library.video.track import choose_track
 
 
@@ -126,4 +127,5 @@ async def read_video_detail(
         has_track=bool(choice.rows),
         track_id=str(choice.rows[0]['track_id']) if choice.rows else None,
         analysis=None if analysis is None else build_analysis(analysis, on=analysis_enabled()),
+        captions=await captions.tracks_of_video(session, project_id, image_id, video['photo_key']),
     )

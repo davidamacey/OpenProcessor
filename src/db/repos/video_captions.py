@@ -34,6 +34,11 @@ TRACKS_SQL = text(
     'ORDER BY source, language NULLS FIRST, caption_key'
 )
 """A video's tracks (``uq_video_captions_track``); ``min_cues`` is 1 for what is served, 0 for the writer."""
+IMAGE_IDS_SQL = text(
+    "SELECT image_id FROM photos WHERE project_id = :project AND media_kind = 'video' "
+    'AND photo_key = ANY(:keys) ORDER BY photo_key'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+"""The wire ids of the videos among a set of photo keys (``pk_photos``)."""
 _CUE_CHUNK = 5_000
 """Cue rows per statement: 6 parameters each, far under the 65,535 of the wire protocol."""
 _DROP = text(
@@ -55,9 +60,11 @@ class TrackRow:
 
 
 async def tracks_of(
-    session: AsyncSession, project: uuid.UUID, photo_key: int, *, min_cues: int = 1
+    session: AsyncSession, project: uuid.UUID, photo_key: int, *, min_cues: int
 ) -> list[TrackRow]:
-    """The caption tracks of the video, in a fixed order; the ones with fewer than ``min_cues`` cues are left out."""
+    """The caption tracks of the video, in a fixed order; the ones with fewer than ``min_cues`` cues are left out.
+
+    Whoever serves tracks asks for 1: a ``speech`` row exists, with no cue, while its transcript is coming."""
     rows = await session.execute(
         TRACKS_SQL, {'project': project, 'photo': photo_key, 'min_cues': min_cues}
     )
@@ -125,3 +132,11 @@ async def drop_tracks(
         return []
     result = await session.execute(_DROP, {'project': project, 'keys': list(caption_keys)})
     return [r.vtt_key for r in result]
+
+
+async def video_image_ids(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[uuid.UUID]:
+    """The ``image_id`` of each of ``photo_keys`` that is a video of the project, in key order."""
+    rows = await session.execute(IMAGE_IDS_SQL, {'project': project, 'keys': list(photo_keys)})
+    return [r.image_id for r in rows]

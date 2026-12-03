@@ -879,6 +879,20 @@ percent of the bound; a version played in the last hour is kept, and a version t
 removed. A version that alone would take more than half of the bound is not started. The gauge `op_media_cache_bytes`
 reports the bytes in use.
 
+### Captions of a video
+
+A video's captions are the subtitle streams inside the file (`mov_text`, the kind a phone or an editor writes) and the
+`.srt` or `.vtt` file with the video's name beside it (`clip.mp4` and `clip.srt`). Each becomes a caption track the
+player offers, stored once as WebVTT and its words searchable. A job on the `media_remux` queue
+(`library_video_captions`) makes them: one ffmpeg run per subtitle stream, parsed and written by webvtt-py, queued when
+a video has been analysed and again when a new subtitle file is found beside it. A video keeps at most 20 tracks; a
+subtitle file over 2 MB or 20,000 lines, or one that is not SRT or WebVTT, is left out and the job's result says why
+in a plain sentence. A track the file no longer has is removed with its WebVTT. The tracks are the `captions` of
+`GET /curation/projects/{project}/library/videos/{image_id}`; each `url` is
+`GET /curation/projects/{project}/library/videos/{image_id}/captions/{caption_id}.vtt` (`text/vtt`; 404 for a
+video in the trash or the locked folder, and for a track with no cue yet). A subtitle file's language is not
+guessed: a sidecar track has none, an embedded one has the language the stream names.
+
 ### Places of interest
 
 A photo's place can name a landmark: "Near Louvre Museum, Paris, France". The names come from the Overture Maps places

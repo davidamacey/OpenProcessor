@@ -24,6 +24,7 @@ from src.clients.storage.roots import RootedStore
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
+from src.db.repos.video_captions import TrackRow
 from src.domain import accepted_formats, video_keys, video_words
 from src.domain.job_failure import JobFailedError
 from src.domain.webvtt import MAX_BYTES, MAX_TRACKS, REFUSALS, Track, normalise
@@ -124,6 +125,7 @@ async def test_a_sidecar_becomes_the_videos_subtitle_member_and_names_the_video_
             session, project, 7, [MemberFile('subtitle', f'{DIR}clip.srt', 900)]
         )
     assert done.linked == {f'{DIR}clip.srt': photo}
+    assert done.subtitled == [photo]
     assert _files(pg, project, 'photo_files') == [('subtitle', f'{DIR}clip.srt')]
 
 
@@ -142,6 +144,7 @@ async def test_a_sidecar_renamed_with_its_video_links_again_under_the_new_stem(
             session, project, 7, [MemberFile('subtitle', f'{DIR}holiday.srt', 900)]
         )
     assert done.linked == {f'{DIR}holiday.srt': second}
+    assert done.subtitled == [second]
     assert first != second
     assert [r[1] for r in _files(pg, project, 'photo_files')] == [
         f'{DIR}clip.srt',
@@ -158,6 +161,7 @@ async def test_a_sidecar_with_no_video_is_an_orphan_and_captions_nothing(
     async with _Ctx(project).session() as session:
         done = await link_members(session, project, 7, [MemberFile('subtitle', f'{DIR}x.vtt', 5)])
     assert done.orphaned == [f'{DIR}x.vtt']
+    assert done.subtitled == []
     assert _files(pg, project, 'orphan_files') == [('subtitle', f'{DIR}x.vtt')]
 
 
@@ -482,6 +486,112 @@ def test_an_embedded_track_of_the_video_set_equals_its_source_subtitle_file(
     assert len(embedded.track.cues) >= 3
 
 
+# --- what is served: the detail's tracks, the route, and the queue after an analysis ---------------
+
+PHOTO_KEY = 41
+
+
+class _Session:
+    """Stands for the async session factory: a context manager that is also what it yields."""
+
+    def __call__(self) -> _Session:
+        return self
+
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+@pytest.fixture
+def served(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """``tracks_of`` replaced by a recorder of the ``min_cues`` it was asked for; returns the recordings."""
+    asked: list[int] = []
+    rows = [
+        TrackRow(1, 'sidecar', None, 'Subtitle file beside the video', 3, 'store/x/a.vtt'),
+        TrackRow(2, 'speech', 'en', 'Speech', 0, 'store/x/b.vtt'),
+    ]
+
+    async def tracks_of(_s: Any, _p: Any, _k: int, *, min_cues: int) -> list[TrackRow]:
+        asked.append(min_cues)
+        return [r for r in rows if r.cue_count >= min_cues]
+
+    async def video(_s: Any, _p: Any, _i: Any) -> dict[str, Any]:
+        return {'photo_key': PHOTO_KEY}
+
+    class _Tx:
+        def __init__(self, *_: Any) -> None: ...
+
+        async def __aenter__(self) -> None: ...
+
+        async def __aexit__(self, *_: object) -> None: ...
+
+    monkeypatch.setattr(captions.repo, 'tracks_of', tracks_of)
+    monkeypatch.setattr(captions.reads, 'video_by_image_id', video)
+    monkeypatch.setattr(captions, 'project_tx', _Tx)
+    monkeypatch.setattr(captions, 'project_api_base', lambda: '/api/curation/projects/lib')
+    return asked
+
+
+def test_a_track_with_no_cue_is_never_offered_to_the_player_or_the_track_list(
+    served: list[int],
+) -> None:
+    tracks = asyncio.run(
+        captions.tracks_of_video(cast('Any', None), uuid.uuid4(), IMAGE, PHOTO_KEY)
+    )
+    assert served == [1], 'the list asks only for tracks that have a cue'
+    assert [t.source for t in tracks] == ['sidecar']
+
+
+def test_a_track_with_no_cue_has_no_file_route_either(served: list[int]) -> None:
+    empty_id = captions.caption_wire_id(IMAGE, 'speech', 'en')
+    got = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, empty_id))  # type: ignore[arg-type]
+    assert got is None
+    assert served == [1]
+
+
+def test_a_served_track_carries_its_id_its_words_and_the_route_of_its_file(
+    served: list[int],
+) -> None:
+    [track] = asyncio.run(
+        captions.tracks_of_video(cast('Any', None), uuid.uuid4(), IMAGE, PHOTO_KEY)
+    )
+    caption_id = captions.caption_wire_id(IMAGE, 'sidecar', None)
+    assert track.caption_id == str(caption_id)
+    assert (
+        track.url == f'/api/curation/projects/lib/library/videos/{IMAGE}/captions/{caption_id}.vtt'
+    )
+    assert (track.language, track.cue_count, track.speakers) == (None, 3, [])
+    assert track.source_words == video_words.CAPTION_SOURCE_WORDS['sidecar']
+
+
+def test_the_file_of_a_track_is_named_to_the_front_as_text_vtt(served: list[int]) -> None:
+    caption_id = captions.caption_wire_id(IMAGE, 'sidecar', None)
+    got = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, caption_id))  # type: ignore[arg-type]
+    assert got is not None
+    assert (got.key, got.media_type) == ('store/x/a.vtt', 'text/vtt')
+    other = asyncio.run(captions.caption_file(_Session(), uuid.uuid4(), IMAGE, uuid.uuid4()))  # type: ignore[arg-type]
+    assert other is None
+
+
+def test_the_route_is_one_get_that_answers_text_vtt() -> None:
+    from src.routers.curation.library_video_analysis import router
+
+    [route] = [
+        r for r in router.routes if getattr(r, 'path', '').endswith('/captions/{caption_id}.vtt')
+    ]
+    assert route.methods == {'GET'}  # type: ignore[attr-defined]
+    assert route.path == '/library/videos/{image_id}/captions/{caption_id}.vtt'  # type: ignore[attr-defined]
+
+
+def test_a_finished_analysis_queues_the_captions_of_the_video() -> None:
+    from src.services.library.video.analyse_ports import FOLLOW_UP_KINDS
+
+    assert captions.KIND in FOLLOW_UP_KINDS
+    assert captions.KIND in KINDS
+
+
 # --- the job against PostgreSQL (pending the wave run) --------------------------------------------
 
 PROJECT_KEY = 7
@@ -578,6 +688,125 @@ def test_the_job_stores_an_embedded_stream_beside_the_sidecar_and_drops_it_when_
     assert run(_Streams([('eng', _vtt('hello'))])) == {'tracks': 1, 'refused': []}
     assert [r[1] for r in _rows(pg_env, 'SELECT source, language FROM video_captions')] == ['eng']
     assert not store.local_path_for(rows[1][3]).exists()
+
+
+@pytest.fixture
+def served_world(pg_env, monkeypatch, tmp_path, library_record):
+    """The playback test app with the caption route added: a library project and one seeded video."""
+    from _playback_app import build
+    from fastapi import Response
+
+    from src.routers.curation import library_video_analysis as routes
+
+    world = build(pg_env, monkeypatch, tmp_path, library_record, path='source/photos/clip.mp4')
+    app = world.client.app
+    deps = next(
+        r for r in app.routes if getattr(r, 'path', '') == '/videos/{image_id}/remux'
+    ).dependencies
+    app.add_api_route(
+        '/videos/{image_id}/captions/{caption_id}.vtt',
+        routes.get_caption_track,
+        response_class=Response,
+        dependencies=deps,
+    )
+    [(photo_key,)] = _rows(
+        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', world.video_key
+    )
+    world.photo_key = photo_key
+    return world
+
+
+def _track(world: Any, source: str, language: str | None, cues: int) -> uuid.UUID:
+    key = f'store/projects/{PROJECT_KEY}/derived/video/{to_wire(world.image_id)}/captions/{source}.vtt'
+    with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO video_captions (project_id, photo_key, source, language, label, vtt_key, cue_count) '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s)',
+            (world.project, world.photo_key, source, language, source, key, cues),
+        )
+    return captions.caption_wire_id(world.image_id, source, language)
+
+
+def _url(world: Any, caption_id: Any) -> str:
+    return f'/videos/{world.image_id}/captions/{caption_id}.vtt'
+
+
+@pytest.mark.db
+def test_the_route_names_the_stored_file_as_text_vtt_and_a_track_with_no_cue_is_not_found(
+    served_world,
+) -> None:
+    world = served_world
+    ready = _track(world, 'sidecar', None, 3)
+    waiting = _track(world, 'speech', 'en', 0)
+    got = world.client.get(_url(world, ready))
+    assert got.status_code == 200
+    assert got.headers['content-type'].startswith('text/vtt')
+    assert got.headers['x-op-store-key'].endswith('/captions/sidecar.vtt')
+    assert world.client.get(_url(world, waiting)).status_code == 404
+    assert world.client.get(_url(world, uuid.uuid4())).status_code == 404
+    assert world.client.get(_url(world, 'not-an-id')).status_code == 404
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('hide', ['trashed_at = now()', 'locked = true'])
+def test_a_trashed_or_locked_video_has_no_caption_route(served_world, hide: str) -> None:
+    world = served_world
+    ready = _track(world, 'sidecar', None, 3)
+    assert world.client.get(_url(world, ready)).status_code == 200
+    with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            f'UPDATE photo_state SET {hide} WHERE photo_key = %s', (world.photo_key,)
+        )  # fixed text of this test
+    assert world.client.get(_url(world, ready)).status_code == 404
+
+
+@pytest.mark.db
+def test_the_detail_lists_the_tracks_that_have_cues_and_an_erased_video_leaves_no_row(
+    served_world,
+) -> None:
+    from src.db.session import async_session_factory, project_tx
+
+    world = served_world
+    _track(world, 'sidecar', None, 3)
+    _track(world, 'speech', 'en', 0)
+
+    async def listed() -> list[str]:
+        async with async_session_factory()() as session, project_tx(session, world.project):
+            found = await captions.tracks_of_video(
+                session, world.project, world.image_id, world.photo_key
+            )
+        return [t.source for t in found]
+
+    assert asyncio.run(listed()) == ['sidecar']
+    with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM photos WHERE photo_key = %s', (world.photo_key,))
+    assert _rows(
+        world.pg,
+        'SELECT count(*) FROM video_captions',
+    ) == [(0,)]
+    assert _rows(world.pg, 'SELECT count(*) FROM video_caption_text') == [(0,)]
+
+
+@pytest.mark.db
+def test_a_new_sidecar_queues_one_captions_job_per_video_and_a_live_one_is_left_alone(
+    served_world,
+) -> None:
+    from src.db.session import async_session_factory
+
+    world = served_world
+    world.workers('media_remux')
+
+    def queue(keys: list[int]) -> int:
+        return asyncio.run(captions.queue_for_photos(async_session_factory(), world.project, keys))
+
+    assert queue([]) == 0
+    assert queue([world.photo_key, 987654321]) == 1, 'a key that is no video is passed over'
+    assert queue([world.photo_key]) == 0, 'the live job of the video takes it'
+    jobs = _rows(
+        world.pg,
+        "SELECT kind, params ->> 'image_id' FROM jobs WHERE kind = 'library_video_captions'",
+    )
+    assert jobs == [('library_video_captions', str(world.image_id))]
 
 
 def _make_project(pg: PgDatabase) -> uuid.UUID:

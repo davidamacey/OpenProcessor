@@ -123103,6 +123103,64 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/videos/{image_id}/captions/{caption_id}.vtt": {
+      "get": {
+        "description": "One caption track of a video as WebVTT (`text/vtt`), for the player's text track. 404 for a video this\nlibrary does not hold, one in the trash or in the locked folder, and a track the video does not have.",
+        "operationId": "get_caption_track_curation_projects__project__library_videos__image_id__captions__caption_id__vtt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "caption_id",
+            "required": true,
+            "schema": {
+              "title": "Caption Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/vtt": {}
+            },
+            "description": "The WebVTT file of one caption track."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Caption Track",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/videos/{image_id}/file": {
       "get": {
         "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. Behind\nCropwright's nginx the answer is empty with an `X-Accel-Redirect` and nginx sends the bytes and the\nranges itself. 404 for an id this library does not hold, the typed `source_missing` 404 when the file\nis gone.",

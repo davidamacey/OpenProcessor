@@ -186,6 +186,8 @@ class Linked:
     plain: list[str] = field(default_factory=list)
     own: list[str] = field(default_factory=list)
     """RAW files that are photos of their own: members of nothing, orphans of nothing."""
+    subtitled: list[int] = field(default_factory=list)
+    """The videos (photo keys, ascending) a subtitle file was linked to: their captions are read again."""
 
 
 async def record_photo_files(
@@ -272,6 +274,7 @@ async def link_members(
     await record_photo_files(session, project_id, project_lock_key, files)
     await insert_orphans(session, project_id, orphans)
     await delete_orphans(session, project_id, [*result.linked, *result.own])
+    result.subtitled = sorted({f.photo_key for f in files if f.role == 'subtitle'})
     return result
 
 

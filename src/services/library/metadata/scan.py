@@ -34,6 +34,7 @@ from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.library_files import orphans_page, photos_after
 from src.db.repos.library_videos import KnownVideo, NewVideo, known_videos, upsert_videos
+from src.db.session import async_session_factory
 from src.domain.gps_track import TRACKS_READER_VERSION, GpxRefusedError, parse_gpx, video_clock
 from src.domain.location_policy import apply_location_policy
 from src.domain.video_words import REFUSAL_WORDS
@@ -51,6 +52,7 @@ from src.services.library.erased_originals import erased_new_files, gpx_erased
 from src.services.library.metadata.aae import AaeError, parse_aae
 from src.services.library.metadata.bundles import (
     ROLE_BY_SUFFIX,
+    Linked,
     MemberFile,
     adopt_clips,
     edited_candidates,
@@ -58,6 +60,7 @@ from src.services.library.metadata.bundles import (
     recorded_members,
 )
 from src.services.library.metadata.tracks import FileSegments, store_files, store_segments
+from src.services.library.video.captions import queue_for_photos
 from src.services.library.video.register import (
     UNREADABLE,
     VideoToRegister,
@@ -428,6 +431,12 @@ async def member_files(
     return members
 
 
+async def _caption(project_id: uuid.UUID, done: Linked) -> None:
+    """Read again the captions of the videos a subtitle file was just linked to (their own job each)."""
+    if done.subtitled:
+        await queue_for_photos(async_session_factory(), project_id, done.subtitled)
+
+
 async def _scan_members(
     ctx: JobContext,
     client: PhotoPathClient,
@@ -442,6 +451,7 @@ async def _scan_members(
         done = await link_members(session, project_id, lock_key, members)
     counts.linked += len(done.linked)
     counts.orphans += len(done.orphaned)
+    await _caption(project_id, done)
 
 
 async def scan_chunk(
@@ -501,6 +511,7 @@ async def _relink_orphans(
         async with ctx.session() as session:
             done = await link_members(session, project_id, lock_key, members)
         counts.linked += len(done.linked)
+        await _caption(project_id, done)
         if (stop := await _interrupted(ctx, worked=False)) is not None:
             return stop
 
