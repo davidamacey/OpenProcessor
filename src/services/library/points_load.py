@@ -37,6 +37,7 @@ from src.db.repos import library_places as places_repo, library_points as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import points_of_interest as poi
 from src.services.library import places_load
+from src.services.projects.script_binding import bind_script_actor
 from src.utils.http_download import sha256_file
 
 
@@ -198,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('directory', type=Path, help='the output directory of fetch_points.py')
     args = parser.parse_args(argv)
+    bind_script_actor('points load')
+    bind_script_actor('points load')
     result: dict[str, Any] = asyncio.run(load(args.directory))
     print(json.dumps(result, sort_keys=True))
     return 0

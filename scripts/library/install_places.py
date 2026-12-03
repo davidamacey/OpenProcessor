@@ -35,6 +35,7 @@ from scripts.datasets._common import FetchError
 from scripts.library import fetch_geonames
 from src.db.engine import run_with_engine
 from src.services.library import places_load
+from src.services.projects.script_binding import bind_script_actor
 
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ def run(argv: list[str] | None = None) -> int:
         '--force', action='store_true', help='fetch and load a loaded data set again'
     )
     args = parser.parse_args(argv)
+    bind_script_actor('install places')
     try:
         version = _with_engine(places_load.loaded_version())
         if version is not None and not args.force:

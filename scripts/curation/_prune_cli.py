@@ -10,6 +10,7 @@ from src.config.project_context import bind_project
 from src.services.projects.script_binding import (
     abind_script_project,
     add_project_argument,
+    bind_script_actor,
     script_project_registry,
 )
 
@@ -36,6 +37,7 @@ async def run_over_projects(
 ) -> int:
     """``run_one_project(args)`` for ``--project SLUG``, else for every active + archived
     project, each under its own binding (archived ones read-only)."""
+    bind_script_actor('prune retained files')  # the registry read below needs an actor
     if args.project:
         await abind_script_project(args.project)
         return run_one_project(args)

@@ -34,6 +34,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.engine import run_with_engine
 from src.services.erasure.purge_jobs import PurgeFailedError, purge_faces
 from src.services.face_privacy import stored_face_counts
+from src.services.projects.script_binding import bind_script_actor
 
 
 WAIT_S = 3600.0
@@ -70,9 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument('--dry-run', action='store_true', help='print the counts; change nothing')
     mode.add_argument('--yes', action='store_true', help='delete (requires OP_FACES_ENABLED=false)')
     parser.add_argument('--wait', type=float, default=WAIT_S, help='seconds to wait for the jobs')
-    return asyncio.run(
-        run_with_engine(_run(parser.parse_args(argv)), 'op-purge-faces', one_shot=True)
-    )
+    args = parser.parse_args(argv)
+    bind_script_actor('purge face data')
+    return asyncio.run(run_with_engine(_run(args), 'op-purge-faces', one_shot=True))
 
 
 if __name__ == '__main__':
