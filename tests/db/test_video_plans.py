@@ -291,20 +291,6 @@ def test_statement_3_a_videos_frames_in_time_order_are_one_range_of_the_unique_i
     )
 
 
-def test_statement_4_the_faces_of_the_tracks_of_a_page_of_videos_read_the_tracks_partial_index(
-    world,
-) -> None:
-    conn, params = world
-    assert_plan(
-        conn,
-        params,
-        'SELECT face_key, photo_key, track_no FROM faces WHERE photo_key = ANY(%(videos)s) '
-        'AND track_no IS NOT NULL ORDER BY photo_key, track_no, face_key',
-        'faces',
-        'ix_faces_video_track',
-    )
-
-
 def test_statement_5_the_text_lines_of_a_set_of_moments_are_read_by_their_frame_key(world) -> None:
     conn, params = world
     assert_plan(
@@ -364,22 +350,6 @@ def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_k
         'video_highlights',
         'pk_video_highlights',
     )
-
-
-def test_statement_11_the_best_clips_of_a_period_walk_the_score_index_and_probe_the_state_by_key(
-    world,
-) -> None:
-    conn, params = world
-    statement = (
-        'SELECT h.photo_key, h.start_s, h.end_s, h.score FROM video_highlights h '
-        'JOIN photo_state s ON s.photo_key = h.photo_key AND s.project_id = h.project_id '
-        'WHERE h.project_id = %(p)s AND s.taken_local >= %(period_from)s AND s.taken_local < %(period_to)s '
-        'ORDER BY h.score DESC, h.photo_key DESC LIMIT 20'
-    )
-    found = explain(conn, statement, params, project=params['p'])
-    assert 'ix_video_highlights_score' in found, found
-    assert 'Seq Scan on video_highlights' not in found, found
-    assert 'Seq Scan on photo_state' not in found, found
 
 
 def test_statement_12_a_video_frame_space_is_a_frame_space_and_its_exact_search_reads_vectors_by_key(

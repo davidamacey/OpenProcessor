@@ -15,7 +15,8 @@ INDEXES: tuple[str, ...] = (
         '(project_id, taken_local DESC NULLS LAST, photo_key DESC) '
         "WHERE media_kind = 'video'"
     ),
-    # V4: the faces of a video's track, WHERE photo_key = :p AND track_no = :n
+    # V4: the highest track number among a video's faces, WHERE photo_key = :p AND track_no IS NOT NULL (the
+    # resume of an analysis, ``video_frames._TRACK_BASE``, planned by V25); partial: the faces of photos hold none
     ('CREATE INDEX ix_faces_video_track ON faces (photo_key, track_no) WHERE track_no IS NOT NULL'),
     # V7: from a person's face to its video span, WHERE exemplar_face_key = ANY(:faces)
     'CREATE INDEX ix_video_face_tracks_exemplar ON video_face_tracks (exemplar_face_key)',
