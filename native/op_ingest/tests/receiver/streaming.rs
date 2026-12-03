@@ -144,6 +144,7 @@ async fn a_full_sink_stops_the_receiver_from_reading_the_body() {
     let rig = rig(&[
         ("OP_UPLOAD_HANDOFF_QUEUE", "1"),
         ("OP_UPLOAD_PHOTOS_IN_WORK", "64"),
+        ("OP_UPLOAD_MAX_IMAGES_PER_REQUEST", "64"),
     ]);
     let gate = rig.sink.close_gate();
     let photo_len = 64 * 1024;
@@ -240,6 +241,7 @@ async fn memory_per_photo_does_not_grow_with_its_size() {
 async fn a_full_admission_answers_503_with_retry_after_and_keeps_nothing() {
     let rig = rig(&[
         ("OP_UPLOAD_PHOTOS_IN_WORK", "1"),
+        ("OP_UPLOAD_MAX_IMAGES_PER_REQUEST", "1"),
         ("OP_UPLOAD_ADMISSION_WAIT_S", "1"),
     ]);
     let before = rig.state.admission.available();

@@ -15,9 +15,14 @@
 //! takes no permits
 //! (<https://docs.rs/tokio/1.54.1/tokio/sync/struct.Semaphore.html>).
 //!
-//! No deadlock between requests: a request waits for permits while holding only permits of photos
-//! that are already in the sink, and the sink's work on a photo never waits for a later part of
-//! the request, so held permits are always released in the end.
+//! No deadlock between requests when the sink drops a photo's permit as soon as its work on the
+//! photo is done: a request then waits for permits while holding only permits of photos that are
+//! already in the sink, and that work never waits for a later part of the request. A sink that
+//! holds the permits until the request is complete (the upload route's does) breaks that, since a
+//! request holding some and waiting for more can wait on other requests doing the same; the wait
+//! is bounded and ends in `Busy`. Such a sink needs the photo bound to cover one whole request, or
+//! that request could never be admitted even alone (`UploadSettings::from_env` refuses the
+//! setting).
 
 use std::sync::Arc;
 use std::time::Duration;

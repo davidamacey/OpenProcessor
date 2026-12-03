@@ -22,7 +22,8 @@ pub const MAX_BYTES_KEY: &str = "OP_UPLOAD_MAX_BYTES_PER_REQUEST";
 pub const EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 /// Largest single file in MB (default 50). Python's name has no `OP_` prefix.
 pub const MAX_FILE_MB_KEY: &str = "MAX_FILE_SIZE_MB";
-/// Photos being received or worked on at once, in the whole process.
+/// Photos being received or worked on at once, in the whole process. The route's sink keeps a photo's
+/// share until its request is complete, so this must cover one full request (`MAX_IMAGES_KEY`).
 pub const PHOTOS_IN_WORK_KEY: &str = "OP_UPLOAD_PHOTOS_IN_WORK";
 /// Bytes of photos being received or worked on at once, in the whole process.
 pub const BYTES_IN_FLIGHT_KEY: &str = "OP_UPLOAD_BYTES_IN_FLIGHT";
@@ -124,12 +125,21 @@ impl UploadSettings {
                 env.get(DISK_LOW_KEY, 10.0_f64)?,
                 env.get(DISK_CRITICAL_KEY, 3.0_f64)?,
             )?,
-            photos_in_work: positive(env, PHOTOS_IN_WORK_KEY, 64_usize)?,
+            photos_in_work: positive(env, PHOTOS_IN_WORK_KEY, 2 * 128_usize)?,
             bytes_in_flight: positive(env, BYTES_IN_FLIGHT_KEY, 2048 * MIB)?,
             handoff_queue: positive(env, HANDOFF_QUEUE_KEY, 4_usize)?,
             admission_wait: Duration::from_secs(positive(env, ADMISSION_WAIT_KEY, 10_u64)?),
             body_idle_timeout: Duration::from_secs(positive(env, BODY_IDLE_KEY, 60_u64)?),
         };
+        if settings.photos_in_work < settings.max_images {
+            return Err(SettingsError::Invalid {
+                key: PHOTOS_IN_WORK_KEY,
+                reason: format!(
+                    "{} is below the photos one request may carry ({}, {MAX_IMAGES_KEY}): the upload route holds a photo's share until its request is complete, so such a request could never be admitted",
+                    settings.photos_in_work, settings.max_images
+                ),
+            });
+        }
         if settings.bytes_in_flight < settings.max_file_bytes {
             return Err(SettingsError::Invalid {
                 key: BYTES_IN_FLIGHT_KEY,
@@ -251,6 +261,23 @@ mod tests {
             let message = read(&[(key, value)]).unwrap_err().to_string();
             assert!(message.contains(key), "{key}={value}: {message}");
         }
+    }
+
+    #[test]
+    fn the_defaults_admit_a_full_request_alone() {
+        let s = read(&[]).unwrap();
+        assert!(s.photos_in_work >= s.max_images, "{s:?}");
+        assert!(s.bytes_in_flight >= s.max_total_bytes, "{s:?}");
+    }
+
+    #[test]
+    fn photos_in_work_below_the_photos_of_one_request_is_refused() {
+        let message = read(&[(PHOTOS_IN_WORK_KEY, "64")]).unwrap_err().to_string();
+        assert!(
+            message.contains(PHOTOS_IN_WORK_KEY) && message.contains(MAX_IMAGES_KEY),
+            "{message}"
+        );
+        read(&[(PHOTOS_IN_WORK_KEY, "64"), (MAX_IMAGES_KEY, "64")]).unwrap();
     }
 
     #[test]
