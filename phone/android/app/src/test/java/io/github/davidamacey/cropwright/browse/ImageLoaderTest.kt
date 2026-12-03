@@ -86,7 +86,7 @@ class ImageLoaderTest {
   fun theMemoryHoldsNoMoreThanItsBudgetAndDropsTheOldestFirst() =
     runTest {
       every { browse.photo(any()) } answers { photo(firstArg()) }
-      coEvery { cache.picture(any(), any(), any()) } answers { "/c/${firstArg<String>()}.jpg" }
+      coEvery { cache.picture(any(), any(), any()) } coAnswers { "/c/${firstArg<String>()}.jpg" }
       val loader = loader(maxBytes = 100)
       repeat(60) { loader.load("p$it", PictureKind.THUMBNAIL) }
       assertNull(loader.cached("p0", PictureKind.THUMBNAIL))
