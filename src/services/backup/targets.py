@@ -123,6 +123,16 @@ def target_wire(
     )
     manifest = (success.manifest or {}) if success is not None else {}
     total = manifest.get('bytes_total')
+    left_out = words.not_included(
+        originals=row.include_originals,
+        bucket=bucket,
+        state_files=row.include_state_files,
+        promoted_models=row.include_promoted_models,
+        install_files=row.include_install_files,
+        sources=len(row.include_sources),
+    )
+    warned = words.originals_warning(originals=row.include_originals, bucket=bucket)
+    warnings = [] if warned is None else [warned]
     return BackupTarget(
         target_id=str(row.target_id),
         name=row.name,
@@ -146,14 +156,8 @@ def target_wire(
             sources=list(row.include_sources),
         ),
         verify_every_days=row.verify_every_days,
-        not_included=words.not_included(
-            originals=row.include_originals,
-            bucket=bucket,
-            state_files=row.include_state_files,
-            promoted_models=row.include_promoted_models,
-            install_files=row.include_install_files,
-            sources=len(row.include_sources),
-        ),
+        warnings=warnings,
+        not_included=[s for s in left_out if s not in warnings],
         last_run=None if last is None else run_wire(last),
         last_success_at=None if success is None else _iso(success.finished_at),
         last_verified_at=None if verified is None else _iso(verified.verified_at),
@@ -170,8 +174,14 @@ def _ago_at(moment: dt.datetime, now: dt.datetime) -> str:
     return words.ago_words((now - moment).total_seconds())
 
 
-def kept_database_wire(newest: RunRow | None) -> KeptDatabase | None:
-    """The library kept from before a restore, while the install's newest restore step is that restore."""
+def kept_database_wire(
+    newest: RunRow | None, now_counts: dict[str, int] | None = None
+) -> KeptDatabase | None:
+    """The library kept from before a restore, while the install's newest restore step is that restore.
+
+    ``now_counts`` is the catalog estimate now: against the counts recorded when the restore finished it says
+    what undoing the restore would lose.
+    """
     if newest is None or newest.kind != 'restore':
         return None
     kept = (newest.detail or {}).get('kept_database')
@@ -186,6 +196,9 @@ def kept_database_wire(newest: RunRow | None) -> KeptDatabase | None:
         sentence=sentence,
         undo_message=undo,
         discard_message=discard,
+        lost_by_undo=_lost_since(
+            (newest.detail or {}).get('restored_counts'), now_counts, since='the restore'
+        ),
     )
 
 
@@ -264,6 +277,11 @@ async def overview(
         success = await runs_repo.last_successes(session)
         verified = await runs_repo.last_verified(session)
         newest = await runs_repo.newest_restore_step(session)
+        now_counts = (
+            await runs_repo.table_estimates(session)
+            if newest is not None and newest.kind == 'restore'
+            else None
+        )
     return BackupOverview(
         targets=[
             target_wire(
@@ -276,7 +294,7 @@ async def overview(
             )
             for r in rows
         ],
-        kept_database=kept_database_wire(newest),
+        kept_database=kept_database_wire(newest, now_counts),
         maintenance=maintenance,
         add_target_hint=ADD_TARGET_HINT,
         time_zones=list(zone_names()),
@@ -396,17 +414,18 @@ def _manifest_counts(run: RunRow) -> dict[str, Any]:
     return counts if isinstance(counts, dict) else {}
 
 
-def _changes_since(run: RunRow, now_counts: dict[str, int] | None) -> str | None:
-    then = _manifest_counts(run)
-    if now_counts is None:
+def _lost_since(then: object, now_counts: dict[str, int] | None, *, since: str) -> str | None:
+    """What going back to a moment loses: the growth of each counted table since ``then``, in words, or ``None``
+    when either count is missing or not yet estimated."""
+    if now_counts is None or not isinstance(then, dict):
         return None
     deltas = []
     for table in runs_repo.COUNTED_TABLES:
         before, now = then.get(table), now_counts.get(table)
-        if not isinstance(before, int) or now is None or now < 0:
+        if not isinstance(before, int) or before < 0 or now is None or now < 0:
             return None
         deltas.append(now - before)
-    return words.changes_since_sentence(*deltas)
+    return words.lost_sentence(*deltas, since=since)
 
 
 def restore_point_wire(
@@ -436,7 +455,10 @@ def restore_point_wire(
         verified_at=_iso(run.verified_at),
         confirm_phrase=label,
         estimate_minutes=minutes,
-        changes_since=_changes_since(run, now_counts),
+        lost_by_restoring=_lost_since(
+            _manifest_counts(run), now_counts, since='this copy was made'
+        ),
+        while_running=words.RESTORE_WHILE_RUNNING,
         summary=words.point_summary(_photos(run), len(models) if isinstance(models, list) else 0),
         note=words.partial_message(_left_out(run)) if run.status == 'partial' else '',
     )

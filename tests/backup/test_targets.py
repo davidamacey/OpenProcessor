@@ -162,10 +162,8 @@ def test_thumbnails_and_the_secrets_folder_are_always_named_as_left_out() -> Non
 
 
 def test_originals_off_is_said_and_originals_on_is_not() -> None:
-    assert any('originals' in s.lower() for s in _left_out(originals=False))
-    assert not any(
-        'uploaded originals are not copied' in s.lower() for s in _left_out(originals=True)
-    )
+    assert any('uploaded photos' in s for s in _left_out(originals=False))
+    assert not any('uploaded photos are not copied' in s.lower() for s in _left_out(originals=True))
 
 
 def test_a_bucket_store_says_the_bucket_protects_the_originals() -> None:
@@ -355,6 +353,20 @@ def test_a_target_serves_its_schedule_retention_includes_and_what_is_left_out() 
 def test_a_bucket_store_reports_why_originals_are_not_copied() -> None:
     served = targets.target_wire(_target(), _facts(), bucket=True, now=NOW)
     assert any('bucket' in s for s in served.not_included)
+    assert served.warnings == []
+
+
+def test_a_place_that_does_not_copy_the_uploaded_photos_warns_of_it_once() -> None:
+    served = targets.target_wire(_target(include_originals=False), _facts(), bucket=False, now=NOW)
+    assert len(served.warnings) == 1
+    assert served.warnings[0].startswith('Your uploaded photos are not copied')
+    assert served.warnings[0] not in served.not_included
+    assert any('Thumbnails' in s for s in served.not_included)
+
+
+def test_a_place_that_copies_the_uploaded_photos_has_no_warning() -> None:
+    served = targets.target_wire(_target(include_originals=True), _facts(), bucket=False, now=NOW)
+    assert served.warnings == []
 
 
 def test_a_verified_run_is_served_as_the_last_good_backup() -> None:
@@ -400,6 +412,33 @@ def test_a_restore_that_kept_the_old_database_is_served_with_its_size_and_words(
     assert '21 GB' in kept.sentence
     assert '21 GB' in kept.discard_message
     assert kept.undo_message
+    assert kept.lost_by_undo is None
+
+
+def test_undoing_a_restore_says_what_the_library_gained_since_it_finished() -> None:
+    restore = _run(
+        kind='restore',
+        detail={
+            'kept_database': {'size_bytes': 21_000_000_000, 'created_at': '2026-11-30T04:10:00Z'},
+            'restored_counts': {'photos': 52_000, 'claims': 3_000},
+        },
+    )
+    kept = targets.kept_database_wire(restore, {'photos': 52_120, 'claims': 3_040})
+    assert kept is not None
+    assert kept.lost_by_undo == 'About 120 photos and 40 decisions you added since the restore.'
+
+
+def test_undoing_says_nothing_of_a_loss_when_the_counts_are_not_known() -> None:
+    restore = _run(
+        kind='restore',
+        detail={
+            'kept_database': {'size_bytes': 1, 'created_at': '2026-11-30T04:10:00Z'},
+            'restored_counts': {'photos': -1, 'claims': 3_000},
+        },
+    )
+    kept = targets.kept_database_wire(restore, {'photos': 52_120, 'claims': 3_040})
+    assert kept is not None
+    assert kept.lost_by_undo is None
 
 
 @pytest.mark.parametrize('kind', ['restore_undo', 'restore_discard'])

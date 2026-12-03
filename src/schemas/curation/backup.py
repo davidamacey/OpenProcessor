@@ -297,7 +297,9 @@ class RestorePoint(LibraryResponse):
         verified_at='2026-11-30T03:41:00Z',
         confirm_phrase='Monday 30 November 2026, 03:09',
         estimate_minutes=25,
-        changes_since='About 120 photos and 40 decisions more than then.',
+        lost_by_restoring='About 120 photos and 40 decisions you added since this copy was made.',
+        while_running='Your library can be looked at but not changed while the copy is put back, '
+        'and for a short time it is not available at all.',
         summary='52,310 photos, 1,204 faces named, 3 trained models.',
         note='',
     )
@@ -317,10 +319,14 @@ class RestorePoint(LibraryResponse):
         ge=0,
         description='From the last measured restore, scaled by size; null before one.',
     )
-    changes_since: str | None = Field(
+    lost_by_restoring: str | None = Field(
         default=None,
-        description='Served: "about N photos and M decisions more than then", from the manifest and '
-        'the catalog estimate; null when it cannot be said.',
+        description='Served: what restoring this copy throws away, "about N photos and M decisions you '
+        'added since this copy was made" or "nothing you added since ..."; from the manifest and the '
+        'catalog estimate; null when it cannot be said.',
+    )
+    while_running: str = Field(
+        default='', description='Served: what the person can and cannot do while the restore runs.'
     )
     summary: str = Field(default='', description='Served: what the copy holds, from its manifest.')
     note: str = Field(
@@ -361,6 +367,7 @@ class KeptDatabase(LibraryResponse):
         sentence='Your library from before the restore is kept, using 21 GB.',
         undo_message='This puts your library back as it was before the restore.',
         discard_message='This frees 21 GB for good; you cannot undo the restore afterwards.',
+        lost_by_undo='About 120 photos and 40 decisions you added since the restore.',
     )
 
     run_id: str = Field(default='', description='The restore that made it.')
@@ -372,6 +379,11 @@ class KeptDatabase(LibraryResponse):
     )
     discard_message: str = Field(
         default='', description='Served confirm sentence of "Free the space".'
+    )
+    lost_by_undo: str | None = Field(
+        default=None,
+        description='Served: what undoing the restore throws away, "about N photos and M decisions you '
+        'added since the restore"; null when it cannot be said (a restore from before this was recorded).',
     )
 
 
@@ -394,6 +406,12 @@ class BackupTarget(LibraryResponse):
         retention=sample(RetentionPolicy),
         includes=sample(BackupIncludes),
         verify_every_days=7,
+        warnings=[
+            (
+                'Your uploaded photos are not copied by this place. Turn on "Photos you uploaded" in its '
+                'settings to copy them, or keep another copy of them.'
+            )
+        ],
         not_included=['Thumbnails are made again when you look at a photo.'],
         last_run=sample(BackupRun),
         last_success_at='2026-11-30T03:09:00Z',
@@ -416,8 +434,14 @@ class BackupTarget(LibraryResponse):
     retention: RetentionPolicy = Field(default_factory=RetentionPolicy)
     includes: BackupIncludes = Field(default_factory=BackupIncludes)
     verify_every_days: VerifyEveryDays = policy.DEFAULT_VERIFY_EVERY_DAYS
+    warnings: list[str] = Field(
+        default_factory=list,
+        description='Served sentences the card shows as warnings, first: what a person would be '
+        'surprised to find missing from this place (the uploaded photos, when it does not copy them). '
+        'A sentence here is not repeated in `not_included`.',
+    )
     not_included: list[str] = Field(
-        default_factory=list, description='Served sentences: what is left out and why.'
+        default_factory=list, description='Served sentences: what else is left out and why.'
     )
     last_run: BackupRun | None = None
     last_success_at: str | None = None

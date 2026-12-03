@@ -193,6 +193,11 @@ async def table_estimates(session: AsyncSession) -> dict[str, int]:
     return {str(r.name): int(r.n) for r in await session.execute(R11_ESTIMATES_SQL)}
 
 
+def table_estimates_now(session: Session) -> dict[str, int]:
+    """R11 inside the restore's own transaction: the estimates of ``COUNTED_TABLES`` of the restored database."""
+    return {str(r.name): int(r.n) for r in session.execute(R11_ESTIMATES_SQL)}
+
+
 # --- the reconcile -------------------------------------------------------------------------------------
 
 R4_INSERT_POINTS_SQL: Final = text(

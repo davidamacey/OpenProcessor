@@ -5789,7 +5789,10 @@
                 "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
                 "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
                 "tone": "ok",
-                "verify_every_days": 7
+                "verify_every_days": 7,
+                "warnings": [
+                  "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+                ]
               }
             ],
             "time_zones": [
@@ -6226,7 +6229,10 @@
             "state_message": "Backed up 9 minutes ago and checked 2 days ago.",
             "target_id": "7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64",
             "tone": "ok",
-            "verify_every_days": 7
+            "verify_every_days": 7,
+            "warnings": [
+              "Your uploaded photos are not copied by this place. Turn on \"Photos you uploaded\" in its settings to copy them, or keep another copy of them."
+            ]
           }
         ],
         "properties": {
@@ -6340,7 +6346,7 @@
             "title": "Next Due At"
           },
           "not_included": {
-            "description": "Served sentences: what is left out and why.",
+            "description": "Served sentences: what else is left out and why.",
             "items": {
               "type": "string"
             },
@@ -6403,6 +6409,14 @@
             "minimum": 1.0,
             "title": "Verify Every Days",
             "type": "integer"
+          },
+          "warnings": {
+            "description": "Served sentences the card shows as warnings, first: what a person would be surprised to find missing from this place (the uploaded photos, when it does not copy them). A sentence here is not repeated in `not_included`.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -6418,6 +6432,7 @@
           "retention",
           "includes",
           "verify_every_days",
+          "warnings",
           "not_included",
           "last_run",
           "last_success_at",
@@ -32446,6 +32461,7 @@
           {
             "created_at": "2026-11-30T04:10:00Z",
             "discard_message": "This frees 21 GB for good; you cannot undo the restore afterwards.",
+            "lost_by_undo": "About 120 photos and 40 decisions you added since the restore.",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "sentence": "Your library from before the restore is kept, using 21 GB.",
             "size_bytes": 21000000000,
@@ -32469,6 +32485,18 @@
             "description": "Served confirm sentence of \"Free the space\".",
             "title": "Discard Message",
             "type": "string"
+          },
+          "lost_by_undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: what undoing the restore throws away, \"about N photos and M decisions you added since the restore\"; null when it cannot be said (a restore from before this was recorded).",
+            "title": "Lost By Undo"
           },
           "run_id": {
             "default": "",
@@ -32500,7 +32528,8 @@
           "size_bytes",
           "sentence",
           "undo_message",
-          "discard_message"
+          "discard_message",
+          "lost_by_undo"
         ],
         "title": "KeptDatabase",
         "type": "object"
@@ -62273,32 +62302,21 @@
         "description": "One copy that can be restored: when it was made and how big it is, and what restoring it costs.",
         "examples": [
           {
-            "changes_since": "About 120 photos and 40 decisions more than then.",
             "confirm_phrase": "Monday 30 November 2026, 03:09",
             "estimate_minutes": 25,
             "label": "Monday 30 November 2026, 03:09",
+            "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
             "note": "",
             "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
             "size_bytes": 48000000000,
             "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
             "taken_at": "2026-11-30T03:09:00Z",
             "verified": true,
-            "verified_at": "2026-11-30T03:41:00Z"
+            "verified_at": "2026-11-30T03:41:00Z",
+            "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
           }
         ],
         "properties": {
-          "changes_since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Served: \"about N photos and M decisions more than then\", from the manifest and the catalog estimate; null when it cannot be said.",
-            "title": "Changes Since"
-          },
           "confirm_phrase": {
             "default": "",
             "description": "The text a person types to confirm; the restore compares it as served.",
@@ -62323,6 +62341,18 @@
             "description": "Served: the point named for a person.",
             "title": "Label",
             "type": "string"
+          },
+          "lost_by_restoring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: what restoring this copy throws away, \"about N photos and M decisions you added since this copy was made\" or \"nothing you added since ...\"; from the manifest and the catalog estimate; null when it cannot be said.",
+            "title": "Lost By Restoring"
           },
           "note": {
             "default": "",
@@ -62373,6 +62403,12 @@
               }
             ],
             "title": "Verified At"
+          },
+          "while_running": {
+            "default": "",
+            "description": "Served: what the person can and cannot do while the restore runs.",
+            "title": "While Running",
+            "type": "string"
           }
         },
         "required": [
@@ -62384,7 +62420,8 @@
           "verified_at",
           "confirm_phrase",
           "estimate_minutes",
-          "changes_since",
+          "lost_by_restoring",
+          "while_running",
           "summary",
           "note"
         ],
@@ -62398,17 +62435,18 @@
           {
             "points": [
               {
-                "changes_since": "About 120 photos and 40 decisions more than then.",
                 "confirm_phrase": "Monday 30 November 2026, 03:09",
                 "estimate_minutes": 25,
                 "label": "Monday 30 November 2026, 03:09",
+                "lost_by_restoring": "About 120 photos and 40 decisions you added since this copy was made.",
                 "note": "",
                 "run_id": "2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92",
                 "size_bytes": 48000000000,
                 "summary": "52,310 photos, 1,204 faces named, 3 trained models.",
                 "taken_at": "2026-11-30T03:09:00Z",
                 "verified": true,
-                "verified_at": "2026-11-30T03:41:00Z"
+                "verified_at": "2026-11-30T03:41:00Z",
+                "while_running": "Your library can be looked at but not changed while the copy is put back, and for a short time it is not available at all."
               }
             ],
             "total": 1,

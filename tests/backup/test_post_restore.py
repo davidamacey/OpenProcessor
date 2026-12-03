@@ -9,6 +9,7 @@ restore row is closed with the kept database.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -48,6 +49,9 @@ class _Result:
     def mappings(self) -> list[Any]:
         return self._rows
 
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self._rows)
+
 
 class RecordingSession:
     """Answers each statement of step 6 and keeps the order they came in."""
@@ -73,6 +77,13 @@ class RecordingSession:
             moved = min(batch, self.live_jobs)
             self.live_jobs -= moved
             return _Result(rows=[_job_row() for _ in range(moved)])
+        if statement is runs_repo.R11_ESTIMATES_SQL:
+            return _Result(
+                rows=[
+                    SimpleNamespace(name='photos', n=52_000),
+                    SimpleNamespace(name='claims', n=3_000),
+                ]
+            )
         if statement is runs_repo.FINISH_RESTORE_SQL:
             return _Result(rows=[(1,)] if self.restore_row else [])
         return _Result()
@@ -157,6 +168,7 @@ def test_the_restore_row_is_closed_with_the_kept_database_and_the_size_restored(
             'created_at': KEPT.created_at,
         },
         'size_bytes': KEPT.restored_size_bytes,
+        'restored_counts': {'photos': 52_000, 'claims': 3_000},
     }
 
 
@@ -290,3 +302,4 @@ def test_events_are_empty_and_the_restore_row_holds_the_kept_database(
     assert status == 'succeeded'
     assert detail['kept_database']['name'] == KEPT.name
     assert detail['size_bytes'] == KEPT.restored_size_bytes
+    assert set(detail['restored_counts']) == {'photos', 'claims'}
