@@ -1754,12 +1754,17 @@ compose_config_container_names() {
     printf '%s\n' "$1" | sed -n -E 's/^[[:space:]]*"container_name":[[:space:]]*"([^"]+)".*/\1/p'
 }
 
-# compose_config_network_names JSON -> names of the top-level networks
+# compose_config_network_names JSON -> names of the top-level networks this stack creates. A network
+# with `external: true` (a local overlay attaching a service to another project's network, such as the
+# s3local test bucket) is only joined, never created or renamed by this stack, so it is not listed.
 compose_config_network_names() {
     printf '%s\n' "$1" | awk '
         /^  "networks": \{/ { inside = 1; next }
-        inside && /^  [}]/ { inside = 0 }
-        inside && /^      "name": "/ { sub(/^      "name": "/, ""); sub(/".*/, ""); print }
+        inside && /^  [}]/ { flush(); inside = 0 }
+        inside && /^    "[^"]+": \{/ { flush(); name = ""; external = 0; have = 1; next }
+        inside && /^      "name": "/ { name = $0; sub(/^      "name": "/, "", name); sub(/".*/, "", name) }
+        inside && /^      "external": true/ { external = 1 }
+        function flush() { if (have && !external && name != "") print name; have = 0 }
     '
 }
 
@@ -3879,6 +3884,12 @@ do_install() {
             log_warn "sample data skipped: the stack is not healthy"
         fi
     fi
+    log_step "Service keys"
+    if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        make_service_keys || log_warn "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+    else
+        log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
+    fi
     log_step "Place names (GeoNames, CC BY 4.0)"
     if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
         model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
@@ -3904,6 +3915,19 @@ do_install() {
         exit "$EXIT_HEALTH"
     fi
     log_success "OpenProcessor $(_short_ref "$INSTALL_REF") is installed and healthy$([[ "$OP_SKIP_MODELS" == 1 ]] && echo " (--skip-models: inference stays 503 until ./openprocessor models install)")"
+}
+
+# make_service_keys -- the API keys of the services that call the API (the detection and VLM workers; the
+# backup gateway and the gate kits use the same keys): `./openprocessor user service-keys` writes each to
+# secrets/service_keys/<name> at mode 600 and prints only names, and keeps a key that is still live, so
+# a re-run changes nothing. A worker reads its file at start: one whose key was made or replaced restarts.
+make_service_keys() {
+    local out
+    out="$("${OP_DIR}/openprocessor" user service-keys)" || return 1
+    printf '%s\n' "$out"
+    if _has_tier curation && grep -Eq ': (made|rotated)$' <<<"$out"; then
+        dc restart curation-detection-worker curation-vlm-worker || return 1
+    fi
 }
 
 # --- Main ---
