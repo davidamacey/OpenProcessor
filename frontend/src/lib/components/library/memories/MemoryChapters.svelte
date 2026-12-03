@@ -59,13 +59,12 @@
       title="Why this memory"
       description="What it was made from and how many photos it holds."
     >
-      <dl
-        class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body"
-        data-testid="memory-reasons"
-      >
+      <dl class="flex flex-col gap-2 text-body" data-testid="memory-reasons">
         {#each memory.reasons as reason, i (i)}
-          <dt class="text-fg-2">{reason.label}</dt>
-          <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
+          <div class="min-w-0">
+            <dt class="text-meta text-fg-2">{reason.label}</dt>
+            <dd class="min-w-0 text-fg-1 tabular-nums">{reason.value}</dd>
+          </div>
         {/each}
       </dl>
     </Section>
