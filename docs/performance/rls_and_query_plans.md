@@ -55,6 +55,20 @@ The estimate also changes. The inflated cost can cross the JIT thresholds (next 
   name `project_id = :project` on every project-owned table of the statement, not only on one of them. A
   table probed by primary key from a key-bounded driver (`ANY(:keys)`, a page `LIMIT`, one entity) needs no
   predicate: the policy is a cheap per-row filter on at most that page.
+- **Bounds beside the row, keysets as a range.** `timestamp +/- interval` and `make_interval(...)` are not
+  leakproof (`tests/db/test_leakproof_operators.py` reads the catalog), so a qual that holds one over a column or
+  an outer alias is a filter, never an index condition (a pulled-up lateral subquery or a semi-join turns its
+  outer reference into a column): compute the bounds in a `MATERIALIZED` CTE (or the select list of a lateral
+  subquery with a `LIMIT`, which is not flattened) or bind them as parameters, and compare plain columns
+  (`now() - interval` holds no column and is fine). A row comparison keyset `(a, b) > (:a, :b)` is checked
+  operator by operator: on PostgreSQL 18 the ordering of `bigint`, `integer`, `timestamp`, `timestamptz`, `date`,
+  `uuid`, `real`, `boolean`, `text` and `xid8` is leakproof and that of `numeric` is not. Its estimate is the other
+  risk: a comparison over more columns than the index holds was estimated at one row, and the planner chose a
+  sequential scan of the whole table under a `LIMIT` (the clean-up page after a cursor). Write the page after a
+  cursor as `a >= :a AND (a > :a OR b > :b)` over the index's own columns. The ratchet
+  `scripts/codegen/check_rls_leakproof.py` fails on a new interval expression over a column or a new row
+  comparison in `src/db`; an allowed use sits in `scripts/codegen/baselines/rls_leakproof.txt` with its reason,
+  and the baseline only shrinks.
 - **`SECURITY DEFINER` key functions.** When a non-leakproof condition cannot be avoided (full-text,
   point-in-box or polygon, range containment, `jsonb ->>`), a function owned by the owner role reads the
   index without the policy and returns keys only. The caller joins by `bigint` key, which is leakproof.
