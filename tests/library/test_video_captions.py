@@ -575,6 +575,27 @@ def test_the_file_of_a_track_is_named_to_the_front_as_text_vtt(served: list[int]
     assert other is None
 
 
+@pytest.mark.asyncio
+async def test_the_videos_detail_serves_its_caption_tracks_and_none_for_a_transcript_still_coming(
+    monkeypatch: pytest.MonkeyPatch, bound_library: Any
+) -> None:
+    from _video_fakes import IMAGE_ID, World, install
+
+    from src.services.library.video.detail import read_video_detail
+
+    world = install(monkeypatch, World())
+    world.captions = [
+        TrackRow(1, 'embedded', 'eng', 'x', 12, 'store/a.vtt'),
+        TrackRow(2, 'speech', 'en', 'y', 0, 'store/b.vtt'),
+    ]
+    got = await read_video_detail(cast('Any', None), uuid.uuid4(), IMAGE_ID, transcode_on=False)
+    assert got is not None
+    assert [(t.source, t.language, t.cue_count) for t in got.captions] == [('embedded', 'eng', 12)]
+    assert got.captions[0].url.endswith(
+        f'/videos/{IMAGE_ID}/captions/{captions.caption_wire_id(IMAGE_ID, "embedded", "eng")}.vtt'
+    )
+
+
 def test_the_route_is_one_get_that_answers_text_vtt() -> None:
     from src.routers.curation.library_video_analysis import router
 

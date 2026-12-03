@@ -20,6 +20,7 @@ IMAGE_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
 def video_row(**over: Any) -> dict[str, Any]:
     row: dict[str, Any] = {
         'video_key': 1,
+        'photo_key': 41,
         'image_id': IMAGE_ID,
         'path': 'source/phone/IMG_0001.MOV',
         'source_state': 'present',
@@ -92,6 +93,8 @@ class World:
     covering: list[dict[str, Any]] = field(default_factory=list)
     points: list[dict[str, Any]] = field(default_factory=list)
     policy: str = 'store'
+    captions: list[Any] = field(default_factory=list)
+    """``video_captions.TrackRow`` rows the caption read answers."""
     calls: list[str] = field(default_factory=list)
     point_args: dict[str, Any] = field(default_factory=dict)
 
@@ -99,7 +102,7 @@ class World:
 def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     """Replace the reads of the detail and track services by ``world``."""
     from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
-    from src.services.library.video import detail, track
+    from src.services.library.video import captions, detail, track
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         world.calls.append('video')
@@ -125,6 +128,10 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     async def analysis_row(*_a: Any) -> Any:
         return dispatch_reads.AnalysisRow(None, None, 600.0, 'pending', None)
 
+    async def tracks_of(*_a: Any, min_cues: int) -> list[Any]:
+        return [r for r in world.captions if r.cue_count >= min_cues]
+
+    monkeypatch.setattr(captions.repo, 'tracks_of', tracks_of)
     monkeypatch.setattr(detail.dispatch_reads, 'analysis_row', analysis_row)
     monkeypatch.setattr(reads, 'video_by_image_id', video_by_image_id)
     monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
