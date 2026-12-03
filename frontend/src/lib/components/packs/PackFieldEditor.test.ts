@@ -75,7 +75,7 @@ describe('PackFieldEditor', () => {
       target.querySelector('[data-testid="pack-field-used-by"]')?.textContent,
     ).toContain('Used by:');
     expect(
-      target.querySelector('button[title="Show: Steps that use this field"]'),
+      target.querySelector('button[title="Show the steps that use this field"]'),
     ).toBeNull();
   });
 

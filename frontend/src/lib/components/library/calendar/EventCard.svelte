@@ -12,6 +12,7 @@
   import { libraryHref } from '$lib/library/libraryUrl';
   import {
     EVENT_KIND_LABELS,
+    MATCH_STATE_HELP,
     MATCH_STATE_LABELS,
     formatSpan,
     wordsOf,
@@ -76,7 +77,10 @@
         <span class="min-w-0 truncate" title={event.calendar_match.summary}>
           {event.calendar_match.summary}
         </span>
-        <span class="shrink-0 whitespace-nowrap">
+        <span
+          class="shrink-0 whitespace-nowrap"
+          title={MATCH_STATE_HELP[event.calendar_match.state]}
+        >
           <Badge tone={event.calendar_match.state === 'accepted' ? 'success' : 'neutral'}>
             {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
           </Badge>

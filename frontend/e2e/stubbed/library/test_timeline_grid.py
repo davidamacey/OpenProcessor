@@ -90,7 +90,7 @@ def test_an_address_that_is_no_screen_says_so_inside_the_library(stub, page, app
     expect(page.get_by_role('heading', level=1)).to_have_text('Page not found')
     expect(page.get_by_text('There is no library page here')).to_be_visible()
     expect(page.get_by_test_id('sidebar-nav')).to_be_visible()
-    page.get_by_role('link', name='Go to Photos').click()
+    page.get_by_role('link', name='Back to the library').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Photos')
 
 

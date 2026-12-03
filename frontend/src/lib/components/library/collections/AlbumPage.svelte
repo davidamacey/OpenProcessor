@@ -7,6 +7,7 @@
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -152,16 +153,14 @@
           : 'Select photos in Photos and add them to this album.'}
       >
         {#snippet action()}
-          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-            Go to Photos
-          </a>
+          <LibraryHomeLink />
         {/snippet}
       </EmptyState>
     {/snippet}
     {#snippet selectionActs({ run, busy: running })}
       {#if current.kind === 'manual'}
         <Button
-          icon="minus"
+          icon="image-minus"
           disabled={running}
           onclick={() => void run(removeFromAlbumAct(current.album_id))}
           data-testid="remove-from-album"

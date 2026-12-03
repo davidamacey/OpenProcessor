@@ -12,6 +12,7 @@ vi.mock('$lib/api_librarySettings', () => ({
 vi.mock('$lib/api_libraryThings', () => ({
   getThingsStatus: vi.fn().mockRejectedValue(new Error('off')),
 }));
+vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('./RankingSection.svelte', () => ({ default: () => {} }));
 vi.mock('./HomePlacePicker.svelte', () => ({ default: () => {} }));
 vi.mock('$components/library/encoder/LibraryEncoderRow.svelte', () => ({
@@ -53,6 +54,24 @@ describe('LibrarySettings fields', () => {
     const save = q(el, 'save-holidays');
     expect(save.getAttribute('aria-disabled')).toBe('true');
     expect(save.title).toBe('Change the country or the region first.');
+  });
+
+  it('the intro names checkboxes and choices, not switches', async () => {
+    const el = mountUiSettings();
+    await settle();
+    const intro = el.querySelector('header p')!.textContent!;
+    expect(intro).toContain('Checkboxes and choices save as soon as you change them');
+    expect(intro).not.toContain('switch');
+  });
+
+  it('the Calendars section points to the Calendars page', async () => {
+    const el = mountUiSettings();
+    await settle();
+    const link = el.querySelector<HTMLAnchorElement>(
+      '[data-testid="settings-calendars-link"]',
+    )!;
+    expect(link.textContent!.trim()).toBe('Calendars page');
+    expect(link.getAttribute('href')).toMatch(/\/library\/calendars$/);
   });
 });
 

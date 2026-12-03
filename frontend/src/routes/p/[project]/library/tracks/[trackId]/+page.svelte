@@ -30,7 +30,13 @@
   import { TrackStore } from '$lib/library/trackStore.svelte';
   import { photoHref as viewerHref } from '$lib/library/viewerContext';
   import { createPager } from '$lib/pager.svelte';
-  import { SLIDER_STEPS, formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
+  import {
+    SLIDER_STEPS,
+    formatRange,
+    formatUtc,
+    pointIndexAt,
+    timeAt,
+  } from '$lib/library/trackTime';
 
   const trackId = $derived(page.params.trackId ?? '');
   const store = new TrackStore();
@@ -88,7 +94,7 @@
     title={track?.title ?? 'Track'}
     back={{ label: 'All tracks', href: libraryHref('/library/places?view=tracks') }}
     description={track
-      ? `${formatUtc(from)} to ${formatUtc(to)}, ${plural(track.n_points, 'point')}`
+      ? `${formatRange(from, to)}, ${plural(track.n_points, 'point')}`
       : undefined}
   >
     {#snippet meta()}
@@ -96,7 +102,7 @@
         <Chip>{track.source_label}</Chip>
         {#if track.device}
           <Chip title="The program or device named in the file as the one that made it">
-            {track.device}
+            Made by {track.device}
           </Chip>
         {/if}
       {/if}

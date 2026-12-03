@@ -29,6 +29,9 @@
       id: 'hide',
       label: person.hidden ? ACT_LABELS.showPerson : ACT_LABELS.hidePerson,
       icon: person.hidden ? 'eye' : 'eye-off',
+      hint: person.hidden
+        ? 'Puts this person back on the People page.'
+        : 'Keeps this person off the People page. Their photos stay in your library.',
       testid: 'person-menu-hide',
       onselect: onhide,
     },

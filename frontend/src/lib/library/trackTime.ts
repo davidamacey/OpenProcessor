@@ -37,3 +37,11 @@ const UTC = new Intl.DateTimeFormat(undefined, {
 export function formatUtc(ms: number): string {
   return UTC.format(ms);
 }
+
+/** The span of a track in UTC: one moment when both ends read the same, so a track of a few
+ *  seconds is not "10:00 to 10:00". */
+export function formatRange(from: number, to: number): string {
+  const a = formatUtc(from);
+  const b = formatUtc(to);
+  return a === b ? `${a} UTC` : `${a} to ${b} UTC`;
+}

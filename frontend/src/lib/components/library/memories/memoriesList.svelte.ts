@@ -13,6 +13,10 @@ export class MemoriesList {
   error = $state<unknown>(null);
   cards = $state.raw<MemoryCard[]>([]);
   nextCursor = $state<string | null>(null);
+  /** The served count of the memories in the list, with its two flags (capped, not finished). */
+  total = $state(0);
+  totalCapped = $state(false);
+  totalUnknown = $state(false);
   /** A page after the first is on its way. */
   paging = $state(false);
 
@@ -36,6 +40,9 @@ export class MemoriesList {
       if (mine.signal.aborted) return;
       this.cards = page.memories;
       this.kinds = page.kinds;
+      this.total = page.total;
+      this.totalCapped = page.total_capped;
+      this.totalUnknown = page.total_unknown;
       this.nextCursor = page.next_cursor;
       this.status = 'ready';
     } catch (e) {

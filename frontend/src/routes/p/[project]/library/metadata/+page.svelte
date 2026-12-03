@@ -4,7 +4,7 @@
    * with no date or no location, and the sidecar export. Counts and the parser version are the
    * served report; the page renders it with its loading, empty and failed states.
    */
-  import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import CameraTable from '$components/library/report/CameraTable.svelte';
   import ReportStats from '$components/library/report/ReportStats.svelte';
   import { isEmptyReport } from '$components/library/report/reportRows';
@@ -20,7 +20,6 @@
   import { getMetadataReport, postSidecarExport } from '$lib/api_libraryReport';
   import { apiErrorText } from '$lib/api_errors';
   import { followJob } from '$lib/jobs/followJob';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
 
   type View =
@@ -118,9 +117,7 @@
       description="Camera details, dates and locations appear here once photos have been added to your library."
     >
       {#snippet action()}
-        <a class="btn touch:min-h-11" href={resolve(libraryHref('/library') as '/')}>
-          Go to Photos
-        </a>
+        <LibraryHomeLink primary={false} />
       {/snippet}
     </EmptyState>
   {:else}

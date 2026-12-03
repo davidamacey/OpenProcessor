@@ -6,6 +6,7 @@
    * holiday fields save together. Every write carries the revision on screen, so a stale page is
    * refused with the server's own sentence. A line says whether things in photos are on or off.
    */
+  import { resolve } from '$app/paths';
   import Badge from '$components/ui/Badge.svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -30,6 +31,7 @@
   import { getThingsStatus } from '$lib/api_libraryThings';
   import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
   import { toastStore } from '$stores/toast.svelte';
   import {
     THINGS_STATE_LABELS,
@@ -177,7 +179,7 @@
 <PageShell data-testid="settings-page">
   <PageHeader
     title="Library settings"
-    description="How your library finds events, writes titles and makes memories. Switches and choices save as soon as you change them; the holiday country and region have their own Save button."
+    description="How your library finds events, writes titles and makes memories. Checkboxes and choices save as soon as you change them; the holiday country and region have their own Save button."
   />
 
   {#if status === 'loading'}
@@ -484,6 +486,16 @@
         testid="setting-calendar-descriptions"
         onchange={toggle('calendar_store_descriptions', 'Keeping calendar descriptions')}
       />
+      <p class="mt-2 text-meta text-fg-2">
+        Connect calendars and choose which are read on the
+        <a
+          class="underline"
+          href={resolve(libraryHref('/library/calendars') as '/')}
+          data-testid="settings-calendars-link"
+        >
+          Calendars page
+        </a>.
+      </p>
     </Section>
 
     <Section

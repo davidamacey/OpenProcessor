@@ -119,6 +119,22 @@ describe('the memory page', () => {
     );
   });
 
+  it('explains Dismiss on a saved memory and Finish now on a draft in their tooltips', async () => {
+    const saved = open({ state: 'saved' });
+    await settle();
+    expect(byId(saved, 'memory-dismiss')!.title).toBe(
+      'Take this memory out of your Saved list; you can restore it later',
+    );
+    const draft = open({ stage: 'draft', state: 'suggested' });
+    await settle();
+    expect(byId(draft, 'memory-dismiss')!.title).toBe(
+      'Hide this memory from your suggestions; you can restore it later',
+    );
+    expect(byId(draft, 'memory-finish')!.title).toBe(
+      'Stop waiting for more photos and make this memory from the photos it has now',
+    );
+  });
+
   it('offers Finish now on a draft, once, and shows the finished memory', async () => {
     const el = open({ stage: 'draft', state: 'suggested' });
     await settle();
@@ -199,7 +215,11 @@ describe('the memory page', () => {
     await settle();
     api.removeMemoryPhotos.mockResolvedValue(memory());
     api.addMemoryPhotos.mockResolvedValue(memory());
-    el.querySelectorAll<HTMLButtonElement>('[data-testid="shot-remove"]')[1]!.click();
+    const remove = el.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="shot-remove"]',
+    )[1]!;
+    expect(remove.querySelector('svg.lucide-image-minus')).not.toBeNull();
+    remove.click();
     await settle();
     await settle();
     expect(api.removeMemoryPhotos).toHaveBeenCalledWith('m1', ['p2']);

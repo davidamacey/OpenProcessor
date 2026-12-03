@@ -72,7 +72,7 @@
       {#if onremove}
         <Button
           size="sm"
-          icon="minus"
+          icon="image-minus"
           aria-label="Remove photo {i + 1} from the memory"
           title={lockedReason ?? 'Remove from memory'}
           disabled={lockedReason !== null}

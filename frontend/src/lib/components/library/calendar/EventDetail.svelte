@@ -200,7 +200,7 @@
     {/if}
     <Section
       title="Photos"
-      description={`${plural(event.photo_count, 'photo')} you can see in this event. Open one to look at it.`}
+      description={`${plural(event.photo_count, 'photo')} in this event. Open one to look at it.`}
     >
       <EventPhotos {eventId} />
     </Section>
@@ -219,6 +219,11 @@
             >
               {wordsOf(MATCH_STATE_LABELS, event.calendar_match.state)}
             </Badge>
+          </p>
+          <div
+            class="mt-2 flex flex-wrap items-center gap-2"
+            data-testid="event-match-acts"
+          >
             <Button
               size="sm"
               variant="ghost"
@@ -259,7 +264,7 @@
             >
               Review matches on Calendars
             </a>
-          </p>
+          </div>
         </Card>
       </Section>
     {/if}

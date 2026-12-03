@@ -24,6 +24,7 @@
   let error = $state<unknown>(null);
   let albums = $state.raw<CalendarAlbumCard[]>([]);
   let cursor = $state<string | null>(null);
+  let total = $state({ count: 0, capped: false, unknown: true });
   let more = $state(false);
   const answering = new SvelteSet<string>();
 
@@ -34,6 +35,11 @@
       const page = await getCalendarAlbums(next ? cursor : null, signal);
       albums = next ? [...albums, ...page.albums] : page.albums;
       cursor = page.next_cursor;
+      total = {
+        count: page.total,
+        capped: page.total_capped,
+        unknown: page.total_unknown,
+      };
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
@@ -170,9 +176,9 @@
       {#if cursor}
         <ShowMore
           shown={albums.length}
-          total={0}
-          capped={false}
-          unknown
+          total={total.count}
+          capped={total.capped}
+          unknown={total.unknown}
           noun="album suggestions"
           loading={more}
           testid="suggestions-more"

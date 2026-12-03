@@ -108,7 +108,7 @@ def test_an_empty_state_says_why_and_offers_the_photos(stub, page, app_url):
     _open(page, app_url, ready='empty-state')
     empty = page.get_by_test_id('empty-state')
     expect(empty).to_contain_text('No memories to suggest yet')
-    expect(empty.get_by_role('link', name='Go to Photos')).to_have_attribute(
+    expect(empty.get_by_role('link', name='Back to the library')).to_have_attribute(
         'href', '/p/holiday/library'
     )
     page.get_by_role('tab', name='Saved').click()

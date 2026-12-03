@@ -52,6 +52,11 @@
   const appName =
     (import.meta.env?.PUBLIC_APP_NAME as string | undefined) || 'Cropwright';
 
+  const COLUMN_HELP = {
+    images: 'Photos and video frames in the project',
+    items: 'Objects found in the images',
+    validated: 'Items whose class a person has confirmed',
+  } as const;
   const admin = createProjectsAdmin();
 
   // `?create=<kind>` is the space switch's "no project of that kind yet" link: it opens the
@@ -272,9 +277,15 @@
             <tr>
               <th class="px-3 py-2 font-normal">Project</th>
               <th class="px-3 py-2 font-normal">Status</th>
-              <th class="px-3 py-2 text-right font-normal">Images</th>
-              <th class="px-3 py-2 text-right font-normal">Items</th>
-              <th class="px-3 py-2 text-right font-normal">Validated</th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.images}>
+                Images
+              </th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.items}>
+                Items
+              </th>
+              <th class="px-3 py-2 text-right font-normal" title={COLUMN_HELP.validated}>
+                Validated
+              </th>
               <th class="px-3 py-2 font-normal"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -333,27 +344,36 @@
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
                 >
-                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.images}
+                  >
                     Images&#32;
                   </span>{formatCount(p.counts.images)}
                 </td>
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
                 >
-                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.items}
+                  >
                     Items&#32;
                   </span>{formatCount(p.counts.items)}
                 </td>
                 <td
                   class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
                 >
-                  <span class="mr-1 text-meta text-fg-3 md:hidden">
+                  <span
+                    class="mr-1 text-meta text-fg-3 md:hidden"
+                    title={COLUMN_HELP.validated}
+                  >
                     Validated&#32;
                   </span>{formatCount(p.counts.validated)}
                 </td>
                 <td class="px-3 py-2 max-md:w-full">
                   <div
-                    class="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start"
+                    class="flex flex-wrap items-center justify-end gap-1.5 max-md:justify-start md:flex-nowrap"
                   >
                     {#if p.selectable}
                       <a

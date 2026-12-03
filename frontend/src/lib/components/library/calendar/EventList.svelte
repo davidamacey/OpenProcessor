@@ -121,29 +121,31 @@
             })),
           ]}
         />
-        <Button
-          icon="refresh-cw"
-          class="touch:min-h-11 max-sm:w-full"
-          loading={rebuilding === 'full'}
-          disabled={rebuilding !== null}
-          title="Look at every photo again, not only the new ones. This takes longer."
-          data-testid="rebuild-events"
-          onclick={() => void rebuild('full')}
-        >
-          Rebuild all events
-        </Button>
-        <Button
-          variant={empty && !kind ? 'secondary' : 'primary'}
-          icon="refresh-cw"
-          class="touch:min-h-11 max-sm:w-full"
-          loading={rebuilding === 'incremental'}
-          disabled={rebuilding !== null}
-          title="Look for events in the photos added since the last time"
-          data-testid="update-events"
-          onclick={() => void rebuild('incremental')}
-        >
-          Update events
-        </Button>
+        <div class="flex flex-wrap gap-2 max-sm:[&>button]:grow">
+          <Button
+            icon="list-restart"
+            class="touch:min-h-11"
+            loading={rebuilding === 'full'}
+            disabled={rebuilding !== null}
+            title="Look at every photo again, not only the new ones. This takes longer."
+            data-testid="rebuild-events"
+            onclick={() => void rebuild('full')}
+          >
+            Rebuild all events
+          </Button>
+          <Button
+            variant={empty && !kind ? 'secondary' : 'primary'}
+            icon="refresh-cw"
+            class="touch:min-h-11"
+            loading={rebuilding === 'incremental'}
+            disabled={rebuilding !== null}
+            title="Look for events in the photos added since the last time"
+            data-testid="update-events"
+            onclick={() => void rebuild('incremental')}
+          >
+            Update events
+          </Button>
+        </div>
       </div>
     {/snippet}
   </PageHeader>

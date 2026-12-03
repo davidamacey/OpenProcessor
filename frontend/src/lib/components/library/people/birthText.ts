@@ -20,3 +20,13 @@ export function birthText(
         );
   return ageYears == null ? date : `${date}, ${plural(ageYears, 'year')} old`;
 }
+
+/** The button that opens the birth date dialog: the date has no verb of its own, so a word says
+ *  what it is. */
+export function birthButtonLabel(
+  birth: BirthDate,
+  ageYears: number | null | undefined,
+  locale?: string,
+): string {
+  return `Born ${birthText(birth, ageYears, locale)}`;
+}

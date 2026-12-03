@@ -108,6 +108,23 @@ describe('EventDetail calendar entry', () => {
     expect(el.textContent).toContain('Review matches on Calendars');
   });
 
+  it('keeps the match acts and the link to Calendars together in one row of their own', async () => {
+    getEvent.mockResolvedValue(event({ calendar_match: entry('suggested') }));
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    const acts = el.querySelector('[data-testid="event-match-acts"]')!;
+    expect(acts.className).toContain('flex-wrap');
+    expect(acts.querySelector('[data-testid="event-match-accept"]')).not.toBeNull();
+    expect(acts.querySelector('a')!.textContent).toContain('Review matches on Calendars');
+  });
+
+  it('counts the photos of the event plainly', async () => {
+    getEvent.mockResolvedValue(event());
+    const el = mountUi(EventDetail, { eventId: 'ev1' });
+    await settle();
+    expect(el.textContent).toContain('40 photos in this event. Open one to look at it.');
+  });
+
   it('Accept asks for the match by its id and reads the event again', async () => {
     getEvent.mockResolvedValueOnce(event({ calendar_match: entry('suggested') }));
     getEvent.mockResolvedValueOnce(event({ calendar_match: entry('accepted') }));

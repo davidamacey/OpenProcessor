@@ -6,6 +6,7 @@
    */
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -15,7 +16,7 @@
   import { getTracks } from '$lib/api_libraryPlaces';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { formatUtc } from '$lib/library/trackTime';
+  import { formatRange } from '$lib/library/trackTime';
   import { createPager } from '$lib/pager.svelte';
 
   interface Props {
@@ -50,7 +51,7 @@
   });
 
   const when = (t: TrackCard): string =>
-    `${formatUtc(Date.parse(t.start_utc))} to ${formatUtc(Date.parse(t.end_utc))}`;
+    formatRange(Date.parse(t.start_utc), Date.parse(t.end_utc));
 </script>
 
 {#if pager.loading}
@@ -72,9 +73,7 @@
     description="GPS tracks from a GPX file or a video appear here, with the photos taken along them."
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-        Go to Photos
-      </a>
+      <LibraryHomeLink />
     {/snippet}
   </EmptyState>
 {:else}
@@ -97,6 +96,9 @@
               {track.title}
             </span>
             <span class="block text-meta text-fg-2">{when(track)}</span>
+            <span class="block truncate text-meta text-fg-2" title={track.file_name}>
+              {track.file_name}
+            </span>
             <span class="block text-meta text-fg-2 tabular-nums">
               {plural(track.n_points, 'point')}{track.device ? `, ${track.device}` : ''}
             </span>

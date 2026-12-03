@@ -69,7 +69,7 @@ def test_connected_calendars_show_their_kind_state_and_counts(stub, page, app_ur
     expect(google).to_contain_text('Google Calendar')
     expect(google).to_contain_text('Connected')
     expect(google).to_contain_text('2 calendars on')
-    expect(rows.nth(1)).to_contain_text('ICS link')
+    expect(rows.nth(1)).to_contain_text('Calendar link')
     expect(rows.nth(1)).to_contain_text('1 calendar on')
 
 
@@ -136,7 +136,7 @@ def test_without_the_google_client_the_screen_says_so_and_ics_still_works(stub, 
     connect = page.get_by_test_id('connect-google')
     expect(connect).to_be_disabled()
     expect(connect).to_have_attribute('title', 'Google sign-in is not set up on this server')
-    expect(page.get_by_test_id('google-not-configured')).to_contain_text('ICS')
+    expect(page.get_by_test_id('google-not-configured')).to_contain_text('Calendar files and links')
     expect(page.get_by_test_id('add-ics')).to_be_enabled()
 
 
@@ -153,7 +153,7 @@ def test_an_ics_file_is_added_with_a_press_and_a_link_too(stub, page, app_url):
     _open(page, app_url)
     before = len(data.accounts)
     page.get_by_test_id('add-ics').click()
-    dialog = page.get_by_role('dialog', name='Add an ICS calendar')
+    dialog = page.get_by_role('dialog', name='Add a calendar file or link')
     expect(dialog.get_by_test_id('ics-add')).to_be_disabled()
     dialog.get_by_test_id('ics-file').set_input_files(
         {
@@ -168,7 +168,7 @@ def test_an_ics_file_is_added_with_a_press_and_a_link_too(stub, page, app_url):
     assert data.uploads == ['file']
 
     page.get_by_test_id('add-ics').click()
-    dialog = page.get_by_role('dialog', name='Add an ICS calendar')
+    dialog = page.get_by_role('dialog', name='Add a calendar file or link')
     dialog.get_by_role('radio', name='Link').click()
     dialog.get_by_test_id('ics-url').fill('https://calendar.example.org/anna.ics')
     dialog.get_by_test_id('ics-add').click()
@@ -364,7 +364,7 @@ def test_a_dialog_closes_with_cancel_or_escape_and_focus_goes_back_to_what_opene
     _open(page, app_url)
     opener = page.get_by_test_id('add-ics')
     opener.click()
-    dialog = page.get_by_role('dialog', name='Add an ICS calendar')
+    dialog = page.get_by_role('dialog', name='Add a calendar file or link')
     dialog.get_by_role('button', name='Cancel').click()
     expect(dialog).to_have_count(0)
     expect(opener).to_be_focused()

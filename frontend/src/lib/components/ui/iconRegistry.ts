@@ -36,6 +36,7 @@ import Group from '@lucide/svelte/icons/group';
 import Hand from '@lucide/svelte/icons/hand';
 import Info from '@lucide/svelte/icons/info';
 import Layers2 from '@lucide/svelte/icons/layers-2';
+import ListRestart from '@lucide/svelte/icons/list-restart';
 import LoaderCircle from '@lucide/svelte/icons/loader-circle';
 import Lock from '@lucide/svelte/icons/lock';
 import LockOpen from '@lucide/svelte/icons/lock-open';
@@ -85,6 +86,7 @@ import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
 import ImageOff from '@lucide/svelte/icons/image-off';
+import ImageMinus from '@lucide/svelte/icons/image-minus';
 import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
@@ -165,6 +167,7 @@ export const ICONS = {
   hand: Hand,
   info: Info,
   'layers-2': Layers2,
+  'list-restart': ListRestart,
   'loader-circle': LoaderCircle,
   lock: Lock,
   unlock: LockOpen,
@@ -173,6 +176,7 @@ export const ICONS = {
   maximize: Maximize,
   menu: Menu,
   minus: Minus,
+  'image-minus': ImageMinus,
   'mouse-pointer-2': MousePointer2,
   pencil: Pencil,
   pin: Pin,

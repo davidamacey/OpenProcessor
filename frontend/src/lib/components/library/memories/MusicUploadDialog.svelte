@@ -5,6 +5,7 @@
    */
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
+  import FilePicker from '$components/ui/FilePicker.svelte';
   import type { MusicTrack } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { uploadMusic } from '$lib/api_libraryMemories';
@@ -30,8 +31,8 @@
     file !== null && [title, artist, licence, licenceUrl].every((v) => v.trim() !== ''),
   );
 
-  function picked(e: Event & { currentTarget: HTMLInputElement }): void {
-    file = e.currentTarget.files?.[0] ?? null;
+  function picked(files: File[]): void {
+    file = files[0] ?? null;
     if (file && title.trim() === '') title = file.name.replace(/\.[^.]+$/, '');
   }
 
@@ -62,17 +63,13 @@
 <Modal label="Add a track" {onclose} data-testid="track-dialog">
   <h2 class="mb-3 text-title font-semibold text-fg-1">Add a track</h2>
   <form onsubmit={add} class="flex flex-col gap-3">
-    <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Audio file</span>
-      <input
-        class="input w-full"
-        type="file"
-        accept="audio/*"
-        onchange={picked}
-        required
-        data-testid="track-file"
-      />
-    </label>
+    <FilePicker
+      label="Audio file"
+      accept="audio/*"
+      required
+      testid="track-file"
+      onchange={picked}
+    />
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Title</span>
       <input

@@ -508,7 +508,7 @@
         <EmptyState
           icon="search"
           title="Search your photos"
-          description="Type words such as a place or an object, or pick a filter beside the box. Suggestions appear as you type."
+          description="Type words such as a place or an object, or pick a filter. Suggestions appear as you type."
         />
       {:else if current?.failure}
         <ErrorState

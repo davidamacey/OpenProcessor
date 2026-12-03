@@ -65,7 +65,7 @@
     <Button
       variant="ghost"
       size="sm"
-      icon="minus"
+      icon="zoom-out"
       aria-label="Zoom out"
       disabled={zoom <= MIN}
       onclick={() => (zoom = Math.max(MIN, zoom - STEP))}
@@ -76,7 +76,7 @@
     <Button
       variant="ghost"
       size="sm"
-      icon="plus"
+      icon="zoom-in"
       aria-label="Zoom in"
       disabled={zoom >= MAX}
       onclick={() => (zoom = Math.min(MAX, zoom + STEP))}

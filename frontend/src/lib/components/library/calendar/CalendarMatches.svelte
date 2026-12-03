@@ -5,6 +5,7 @@
    * rejecting applies at once and the row leaves the list. Reasons, counts and order are served.
    */
   import { resolve } from '$app/paths';
+  import ShowMore from '$components/library/ShowMore.svelte';
   import Button from '$components/ui/Button.svelte';
   import Badge from '$components/ui/Badge.svelte';
   import Card from '$components/ui/Card.svelte';
@@ -54,6 +55,7 @@
   let error = $state<unknown>(null);
   let matches = $state.raw<CalendarMatch[]>([]);
   let cursor = $state<string | null>(null);
+  let total = $state({ count: 0, capped: false, unknown: true });
   let busy = $state<string | null>(null);
 
   async function load(more: boolean, signal?: AbortSignal): Promise<void> {
@@ -65,6 +67,11 @@
       );
       matches = more ? [...matches, ...page.matches] : page.matches;
       cursor = page.next_cursor;
+      total = {
+        count: page.total,
+        capped: page.total_capped,
+        unknown: page.total_unknown,
+      };
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
@@ -166,41 +173,47 @@
                     </p>
                   {/if}
                 </div>
-                <a
-                  class="flex min-w-0 items-center gap-3 rounded-card"
-                  href={resolve(
-                    libraryHref(
-                      `/library/events/${encodeURIComponent(m.library_event.event_id)}`,
-                    ) as '/',
-                  )}
-                >
-                  <span
-                    class="size-14 shrink-0 overflow-hidden rounded-control bg-surface-2"
+                <div class="min-w-0">
+                  <p class="mb-1 text-meta text-fg-3">Event in your library</p>
+                  <a
+                    class="flex min-w-0 items-center gap-3 rounded-card"
+                    href={resolve(
+                      libraryHref(
+                        `/library/events/${encodeURIComponent(m.library_event.event_id)}`,
+                      ) as '/',
+                    )}
                   >
-                    {#if m.library_event.cover_url}
-                      <img
-                        src={resolveApiUrl(m.library_event.cover_url)}
-                        alt=""
-                        loading="lazy"
-                        class="size-full object-cover"
-                      />
-                    {/if}
-                  </span>
-                  <span class="min-w-0">
                     <span
-                      class="block truncate text-body font-medium text-fg-1"
-                      title={m.library_event.title}
+                      class="size-14 shrink-0 overflow-hidden rounded-control bg-surface-2"
                     >
-                      {m.library_event.title}
+                      {#if m.library_event.cover_url}
+                        <img
+                          src={resolveApiUrl(m.library_event.cover_url)}
+                          alt=""
+                          loading="lazy"
+                          class="size-full object-cover"
+                        />
+                      {/if}
                     </span>
-                    <span class="block text-meta text-fg-2">
-                      {formatSpan(m.library_event.start_local, m.library_event.end_local)}
+                    <span class="min-w-0">
+                      <span
+                        class="block truncate text-body font-medium text-fg-1"
+                        title={m.library_event.title}
+                      >
+                        {m.library_event.title}
+                      </span>
+                      <span class="block text-meta text-fg-2">
+                        {formatSpan(
+                          m.library_event.start_local,
+                          m.library_event.end_local,
+                        )}
+                      </span>
+                      <span class="block text-meta text-fg-3 tabular-nums">
+                        {plural(m.library_event.photo_count, 'photo')}
+                      </span>
                     </span>
-                    <span class="block text-meta text-fg-3 tabular-nums">
-                      {plural(m.library_event.photo_count, 'photo')}
-                    </span>
-                  </span>
-                </a>
+                  </a>
+                </div>
               </div>
               {#if m.reasons.length > 0}
                 <ul class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-meta text-fg-2">
@@ -254,11 +267,15 @@
         {/each}
       </ul>
       {#if cursor}
-        <div class="mt-3 flex justify-center">
-          <Button data-testid="matches-more" onclick={() => void load(true)}>
-            Show more matches
-          </Button>
-        </div>
+        <ShowMore
+          shown={matches.length}
+          total={total.count}
+          capped={total.capped}
+          unknown={total.unknown}
+          noun="matches"
+          testid="matches-more"
+          onmore={() => void load(true)}
+        />
       {/if}
     {/if}
   </div>

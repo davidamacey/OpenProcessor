@@ -11,12 +11,19 @@ describe('CopyId', () => {
     expect(open.getAttribute('aria-label')).toBe(
       'Show Metadata reader version: capture@2',
     );
-    expect(open.getAttribute('title')).toBe('Show: Metadata reader version');
+    expect(open.getAttribute('title')).toBe('Show the metadata reader version');
     open.click();
     flushSync();
     expect(el.querySelector('[data-testid="copy-id-value"]')!.textContent).toBe(
       'capture@2',
     );
+  });
+
+  it('keeps an acronym in the tooltip as written', () => {
+    const el = mountUi(CopyId, { what: 'GPS track id', value: 't1' });
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-testid="copy-id-open"]')!.title,
+    ).toBe('Show the GPS track id');
   });
 
   it('copies the id to the clipboard', () => {

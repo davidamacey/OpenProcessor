@@ -39,6 +39,13 @@ describe('Chip', () => {
     close.click();
     expect(onremove).toHaveBeenCalledOnce();
   });
+
+  it('the close button is a 24 px square with the finger hit area, not the bare 12 px icon', () => {
+    const el = mountUi(Chip, { onremove: vi.fn(), children: text });
+    const close = el.querySelector('button')!;
+    expect(close.classList).toContain('size-6');
+    expect(close.classList).toContain('touch-hit');
+  });
 });
 
 describe('Badge', () => {

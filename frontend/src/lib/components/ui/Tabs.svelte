@@ -10,7 +10,8 @@
    * has hidden tabs, and the active tab is kept in view. Under 768px, when the tabs do not all
    * fit, the row is replaced by a select (a tab cut mid-word reads as broken, and a phone has no
    * room for a scroll cue to be seen); the strip stays in the page, inert, so it keeps being
-   * measured and comes back when the room does.
+   * measured and comes back when the room does. A count reads "Photos 8" in the select, as the
+   * tab shows it beside its label (an option cannot hold a badge).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -116,7 +117,7 @@
     >
       {#each items as item (item.id)}
         <option value={item.id} disabled={item.disabled}>
-          {item.label}{item.count !== undefined ? ` (${item.count})` : ''}
+          {item.label}{item.count !== undefined ? ` ${item.count}` : ''}
         </option>
       {/each}
     </select>

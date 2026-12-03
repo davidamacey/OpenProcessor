@@ -7,7 +7,7 @@
    */
   import { untrack } from 'svelte';
   import EditDialog from '$components/library/viewer/EditDialog.svelte';
-  import Button from '$components/ui/Button.svelte';
+  import FilePicker from '$components/ui/FilePicker.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { TrackCard } from '$contracts/ts/libraryWire';
@@ -31,7 +31,7 @@
   let selected = $state<string | null>(null);
   let uploading = $state(false);
   let clockMinutes = $state(0);
-  let picker = $state<HTMLInputElement | null>(null);
+  let picker = $state<ReturnType<typeof FilePicker> | null>(null);
   const session = new EditSession();
 
   async function load(): Promise<void> {
@@ -48,11 +48,11 @@
     untrack(() => void load());
   });
 
-  async function upload(files: FileList | null): Promise<void> {
-    if (!files || files.length === 0) return;
+  async function upload(files: File[]): Promise<void> {
+    if (files.length === 0) return;
     uploading = true;
     try {
-      const added = (await uploadGpx([...files])).tracks;
+      const added = (await uploadGpx(files)).tracks;
       toastStore.success(`${plural(added.length, 'track')} added`);
       await load();
       if (added[0]) selected = added[0].track_id;
@@ -60,7 +60,7 @@
       toastStore.error(apiErrorText(e));
     }
     uploading = false;
-    if (picker) picker.value = '';
+    picker?.clear();
   }
 
   const request = $derived(
@@ -128,25 +128,18 @@
   <div>
     <div class="mb-1 flex items-center justify-between gap-2">
       <p class="text-meta text-fg-2" id="gpx-tracks-label">Track</p>
-      <Button
-        size="sm"
-        icon="upload"
-        loading={uploading}
-        data-testid="gpx-upload"
-        onclick={() => picker?.click()}
-      >
-        Upload GPX files
-      </Button>
-      <input
+      <FilePicker
         bind:this={picker}
-        class="hidden"
-        type="file"
+        label="GPX files to upload"
+        hideLabel
+        buttonLabel="Upload GPX files"
+        icon="upload"
+        size="sm"
         accept=".gpx,application/gpx+xml"
         multiple
-        tabindex="-1"
-        aria-label="GPX files to upload"
-        data-testid="gpx-file-input"
-        onchange={(e) => void upload(e.currentTarget.files)}
+        busy={uploading}
+        testid="gpx-file-input"
+        onchange={(files) => void upload(files)}
       />
     </div>
     {#if status === 'loading'}

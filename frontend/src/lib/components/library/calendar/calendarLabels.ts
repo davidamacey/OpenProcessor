@@ -9,8 +9,8 @@ import type { IconName } from '$components/ui/iconRegistry';
 
 export const PROVIDER_LABELS: Record<string, string> = {
   google: 'Google Calendar',
-  ics_file: 'ICS file',
-  ics_url: 'ICS link',
+  ics_file: 'Calendar file',
+  ics_url: 'Calendar link',
   caldav: 'CalDAV calendar',
 };
 
@@ -37,6 +37,12 @@ export const MATCH_STATE_LABELS: Record<string, string> = {
   suggested: 'To review',
   accepted: 'Accepted',
   rejected: 'Rejected',
+};
+
+/** The line of help under a match's state chip, where the chip alone does not say what to do. */
+export const MATCH_STATE_HELP: Record<string, string> = {
+  suggested:
+    'A calendar entry may match this event. Open the event to accept or reject it.',
 };
 
 /** What a smart album is called on its card and page. */

@@ -9,6 +9,7 @@
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import MapView from '$components/map/MapView.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -115,9 +116,7 @@
       : 'Photos with a location are drawn on the map. None of the photos in this library has one.'}
   >
     {#snippet action()}
-      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-        Go to Photos
-      </a>
+      <LibraryHomeLink />
     {/snippet}
   </EmptyState>
 {:else}

@@ -73,9 +73,8 @@
               icon="refresh-cw"
               loading={syncing === a.account_id}
               disabled={!active}
-              title={active
-                ? 'Read this account for new events now'
-                : 'Reconnect this account before it can be read'}
+              title="Read this account for new events now"
+              disabledReason="Reconnect this account before it can be read"
               data-testid="account-sync"
               onclick={() => onsync(a)}
             >
@@ -89,7 +88,7 @@
               data-testid="account-sources-toggle"
               onclick={() => toggle(a.account_id)}
             >
-              Calendars
+              Choose calendars
             </Button>
             {#if a.status === 'needs_reauth'}
               <Button

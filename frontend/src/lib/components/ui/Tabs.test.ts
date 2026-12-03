@@ -133,6 +133,31 @@ describe('Tabs under 768px that do not fit', () => {
     };
   }
 
+  it('write a count in the select as the tab shows it, beside the label and without brackets', () => {
+    const restore = fake(true);
+    try {
+      const el = mountUi(Tabs, {
+        items: [
+          { id: 'a', label: 'Photos', count: 8 },
+          { id: 'b', label: 'Videos', count: '1,204' },
+          { id: 'c', label: 'Tracks' },
+        ],
+        value: 'a',
+        label: 'Sections',
+        onselect: vi.fn(),
+      });
+      flushSync();
+      const select = el.querySelector<HTMLSelectElement>('[data-testid="tabs-select"]')!;
+      expect([...select.options].map((o) => o.textContent!.trim())).toEqual([
+        'Photos 8',
+        'Videos 1,204',
+        'Tracks',
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
   it('become a select that picks a tab, and the strip is inert but still there', () => {
     const restore = fake(true);
     try {

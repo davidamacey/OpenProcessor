@@ -124,4 +124,54 @@ describe('Menu', () => {
     key(menu, 'End');
     expect(document.activeElement).toBe(links[1]);
   });
+
+  it('an item with a hint shows it under the label and keeps it out of its name', () => {
+    const el = mountUi(Menu, {
+      label: 'Actions',
+      items: [
+        { id: 'h', label: 'Hide', hint: 'Keeps it off the page.', onselect: vi.fn() },
+        { id: 'l', label: 'Open', hint: 'Goes there.', href: '/p/default/dashboard' },
+        { id: 'p', label: 'Plain', onselect: vi.fn() },
+      ],
+    });
+    el.querySelector<HTMLButtonElement>('button[aria-haspopup]')!.click();
+    flushSync();
+    const [hide, open, plain] = [
+      ...el.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    for (const item of [hide!, open!]) {
+      const hint = el.ownerDocument.getElementById(
+        item.getAttribute('aria-describedby')!,
+      )!;
+      expect(item.contains(hint)).toBe(true);
+      const name = el.ownerDocument.getElementById(
+        item.getAttribute('aria-labelledby')!,
+      )!;
+      expect(name.textContent!.trim()).toBe(item === hide ? 'Hide' : 'Open');
+    }
+    expect(hide!.textContent).toContain('Keeps it off the page.');
+    expect(plain!.getAttribute('aria-describedby')).toBeNull();
+    expect(plain!.getAttribute('aria-labelledby')).toBeNull();
+  });
+
+  it('closes when focus leaves it for another control, not when it moves between its items or to its trigger', () => {
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    const { el, trigger } = open();
+    trigger.click();
+    flushSync();
+    const links = el.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])');
+    links[0]!.focus();
+    links[1]!.focus();
+    flushSync();
+    expect(el.querySelector('[role="menu"]')).not.toBeNull();
+    trigger.focus();
+    flushSync();
+    expect(el.querySelector('[role="menu"]')).not.toBeNull();
+    links[0]!.focus();
+    outside.focus();
+    flushSync();
+    expect(el.querySelector('[role="menu"]')).toBeNull();
+    outside.remove();
+  });
 });

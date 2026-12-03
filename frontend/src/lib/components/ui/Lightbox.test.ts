@@ -38,6 +38,14 @@ describe('Lightbox', () => {
     expect(onclose).toHaveBeenCalledOnce();
   });
 
+  it('the zoom buttons wear the zoom icons, so the minus keeps one meaning', () => {
+    mountUi(Lightbox, { imageId: 'img-1', onclose: vi.fn() });
+    const out = document.querySelector('[aria-label="Zoom out"]')!;
+    const zin = document.querySelector('[aria-label="Zoom in"]')!;
+    expect(out.querySelector('svg.lucide-zoom-out')).not.toBeNull();
+    expect(zin.querySelector('svg.lucide-zoom-in')).not.toBeNull();
+  });
+
   it('arrows step to a neighbour only when there is one', () => {
     const onprev = vi.fn();
     mountUi(Lightbox, { imageId: 'img-1', onclose: vi.fn(), onprev });

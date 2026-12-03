@@ -60,4 +60,23 @@ describe('BirthDateDialog', () => {
     q<HTMLButtonElement>('birth-remove')!.click();
     await vi.waitFor(() => expect(onsave).toHaveBeenCalledWith(null));
   });
+
+  it('hints the day and year format, and marks the fields when the server refuses', async () => {
+    const onsave = vi
+      .fn()
+      .mockResolvedValue({ ok: false, error: 'February has no 30th.' });
+    mountUi(BirthDateDialog, { birth: null, onsave, onclose: vi.fn() });
+    expect(q<HTMLInputElement>('birth-day')!.placeholder).toBe('DD');
+    expect(q<HTMLInputElement>('birth-year')!.placeholder).toBe('YYYY');
+    expect(q('birth-day')!.getAttribute('aria-invalid')).toBeNull();
+    type('birth-day', '30');
+    type('birth-month', '2');
+    q<HTMLButtonElement>('birth-save')!.click();
+    await vi.waitFor(() => expect(q('birth-error')).not.toBeNull());
+    for (const id of ['birth-day', 'birth-year']) {
+      expect(q(id)!.getAttribute('aria-invalid')).toBe('true');
+      expect(q(id)!.getAttribute('aria-describedby')).toBe('birth-error');
+    }
+    expect(q('birth-error')!.id).toBe('birth-error');
+  });
 });

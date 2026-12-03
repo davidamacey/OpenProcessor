@@ -5,10 +5,10 @@
    * what it would erase (the served counts and, when a trained model still uses copies, the
    * served sentence about it), then asks once.
    */
+  import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -31,7 +31,6 @@
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
   import { formatTotal, pluralTotal } from '$lib/format/count';
-  import { libraryHref } from '$lib/library/libraryUrl';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -171,6 +170,8 @@
       : (parts[0] ?? 'nothing');
   }
 
+  /** Something waits in some tab, so emptying the trash still means something on an empty one. */
+  const waiting = $derived(nPhotos + nTracks > 0);
   const shown = $derived(kind === 'photo' ? photos.length : media.length);
   const tabs = $derived([
     {
@@ -232,8 +233,8 @@
     title="Trash"
     describing={status === 'loading'}
     describingLines={2}
-    description={status === 'ready' && shown > 0
-      ? `${pluralTotal(total, totalCapped, NOUN[kind])}. Everything in the trash is erased ${plural(retentionDays, 'day')} after it was trashed.`
+    description={status === 'ready' && waiting
+      ? `${shown > 0 ? `${pluralTotal(total, totalCapped, NOUN[kind])}. ` : ''}Everything in the trash is erased ${plural(retentionDays, 'day')} after it was trashed.`
       : undefined}
   >
     {#snippet actions()}
@@ -261,15 +262,17 @@
           title="Clear the selection"
           onclick={() => selected.clear()}
         />
-      {:else if status === 'ready' && shown > 0}
-        <Button
-          icon="circle-check"
-          title="Select every row shown"
-          data-testid="trash-select-all"
-          onclick={selectAll}
-        >
-          Select all
-        </Button>
+      {:else if status === 'ready' && waiting}
+        {#if shown > 0}
+          <Button
+            icon="circle-check"
+            title="Select every row shown"
+            data-testid="trash-select-all"
+            onclick={selectAll}
+          >
+            Select all
+          </Button>
+        {/if}
         <Button
           variant="danger"
           icon="trash"
@@ -338,9 +341,7 @@
       description="Photos, videos and GPS tracks you trash wait here before they are erased, so you can still get them back."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}>
-          Go to Photos
-        </a>
+        <LibraryHomeLink />
       {/snippet}
     </EmptyState>
   {:else}
