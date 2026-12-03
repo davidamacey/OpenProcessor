@@ -71,7 +71,8 @@ def build() -> list[Any]:
 
         return run
 
-    status = '[data-testid=ranking-reason]'
+    # Not the reason: it is served only for the two states that explain themselves.
+    status = '[data-testid=ranking-kind-sentence]'
     settings_states = (
         State('ranking-off', ranking('off'), status),
         State('ranking-offered', ranking('offered'), status),
