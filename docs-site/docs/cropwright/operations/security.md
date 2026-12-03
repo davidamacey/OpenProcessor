@@ -5,10 +5,10 @@ title: Security
 
 # Security
 
-**The curation API that Cropwright talks to has no request
-authentication.** Anyone who can reach Cropwright's nginx origin can label,
-discard, ingest (including server-path ingest), export, freeze a test
-holdout, and start training. The API has no login and no token.
+**The curation API that Cropwright talks to asks for sign-in.** A person
+who signs in with an account they were given can label, discard, ingest
+(including server-path ingest), export, freeze a test holdout, and start
+training in the projects they can reach.
 
 People sign in with their own accounts; the shared basic-auth login of earlier releases is gone and
 `OP_CROPWRIGHT_BASIC_AUTH` is refused at startup. See [Environment variables](../configuration/environment-variables.md)
@@ -16,8 +16,8 @@ for the https and proxy settings.
 
 - **Never expose Cropwright, or the OpenProcessor API it proxies, to the
   public internet.** Run it only on a trusted LAN or VPN, or put it behind
-  an authenticating reverse proxy (`oauth2-proxy`, nginx basic auth).
-- "Anyone who can reach the URL has full edit rights" is documented,
+  a reverse proxy with authentication and TLS.
+- "A signed-in person has the edit rights of their account" is documented,
   expected behavior — not a vulnerability to report on its own. A way to
   bypass an operator's chosen authenticating front end would be.
 

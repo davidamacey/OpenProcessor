@@ -65,9 +65,8 @@ your network.
 
 ## Purge commands
 
-Stored faces and recognized text are label data that anyone who can reach the API
-can read. Command-line purges empty them; there is no purge route, because
-the API has no authentication:
+Stored faces and recognized text are label data that any signed-in person with access to the project
+can read. Command-line purges empty them; there is no purge route:
 
 ```bash
 ./openprocessor faces purge --dry-run     # counts

@@ -105,7 +105,7 @@ variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
 | `FRAME_ENGINE_METRICS_PORT` | `4613` | The frame engine's Prometheus metrics (its gRPC front is internal) |
 | `FLOWER_PORT` | `4615` | Flower, the Celery monitor (monitoring profile) |
 | `DOCS_PORT` | `4616` | The local docs site (`docker-compose.docs.yml` overlay) |
-| `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. The API has no authentication, so set `0.0.0.0` (or a non-loopback address) only behind a reverse proxy that does; see [Security](../deployment/security.mdx) |
+| `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. Sign-in is not hardening for the open internet, so set `0.0.0.0` (or a non-loopback address) only on a trusted network or behind a reverse proxy with authentication and TLS; see [Security](../deployment/security.mdx) |
 | `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus and MLflow, so LAN browsers can follow the resource links without exposing Triton, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
 
 ## Stack isolation
