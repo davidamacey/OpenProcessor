@@ -111,7 +111,10 @@ def freeze_default(prepared: PreparedImport, request: DatasetImportRequest) -> b
     if explicit is not None:
         return explicit
     op = prepared.scan.op_export
-    return bool(getattr(op, 'freeze_test_split_default', False))
+    if op is not None:
+        return bool(op.freeze_test_split_default)
+    # A dataset that ships its own test split brings its holdout (COCO/YOLO practice).
+    return any(e.split == 'test' for e in prepared.scan.entries)
 
 
 def scan_document(

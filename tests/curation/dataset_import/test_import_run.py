@@ -200,6 +200,42 @@ async def test_the_item_records_serve_the_imported_split(tmp_path: Path, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_an_imported_test_split_is_the_holdout_by_default(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A dataset that ships a test split brings its holdout: no option is needed (C11-8)."""
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'t': ['0 0.5 0.5 0.2 0.2']}, split='test')
+    store, _ = await h.run(h.request(root, map_all(h.registry, 'car')))
+    assert all(d['test_holdout'] is True for d in h.items.values())
+    assert store.job.read()['report']['holdout_frozen'] == 1
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_no_freeze_keeps_an_imported_test_split_out_of_the_holdout(
+    tmp_path: Path, monkeypatch
+) -> None:
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'t': ['0 0.5 0.5 0.2 0.2']}, split='test')
+    await h.run(h.request(root, map_all(h.registry, 'car'), freeze_test_split=False))
+    assert not any(d['test_holdout'] for d in h.items.values())
+
+
+@pytest.mark.asyncio
+async def test_an_import_with_no_test_split_freezes_nothing(tmp_path: Path, monkeypatch) -> None:
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'t': ['0 0.5 0.5 0.2 0.2']}, split='train')
+    await h.run(h.request(root, map_all(h.registry, 'car')))
+    assert not any(d['test_holdout'] for d in h.items.values())
+
+
+@pytest.mark.asyncio
 async def test_freeze_test_split_marks_holdout_and_leaves_current_untouched(
     tmp_path: Path, monkeypatch
 ) -> None:
