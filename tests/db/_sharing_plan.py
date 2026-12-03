@@ -42,6 +42,10 @@ PARTIAL_INDEXES = {
     'ix_notification_outbox_due',  # S18
     # one like per (share, photo, author); an album-level like has no photo (the interface's "one like per ...")
     'uq_share_activity_like',
+    # S19: the people search over the active rows of ``users`` (text_pattern_ops on the lower-cased name), and the
+    # forget-a-person cleanup, where most rows name nobody
+    'ix_users_active_name', 'ix_share_contributions_contributor', 'ix_album_shares_created_by',
+    'ix_share_grants_created_by', 'ix_share_links_created_by', 'ix_share_activity_author',
 }  # fmt: skip
 PLAIN_INDEXES = {
     'uq_user_groups_name', 'ix_user_groups_owner',  # S19, a name is unique per owner whatever its case
@@ -84,6 +88,8 @@ FUNCTIONS = {
     # not in the interface: the owner-active test the share branches share, the two limits a CHECK cannot
     # count (200 members, 2,000 link photos) and the cleanup that hangs on a tombstoned user (RN15 decision 2)
     'op_library_owner_active', 'op_group_member_limit', 'op_link_photo_limit', 'op_share_forget_user',
+    # S19: the definer function that reads ``ix_users_active_name`` past the leaky LIKE under the users policy
+    'op_people_by_name',
 }  # fmt: skip
 TRIGGERS = {
     ('user_group_members', 'user_group_members_limit'),

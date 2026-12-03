@@ -95,6 +95,12 @@ class User(Base):
             postgresql_where=text('oidc_issuer IS NOT NULL'),
         ),
         Index('uq_users_owner', 'is_owner', unique=True, postgresql_where=text('is_owner')),
+        # chapter 15 S19: the people search, ``lower(display_name) LIKE 'x%'`` over active people
+        Index(
+            'ix_users_active_name',
+            text('lower(display_name) text_pattern_ops'),
+            postgresql_where=text("state = 'active'"),
+        ),
         # A10: the admin list of people, newest first, keyset
         Index('ix_users_created', text('created_at DESC'), text('user_key DESC')),
         # A10 with a state filter

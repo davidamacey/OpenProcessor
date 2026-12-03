@@ -35,9 +35,10 @@ from _sharing_rows import (
     link_session,
     partner,
 )  # fmt: skip
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.dialects import postgresql
 
+from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
     people_directory,
@@ -61,7 +62,8 @@ GROUP_SIZE = 20
 GROUPS = 5_000
 _TABLES = (
     'album_shares', 'share_grants', 'share_links', 'share_link_sessions', 'partner_shares',
-    'user_groups', 'user_group_members', 'notification_prefs', 'users', 'entities',
+    'user_groups', 'user_group_members', 'notification_prefs', 'users', 'entities', 'share_activity',
+    'share_contributions',
 )  # fmt: skip
 
 
@@ -125,6 +127,11 @@ def world(pg):
             (neighbour.owner, GROUPS),
         )
         conn.execute(
+            "INSERT INTO user_groups (owner_user_key, name) SELECT user_key, 'mine' FROM users "
+            'WHERE user_key BETWEEN %s AND %s',
+            (low, low + GROUPS * 4),
+        )
+        conn.execute(
             'INSERT INTO user_group_members (group_key, user_key) SELECT g.group_key, %s + mod(g.group_key * %s + k, %s) '
             'FROM user_groups g CROSS JOIN generate_series(1, %s) k WHERE g.owner_user_key = %s',
             (low, GROUP_SIZE, USERS, GROUP_SIZE, neighbour.owner),
@@ -134,6 +141,16 @@ def world(pg):
             "SELECT s.project_id, s.share_key, %s + mod(s.share_key * 5 + k, %s), 'viewer' "
             'FROM album_shares s CROSS JOIN generate_series(1, 5) k WHERE s.project_id = %s',
             (low, USERS, neighbour.project),
+        )
+        conn.execute(
+            'INSERT INTO share_activity (project_id, share_key, kind, body) '
+            "SELECT project_id, share_key, 'comment', 'keep' FROM album_shares WHERE project_id = %s",
+            (neighbour.project,),
+        )
+        conn.execute(
+            'INSERT INTO share_contributions (share_key, photo_key, project_id) '
+            'SELECT share_key, share_key, project_id FROM album_shares WHERE project_id = %s',
+            (neighbour.project,),
         )
         conn.execute('RESET session_replication_role')
         analyse(conn, *_TABLES)
@@ -748,23 +765,23 @@ def _person_plan(world: dict[str, Any], statement: Any, actor: int) -> str:
 def test_s19_a_persons_groups_their_members_and_their_memberships_read_indexes(world) -> None:
     """The members' policy (``_OF_GROUP_OWNER``) asks ``user_groups`` for the groups of the person; at the five
     thousand groups of one neighbour this fixture holds, the planner hashes them with one sequential scan of
-    that small table, which a spread of owners (one group each, as a server has) does not do. So the scan checks
-    below name the tables this lane's statements read."""
+    that small table; the fixture also holds one group for each of twenty thousand other people (as a server
+    has), so the planner expects few groups per owner and reads an index led by the owner (``uq_user_groups_name``)."""
     owner = world['lib'].owner
     owned = _person_plan(world, user_groups.owned_groups_stmt(owner), owner)
-    assert 'ix_user_groups_owner' in owned, owned
+    assert 'uq_user_groups_name' in owned, owned
     members = _person_plan(world, user_groups.members_of_groups_stmt([1, 2, 3]), owner)
     assert 'pk_user_group_members' in members, members
     belongs = _person_plan(world, user_groups.groups_of_stmt(world['alice']), world['alice'])
     assert 'ix_user_group_members_user' in belongs, belongs
-    _no_scan(owned, 'user_groups')
+    _no_scan(owned + members, 'user_groups')
+    assert 'uq_user_groups_name' in members or 'ix_user_groups_owner' in members, members
     _no_scan(members + belongs, 'user_group_members')
 
 
 def test_s19_the_people_directory_reads_by_key_and_public_id_and_stops_at_its_limit(world) -> None:
-    """No index of the schema leads with the display name, so the search reads the active rows of ``users`` and
-    stops at its limit: it is bounded, but it is a scan, and an index on the lower-cased name (with
-    ``text_pattern_ops``, active rows only) is owed to the schema lane (the lane's report)."""
+    """The name search reads the partial prefix index of the active people (PostgreSQL 18, "Operator Classes and
+    Operator Families": a ``LIKE 'x%'`` prefix match on a non-C collation needs ``text_pattern_ops``)."""
     import uuid
 
     by_key = _system_plan(world, people_directory.people_of_stmt([world['alice'], world['friend']]))
@@ -773,11 +790,34 @@ def test_s19_the_people_directory_reads_by_key_and_public_id_and_stops_at_its_li
     assert 'users_id_key' in by_id or 'uq_users_id' in by_id, by_id
     _no_scan(by_key + by_id, 'users')
     search = _system_plan(world, people_directory.search_active_stmt('al', 20))
-    assert search.startswith('Limit'), search
+    assert 'op_people_by_name' in search, search
+    body = app_plan_with_bodies(
+        world['conn'], "SELECT op_people_by_name('al%%', 20)", {}, project=None
+    )
+    assert 'ix_users_active_name' in body, body
+    _no_scan(body, 'users')
 
 
 def test_the_statements_that_forget_a_person_are_planned_without_jit(world) -> None:
-    """Each statement names a column no index leads with (B15 owns indexes), so each reads its table once per
-    person deleted, in the daily deletion tick; ``app_explain`` fails a plan that is JIT-compiled."""
-    for statement in share_forget.clear_person_stmts(world['alice']):
-        assert _system_plan(world, statement).startswith('Update on')
+    """Each column that names a person has a partial index (``IS NOT NULL``: most rows name nobody), for the
+    updates of ``share_forget`` and the trigger's ``UPDATE share_activity``."""
+    for statement, index in zip(
+        share_forget.clear_person_stmts(world['alice']),
+        (
+            'ix_share_contributions_contributor',
+            'ix_album_shares_created_by',
+            'ix_share_grants_created_by',
+            'ix_share_links_created_by',
+        ),
+        strict=True,
+    ):
+        found = _system_plan(world, statement)
+        assert found.startswith('Update on'), found
+        assert index in found, found
+    activity = _system_plan(
+        world,
+        update(ShareActivity)
+        .where(ShareActivity.author_user_key == world['alice'])
+        .values(author_user_key=None),
+    )
+    assert 'ix_share_activity_author' in activity, activity

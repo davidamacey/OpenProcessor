@@ -7,9 +7,8 @@ address down before anything leaves the service.
 
 * The people of a set of keys, and the active people of a set of public ids: the primary key and
   ``users.id`` (unique).
-* The search by the start of a display name, active people only, newest names first, one bounded page. No index
-  of the schema leads with the name, so the statement reads the active rows of ``users`` and stops at its
-  limit; that is owed to the schema lane (see the lane's report), and its plan test says so.
+* The search by the start of a display name, active people only, by name, one bounded page: the definer function
+  ``op_people_by_name`` reads ``ix_users_active_name`` (``text_pattern_ops``, active rows only).
 """
 
 from __future__ import annotations
@@ -66,12 +65,21 @@ async def active_by_public_id(
     return {row.id: row.user_key for row in (await session.execute(stmt)).all()}
 
 
+_ESC = '/'
+
+
+def _pattern(needle: str) -> str:
+    return needle.replace(_ESC, _ESC * 2).replace('%', _ESC + '%').replace('_', _ESC + '_') + '%'
+
+
 def search_active_stmt(needle: str, limit: int) -> Select[*tuple[Any, ...]]:
+    # ``op_people_by_name`` (revision 0038) reads ``ix_users_active_name`` past row security, which keeps a
+    # ``LIKE`` off the index; the keys join back by equality
+    keys = func.op_people_by_name(func.lower(_pattern(needle)), limit).column_valued('found_key')
     return (
         select(*_COLUMNS)
-        .where(User.state == 'active', User.display_name.istartswith(needle, autoescape=True))
+        .where(User.user_key == keys)
         .order_by(func.lower(User.display_name), User.user_key)
-        .limit(limit)
     )
 
 
