@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
-from src.domain.video_codec import VideoFacts
+from src.domain.video_codec import VideoFacts, facts_of_row
 
 
 if TYPE_CHECKING:
@@ -70,20 +70,7 @@ def _candidate(row: object) -> Candidate:
     return Candidate(
         r['video_key'],
         r['image_id'],
-        VideoFacts(
-            container=r['container'],
-            codec=r['codec'],
-            codec_string=r['codec_string'],
-            audio_codec=r['audio_codec'],
-            bit_depth=r['bit_depth'],
-            transfer=r['transfer'],
-            width=r['width'],
-            height=r['height'],
-            rotation_deg=r['rotation_deg'],
-            frame_rate=r['frame_rate'],
-            size_bytes=r['size_bytes'],
-            duration_s=r['duration_s'],
-        ),
+        facts_of_row(r),
         frozenset(r['made']),
         r['has_storyboard'],
     )

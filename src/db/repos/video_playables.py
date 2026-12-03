@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.domain import job_states
-from src.domain.video_codec import VideoFacts
+from src.domain.video_codec import VideoFacts, facts_of_row
 
 
 if TYPE_CHECKING:
@@ -106,20 +106,7 @@ async def get_for_job(
     ).one_or_none()
     if row is None:
         return None
-    facts = VideoFacts(
-        container=row.container,
-        codec=row.codec,
-        codec_string=row.codec_string,
-        audio_codec=row.audio_codec,
-        bit_depth=row.bit_depth,
-        transfer=row.transfer,
-        width=row.width,
-        height=row.height,
-        rotation_deg=row.rotation_deg,
-        frame_rate=row.frame_rate,
-        size_bytes=row.size_bytes,
-        duration_s=row.duration_s,
-    )
+    facts = facts_of_row(row._mapping)
     return JobPlayable(
         row.playable_key, row.video_key, row.image_id, row.path, row.source_state, facts
     )

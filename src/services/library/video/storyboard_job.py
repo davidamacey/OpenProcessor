@@ -32,10 +32,10 @@ from src.db.repos import library_video_reads as reads
 from src.db.repos.library_videos import set_storyboard
 from src.domain import video_keys
 from src.domain.video_analysis import STORYBOARD_SHEET_COLUMNS, STORYBOARD_SHEET_ROWS
+from src.domain.video_codec import facts_of_row
 from src.services.jobs.bound import bound_job_project
 from src.services.library.job_scratch import STORE_ERRORS
 from src.services.library.video import ffmpeg, job_common
-from src.services.library.video.detail import video_facts
 from src.services.library.video.storyboard_files import Layout, layout, recorded
 
 
@@ -169,7 +169,7 @@ async def execute(
             return {'skipped': 'the library holds no such video'}
         if recorded(video['storyboard']) is not None:
             return {'skipped': 'the storyboard is already made'}
-        facts = video_facts(video)
+        facts = facts_of_row(video)
         grid = layout(facts)
         if grid is None:
             raise job_common.failure('unsupported_input')

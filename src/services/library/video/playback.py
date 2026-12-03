@@ -21,7 +21,7 @@ from src.config.storage import storage_root_paths
 from src.db.repos import library_video_reads as reads, worker_liveness
 from src.db.session import project_tx
 from src.domain import video_keys
-from src.domain.video_codec import HLS_MIME, VideoFacts, probe_specs
+from src.domain.video_codec import HLS_MIME, VideoFacts, facts_of_row, probe_specs
 from src.domain.video_playback import (
     PREFERENCE,
     Decision,
@@ -33,7 +33,6 @@ from src.domain.video_playback import (
 )
 from src.schemas.curation.library_video import PlaybackPlan, PlaybackQuery, PlaybackRequest
 from src.services.library.video import lifecycle
-from src.services.library.video.detail import video_facts
 from src.services.library.video.files import media_type_of
 from src.services.library.video.transcode import INDEX_NAME
 
@@ -82,7 +81,7 @@ async def _read(
             remux=await worker_liveness.live_consumers(session, TaskQueues.MEDIA_REMUX) > 0,
             nvenc=await worker_liveness.live_capable(session, TaskQueues.MEDIA_TRANSCODE, 'nvenc'),
         )
-    return _World(video, video_facts(video), views, workers)
+    return _World(video, facts_of_row(video), views, workers)
 
 
 def choose(

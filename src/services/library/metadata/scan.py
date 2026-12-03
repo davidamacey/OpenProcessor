@@ -37,6 +37,7 @@ from src.db.repos.library_videos import KnownVideo, NewVideo, known_videos, upse
 from src.db.session import async_session_factory
 from src.domain.gps_track import TRACKS_READER_VERSION, GpxRefusedError, parse_gpx, video_clock
 from src.domain.location_policy import apply_location_policy
+from src.domain.video_codec import facts_of_streams
 from src.domain.video_words import REFUSAL_WORDS
 from src.services.curation.bulk_ingest.folder_scan import (
     LIBRARY_MEDIA_WATERMARK_META,
@@ -166,28 +167,16 @@ def video_row(key: str, size: int, read: VideoRead, policy: str) -> NewVideo:
     """The ``library_videos`` row of a read: capture under the policy, the clock of
     :func:`~src.domain.gps_track.video_clock`, the stream facts as the player needs them."""
     clock, start = video_clock(read.capture, read.tracks)
-    streams = read.tracks.streams
-    video, audio = streams.video, streams.audio
-    duration = streams.duration_s
+    facts = facts_of_streams(read.tracks.streams, size)
+    duration = facts.duration_s
     return NewVideo(
+        **asdict(facts),
         content_key=key,
         path=key,
-        size_bytes=size,
-        duration_s=duration,
-        codec=None if video is None else video.fourcc,
-        width=streams.width,
-        height=streams.height,
         capture=asdict(apply_location_policy(clock, policy)),
         has_track=read.tracks.has_track,
         start_utc=start,
         end_utc=None if start is None or duration is None else start + timedelta(seconds=duration),
-        container=streams.container,
-        codec_string=None if video is None else video.codec_string,
-        audio_codec=None if audio is None else audio.codec_string or audio.fourcc,
-        bit_depth=None if video is None else video.bit_depth,
-        transfer=None if video is None else video.transfer,
-        frame_rate=streams.frame_rate,
-        rotation_deg=streams.rotation_deg,
         tracks_reader=TRACKS_READER_VERSION,
     )
 

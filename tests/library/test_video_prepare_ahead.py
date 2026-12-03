@@ -17,9 +17,9 @@ from src.config.advisory_locks import LIBRARY_VIDEO_PREPARE
 from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.db.repos import video_prepare_reads as reads
+from src.domain.video_codec import facts_of_row
 from src.domain.video_playback import universal_version
 from src.services.library.video import lifecycle, prepare_ahead as ahead
-from src.services.library.video.detail import video_facts
 from src.services.periodic import video_prepare
 
 
@@ -30,7 +30,7 @@ GB = 1024**3
 
 
 def facts(**over: Any) -> VideoFacts:
-    return video_facts(video_row(duration_s=60.0, **over))
+    return facts_of_row(video_row(duration_s=60.0, **over))
 
 
 H264: dict[str, Any] = {'codec': 'avc1', 'codec_string': 'avc1.640028', 'container': 'mp4'}

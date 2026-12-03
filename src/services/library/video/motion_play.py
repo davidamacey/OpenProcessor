@@ -22,7 +22,7 @@ from src.db.repos import library_photo_reads as reads, worker_liveness
 from src.db.session import project_tx
 from src.domain import video_keys
 from src.domain.gps_track import StreamFacts
-from src.domain.video_codec import VideoFacts
+from src.domain.video_codec import VideoFacts, facts_of_streams
 from src.domain.video_playback import Decision, Workers, state_note, unavailable_note
 from src.domain.video_words import MOTION_WORDS
 from src.schemas.curation.library_video import MotionPlayback, PlaybackQuery
@@ -37,25 +37,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 MOTION_ROLE: Final = 'motion'
-
-
-def stream_facts(streams: StreamFacts, size_bytes: int) -> VideoFacts:
-    """The facts the codec rules read, from what ``tracks`` read of the clip (as the scan stores them for a video)."""
-    video, audio = streams.video, streams.audio
-    return VideoFacts(
-        container=streams.container,
-        codec=None if video is None else video.fourcc,
-        codec_string=None if video is None else video.codec_string,
-        audio_codec=None if audio is None else audio.codec_string or audio.fourcc,
-        bit_depth=None if video is None else video.bit_depth,
-        transfer=None if video is None else video.transfer,
-        width=streams.width,
-        height=streams.height,
-        rotation_deg=streams.rotation_deg,
-        frame_rate=streams.frame_rate,
-        size_bytes=size_bytes,
-        duration_s=streams.duration_s,
-    )
 
 
 def _none(image_id: str, facts: VideoFacts, note: str) -> MotionPlayback:
@@ -143,14 +124,14 @@ async def plan(
     answer = await get_photo_path_client().tracks(key, size)
     views = dict.fromkeys(video_keys.PREPARED_MODES, lifecycle.PlayableView('none'))
     if isinstance(answer, PhotoPathError):
-        empty = stream_facts(StreamFacts(None, None, None, None, None, None, None, None), size)
+        empty = facts_of_streams(StreamFacts(None, None, None, None, None, None, None, None), size)
         if answer.kind != 'not_found':
             return _none(image_id, empty, MOTION_WORDS['unreadable'])
         decision = playback.choose(empty, False, query.supported, query.failed, workers, views)
         return plan_of(decision, empty, image_id, key)
-    facts = stream_facts(answer.streams, size)
+    facts = facts_of_streams(answer.streams, size)
     decision = playback.choose(facts, True, query.supported, query.failed, workers, views)
     return plan_of(decision, facts, image_id, key)
 
 
-__all__ = ['plan', 'plan_of', 'stream_facts']
+__all__ = ['plan', 'plan_of']
