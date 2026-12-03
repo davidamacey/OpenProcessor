@@ -708,8 +708,10 @@ ENV RUSTUP_TOOLCHAIN=1.100.0
 
 WORKDIR /repo
 COPY native /repo/native
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/repo/native/target \
+# Registry cache only: crates are content-addressed, so sharing=locked is safe. No target-dir cache: cargo
+# rebuilds by file mtime and COPY keeps the checkout's mtimes, so a target dir shared by branches reused
+# newer artifacts in an older checkout (unresolved import op_media::motion_photo).
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked --manifest-path native/Cargo.toml -p op_print \
     && install -D -m 0755 native/target/release/op-print /out/usr/local/bin/op-print \
     && install -D -m 0644 -t /out/usr/local/share/op-print/fonts native/op_print/assets/fonts/*.ttf native/op_print/assets/fonts/OFL.txt \

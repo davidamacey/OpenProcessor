@@ -1076,3 +1076,32 @@ def test_every_stage_that_copies_src_config_or_domain_copies_the_accepted_format
         if not sources & {'examples/', 'examples/formats/'}:
             missing.append(name)
     assert not missing, f'stages import src but do not copy examples/formats/: {missing}'
+
+
+def _cargo_build_runs() -> list[tuple[str, str]]:
+    return [
+        (rel, rest)
+        for rel in _dockerfiles()
+        for kind, rest in _instructions(rel)
+        if kind == 'RUN' and 'cargo build' in rest
+    ]
+
+
+def test_a_cargo_build_never_mounts_a_shared_target_cache() -> None:
+    # cargo rebuilds by file mtime (cargo fingerprint docs); a COPY keeps the checkout's mtimes, so
+    # a target dir shared across branches let an older checkout reuse newer artifacts and fail.
+    runs = _cargo_build_runs()
+    assert runs, 'no cargo build found: the check would pass vacuously'
+    bad = [rel for rel, rest in runs if 'native/target' in rest.split('cargo build')[0]]
+    assert not bad, f'cache-mounted cargo target dir in {bad}'
+
+
+def test_a_cargo_build_mounts_the_registry_cache_locked() -> None:
+    bad = [
+        rel
+        for rel, rest in _cargo_build_runs()
+        if not re.search(
+            r'--mount=type=cache,target=/usr/local/cargo/registry,sharing=locked(\s|$)', rest
+        )
+    ]
+    assert not bad, f'registry cache mount without sharing=locked in {bad}'

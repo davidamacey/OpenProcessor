@@ -93,8 +93,10 @@ COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 COPY --from=contracts_json frame_engine_v1.json /repo/contracts/json/frame_engine_v1.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/repo/native/target \
+# Registry cache only: crates are content-addressed, so sharing=locked is safe. No target-dir cache: cargo
+# rebuilds by file mtime and COPY keeps the checkout's mtimes, so a target dir shared by branches reused
+# newer artifacts in an older checkout (unresolved import op_media::motion_photo).
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked --manifest-path native/Cargo.toml -p frame_engine \
     && install -D native/target/release/op-frame-engine /out/op-frame-engine
 
