@@ -293,6 +293,7 @@ final class AppModel {
     case .refused(_, _, let message): return message
     case .server(let status): return String(localized: "The server failed (\(status)). Try again.")
     case .cancelled: return String(localized: "Cancelled.")
+    case .gone: return String(localized: "This photo is no longer in your library.")
     case .failed(let message): return message
     }
   }
