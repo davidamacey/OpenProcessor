@@ -6,15 +6,20 @@ under ``artifacts_local/research_runs/RV6/``) against set V's judged people trut
 Definitions fixed at registration (never changed after a score is seen):
 
 * A *judged face box* is a DV14c proposal (SCRFD, path F, FP16, score at least 0.5, every judged frame of a set V
-  clip with judged people) that the DV14c judges gave one of that frame's judged letters. A box the judges called
-  ``none`` is a non-person and is a false positive when an arm reports it.
+  clip) that the judges gave an identity of their own naming (``P1``, ``P2``, ... , consistent within the clip; the
+  names mean nothing across clips, so every identity measure here is permutation-invariant). Only proposals of at
+  least ``MIN_FACE_PX`` (the product's minimum face size) are scored. A box the judges called ``not_face`` is a
+  false positive when an arm reports it. A box under ``MIN_FACE_PX`` or called ``too_small_or_blurred`` is an
+  *ignore region*: an arm box that overlaps one and no judged face is neither right nor wrong and leaves the
+  hypotheses (the usual MOT practice for distractors). The shares of each class above and below the minimum are
+  reported with the arm.
 * An arm's *face boxes* at a judged frame are the faces of the dump frame nearest that time. Their track is the face's
   own track (path F) or its parent person's track (path P).
-* A hypothesis box *takes the letter* of the judged face box it overlaps with IoU of at least 0.5 (best overlap);
-  with none it is *unlettered* and stays out of purity.
-* Purity: over all tracks, the lettered boxes that carry their track's majority letter, divided by all lettered
+* A hypothesis box *takes the identity* of the judged face box it overlaps with IoU of at least 0.5 (best overlap);
+  with none it is *unlabelled* and stays out of purity.
+* Purity: over all tracks, the labelled boxes that carry their track's majority identity, divided by all labelled
   boxes; the minimum over tracks is reported too.
-* An *appearance* is a judged letter's span of a clip (``people_spans``) that holds at least one judged face box.
+* An *appearance* is a judged identity's span of a clip that holds at least one judged face box.
   It is *covered* when at least half of its judged frames with a judged face box have an arm box with IoU of at least
   0.5 to it. Tracks per appearance: the distinct arm tracks among the boxes covering it, averaged over covered
   appearances.
@@ -49,7 +54,7 @@ from scripts.research.judge_stats import wilson_interval
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Hashable, Iterable, Mapping, Sequence
 
     import motmetrics as mm
 
@@ -70,6 +75,12 @@ BARS: Final = {
     'proposal_score_min': 0.5,
 }
 COVER_SHARE_MIN: Final = 0.5
+# the product's minimum face size: the short side of the box in decoded-frame pixels
+MIN_FACE_PX: Final = 40.0
+TRUTH_SCHEMA: Final = 2
+NOT_FACE: Final = 'not_face'
+TOO_SMALL: Final = 'too_small_or_blurred'
+CLASSES: Final = ('identity', NOT_FACE, TOO_SMALL)
 FACE_CLASS: Final = (
     80  # the spike's face parser writes this class id (bundle src/op_yolo26_parser.cpp)
 )
@@ -115,40 +126,43 @@ def iou_distance(gt: Sequence[Box], hyp: Sequence[Box]) -> list[list[float]]:
 
 @dataclass(frozen=True)
 class PurityResult:
-    """Track purity over lettered boxes: overall share, worst track, and how many tracks hold two letters."""
+    """Track purity over labelled boxes: overall share, worst track, and how many tracks hold two identities."""
 
     overall: float
     minimum: float
-    n_lettered: int
+    n_labelled: int
     n_tracks: int
     impure_tracks: int
 
 
-def track_purity(boxes: Iterable[tuple[int, str | None]]) -> PurityResult:
-    """Purity of ``(track, letter)`` boxes; a box without a letter stays out. 1.0 when nothing is lettered."""
-    by_track: dict[int, Counter[str]] = defaultdict(Counter)
-    for track, letter in boxes:
-        if letter is not None:
-            by_track[track][letter] += 1
-    lettered = sum(sum(c.values()) for c in by_track.values())
-    if not lettered:
+def track_purity(boxes: Iterable[tuple[Hashable, str | None]]) -> PurityResult:
+    """Purity of ``(track, identity)`` boxes; a box without an identity stays out. 1.0 when nothing is labelled.
+
+    A track number is only unique within one clip, so callers key a track by ``(clip, track)``.
+    """
+    by_track: dict[Hashable, Counter[str]] = defaultdict(Counter)
+    for track, identity in boxes:
+        if identity is not None:
+            by_track[track][identity] += 1
+    labelled = sum(sum(c.values()) for c in by_track.values())
+    if not labelled:
         return PurityResult(1.0, 1.0, 0, 0, 0)
     majority = sum(max(c.values()) for c in by_track.values())
     worst = min(max(c.values()) / sum(c.values()) for c in by_track.values())
     impure = sum(1 for c in by_track.values() if len(c) > 1)
-    return PurityResult(majority / lettered, worst, lettered, len(by_track), impure)
+    return PurityResult(majority / labelled, worst, labelled, len(by_track), impure)
 
 
-def take_letters(hyps: Mapping[int, Box], judged: Mapping[str, Box]) -> dict[int, str | None]:
-    """Each hypothesis (keyed by its track) takes the letter of the judged face it overlaps best, IoU 0.5 or more."""
+def take_identities(hyps: Mapping[int, Box], judged: Mapping[str, Box]) -> dict[int, str | None]:
+    """Each hypothesis (keyed by its track) takes the identity of the judged face it overlaps best, IoU 0.5 or more."""
     out: dict[int, str | None] = {}
     for track, box in hyps.items():
-        best, letter = 0.0, None
+        best, identity = 0.0, None
         for name, jbox in judged.items():
             v = iou(box, jbox)
             if v >= BARS['iou_min'] and v > best:
-                best, letter = v, name
-        out[track] = letter
+                best, identity = v, name
+        out[track] = identity
     return out
 
 
@@ -169,7 +183,7 @@ class AppearanceStats:
 def appearance_stats(
     frames_by_appearance: Mapping[tuple[str, str], Sequence[int | None]],
 ) -> AppearanceStats:
-    """Per appearance ``(clip, letter)``: the arm's track at each judged face frame, ``None`` where it has no box."""
+    """Per appearance ``(clip, identity)``: the arm's track at each judged face frame, ``None`` where it has no box."""
     covered_tracks: list[int] = []
     for tracks in frames_by_appearance.values():
         hit = [t for t in tracks if t is not None]
@@ -189,12 +203,13 @@ def appearance_stats(
 
 @dataclass(frozen=True)
 class JudgedFrame:
-    """One judged moment of a clip: the judged faces by letter and the arm's face boxes by track."""
+    """One judged moment of a clip: the judged faces by identity, the arm's face boxes by track and the ignore regions."""
 
     clip: str
     t_s: float
     truth: dict[str, Box] = field(default_factory=dict)
     hyps: dict[int, Box] = field(default_factory=dict)
+    ignore: tuple[Box, ...] = ()
 
 
 def accumulate_clip(frames: Sequence[JudgedFrame]) -> mm.MOTAccumulator:
@@ -202,13 +217,16 @@ def accumulate_clip(frames: Sequence[JudgedFrame]) -> mm.MOTAccumulator:
     import motmetrics as mm
 
     acc = mm.MOTAccumulator(auto_id=True)
+    # an identity keeps one object id for the whole clip; the id is its rank among the clip's names, so any
+    # renaming of the judges' P-numbers gives the same scores
+    object_id = {name: i for i, name in enumerate(sorted({n for f in frames for n in f.truth}))}
     for f in frames:
-        letters = sorted(f.truth)
+        names = sorted(f.truth)
         tracks = sorted(f.hyps)
         acc.update(
-            [letters.index(x) for x in letters],
+            [object_id[x] for x in names],
             tracks,
-            iou_distance([f.truth[x] for x in letters], [f.hyps[t] for t in tracks]),
+            iou_distance([f.truth[x] for x in names], [f.hyps[t] for t in tracks]),
         )
     return acc
 
@@ -270,7 +288,7 @@ def rank_key(arm: Mapping[str, Any]) -> tuple[int, float, float]:
 def load_dump(path: Path) -> dict[int, list[dict[str, Any]]]:
     """Frames of a spike dump by source index, sorted by pts."""
     out: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    with path.open() as fh:
+    with open_text(path) as fh:
         for line in fh:
             row = json.loads(line)
             out[int(row['s'])].append(row)
@@ -327,32 +345,96 @@ def read_result(path: Path) -> tuple[dict[int, str], dict[str, Any]]:
     return clips, run
 
 
-def read_letters(path: Path) -> dict[str, dict[float, dict[str, Box]]]:
-    """DV14c judge output: ``{clip: {judged t_s: {letter: box}}}`` of the faces that got a letter.
+@dataclass(frozen=True)
+class JudgedTruth:
+    """The DV14c round 2 truth: scored identity boxes and ignore regions by clip and moment, and the class shares."""
 
-    One letter names one face per frame; when a letter is on two boxes the larger box stays.
-    """
-    out: dict[str, dict[float, dict[str, Box]]] = defaultdict(lambda: defaultdict(dict))
-    for row in json.loads(path.read_text())['faces']:
-        out[row['clip']][float(row['t_s'])]  # a judged moment with only 'none' crops stays listed
-        if row['letter'] == 'none':
-            continue
-        box = tuple(row['box'])
-        slot = out[row['clip']][float(row['t_s'])]
-        old = slot.get(row['letter'])
-        if old is None or _area(box) > _area(old):
-            slot[row['letter']] = box
+    identities: dict[str, dict[float, dict[str, Box]]]
+    ignore: dict[str, dict[float, list[Box]]]
+    classes: dict[str, Any]
+
+
+def _class_of(label: str) -> str:
+    return 'identity' if label not in (NOT_FACE, TOO_SMALL) else label
+
+
+def class_shares(sizes_labels: Iterable[tuple[float, str]], min_px: float) -> dict[str, Any]:
+    """Per class: crops at ``min_px`` or more, crops below, and the share of each size group the class makes."""
+    rows = list(sizes_labels)
+    big = [lab for size, lab in rows if size >= min_px]
+    small = [lab for size, lab in rows if size < min_px]
+    out: dict[str, Any] = {
+        'min_face_px': min_px,
+        'crops': len(rows),
+        'ge_min': len(big),
+        'lt_min': len(small),
+    }
+    for name in CLASSES:
+        nb = sum(_class_of(lab) == name for lab in big)
+        ns = sum(_class_of(lab) == name for lab in small)
+        out[name] = {
+            'ge_min': nb, 'lt_min': ns,
+            'share_of_ge_min': nb / len(big) if big else 0.0, 'share_of_lt_min': ns / len(small) if small else 0.0,
+        }  # fmt: skip
     return out
+
+
+def read_truth(path: Path, min_px: float = MIN_FACE_PX) -> JudgedTruth:
+    """DV14c round 2 ``truth.json``: each crop has a ``label`` (``P<n>``, ``not_face``, ``too_small_or_blurred``) and
+    a ``size_px``. A crop of ``min_px`` or more with an identity is a judged face; one identity names one face per
+    frame, and when it is on two boxes the larger box stays. Every other crop of ``min_px`` or more with a
+    ``not_face`` label is simply absent from the truth (an arm box there is a false positive); a crop under
+    ``min_px`` or called ``too_small_or_blurred`` is an ignore region.
+    """
+    doc = json.loads(path.read_text())
+    if doc.get('schema') != TRUTH_SCHEMA:
+        raise ValueError(
+            f'{path}: truth schema {doc.get("schema")!r}, this scorer reads {TRUTH_SCHEMA}'
+        )
+    identities: dict[str, dict[float, dict[str, Box]]] = defaultdict(lambda: defaultdict(dict))
+    ignore: dict[str, dict[float, list[Box]]] = defaultdict(lambda: defaultdict(list))
+    for row in doc['faces']:
+        clip, t = row['clip'], float(row['t_s'])
+        identities[clip][t]  # a judged moment with only unscored crops stays listed
+        label = row['label']
+        if label == NOT_FACE and row['size_px'] >= min_px:
+            continue
+        x1, y1, x2, y2 = row['box']
+        box: Box = (x1, y1, x2, y2)
+        if row['size_px'] < min_px or label == TOO_SMALL:
+            ignore[clip][t].append(box)
+            continue
+        slot = identities[clip][t]
+        old = slot.get(label)
+        if old is None or _area(box) > _area(old):
+            slot[label] = box
+    classes = class_shares(((r['size_px'], r['label']) for r in doc['faces']), min_px)
+    return JudgedTruth(identities, ignore, classes)
 
 
 def _area(b: Box) -> float:
     return (b[2] - b[0]) * (b[3] - b[1])
 
 
+def drop_ignored(
+    hyps: Mapping[int, Box], truth: Mapping[str, Box], ignore: Sequence[Box]
+) -> dict[int, Box]:
+    """Arm boxes without the ones that overlap an ignore region at IoU 0.5 or more and match no judged face."""
+    return {
+        track: box
+        for track, box in hyps.items()
+        if not (
+            any(iou(box, r) >= BARS['iou_min'] for r in ignore)
+            and not any(iou(box, g) >= BARS['iou_min'] for g in truth.values())
+        )
+    }
+
+
 def judged_frames_of_clip(
     clip: str,
     truth: Mapping[str, Any],
-    letters: Mapping[float, Mapping[str, Box]],
+    identities: Mapping[float, Mapping[str, Box]],
+    ignore: Mapping[float, Sequence[Box]],
     frames: Sequence[Mapping[str, Any]],
     path: str,
 ) -> list[JudgedFrame]:
@@ -361,9 +443,10 @@ def judged_frames_of_clip(
     for jf in truth['frames']:
         t = float(jf['t_s'])
         frame = nearest_frame(frames, t)
-        out.append(
-            JudgedFrame(clip, t, dict(letters.get(t, {})), face_boxes(frame, path) if frame else {})
-        )
+        judged = dict(identities.get(t, {}))
+        regions = tuple(ignore.get(t, ()))
+        hyps = drop_ignored(face_boxes(frame, path), judged, regions) if frame else {}
+        out.append(JudgedFrame(clip, t, judged, hyps, regions))
     return out
 
 
@@ -378,6 +461,8 @@ class ArmScore:
     missing_frames: int
     cost_per_s: float
     run: dict[str, Any]
+    classes: dict[str, Any]
+    ignore_regions: int
 
     def as_json(self) -> dict[str, Any]:
         lo, hi = wilson_interval(*self.face_recall)
@@ -385,7 +470,7 @@ class ArmScore:
             'tracker': self.run.get('tracker'), 'face_path': self.run.get('face_path'),
             'interval': self.run.get('interval'), 'detector_precision': self.run.get('precision'),
             **self.identity,
-            'purity': self.purity.overall, 'purity_min': self.purity.minimum, 'purity_n': self.purity.n_lettered,
+            'purity': self.purity.overall, 'purity_min': self.purity.minimum, 'purity_n': self.purity.n_labelled,
             'impure_tracks': self.purity.impure_tracks, 'tracks': self.purity.n_tracks,
             'coverage': self.appearances.coverage, 'appearances': self.appearances.n_appearances,
             'covered': self.appearances.n_covered, 'tracks_per_appearance': self.appearances.tracks_mean,
@@ -393,6 +478,7 @@ class ArmScore:
             'face_recall': self.face_recall[0] / self.face_recall[1] if self.face_recall[1] else 0.0,
             'face_recall_n': self.face_recall[1], 'face_recall_ci95': [lo, hi],
             'missing_frames': self.missing_frames, 'cost_per_s': self.cost_per_s,
+            'truth_classes': self.classes, 'ignore_regions': self.ignore_regions,
             'keeps_bars': arm_keeps_bars(
                 self.purity.overall, self.appearances.coverage, self.appearances.tracks_mean
             ),
@@ -423,34 +509,46 @@ def cost_per_media_second(
     return cost / media
 
 
-def score_arm(dump: Path, result: Path, letters_path: Path, truth_dir: Path) -> ArmScore:
-    """Score one arm's dump against the judged truth and the DV14c letters."""
+def score_arm(
+    dump: Path, result: Path, truth_path: Path, truth_dir: Path, min_px: float = MIN_FACE_PX
+) -> ArmScore:
+    """Score one arm's dump against the judged moments and the DV14c round 2 identities."""
     clips, run = read_result(result)
     path = str(run['face_path'])
     by_source = load_dump(dump)
-    letters = read_letters(letters_path)
+    truth_ids = read_truth(truth_path, min_px)
     accs: list[mm.MOTAccumulator] = []
-    purity_boxes: list[tuple[int, str | None]] = []
+    purity_boxes: list[tuple[tuple[str, int], str | None]] = []
     appearances: dict[tuple[str, str], list[int | None]] = defaultdict(list)
     matched = total = missing = 0
     for index, clip in sorted(clips.items()):
         truth = json.loads((truth_dir / f'{clip}.json').read_text())
         frames = by_source.get(index, [])
-        jframes = judged_frames_of_clip(clip, truth, letters.get(clip, {}), frames, path)
+        jframes = judged_frames_of_clip(
+            clip,
+            truth,
+            truth_ids.identities.get(clip, {}),
+            truth_ids.ignore.get(clip, {}),
+            frames,
+            path,
+        )
         missing += sum(1 for f in jframes if nearest_frame(frames, f.t_s) is None)
         accs.append(accumulate_clip(jframes))
         for f in jframes:
-            taken = take_letters(f.hyps, f.truth)
-            purity_boxes += [(track, letter) for track, letter in taken.items()]
+            taken = take_identities(f.hyps, f.truth)
+            purity_boxes += [((clip, track), identity) for track, identity in taken.items()]
             for name, jbox in f.truth.items():
                 total += 1
                 best = max(((iou(jbox, b), t) for t, b in f.hyps.items()), default=(0.0, None))
                 hit = best[1] if best[0] >= BARS['iou_min'] else None
                 matched += hit is not None
                 appearances[(clip, name)].append(hit)
+    regions = sum(
+        len(boxes) for per_clip in truth_ids.ignore.values() for boxes in per_clip.values()
+    )
     return ArmScore(
         identity_scores(accs), track_purity(purity_boxes), appearance_stats(appearances), (matched, total), missing,
-        cost_per_media_second(by_source, run), run,
+        cost_per_media_second(by_source, run), run, truth_ids.classes, regions,
     )  # fmt: skip
 
 
@@ -494,7 +592,13 @@ def coco_recall(dump: Path, result: Path, annotations: Path, labels: Path) -> di
 
 
 def _cmd_score(args: argparse.Namespace) -> int:
-    arm = score_arm(Path(args.dump), Path(args.result), Path(args.letters), Path(args.truth_dir))
+    arm = score_arm(
+        Path(args.dump),
+        Path(args.result),
+        Path(args.identities),
+        Path(args.truth_dir),
+        args.min_face_px,
+    )
     Path(args.out).write_text(json.dumps(arm.as_json(), indent=1) + '\n')
     return 0
 
@@ -532,9 +636,12 @@ def _cmd_decide(args: argparse.Namespace) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = parser.add_subparsers(dest='cmd', required=True)
-    s = sub.add_parser('score', help='score one arm against the judged truth and the DV14c letters')
-    for name in ('dump', 'result', 'letters', 'truth-dir', 'out'):
+    s = sub.add_parser(
+        'score', help='score one arm against the judged moments and the DV14c round 2 identities'
+    )
+    for name in ('dump', 'result', 'identities', 'truth-dir', 'out'):
         s.add_argument(f'--{name}', required=True)
+    s.add_argument('--min-face-px', type=float, default=MIN_FACE_PX)
     s.set_defaults(func=_cmd_score)
     c = sub.add_parser('coco', help='object recall of a one-frame-per-photo COCO dump')
     for name in ('dump', 'result', 'annotations', 'labels', 'out'):

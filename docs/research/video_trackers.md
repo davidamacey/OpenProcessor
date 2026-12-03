@@ -6,7 +6,7 @@ Registered 2 December 2026 on branch `lane/c14-rv6` (base `ac852e046`), before a
 Decision and each arm's pass or fail against the bars. Per-arm numbers stay in the private bundle (coordinator ruling,
 2 December). Public data only: video set V (`scripts/datasets/manifests/video_set_v.json`) and COCO 2017 val.
 
-Decision: pending (the run has not been scored).
+Decision: pending (stage A scored, owner asked; see Results).
 
 ## Question
 
@@ -30,10 +30,15 @@ best arms of A at intervals 0, 1, 2 and 4; C is INT8 against FP16 on B's best ar
 - Video set V, the 91 clips with judged people (`people_spans` not empty; all have a 30 fps phone H.264 derivation, two
   also a 60 fps one), 2,598 judged frames (one every 2 s), 1,694 of them with at least one judged person letter, 511
   judged person letters. The four film subjects (long films, truth in several chunks) are not in this run.
-- Face boxes with letters (DV14c): SCRFD faces of path F, FP16, interval 0, score at least 0.5 (the face graph applies the photo engine's face threshold itself, so no arm sees a box below it), at every judged frame of
-  those clips, each as a saved crop; two Haiku judges give each crop one of the frame's judged letters or `none`, Sonnet
-  adjudicates disagreements (the set V truth method). A judged letter with no proposed box is a miss charged to every
-  arm alike and reported as the recall floor.
+- Face boxes with identities (DV14c, round 2): SCRFD faces of path F, FP16, interval 0, score at least 0.5 (the face graph applies the photo engine's face threshold itself, so no arm sees a box below it), at every judged frame of
+  those clips, each as a saved crop with its size. Two judges per clip give every crop an identity of their own naming
+  (`P1`, `P2`, ..., consistent within the clip), `not_face` or `too_small_or_blurred`; the identities of the second judge
+  are renamed onto the first by best one-to-one agreement per clip and a Sonnet adjudicator settles the crops they still
+  label differently. Identity truth is defined up to a renaming, so every identity measure is permutation-invariant.
+  Only crops of at least 40 px (short side, the product's minimum face size) are scored; smaller crops and
+  `too_small_or_blurred` ones are ignore regions (an arm box on one is neither a hit nor a false positive), and the
+  share of each class above and below 40 px is reported with every arm. A judged identity with no proposed box is a
+  miss charged to every arm alike and reported as the recall floor.
 - COCO 2017 val (public, 5,000 photos, `instances_val2017.json`) for the object detector's recall, FP16 against INT8;
   photos that the INT8 calibration used are left out.
 
@@ -41,8 +46,8 @@ best arms of A at intervals 0, 1, 2 and 4; C is INT8 against FP16 on B's best ar
 
 CLEAR MOT (Bernardin and Stiefelhagen 2008) and identity measures (Ristani et al. 2016) through `motmetrics` 1.4.0 on
 the judged frames: IDF1, IDP, IDR, MOTA and ID switches. Distance is 1 - IoU, NaN below IoU 0.5; `update()` runs on
-every judged frame, those without truth or hypotheses included. Face tracks: purity (the share of a track's lettered
-boxes carrying the track's majority letter, overall and the minimum over tracks), judged appearances covered (at least
+every judged frame, those without truth or hypotheses included. Face tracks: purity (the share of a track's labelled
+boxes carrying the track's majority identity, overall and the minimum over tracks), judged appearances covered (at least
 half of an appearance's judged frames have an arm box with IoU of at least 0.5), tracks per appearance. Object recall at
 IoU 0.5 and 100 detections per photo by `pycocotools` 2.0.11 at the deployed threshold. Rates carry a 95 percent Wilson
 interval; differences a paired bootstrap of 10,000 resamples, seed 14. Detector cost is a count (frames inferred per
@@ -69,16 +74,40 @@ The join of tracks to the same actor's stills (RV3's fourth bar) needs the photo
 | Detectors | L-VM part 1's graphs (`pytorch_models/video/manifest.json`, re-exported on 2 December so SCRFD carries the `value_info` fix): YOLO26 small and SCRFD 10G, `fp32` built as FP16 (`network-mode=2`) and the Q/DQ graph built with `network-mode=0` (TensorRT runs Q/DQ layers in INT8 by itself; the engine's own renderer does the same). Object threshold 0.25, face threshold 0.5 (applied in the graph) |
 | Face class | the spike's SCRFD parser writes class 80, so the tracker (`checkClassMatch: 1`) never mixes a face with a person |
 | Batching | one source at a time (K = 1, engine batch 4), so `interval` counts one stream's frames; `nvinfer` counts batches, and the engine's full slots approximate the same |
-| Tracker files | NVIDIA's samples from the image, unchanged (`checkClassMatch: 1` is already their value); the ReID arm replaces the sample's `tltEncodedModel`, `tltModelKey` and `modelEngineFile` with `onnxFile` (NVIDIA's ReIdentificationNet ONNX) and its own engine path, nothing else |
+| Tracker files | NVIDIA's samples from the image, unchanged (`checkClassMatch: 1` is already their value) except NvSORT's `minTrackerConfidence` (see Deviations); the ReID arm replaces the sample's `tltEncodedModel`, `tltModelKey` and `modelEngineFile` with `onnxFile` (NVIDIA's ReIdentificationNet ONNX) and its own engine path, nothing else |
 | Run | `scripts/research/video/trackers_eval.py score` per arm, `coco` for object recall, `rank`, `decide`; `.venv/bin/python -m pytest tests/research_scripts/test_trackers_eval.py` for the helpers |
 
 ## Deviations from the card, and why
 
+- DV14c round 1 gave the judges the set V letters of the frame to choose from and failed its stop rule (72 percent
+  `none`, caused by that protocol: the letters have no picture behind them and a frame cannot use more of them than set V
+  named). Round 2 replaces it with per-clip identities of the judges' own naming and a 40 px scoring floor (Data above).
 - The DV14c proposals are at score 0.5, not 0.3: the SCRFD graph applies the photo engine's face threshold itself.
 - The Q/DQ graphs build at `network-mode=0`, not 1: the engine renderer's reading of the nvinfer page (explicit quantisation needs no
   precision flag and no calibration file), and the INT8 COCO run below differs from FP16, which shows the graph is not the FP16 one.
+- NvSORT's sample file sets `minTrackerConfidence: 0.8216`; with it the tracker writes no object at all (the first NvSORT
+  runs gave zero objects on all 91 clips, exit code 0, nothing logged). One short clip, same spike, key changed only:
+  0.4 and 0.0 emit objects, 0.6 and 0.8 emit none, so the tracker confidence NvSORT carries lies between 0.4 and 0.6 and
+  the sample's value drops every target into shadow tracking, where nothing is reported. The key is listed for NvDCF only
+  in the [nvtracker page](https://docs.nvidia.com/metropolis/deepstream/dev-guide/text/DS_plugin_gst-nvtracker.html)
+  (DeepStream 9.2, "Configuration Parameters"); the IOU sample has no such key. The NvSORT arms run with it at 0.0, every
+  other key as NVIDIA's sample.
+- The first scoring pooled track numbers across clips, but the dump numbers tracks per clip (196 of 411 numbers of one
+  arm recur in several clips), so purity counted pure tracks of different clips as impure ones. Purity is now keyed by
+  clip and track number.
 - Set V's four film subjects (long, truth in several chunks) are not in the people arms; the 91 phone-class commons clips are.
 
 ## Results
 
-Pending: DV14c judging, then scoring of arms A, B and C (numbers stay private; this section will state pass or fail per bar).
+Stage A scored 3 December 2026 (numbers stay private; B and C not run yet):
+
+| Arm (face path F; P fails the coverage bar in every tracker) | Purity 0.99 | Coverage 0.90 | Tracks per appearance 2 |
+|---|---|---|---|
+| NvDCF without ReID | fail as counted, see below | pass | pass |
+| NvDCF with ReID | fail | pass | pass |
+| NvSORT (`minTrackerConfidence` 0.0) | fail as counted | fail | pass |
+| IOU | fail | fail | pass |
+
+No arm passes purity as the scorer counts it. A hand check of the 26 impure tracks of NvDCF without ReID (path F) found that
+most of the impure boxes are the judges' naming errors (the same face under two names, non-faces, blurs), not tracker
+merges, so purity on this truth is a noisy lower bound; the card sends the case to the owner. The Decision stays pending.
