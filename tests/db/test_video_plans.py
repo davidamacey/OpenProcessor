@@ -1173,8 +1173,9 @@ def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_in
 
 
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
-    """V38: the ``speech`` rows of the project after a ``caption_key`` through ``ix_video_captions_project_id``,
-    each ledger row by its primary key and each photo by ``pk_photos``."""
+    """V38: the ``speech`` rows of the project after a ``caption_key`` through the partial index
+    ``ix_video_captions_speech`` (never the subtitle rows), each ledger row by its primary key and each photo by
+    ``pk_photos``."""
     import datetime as dt
 
     from src.db.repos import video_transcripts as repo
@@ -1188,7 +1189,7 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
         'n': 200,
     }
     sql = psycopg_style(repo.TO_REFRESH_SQL)
-    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_project_id')
+    assert_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
     assert_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     plan = _analysed(conn, bound, sql)
     assert int(plan['Actual Rows']) == PAGE

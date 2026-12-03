@@ -352,6 +352,9 @@ POLICIES |= phone.POLICIES
 UNPROTECTED |= phone.UNPROTECTED
 FOREIGN_KEYS |= phone.FOREIGN_KEYS
 
+# 0042: the partial index the transcript refresh sweep reads the speech rows through
+PARTIAL_INDEXES |= {'ix_video_captions_speech'}
+
 
 @pytest.fixture(scope='module')
 def catalog(pg: PgDatabase):

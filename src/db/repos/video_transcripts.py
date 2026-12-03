@@ -11,7 +11,7 @@ Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`
   then the photo by ``pk_photos`` and the ``speech`` row by ``uq_video_captions_track``;
 - the videos to send: the newest ``2 * n`` of ``ix_library_videos_recent`` with an anti-join to ``pk_analysis_ledger``,
   then the rows waiting for the connection through ``ix_analysis_ledger_open``;
-- the transcripts to read again: ``ix_video_captions_project_id``, the ledger by ``pk_analysis_ledger``;
+- the transcripts to read again: ``ix_video_captions_speech`` (the partial index of ``speech`` rows), the ledger by ``pk_analysis_ledger``;
 - the speakers of a video: the video's ``speech`` rows by ``uq_video_captions_track``, their cues by
   ``pk_video_caption_text``;
 - the pending erasure entries of the project: ``ix_erasure_jobs_project_id``.
