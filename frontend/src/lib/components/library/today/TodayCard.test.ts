@@ -143,6 +143,27 @@ describe('TodayCard', () => {
     expect(el.querySelector('[data-testid="today-card"]')).toBeNull();
   });
 
+  it('lays the memories out by the room they have, not three to a row at tablet width', async () => {
+    getToday.mockResolvedValue(served());
+    const el = mountUi(TodayCard);
+    expect(el.querySelector('[data-testid="today-loading"]')!.className).toContain(
+      'auto-grid',
+    );
+    await settle();
+    const list = el.querySelector('[data-testid="today-memories"]')!;
+    expect(list.className).toContain('auto-grid');
+    expect(list.className).not.toContain('grid-cols-3');
+  });
+
+  it('a birthday link is a 24 px target, 44 px on touch', async () => {
+    getToday.mockResolvedValue(served());
+    const el = mountUi(TodayCard);
+    await settle();
+    const link = el.querySelector('[data-testid="today-birthdays"] a')!;
+    expect(link.className).toContain('min-h-6');
+    expect(link.className).toContain('touch:min-h-11');
+  });
+
   it('shows the failure with a retry that reads again', async () => {
     getToday.mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(served());
     const el = mountUi(TodayCard);

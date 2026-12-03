@@ -78,7 +78,7 @@
 
     <div id="today-body" class="mt-3" hidden={store.folded}>
       {#if store.status === 'loading'}
-        <div class="grid gap-4 md:grid-cols-3" data-testid="today-loading">
+        <div class="auto-grid [--grid-min:20rem]" data-testid="today-loading">
           <Skeleton block class="h-16" />
           <Skeleton block class="h-16" />
           <Skeleton block class="h-16" />
@@ -91,7 +91,7 @@
         />
       {:else if today}
         {#if today.memories.length > 0}
-          <ul class="grid gap-3 md:grid-cols-3" data-testid="today-memories">
+          <ul class="auto-grid [--grid-min:20rem]" data-testid="today-memories">
             {#each today.memories as item (item.memory.memory_id)}
               <li class="min-w-0">
                 <TodayMemory {item} onopen={(id) => void store.opened(id)} />
@@ -127,7 +127,7 @@
               <li class="flex items-center gap-2 text-body text-fg-1">
                 <Icon name="person" size={14} class="text-fg-3" />
                 <a
-                  class="underline"
+                  class="inline-flex min-h-6 touch:min-h-11 items-center underline"
                   href={resolve(
                     libraryHref(
                       `/library/people/${encodeURIComponent(b.person_id)}`,
