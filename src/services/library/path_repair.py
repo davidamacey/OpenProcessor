@@ -28,6 +28,7 @@ from src.clients.photo_path_keys import key_path
 from src.config import get_curation_config
 from src.db.repos import path_repair as repo
 from src.domain.storage_keys import PROJECT_STATE_ROOT_NAME, is_quarantinable
+from src.domain.wire_ids import to_wire
 from src.services.curation.bulk_ingest.limits import loopback_url
 from src.services.curation.bulk_ingest.sender import BatchRequestError, url_sender
 from src.services.erasure.files import SOURCE
@@ -70,6 +71,8 @@ class Member:
     photo_key: int
     created_at: dt.datetime
     human_claims: int
+    image_id: str
+    """The wire ``image_id``: the only name of the photo a person reads."""
 
 
 @dataclass(frozen=True)
@@ -110,8 +113,8 @@ def _groups(found: Sequence[repo.SamePathGroup], facts: dict[int, repo.PhotoFact
         if not is_quarantinable(g.storage_key):
             continue
         members = tuple(
-            Member(key, created, facts.get(key, no_facts).human_claims)
-            for key, created in zip(g.photo_keys, g.created_at, strict=True)
+            Member(key, created, facts.get(key, no_facts).human_claims, to_wire(image_id))
+            for key, created, image_id in zip(g.photo_keys, g.created_at, g.image_ids, strict=True)
         )
         out.append(
             Group(

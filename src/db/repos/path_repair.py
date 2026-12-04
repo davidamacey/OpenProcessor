@@ -33,7 +33,8 @@ if TYPE_CHECKING:
 
 GROUPS_SQL = text(
     'SELECT storage_key, array_agg(photo_key ORDER BY created_at, photo_key) AS photo_keys, '
-    'array_agg(created_at ORDER BY created_at, photo_key) AS created '
+    'array_agg(created_at ORDER BY created_at, photo_key) AS created, '
+    'array_agg(image_id ORDER BY created_at, photo_key) AS image_ids '
     'FROM photos '
     "WHERE project_id = :project AND source_state = 'present' AND media_kind = 'photo' "
     'AND storage_key > :after AND starts_with(storage_key, :source) '
@@ -60,6 +61,8 @@ class SamePathGroup:
     storage_key: str
     photo_keys: tuple[int, ...]
     created_at: tuple[dt.datetime, ...]
+    image_ids: tuple[uuid.UUID, ...]
+    """The photos' ``image_id``, in the order of ``photo_keys``: what a person reads instead of the integer key."""
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,10 @@ async def same_path_groups_page(
             'n': limit,
         },
     )
-    return [SamePathGroup(r.storage_key, tuple(r.photo_keys), tuple(r.created)) for r in rows]
+    return [
+        SamePathGroup(r.storage_key, tuple(r.photo_keys), tuple(r.created), tuple(r.image_ids))
+        for r in rows
+    ]
 
 
 async def photo_facts(

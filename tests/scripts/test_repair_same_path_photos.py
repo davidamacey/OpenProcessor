@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -24,10 +25,15 @@ from src.services.library import path_repair as pr
 
 PROJECT = uuid.UUID(int=3)
 T0 = dt.datetime(2026, 1, 2, 3, 4, tzinfo=dt.UTC)
+KEPT_ID = 'a' * 32
+DROPPED_ID = 'b' * 32
 
 
 def _plan(action: pr.Action, key: str = 'source/lib/a.jpg') -> pr.GroupPlan:
-    members = (pr.Member(10, T0, 0), pr.Member(11, T0 + dt.timedelta(days=1), 2))
+    members = (
+        pr.Member(10, T0, 0, KEPT_ID),
+        pr.Member(11, T0 + dt.timedelta(days=1), 2, DROPPED_ID),
+    )
     return pr.GroupPlan(pr.Group(key, members, False), action, 10, (11,))
 
 
@@ -81,8 +87,10 @@ async def test_a_dry_run_lists_each_group_and_what_apply_would_do_and_starts_not
     out = capsys.readouterr().out
     assert world['started'] == []
     assert 'source/lib/a.jpg' in out
-    assert 'would keep photo 10 and remove 11' in out
+    assert f'would keep photo {KEPT_ID} and remove {DROPPED_ID}' in out
+    assert f'photo {KEPT_ID}  stored 2026-01-02 03:04' in out
     assert 'refused: a newer photo holds your decisions' in out
+    assert not re.search(r'photo (10|11)\b', out), 'a person never reads an integer photo key'
     assert json.loads(out.splitlines()[-2]) == {
         'repair': 1,
         'combine_left_alone': 0,

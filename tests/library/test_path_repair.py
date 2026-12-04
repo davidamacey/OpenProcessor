@@ -37,9 +37,16 @@ PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
 T0 = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
+def _image_id(photo_key: int) -> str:
+    return uuid.UUID(int=photo_key).hex
+
+
 def _group(*claims: int, combined: bool = False, key: str = 'source/photos/a.jpg') -> pr.Group:
     """Present photos 10, 11, ... of one key, oldest first, with the given count of live human claims each."""
-    members = tuple(pr.Member(10 + i, T0 + dt.timedelta(days=i), n) for i, n in enumerate(claims))
+    members = tuple(
+        pr.Member(10 + i, T0 + dt.timedelta(days=i), n, _image_id(10 + i))
+        for i, n in enumerate(claims)
+    )
     return pr.Group(key, members, combined)
 
 
@@ -74,7 +81,10 @@ def test_the_claims_of_the_kept_photo_do_not_block_the_repair() -> None:
 
 def _found(key: str, *photos: int) -> repo.SamePathGroup:
     return repo.SamePathGroup(
-        key, photos, tuple(T0 + dt.timedelta(days=i) for i, _ in enumerate(photos))
+        key,
+        photos,
+        tuple(T0 + dt.timedelta(days=i) for i, _ in enumerate(photos)),
+        tuple(uuid.UUID(int=k) for k in photos),
     )
 
 
@@ -156,6 +166,20 @@ async def test_the_survey_reads_the_facts_and_leaves_out_what_is_no_watched_fold
         'combined.jpg': pr.Action.COMBINE_LEFT_ALONE,
         'claimed.jpg': pr.Action.CLAIMS_REFUSED,
     }
+
+
+@pytest.mark.asyncio
+async def test_the_survey_carries_the_wire_image_id_of_each_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Pages([_found('source/photos/a.jpg', 7, 9)], {}).install(monkeypatch)
+
+    (plan,) = await _plans()
+
+    assert [(m.photo_key, m.image_id) for m in plan.group.members] == [
+        (7, '00000000000000000000000000000007'),
+        (9, '00000000000000000000000000000009'),
+    ]
 
 
 # --- the job body -----------------------------------------------------------------------------------------------
