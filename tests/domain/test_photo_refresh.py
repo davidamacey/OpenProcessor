@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from src.domain import photo_refresh as pr
 
 
@@ -217,3 +219,10 @@ def test_the_folder_scan_queue_key_is_file_version(tmp_path: Path) -> None:
     scan_folder(queue, tmp_path, extensions=['.jpg'], full=True)  # type: ignore[arg-type]  # capture double for SourceQueue
     stat = photo.stat()
     assert [e.etag for e in queue.entries] == [pr.file_version(stat.st_mtime_ns, stat.st_size)]
+
+
+@pytest.mark.parametrize('kind', pr.PIXEL_EDGE_KINDS)
+def test_pixel_edge_kinds_are_analyser_kinds(kind: str) -> None:
+    from src.db.models.analysis import ANALYSER_KINDS
+
+    assert kind in ANALYSER_KINDS

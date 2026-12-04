@@ -383,8 +383,17 @@ async def test_original_hashes_are_locked_after_the_imohash_locks_and_before_the
     await _commit(*photos)
 
     names = [name for name, _ in record_rows.calls]
-    assert names == ['lock_imohashes', 'lock_original_hashes', 'insert_photos', 'attach']
-    imohashes, originals = record_rows.calls[0][1], record_rows.calls[1][1]
+    assert (
+        names
+        == [
+            'lock_imohashes',
+            'lock_storage_keys',  # the folder keys of the photos, between the two (one present photo per key)
+            'lock_original_hashes',
+            'insert_photos',
+            'attach',
+        ]
+    )
+    imohashes, originals = record_rows.calls[0][1], record_rows.calls[2][1]
     assert imohashes == sorted(p.ctx.imohash for p in photos)
     # only the photos inserted now: the held bytes are a duplicate and lock nothing
     assert sorted(originals) == sorted(p.ctx.content.sha256 for p in (photos[0], photos[2]))

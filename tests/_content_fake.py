@@ -48,6 +48,7 @@ class FrontCalls:
         self.captures: dict[str, CaptureMetadata | PhotoPathError] = {}
         self.calls: list[tuple[str, list[str]]] = []
         self.sized: list[list[str]] = []
+        self.forgotten: list[tuple[int, tuple[object, ...], dict[str, object]]] = []
 
     async def fingerprint(
         self, keys: Sequence[str], *, dimensions: bool = False
@@ -75,7 +76,9 @@ class FrontCalls:
         return [self.captures.get(key, unknown_capture()) for key in keys]
 
     async def forget_derived(self, project_key: int, *args: object, **kwargs: object) -> int:
-        """The erase of derived files: the offline tier holds none, so it removes nothing."""
+        """The erase of derived files: the offline tier holds none, so it removes nothing (``forgotten`` keeps
+        what was asked, in order)."""
+        self.forgotten.append((project_key, args, kwargs))
         return 0
 
 

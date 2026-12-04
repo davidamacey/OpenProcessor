@@ -10,6 +10,7 @@ reads the decision. The statements themselves are ``tests/db/test_ingest_record.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
@@ -24,7 +25,9 @@ from src.services.curation import (
     ingest_dedup,
     ingest_index,
     ingest_objects,
+    ingest_refresh,
     ingest_rerun,
+    ingest_vectors,
     object_ingest,
     upload_ingest,
 )
@@ -108,6 +111,8 @@ class Record:
     """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
     created_at: dict[str, dt.datetime] = field(default_factory=dict)
     """Wire id to when the photo was stored (set by ``insert_photos``; a test may set it)."""
+    contents: dict[str, Any] = field(default_factory=dict)
+    """Wire id to the ``PhotoContent`` a refresh wrote last."""
     versions_set: list[tuple[int, str]] = field(default_factory=list)
     """``(photo_key, version)`` written by ``set_source_versions``, in order."""
     next_key: int = 1
@@ -158,8 +163,10 @@ class Record:
 
     # -- the repositories ingest_index and ingest_dedup call --------------------------------------
 
-    async def list_spaces(self, _s: Any, _p: Any, **_kw: Any) -> list[Any]:
-        return list(self.spaces)
+    async def list_spaces(
+        self, _s: Any, _p: Any, *, target: Target | None = None, **_kw: Any
+    ) -> list[Any]:
+        return [s for s in self.spaces if target is None or s.target is target]
 
     async def missing_vector_tables(self, _s: Any, _lock: int, spaces: Iterable[Any]) -> list[str]:
         return sorted(s.space_key for s in spaces if s.space_key in self.missing_tables)
@@ -189,6 +196,9 @@ class Record:
     async def lock_imohashes(self, _s: Any, _p: Any, imohashes: Sequence[str]) -> None:
         self.calls.append(('lock_imohashes', list(imohashes)))
 
+    async def lock_storage_keys(self, _s: Any, _p: Any, keys: Sequence[str]) -> None:
+        self.calls.append(('lock_storage_keys', list(keys)))
+
     async def lock_original_hashes(self, _s: Any, _lock: int, shas: Sequence[str]) -> None:
         self.calls.append(('lock_original_hashes', list(shas)))
 
@@ -202,30 +212,91 @@ class Record:
             if row.content_sha256 in wanted
         }
 
+    def _stored(self, image_id: str) -> StoredAtKey:
+        from src.db.repos.library_files import StoredAtKey
+
+        row = self.photos[image_id]
+        return StoredAtKey(
+            self.photo_keys[image_id],
+            image_id,
+            row.content_sha256,
+            row.source_version,
+            row.source_state,
+            row.media_kind,
+            row.width,
+            row.height,
+            row.frame,
+            self.created_at.get(image_id, dt.datetime.now(dt.UTC)),
+        )
+
     async def stored_at_keys(
         self, _s: Any, _p: Any, keys: Sequence[str]
     ) -> dict[str, list[StoredAtKey]]:
         """The photos at each storage key, as the storage-key probe reads them (``photo_key`` order)."""
-        from src.db.repos.library_files import StoredAtKey
-
         found: dict[str, list[StoredAtKey]] = {}
         for image_id, row in sorted(self.photos.items(), key=lambda kv: self.photo_keys[kv[0]]):
             if row.storage_key in keys:
-                found.setdefault(row.storage_key, []).append(
-                    StoredAtKey(
-                        self.photo_keys[image_id],
-                        image_id,
-                        row.content_sha256,
-                        row.source_version,
-                        row.source_state,
-                        row.media_kind,
-                        row.width,
-                        row.height,
-                        row.frame,
-                        self.created_at.get(image_id, dt.datetime.now(dt.UTC)),
-                    )
-                )
+                found.setdefault(row.storage_key, []).append(self._stored(image_id))
         return found
+
+    # -- the repositories of a refresh (src/db/repos/photo_refresh.py) ----------------------------
+
+    async def lock_photos(self, _s: Any, keys: Iterable[int]) -> list[int]:
+        self.calls.append(('lock_photos', sorted(set(keys))))
+        return sorted(set(keys))
+
+    async def reread_for_refresh(
+        self, _s: Any, _p: Any, keys: Sequence[int]
+    ) -> dict[int, StoredAtKey]:
+        self.calls.append(('reread_for_refresh', sorted(set(keys))))
+        by_key = {key: image_id for image_id, key in self.photo_keys.items()}
+        return {k: self._stored(by_key[k]) for k in sorted(set(keys)) if k in by_key}
+
+    async def clear_refreshed(
+        self, _s: Any, _p: Any, keys: Sequence[int], kinds: Iterable[str]
+    ) -> None:
+        self.calls.append(('clear_refreshed', (sorted(set(keys)), sorted(kinds))))
+        gone = set(keys)
+        self.detections = [d for d in self.detections if d['photo_key'] not in gone]
+        self.ledger = [e for e in self.ledger if e.photo_key not in gone]
+
+    async def update_photo_contents(
+        self, _s: Any, _p: Any, rows: Sequence[tuple[int, Any]]
+    ) -> None:
+        self.calls.append(('update_photo_contents', [k for k, _ in rows]))
+        by_key = {key: image_id for image_id, key in self.photo_keys.items()}
+        for key, content in rows:
+            image_id = by_key[key]
+            self.contents[image_id] = content
+            self.photos[image_id] = dataclasses.replace(
+                self.photos[image_id],
+                imohash=content.imohash,
+                content_sha256=content.content_sha256,
+                size_bytes=content.size_bytes,
+                width=content.width,
+                height=content.height,
+                frame=content.frame,
+                decode_route=content.decode_route,
+                source_version=content.source_version,
+                source_state='present',
+            )
+
+    async def resolve_for_photos(
+        self, _s: Any, _p: Any, kinds: Sequence[str], keys: Sequence[int]
+    ) -> int:
+        self.calls.append(('resolve_for_photos', (list(kinds), sorted(keys))))
+        return 0
+
+    async def mark_checked(self, _s: Any, _p: Any, keys: Sequence[int]) -> None:
+        self.calls.append(('mark_checked', sorted(keys)))
+
+    async def forget_gaps(
+        self, _s: Any, space_ids: Sequence[uuid.UUID], keys: Sequence[int]
+    ) -> None:
+        self.calls.append(('forget_gaps', sorted(keys)))
+        for space in space_ids:
+            for key in keys:
+                self.gaps.get(space, {}).pop(key, None)
 
     async def set_source_versions(
         self, _s: Any, _p: Any, rows: Sequence[tuple[int, str]], *, only_unset: bool = False
@@ -436,24 +507,29 @@ class Record:
             object_ingest, 'known_source_identifiers', self.known_source_identifiers
         )
         for name in (
-            'list_spaces',
-            'missing_vector_tables',
             'fold_context',
             'renditions_analyser',
             'capture_analyser',
             'lock_imohashes',
+            'lock_storage_keys',
+            'stored_at_keys',
             'lock_original_hashes',
             'insert_photos',
             'attach',
-            'current_revisions',
-            'insert_vectors',
-            'item_keys_of_photos',
-            'record_gaps',
             'record_ledger',
             'enqueue_pending',
             'apublish_crops_created',
         ):
             monkeypatch.setattr(ingest_index, name, getattr(self, name))
+        for name in (
+            'list_spaces',
+            'missing_vector_tables',
+            'current_revisions',
+            'insert_vectors',
+            'item_keys_of_photos',
+            'record_gaps',
+        ):
+            monkeypatch.setattr(ingest_vectors, name, getattr(self, name))
         for name in (
             'replace_vectors',
             'delete_vectors',
@@ -462,6 +538,21 @@ class Record:
             'delete_detections',
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))
+        for name in (
+            'lock_photos',
+            'reread_for_refresh',
+            'clear_refreshed',
+            'update_photo_contents',
+            'resolve_for_photos',
+            'mark_checked',
+            'forget_gaps',
+            'list_spaces',
+            'delete_vectors',
+            'replace_vectors',
+            'record_gaps',
+            'record_ledger',
+        ):
+            monkeypatch.setattr(ingest_refresh, name, getattr(self, name))
         monkeypatch.setattr(ingest_objects, 'get_or_create_analyser', self.get_or_create_analyser)
         monkeypatch.setattr(upload_ingest, 'bound_project_id', bound)
         monkeypatch.setattr(upload_ingest, 'readd', self.readd)

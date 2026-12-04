@@ -9,7 +9,9 @@ group of photos in ONE transaction of the bound project or none of it (15a secti
 1. the analysers the rows name (each detector of a box-origin pair, the open-vocabulary run that
    found a photo's objects, the renditions table, the capture reader), before any lock; an object
    of any other origin fails its photo;
-2. the ``imohash`` locks of the new photos (rank 3), sorted;
+2. the ``imohash`` locks of the new photos (rank 3), sorted, then the locks of the folder keys they write (same rank,
+   after the ``imohash`` locks in every transaction): one present photo per folder key is kept by ingest, so a
+   new photo whose key a photo holds now fails ``changed_meanwhile`` and its retry resolves it as a refresh;
 3. a stored photo with the same SHA-256 answers ``duplicate``; an id another photo took meanwhile
    (an ``imohash`` collision stored first) fails that photo, a retry resolves it;
 4. the original-hash locks (``LIBRARY_ORIGINAL_HASH``) of the photos it inserts, then the photo rows.
@@ -17,7 +19,10 @@ group of photos in ONE transaction of the bound project or none of it (15a secti
    ``place_files``), so an erase of the same bytes may have forgotten it in between: under the lock
    each kept original is looked up in the store, and a photo whose original is gone is not stored
    (it fails, a new upload keeps it again), so no row ever names a removed original; a library's
-   new photos get their two face ledger rows ``pending`` beside them (INTERFACE section 7);
+   new photos get their two face ledger rows ``pending`` beside them (INTERFACE section 7). A folder file edited
+   in place (``ctx.refresh``) is not inserted: its photo is locked (rank 5), read again and rewritten with the new
+   content by :func:`~src.services.curation.ingest_refresh.refresh_rows`, after its derived rows are deleted, and
+   the steps below write it like a new photo (``docs/design/changed_file_same_photo_plan.md`` section 6);
 5. :func:`~src.services.record.attach.attach` (the photo locks, rank 5, then the items): the found
    objects become items with their ``detections`` rows, the ``photo_derivatives`` and
    ``photo_capture`` rows, and the fold;
@@ -36,36 +41,29 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathError
-from src.config.project_context import current_project, current_project_key
+from src.config.project_context import current_project_key
 from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger, renditions_analyser
-from src.db.repos.embedding_spaces import list_spaces
-from src.db.repos.items import item_keys_of_photos
+from src.db.repos.library_files import stored_at_keys
 from src.db.repos.photos import (
     NewPhoto,
     PhotoIdentity,
     insert_photos,
     lock_imohashes,
     lock_original_hashes,
+    lock_storage_keys,
     photo_keys_by_image_id,
     photos_by_sha256,
 )
-from src.db.repos.placements import NewMembership, insert_memberships
-from src.db.repos.reindex_reads import current_revisions
 from src.db.repos.results import ResultWrite
-from src.db.repos.state import tally_placements
-from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
 from src.db.session import async_session_factory, project_tx
 from src.domain.account_words import ACCOUNT_REFUSALS
-from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
-from src.domain.storage_keys import STORE_ROOT, original_sha
-from src.domain.tallies import Membership
+from src.domain.storage_keys import STORE_ROOT, is_quarantinable, original_sha
 from src.services.accounts import quota
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
@@ -80,6 +78,7 @@ from src.services.curation.ingest_library import (
 from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
+    ERROR_KIND_CHANGED_MEANWHILE,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_QUOTA_EXCEEDED,
     DetectorError,
@@ -98,8 +97,21 @@ from src.services.curation.ingest_objects import (
     profile_settings,
 )
 from src.services.curation.ingest_policy import select_for_embedding
+from src.services.curation.ingest_refresh import (
+    Refresh,
+    forget_old_raw_previews,
+    refresh_of,
+    refresh_rows,
+    stale_raw_previews,
+)
 from src.services.curation.ingest_region_seed import seed_region_stage
-from src.services.curation.ingest_rerun import Replaces, delete_replaced, redo_moved
+from src.services.curation.ingest_rerun import Replaces, delete_replaced
+from src.services.curation.ingest_vectors import (
+    place_created,
+    revisions_before,
+    write_spaces,
+    write_vectors,
+)
 from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
@@ -110,7 +122,6 @@ from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
-from src.services.rejections import rejection
 from src.services.source_backfill.capture import capture_analyser, capture_row
 from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
@@ -126,9 +137,9 @@ _DATABASE_DOWN = (PoolTimeoutError, OperationalError)
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.embedding_spaces import SpaceRow
     from src.db.repos.library_files import StoredAtKey
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
@@ -314,45 +325,6 @@ async def prepare_image(
     )  # fmt: skip
 
 
-def project_predates_record(slug: str) -> Exception:
-    """The refusal for a project made before the record store (it has no vector tables)."""
-    return rejection(
-        409,
-        'project_predates_record',
-        f'project {slug!r}: this project predates the record store: create a new project and '
-        'ingest again',
-    )
-
-
-@dataclass(frozen=True)
-class _Spaces:
-    item: SpaceRow
-    frame: SpaceRow | None
-    face: SpaceRow | None = None
-    """A library's face space; ``None`` for a workspace project."""
-
-
-async def _write_spaces(
-    session: AsyncSession, project: uuid.UUID, lock_key: int, *, library: bool = False
-) -> _Spaces:
-    """The primary item and frame spaces ingest writes (and a library's face space); refuses a
-    project without their tables."""
-    live = await list_spaces(session, project, live_only=True)
-    primary = {s.target: s for s in live if s.role is Role.PRIMARY}
-    item = primary.get(Target.ITEM)
-    slug = current_project().record.slug
-    if item is None:
-        raise project_predates_record(slug)
-    frame = primary.get(Target.FRAME)
-    face = primary.get(Target.FACE) if library else None
-    if library and face is None:
-        raise project_predates_record(slug)
-    wanted = [item] + [s for s in (frame, face) if s is not None]
-    if await missing_vector_tables(session, lock_key, wanted):
-        raise project_predates_record(slug)
-    return _Spaces(item, frame, face)
-
-
 def _new_photo(p: PreparedImage) -> NewPhoto | None:
     """The photo row of a new image; ``None`` when the engine's answer lacks the frame or key."""
     ctx, frame = p.ctx, p.ctx.require_frame()
@@ -385,6 +357,9 @@ class _Group:
     photo_keys: dict[int, int] = field(default_factory=dict)
     """Photo index in the group to its ``photo_key`` (a photo being stored now)."""
     inserted: set[int] = field(default_factory=set)
+    """The photos written as new photos this transaction: the inserted ones and the refreshed ones."""
+    refreshed: dict[int, Refresh] = field(default_factory=dict)
+    """Photo index in the group to the refresh applied to its stored photo (``photo_keys`` holds its key)."""
 
     def live(self) -> list[int]:
         return [i for i in range(len(self.prepared)) if i not in self.outcomes]
@@ -424,6 +399,12 @@ class PhotoStore:
     """The ``unframed`` photos of the call that are neither duplicate nor taken."""
     over_quota: set[str] = field(default_factory=set)
     """Not stored, the owner's quota has no room for the stored original (only when the caller asked)."""
+    refreshed: dict[str, int] = field(default_factory=dict)
+    """Rewritten now (a ``refreshing`` row): image id to ``photo_key``."""
+    changed: set[str] = field(default_factory=set)
+    """Not stored, a photo is present at the file's folder key now (only when the caller asked for one present photo per
+    folder key): another run stored the file between this run's read and its write, and the retry resolves it as a
+    refresh."""
 
 
 async def _originals_gone(lock_key: int, rows: Sequence[NewPhoto]) -> set[str]:
@@ -459,6 +440,27 @@ async def _over_quota(
     return {r.image_id for r, fits in zip(counted, admitted, strict=True) if not fits}
 
 
+async def _present_at_key(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[NewPhoto], folder_keys: Sequence[str]
+) -> set[str]:
+    """The image ids of the rows whose folder key already holds a present photo, or whose key an earlier row of the
+    call has: read under the key locks, so what it sees is what the insert then writes beside."""
+    present = {
+        key
+        for key, photos in (await stored_at_keys(session, project, folder_keys)).items()
+        if any(p.source_state == 'present' for p in photos)
+    }
+    changed: set[str] = set()
+    taken = set(present)
+    for row in rows:
+        if not is_quarantinable(row.storage_key):
+            continue
+        if row.storage_key in taken:
+            changed.add(row.image_id)
+        taken.add(row.storage_key)
+    return changed
+
+
 async def store_new_photos(
     session: AsyncSession,
     project: uuid.UUID,
@@ -467,6 +469,8 @@ async def store_new_photos(
     unframed: Sequence[PhotoIdentity] = (),
     *,
     owner_quota: bool = False,
+    one_per_key: bool = False,
+    refreshing: Sequence[Refresh] = (),
 ) -> PhotoStore:
     """Steps 2 to 4 of the module text: the imohash locks, the SHA-256 duplicate check, the taken-id
     check, the original-hash locks and the insert. A row whose image id an earlier row of the call
@@ -477,13 +481,33 @@ async def store_new_photos(
     ``owner_quota`` (the ingest of a batch, not a combine) admits the rows that name a stored original against
     the owner's quota in this transaction, just before the insert, and leaves the rest in ``over_quota``.
 
+    ``one_per_key`` (ingest) keeps one present photo per folder key without a unique index (plan section 8): the
+    advisory locks of the rows' folder keys are taken after the imohash locks (the same order in every transaction),
+    and under them a row whose key already holds a present photo (stored since the caller's read, or by an earlier row
+    of this call) is left out as ``changed``. Combine, which copies a folder key a target may hold, and the
+    registration of videos do not ask.
+
+    ``refreshing`` are the photos a folder file edited in place rewrites (:func:`~src.services.curation.ingest_refresh.
+    refresh_rows`): they join the imohash locks, the folder-key locks and the SHA-256 check (bytes another photo holds
+    are a ``duplicate`` of it), and are rewritten after the inserts, under the photo lock; one that is not what the
+    caller resolved is left in ``changed``.
+
     On a bound library each stored photo gets its ``face_detector`` and ``face_grouping`` ledger
     rows ``pending`` here, in the caller's transaction: this is the one product path that adds a
     photo to a library (``tests/library/test_library_photo_writers.py`` pins its callers). A video
     gets ``face_detector`` only; its ``face_grouping`` row comes when its analysis finishes."""
     every: list[PhotoIdentity] = [*rows, *unframed]
-    await lock_imohashes(session, project, sorted({r.imohash.hex() for r in every}))
-    held = await photos_by_sha256(session, project, [r.content_sha256 for r in every])
+    hashed = [*(r.content.imohash for r in refreshing), *(r.imohash for r in every)]
+    await lock_imohashes(session, project, sorted({h.hex() for h in hashed}))
+    keys = [*(r.storage_key for r in rows), *(r.storage_key for r in refreshing)]
+    folder_keys = sorted({k for k in keys if is_quarantinable(k)})
+    if one_per_key or refreshing:
+        await lock_storage_keys(session, project, folder_keys)
+    held = await photos_by_sha256(
+        session,
+        project,
+        [*(r.content.content_sha256 for r in refreshing), *(r.content_sha256 for r in every)],
+    )
     taken_ids = await photo_keys_by_image_id(
         session, project, [r.image_id for r in every if r.content_sha256 not in held]
     )
@@ -499,6 +523,15 @@ async def store_new_photos(
         elif isinstance(row, NewPhoto) and row.image_id not in seen:
             seen.add(row.image_id)
             fresh.append(row)
+    changed = await _present_at_key(session, project, fresh, folder_keys) if one_per_key else set()
+    fresh = [r for r in fresh if r.image_id not in changed]
+    rewrite: list[Refresh] = []
+    for refresh in refreshing:
+        holder = held.get(refresh.content.content_sha256)
+        if holder is not None and holder[1] != refresh.image_id:
+            duplicate[refresh.image_id] = holder[1]
+        else:
+            rewrite.append(refresh)
     await lock_original_hashes(session, lock_key, [r.content_sha256.hex() for r in fresh])
     lost = await _originals_gone(lock_key, fresh)
     fresh = [r for r in fresh if r.image_id not in lost]
@@ -509,6 +542,7 @@ async def store_new_photos(
         kinds = {r.image_id: r.media_kind for r in fresh}
         media_kinds = {key: kinds[image_id] for image_id, key in stored.items()}
         await record_ledger(session, project, await pending_face_work(session, media_kinds))
+    rewritten = await refresh_rows(session, project, lock_key, rewrite)
     raced = {r.image_id for r in fresh if r.image_id not in stored}
     return PhotoStore(
         stored=stored,
@@ -517,20 +551,50 @@ async def store_new_photos(
         raced=raced,
         lost=lost,
         over_quota=over_quota,
+        refreshed=rewritten.refreshed,
+        changed=changed | rewritten.changed,
         unframed={
             r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
         },
     )
 
 
+def _map_refreshed(group: _Group, refreshing: Mapping[int, Refresh], answer: PhotoStore) -> None:
+    """Each refreshed photo's answer from :func:`store_new_photos` mapped to its outcome: a duplicate of the photo
+    that holds the new bytes, rewritten (the group then writes it like a new photo), or changed meanwhile."""
+    for i, refresh in refreshing.items():
+        ctx = group.prepared[i].ctx
+        if refresh.image_id in answer.duplicate:
+            group.outcomes[i] = IndexOutcome(
+                result=_result(ctx, 'duplicate', image_id=answer.duplicate[refresh.image_id])
+            )
+        elif refresh.image_id in answer.refreshed:
+            group.photo_keys[i] = answer.refreshed[refresh.image_id]
+            group.inserted.add(i)
+            group.refreshed[i] = refresh
+        else:
+            msg = f'{ctx.image_path} changed meanwhile; retry'
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
+
+
 async def _insert_new(
     session: AsyncSession, project: uuid.UUID, lock_key: int, group: _Group
 ) -> None:
-    """The group's new photos through :func:`store_new_photos`, each answer mapped to its outcome."""
+    """The group's new photos and refreshed photos through :func:`store_new_photos`, each answer mapped to its
+    outcome."""
     asked: dict[int, PhotoIdentity] = {}
+    refreshing: dict[int, Refresh] = {}
     for i in (i for i in group.live() if group.prepared[i].ctx.created):
         p = group.prepared[i]
-        asked[i] = _new_photo(p) or PhotoIdentity(
+        framed = _new_photo(p)
+        if p.ctx.refresh is not None:
+            if framed is None:
+                msg = 'the engine answered no frame, decode route or key for this photo'
+                group.outcomes[i] = _failed(p.ctx, msg, ERROR_KIND_BULK_INDEX)
+            else:
+                refreshing[i] = refresh_of(framed, p.ctx.refresh)
+            continue
+        asked[i] = framed or PhotoIdentity(
             image_id=p.ctx.image_id,
             imohash=bytes.fromhex(p.ctx.content.imohash),
             content_sha256=bytes.fromhex(p.ctx.content.sha256),
@@ -542,7 +606,10 @@ async def _insert_new(
         [r for r in asked.values() if isinstance(r, NewPhoto)],
         [r for r in asked.values() if not isinstance(r, NewPhoto)],
         owner_quota=True,
+        one_per_key=True,
+        refreshing=list(refreshing.values()),
     )
+    _map_refreshed(group, refreshing, answer)
     seen: set[str] = set()
     for i, row in asked.items():
         ctx = group.prepared[i].ctx
@@ -556,6 +623,9 @@ async def _insert_new(
         elif row.image_id in answer.unframed:
             msg = 'the engine answered no frame, decode route or key for this photo'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        elif row.image_id in answer.changed:
+            msg = f'{ctx.image_path} was stored or changed meanwhile; retry'
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
         elif row.image_id in answer.raced:
             msg = f'image {row.image_id} was stored meanwhile; retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
@@ -631,122 +701,9 @@ def _replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
     return by_replaces
 
 
-async def _revisions_before(
-    session: AsyncSession, project: uuid.UUID, group: _Group
-) -> dict[int, int]:
-    """The box token of each item the group's stored photos already have, read before ``attach``:
-    what a vector computed earlier stands against."""
-    stored = [
-        group.photo_keys[i]
-        for i in group.live()
-        if i in group.photo_keys and i not in group.inserted
-    ]
-    keys = await item_keys_of_photos(session, stored)
-    return await current_revisions(session, project, Target.ITEM, keys)
-
-
-async def _write_vectors(
-    session: AsyncSession,
-    project: uuid.UUID,
-    lock_key: int,
-    spaces: _Spaces,
-    group: _Group,
-    attached: AttachOutcome,
-    before: Mapping[int, int],
-    *,
-    frame_mode_none: bool,
-) -> None:
-    """The vectors of the items created now and of the new photos; a gap for each that has none.
-    A kept item of a stored photo whose box token moved since ``before`` (the machine gave it a new
-    box) gets the run's vector against the new token, or loses its old one and gets a gap: a vector
-    that stood for another box must never be served. A kept item whose box a person set keeps its
-    token, so its vector stays."""
-    created = set(attached.created)
-    embedded: list[tuple[int, list[float]]] = []
-    gaps: list[tuple[int, str]] = []
-    kept: dict[int, tuple[list[float] | None, str]] = {}
-    for i in sorted(group.photo_keys):
-        p = group.prepared[i]
-        for cid, item in zip(p.cids, p.items, strict=True):
-            key = attached.item_keys[cid]
-            reason = 'failed' if item.embedding_state == FAILED else 'not_selected'
-            vector = None if item.pe_embedding is None else [float(v) for v in item.pe_embedding]
-            if key in created:
-                if vector is not None:
-                    embedded.append((key, vector))
-                else:
-                    gaps.append((key, reason))
-            elif key in before:
-                kept[key] = (vector, reason)
-    # stored against the token of the box the fold gave each item, so a later move makes it stale
-    now = await current_revisions(
-        session, project, Target.ITEM, [k for k, _ in embedded] + sorted(before)
-    )
-    vectors = [VectorRow(key, vector, now[key]) for key, vector in embedded]
-    await insert_vectors(session, project, lock_key, spaces.item, vectors)
-    gaps += await redo_moved(session, project, lock_key, spaces.item, kept, before, now)
-    await record_gaps(session, project, spaces.item.id, gaps)
-    if spaces.frame is None:
-        return
-    frames: list[VectorRow] = []
-    frame_gaps: list[tuple[int, str]] = []
-    for i in sorted(group.inserted):
-        whole = group.prepared[i].whole_frame_embedding
-        if whole is not None and len(whole):
-            frames.append(VectorRow(group.photo_keys[i], [float(v) for v in whole]))
-        else:
-            frame_gaps.append(
-                (group.photo_keys[i], 'not_selected' if frame_mode_none else 'failed')
-            )
-    await insert_vectors(session, project, lock_key, spaces.frame, frames)
-    await record_gaps(session, project, spaces.frame.id, frame_gaps)
-
-
-async def _place_created(
-    session: AsyncSession, project: uuid.UUID, group: _Group, attached: AttachOutcome
-) -> None:
-    """Place the items created now in the serving partition of the item target: their membership rows
-    are written in this transaction and counted in their clusters (``tally_placements``). Nothing when
-    the project serves no partition, or none fitted to this embedding space; an item with no vector
-    has nothing to place by."""
-    created = set(attached.created)
-    keys: list[int] = []
-    vectors: list[Any] = []
-    for i in sorted(group.photo_keys):
-        p = group.prepared[i]
-        for cid, item in zip(p.cids, p.items, strict=True):
-            key = attached.item_keys[cid]
-            if key in created and item.pe_embedding is not None:
-                keys.append(key)
-                vectors.append(item.pe_embedding)
-    if not keys:
-        return
-    placements = await place_new(
-        session,
-        project=project,
-        target='item',
-        item_ids=[str(k) for k in keys],
-        vectors=np.asarray(vectors, dtype=np.float32),
-    )
-    if not placements:
-        return
-    new = [
-        NewMembership(p.partition_id, key, p.cluster_uid, p.state, p.score, p.margin)
-        for key, p in zip(keys, placements, strict=True)
-    ]
-    await insert_memberships(session, project, new)
-    await tally_placements(
-        session,
-        project,
-        {
-            m.item_key: [Membership(m.partition_id, m.cluster_uid, m.score)]
-            for m in new
-            if m.cluster_uid is not None
-        },
-    )
-
-
-def _stored_outcome(p: PreparedImage, attached: AttachOutcome, created: set[int]) -> IndexOutcome:
+def _stored_outcome(
+    p: PreparedImage, attached: AttachOutcome, created: set[int], *, refreshed: bool
+) -> IndexOutcome:
     items = p.items
     crop_ids = [attached.item_ids[cid] for cid in p.cids]
     made = [attached.item_ids[cid] for cid in p.cids if attached.item_keys[cid] in created]
@@ -762,6 +719,7 @@ def _stored_outcome(p: PreparedImage, attached: AttachOutcome, created: set[int]
             crops_created=len(made),
             crops_updated=len(items) - len(made),
             detector_errors=p.detector_errors,
+            refreshed=refreshed,
         ),
         crop_ids=crop_ids,
         created_ids=made,
@@ -807,7 +765,8 @@ def _exported_edits(group: _Group) -> dict[int, dict[str, Any]]:
         return found
     for i in sorted(group.photo_keys):
         capture = group.prepared[i].ctx.capture
-        if capture is not None and capture.exported_edits:
+        # a refreshed photo's edits are the database's: an edit made in another app does not re-import a sidecar
+        if i not in group.refreshed and capture is not None and capture.exported_edits:
             found[group.photo_keys[i]] = capture.exported_edits
     return found
 
@@ -818,11 +777,12 @@ async def _store_group(
     project: uuid.UUID,
     prepared: Sequence[PreparedImage],
     policy: str | None,
-) -> tuple[list[IndexOutcome], dict[int, dict[str, Any]]]:
-    """The group's transaction (the module text's steps, in that order), and the sidecar edits of
-    the photos it stored new, for :func:`_commit` to import once the group is committed."""
+) -> tuple[list[IndexOutcome], dict[int, dict[str, Any]], list[str]]:
+    """The group's transaction (the module text's steps, in that order), the sidecar edits of
+    the photos it stored new, for :func:`_commit` to import once the group is committed, and the old content hash of
+    each refreshed camera RAW, whose kept picture :func:`_commit` forgets then."""
     lock_key = current_project_key()
-    spaces = await _write_spaces(session, project, lock_key, library=is_library())
+    spaces = await write_spaces(session, project, lock_key, library=is_library())
     context = await fold_context(session, project)
     group = _Group(prepared)
     detectors = await detector_analysers(session, service, prepared)
@@ -834,7 +794,7 @@ async def _store_group(
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
     exported = _exported_edits(group)
-    before = await _revisions_before(session, project, group)
+    before = await revisions_before(session, project, group)
     await delete_replaced(session, list(profile_settings(service)), _replaced_photos(group))
     results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
     found = {
@@ -853,14 +813,14 @@ async def _store_group(
         results=results,
         capture=captures,
     )
-    await _write_vectors(
+    await write_vectors(
         session, project, lock_key, spaces, group, attached, before,
         frame_mode_none=(
             service.policy.embedding.mode == 'none'
             or not service.recipe.runs('embed_frame', default=True)
         ),
     )  # fmt: skip
-    await _place_created(session, project, group, attached)
+    await place_created(session, project, group, attached)
     await seed_region_stage(session, project, _new_items(prepared, group, attached), context)
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
@@ -877,7 +837,9 @@ async def _store_group(
     await record_ledger(session, project, ledger)
     created = set(attached.created)
     for i in sorted(group.photo_keys):
-        group.outcomes[i] = _stored_outcome(prepared[i], attached, created)
+        group.outcomes[i] = _stored_outcome(
+            prepared[i], attached, created, refreshed=i in group.refreshed
+        )
     stored = [group.outcomes[i] for i in sorted(group.photo_keys)]
     new_items = [(cid, o.result.image_id) for o in stored for cid in o.created_ids]
     items = sorted({cid for o in stored for cid in o.crop_ids})
@@ -887,7 +849,8 @@ async def _store_group(
     if images:
         await enqueue_pending(session, project, 'image', images, 'added')
     await apublish_crops_created(new_items, session=session)
-    return [group.outcomes[i] for i in range(len(prepared))], exported
+    outcomes = [group.outcomes[i] for i in range(len(prepared))]
+    return outcomes, exported, stale_raw_previews(list(group.refreshed.values()))
 
 
 async def _commit(
@@ -897,7 +860,8 @@ async def _commit(
     policy: str | None,
 ) -> list[IndexOutcome]:
     async with async_session_factory()() as session, project_tx(session, project):
-        outcomes, exported = await _store_group(session, service, project, prepared, policy)
+        outcomes, exported, stale = await _store_group(session, service, project, prepared, policy)
+    await forget_old_raw_previews(stale)
     if exported:  # after the commit: the import's own transactions never nest in the group's
         await import_after_commit(project, exported)
     return outcomes
@@ -987,5 +951,4 @@ __all__ = [
     'index_items',
     'place_vectors',
     'prepare_image',
-    'project_predates_record',
 ]

@@ -65,6 +65,7 @@ __all__ = [
     'located_captures',
     'lock_imohashes',
     'lock_original_hashes',
+    'lock_storage_keys',
     'photo_added_since',
     'photo_added_since_statement',
     'photo_keys_by_image_id',
@@ -260,30 +261,50 @@ async def photo_names(
     return {key: (identifier, storage) for key, identifier, storage in rows.all()}
 
 
+_LOCK_KEYS = text(
+    'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
+    '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
+    'ORDER BY n OFFSET 0) AS q'
+)
+
+
+async def _lock_in_order(session: AsyncSession, keys: Sequence[str]) -> None:
+    """``pg_advisory_xact_lock`` on a 64-bit hash of every key, held to the end of the transaction, taken one after
+    the other in the order given (callers pass them sorted, so two transactions that take several locks never wait on
+    each other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks"). Two keys that share
+    a hash only wait for each other.
+
+    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking function over a
+    derived row set (same page, "Advisory Locks")."""
+    if keys:
+        await session.execute(_LOCK_KEYS, {'keys': list(keys)})
+
+
 def _lock_key(project_id: uuid.UUID, imohash: str) -> str:
     return f'imohash:{project_id}:{imohash}'
+
+
+def _storage_lock_key(project_id: uuid.UUID, storage_key: str) -> str:
+    return f'storagekey:{project_id}:{storage_key}'
 
 
 async def lock_imohashes(
     session: AsyncSession, project_id: uuid.UUID, imohashes: Sequence[str]
 ) -> None:
-    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash) for every ``imohash``, held to the end of the
-    transaction (two imohashes that share a hashed key only wait for each other), taken one after the other in the order given
-    (callers pass them sorted, so two transactions that take several locks never wait on each
-    other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
+    """Lock the (project, imohash) of every ``imohash`` to the end of the transaction, in the order given (callers
+    pass them sorted; see :func:`_lock_in_order`)."""
+    await _lock_in_order(session, [_lock_key(project_id, h) for h in imohashes])
 
-    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking
-    function over a derived row set (same page, "Advisory Locks")."""
-    if not imohashes:
-        return
-    await session.execute(
-        text(
-            'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
-            '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
-            'ORDER BY n OFFSET 0) AS q'
-        ),
-        {'keys': [_lock_key(project_id, h) for h in imohashes]},
-    )
+
+async def lock_storage_keys(
+    session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> None:
+    """Lock the (project, storage key) of every folder key an ingest writes, to the end of the transaction, in the
+    order given (callers pass them sorted, after the imohash locks and before the original-hash locks, so the lock
+    order is the same in every transaction). It is what makes "one present photo per folder key" true without a
+    unique index (plan section 8): two ingests of one key take turns, and the second re-reads the key under the
+    lock. The key text can never equal an imohash lock's, so the two kinds only share the hash space."""
+    await _lock_in_order(session, [_storage_lock_key(project_id, k) for k in storage_keys])
 
 
 # The two-key form takes an int4 second key, which hashtext gives (hashtextextended is int8); the

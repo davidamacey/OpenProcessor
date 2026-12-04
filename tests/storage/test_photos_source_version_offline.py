@@ -16,6 +16,8 @@ from src.db.repos.photos import (
     SET_SOURCE_VERSIONS_SQL,
     SET_UNSET_SOURCE_VERSIONS_SQL,
     NewPhoto,
+    lock_imohashes,
+    lock_storage_keys,
     set_source_versions,
 )
 
@@ -99,3 +101,27 @@ def test_a_version_write_touches_nothing_but_the_version_and_only_where_it_diffe
     assert 'IS DISTINCT FROM v.version' in text
     assert 'photo_key = v.photo_key' in text
     assert 'p.project_id = :project' in text
+
+
+@pytest.mark.asyncio
+async def test_the_storage_key_locks_are_one_sorted_statement_that_never_meets_an_imohash_lock() -> (
+    None
+):
+    keys = _Session()
+    await lock_storage_keys(_db(keys), PROJECT, ['source/a/1.jpg', 'source/a/2.jpg'])
+    hashes = _Session()
+    await lock_imohashes(_db(hashes), PROJECT, ['source/a/1.jpg', 'source/a/2.jpg'])
+
+    assert len(keys.calls) == 1, 'one statement for every key'
+    sent = keys.calls[0][1]['keys']
+    assert sent == [f'storagekey:{PROJECT}:source/a/1.jpg', f'storagekey:{PROJECT}:source/a/2.jpg']
+    assert not set(sent) & set(hashes.calls[0][1]['keys'])
+    assert 'pg_advisory_xact_lock' in keys.calls[0][0]
+    assert 'ORDER BY n' in keys.calls[0][0], 'taken in the order given'
+
+
+@pytest.mark.asyncio
+async def test_no_storage_keys_send_nothing() -> None:
+    session = _Session()
+    await lock_storage_keys(_db(session), PROJECT, [])
+    assert session.calls == []

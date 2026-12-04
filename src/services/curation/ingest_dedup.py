@@ -172,13 +172,11 @@ async def resolve_files(files: Sequence[PhotoFile]) -> list[Resolved]:
             _with_path_identity(base, file, held_key, at_keys.get(file.key, ()))
             for (base, held_key), file in zip(by_content, files, strict=True)
         ]
-        await set_source_versions(
-            session,
-            project,
-            [
-                (d.photo_key, r.version)
-                for r, d in decided
-                if d.identity is PathIdentity.TOUCHED and d.photo_key is not None and r.version
-            ],
-        )
+        touches = [
+            (d.photo_key, r.version)
+            for r, d in decided
+            if d.identity is PathIdentity.TOUCHED and d.photo_key is not None and r.version
+        ]
+        if touches:
+            await set_source_versions(session, project, touches)
     return [r for r, _ in decided]

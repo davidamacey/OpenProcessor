@@ -41,6 +41,12 @@ STORE_NEW_PHOTOS_CALLERS = {
 }
 
 
+#: The one writer of a stored photo's content columns: a folder file edited in place rewrites its photo here, under the
+#: folder-key lock and the photo lock, and clears what the old pixels made first
+#: (``docs/design/changed_file_same_photo_plan.md`` section 6).
+UPDATE_PHOTO_CONTENTS_CALLERS = {('src/services/curation/ingest_refresh.py', 'refresh_rows')}
+
+
 def _callers(name: str) -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
     for top in ('src', 'scripts'):
@@ -69,6 +75,10 @@ def test_the_callers_of_the_catalogue_insert_are_the_listed_ones() -> None:
 
 def test_the_callers_of_the_shared_photo_insert_are_the_listed_ones() -> None:
     assert _callers('store_new_photos') == STORE_NEW_PHOTOS_CALLERS
+
+
+def test_the_content_of_a_stored_photo_has_one_writer() -> None:
+    assert _callers('update_photo_contents') == UPDATE_PHOTO_CONTENTS_CALLERS
 
 
 @pytest.mark.asyncio

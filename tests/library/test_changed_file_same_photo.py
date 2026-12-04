@@ -1,0 +1,331 @@
+"""A folder file edited in place is the same photo, on PostgreSQL (``docs/design/changed_file_same_photo_plan.md``).
+
+The commit group of ingest, as ``tests/db/test_library_face_work_invariant.py`` runs it, with the photo at the key
+resolved as a refresh: the photo keeps its ``photo_key``, ``image_id`` and the person's claims, takes the new
+content and version, has what the old pixels made deleted and written again, and its content findings resolved.
+The whole scenario through the folder scan and a bulk run is the wave's live row.
+
+Pending the wave run: ``.venv/bin/python -m pytest -m db tests/library/test_changed_file_same_photo.py -q --no-cov``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
+import pytest
+from sqlalchemy import text
+
+from src.config.project_context import bind_project
+from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.library_files import StoredAtKey, stored_at_keys
+from src.db.repos.library_health import NewFinding, upsert_findings
+from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.content_ref import ContentRef
+from src.domain.embedding_spaces import Role, Target
+from src.domain.embedding_state import EMBEDDED
+from src.domain.photo_refresh import file_version
+from src.services.curation import ingest_index
+from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
+from src.services.curation.ingest_library import LibraryAnswer
+from src.services.curation.ingest_models import ERROR_KIND_CHANGED_MEANWHILE
+from src.services.curation.item_doc import DetectedItem
+from src.services.near_duplicates.content_key import content_image_id
+from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests.db.test_library_face_work_invariant import CONTEXT, DETECTOR, _read, _service
+from tests.projects.conftest import aseed_project
+
+
+if TYPE_CHECKING:
+    from src.services.record.apply import FoldContext
+
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+
+KEY = 'source/lib/a.jpg'
+OLD_NS, NEW_NS = 1_000_000_000_000_000_000, 1_700_000_000_000_000_000
+
+
+@pytest.fixture
+def library(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """A library made as a real one is (its spaces and vector tables), bound."""
+
+    async def _context(_session: Any, _project: Any) -> FoldContext:
+        return CONTEXT
+
+    monkeypatch.setattr(ingest_index, 'fold_context', _context)
+
+    async def _make() -> Any:
+        record = await aseed_project(
+            f'samephoto{uuid.uuid4().hex[:8]}', vector_tables=True, kind='library'
+        )
+        async with async_session_factory()() as session, deployment_tx(session, 'dims'):
+            spaces = await list_spaces(session, record.id, live_only=True)
+        return record, {s.target: s.dim for s in spaces if s.role is Role.PRIMARY}
+
+    record, dims = asyncio.run(_make())
+    registry = ProjectRegistry()
+    set_project_registry(registry)
+    asyncio.run(registry.ensure_fresh())
+    with bind_project(record):
+        yield SimpleNamespace(record=record, dims=dims)
+
+
+def _prepared(
+    data: bytes,
+    dims: dict[Target, int],
+    *,
+    mtime_ns: int,
+    refresh: StoredAtKey | None = None,
+    image_id: str | None = None,
+    key: str = KEY,
+) -> PreparedImage:
+    """One decoded folder photo of ``data`` at ``key``; with ``refresh`` it is the edit of that stored photo."""
+    content = replace(ContentRef.of_bytes(data), mtime_ns=mtime_ns)
+    item = DetectedItem(
+        bbox_pixel=(10.0, 10.0, 50.0, 60.0),
+        score=0.9,
+        class_id=1,
+        class_name='car',
+        box_detector=DETECTOR[0],
+        box_detector_version=DETECTOR[1],
+    )
+    item.pe_embedding = np.full(dims[Target.ITEM], 0.5, np.float32)
+    item.embedding_state = EMBEDDED
+    ctx = ImageContext(
+        image_id=image_id or content_image_id(content.imohash),
+        image_path='/lib/a.jpg',
+        created=True,
+        refresh=refresh,
+        source_version=file_version(mtime_ns, content.size),
+        width=400,
+        height=300,
+        imohash=content.imohash,
+        content=content,
+        source='folder',
+        gpu_frame=cast(
+            'Any',
+            SimpleNamespace(
+                frame=1,
+                storage_key=key,
+                grid_key='grid.jpg',
+                thumbhash=b'th',
+                library=LibraryAnswer(None, None, 'skipped', None),
+            ),
+        ),
+        decode_route='gpu',
+    )
+    return PreparedImage(
+        ctx,
+        [item],
+        [uuid.uuid4().hex],
+        [[0.1, 0.1, 0.2, 0.2]],
+        100.0,
+        [50.0],
+        np.full(dims[Target.FRAME], 0.25, np.float32),
+        [],
+    )
+
+
+async def _stored(record: Any, key: str = KEY) -> list[StoredAtKey]:
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        return (await stored_at_keys(session, record.id, [key])).get(key, [])
+
+
+def _row(record: Any) -> Any:
+    [row] = asyncio.run(
+        _read(
+            text(
+                'SELECT photo_key, image_id, content_sha256, size_bytes, source_version, source_state, '
+                'added_xid::text::bigint AS xid FROM photos WHERE project_id = :p AND storage_key = :k'
+            ).bindparams(k=KEY),
+            record.id,
+        )
+    )
+    return row
+
+
+def _ledger(record: Any) -> set[tuple[str, str]]:
+    rows = asyncio.run(
+        _read(
+            text(
+                'SELECT l.kind, l.state FROM analysis_ledger l JOIN photos p USING (photo_key) '
+                'WHERE p.project_id = :p AND p.storage_key = :k'
+            ).bindparams(k=KEY),
+            record.id,
+        )
+    )
+    return {(r[0], r[1]) for r in rows}
+
+
+def _first(library: Any, data: bytes) -> Any:
+    [outcome] = asyncio.run(
+        commit_group(_service(), [_prepared(data, library.dims, mtime_ns=OLD_NS)])
+    )
+    assert outcome.result.status == 'success'
+    return _row(library.record)
+
+
+def test_an_edit_in_place_keeps_the_photo_and_its_claims_and_takes_the_new_content(
+    library: Any,
+) -> None:
+    before = _first(library, b'edit-old')
+    record = library.record
+    asyncio.run(_plant_state(record, before.photo_key))
+    [stored] = asyncio.run(_stored(record))
+    edited = b'edit-new'
+
+    [outcome] = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    edited, library.dims, mtime_ns=NEW_NS, refresh=stored, image_id=stored.image_id
+                )
+            ],
+        )
+    )
+
+    after = _row(record)
+    assert outcome.result.status == 'success'
+    assert outcome.result.refreshed is True
+    assert outcome.result.image_id == stored.image_id
+    assert (after.photo_key, str(after.image_id).replace('-', '')) == (
+        before.photo_key,
+        stored.image_id,
+    )
+    assert bytes(after.content_sha256) == bytes.fromhex(ContentRef.of_bytes(edited).sha256)
+    assert after.size_bytes == len(edited)
+    assert after.source_version == file_version(NEW_NS, len(edited))
+    assert after.source_state == 'present'
+    assert after.xid > before.xid, 'the photo re-enters the rules walk by (added_xid, photo_key)'
+    assert asyncio.run(_count(record, 'claims')) == 1, 'a person claim is never touched'
+    assert asyncio.run(_count(record, 'photos')) == 1, 'one photo at the key'
+    assert not asyncio.run(_open_findings(record)), 'no content finding is left open'
+
+
+def test_a_refresh_leaves_the_ledger_a_new_photo_gets(library: Any) -> None:
+    before = _first(library, b'ledger-old')
+    new_photo = _ledger(library.record)
+    [stored] = asyncio.run(_stored(library.record))
+
+    asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'ledger-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                )
+            ],
+        )
+    )
+
+    assert _ledger(library.record) == new_photo
+    assert before.photo_key == _row(library.record).photo_key
+
+
+def test_a_refresh_whose_photo_was_refreshed_meanwhile_is_told_to_retry(library: Any) -> None:
+    _first(library, b'race-old')
+    [stale] = asyncio.run(_stored(library.record))
+    asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'race-one',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stale,
+                    image_id=stale.image_id,
+                )
+            ],
+        )
+    )
+
+    [late] = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'race-two',
+                    library.dims,
+                    mtime_ns=NEW_NS + 1,
+                    refresh=stale,
+                    image_id=stale.image_id,
+                )
+            ],
+        )
+    )
+
+    assert (late.result.status, late.result.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert bytes(_row(library.record).content_sha256) == bytes.fromhex(
+        ContentRef.of_bytes(b'race-one').sha256
+    )
+
+
+def test_two_never_seen_versions_of_a_path_in_one_group_leave_one_photo(library: Any) -> None:
+    outcomes = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(b'twin-one', library.dims, mtime_ns=OLD_NS),
+                _prepared(b'twin-two', library.dims, mtime_ns=NEW_NS),
+            ],
+        )
+    )
+
+    assert sorted(o.result.status for o in outcomes) == ['failed', 'success']
+    [failed] = [o for o in outcomes if o.result.status == 'failed']
+    assert failed.result.error_kind == ERROR_KIND_CHANGED_MEANWHILE
+    assert asyncio.run(_count(library.record, 'photos')) == 1
+
+
+async def _plant_state(record: Any, photo_key: int) -> None:
+    """A person's claim on the photo and an open content finding about it."""
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        await session.execute(
+            text(
+                'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, photo_key, '
+                "payload) VALUES (:p, 'human', 'api', :op, 'favourite_set', 'photo', :k, "
+                '\'{"value": true}\'::jsonb)'
+            ),
+            {'p': record.id, 'op': uuid.uuid4(), 'k': photo_key},
+        )
+        await upsert_findings(
+            session,
+            record.id,
+            None,
+            [NewFinding('checksum_mismatch', KEY, photo_key, {})],
+        )
+
+
+async def _count(record: Any, table: str) -> int:
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        return int(
+            (
+                await session.execute(
+                    text(f'SELECT count(*) FROM {table} WHERE project_id = :p'),  # nosec B608  a test's table name
+                    {'p': record.id},
+                )
+            ).scalar_one()
+        )
+
+
+async def _open_findings(record: Any) -> list[Any]:
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        rows = await session.execute(
+            text(
+                'SELECT finding_key FROM library_health_findings WHERE project_id = :p AND kind IN '
+                "('checksum_mismatch', 'missing_original') AND resolved_at IS NULL"
+            ),
+            {'p': record.id},
+        )
+        return list(rows.all())

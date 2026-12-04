@@ -18,7 +18,9 @@ from curation.ingest_fakes import _jpeg_bytes
 from src.clients.photo_path_keys import file_key
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.photo_refresh import PathIdentity, file_version
+from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_models import (
+    ERROR_KIND_CHANGED_MEANWHILE,
     ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_PATH_HELD_TWICE,
 )
@@ -135,3 +137,133 @@ async def test_two_present_photos_at_a_key_refuse_a_third_content(
     result = await svc.ingest_one(_file(photo_front, 'a.jpg', other, NOW_NS), '/lib/a.jpg')
 
     assert (result.status, result.error_kind) == ('failed', ERROR_KIND_PATH_HELD_TWICE)
+
+
+@pytest.mark.asyncio
+async def test_a_second_version_of_a_never_seen_path_waits_for_the_first_and_is_told_to_retry(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, _engine = _service(tmp_path, A, B)
+    first_file = _file(photo_front, 'a.jpg', A, OLD_NS)
+    second_file = _file(photo_front, 'a.jpg', B, NOW_NS)
+    [stale] = await svc.resolve_files([second_file])  # read while nothing was stored at the key
+    first = await svc.ingest_one(first_file, '/lib/a.jpg')
+
+    [late] = await svc.ingest_photos([PhotoJob(second_file, '/lib/a.jpg', resolved=stale)])
+
+    assert stale.identity is PathIdentity.NEW
+    assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert list(record_rows.photos) == [first.image_id]  # one photo at the key
+    assert ('lock_storage_keys', [first_file.key]) in record_rows.calls
+    order = [name for name, _ in record_rows.calls]
+    assert order.index('lock_imohashes') < order.index('lock_storage_keys')
+    assert order.index('lock_storage_keys') < order.index('lock_original_hashes')
+
+
+C = _jpeg_bytes((64, 48), seed=4)
+LATER_NS = NOW_NS + 5_000_000_000
+
+
+@pytest.mark.asyncio
+async def test_an_edit_in_place_refreshes_the_same_photo_and_forgets_its_derived_files_after_the_engine(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, engine = _service(tmp_path, A, B)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    photo_key = record_rows.photo_keys[first.image_id]
+    seen_by_engine: list[int] = []
+    real_forget = photo_front.forget_derived
+
+    async def forget(project_key: int, *args: object, **kwargs: object) -> int:
+        seen_by_engine.append(len(engine.calls))  # how many engine calls had answered
+        return await real_forget(project_key, *args, **kwargs)
+
+    photo_front.forget_derived = forget
+    record_rows.calls.clear()
+    edited = _file(photo_front, 'a.jpg', B, NOW_NS)
+
+    result = await svc.ingest_one(edited, '/lib/a.jpg')
+
+    assert (result.status, result.refreshed, result.image_id) == ('success', True, first.image_id)
+    assert list(record_rows.photos) == [first.image_id]  # still one photo at the key
+    assert record_rows.photo_keys[first.image_id] == photo_key
+    stored = record_rows.photos[first.image_id]
+    assert stored.content_sha256 == bytes.fromhex(edited.content.sha256)
+    assert stored.source_version == file_version(NOW_NS, len(B))
+    assert seen_by_engine == [
+        2
+    ]  # the first photo's call and the edit's: forgotten after the answer
+    assert [args for _key, args, _kw in photo_front.forgotten] == [([first.image_id],)]
+    names = [name for name, _ in record_rows.calls]
+    order = [
+        'lock_storage_keys',
+        'lock_photos',
+        'reread_for_refresh',
+        'clear_refreshed',
+        'update_photo_contents',
+        'resolve_for_photos',
+        'mark_checked',
+        'attach',
+    ]
+    assert [n for n in names if n in order] == order
+    assert dict(record_rows.calls)['resolve_for_photos'] == (
+        ['missing_original', 'checksum_mismatch'],
+        [photo_key],
+    )
+    assert dict(record_rows.calls)['clear_refreshed'] == ([photo_key], ['meanings'])
+    assert photo_key in record_rows.vectors_of(
+        'frame_space'
+    )  # written again after the old one went
+
+
+@pytest.mark.asyncio
+async def test_a_failed_engine_call_forgets_nothing_and_changes_nothing(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, engine = _service(tmp_path, A, B)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    engine.status = 'corrupt'
+    before = record_rows.photos[first.image_id]
+
+    result = await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+
+    assert result.status == 'failed'
+    assert photo_front.forgotten == []
+    assert record_rows.photos[first.image_id] == before
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_whose_photo_changed_meanwhile_fails_transient_and_writes_nothing(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, _engine = _service(tmp_path, A, B, C)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    stale_file = _file(photo_front, 'a.jpg', B, NOW_NS)
+    [stale] = await svc.resolve_files([stale_file])
+    newer = _file(photo_front, 'a.jpg', C, LATER_NS)
+    refreshed = await svc.ingest_one(newer, '/lib/a.jpg')  # another run got there first
+
+    [late] = await svc.ingest_photos([PhotoJob(stale_file, '/lib/a.jpg', resolved=stale)])
+
+    assert stale.identity is PathIdentity.REFRESH
+    assert refreshed.refreshed is True
+    assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(newer.content.sha256)
+
+
+@pytest.mark.asyncio
+async def test_new_bytes_another_photo_stored_meanwhile_are_a_duplicate_of_it(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, _engine = _service(tmp_path, A, B)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    edited = _file(photo_front, 'a.jpg', B, NOW_NS)
+    [stale] = await svc.resolve_files([edited])
+    other = await svc.ingest_one(_file(photo_front, 'b.jpg', B, OLD_NS), '/lib/b.jpg')
+
+    [late] = await svc.ingest_photos([PhotoJob(edited, '/lib/a.jpg', resolved=stale)])
+
+    assert (late.status, late.image_id) == ('duplicate', other.image_id)
+    assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(
+        ContentRef.of_bytes(A).sha256
+    )

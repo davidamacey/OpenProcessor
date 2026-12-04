@@ -1,4 +1,4 @@
-"""The folder files page with no database: what the statement says and what a call sends.
+"""The refresh statements with no database: what each one says and what a call sends.
 
 ``tests/db/test_photo_refresh_plans.py`` reads its plan (pending the wave run).
 """
@@ -6,13 +6,17 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from src.db.repos import photo_refresh as repo
+from src.db.repos.library_files import STORED_COLUMNS
+from src.domain.photo_refresh import CLEARED_TABLES, REFRESH_POLICY
 
 
 if TYPE_CHECKING:
@@ -22,16 +26,44 @@ PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
 NOW = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
 
 
-class _Session:
-    """Records each statement and its parameters; answers ``rows`` to a read."""
+CONTENT = repo.PhotoContent(
+    imohash=b'\x01' * 16,
+    content_sha256=b'\x02' * 32,
+    size_bytes=3,
+    width=4,
+    height=5,
+    frame=6,
+    decode_route='jpeg',
+    source_version='9:3',
+    ingest_run_tag='run',
+    ingest_job_id=None,
+    ingest_request_id='req',
+)
 
-    def __init__(self, rows: list[Any] | None = None) -> None:
+
+class _Rows(list[Any]):
+    def __init__(self, rows: list[Any], rowcount: int) -> None:
+        super().__init__(rows)
+        self.rowcount = rowcount
+
+
+class _Session:
+    """Records each statement and its parameters; answers ``rows`` to a read and ``rowcount`` to a write."""
+
+    def __init__(self, rows: list[Any] | None = None, rowcount: int = 1) -> None:
         self.calls: list[tuple[Any, dict[str, Any]]] = []
         self.rows = rows or []
+        self.rowcount = rowcount
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
         self.calls.append((statement, params or {}))
-        return list(self.rows)
+        return _Rows(self.rows, self.rowcount)
+
+
+def _sql(statement: Any) -> str:
+    return str(
+        statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': False})
+    )
 
 
 def _db(session: _Session) -> AsyncSession:
@@ -58,3 +90,125 @@ async def test_the_folder_files_page_is_a_keyset_after_the_last_key() -> None:
         in text
     )
     assert 'ORDER BY f.source_id, f.file_key LIMIT :n' in text
+
+
+def test_the_content_write_sets_the_new_content_and_the_run_and_nothing_that_is_kept() -> None:
+    text = str(repo.UPDATE_CONTENTS_SQL)
+    assigned = set(re.findall(r'(\w+) = ', text.split(' SET ')[1].split(' FROM ', maxsplit=1)[0]))
+    assert assigned == {
+        'imohash', 'content_sha256', 'size_bytes', 'width', 'height', 'frame', 'decode_route',
+        'source_version', 'source_state', 'added_xid', 'ingest_run_tag', 'ingest_job_id',
+        'ingest_request_id',
+    }  # fmt: skip
+    assert 'added_xid = pg_current_xact_id()' in text, 'a refreshed photo re-enters the rules walk'
+    assert 'p.project_id = :project AND p.photo_key = v.photo_key' in text
+
+
+@pytest.mark.asyncio
+async def test_the_contents_of_a_group_are_one_statement_with_the_arrays_in_photo_key_order() -> (
+    None
+):
+    session = _Session(rowcount=2)
+
+    await repo.update_photo_contents(_db(session), PROJECT, [(9, CONTENT), (7, CONTENT)])
+
+    ((statement, params),) = session.calls
+    assert statement is repo.UPDATE_CONTENTS_SQL
+    assert params['keys'] == [7, 9], 'one row-lock order for every group'
+    assert params['shas'] == [CONTENT.content_sha256] * 2
+    assert params['versions'] == ['9:3', '9:3']
+
+
+@pytest.mark.asyncio
+async def test_a_content_write_that_reaches_fewer_photos_is_an_error_not_a_refresh_that_wrote_less() -> (
+    None
+):
+    with pytest.raises(LookupError):
+        await repo.update_photo_contents(
+            _db(_Session(rowcount=1)), PROJECT, [(7, CONTENT), (9, CONTENT)]
+        )
+    await repo.update_photo_contents(_db(_Session(rowcount=1)), PROJECT, [(7, CONTENT)])
+    session = _Session()
+    await repo.update_photo_contents(_db(session), PROJECT, [])
+    assert session.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_reread_is_one_read_of_the_stored_columns_by_primary_key() -> None:
+    statement = repo.reread_statement(PROJECT, [9, 7])
+    assert [c.name for c in statement.selected_columns] == [c.name for c in STORED_COLUMNS]
+    assert 'photos.photo_key = ANY' in _sql(statement)
+    session = _Session()
+    assert await repo.reread_for_refresh(_db(session), PROJECT, []) == {}
+    assert (
+        await repo.reread_for_refresh(_db(session), PROJECT, [7]) == {}
+    )  # a photo that is gone is absent
+    assert len(session.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_clears_what_the_old_pixels_made_one_statement_each_in_order() -> None:
+    session = _Session()
+
+    await repo.clear_refreshed(_db(session), PROJECT, [9, 7, 9], ['meanings'])
+
+    assert [c[0] for c in session.calls] == list(repo.CLEAR_STATEMENTS.values())
+    for statement, params in session.calls:
+        assert params['keys'] == [7, 9], 'every statement takes all the photos, sorted'
+        if statement is repo.CLEAR_EDGES_SQL:
+            assert params['kinds'] == ['meanings']
+            assert params['project'] == PROJECT
+    assert session.calls[-1][0] is repo.CLEAR_LEDGER_SQL, 'the ledger goes last'
+
+
+@pytest.mark.asyncio
+async def test_with_no_pixel_edge_kinds_no_edge_is_deleted_and_no_photos_clear_nothing() -> None:
+    session = _Session()
+    await repo.clear_refreshed(_db(session), PROJECT, [7], [])
+    assert repo.CLEAR_EDGES_SQL not in [c[0] for c in session.calls]
+    assert len(session.calls) == len(repo.CLEAR_STATEMENTS) - 1
+    empty = _Session()
+    await repo.clear_refreshed(_db(empty), PROJECT, [], ['meanings'])
+    assert empty.calls == []
+
+
+def test_the_tables_cleared_are_exactly_the_ones_the_policy_clears() -> None:
+    assert set(repo.CLEAR_STATEMENTS) == CLEARED_TABLES, (
+        'a table the policy rederives by deletion needs a statement, and a statement needs the policy'
+    )
+    assert {t for t in CLEARED_TABLES if REFRESH_POLICY[t] != 'rederive'} == {'detections'}
+
+
+def test_a_statement_exists_for_no_table_the_policy_keeps() -> None:
+    for table in repo.CLEAR_STATEMENTS:
+        assert REFRESH_POLICY[table] in {'rederive', 'follow'}, table
+        assert re.fullmatch(
+            rf'DELETE FROM {table}( e)? WHERE .*', str(repo.CLEAR_STATEMENTS[table])
+        ), table
+
+
+def test_the_deletes_keep_what_a_refresh_must_not_remove() -> None:
+    assert 'import_id IS NULL' in str(repo.CLEAR_DETECTIONS_SQL)
+    assert 'item_key IS NULL' in str(repo.CLEAR_PHOTO_TEXT_SQL)
+    edges = str(repo.CLEAR_EDGES_SQL)
+    assert "subject_kind = 'photo'" in edges
+    assert 'a.kind = ANY(:kinds)' in edges
+    for statement in repo.CLEAR_STATEMENTS.values():
+        assert 'photo_key = ANY(:keys)' in str(statement) or 'subject_key = ANY(:keys)' in str(
+            statement
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_gaps_of_subjects_are_forgotten_in_one_statement() -> None:
+    session = _Session()
+    spaces = [uuid.UUID(int=1), uuid.UUID(int=2)]
+
+    await repo.forget_gaps(_db(session), spaces, [9, 7, 9])
+
+    ((statement, params),) = session.calls
+    assert statement is repo.FORGET_GAPS_SQL
+    assert params == {'spaces': spaces, 'keys': [7, 9]}
+    await repo.forget_gaps(_db(session), [], [7])
+    await repo.forget_gaps(_db(session), spaces, [])
+    assert len(session.calls) == 1

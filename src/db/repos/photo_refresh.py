@@ -1,26 +1,70 @@
 """The statements of a photo refresh and its backfill (``docs/design/changed_file_same_photo_plan.md`` sections 4 to 8).
 
-Every function takes a session already inside ``project_tx`` and never commits. Each statement is a module constant so
-the plan test reads the very text the code sends (``tests/db/test_photo_refresh_plans.py``); the index each one uses:
+Every function takes a session already inside ``project_tx`` and never commits. The caller holds the folder-key advisory
+lock (:func:`~src.db.repos.photos.lock_storage_keys`, rank 3) and then the photo lock (``lock_photos``, rank 5) before
+:func:`reread_for_refresh`, :func:`clear_refreshed` and :func:`update_photo_contents`. Each statement is a module
+constant (or a function that builds one) so the plan test reads the very text the code sends; the index each one uses,
+all in ``tests/db/test_photo_refresh_plans.py``:
 
-* ``FOLDER_FILES_SQL``: the ``done`` files of the project's folder sources in the queue's primary-key order,
-  ``pk_ingest_source_files``; the project's sources by ``uq_ingest_sources_project_id_name``.
+* ``reread_for_refresh`` and ``update_photo_contents``: ``pk_photos``, one probe per photo of the group.
+* ``CLEAR_DETECTIONS_SQL``: ``ix_detections_photo_key``; ``CLEAR_PHOTO_TEXT_SQL``: ``ix_text_lines_photo_key``;
+  ``CLEAR_PLACES_SQL``: ``pk_photo_places``; ``CLEAR_KEEP_OUT_SQL``: ``pk_meaning_keep_out`` (the photo leads);
+  ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
+  ``CLEAR_LEDGER_SQL``: ``pk_analysis_ledger`` (the photo leads).
+* ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads).
+* ``FOLDER_FILES_SQL``: ``pk_ingest_source_files`` in key order, the project's folder sources by
+  ``uq_ingest_sources_project_id_name``.
+
+Which tables ``clear_refreshed`` deletes from is read from the policy
+(:data:`~src.domain.photo_refresh.CLEARED_TABLES`), and each statement is found by its table name. Each delete is one
+set statement over ``= ANY(:keys)``, never one per row (https://www.postgresql.org/docs/18/sql-delete.html); the bound
+parameters are arrays of a declared type (SQLAlchemy 2.0 ``bindparam`` with ``ARRAY``,
+https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.bindparam).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import text
+from sqlalchemy import BigInteger, Text, bindparam, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
+
+from src.db.models.photos import Photo
+from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
+from src.db.repos.upserts import any_of
+from src.domain.photo_refresh import CLEARED_TABLES
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+    from collections.abc import Collection, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import TextClause
+
+_KEYS = bindparam('keys', type_=ARRAY(BigInteger()))
+
+
+@dataclass(frozen=True)
+class PhotoContent:
+    """The columns a refresh writes: the content and its version, and the run that refreshed the photo.
+
+    ``source_state`` is ``present`` after a refresh and is not a field. ``photo_key``, ``image_id``, ``storage_key``,
+    ``source``, ``source_identifier``, ``created_at``, ``client_metadata`` and ``media_kind`` are kept."""
+
+    imohash: bytes
+    content_sha256: bytes
+    size_bytes: int
+    width: int
+    height: int
+    frame: int
+    decode_route: str
+    source_version: str | None
+    ingest_run_tag: str | None = None
+    ingest_job_id: uuid.UUID | None = None
+    ingest_request_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +76,165 @@ class IngestedFile:
     file_key: str
     image_id: str
     updated_at: dt.datetime
+
+
+def reread_statement(project_id: uuid.UUID, photo_keys: Sequence[int]) -> Any:
+    """The photos by primary key (``pk_photos``), the columns of :class:`StoredAtKey`."""
+    return select(*STORED_COLUMNS).where(
+        Photo.project_id == project_id, any_of(Photo.photo_key, photo_keys)
+    )
+
+
+async def reread_for_refresh(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, StoredAtKey]:
+    """The photos as they are now, by primary key, in one read (a photo that is gone is absent). The caller holds
+    their locks, so what this reads is what the refresh then overwrites; the refresh compares it with what it
+    resolved (same key, still present, same ``content_sha256`` and ``source_version``) and gives up on a photo as
+    ``changed_meanwhile`` otherwise."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return {}
+    rows = await session.execute(reread_statement(project_id, keys))
+    return {r.photo_key: stored_of_row(r) for r in rows}
+
+
+UPDATE_CONTENTS_SQL = text(
+    'UPDATE photos p SET imohash = v.imohash, content_sha256 = v.content_sha256, size_bytes = v.size_bytes, '
+    'width = v.width, height = v.height, frame = v.frame, decode_route = v.decode_route, '
+    "source_version = v.source_version, source_state = 'present', added_xid = pg_current_xact_id(), "
+    'ingest_run_tag = v.run_tag, ingest_job_id = v.job_id, ingest_request_id = v.request_id '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:imohashes AS bytea[]), CAST(:shas AS bytea[]), '
+    'CAST(:sizes AS bigint[]), CAST(:widths AS integer[]), CAST(:heights AS integer[]), '
+    'CAST(:frames AS smallint[]), CAST(:routes AS text[]), CAST(:versions AS text[]), CAST(:tags AS text[]), '
+    'CAST(:jobs AS uuid[]), CAST(:requests AS text[])) '
+    'AS v(photo_key, imohash, content_sha256, size_bytes, width, height, frame, decode_route, source_version, '
+    'run_tag, job_id, request_id) '
+    'WHERE p.project_id = :project AND p.photo_key = v.photo_key'
+).execution_options(preserve_rowcount=True)
+
+
+async def update_photo_contents(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    rows: Sequence[tuple[int, PhotoContent]],
+) -> None:
+    """Write the new content of each photo, which stays the photo (its key and ``image_id`` are not touched): one
+    ``UPDATE ... FROM unnest(...)`` for all of them over the primary key (the documented set form,
+    https://www.postgresql.org/docs/18/functions-array.html), the one writer of a stored photo's content columns.
+    ``added_xid`` is set to this transaction, so the pipeline rules that walk new photos by ``(added_xid, photo_key)``
+    meet the photo again once its ledger rows are done (what each rule did before is kept: ``automation_runs``).
+
+    The arrays are in ``photo_key`` order. The caller already holds every photo's lock (``lock_photos``, rank 5), so
+    the statement waits for no row and concurrent groups never take row locks in different orders.
+
+    Raises:
+        LookupError: a photo is not in the project; the caller held its lock and re-read it, so this is a bug and
+            must not pass as a refresh that wrote nothing.
+    """
+    ordered = sorted(rows, key=lambda row: row[0])
+    if not ordered:
+        return
+    result = await session.execute(
+        UPDATE_CONTENTS_SQL,
+        {
+            'project': project_id,
+            'keys': [k for k, _ in ordered],
+            'imohashes': [c.imohash for _, c in ordered],
+            'shas': [c.content_sha256 for _, c in ordered],
+            'sizes': [c.size_bytes for _, c in ordered],
+            'widths': [c.width for _, c in ordered],
+            'heights': [c.height for _, c in ordered],
+            'frames': [c.frame for _, c in ordered],
+            'routes': [c.decode_route for _, c in ordered],
+            'versions': [c.source_version for _, c in ordered],
+            'tags': [c.ingest_run_tag for _, c in ordered],
+            'jobs': [c.ingest_job_id for _, c in ordered],
+            'requests': [c.ingest_request_id for _, c in ordered],
+        },
+    )
+    if result.rowcount != len(ordered):  # type: ignore[attr-defined]  # a DML result
+        msg = f'{len(ordered)} photos to refresh in project {project_id}, {result.rowcount} written'  # type: ignore[attr-defined]
+        raise LookupError(msg)
+
+
+CLEAR_DETECTIONS_SQL = text(
+    'DELETE FROM detections WHERE photo_key = ANY(:keys) AND import_id IS NULL'
+).bindparams(_KEYS)
+CLEAR_PHOTO_TEXT_SQL = text(
+    'DELETE FROM text_lines WHERE photo_key = ANY(:keys) AND item_key IS NULL'
+).bindparams(_KEYS)
+CLEAR_PLACES_SQL = text('DELETE FROM photo_places WHERE photo_key = ANY(:keys)').bindparams(_KEYS)
+CLEAR_KEEP_OUT_SQL = text('DELETE FROM meaning_keep_out WHERE photo_key = ANY(:keys)').bindparams(
+    _KEYS
+)
+CLEAR_CANDIDATES_SQL = text(
+    'DELETE FROM exclusion_candidates WHERE photo_key = ANY(:keys)'
+).bindparams(_KEYS)
+CLEAR_EDGES_SQL = text(
+    "DELETE FROM entity_edges e WHERE e.project_id = :project AND e.subject_kind = 'photo' "
+    'AND e.subject_key = ANY(:keys) AND e.analyser_id IN '
+    '(SELECT a.analyser_id FROM analysers a WHERE a.kind = ANY(:kinds))'
+).bindparams(_KEYS, bindparam('kinds', type_=ARRAY(Text())))
+CLEAR_LEDGER_SQL = text('DELETE FROM analysis_ledger WHERE photo_key = ANY(:keys)').bindparams(
+    _KEYS
+)
+
+CLEAR_STATEMENTS: dict[str, TextClause] = {
+    'detections': CLEAR_DETECTIONS_SQL,
+    'text_lines': CLEAR_PHOTO_TEXT_SQL,
+    'photo_places': CLEAR_PLACES_SQL,
+    'meaning_keep_out': CLEAR_KEEP_OUT_SQL,
+    'exclusion_candidates': CLEAR_CANDIDATES_SQL,
+    'entity_edges': CLEAR_EDGES_SQL,
+    'analysis_ledger': CLEAR_LEDGER_SQL,
+}
+"""The delete of each table a refresh clears, by table name. The ledger goes last: it says what ran, so it is only
+emptied once what it described is gone."""
+
+
+async def clear_refreshed(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    pixel_edge_kinds: Collection[str],
+) -> None:
+    """Delete what the old pixels made, so the refresh writes it again like a new photo's: for each table the policy
+    clears (:data:`~src.domain.photo_refresh.CLEARED_TABLES`) one statement for all the photos. The machine detections
+    (``import_id IS NULL``; a dataset import's stay), the whole-photo text lines (a crop's lines follow their item),
+    the photo's place, its keep-out rows and exclusion candidates, the photo-subject entity edges of the analyser
+    kinds in ``pixel_edge_kinds`` (edges from time and place stay), and every analysis-ledger row. A person's claims
+    are separate rows and are never touched."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return
+    for table, statement in CLEAR_STATEMENTS.items():
+        if table not in CLEARED_TABLES:
+            continue
+        if statement is CLEAR_EDGES_SQL:
+            if pixel_edge_kinds:
+                await session.execute(
+                    statement,
+                    {'project': project_id, 'keys': keys, 'kinds': sorted(set(pixel_edge_kinds))},
+                )
+        else:
+            await session.execute(statement, {'keys': keys})
+
+
+FORGET_GAPS_SQL = text(
+    'DELETE FROM vector_gaps WHERE space_id = ANY(CAST(:spaces AS uuid[])) '
+    'AND subject_key = ANY(CAST(:keys AS bigint[]))'
+)
+
+
+async def forget_gaps(
+    session: AsyncSession, space_ids: Sequence[uuid.UUID], subject_keys: Sequence[int]
+) -> None:
+    """Forget why these subjects had no vector in these spaces, one statement (``pk_vector_gaps``: the space leads):
+    what the pixels said is no longer true once they changed."""
+    keys = sorted(set(subject_keys))
+    if keys and space_ids:
+        await session.execute(FORGET_GAPS_SQL, {'spaces': list(space_ids), 'keys': keys})
 
 
 FOLDER_FILES_SQL: TextClause = text(
