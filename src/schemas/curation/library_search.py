@@ -114,4 +114,19 @@ class ColourChoices(LibraryResponse):
     sentence: str
 
 
+class ColourPhotosQuery(LibraryFilter, PageQuery):
+    """The other library filter terms narrow the list; its `colour` term must stay empty, the colour is the path."""
+
+    model_config = example(taken_from='2019-01-01', limit=100)
+
+
+class ColourPhotos(CountedPage):
+    """The photos that clearly show one colour, strongest first (a photo of equal strength, the newest added)."""
+
+    model_config = page_example(colour='red', photos=[sample(PhotoTile)])
+
+    colour: str = Field(description='The colour name, as `GET {L}/colours` serves it.')
+    photos: list[PhotoTile]
+
+
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -39,6 +39,7 @@ from src.db.queries.totals import scalar_in_budget
 from src.db.repos.photo_reads import pin_media_kinds, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
+from src.domain.colours import index_of
 from src.domain.date_words import day_words, month_words
 from src.domain.library_filter import UNDATED, UNDATED_BUCKET, parse_bucket
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP
@@ -138,13 +139,26 @@ def _smart_album(arg: str | None, f: LibraryFilterSpec, order: str) -> query.Lis
     return query.ListSpec(with_fields(f, smart_album=arg), order)
 
 
+def _colour(arg: str | None, f: LibraryFilterSpec, _order: str) -> query.ListSpec:
+    """One colour's list, strongest first: its own order, whatever the grid's ``order``."""
+    if arg is None:
+        msg = 'context: colour takes a colour name'
+        raise ValueError(msg)
+    if f.colour:
+        msg = 'context: the filter names a colour too'
+        raise ValueError(msg)
+    return query.ListSpec(f, 'colour', order_key=index_of(arg))
+
+
 # A list the library filter alone describes (an album, a person, a place, Hidden, a keyword) is the
 # ``timeline`` context with that filter, so its neighbours are the photos its grid shows. Only a
 # list the filter cannot describe has a context of its own: ``smart_album`` (a stored rule),
-# ``search`` (ranked, :mod:`src.services.library.neighbours`) and ``track:<id>``.
+# ``colour:<name>`` (one colour by strength), ``search`` (ranked, :mod:`src.services.library.neighbours`)
+# and ``track:<id>``.
 NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec, str], query.ListSpec]] = {
     'timeline': _timeline,
     'smart_album': _smart_album,
+    'colour': _colour,
 }
 
 
@@ -316,7 +330,7 @@ async def neighbours(
     spec = context_spec(q.context, f, q.order)
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, spec.filter)
-        if q.context.partition(':')[0] == 'timeline':
+        if q.context.partition(':')[0] in ('timeline', 'colour'):
             spec = with_fields(spec, filter=defaulted(scope, spec.filter))
         built = query.build(scope, spec)
         own_key = await photo_key(session, project_id, image_id)

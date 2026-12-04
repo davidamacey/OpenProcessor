@@ -5,8 +5,10 @@ the whole level ``4 * cell + 2``, as the engine's table is), one of the eleven p
 engine classifies a pixel by one table read, so any of these models costs the engine nothing more
 than the current one: only the table it builds changes.
 
-* ``current``: the nearest of the CSS-named prototypes in CIELAB, the product's table today
-  (``scripts/codegen/frame_engine_colour_goldens.class_table``).
+* ``current``: the nearest of the CSS-named prototypes in CIELAB, the product's table before ``lch3``
+  shipped (its prototypes are kept here, in :data:`CURRENT_PROTOTYPES`, as the research baseline).
+* ``lch3``: the product's model; its parameters are ``src/domain/colours.py``'s and its table
+  ``scripts/codegen/frame_engine_colour_goldens.lch3_classes``. Only the research weights live here.
 * ``lch``: a parametric model in CIE LCh (CSS Color 4 section 9, https://www.w3.org/TR/css-color-4/#lab-colors),
   laid out like Benavente, Vanrell and Baldrich, "Parametric fuzzy sets for automatic color naming",
   JOSA A 25(10) 2008: an achromatic centre (black, grey, white split by lightness) inside a chroma
@@ -36,7 +38,11 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts' / 'codegen'))
 sys.path.insert(1, str(ROOT))
 
-from frame_engine_colour_goldens import class_table, lab_of  # the product's own table and Lab
+from frame_engine_colour_goldens import (  # the product's own table and Lab
+    cell_lch,
+    lab_of,
+    lch3_classes,
+)
 
 from src.domain import colours
 
@@ -47,21 +53,49 @@ NEUTRAL = np.array([c.neutral for c in colours.PALETTE])
 CELLS = 1 << (3 * colours.TABLE_BITS)
 
 
+#: The CSS-named prototypes (sRGB, ``0xRRGGBB``) of the nearest-prototype table the product used before
+#: ``lch3``, in palette order: the baseline the research rules ``a_current`` to ``e_lch2`` were scored on.
+CURRENT_PROTOTYPES: tuple[tuple[int, ...], ...] = (
+    (0x000000, 0x1C1C1C),
+    (0xFFFFFF, 0xF5F5F5),
+    (0x808080, 0xA9A9A9, 0x696969, 0xC0C0C0, 0xDCDCDC),
+    (0xFF0000, 0xDC143C, 0xB22222, 0x8B0000, 0x800000),
+    (0xFFA500, 0xFF8C00, 0xFF4500),
+    (0xFFFF00, 0xFFD700, 0xF0E68C),
+    (0x008000, 0x32CD32, 0x228B22, 0x006400, 0x6B8E23, 0x2E8B57, 0x9ACD32, 0x90EE90),
+    (0x0000FF, 0x4169E1, 0x1E90FF, 0x87CEEB, 0x000080, 0x4682B4, 0xADD8E6, 0x008080, 0x00BFFF),
+    (0x800080, 0x9400D3, 0x9370DB, 0x4B0082, 0xDA70D6),
+    (0xFFC0CB, 0xFF69B4, 0xFF1493, 0xFFB6C1),
+    (0xA52A2A, 0x8B4513, 0xA0522D, 0xD2691E, 0xCD853F, 0xD2B48C),
+)
+
+
 @functools.cache
-def cell_lch() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """``(L, C, h)`` of every cell, ``h`` in degrees ``[0, 360)``."""
+def _current_table() -> np.ndarray:
+    """Every cell's nearest prototype in Lab (Euclidean, the first on a tie)."""
+    rows = [
+        ((p >> 16, (p >> 8) & 255, p & 255), i)
+        for i, protos in enumerate(CURRENT_PROTOTYPES)
+        for p in protos
+    ]
+    protos = lab_of(np.array([rgb for rgb, _ in rows], dtype=np.float64))
+    owner = np.array([i for _, i in rows])
     n = 1 << colours.TABLE_BITS
     step = 256 // n
     centres = np.arange(n) * step + step // 2
     r, g, b = np.meshgrid(centres, centres, centres, indexing='ij')
-    lab = lab_of(np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1))
-    chroma = np.hypot(lab[:, 1], lab[:, 2])
-    hue = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360.0
-    return lab[:, 0], chroma, hue
+    cells = lab_of(np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1))
+    nearest = np.empty(len(cells), dtype=np.int64)
+    for start in range(0, len(cells), 1 << 14):
+        part = cells[start : start + (1 << 14)]
+        nearest[start : start + len(part)] = (
+            ((part[:, None, :] - protos[None, :, :]) ** 2).sum(axis=2).argmin(axis=1)
+        )
+    return owner[nearest].astype(np.uint8)
 
 
 def current() -> np.ndarray:
-    return np.asarray(class_table(), dtype=np.uint8)
+    return _current_table()
 
 
 @dataclass(frozen=True)
@@ -210,59 +244,17 @@ def lch2(p: Lch2Params = Lch2Params()) -> np.ndarray:
 
 
 @dataclass(frozen=True)
-class Lch3Params:
-    """``lch3``: ``lch2`` made fuzzy at its borders, the way Benavente et al. (2008) make a category a
-    fuzzy set with sloped edges, and with its borders moved where the judges of the first candidate drew them.
+class Lch3Weighted(colours.Lch3Params):
+    """The product's ``lch3`` parameters plus the research weights of ``lch3_weights`` (tried in round 2
+    and not kept, plan section 2.1): all off by default.
 
     A cell keeps one class (the table stays one byte per cell) and gets a weight in ``[0, 1]``: the
     product of how close its hue is to its colour's focal hue (1 within ``focal_core`` degrees, falling
     linearly to 0 over ``focal_fall`` more; the focal hues are the median hue of the photos the first
-    candidate's judges accepted), optionally how far it is inside its sector (``margin``), and how far its chroma is
-    above its class's floor (1 from ``ramp`` above the floor, 0 at it). A colour's strength is the weighted share, so a photo full of pixels on the edge
-    of two colours, or barely chromatic, ranks low for both, and focal, vivid colour ranks first.
-    Black, white and grey weigh 1.
+    candidate's judges accepted), optionally how far it is inside its sector (``margin``), and how far
+    its chroma is above its class's floor (1 from ``ramp`` above the floor, 0 at it). A colour's
+    strength is the weighted share. Black, white and grey weigh 1."""
 
-    Borders moved from ``lch2`` (degrees of CIELAB D50 hue), from the first candidate's verdicts
-    (``judged_stats.py`` on the candidate folder, ``--model lch2`` and ``--model lch3``): pink to red at 3
-    (rejected pink had hue about 5, accepted 347 to 350), red to orange at 41 (rejected red 38, accepted
-    35), orange to yellow at 62 (rejected orange 59 to 66, accepted 52 to 56), pink's chroma floor 25,
-    purple from 300 to 338 with a chroma floor of 35 (rejected purple had chroma 36 to 40, accepted 42 to
-    47). Light red above ``red_max_l`` that is not vivid is salmon or peach: unnamed. Brown is the dark,
-    not vivid part of the warm hues 25 to 72 (``L < brown_l``, ``brown_c <= C < brown_max_c``; rejected
-    brown leaned yellow, hue 58 to 60 and chroma 34, against 53 and 40 accepted). Snow is
-    white: the white floor drops from L 82 to 75 (owner decision)."""
-
-    neutral_c: float = 8.0
-    black_l: float = 18.0
-    white_l: float = 75.0
-    dark_l: float = 12.0
-    dark_c: float = 25.0
-    pink_from: float = 338.0
-    red_from: float = 3.0
-    orange_from: float = 41.0
-    yellow_from: float = 62.0
-    green_from: float = 100.0
-    blue_from: float = 195.0
-    purple_from: float = 300.0
-    red_c: float = 40.0
-    red_max_l: float = 65.0
-    vivid_c: float = 60.0
-    pink_c: float = 25.0
-    pink_min_l: float = 45.0
-    orange_c: float = 50.0
-    orange_min_l: float = 55.0
-    yellow_c: float = 45.0
-    yellow_min_l: float = 65.0
-    brown_c: float = 28.0
-    brown_max_c: float = 60.0
-    brown_l: float = 48.0
-    brown_from: float = 25.0
-    brown_to: float = 72.0
-    green_c: float = 15.0
-    blue_c: float = 15.0
-    purple_c: float = 35.0
-    purple_min_l: float = 25.0
-    olive_h: float = 90.0
     margin: float = 0.0
     """Degrees inside a border where the hue weight reaches 1 (0: no border slope)."""
     ramp: float = 0.0
@@ -279,7 +271,7 @@ class Lch3Params:
     focal_purple: float = 318.0
 
 
-def _sectors(p: Lch3Params) -> dict[str, tuple[float, float]]:
+def _sectors(p: Lch3Weighted) -> dict[str, tuple[float, float]]:
     return {
         'pink': (p.pink_from, p.red_from),
         'red': (p.red_from, p.orange_from),
@@ -299,42 +291,8 @@ def _inside(h: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return np.where(off < width, np.minimum(off, width - off), -1.0)
 
 
-def lch3_classes(p: Lch3Params) -> np.ndarray:
-    lum, c, h = cell_lch()
-    out = np.full(CELLS, NONE, dtype=np.uint8)
-    sec = {k: _inside(h, *v) >= 0 for k, v in _sectors(p).items()}
-
-    def put(mask: np.ndarray, name: str) -> None:
-        out[mask] = IDX[name]
-
-    put(sec['brown'] & (lum < p.brown_l) & (c >= p.brown_c) & (c < p.brown_max_c), 'brown')
-    put(sec['pink'] & (c >= p.pink_c) & (lum >= p.pink_min_l), 'pink')
-    put(sec['pink'] & (c >= p.red_c) & (lum < p.pink_min_l), 'red')
-    red_ok = (c >= p.red_c) & ((lum <= p.red_max_l) | (c >= p.vivid_c))
-    # a dark red below the brown sector (crimson, hue 3 to 25) stays red
-    dark_red_ok = (lum >= p.brown_l) | (c >= p.brown_max_c) | (h < p.brown_from)
-    put(sec['red'] & red_ok & dark_red_ok, 'red')
-    orange_ok = (c >= p.orange_c) & (lum >= p.orange_min_l)
-    put(sec['orange'] & (orange_ok | ((c >= p.brown_max_c) & (lum >= p.brown_l * 0.8))), 'orange')
-    put(sec['yellow'] & (c >= p.yellow_c) & (lum >= p.yellow_min_l), 'yellow')
-    olive = sec['yellow'] & (lum < p.yellow_min_l) & (c >= p.brown_c) & (h >= p.olive_h)
-    put(olive, 'green')
-    put(sec['green'] & (c >= p.green_c), 'green')
-    put(sec['blue'] & (c >= p.blue_c), 'blue')
-    put(sec['purple'] & (c >= p.purple_c) & (lum >= p.purple_min_l), 'purple')
-    dark_violet = sec['purple'] & (c >= p.purple_c) & (lum < p.purple_min_l)
-    put(dark_violet & (h < 315), 'blue')
-    put(dark_violet & (h >= 315), 'purple')
-    neutral = c < p.neutral_c
-    put(neutral, 'grey')
-    put(neutral & (lum < p.black_l), 'black')
-    put(neutral & (lum > p.white_l), 'white')
-    put((lum < p.dark_l) & (c < p.dark_c), 'black')
-    return out
-
-
-def lch3_weights(p: Lch3Params) -> np.ndarray:
-    """The weight of every cell for its own class (see :class:`Lch3Params`)."""
+def lch3_weights(p: Lch3Weighted) -> np.ndarray:
+    """The weight of every cell for its own class (see :class:`Lch3Weighted`)."""
     _lum, c, h = cell_lch()
     cls = lch3_classes(p)
     w = np.ones(CELLS)
@@ -364,8 +322,9 @@ def lch3_weights(p: Lch3Params) -> np.ndarray:
     return w
 
 
-def lch3(p: Lch3Params = Lch3Params()) -> np.ndarray:
-    return lch3_classes(p)
+def lch3(p: Lch3Weighted = Lch3Weighted()) -> np.ndarray:
+    classes: np.ndarray = lch3_classes(p)
+    return classes
 
 
 MODELS: dict[str, Callable[[], np.ndarray]] = {
@@ -377,4 +336,4 @@ MODELS: dict[str, Callable[[], np.ndarray]] = {
 }
 #: The per-cell weight of a model that has one (a model without weighs every cell 1; ``lch3_plain`` is
 #: ``lch3``'s classes counted plainly, what membership reads).
-WEIGHTS: dict[str, Callable[[], np.ndarray]] = {'lch3': lambda: lch3_weights(Lch3Params())}
+WEIGHTS: dict[str, Callable[[], np.ndarray]] = {'lch3': lambda: lch3_weights(Lch3Weighted())}

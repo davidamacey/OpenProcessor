@@ -496,14 +496,15 @@ pub fn rect_blob(rects: &[[i64; 4]]) -> Result<Vec<u8>, GpuFault> {
     Ok(out)
 }
 
-/// `int64 [11]` as `colour_counts` wrote them.
+/// `int64 [2, CLASSES]` as `colour_counts` wrote them: the whole picture, then its centre box.
 ///
 /// # Errors
 ///
-/// The read-back is not eleven integers.
-pub fn colour_values(bytes: &[u8]) -> Result<[i64; colour_names::COUNT], GpuFault> {
+/// The read-back is not `2 * CLASSES` integers.
+pub fn colour_values(bytes: &[u8]) -> Result<[[i64; colour_names::CLASSES]; 2], GpuFault> {
     let (words, rest) = bytes.as_chunks::<8>();
-    <[i64; colour_names::COUNT]>::try_from(
+    let short = || GpuFault::Failed("the colour counts came back short".into());
+    let flat = <[i64; 2 * colour_names::CLASSES]>::try_from(
         words
             .iter()
             .map(|w| i64::from_le_bytes(*w))
@@ -511,7 +512,12 @@ pub fn colour_values(bytes: &[u8]) -> Result<[i64; colour_names::COUNT], GpuFaul
     )
     .ok()
     .filter(|_| rest.is_empty())
-    .ok_or_else(|| GpuFault::Failed("the colour counts came back short".into()))
+    .ok_or_else(short)?;
+    let (whole, centre) = flat.split_at(colour_names::CLASSES);
+    Ok([
+        whole.try_into().map_err(|_| short())?,
+        centre.try_into().map_err(|_| short())?,
+    ])
 }
 
 /// `int64 [n, 2]` (sum, sum of squares) as the kernel wrote them.
@@ -802,7 +808,7 @@ impl PrepKernels {
     /// The `quality_sums` of an interleaved RGB picture: the Laplacian sums of the whole picture
     /// (`lap_sums`, row 0 of its rectangles) and the dark and bright counts of `exposure_counts`
     /// (`signals::row`), and the pixels of each colour (`colour_counts`, reading `table`, the
-    /// colour class table on the card), read back after one wait for the stream.
+    /// colour class table on the card, for the whole picture and its centre box), read back after one wait for the stream.
     ///
     /// # Errors
     ///
@@ -819,13 +825,20 @@ impl PrepKernels {
         let pixel_bytes = picture.checked_addr(0, usize::try_from(pixels * 3).unwrap_or(0))?;
         let counts = pool.alloc(16, stream)?;
         stream.memset(&counts, 0, counts.len(), 0)?;
-        let by_colour = pool.alloc(colour_names::COUNT * 8, stream)?;
+        let by_colour = pool.alloc(2 * colour_names::CLASSES * 8, stream)?;
         stream.memset(&by_colour, 0, by_colour.len(), 0)?;
+        let (x0, x1, y0, y1) = colour_names::centre_box(picture.width(), picture.height());
+        let side = |v: u32| i32::try_from(v).map_err(|e| GpuFault::Failed(e.to_string()));
         let colour_args = [
             KernelArg::U64(pixel_bytes),
             KernelArg::I64(i64::try_from(pixels).map_err(|e| GpuFault::Failed(e.to_string()))?),
             KernelArg::U64(table.device_addr()),
             KernelArg::U64(by_colour.device_addr()),
+            KernelArg::I32(side(picture.width())?),
+            KernelArg::I32(side(x0)?),
+            KernelArg::I32(side(x1)?),
+            KernelArg::I32(side(y0)?),
+            KernelArg::I32(side(y1)?),
         ];
         let args = [
             KernelArg::U64(pixel_bytes),

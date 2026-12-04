@@ -1,18 +1,20 @@
 """Goldens for the frame engine's colour counts (lane L-COL, branch ``signals``, output
 ``colour_counts``).
 
-``src/domain/colours.py`` is the palette: eleven colours, their sRGB prototypes, and the table that
-gives every cell of 64 levels per channel its nearest prototype in CIELAB. The engine holds the same
-prototypes (``branches/colour_names.rs``). This script writes the names, the prototypes, a digest of
-the whole table, and the counts numpy makes of seeded pictures (the pictures of
+``src/domain/colours.py`` holds the parameters of the ``lch3`` naming model; this script builds its
+table (the class of every cell of 64 levels per channel, in numpy: :func:`lch3_classes`), and the
+engine holds the same parameters and builds the same table (``branches/colour_names.rs``). The script
+writes the names, the parameters, a digest of the whole table, the centre box of every picture size,
+and the ``[2, 12]`` counts numpy makes of seeded pictures (the pictures of
 ``frame_engine_signals_goldens.pattern``) and of solid patches, to
 ``native/frame_engine/tests/golden/colours.json``; ``tests/golden_colours.rs`` holds the engine's
-constants, table and ``host_counts`` to them exactly. ``--check`` regenerates in memory and compares
-with the file.
+constants, table, ``centre_box`` and ``host_counts`` to them exactly. ``--check`` regenerates in memory
+and compares with the file.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import hashlib
 import json
@@ -74,48 +76,115 @@ def lab_of(levels: np.ndarray) -> np.ndarray:
     )
 
 
-def prototype_table() -> tuple[np.ndarray, np.ndarray]:
-    """``(lab, owner)``: the Lab of every prototype, and the palette index of its colour."""
-    rows = [(rgb, i) for i, c in enumerate(colours.PALETTE) for rgb in c.prototypes]
-    return lab_of(np.array([rgb for rgb, _ in rows], dtype=np.float64)), np.array(
-        [i for _, i in rows]
-    )
-
-
 @functools.cache
-def class_table() -> np.ndarray:
-    """The colour index of every 64-level cell: ``uint8`` of ``2 ** 18`` entries, index
-    ``(r6 << 12) | (g6 << 6) | b6``. A cell is judged at the whole 8-bit level ``4 * cell + 2``
-    (the engine's ``srgb_decode_table`` holds whole levels only); the table is read-only and made
-    once; the nearest prototype in Lab by Euclidean distance wins, the first on a tie."""
+def cell_lch() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(L, C, h)`` of every 64-level cell, ``h`` in degrees ``[0, 360)``. A cell is judged at the
+    whole 8-bit level ``4 * cell + 2`` (the engine's ``srgb_decode_table`` holds whole levels only);
+    the index is ``(r6 << 12) | (g6 << 6) | b6``."""
     n = 1 << colours.TABLE_BITS
     step = 256 // n
     centres = np.arange(n) * step + step // 2
     r, g, b = np.meshgrid(centres, centres, centres, indexing='ij')
-    cells = lab_of(np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1))
-    protos, owner = prototype_table()
-    nearest = np.empty(len(cells), dtype=np.int64)
-    for start in range(0, len(cells), 1 << 14):
-        part = cells[start : start + (1 << 14)]
-        d = ((part[:, None, :] - protos[None, :, :]) ** 2).sum(axis=2)
-        nearest[start : start + len(part)] = d.argmin(axis=1)
-    table = owner[nearest].astype(np.uint8)
+    lab = lab_of(np.stack([r.ravel(), g.ravel(), b.ravel()], axis=1))
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    hue = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360.0
+    return lab[:, 0], chroma, hue
+
+
+def _sector(h: np.ndarray, lo: float, hi: float) -> np.ndarray:
+    """Hues in ``[lo, hi)``; the sector may wrap past 360."""
+    return (h - lo) % 360.0 < (hi - lo) % 360.0
+
+
+def lch3_classes(p: colours.Lch3Params) -> np.ndarray:
+    """The class of every cell under ``p``: the order of the plan's table (section 2.1), a later rule
+    overwriting an earlier one; ``colours.UNNAMED`` for a cell no colour is given to."""
+    lum, c, h = cell_lch()
+    out = np.full(lum.shape, colours.UNNAMED, dtype=np.uint8)
+    pink = _sector(h, p.pink_from, p.red_from)
+    red = _sector(h, p.red_from, p.orange_from)
+    orange = _sector(h, p.orange_from, p.yellow_from)
+    yellow = _sector(h, p.yellow_from, p.green_from)
+    green = _sector(h, p.green_from, p.blue_from)
+    blue = _sector(h, p.blue_from, p.purple_from)
+    purple = _sector(h, p.purple_from, p.pink_from)
+    brown = _sector(h, p.brown_from, p.brown_to)
+
+    def put(mask: np.ndarray, name: str) -> None:
+        out[mask] = colours.index_of(name)
+
+    put(brown & (lum < p.brown_l) & (c >= p.brown_c) & (c < p.brown_max_c), 'brown')
+    put(pink & (c >= p.pink_c) & (lum >= p.pink_min_l), 'pink')
+    put(pink & (c >= p.red_c) & (lum < p.pink_min_l), 'red')
+    red_ok = (c >= p.red_c) & ((lum <= p.red_max_l) | (c >= p.vivid_c))
+    # a dark red below the brown sector (crimson, hue 3 to 25) stays red
+    dark_red_ok = (lum >= p.brown_l) | (c >= p.brown_max_c) | (h < p.brown_from)
+    put(red & red_ok & dark_red_ok, 'red')
+    orange_ok = ((c >= p.orange_c) & (lum >= p.orange_min_l)) | (
+        (c >= p.vivid_c) & (lum >= p.orange_vivid_min_l)
+    )
+    put(orange & orange_ok, 'orange')
+    put(yellow & (c >= p.yellow_c) & (lum >= p.yellow_min_l), 'yellow')
+    put(yellow & (lum < p.yellow_min_l) & (c >= p.brown_c) & (h >= p.olive_h), 'green')
+    put(green & (c >= p.green_c), 'green')
+    put(blue & (c >= p.blue_c), 'blue')
+    put(purple & (c >= p.purple_c) & (lum >= p.purple_min_l), 'purple')
+    dark_violet = purple & (c >= p.purple_c) & (lum < p.purple_min_l)
+    put(dark_violet & (h < p.violet_split), 'blue')
+    put(dark_violet & (h >= p.violet_split), 'purple')
+    neutral = c < p.neutral_c
+    put(neutral, 'grey')
+    put(neutral & (lum < p.black_l), 'black')
+    put(neutral & (lum > p.white_l), 'white')
+    put((lum < p.dark_l) & (c < p.dark_c), 'black')
+    return out
+
+
+@functools.cache
+def class_table() -> np.ndarray:
+    """The class of every 64-level cell under the product's parameters: ``uint8`` of ``2 ** 18``
+    entries; read-only and made once."""
+    table = lch3_classes(colours.LCH3)
     table.setflags(write=False)
     return table
 
 
-def counts_of(rgb: np.ndarray, table: np.ndarray) -> list[int]:
-    """The pixels of each colour in ``rgb`` (``[h, w, 3]`` ``uint8``) through ``table``: the host
-    twin of the device's ``colour_counts``."""
-    shift = 8 - colours.TABLE_BITS
-    cells = rgb.reshape(-1, 3).astype(np.int64) >> shift
-    index = (
-        (cells[:, 0] << (2 * colours.TABLE_BITS))
-        | (cells[:, 1] << colours.TABLE_BITS)
-        | cells[:, 2]
+def centre_box(width: int, height: int) -> tuple[int, int, int, int]:
+    """``(x0, x1, y0, y1)`` of the centre box: the middle ``CENTRE`` of each side, ``round(0.2 * side)``
+    to ``round(0.8 * side)`` with Python's round (half to even)."""
+    margin = (1 - colours.CENTRE) / 2
+    return (
+        round(margin * width),
+        round((1 - margin) * width),
+        round(margin * height),
+        round((1 - margin) * height),
     )
-    return np.bincount(table[index], minlength=colours.COUNT).tolist()
 
+
+def counts_of(rgb: np.ndarray, table: np.ndarray) -> list[list[int]]:
+    """The pixels of each class in ``rgb`` (``[h, w, 3]`` ``uint8``) through ``table``, whole picture
+    then centre box: the host twin of the device's ``colour_counts``, ``[2, 12]``."""
+    shift = 8 - colours.TABLE_BITS
+    cells = rgb.astype(np.int64) >> shift
+    index = (
+        (cells[..., 0] << (2 * colours.TABLE_BITS))
+        | (cells[..., 1] << colours.TABLE_BITS)
+        | cells[..., 2]
+    )
+    classes = table[index]
+    x0, x1, y0, y1 = centre_box(rgb.shape[1], rgb.shape[0])
+    return [
+        np.bincount(part.ravel(), minlength=colours.CLASSES).tolist()
+        for part in (classes, classes[y0:y1, x0:x1])
+    ]
+
+
+#: Picture sizes whose centre box is written: every side from 1 to 40, and some large ones.
+CENTRE_SIZES = [(side, side + 3) for side in range(1, 41)] + [
+    (2048, 1536),
+    (1537, 2049),
+    (999, 1001),
+]
 
 #: Solid patches: the prototypes' own colours and some that sit near a boundary of two terms.
 SOLIDS = [
@@ -133,13 +202,26 @@ SOLIDS = [
     (200, 160, 120),
     (0, 160, 160),
     (255, 120, 150),
+    (0xE0, 0xAC, 0x8C),  # skin: unnamed
+    (0xF5, 0xF5, 0xDC),  # beige
+    (0x00, 0x00, 0x80),  # navy
+    (0x80, 0x80, 0x00),  # olive
+    (0xF0, 0xF0, 0xF5),  # snow
+    (0, 0, 205),  # mediumblue: blue, with pure blue (0, 0, 255) above
+    (138, 43, 226),  # blueviolet: purple
+    (75, 0, 130),  # indigo: purple
 ]
 
 
 def build() -> dict[str, Any]:
     table = class_table()
     pictures = [
-        {'w': w, 'h': h, 'mode': mode, 'counts': counts_of(pattern(w, h, mode), table)}
+        {
+            'w': w,
+            'h': h,
+            'mode': mode,
+            'counts': counts_of(pattern(w, h, mode), table),
+        }
         for w, h in SIZES
         for mode in MODES
     ]
@@ -155,10 +237,9 @@ def build() -> dict[str, Any]:
         'numpy': np.__version__,
         'table_bits': colours.TABLE_BITS,
         'names': list(colours.NAMES),
-        'prototypes': [
-            [f'{r:02x}{g:02x}{b:02x}' for r, g, b in c.prototypes] for c in colours.PALETTE
-        ],
+        'params': dataclasses.asdict(colours.LCH3),
         'table_sha256': hashlib.sha256(table.tobytes()).hexdigest(),
+        'centre_boxes': [{'w': w, 'h': h, 'box': list(centre_box(w, h))} for w, h in CENTRE_SIZES],
         'pictures': pictures,
         'solids': solids,
     }

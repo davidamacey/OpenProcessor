@@ -15,6 +15,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import _colour_plan as colour
 import _library9_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
 from _storage_render import create_table_columns, create_tables
@@ -71,7 +72,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0046_phone_marks_photo_content'
+    assert code_head() == '0047_colour_strengths'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -88,7 +89,9 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
         assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
-        assert set(added) <= set(names), table
+        # 0047 moves a photo's colours out of the signals row: its column is no longer modelled
+        gone = colour.DROPPED_COLUMNS.get(table, ())
+        assert {c for c in added if c not in gone} <= set(names), table
 
 
 def test_the_existing_tables_gain_exactly_the_planned_columns_with_constant_defaults() -> None:

@@ -4,7 +4,7 @@ A rule answers, per photo and colour, a strength (``[N, 11]`` float) and whether
 (``[N, 11]`` bool, at most :data:`MAX_COLOURS` per photo, the strongest first). The strengths are what
 rule (e) orders a single-colour filter by.
 
-* ``a_current``: the product today (``src/domain/colours.py`` ``pick_colours``): the pixel share under
+* ``a_current``: the product before ``lch3`` (the old ``pick_colours``): the pixel share under
   the CSS-prototype table, at least 0.08, or 0.4 for black, white and grey; up to three.
 * ``b_floor``: (a) but a pixel counts toward a hue colour only at chroma of at least ``chroma_floor``
   and the hue share must reach ``hue_min``.
@@ -176,6 +176,6 @@ RULES['e_lch2_w60'] = replace(
 # the same without chroma weighting: the engine needs no weighted counts
 RULES['e_lch2'] = replace(RULES['e_lch2_w60'], name='e_lch2', chroma_full=0.0)
 # the lch3 model with e_lch2's thresholds and centre weighting (tune_borders.py). With the weights
-# off by default (Lch3Params) the order is the plain centre-weighted share as well.
+# off by default (Lch3Weighted) the order is the plain centre-weighted share as well.
 RULES['f_lch3'] = replace(RULES['e_lch2'], name='f_lch3', model='lch3', chroma_floor=0.0)
 RULES['g_lch3'] = replace(RULES['f_lch3'], name='g_lch3', model='lch3_plain', rank_model='lch3')

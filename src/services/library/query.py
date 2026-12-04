@@ -28,6 +28,7 @@ from sqlalchemy import text
 from src.db.queries.item_filter.scope import Binder, FilterScope
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import (
+    ORDER_KEY_CASTS,
     ORDERS,
     LibraryScope,
     capped_count_sql,
@@ -127,9 +128,9 @@ class ListSpec:
     buckets: tuple[BucketRange, ...] | None = None
     max_key: int | None = None
     rule: Mapping[str, Any] | None = None
-    album_key: int | None = None
-    """The key of the album an order with a join term (``album_position``) lists: that order needs
-    it, any other refuses it."""
+    order_key: int | None = None
+    """The key an order with a join term lists by: the album's key for ``album_position``, the colour's
+    index for ``colour``. That order needs it, any other refuses it."""
     meaning_key: int | None = None
     """The key of a meaning: the list keeps only its stored matches, inside the filter and the
     views."""
@@ -400,17 +401,18 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
     if order is None:
         msg = f'order: {spec.order!r} is not one of {", ".join(ORDERS)}'
         raise ValueError(msg)
-    if (order.join is None) != (spec.album_key is None):
+    if (order.join is None) != (spec.order_key is None):
         msg = (
-            f'order {spec.order!r} lists one album: give album_key'
+            f'order {spec.order!r} lists one {order.key}: give order_key'
             if order.join is not None
-            else f'album_key belongs to an order over an album, not {spec.order!r}'
+            else f'order_key belongs to an order over an album or a colour, not {spec.order!r}'
         )
         raise ValueError(msg)
     b = Binder(prefix=prefix)
-    joins = (
-        '' if order.join is None else order.join.format(album=b.bind(spec.album_key, cast='bigint'))
-    )
+    joins = ''
+    if order.join is not None and order.key is not None:
+        key = b.bind(spec.order_key, cast=ORDER_KEY_CASTS[order.key])
+        joins = order.join.format(**{order.key: key})
     where = filter_conjuncts(spec.filter, scope, b)
     if spec.rule is not None:
         where.append(compile_rule(spec.rule, scope, b))
@@ -548,7 +550,11 @@ def hidden_of(scope: FilterScope, spec: ListSpec) -> HiddenList | None:
 async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total | None:
     """The exact count from ``sum_timeline_now`` when ``spec`` is a visibility list only (and its
     buckets are months, years or ``undated``), less the photos a view takes out of it
-    (:func:`hidden_of`, counted inside ``COUNT_BUDGET_MS``); else ``None``."""
+    (:func:`hidden_of`, counted inside ``COUNT_BUDGET_MS``); else ``None``. A list in an order with a
+    join term (an album, a colour) holds only the photos that join finds, which the summary does not
+    know: it is counted."""
+    if spec.order_key is not None:
+        return None
     vis = summary_vis_of(scope, spec)
     hidden = None if vis is not None else hidden_of(scope, spec)
     if hidden is not None:

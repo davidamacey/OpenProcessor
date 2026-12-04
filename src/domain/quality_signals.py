@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.domain.colours import pick_colours
+from src.domain.colours import ColourHit, pick_colours
 
 
 if TYPE_CHECKING:
@@ -29,6 +29,8 @@ LONG_EDGE = 2048
 EXPOSURE_LOW = 5
 EXPOSURE_HIGH = 250
 _MIN_SIDE = 2
+#: The rows of ``colour_counts``: the whole picture, then its centre box.
+_COLOUR_ROWS = 2
 
 
 @dataclass(frozen=True)
@@ -38,9 +40,9 @@ class QualityValues:
 
     sharpness: float
     exposure: float
-    colours: tuple[int, ...] | None = None
-    """Up to three indexes into :data:`src.domain.colours.PALETTE`, the largest share first; empty
-    when no colour is prominent, ``None`` when the engine did not count colours."""
+    colours: tuple[ColourHit, ...] | None = None
+    """Up to three colours (an index into :data:`src.domain.colours.PALETTE` and its strength), the
+    strongest first; empty when no colour is prominent, ``None`` when the engine did not count colours."""
 
 
 def sharpness_from_sums(pixels: int, total: int, squares: int, width: int, height: int) -> float:
@@ -70,16 +72,19 @@ def fitted_size(width: int, height: int, side: int) -> tuple[int, int]:
 
 
 def photo_quality(
-    sums: Sequence[int], width: int, height: int, colour_counts: Sequence[int] | None = None
+    sums: Sequence[int],
+    width: int,
+    height: int,
+    colour_counts: Sequence[Sequence[int]] | None = None,
 ) -> QualityValues:
     """The values of one photo's ``quality_sums`` row (pixels, Laplacian sum, sum of squares, dark
     count, bright count) for a frame of ``width`` x ``height`` pixels, and its ``colour_counts``
-    row when the engine answered one.
+    (the whole picture's row and its centre box's) when the engine answered them.
 
     Raises:
-        ValueError: the row does not hold five sums or counts no pixel, or the colour row is not
-            eleven counts of at least one pixel (the engine answered no picture; a failed branch is
-            never stored as a value).
+        ValueError: the row does not hold five sums or counts no pixel, or the colour counts are not
+            two rows of twelve counts of at least one pixel (the engine answered no picture; a failed
+            branch is never stored as a value).
     """
     if len(sums) != 5:  # the five sums of the wire
         raise ValueError(f'quality_sums holds {len(sums)} values, not 5')
@@ -90,8 +95,15 @@ def photo_quality(
     return QualityValues(
         sharpness_from_sums(pixels, total, squares, fitted_w, fitted_h),
         max(dark / pixels, bright / pixels),
-        None if colour_counts is None else tuple(pick_colours(colour_counts)),
+        None if colour_counts is None else _colours(colour_counts),
     )
+
+
+def _colours(colour_counts: Sequence[Sequence[int]]) -> tuple[ColourHit, ...]:
+    if len(colour_counts) != _COLOUR_ROWS:
+        raise ValueError(f'colour_counts holds {len(colour_counts)} rows, not {_COLOUR_ROWS}')
+    whole, centre = colour_counts
+    return tuple(pick_colours(whole, centre))
 
 
 def _clamped_side(low: float, high: float, limit: int) -> int:

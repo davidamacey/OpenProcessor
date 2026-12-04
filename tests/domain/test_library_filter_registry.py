@@ -66,6 +66,7 @@ def test_the_orders_and_their_indexes() -> None:
         'trashed': 'ix_photo_state_trashed',
         'taken_asc': 'ix_photo_state_taken',
         'album_position': 'ix_membership_state_position',
+        'colour': 'ix_photo_colours_strength',
     }
     assert build(SCOPE, ListSpec(LibraryFilterSpec(), 'added')).segments == ('v',)
 

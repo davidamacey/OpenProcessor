@@ -16,7 +16,7 @@ from src.clients import frame_engine
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
 from src.db.repos import analysers
-from src.domain import frame_engine_wire as wire
+from src.domain import colours as colour_domain, frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
@@ -80,26 +80,23 @@ QUALITY_SUMS = np.array(
     [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
     np.int64,
 )
-# the same picture's colours: 55 in 100 pixels blue, 30 red, 10 black (neutral, under its 0.4 bar), 5 pink
-COLOUR_COUNTS = np.array(
-    [
-        [
-            _QUALITY_PIXELS // 10,
-            0,
-            0,
-            _QUALITY_PIXELS * 30 // 100,
-            0,
-            0,
-            0,
-            _QUALITY_PIXELS * 55 // 100,
-            0,
-            0,
-            0,
-        ]
-    ],
-    np.int64,
+# the same picture's colours, the whole picture then its centre box (pixels per 100): blue, red, black
+# (neutral, under its 0.35 bar) and pink, none unnamed. Strengths: blue 0.625, red 0.25
+_COLOUR_SHARES = (
+    {'blue': 55, 'red': 30, 'black': 10, 'pink': 5},
+    {'blue': 70, 'red': 20, 'black': 5, 'pink': 5},
 )
-COLOUR_COUNTS[0, 9] = _QUALITY_PIXELS - COLOUR_COUNTS[0].sum()
+
+
+def _colour_counts() -> np.ndarray:
+    out = np.zeros((2, colour_domain.CLASSES), np.int64)
+    for row, shares in enumerate(_COLOUR_SHARES):
+        for name, share in shares.items():
+            out[row, colour_domain.index_of(name)] = _QUALITY_PIXELS * share // 100
+    return out
+
+
+COLOUR_COUNTS = _colour_counts()
 
 
 def _answer(
@@ -329,6 +326,7 @@ class LibraryWrites:
         self.record = record
         self.faces: list[dict[str, Any]] = []
         self.signals: list[dict[str, Any]] = []
+        self.colours: dict[int, list[tuple[int, float]]] = {}
         self.text: dict[int, list[dict[str, Any]]] = {}
         self.refreshed: list[int] = []
         self.states: list[int] = []
@@ -348,6 +346,10 @@ class LibraryWrites:
                 self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
                 self.face_keys.setdefault(row['face_id'].hex, self.record._key())
         return sum(len(w.rows) for w in writes)
+
+    async def replace_colours(self, _s: Any, _p: Any, colours: Any) -> None:
+        self.record.calls.append(('replace_colours', sorted(colours)))
+        self.colours = {k: [(h.index, h.strength) for h in v] for k, v in colours.items()}
 
     async def face_keys_by_id(self, _s: Any, _p: Any, ids: Any) -> dict[str, int]:
         self.record.calls.append(('face_keys_by_id', list(ids)))
@@ -380,6 +382,7 @@ class LibraryWrites:
         monkeypatch.setattr(ingest_index, 'record_ledger', self.record_ledger)
         for name in (
             'upsert_results',
+            'replace_colours',
             'face_keys_by_id',
             'lock_faces',
             'store_face_states',
@@ -677,13 +680,15 @@ def _rows_of(answer: LibraryAnswer) -> Any:
 
 def test_a_failed_signals_branch_writes_a_row_with_no_colours_so_the_photo_is_counted() -> None:
     """A photo with no ``photo_signals`` row at all is invisible to the partial index of the photos without
-    colours (``ix_photo_signals_no_colours``), so a failed branch leaves a row with NULL values."""
+    colours (``ix_photo_signals_no_colours``), so a failed branch leaves a row with NULL values and
+    ``colours_read`` false."""
     answer = _library_answer(failed='signals')
     assert (answer.signals, answer.signals_failed) == (None, True)
     [row] = _rows_of(answer).signals
-    assert (row['analyser_id'], row['sharpness'], row['exposure'], row['colours']) == (
-        4, None, None, None,
+    assert (row['analyser_id'], row['sharpness'], row['exposure'], row['colours_read']) == (
+        4, None, None, False,
     )  # fmt: skip
+    assert _rows_of(answer).colours == {7: ()}, 'a failed branch leaves the photo no colour rows'
 
 
 def test_a_signals_branch_that_ran_or_was_not_asked_for_writes_no_failure_row() -> None:
@@ -750,7 +755,7 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
     names = {name for name, _ in record_rows.calls}
     assert not names & {
         'upsert_faces', 'face_keys_by_id', 'lock_faces', 'store_face_states', 'put_photo_text',
-        'refresh',
+        'refresh', 'replace_colours',
     }  # fmt: skip
     assert {e.kind for e in record_rows.ledger} == {'renditions', 'capture_parser', 'detector'}
     # the one column that differs from chapter 2: a workspace photo stores its placeholder too

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import _accounts_plan as accounts
 import _backup_plan as backup
+import _colour_plan as colour
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -385,6 +386,14 @@ FOREIGN_KEYS |= sharing.FOREIGN_KEYS
 
 # 0042: the partial index the transcript refresh sweep reads the speech rows through
 PARTIAL_INDEXES |= {'ix_video_captions_speech'}
+
+# 0047: a photo's colours as rows with a strength; the array column's GIN index is gone with the column
+TABLES |= colour.TABLES
+PLAIN_INDEXES |= colour.PLAIN_INDEXES
+PLAIN_INDEXES -= colour.DROPPED_PLAIN_INDEXES
+NAMED_CHECKS |= colour.NAMED_CHECKS
+POLICIES |= colour.POLICIES
+FOREIGN_KEYS |= colour.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

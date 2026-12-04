@@ -15,6 +15,7 @@ import pytest
 from src.config.project_context import project_api_base
 from src.db.queries.library_filter import ORDERS
 from src.db.repos.photo_reads import PictureRef
+from src.domain import colours as palette
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
@@ -53,6 +54,23 @@ def test_the_order_of_the_list_reaches_the_spec_of_a_filter_context() -> None:
     assert timeline.context_spec('timeline', f, 'added').order == 'added'
     album = str(uuid.uuid4())
     assert timeline.context_spec(f'smart_album:{album}', f, 'added').order == 'added'
+
+
+def test_a_colour_context_is_that_colours_list_by_strength_whatever_the_grid_order() -> None:
+    f = LibraryFilterSpec()
+    for order in ('taken', 'added'):
+        spec = timeline.context_spec('colour:red', f, order)
+        assert (spec.order, spec.order_key, spec.filter) == ('colour', palette.index_of('red'), f)
+
+
+def test_a_colour_context_needs_a_served_colour_and_no_colour_term_in_the_filter() -> None:
+    f = LibraryFilterSpec()
+    with pytest.raises(ValueError, match='colour takes a colour name'):
+        timeline.context_spec('colour', f)
+    with pytest.raises(ValueError, match='black, white, grey, red'):
+        timeline.context_spec('colour:teal', f)
+    with pytest.raises(ValueError, match='names a colour too'):
+        timeline.context_spec('colour:red', LibraryFilterSpec(colour=('blue',)))
 
 
 def test_the_neighbour_query_takes_the_order_and_the_search_terms() -> None:

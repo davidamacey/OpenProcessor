@@ -427,7 +427,8 @@ async fn the_branch_signals_answers_one_row_of_five_sums_and_needs_no_other_bran
     assert!(answer.ok());
     let quality = answer.quality.unwrap();
     // the stub's frame is 96 x 64; one grey value in 16 is dark and one in 32 bright, half the
-    // pixels are red (index 3) and half blue (index 7)
+    // pixels are red (index 3) and half blue (index 7), in the whole picture and in its centre box
+    // (x 19..77, y 13..51: 2204 pixels)
     assert_eq!(
         quality,
         QualitySums {
@@ -436,7 +437,10 @@ async fn the_branch_signals_answers_one_row_of_five_sums_and_needs_no_other_bran
             laplacian_squares: 100 * 6144,
             dark: 6144 / 16,
             bright: 6144 / 32,
-            colours: [0, 0, 0, 3072, 0, 0, 0, 3072, 0, 0, 0],
+            colours: [
+                [0, 0, 0, 3072, 0, 0, 0, 3072, 0, 0, 0, 0],
+                [0, 0, 0, 1102, 0, 0, 0, 1102, 0, 0, 0, 0],
+            ],
         }
     );
 }

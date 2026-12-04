@@ -223,7 +223,16 @@ def test_the_answer_holds_the_values_of_the_quality_sums() -> None:
 def test_the_answer_holds_the_colours_of_the_colour_counts() -> None:
     answer = library_answer(_answer(_plan()), W, H, faces_on=True)
     assert answer.signals is not None
-    assert answer.signals.colours == (colour_domain.index_of('blue'), colour_domain.index_of('red'))
+    assert answer.signals.colours is not None
+    # blue is 55 in 100 pixels of the picture and 70 of its centre box, red 30 and 20: the rest is
+    # under the bar (black 0.075 of 0.35, pink 0.05 of 0.08)
+    assert [hit.index for hit in answer.signals.colours] == [
+        colour_domain.index_of('blue'),
+        colour_domain.index_of('red'),
+    ]
+    assert [hit.strength for hit in answer.signals.colours] == pytest.approx(
+        [0.625, 0.25], rel=1e-5
+    )
 
 
 def test_an_answer_without_colour_counts_has_the_sums_and_no_colours() -> None:
@@ -290,15 +299,22 @@ async def test_a_library_photo_stores_its_signals_and_face_sharpness_in_its_tran
             'analyser_id': analyser,
             'sharpness': 25.0,
             'exposure': 0.375,
-            'colours': [colour_domain.index_of('blue'), colour_domain.index_of('red')],
+            'colours_read': True,
         }
     ]
+    assert list(writes.colours) == [key]
+    assert [i for i, _ in writes.colours[key]] == [
+        colour_domain.index_of('blue'),
+        colour_domain.index_of('red'),
+    ]
+    assert [s for _, s in writes.colours[key]] == pytest.approx([0.625, 0.25], rel=1e-5)
     assert [f['sharpness'] for f in writes.faces] == [0.0, 0.0]  # the fake engine's empty sums
     names = [name for name, _ in record_rows.calls]
     # the pending face rows go in right after the insert (the M7 ruling); the signals row is stored
     # before the group's own ledger, the last record_ledger call
     group_ledger_at = len(names) - 1 - names[::-1].index('record_ledger')
     assert names.index('insert_photos') < names.index('upsert_signals') < group_ledger_at
+    assert names.index('upsert_signals') < names.index('replace_colours') < group_ledger_at
 
 
 @pytest.mark.asyncio
@@ -322,8 +338,9 @@ async def test_a_failed_signals_branch_stores_the_rest(
     photo = _photo('failsig', _library_answer(failed='signals'))
     await commit_group(_service(), [photo])
     # a NULL row, so the partial index of the photos still without colours counts the photo
-    assert [(r['sharpness'], r['exposure'], r['colours']) for r in writes.signals] == [
-        (None, None, None)
+    assert [(r['sharpness'], r['exposure'], r['colours_read']) for r in writes.signals] == [
+        (None, None, False)
     ]
+    assert list(writes.colours.values()) == [[]], 'no colour rows for a photo that has none read'
     assert len(writes.faces) == 2
     assert sorted(writes.text) != []

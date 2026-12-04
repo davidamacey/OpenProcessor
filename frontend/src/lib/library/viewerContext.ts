@@ -2,7 +2,8 @@
  * The context a photo is opened in: the served list its arrows and filmstrip walk and what
  * narrowed it. A list the filter describes (Photos, an album, a person, a place, Hidden, a
  * keyword) is the `timeline` context with that filter and the order its grid sorts by; a search
- * is `search` with its words; a track is `track:<id>`. It lives in the address (`?context=`,
+ * is `search` with its words; one colour's list, strongest first, is `colour:<name>`; a track is
+ * `track:<id>`. It lives in the address (`?context=`,
  * `?order=`, `?q=` and the list's own filter terms), so Back, a reload and a shared link keep it.
  * The list a photo is opened from hands over all of it, so the viewer walks the photos the grid
  * showed, not the whole timeline.
@@ -19,7 +20,7 @@ const TIMELINE = 'timeline';
 const TAKEN: TimelineOrder = 'taken';
 
 export interface ViewerContext {
-  /** `timeline`, `smart_album:<id>`, `search` or `track:<id>`. */
+  /** `timeline`, `smart_album:<id>`, `colour:<name>`, `search` or `track:<id>`. */
   context: string;
   filter: LibraryFilter;
   /** The order the list is sorted in; the taken order when absent. */

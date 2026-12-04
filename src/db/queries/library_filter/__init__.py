@@ -19,7 +19,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
@@ -198,12 +198,18 @@ def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
 @dataclass(frozen=True)
 class Order:
     """A library order: its keyset sort and the index that serves it. ``join`` is the join term of
-    an order over another table (``{album}`` stands for the bound album key): it is also the
-    membership test, so a list in that order holds exactly the album's photos."""
+    an order over another table: it names the key it lists by in braces (``{album}`` the bound album
+    key, ``{colour}`` the bound colour index; ``key`` says which) and is also the membership test,
+    so a list in that order holds exactly the photos of that album or colour."""
 
     sort: SortSpec
     index: str
     join: str | None = None
+    key: Literal['album', 'colour'] | None = None
+
+
+#: The type each key an order lists by is bound with.
+ORDER_KEY_CASTS: Mapping[str, str] = MappingProxyType({'album': 'bigint', 'colour': 'smallint'})
 
 
 ALBUM_MEMBERS_JOIN = (
@@ -211,6 +217,10 @@ ALBUM_MEMBERS_JOIN = (
     'AND m.subject_key = s.photo_key AND m.project_id = s.project_id'
 )
 
+COLOUR_MEMBERS_JOIN = (
+    'JOIN photo_colours pc ON pc.project_id = s.project_id AND pc.photo_key = s.photo_key '
+    'AND pc.colour = {colour}'
+)
 
 _TAKEN = SortKey('s.taken_local', 'timestamp', 'desc', nullable=True)
 ORDERS: dict[str, Order] = {
@@ -254,6 +264,19 @@ ORDERS: dict[str, Order] = {
         ),
         'ix_membership_state_position',
         ALBUM_MEMBERS_JOIN,
+        'album',
+    ),
+    # one colour's photos, strongest first; a photo without the colour is not listed
+    'colour': Order(
+        sort_spec(
+            'colour',
+            [SortKey('pc.strength', 'real', 'desc')],
+            tiebreak='pc.photo_key',
+            tiebreak_kind='bigint',
+        ),
+        'ix_photo_colours_strength',
+        COLOUR_MEMBERS_JOIN,
+        'colour',
     ),
 }
 
@@ -635,6 +658,7 @@ __all__ = [
     'FACET_PENDING',
     'FAMILIES',
     'ORDERS',
+    'ORDER_KEY_CASTS',
     'PENDING',
     'REGISTRY_FIELDS',
     'REGISTRY_RULE_FIELDS',

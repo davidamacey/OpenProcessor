@@ -344,7 +344,7 @@ def album_specs(
         return query.ListSpec(members), query.ListSpec(members)
     match album_sort(row):
         case 'position':
-            listed = query.ListSpec(LibraryFilterSpec(), 'album_position', album_key=row.entity_key)
+            listed = query.ListSpec(LibraryFilterSpec(), 'album_position', order_key=row.entity_key)
             return listed, query.ListSpec(members)
         case 'taken_asc':
             return query.ListSpec(members, 'taken_asc'), query.ListSpec(members)

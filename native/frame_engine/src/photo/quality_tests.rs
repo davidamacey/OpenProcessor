@@ -33,12 +33,14 @@ async fn a_frame_within_the_long_edge_is_measured_as_it_is_and_answered_as_one_r
 }
 
 #[tokio::test]
-async fn the_colour_counts_follow_the_sums_as_one_row_of_eleven() {
+async fn the_colour_counts_follow_the_sums_as_a_whole_row_and_a_centre_row_of_twelve() {
     let b = bed();
     let answer = b.flow.process(photo(SIGNALS)).await.expect("answer");
     let (shape, counts) = int64(output(&answer, "colour_counts"));
-    assert_eq!(shape, [1, 11]);
-    assert_eq!(counts.iter().sum::<i64>(), 750_000);
+    assert_eq!(shape, [2, 12]);
+    assert_eq!(counts[..12].iter().sum::<i64>(), 750_000);
+    // the centre box of a 1000 x 750 picture: x 200..800, y 150..600
+    assert_eq!(counts[12..].iter().sum::<i64>(), 600 * 450);
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(&names[names.len() - 2..], ["quality_sums", "colour_counts"]);
 }

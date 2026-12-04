@@ -719,9 +719,10 @@ class NeighboursQuery(LibraryFilter, SearchTerms):
         default='timeline',
         description=(
             '`timeline` (the list the library filter describes: an album, a person, a place, '
-            'Hidden and every other filter-defined list), `smart_album:<id>`, `search` (the '
-            'ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the '
-            'photos taken along a track, oldest first).'
+            'Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` '
+            '(the photos of one colour, strongest first), `search` (the ranked list of `q` or '
+            '`example_image_id` inside the filter) or `track:<id>` (the photos taken along a '
+            'track, oldest first).'
         ),
     )
     order: TimelineOrder = Field(

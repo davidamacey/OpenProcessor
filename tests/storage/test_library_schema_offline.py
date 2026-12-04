@@ -13,6 +13,7 @@ import re
 from functools import cache
 from pathlib import Path
 
+import _colour_plan as colour
 import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
@@ -94,12 +95,14 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
             *motion.ADDED_COLUMNS.get(table, ()),  # and 0041 to the prepared copies
             *place_parents.ADDED_COLUMNS.get(table, ()),  # and 0043 to geo_places
+            *colour.ADDED_COLUMNS.get(table, ()),  # and 0047 to the signals
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
                 table, ()
             ),  # 0037b drops a video's own id and trash
             *motion.DROPPED_COLUMNS.get(table, ()),  # 0041 re-keys the prepared copies
+            *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
         )
         expected = [c for c in (*columns, *later) if c not in dropped]
         modelled = [c.name for c in Base.metadata.tables[table].columns]
@@ -116,6 +119,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *chapter14.ADDED_COLUMNS.get(table, ()),
                 *motion.ADDED_COLUMNS.get(table, ()),
                 *place_parents.ADDED_COLUMNS.get(table, ()),
+                *colour.ADDED_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table

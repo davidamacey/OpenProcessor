@@ -1295,53 +1295,93 @@ def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planne
 
 
 COLOUR_PHOTOS = 100_000
-BROWN, RED, BLUE = 10, 3, 7
-"""Palette indexes (``src.domain.colours``): brown on one photo in 200, red with blue on one in ten, blue on one
-more in three, the rest of the photos grey."""
+BLUE = 7
+"""The palette index of blue (``src.domain.colours``). The seeded colours: brown (10) on one photo in 200, red (3)
+with blue on one in ten, blue alone on one more in three, grey (2) on the rest."""
 
 
 @seeded('photo_signals')
 def _coloured_photos(conn: Any, project: uuid.UUID, base: int) -> None:
-    """A colour row for each of the 100,000 photos ``_located_photos`` writes (keys ``base + g``); every
-    5,000th has NULL colours, the photos not read yet (20 a project: the rare set the count walks)."""
+    """A signals row for each of the 100,000 photos ``_located_photos`` writes (keys ``base + g``); every
+    5,000th is not read yet (20 a project: the rare set the count walks)."""
     conn.execute(
-        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours) '
-        'SELECT %(base)s + g, %(p)s, %(a)s, 30, CASE '
-        'WHEN g %% 5000 = 0 THEN NULL::smallint[] WHEN g %% 200 = 0 THEN ARRAY[10]::smallint[] WHEN g %% 10 = 0 THEN ARRAY[3, 7]::smallint[] '
-        'WHEN g %% 3 = 0 THEN ARRAY[7]::smallint[] ELSE ARRAY[2]::smallint[] END '
-        'FROM generate_series(1, %(n)s) g',
+        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours_read) '
+        'SELECT %(base)s + g, %(p)s, %(a)s, 30, g %% 5000 <> 0 FROM generate_series(1, %(n)s) g',
         {'p': project, 'base': base, 'n': COLOUR_PHOTOS, 'a': analyser(conn)},
     )
 
 
-def test_c1_the_overlap_of_a_rare_colour_under_the_project_uses_the_gin_index(planner) -> None:
-    """Lane L-COL, statement C1: the overlap the colour filter asks for, ``colours && :wanted`` under the
-    bound project, is answered by ``ix_photo_signals_colours`` (btree_gin gives the uuid its operator class)
-    inside ``op_photos_with_colours``; the plan read is the function body's."""
-    conn, params = planner
-    statement = 'SELECT * FROM public.op_photos_with_colours(CAST(%(wanted)s AS smallint[]))'
-    assert_plan(
-        conn, {**params, 'wanted': [BROWN]}, statement, 'photo_signals', 'ix_photo_signals_colours'
+@seeded('photo_colours')
+def _colour_rows(conn: Any, project: uuid.UUID, base: int) -> None:
+    """The colour rows of the photos that are read: the strengths repeat every 997 photos, so the list of a
+    colour has ties for its keyset to break."""
+    conn.execute(
+        'INSERT INTO photo_colours (project_id, photo_key, colour, strength) '
+        'SELECT %(p)s, %(base)s + g, c, ((g %% 997) + 1) / 1000.0 FROM generate_series(1, %(n)s) g, '
+        'LATERAL unnest(CASE WHEN g %% 200 = 0 THEN ARRAY[10] WHEN g %% 10 = 0 THEN ARRAY[3, 7] '
+        'WHEN g %% 3 = 0 THEN ARRAY[7] ELSE ARRAY[2] END) AS c WHERE g %% 5000 <> 0',
+        {'p': project, 'base': base, 'n': COLOUR_PHOTOS},
     )
 
 
-def test_c1_the_list_of_a_colour_reads_the_signals_by_index_never_by_scan(planner) -> None:
-    """The statement ``query.build`` compiles for ``colour`` probes ``photo_signals`` through its primary key
-    or the colour index, whatever the planner prefers for the colour, and never scans it."""
-    from src.db.queries.library_filter import LibraryScope
-    from src.domain.library_filter import LibraryFilterSpec
-    from src.services.library import query
+def _compiled(
+    project: uuid.UUID, spec: query.ListSpec, after: Any = None
+) -> tuple[str, dict[str, Any]]:
+    """The first segment of ``spec``'s page after ``after``, as the driver binds it."""
+    scope = LibraryScope(project_id=project, location_policy='store')
+    sql, bound = query.build(scope, spec).statement('v', after, 100)
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql), bound
+
+
+def test_c1_the_colour_filter_reads_the_colour_rows_by_index_never_by_scan(planner) -> None:
+    """Statement C1: the filter ``colour`` compiles to ``photo_id IN (SELECT ... FROM photo_colours WHERE
+    project_id = :p AND colour = ANY(:wanted))``. As the application role (``colour = ANY`` is an ``int2``
+    equality, leakproof) it reads ``photo_colours`` through its project-and-colour index or primary key, for
+    a rare colour and a common one, and never scans it."""
+    conn, params = planner
+    for names in (('brown',), ('red',), ('red', 'blue')):
+        sql, bound = _compiled(params['p'], query.ListSpec(LibraryFilterSpec(colour=names)))
+        found = explain(conn, sql, bound, project=params['p'])
+        assert 'photo_colours' in found, found
+        assert 'ix_photo_colours_strength' in found or 'pk_photo_colours' in found, found
+        assert 'Seq Scan on photo_colours' not in found, found
+        assert 'Parallel Seq Scan on photo_colours' not in found, found
+
+
+def test_c1b_the_ranked_list_of_a_colour_walks_the_strength_index_with_no_sort(planner) -> None:
+    """Statement C1b: the list of one colour joins ``photo_colours`` on its project and colour and orders by
+    ``strength DESC, photo_key DESC``, which is ``ix_photo_colours_strength`` read forwards: no sort node,
+    the first page, a page after a cursor and one deep in the list alike (a keyset, never an OFFSET)."""
+    conn, params = planner
+    spec = query.ListSpec(LibraryFilterSpec(), 'colour', order_key=BLUE)
+    for after in (None, [0.5, 40_000], [0.001, 3]):
+        sql, bound = _compiled(params['p'], spec, after)
+        found = explain(conn, sql, bound, project=params['p'])
+        assert 'ix_photo_colours_strength' in found, found
+        assert 'Sort' not in found, found
+        assert 'Seq Scan on photo_colours' not in found, found
+        assert 'Seq Scan on photo_state' not in found, found
+
+
+def test_c1b_the_count_of_a_colour_list_stops_at_the_cap_on_the_same_index(planner) -> None:
+    """The first page counts the list to the cap (``capped_count_sql`` over the order's join): a limited
+    walk of ``ix_photo_colours_strength`` for the colour, probing ``photo_state`` by primary key."""
+    from src.db.queries.library_filter import capped_count_sql
+    from src.domain.list_totals import TOTAL_CAP
 
     conn, params = planner
     scope = LibraryScope(project_id=params['p'], location_policy='store')
-    for names in (('brown',), ('red',), ('red', 'blue')):
-        built = query.build(scope, query.ListSpec(LibraryFilterSpec(colour=names)))
-        sql, bound = built.statement('v', None, 100)
-        found = explain(
-            conn, re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql), {**bound}, project=params['p']
-        )
-        assert 'ix_photo_signals_colours' in found or 'pk_photo_signals' in found, found
-        assert 'Seq Scan on photo_signals' not in found, found
+    built = query.build(scope, query.ListSpec(LibraryFilterSpec(), 'colour', order_key=BLUE))
+    sql = capped_count_sql(built.where, cap_param='cap_plus', joins=built.joins)
+    found = explain(
+        conn,
+        re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql),
+        {**built.params, 'cap_plus': TOTAL_CAP + 1},
+        project=params['p'],
+    )
+    assert 'ix_photo_colours_strength' in found, found
+    assert 'Seq Scan on photo_colours' not in found, found
+    assert 'Seq Scan on photo_state' not in found, found
 
 
 def test_c1_the_photos_without_colours_are_counted_from_the_project_index(planner) -> None:
