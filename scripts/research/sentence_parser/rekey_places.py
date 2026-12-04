@@ -15,7 +15,7 @@ running stack, with read-only GETs, for the current key of every town in the voc
 A region or country of the vocabulary (``admin1:XX.code``, ``country:XX``) is checked the same way: the key
 ``understand`` serves for its exact name must be of the same level and country, and replaces the vocabulary's
 (``Hokkaido`` was ``admin1:JP.01``, the ISO number; GeoNames' code, the product's, is ``admin1:JP.12``). A name
-the product does not read as a place (``Provence``) does not resolve.
+the product does not read as a place does not resolve.
 
 A name that is ambiguous, missing or answered differently by the two routes stops the script (exit 2) before it
 writes; ``--skip-unresolved`` goes on without those names and leaves their keys as they are. With
@@ -126,16 +126,25 @@ def understood_keys(stack: Stack, name: str) -> set[str]:
     return found
 
 
-def served_region_key(stack: Stack, name: str, *, with_alternatives: bool = False) -> str | None:
+def served_region_key(stack: Stack, name: str) -> str | None:
     """The one region or country key the understand route serves for the name typed alone, ``None`` when it
-    serves anything else (a town, a person, nothing) or, unless ``with_alternatives``, lists another reading."""
+    serves anything else (a town, a person, nothing) or lists another reading."""
     chips = stack.get('/library/search/understand', q=name)['chips']
-    if len(chips) != 1 or chips[0]['kind'] != 'place':
-        return None
-    if chips[0]['alternatives'] and not with_alternatives:
+    if len(chips) != 1 or chips[0]['kind'] != 'place' or chips[0]['alternatives']:
         return None
     key = chips[0]['chip_id'].removeprefix(_CHIP_PREFIX)
     return key if key.partition(':')[0] in _REGION_LEVELS else None
+
+
+def served_region_keys(stack: Stack, name: str) -> list[str]:
+    """Every region or country key the understand route offers for the name typed alone: its place chip and
+    the chip's alternatives (a region whose name is also a held town comes second, town-first ranking)."""
+    chips = stack.get('/library/search/understand', q=name)['chips']
+    if len(chips) != 1 or chips[0]['kind'] != 'place':
+        return []
+    ids = [chips[0]['chip_id'], *(a['chip_id'] for a in chips[0]['alternatives'])]
+    keys = [i.removeprefix(_CHIP_PREFIX) for i in ids]
+    return [k for k in keys if k.partition(':')[0] in _REGION_LEVELS]
 
 
 def fold(name: str) -> str:
@@ -189,27 +198,25 @@ def resolve_regions(
 ) -> tuple[dict[str, str], list[str]]:
     """(old key -> served key, one line per place that has none) for the vocabulary's regions and countries.
 
-    The key the understand route serves for the exact name is the product's: it must be of the same level and
-    the same country as the vocabulary's (a stale code of the same region is the case this repairs; another
+    The key the understand route offers for the exact name (its chip or an alternative) is the product's: exactly
+    one must be of the same level and the same country as the vocabulary's (a stale code of the same region is the case this repairs; another
     country's region is a different reading and stops the script)."""
     keys: dict[str, str] = {}
     problems: list[str] = []
     for place in regions:
-        served = served_region_key(stack, place['name'], with_alternatives=True)
         old = place['key']
-        if served is None:
+        served = served_region_keys(stack, place['name'])
+        same = [k for k in served if k.partition('.')[0] == old.partition('.')[0]]
+        if not served:
             problems.append(
                 f'{place["name"]!r} ({old}): understand serves no {place["kind"]} for the name'
             )
-        elif (
-            served.partition(':')[0] != place['kind']
-            or served.partition('.')[0] != old.partition('.')[0]
-        ):
+        elif len(same) != 1:
             problems.append(
-                f"{place['name']!r}: understand serves {served}, not a key of {old}'s level and country"
+                f"{place['name']!r}: understand serves {served}, not one key of {old}'s level and country"
             )
         else:
-            keys[old] = served
+            keys[old] = same[0]
     return keys, problems
 
 

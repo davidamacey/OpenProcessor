@@ -59,9 +59,7 @@
     "Tyrol": "admin1:AT.07",
     "Prague": "admin1:CZ.52",
     "New York": "admin1:US.NY",
-    "Tokyo": "admin1:JP.40"
-  },
-  "not_served": {
+    "Tokyo": "admin1:JP.40",
     "Provence": "admin1:FR.93"
   }
 }
