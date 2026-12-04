@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _route_helpers import api_routes
+from _route_helpers import api_routes, router_routes
 from fastapi.testclient import TestClient
 
 
@@ -123,6 +123,57 @@ GLOBAL_ROUTES = frozenset(
         ('POST', f'{API}/account/locked/lock'),
         # the install's remote-access checks (chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)")
         ('GET', f'{API}/server/remote_access'),
+        # chapter 15 INTERFACE (``mount_sharing``): a share is found by its own id and binds its project itself
+        # (``sharing/scopes.py``), so a recipient or a link visitor names no project. The owner's side of a share
+        # is scoped and not listed here. A recipient's album and partner:
+        ('GET', f'{API}/shared'),
+        ('GET', f'{API}/shared/albums/{{share_id}}'),
+        ('PATCH', f'{API}/shared/albums/{{share_id}}'),
+        ('DELETE', f'{API}/shared/albums/{{share_id}}/membership'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos'),
+        ('DELETE', f'{API}/shared/albums/{{share_id}}/photos'),
+        ('PUT', f'{API}/shared/albums/{{share_id}}/order'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/activity'),
+        ('POST', f'{API}/shared/albums/{{share_id}}/activity'),
+        ('DELETE', f'{API}/shared/albums/{{share_id}}/activity/{{activity_id}}'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos/{{image_id}}'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos/{{image_id}}/download'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos/{{image_id}}/full'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos/{{image_id}}/preview'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/photos/{{image_id}}/thumbnail'),
+        ('GET', f'{API}/shared/partners'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos/{{image_id}}'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos/{{image_id}}/download'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos/{{image_id}}/full'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos/{{image_id}}/preview'),
+        ('GET', f'{API}/shared/partners/{{partner_id}}/photos/{{image_id}}/thumbnail'),
+        # a link visitor's page, photos and zip
+        ('POST', f'{API}/s/open'),
+        ('GET', f'{API}/s/{{link_id}}'),
+        ('POST', f'{API}/s/{{link_id}}/password'),
+        ('PUT', f'{API}/s/{{link_id}}/me'),
+        ('GET', f'{API}/s/{{link_id}}/photos'),
+        ('GET', f'{API}/s/{{link_id}}/photos/{{image_id}}'),
+        ('GET', f'{API}/s/{{link_id}}/photos/{{image_id}}/download'),
+        ('GET', f'{API}/s/{{link_id}}/photos/{{image_id}}/full'),
+        ('GET', f'{API}/s/{{link_id}}/photos/{{image_id}}/preview'),
+        ('GET', f'{API}/s/{{link_id}}/photos/{{image_id}}/thumbnail'),
+        ('POST', f'{API}/s/{{link_id}}/zip'),
+        ('GET', f'{API}/s/{{link_id}}/zip/{{export_id}}'),
+        ('GET', f'{API}/s/{{link_id}}/zip/{{export_id}}/file'),
+        # a person's own groups, people to share with and notification settings; an unsubscribe link of a mail
+        ('GET', f'{API}/account/groups'),
+        ('POST', f'{API}/account/groups'),
+        ('PATCH', f'{API}/account/groups/{{group_id}}'),
+        ('DELETE', f'{API}/account/groups/{{group_id}}'),
+        ('PUT', f'{API}/account/groups/{{group_id}}/members'),
+        ('GET', f'{API}/account/people'),
+        ('GET', f'{API}/account/notifications'),
+        ('PUT', f'{API}/account/notifications'),
+        ('GET', f'{API}/notifications/unsubscribe/{{token}}'),
+        ('POST', f'{API}/notifications/unsubscribe/{{token}}'),
         # the server folders an admin lets people ingest from
         ('GET', f'{API}/admin/source_roots'),
         ('PUT', f'{API}/admin/users/{{user_id}}/source_roots'),
@@ -174,7 +225,7 @@ def test_every_curation_route_is_scoped_or_global() -> None:
         sharing_account.notifications_router,
         sharing_account.server_router,
     ):
-        global_endpoints |= {r.endpoint for r in router.routes}  # type: ignore[attr-defined]
+        global_endpoints |= {r.endpoint for r in router_routes(router)}
     unexpected = []
     for route in _curation_routes():
         assert route.path is not None
@@ -372,7 +423,7 @@ def test_shell_and_cli_callers_use_scoped_curation_paths() -> None:
         repo / 'Makefile',
     ]
     allowed = re.compile(
-        r'/curation/(projects(/|\b)|health\b|events\b|vlm/(endpoints/[^/]+/probe|local)\b)'
+        r'/curation/(projects(/|\b)|health\b|events\b|auth/status\b|vlm/(endpoints/[^/]+/probe|local)\b)'
     )
     offenders = [
         f'{path.relative_to(repo)}:{lineno}: {line.strip()}'
