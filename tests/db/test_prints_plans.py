@@ -31,7 +31,7 @@ from _research_seed import make_project
 from _storage_seed import scalar
 from sqlalchemy import text
 
-from src.db.repos import print_documents, print_outputs
+from src.db.repos import print_documents, print_outputs, print_source_reads
 from src.db.repos.library_place_reads import PHOTO_TOWNS_SQL
 from src.db.repos.person_details import BIRTHDAYS_IN_MONTHS_SQL
 
@@ -97,6 +97,17 @@ def _outputs(conn: Any, project: uuid.UUID, base: int) -> None:
         "'done', now() - (%(per)s - j) * interval '1 hour' "
         'FROM generate_series(1, %(docs)s) d CROSS JOIN generate_series(1, %(per)s) j',
         {'p': project, 'base': base, 'docs': WITH_OUTPUTS, 'per': OUTPUTS_PER_DOCUMENT},
+    )
+
+
+@seeded('text_lines')
+def _text_lines(conn: Any, project: uuid.UUID, base: int) -> None:
+    """Three whole-photo lines on each of 20,000 photos (keys ``base + 1`` up)."""
+    conn.execute(
+        'INSERT INTO text_lines (project_id, photo_key, item_key, analyser_id, seq, text, box_norm) '
+        "SELECT %(p)s, %(base)s + g, NULL, 1, s, 'line ' || s, ARRAY[0.1, 0.1, 0.5, 0.2]::real[] "
+        'FROM generate_series(1, %(n)s) g, generate_series(0, 2) s',
+        {'p': project, 'base': base, 'n': WITH_PHOTOS},
     )
 
 
@@ -385,3 +396,13 @@ def test_the_candidates_of_a_slot_are_read_by_the_primary_key_of_photo_state(tow
     )  # fmt: skip
     assert 'pk_photo_state' in found, found
     assert 'Seq Scan on photo_state' not in found, found
+
+
+def test_the_watermark_read_of_a_set_of_photos_uses_the_photo_index(planner) -> None:
+    conn, params = planner
+    found = _plan(
+        conn, params['p'], print_source_reads.WATERMARKED_SQL,
+        {'project': params['p'], 'keys': list(range(1, 2_001)), 'pattern': 'shutterstock'},
+    )  # fmt: skip
+    assert 'ix_text_lines_photo_key' in found, found
+    assert 'Seq Scan on text_lines' not in found, found
