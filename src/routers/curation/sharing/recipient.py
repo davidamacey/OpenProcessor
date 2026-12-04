@@ -18,6 +18,7 @@ from src.config.curation_accessors import base_curation_config
 from src.core.auth import Principal, PrincipalDep, current_principal, request_context
 from src.domain.share_words import ACTIVITY_PAGE
 from src.routers.curation._api_error import api_error, revision_conflict_error
+from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation.sharing._pictures import send_download, send_picture, set_no_store
 from src.routers.curation.sharing.scopes import (
@@ -201,21 +202,35 @@ async def get_partner_photo(
 
 @partner_router.get('/photos/{image_id}/thumbnail', response_class=Response)
 async def get_partner_thumbnail(
-    image_id: str, scope: PartnerScopeDep, size: Literal[256, 512] = 256
+    image_id: str,
+    scope: PartnerScopeDep,
+    size: Literal[256, 512] = 256,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The photo at 256 or 512 pixels on its long side, without details."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'thumbnail', size=size)
 
 
 @partner_router.get('/photos/{image_id}/preview', response_class=Response)
-async def get_partner_preview(image_id: str, scope: PartnerScopeDep) -> Response:
+async def get_partner_preview(
+    image_id: str,
+    scope: PartnerScopeDep,
+    c: CacheKeyQ = None,
+) -> Response:
     """The photo at 1600 pixels on its long side, without details."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'preview')
 
 
 @partner_router.get('/photos/{image_id}/full', response_class=Response)
-async def get_partner_full(image_id: str, scope: PartnerScopeDep) -> Response:
+async def get_partner_full(
+    image_id: str,
+    scope: PartnerScopeDep,
+    c: CacheKeyQ = None,
+) -> Response:
     """The whole frame up to 8192 pixels, without details."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'full')
 
 
@@ -274,21 +289,35 @@ async def get_shared_photo(
 
 @router.get('/albums/{share_id}/photos/{image_id}/thumbnail')
 async def get_shared_thumbnail(
-    scope: AlbumScopeDep, image_id: str, size: Literal[256, 512] = 256
+    scope: AlbumScopeDep,
+    image_id: str,
+    size: Literal[256, 512] = 256,
+    c: CacheKeyQ = None,
 ) -> Response:
     """A thumbnail, 256 or 512 pixels on the long side."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'thumbnail', size=size)
 
 
 @router.get('/albums/{share_id}/photos/{image_id}/preview')
-async def get_shared_preview(scope: AlbumScopeDep, image_id: str) -> Response:
+async def get_shared_preview(
+    scope: AlbumScopeDep,
+    image_id: str,
+    c: CacheKeyQ = None,
+) -> Response:
     """The 1600 pixel preview."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'preview')
 
 
 @router.get('/albums/{share_id}/photos/{image_id}/full')
-async def get_shared_full(scope: AlbumScopeDep, image_id: str) -> Response:
+async def get_shared_full(
+    scope: AlbumScopeDep,
+    image_id: str,
+    c: CacheKeyQ = None,
+) -> Response:
     """The whole frame, up to 8192 pixels on the long side."""
+    del c  # a cache key for the client: the picture is named by the photo
     return await send_picture(scope, image_id, 'full')
 
 

@@ -47,6 +47,7 @@ from src.domain import phone_words as words
 from src.routers.curation import images, library_photos
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._range_send import first_range_scope
 from src.schemas.curation.phone import (
@@ -306,9 +307,11 @@ async def get_phone_thumbnail(
     size: Annotated[
         int, Query(ge=32, le=512, description='Longest edge of the thumbnail, in pixels.')
     ] = 256,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The photo's thumbnail (the library's own, written once and kept), only while the photo is in the
     phone's view."""
+    del c  # a cache key for the client: the picture is named by the photo
     await _in_view(session, image_id)
     return await images.image_thumbnail(image_id, session, size)
 
@@ -320,8 +323,13 @@ async def get_phone_thumbnail(
     tags=[TAG],
     responses=_WITHHELD,
 )
-async def get_phone_preview(image_id: str, session: DbSessionDep) -> Response:
+async def get_phone_preview(
+    image_id: str,
+    session: DbSessionDep,
+    c: CacheKeyQ = None,
+) -> Response:
     """The photo's 1600 px preview (a video's poster), only while the photo is in the phone's view."""
+    del c  # a cache key for the client: the picture is named by the photo
     await _in_view(session, image_id)
     return await library_photos.get_photo_preview(image_id)
 
@@ -333,9 +341,14 @@ async def get_phone_preview(image_id: str, session: DbSessionDep) -> Response:
     tags=[TAG],
     responses=_WITHHELD,
 )
-async def get_phone_original(image_id: str, session: DbSessionDep) -> Response:
+async def get_phone_original(
+    image_id: str,
+    session: DbSessionDep,
+    c: CacheKeyQ = None,
+) -> Response:
     """The stored original, byte for byte (never a re-encode), answering one `Range` (`206`, `416`), only
     while the photo is in the phone's view. A video plays from this route by byte ranges."""
+    del c  # a cache key for the client: the picture is named by the photo
     await _in_view(session, image_id)
     return _one_range(await images.image_file(image_id, session, None))
 

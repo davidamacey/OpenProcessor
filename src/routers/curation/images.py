@@ -30,6 +30,7 @@ from src.core.exceptions import RequestRejectedError
 from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
+from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._derived_send import protected, send_derived, send_stored_original
 from src.schemas.curation.images import CropPreviewBox
 from src.services.curation.derived_files import (
@@ -141,11 +142,13 @@ async def image_file(
             ),
         ),
     ] = None,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The clean pixels of an image, nothing drawn on them (a client draws the boxes
     `GET .../images/{image_id}` serves in image coordinates). Without `max_dim` the stored original
     file as it is; with it a JPEG the engine wrote once. A file that is not reachable answers the
     typed `source_missing` 404."""
+    del c  # a cache key for the client: the picture is named by the photo
     photo, _size = await _photo(session, image_id)
     if max_dim is None:
         kept = stored_original_key(photo)
@@ -173,9 +176,11 @@ async def image_thumbnail(
     size: Annotated[
         int, Query(ge=32, le=512, description='Longest edge of the thumbnail, in pixels.')
     ] = 256,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The whole frame, with its aspect kept (so a box in image coordinates lands on the same
     place): the smallest stored thumbnail whose long side is at least `size`."""
+    del c  # a cache key for the client: the picture is named by the photo
     photo, _size = await _photo(session, image_id)
     return await send_derived(
         rendition_store_key(photo, size),
@@ -225,10 +230,12 @@ async def crop_thumbnail(
         int | None,
         Query(description='A digest of the item box: a cache key only, the server ignores it.'),
     ] = None,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The item's crop with its longest edge at most `size`, written by the engine once and kept; a
     crop that is not larger than `size`, and every crop without `size`, is the file the engine wrote
     when it found the object."""
+    del c  # a cache key for the client: the picture is named by the photo
     del v  # a cache key for the client: the file is named by the box and the size
     photo, box, stored, _item = await _crop(session, crop_id)
     return await send_derived(
@@ -275,6 +282,7 @@ async def crop_context_preview(
     pad: _PadParam = 0.6,
     min_side: _MinSideParam = 320,
     max_side: _MaxSideParam = 1024,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The item's box with its surroundings, scaled so its longest side is between `min_side` and
     `max_side`: a small box is enlarged, which a thumbnail never does.
@@ -285,6 +293,7 @@ async def crop_context_preview(
     box is a new body and an unmoved one a 304. `422 preview_sides` when `min_side` is above
     `max_side`.
     """
+    del c  # a cache key for the client: the picture is named by the photo
     _check_sides(min_side, max_side)
     photo, box, _stored, _item = await _crop(session, crop_id)
     headers = _preview_headers(photo.image_path, box, pad, min_side, max_side)
@@ -335,6 +344,7 @@ async def crop_region_thumbnail(
             ),
         ),
     ] = None,
+    c: CacheKeyQ = None,
 ) -> Response:
     """The crop of one region box of the item with its longest edge at most `size` (written by the
     engine once and kept; the crop at its own size without `size`).
@@ -347,6 +357,7 @@ async def crop_region_thumbnail(
     the box never serves a stale image; the response is ``no-cache`` and a
     matching ``If-None-Match`` gets a 304.
     """
+    del c  # a cache key for the client: the picture is named by the photo
     if not box_id:
         raise HTTPException(
             status_code=422, detail={'error': 'box_id_required', 'message': 'box_id is required'}

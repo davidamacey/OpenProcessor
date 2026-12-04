@@ -28720,6 +28720,12 @@
             ],
             "title": "Error Kind"
           },
+          "human_geometry_kept": {
+            "default": 0,
+            "description": "On a refresh whose geometry changed (a crop or a rotation): how many human boxes and faces were kept where they were, not moved or deleted.",
+            "title": "Human Geometry Kept",
+            "type": "integer"
+          },
           "image_id": {
             "default": "",
             "title": "Image Id",
@@ -28763,6 +28769,12 @@
             "default": 0,
             "title": "N Regions",
             "type": "integer"
+          },
+          "refreshed": {
+            "default": false,
+            "description": "True when the file at this path was edited in place: the photo kept its id and its user state and was read again from the new bytes.",
+            "title": "Refreshed",
+            "type": "boolean"
           },
           "source_identifier": {
             "anyOf": [
@@ -49014,6 +49026,7 @@
                 "location",
                 "raw"
               ],
+              "content_etag": "3f9a1c04d2b7",
               "favourite": false,
               "hdr_kind": "gain_map",
               "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -49184,8 +49197,12 @@
             "after_kinds": [
               "photo"
             ],
+            "after_thumbnail_urls": [
+              "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
+            ],
             "before": [],
             "before_kinds": [],
+            "before_thumbnail_urls": [],
             "position": 0,
             "total": 412,
             "total_capped": false,
@@ -49213,6 +49230,14 @@
             "title": "After Kinds",
             "type": "array"
           },
+          "after_thumbnail_urls": {
+            "description": "The served thumbnail url of each id of `after`, same order, with the content cache key; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "After Thumbnail Urls",
+            "type": "array"
+          },
           "before": {
             "description": "Up to `reach` photo ids before the photo in the list, nearest first.",
             "items": {
@@ -49231,6 +49256,14 @@
               "type": "string"
             },
             "title": "Before Kinds",
+            "type": "array"
+          },
+          "before_thumbnail_urls": {
+            "description": "The served thumbnail url of each id of `before`, same order, with the content cache key; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Thumbnail Urls",
             "type": "array"
           },
           "position": {
@@ -49265,6 +49298,8 @@
           "after",
           "before_kinds",
           "after_kinds",
+          "before_thumbnail_urls",
+          "after_thumbnail_urls",
           "position",
           "total",
           "total_capped",
@@ -49332,6 +49367,7 @@
               "location",
               "raw"
             ],
+            "content_etag": "3f9a1c04d2b7",
             "favourite": false,
             "hdr_kind": "gain_map",
             "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -49371,6 +49407,18 @@
             },
             "title": "Badges",
             "type": "array"
+          },
+          "content_etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An opaque entity tag of the photo content: when it differs from the one the app holds, the pictures are new and the app downloads the files again.",
+            "title": "Content Etag"
           },
           "duration_s": {
             "anyOf": [
@@ -49502,6 +49550,7 @@
           "badges",
           "alt",
           "hdr_kind",
+          "content_etag",
           "updated"
         ],
         "title": "PhotoRow",
@@ -49988,6 +50037,7 @@
                 "location",
                 "raw"
               ],
+              "content_etag": "3f9a1c04d2b7",
               "favourite": false,
               "hdr_kind": "gain_map",
               "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
@@ -73259,7 +73309,8 @@
                 "items": {
                   "enum": [
                     "capture",
-                    "location_purge"
+                    "location_purge",
+                    "source_version"
                   ],
                   "type": "string"
                 },
@@ -73270,7 +73321,7 @@
                 "type": "null"
               }
             ],
-            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy. Omitted: both, in that order.",
+            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy; `source_version`: record each folder file's version so a later edit is recognised. Omitted: all three, in that order.",
             "title": "Steps"
           }
         },
@@ -97790,6 +97841,25 @@
               "title": "Max Side",
               "type": "integer"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -98211,6 +98281,25 @@
               "description": "Longest edge of the thumbnail, in pixels: a copy of the crop the engine wrote once at this size. Omit for the crop at its own size.",
               "title": "Size"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -98621,6 +98710,25 @@
               ],
               "description": "A digest of the item box: a cache key only, the server ignores it.",
               "title": "V"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -103452,6 +103560,25 @@
               "description": "Cap the longest edge at this many pixels: the smallest stored thumbnail that is at least this large up to 1600, above that a copy of the whole frame at this size (at most 8192). Omit for the stored original, untouched.",
               "title": "Max Dim"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -103665,6 +103792,25 @@
               "minimum": 32,
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -111912,6 +112058,25 @@
               "title": "Size",
               "type": "integer"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -118989,6 +119154,25 @@
               "title": "Project",
               "type": "string"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -119037,6 +119221,25 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -119100,6 +119303,25 @@
               "minimum": 32,
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -119769,6 +119991,25 @@
               "minimum": 0,
               "title": "N",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -120775,6 +121016,25 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -150622,6 +150882,25 @@
               "title": "Link Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -150665,6 +150944,25 @@
             "schema": {
               "title": "Link Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -150723,6 +151021,25 @@
               "minimum": 32,
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -151947,6 +152264,25 @@
               "title": "Share Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -151996,6 +152332,25 @@
             "schema": {
               "title": "Share Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -152060,6 +152415,25 @@
               ],
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -152350,6 +152724,25 @@
               "title": "Partner Id",
               "type": "string"
             }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
           }
         ],
         "responses": {
@@ -152395,6 +152788,25 @@
             "schema": {
               "title": "Partner Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],
@@ -152455,6 +152867,25 @@
               ],
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
             }
           }
         ],

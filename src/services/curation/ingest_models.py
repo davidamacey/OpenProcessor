@@ -123,6 +123,10 @@ class IngestResult(BaseModel):
     # How this image's pixels were decoded (src/domain/decode_route.py); null for a duplicate or
     # an image that failed before decode.
     decode_route: str | None = None
+    # An in-place edit of a folder file: the photo kept its id and user state and was read again.
+    refreshed: bool = False
+    # With a refresh whose geometry changed: the human boxes and faces kept where they were.
+    human_geometry_kept: int = 0
 
 
 class BatchIngestResult(BaseModel):

@@ -3000,6 +3000,8 @@ export interface PhotoNeighbours {
   after: string[];
   before_kinds: string[];
   after_kinds: string[];
+  before_thumbnail_urls: string[];
+  after_thumbnail_urls: string[];
   position: number | null;
   total: number;
   total_capped: boolean;
@@ -3027,6 +3029,7 @@ export interface PhotoRow {
   badges: string[];
   alt: string;
   hdr_kind: string | null;
+  content_etag: string | null;
   updated: string;
 }
 

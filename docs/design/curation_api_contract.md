@@ -1925,8 +1925,8 @@ a coordinate. `taken_local` has no zone; `taken_utc` is set only when the UTC of
 `409 revision_conflict` on a stale `expected_revision`. A policy that keeps less than the old one (or
 the same again) starts `source_backfill` with `{"steps": ["location_purge"]}`; if one is running the
 policy is saved and the answer is `409 job_busy` with the call that starts the purge later.
-`POST /source_backfill/runs` takes an optional body `{"steps": ["content" | "capture" | "location_purge"]}`;
-omitted, all three run in that order.
+`POST /source_backfill/runs` takes an optional body `{"steps": ["capture" | "location_purge" | "source_version"]}`;
+omitted, all three run in that order. `source_version` records each folder file's version so a later edit in place is recognised.
 
 ### Map
 
@@ -1963,10 +1963,24 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `image_id`, `image_path`, `source_identifier`, `imohash`, `n_crops`,
   `n_regions`, `error`, `error_kind`, `detector_errors` (a list of
   `{detector, model, error}` for each later detector that failed on the photo, `detector` being its index in the
-  plan; the image still ingests with the boxes of the other detectors; empty when none failed).
+  plan; the image still ingests with the boxes of the other detectors; empty when none failed),
+  `refreshed` and `human_geometry_kept`.
+- `refreshed: true` means the file at this path was edited in place: the photo keeps its `image_id`
+  and its user state, and everything derived from the pixels is made again from the new bytes (the
+  answer is `success`). `human_geometry_kept` counts the human boxes and faces a refresh left where
+  they were because the new picture has another geometry (a crop or a rotation); `0` otherwise.
+- Photo, face, crop and share picture routes (`/images/{image_id}/file`, `.../thumbnail`, the crop
+  `thumbnail`, `preview` and `region_thumbnail`, `/library/photos/{image_id}/preview` and `.../files/{role}`,
+  `/library/faces/{face_id}/thumbnail`, the phone picture routes and the share `thumbnail`, `preview` and
+  `full` routes) accept an optional `c` query parameter: the photo's content cache key. Every served
+  picture url carries it, so a browser or phone that holds the old picture of an edited photo fetches the
+  new one. The server ignores the value. The neighbours answer serves `before_thumbnail_urls` and
+  `after_thumbnail_urls` (parallel to `before` and `after`), and the phone `photo.v1` row serves
+  `content_etag`, an opaque tag that differs when the bytes differ, so the app downloads the files again.
 - `error_kind` is one of `empty`, `unservable_path`, `unsupported_type`,
   `decode_failed`, `detector_infer`, `bulk_index`, `blur_failed`, `incomplete_write`,
-  `engine_unavailable`, `database_busy`. It is present with `error` when `status` is `failed`.
+  `engine_unavailable`, `database_busy`, `changed_meanwhile`, `content_changed_in_place`,
+  `path_held_twice`. It is present with `error` when `status` is `failed`.
   `engine_unavailable` and `database_busy` are transient like `incomplete_write`: the engine or the
   database could not take the photo now (a request after a commit group failed answers
   `database_busy` for the photos not yet stored, while the stored ones keep `success`), nothing is
@@ -1975,6 +1989,12 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `success`). `incomplete_write` is transient: the image of these bytes is stored without some of
   its items and a writer may still be writing it; send the file again later and it is stored
   whole (a bulk run does the same on resume).
+  `changed_meanwhile` is transient: a second writer touched the same folder path while this photo was
+  being stored, and the retry resolves it (as a refresh when the file changed). `content_changed_in_place`
+  is terminal: the bytes at a folder path changed with no sign of an edit (same mtime and size, as bit
+  rot does), or the photo there is a video; nothing changes and the library health lists it.
+  `path_held_twice` is terminal: more than one present photo holds the folder path, and the repair job
+  fixes it.
 - `status: duplicate` means the stored image of these bytes is whole: every item its images doc
   lists exists. An image stored incomplete by a failed or killed ingest is completed by the next
   ingest of the same bytes (`success`) and never answered `duplicate`.
