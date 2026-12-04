@@ -245,6 +245,19 @@ def timeline_view(http: PhoneHttp) -> dict[str, dict[str, Any]]:
     return out
 
 
+def under_a_top(
+    held: dict[str, dict[str, Any]], timeline: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """``held`` without the members of a stack that the timeline shows once: a member the timeline lacks is
+    left out only when another member of its stack is on the timeline (a whole stack missing is a loss)."""
+    shown = {r.get('stack_id') for i, r in held.items() if i in timeline and r.get('stack_id')}
+    return {
+        i: r
+        for i, r in held.items()
+        if i in timeline or not r.get('stack_id') or r['stack_id'] not in shown
+    }
+
+
 def albums_view(http: PhoneHttp) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """The served albums (not Favourites) by id, and each album's photo ids, through the album routes."""
     albums = {
@@ -283,10 +296,15 @@ def compare_store(http: PhoneHttp, store: PhoneStore) -> Comparison:
     """Compare the store with the timeline, album list and album photo routes (the person's own view).
 
     A photo the feed carries with ``in_timeline`` false (archived) is not on the timeline and must not be
-    counted extra; one that claims ``in_timeline`` must be on it.
+    counted extra; one that claims ``in_timeline`` must be on it, except a member of a stack of near copies
+    that is under its top: the timeline shows a stack once (``collapse_stacks``, the default of
+    ``with_defaults`` in ``src/services/library/timeline.py``) while the feed carries every member with its
+    ``stack_id`` (``chapters/16_lanes/INTERFACE.md`` section 6 sets the view by visibility, not by stack).
     """
-    held_photos = {i: r for i, r in store.photos().items() if r.get('in_timeline', True)}
     timeline = timeline_view(http)
+    held_photos = under_a_top(
+        {i: r for i, r in store.photos().items() if r.get('in_timeline', True)}, timeline
+    )
     photos = diff_views(held_photos, timeline, PHOTO_COLUMNS)
     served_albums, served_members = albums_view(http)
     renamed = {

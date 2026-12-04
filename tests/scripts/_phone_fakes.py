@@ -45,6 +45,9 @@ class FakePhoneServer:
         self.devices: set[str] = set()
         self.acks_received: list[list[str]] = []
         self.hidden: set[str] = set()
+        self.collapsed: set[str] = (
+            set()
+        )  # on the feed, not on the timeline: under the top of a stack
         self.always_reset = False
         self.pinned_horizon: int | None = (
             None  # a transaction that has run a long time holds xmin back
@@ -202,7 +205,9 @@ class FakePhoneServer:
                 },
             )
         if path == '/timeline/photos':
-            tiles = [r for r in self.visible().values() if r['in_timeline']]
+            tiles = [
+                r for i, r in self.visible().items() if r['in_timeline'] and i not in self.collapsed
+            ]
             return httpx.Response(200, json={**page, 'bucket': params['bucket'], 'photos': tiles})
         if path == '/albums':
             return httpx.Response(
