@@ -43,6 +43,7 @@ class Options:
     walk_cmd: str = ''
     train_gpu: str = '0'
     bucket_rm_cmd: str = ''
+    bucket_put_cmd: str = ''
     apple_data_root: Path | None = None
     job_seconds: float = JOB_SECONDS
     restore_seconds: float = RESTORE_SECONDS

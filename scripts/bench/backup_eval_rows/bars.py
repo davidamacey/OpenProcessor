@@ -115,11 +115,13 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         zero('bracket_erased_keys_not_named', 1),
         ran('bracket'),
     ),
-    # with the s3local store: versioning reported, every manifest key found, a key deleted by hand named
+    # with the s3local store: versioning reported, every manifest key found, a key deleted by hand named, and the
+    # object put back so the verify passes again (the next run starts from a whole bucket)
     'bucket': (
         all_of('bucket_versioning_reported', 1),
         zero('bucket_manifest_keys_missing', 1),
         zero('bucket_deleted_key_not_named', 1),
+        all_of('bucket_key_restored', 1),
         ran('bucket'),
     ),
     # times, albums, favourites and descriptions match the source for at least 0.99; a second run writes nothing

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import TYPE_CHECKING, Any
@@ -570,6 +571,7 @@ class Repo(Rollback):
             None  # polls of job1 before its progress says `finishing`
         )
         self.confirmed: list[int] = []
+        self.bucket_calls: list[list[str]] = []
 
     def exec(self, rest: list[str]) -> stk.Result:
         if 'python' in rest:
@@ -722,6 +724,11 @@ def run_bracket(
     return {v['bar']: v['verdict'] for v in rows_repo.row_bracket(ctx)}
 
 
+BUCKET_BYTES = b'an original held only by the bucket'
+BUCKET_SHA = hashlib.sha256(BUCKET_BYTES).hexdigest()
+BUCKET_KEY = f'store/projects/1/originals/{BUCKET_SHA[:2]}/{BUCKET_SHA}'
+
+
 def bucket_ctx(
     world: Repo,
     tmp_path: Path,
@@ -730,17 +737,32 @@ def bucket_ctx(
     named: bool,
     first_verify_passes: bool = True,
     verify_passes_after_delete: bool = False,
+    put_restores: bool = True,
+    source: bytes | None = BUCKET_BYTES,
 ) -> cx.Ctx:
-    ctx = repo_ctx(world, tmp_path, bucket_rm_cmd='rm-object {key}')
+    """A bucket row on a library whose one original is held by the bucket; ``source`` is the file of ``--work`` that
+    is named by its SHA-256 (``None`` for no such file); ``world.bucket_calls`` records the commands run on the bucket."""
+    world.live['originals'] = {BUCKET_SHA: BUCKET_SHA}
+    if source is not None:
+        (tmp_path / 'sources').mkdir(exist_ok=True)
+        (tmp_path / 'sources' / f'{BUCKET_SHA}.jpg').write_bytes(source)
+    ctx = repo_ctx(
+        world, tmp_path, bucket_rm_cmd='rm-object {key}', bucket_put_cmd='put-object {key} {file}'
+    )
     world.verify_passed = first_verify_passes
-    deleted: list[str] = []
+    world.bucket_calls.clear()
     original_run = ctx.stack.run
 
     def run(argv: Sequence[str], timeout: float) -> stk.Result:
         if argv[0] == 'rm-object':
-            deleted.append(argv[1])
+            world.bucket_calls.append(list(argv))
             world.run_extra['note'] = argv[1] if named else ''
             world.verify_passed = verify_passes_after_delete
+            return stk.Result(0)
+        if argv[0] == 'put-object':
+            world.bucket_calls.append(list(argv))
+            world.run_extra['note'] = ''
+            world.verify_passed = put_restores
             return stk.Result(0)
         return original_run(argv, timeout)
 

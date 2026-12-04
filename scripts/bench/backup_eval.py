@@ -123,6 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         '--bucket-rm-cmd', default='', help='bucket row: delete one object, {key} is its key'
     )
+    parser.add_argument(
+        '--bucket-put-cmd',
+        default='',
+        help='bucket row: put the deleted object back, {key} is its key and {file} the original, a file under '
+        '--work named by its SHA-256 (the key ends with it); the row verifies again after it',
+    )
     parser.add_argument('--apple-data-root', type=Path, help='apple row: a folder of public JPEGs')
     parser.add_argument('--ingest-root', help='where the API reads --work from (default --work)')
     parser.add_argument('--report-dir', type=Path, help=f'default {DEFAULT_REPORT}/<date>')
@@ -141,7 +147,7 @@ def make_ctx(args: argparse.Namespace, stack: Stack) -> Ctx:
     targets_file = args.targets_file or args.work / 'targets.json'
     targets, rest = read_targets(targets_file)
     options = Options(
-        walk_cmd=args.walk_cmd, train_gpu=args.train_gpu, bucket_rm_cmd=args.bucket_rm_cmd,
+        walk_cmd=args.walk_cmd, train_gpu=args.train_gpu, bucket_rm_cmd=args.bucket_rm_cmd, bucket_put_cmd=args.bucket_put_cmd,
         apple_data_root=args.apple_data_root,
         extra={'ingest_root': args.ingest_root, 'full_mount': rest.get('full_mount')},
     )  # fmt: skip
