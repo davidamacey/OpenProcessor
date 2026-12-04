@@ -367,7 +367,9 @@ def _unzipped(path: Path, member: str, limit: int = MAX_UNZIPPED_BYTES) -> Itera
             yield from io.TextIOWrapper(raw, encoding='utf-8')
 
 
-def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow], list[AliasRow]]:
+def _read(
+    directory: Path, curated: Path
+) -> tuple[str, list[GeoRow], list[ShapeRow], list[AliasRow]]:
     manifest = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
     version = stored_version(str(manifest['dataset_version']))
     admin1 = parse_names((directory / 'admin1CodesASCII.txt').read_text(encoding='utf-8'))
@@ -387,7 +389,7 @@ def _read(directory: Path) -> tuple[str, list[GeoRow], list[ShapeRow], list[Alia
     if not shapes:
         raise PlaceDataError('shapes_all_low.txt has no ring')
     aliases = [
-        *curated_aliases(CURATED_ALIASES, regions),
+        *curated_aliases(curated, regions),
         *parse_aliases(
             _unzipped(directory / 'alternateNamesV2.zip', _ALTERNATE_MEMBER, MAX_ALIAS_BYTES),
             regions,
@@ -407,10 +409,11 @@ async def loaded_version() -> str | None:
         return await repo.dataset_version(tx)
 
 
-async def load(directory: Path) -> dict[str, int | str]:
-    """Load the data set of ``directory``; its version and the counts of towns loaded, towns of an
-    old version removed, country rings loaded, region aliases loaded and ledger rows opened."""
-    version, rows, shapes, aliases = await asyncio.to_thread(_read, directory)
+async def load(directory: Path, curated: Path = CURATED_ALIASES) -> dict[str, int | str]:
+    """Load the data set of ``directory`` with the curated region names of ``curated`` (the shipped file unless
+    given); its version and the counts of towns loaded, towns of an old version removed, country rings loaded,
+    region aliases loaded and ledger rows opened."""
+    version, rows, shapes, aliases = await asyncio.to_thread(_read, directory, curated)
     async with async_session_factory()() as session:
         for start in range(0, len(rows), repo.GEO_CHUNK):
             async with deployment_tx(session, 'load geo_places'):
