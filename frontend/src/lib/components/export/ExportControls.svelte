@@ -47,7 +47,7 @@
       <input
         type="text"
         bind:value={run.versionTag}
-        placeholder="optional, e.g. baseline-a"
+        placeholder="For example baseline-a"
         class="input w-48"
       />
     </label>
@@ -124,18 +124,18 @@
           Contents
         </button>
       </div>
-    {:else}
-      <p class="text-meta text-fg-3" data-testid="export-no-downloads">
-        Nothing to download until a training set has been exported.
-      </p>
     {/if}
   </div>
+  {#if !hasMulticlassExport}
+    <p class="mt-2 text-meta text-fg-3" data-testid="export-no-downloads">
+      Nothing to download until a training set has been exported.
+    </p>
+  {/if}
 
-  <!-- Where there is no hover the Export button prints these same reasons under itself
-       (`Button` disabledReason), so the list is for the screens that have one. -->
+  <!-- The reasons are always printed: the button's tooltip alone is no help on a touch screen. -->
   {#if run.exportBlocked && run.blockingReasons.length > 0}
     <ul
-      class="mt-2 list-inside list-disc text-meta text-warn-text [@media(hover:none)]:hidden"
+      class="mt-2 list-inside list-disc text-meta text-warn-text"
       data-testid="export-blocking-reasons"
     >
       {#each run.blockingReasons as reason, i (i)}

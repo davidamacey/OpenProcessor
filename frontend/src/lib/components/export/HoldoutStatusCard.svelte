@@ -70,7 +70,7 @@
     </div>
   {:else}
     <p class="text-meta text-fg-3">
-      Test set is not yet frozen. Freezing is one-shot per dataset version.
+      The test set is not frozen yet. It can be frozen only once for each dataset version.
     </p>
   {/if}
 </section>

@@ -17,7 +17,8 @@
   let { validated, total }: Props = $props();
 
   const none = $derived(validated === 0);
-  const partial = $derived(validated < total);
+  // Nothing validated blocks the export even when the pool is empty (0 of 0).
+  const partial = $derived(none || validated < total);
 </script>
 
 <section
@@ -41,7 +42,7 @@
     {:else}
       Every object is validated.
     {/if}
-    {#if partial}
+    {#if partial && total > 0}
       <a
         class="underline"
         href={resolve(projectHref('/workspace'))}
