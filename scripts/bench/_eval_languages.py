@@ -87,7 +87,9 @@ def present_photos(pin: Mapping[str, Any], images_dir: Path) -> list[str]:
 def build_languages(
     api: Any, pin: Mapping[str, Any], images_dir: Path, ingest_root: str, manifest_path: Path
 ) -> list[dict[str, str]]:
-    """Ingest the present photos and write the manifest; returns the photos that failed."""
+    """Ingest the present photos and write the manifest; returns the photos that failed. The manifest's
+    folder is made first: the ingest takes hours, and a missing ``--work`` must not lose it."""
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     photos: list[dict[str, Any]] = [
         {'file': f'{image_id}.jpg', 'image_id': ''} for image_id in present_photos(pin, images_dir)
     ]

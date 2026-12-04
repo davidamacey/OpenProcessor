@@ -229,3 +229,23 @@ def test_the_user_texts_of_a_recording_are_read_from_its_messages() -> None:
         {'messages': [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'playa'}]}
     ]
     assert el.recorded_user_texts(bodies) == ['playa']
+
+
+def test_the_manifest_dir_exists_before_the_slow_ingest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    (images / 'p000.jpg').write_bytes(b'x')
+    manifest = tmp_path / 'not' / 'yet' / 'languages_manifest.json'
+    seen: list[bool] = []
+
+    def fake_ingest(_api: Any, photos: list[dict[str, Any]], _root: str, _source: str) -> list[Any]:
+        seen.append(manifest.parent.is_dir())
+        photos[0]['image_id'] = 'img-0'
+        return []
+
+    monkeypatch.setattr(el, 'ingest', fake_ingest)
+    assert el.build_languages(None, _pin(1), images, str(images), manifest) == []
+    assert seen == [True], 'the work dir must exist before the ingest, not after it'
+    assert json.loads(manifest.read_text()) == {'p000.jpg': 'img-0'}
