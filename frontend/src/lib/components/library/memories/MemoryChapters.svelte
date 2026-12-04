@@ -14,11 +14,17 @@
     memory: Memory;
   }
   let { memory }: Props = $props();
+
+  // A chapter named like the memory would print the title a second time on the page.
+  const chapterHeading = (title: string) => (title === memory.title ? 'Photos' : title);
 </script>
 
 <div class="flex flex-col gap-2" data-testid="memory-chapters">
   {#each memory.chapters as chapter (chapter.idx)}
-    <Section title={chapter.title} description={chapter.caption ?? undefined}>
+    <Section
+      title={chapterHeading(chapter.title)}
+      description={chapter.caption ?? undefined}
+    >
       <ul class="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-3 xl:grid-cols-4">
         {#each chapter.photos as photo (photo.image_id)}
           <li class="relative min-w-0">

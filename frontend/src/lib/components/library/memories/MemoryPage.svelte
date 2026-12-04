@@ -425,6 +425,7 @@
           {aspects}
           {alts}
           {musicLabel}
+          onchoosemusic={() => (editing = true)}
         />
       </div>
       {#if editing}

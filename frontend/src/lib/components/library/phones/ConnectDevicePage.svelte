@@ -6,6 +6,7 @@
    * and opens the address it serves, which hands the code back to the app. States: ready,
    * connecting, connected (the app has been opened) and failed (the served sentence).
    */
+  import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -62,13 +63,23 @@
 
 <main>
   <PageShell data-testid="connect-device-page">
-    <PageHeader title="Connect this {label}" />
+    <PageHeader
+      title="Connect this {label}"
+      description="Let the Cropwright app on your {label} back up to this library."
+      back={{ label: 'Back to the app', href: '/' }}
+    />
     {#if !complete}
       <EmptyState
         icon="smartphone"
-        title="Open this page from the app"
+        title="This page needs the app"
         description="The Cropwright app opens this page with the name of your phone and the library to connect. Start again from the app."
-      />
+      >
+        {#snippet action()}
+          <a class="btn btn-primary" href={resolve('/')} data-testid="connect-open-app">
+            Open the app
+          </a>
+        {/snippet}
+      </EmptyState>
     {:else}
       <dl class="mb-4 grid gap-2 text-body" data-testid="connect-asked">
         <div>

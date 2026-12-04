@@ -36,6 +36,8 @@ const page = (events: unknown[], next: string | null = null) => ({
     { value: 'sign_in_failed', label: 'Sign-in failed' },
   ],
   next_cursor: next,
+  total: null as number | null,
+  total_capped: false,
 });
 const q = (id: string) =>
   document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -67,6 +69,17 @@ describe('AuditTable', () => {
     q('list-more')!.click();
     await vi.waitFor(() => expect(q('audit-e2')).not.toBeNull());
     expect(api.listAudit.mock.calls[1]![1]).toBe('c2');
+  });
+
+  it('says how many events are shown of the served total, and "10,000+" when the server capped it', async () => {
+    api.listAudit.mockResolvedValueOnce({
+      ...page([event()], 'c2'),
+      total: 10_000,
+      total_capped: true,
+    });
+    mountUi(AuditTable);
+    await vi.waitFor(() => expect(q('audit-count')).not.toBeNull());
+    expect(q('audit-count')!.textContent!.trim()).toBe('1 of 10,000+ events');
   });
 
   it('the kind filter offers the served kinds and reads the first page again with the choice', async () => {

@@ -8,7 +8,7 @@ import datetime as dt
 import uuid
 
 from src.db.repos.near_dup import RunRow
-from src.services.near_duplicates.status import empty_reason_text
+from src.services.near_duplicates.status import empty_reason_text, never_searched_words
 
 
 def _run(scored: int) -> RunRow:
@@ -48,3 +48,11 @@ def test_images_without_a_vector_are_named_with_the_remedy() -> None:
         '0 dedup groups at cosine 0.98 among 20 images; 122 images have no vector'
     )
     assert 'scope embed' in text
+
+
+def test_a_level_nobody_has_searched_says_so_instead_of_that_nothing_was_found() -> None:
+    assert never_searched_words('image') == (
+        'Duplicates not searched yet',
+        'Duplicates have not been searched for yet.',
+    )
+    assert never_searched_words('item')[1] == 'Duplicate items have not been searched for yet.'

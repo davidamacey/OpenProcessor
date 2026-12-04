@@ -134,7 +134,7 @@ export function listAudit(
   signal?: AbortSignal,
 ): Promise<AuditPage> {
   return apiFetch<AuditPage>(
-    `${ADMIN}/audit${qs({ ...filter, cursor, limit: 100 })}`,
+    `${ADMIN}/audit${qs({ ...filter, cursor, limit: 50 })}`,
     {},
     signal,
   );

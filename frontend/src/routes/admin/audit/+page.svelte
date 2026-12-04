@@ -5,7 +5,7 @@
   import PageShell from '$components/ui/PageShell.svelte';
 </script>
 
-<PageShell>
+<PageShell width="full">
   <PageHeader
     title="Audit log"
     description="Sign-ins, refusals and changes to people, newest first."

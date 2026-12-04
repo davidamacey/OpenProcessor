@@ -322,10 +322,9 @@ async def groups(
     async with project_tx(session, project):
         current = await repo.current_run(session, project, level)
         if current is None:
+            title, reason = never_searched_words(level)
             return wire.NearDupGroupPage(
-                items=[],
-                next_cursor=None,
-                empty_reason=f'no {level}-level run yet: build it to find near-duplicates',
+                items=[], next_cursor=None, empty_reason=reason, empty_title=title
             )
         found = await _read_groups(
             session, project, current, level=level, purpose=purpose, min_size=min_size,
@@ -358,6 +357,13 @@ async def _without_vector(session: AsyncSession, project: uuid.UUID, level: wire
         return await repo.count_without_vector(
             session, project, level, space.vector_table, cap=WITHOUT_VECTOR_CAP
         )
+
+
+def never_searched_words(level: wire.Level) -> tuple[str, str]:
+    """The heading and the sentence of a level nobody has searched yet: a person is told nothing was looked
+    for, not that nothing was found."""
+    what = 'Duplicates' if level == 'image' else 'Duplicate items'
+    return f'{what} not searched yet', f'{what} have not been searched for yet.'
 
 
 def empty_reason_text(

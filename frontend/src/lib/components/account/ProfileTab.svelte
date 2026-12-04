@@ -43,7 +43,7 @@
   }
 </script>
 
-<Section title="Profile">
+<Section title="Your details">
   <form class="max-w-md space-y-3" onsubmit={save} data-testid="profile-form">
     <div>
       <label class="mb-1 block text-control text-fg-1" for="profile-name">Name</label>

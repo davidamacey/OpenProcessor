@@ -206,6 +206,25 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
         rows.sort(key=lambda r: (r.at, r.event_key), reverse=True)
         return rows[: limit + 1]
 
+    async def audit_count(
+        _s: Any,
+        *,
+        cap: int,
+        subject_user_key: int | None = None,
+        kind: str | None = None,
+        at_or_after: dt.datetime | None = None,
+        before: dt.datetime | None = None,
+    ) -> int:
+        matched = await audit_page(
+            _s,
+            subject_user_key=subject_user_key,
+            kind=kind,
+            at_or_after=at_or_after,
+            before=before,
+            limit=len(world.audit),
+        )
+        return min(len(matched), cap)
+
     def person_row(user: UserRecord) -> PersonRow:
         return PersonRow(
             user_key=user.user_key,
@@ -339,6 +358,7 @@ def install_admin(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
     monkeypatch.setattr(account_usage, 'source_roots_of', source_roots_of)
     monkeypatch.setattr(project_counts, 'project_totals', project_totals)
     monkeypatch.setattr(audit_events, 'page', audit_page)
+    monkeypatch.setattr(audit_events, 'count_capped', audit_count)
     for name, function in (
         ('schedule_deletion', schedule_deletion),
         ('cancel_deletion', cancel_deletion),

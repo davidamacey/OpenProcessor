@@ -11,6 +11,7 @@
   import '@fontsource-variable/jetbrains-mono';
   import '../app.css';
   import { afterNavigate } from '$app/navigation';
+  import { page } from '$app/state';
   import { updated } from '$app/state';
   import type { Snippet } from 'svelte';
   import Toast from '$components/Toast.svelte';
@@ -19,6 +20,7 @@
   import type { SessionInfo } from '$lib/api_account';
   import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
   import { noteNavigation } from '$lib/navigation/historyBack';
+  import { screenTitle } from '$lib/navigation/screenTitle';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
 
@@ -35,6 +37,8 @@
 
   afterNavigate(({ from }) => noteNavigation(from));
 
+  const title = $derived(screenTitle(page.url.pathname, page.route.id));
+
   // The global `project.*` stream keeps the switcher's list fresh: any
   // project event (created, archived, deleted, paused, ...) re-reads the
   // served list. A pause or resume also re-reads that project's
@@ -49,6 +53,10 @@
     return () => sub.close();
   });
 </script>
+
+<svelte:head>
+  <title>{title}</title>
+</svelte:head>
 
 {#if data.signedOut}
   <!-- The 401 already sent the page to the sign-in page; nothing of the app renders meanwhile. -->

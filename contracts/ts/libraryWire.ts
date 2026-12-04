@@ -291,6 +291,8 @@ export interface AuditPage {
   events: AuditEventView[];
   kind_options: LabelledChoice[];
   next_cursor: string | null;
+  total: number | null;
+  total_capped: boolean;
 }
 
 export interface AuditQuery {

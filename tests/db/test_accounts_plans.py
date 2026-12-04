@@ -340,6 +340,19 @@ def test_a12_the_audit_log_reads_the_index_of_its_filter_without_a_sort(planner)
         assert 'Seq Scan on audit_events' not in found, found
 
 
+def test_a12_the_audit_total_is_counted_up_to_its_cap_from_the_index_of_its_filter(planner) -> None:
+    conn, _ = planner
+    base = 'SELECT count(*) FROM (SELECT 1 FROM audit_events e WHERE {where} LIMIT 10000) q'
+    for where, index in (
+        ('e.subject_user_key = 1000001', 'ix_audit_events_subject'),
+        ("e.kind = 'sign_in_failed'", 'ix_audit_events_kind'),
+        ("e.at >= now() - interval '30 days'", 'ix_audit_events_at'),
+    ):
+        found = _plan(conn, base.format(where=where), {})
+        assert index in found, found
+        assert 'Seq Scan on audit_events' not in found, found
+
+
 def test_a15_people_due_for_deletion_are_found_by_the_partial_index(planner) -> None:
     conn, _ = planner
     found = _plan(

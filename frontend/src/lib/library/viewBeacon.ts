@@ -10,6 +10,8 @@ import { apiFetch, scoped } from '$lib/api';
 
 export const BEACON_MAX_IDS = 200;
 export const BEACON_MIN_GAP_MS = 10_000;
+/** How long a photo stays open before it counts as seen: opening a link or flicking past is not a view. */
+export const VIEW_DWELL_MS = 3_000;
 
 export type SendViewed = (ids: string[]) => Promise<void>;
 
@@ -38,6 +40,13 @@ export class ViewBeacon {
   note(imageId: string): void {
     this.#pending.add(imageId);
     this.#schedule();
+  }
+
+  /** A photo was opened: it counts once it has stayed open for `VIEW_DWELL_MS`; the returned
+   *  function drops it when the person leaves first, so a plain load writes nothing. */
+  noteAfterDwell(imageId: string): () => void {
+    const timer = setTimeout(() => this.note(imageId), VIEW_DWELL_MS);
+    return () => clearTimeout(timer);
   }
 
   /** The page is hiding: everything waiting goes now, 200 at a time. */

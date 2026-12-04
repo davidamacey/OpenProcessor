@@ -147,16 +147,19 @@
         {:else if col.id === 'beats'}
           {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analysed yet'}
         {:else}
-          <TrackPreview trackId={t.track_id} title={t.title} />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="trash"
-            aria-label="Delete {t.title}"
-            class="touch:min-h-11 touch:min-w-11"
-            onclick={() => (deleting = t)}
-            data-testid="delete-track"
-          />
+          <div class="flex items-center gap-6" data-testid="track-acts">
+            <TrackPreview trackId={t.track_id} title={t.title} />
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="trash"
+              aria-label="Delete {t.title}"
+              title="Delete {t.title}"
+              class="touch:min-h-11 touch:min-w-11"
+              onclick={() => (deleting = t)}
+              data-testid="delete-track"
+            />
+          </div>
         {/if}
       {/snippet}
     </DataTable>

@@ -149,7 +149,7 @@
         disabled={busy}
         data-testid="quarantine-days-save"
       >
-        Save days
+        Save changes
       </Button>
     </form>
   </Section>
@@ -196,7 +196,7 @@
         disabled={busy}
         data-testid="storage-tree-template-save"
       >
-        Save layout
+        Save changes
       </Button>
     </form>
     {#if buildError}

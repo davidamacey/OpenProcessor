@@ -281,6 +281,17 @@ describe('ConnectDevicePage', () => {
     expect(root.querySelector('[data-testid="connect-done"]')).not.toBeNull();
   });
 
+  it('has a way out: a back link and one primary action when the address is incomplete', () => {
+    const root = mountUi(ConnectDevicePage, { params, complete: false });
+    expect(root.querySelector('[data-testid="page-back"]')?.textContent).toContain(
+      'Back to the app',
+    );
+    const primary = root.querySelector('[data-testid="connect-open-app"]');
+    expect(primary?.textContent?.trim()).toBe('Open the app');
+    expect(primary?.getAttribute('href')).toBe('/');
+    expect(root.textContent).toContain('This page needs the app');
+  });
+
   it('shows the served refusal and offers Try again', async () => {
     connectDevice.mockRejectedValue(new Error('Sign in again to connect a phone'));
     const navigate = vi.fn();
@@ -297,6 +308,6 @@ describe('ConnectDevicePage', () => {
   it('asks to start again from the app when the address lacks a value', () => {
     const root = mountUi(ConnectDevicePage, { params, complete: false });
     expect(root.querySelector('[data-testid="connect-device"]')).toBeNull();
-    expect(root.textContent).toContain('Open this page from the app');
+    expect(root.textContent).toContain('This page needs the app');
   });
 });

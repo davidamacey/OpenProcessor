@@ -778,6 +778,15 @@ class AuditPage(LibraryResponse):
         description='Every kind a row can have, with words, for the kind filter of the log.',
     )
     next_cursor: str | None
+    total: int | None = Field(
+        default=None,
+        description="The first page of the administrator's log: how many rows the filters match, counted "
+        "up to a cap; null on later pages and in a person's own activity.",
+    )
+    total_capped: bool = Field(
+        default=False,
+        description='True when the log has at least `total` rows: shown as "10,000+".',
+    )
 
 
 WIRE_MODELS = collect_wire_models(__name__, globals())

@@ -10,6 +10,7 @@
   import { PagedList } from '$components/account/pagedList.svelte';
   import Button from '$components/ui/Button.svelte';
   import type { AuditEventView, AuditPage } from '$lib/api_account';
+  import { shownOfTotal } from '$lib/format/count';
   import { listAdminUsers, listAudit, type AdminUserView } from '$lib/api_admin';
 
   let kind = $state('');
@@ -58,6 +59,7 @@
   });
 
   const kinds = $derived(list.first?.kind_options ?? []);
+  const total = $derived(list.first?.total ?? null);
   const filtered = $derived(kind !== '' || person !== '' || from !== '' || to !== '');
   function reset(): void {
     kind = person = from = to = '';
@@ -126,5 +128,10 @@
     ? 'Nothing in the log matches those filters.'
     : 'Sign-ins and changes to people are listed here as they happen.'}
 >
+  {#if total !== null}
+    <p class="mb-2 text-meta text-fg-2 tabular-nums" data-testid="audit-count">
+      {shownOfTotal(list.items.length, total, list.first?.total_capped ?? false, false)} events
+    </p>
+  {/if}
   <AuditRows rows={list.items} label="Audit log" testIdPrefix="audit" byPerson />
 </PagedFrame>

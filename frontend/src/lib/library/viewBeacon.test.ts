@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BEACON_MAX_IDS, BEACON_MIN_GAP_MS, ViewBeacon } from '$lib/library/viewBeacon';
+import {
+  BEACON_MAX_IDS,
+  BEACON_MIN_GAP_MS,
+  VIEW_DWELL_MS,
+  ViewBeacon,
+} from '$lib/library/viewBeacon';
 
 let clock = 0;
 beforeEach(() => {
@@ -17,6 +22,26 @@ const tick = (ms: number) => {
   clock += ms;
   vi.advanceTimersByTime(ms);
 };
+
+describe('ViewBeacon.noteAfterDwell', () => {
+  it('writes nothing for a photo that is left before the dwell is over', () => {
+    const { send, beacon } = make();
+    const cancel = beacon.noteAfterDwell('a');
+    tick(VIEW_DWELL_MS - 1);
+    cancel();
+    tick(BEACON_MIN_GAP_MS * 2);
+    beacon.flushAll();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('counts a photo that stayed open for the whole dwell', () => {
+    const { send, beacon } = make();
+    beacon.noteAfterDwell('a');
+    tick(VIEW_DWELL_MS);
+    tick(1);
+    expect(send).toHaveBeenCalledWith(['a']);
+  });
+});
 
 describe('ViewBeacon', () => {
   it('sends the first view at once and holds the next for ten seconds', () => {

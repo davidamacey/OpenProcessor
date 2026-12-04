@@ -149,10 +149,6 @@
   }
 </script>
 
-<svelte:head>
-  <title>Models · Cropwright</title>
-</svelte:head>
-
 <PageShell>
   <PageHeader
     title="Models"

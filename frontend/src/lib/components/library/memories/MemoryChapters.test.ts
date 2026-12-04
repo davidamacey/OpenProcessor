@@ -20,4 +20,27 @@ describe('MemoryChapters', () => {
     expect(pair.querySelector('dt')!.textContent).toBe('Why');
     expect(pair.querySelector('dd')!.textContent).toBe('Made from an event: a busy day');
   });
+
+  it('heads a chapter named like the memory "Photos", so the title is not printed again', () => {
+    const el = mountUi(MemoryChapters, {
+      memory: {
+        title: 'New York City, United States, November 2023',
+        chapters: [
+          {
+            idx: 0,
+            title: 'New York City, United States, November 2023',
+            caption: null,
+            photos: [],
+          },
+          { idx: 1, title: 'Central Park', caption: null, photos: [] },
+        ],
+        meanings: [],
+        reasons: [],
+      } as unknown as Memory,
+    });
+    const text = el.textContent ?? '';
+    expect(text).not.toContain('New York City');
+    expect(text).toContain('Photos');
+    expect(text).toContain('Central Park');
+  });
 });

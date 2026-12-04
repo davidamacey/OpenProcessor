@@ -39,6 +39,7 @@ export function createNearDupPageController() {
   let groupsLoading = $state(false);
   let groupsError = $state<string | null>(null);
   let emptyReason = $state<string | null>(null);
+  let emptyTitle = $state<string | null>(null);
 
   let busyLevel = $state<NearDupLevel | null>(null);
   let runMessage = $state<string | null>(null);
@@ -100,6 +101,7 @@ export function createNearDupPageController() {
       groups = append ? [...groups, ...page.items] : page.items;
       nextCursor = page.next_cursor;
       emptyReason = page.empty_reason;
+      emptyTitle = page.empty_title;
       groupsLoaded = true;
     } catch (e) {
       if (token === groupsToken && !signal.aborted) groupsError = apiErrorText(e);
@@ -202,6 +204,9 @@ export function createNearDupPageController() {
     },
     get emptyReason() {
       return emptyReason;
+    },
+    get emptyTitle() {
+      return emptyTitle;
     },
     get busyLevel() {
       return busyLevel;

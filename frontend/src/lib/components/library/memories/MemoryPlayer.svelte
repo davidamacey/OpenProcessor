@@ -11,7 +11,6 @@
    */
   import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
-  import Icon from '$components/ui/Icon.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
   import { musicAudioUrl } from '$lib/api_libraryMemories';
   import { formatDuration } from '$lib/format/duration';
@@ -29,8 +28,11 @@
     alts: ReadonlyMap<string, string>;
     /** The chosen track as a person reads it ("Dawn, A. Artist"), or null for no music. */
     musicLabel: string | null;
+    /** Opens where the track is chosen; shown beside "No music chosen" when there is a handler. */
+    onchoosemusic?: () => void;
   }
-  let { timeline, previewUrls, aspects, alts, musicLabel }: Props = $props();
+  let { timeline, previewUrls, aspects, alts, musicLabel, onchoosemusic }: Props =
+    $props();
 
   const length = $derived(totalDuration(timeline));
   const player = new TimelinePlayer(() => length);
@@ -157,21 +159,6 @@
       bind:video
       onclipready={syncVideo}
     />
-    {#if !player.playing && player.time === 0 && length > 0}
-      <!-- The first frame is the title card, so a person sees a slideshow that has not started:
-           the button says what pressing the stage does. -->
-      <button
-        type="button"
-        class="absolute inset-0 flex items-end justify-center rounded-card pb-4 focus-visible:outline-offset-2"
-        aria-label="Play preview"
-        data-testid="player-start"
-        onclick={() => player.toggle()}
-      >
-        <span class="btn pointer-events-none">
-          <Icon name="play" size={16} />Play preview
-        </span>
-      </button>
-    {/if}
   </div>
   <div class="flex items-center gap-3">
     <Button
@@ -199,8 +186,21 @@
       {formatDuration(player.time)} / {formatDuration(length)}
     </span>
   </div>
-  <p class="text-meta text-fg-3" data-testid="player-music">
-    {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'}
-    {#if audioFailed}The music did not play; the preview goes on without it.{/if}
-  </p>
+  <div class="flex flex-wrap items-center gap-2 text-meta text-fg-3">
+    <p data-testid="player-music">
+      {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'}
+      {#if audioFailed}The music did not play; the preview goes on without it.{/if}
+    </p>
+    {#if !musicLabel && onchoosemusic}
+      <Button
+        size="sm"
+        class="touch:min-h-11"
+        icon="music"
+        onclick={onchoosemusic}
+        data-testid="player-choose-music"
+      >
+        Choose music
+      </Button>
+    {/if}
+  </div>
 </div>

@@ -82,7 +82,7 @@
   {:else if ctl.groups.length === 0}
     <EmptyState
       icon="duplicates"
-      title="No duplicates found"
+      title={ctl.emptyTitle ?? 'No duplicates found'}
       description={ctl.emptyReason ??
         'Photos that are the same picture are grouped here so you can keep one.'}
     >
