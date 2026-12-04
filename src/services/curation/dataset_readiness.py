@@ -142,13 +142,30 @@ def _from_preflight(
     )
 
 
+def _no_classes(check_id: str) -> ReadinessCheck:
+    """Nothing to judge is not a pass: say there are no classes yet and where to make them."""
+    return ReadinessCheck(
+        id=check_id,
+        label=PreflightCheck(name=check_id, severity='warn', message='').label,
+        severity='warn',
+        message='No classes yet. Add classes on the Classes page, or import a dataset that has them.',
+        count=0,
+        link=_link('classes'),
+        classes=[],
+    )
+
+
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
+    if not f.coverage:
+        return _no_classes('class_balance')
     ids = [f.class_ids[c.class_name] for c in f.coverage]
     check = class_balance_check(ids, f.exportable, names)
     return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'), f)
 
 
 def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
+    if not f.coverage:
+        return _no_classes('test_holdout')
     if not f.holdout_items:
         return ReadinessCheck(
             id='test_holdout',

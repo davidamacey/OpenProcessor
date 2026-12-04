@@ -106,6 +106,19 @@ def test_a_dataset_with_nothing_to_do_is_ready() -> None:
     assert all(c.label for c in readiness.checks)
 
 
+def test_a_project_with_no_classes_is_not_told_its_classes_are_fine() -> None:
+    readiness = build_readiness(_facts(coverage=[], class_ids={}))
+    for check_id in ('class_balance', 'test_holdout'):
+        check = _check(readiness, check_id)
+        assert check.severity != 'ok', check_id
+    balance = _check(readiness, 'class_balance')
+    assert balance.severity == 'warn'
+    assert 'No classes yet' in balance.message
+    assert 'All 0' not in balance.message
+    assert balance.link is not None
+    assert balance.link.section == 'classes'
+
+
 def test_a_class_under_the_hard_floor_blocks_and_is_named() -> None:
     coverage = [_row('car', HARD_MIN_CROPS_PER_CLASS - 1, 9), _row('bus', 2, 9)]
     readiness = build_readiness(_facts(coverage=coverage, class_ids={'car': 1, 'bus': 3}))
