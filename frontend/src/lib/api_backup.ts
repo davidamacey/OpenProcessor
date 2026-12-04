@@ -86,13 +86,17 @@ export function startBackupRun(targetId: string): Promise<JobRefWire> {
   );
 }
 
+/** How a person starts a verify: restore the copy on a scratch server, or read the repository's data. */
+export type BackupVerifyMode = 'restore' | 'check';
+
 /** `POST /backup/targets/{id}/verify`: checks a run (`null`: the newest) by restoring it on a
- *  scratch server; answers its job. */
+ *  scratch server (`restore`) or by reading the repository's data (`check`); answers its job. */
 export function startBackupVerify(
   targetId: string,
   runId: string | null,
+  mode: BackupVerifyMode = 'restore',
 ): Promise<JobRefWire> {
-  const body: BackupVerifyRequest = { run_id: runId };
+  const body: BackupVerifyRequest = { run_id: runId, mode };
   return apiFetch<JobRefWire>(
     `${globalApi()}/backup/targets/${encodeURIComponent(targetId)}/verify`,
     { method: 'POST', body: JSON.stringify(body) },

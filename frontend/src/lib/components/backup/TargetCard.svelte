@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * One backup target: the served sentence about its state, when it last ran, was last checked
-   * and runs next, what it copies and leaves out, "Back up now" and "Check now", its editors,
+   * and runs next, what it copies and leaves out, "Back up now", "Check now" and "Check data now", its editors,
    * its recent runs and its restore points. Every sentence is the server's; only the layout and
    * the labels of the fields are here.
    */
@@ -24,14 +24,16 @@
     target: BackupTarget;
     timeZones: string[];
     /** The act of this target that is running now, if any. */
-    busy: 'run' | 'check' | null;
+    busy: 'run' | 'check' | 'read' | null;
     /** Changes when the copies changed, so the restore points are read again. */
     version: number;
     onrun: (targetId: string) => void;
     oncheck: (targetId: string) => void;
+    onread: (targetId: string) => void;
     onsave: (targetId: string, patch: Partial<BackupTargetPatch>) => Promise<void>;
   }
-  let { target, timeZones, busy, version, onrun, oncheck, onsave }: Props = $props();
+  let { target, timeZones, busy, version, onrun, oncheck, onread, onsave }: Props =
+    $props();
 
   let settingsOpen = $state(false);
   let runsOpen = $state(false);
@@ -62,7 +64,7 @@
         icon="archived"
         class="touch:min-h-11"
         loading={busy === 'run'}
-        disabled={closed || busy === 'check'}
+        disabled={closed || busy !== null}
         disabledReason={closed ? maintenance.state.message : otherBusy}
         data-testid="target-run"
         onclick={() => onrun(target.target_id)}
@@ -72,13 +74,26 @@
       <Button
         icon="circle-check"
         class="touch:min-h-11"
+        title="Restores the newest backup on a scratch server and counts what came back."
         loading={busy === 'check'}
-        disabled={closed || busy === 'run'}
+        disabled={closed || (busy !== null && busy !== 'check')}
         disabledReason={closed ? maintenance.state.message : otherBusy}
         data-testid="target-check"
         onclick={() => oncheck(target.target_id)}
       >
         Check now
+      </Button>
+      <Button
+        icon="look-up"
+        class="touch:min-h-11"
+        title="Reads a share of the backup data in the repository to find damage, and restores nothing."
+        loading={busy === 'read'}
+        disabled={closed || (busy !== null && busy !== 'read')}
+        disabledReason={closed ? maintenance.state.message : otherBusy}
+        data-testid="target-read"
+        onclick={() => onread(target.target_id)}
+      >
+        Check data now
       </Button>
     </div>
   </div>

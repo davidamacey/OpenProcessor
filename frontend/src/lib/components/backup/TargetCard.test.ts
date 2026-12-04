@@ -23,6 +23,7 @@ const open = (over: Record<string, unknown> = {}) => {
     version: 0,
     onrun: vi.fn(),
     oncheck: vi.fn(),
+    onread: vi.fn(),
     onsave: vi.fn().mockResolvedValue(undefined),
     ...over,
   };
@@ -164,12 +165,20 @@ describe('TargetCard', () => {
     expect(text).toContain('The bucket keeps old versions of files.');
   });
 
-  it('starts a backup and a check from their buttons', () => {
+  it('starts a backup, a restore test and a data check from their buttons', () => {
     const props = open();
     byId('target-run').click();
     byId('target-check').click();
+    byId('target-read').click();
     expect(props.onrun).toHaveBeenCalledWith(TARGET_ID);
     expect(props.oncheck).toHaveBeenCalledWith(TARGET_ID);
+    expect(props.onread).toHaveBeenCalledWith(TARGET_ID);
+  });
+
+  it('says in a tooltip what each check does', () => {
+    open();
+    expect(byId('target-check').title).toContain('Restores');
+    expect(byId('target-read').title).toContain('restores nothing');
   });
 
   it('shows the running act busy and the other off with a reason', () => {
@@ -177,6 +186,14 @@ describe('TargetCard', () => {
     expect(byId('target-run').getAttribute('aria-busy')).toBe('true');
     expect(byId('target-check').getAttribute('aria-disabled')).toBe('true');
     expect(byId('target-check').title).not.toBe('');
+    expect(byId('target-read').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('shows the data check busy and the others off while it runs', () => {
+    open({ busy: 'read' });
+    expect(byId('target-read').getAttribute('aria-busy')).toBe('true');
+    expect(byId('target-run').getAttribute('aria-disabled')).toBe('true');
+    expect(byId('target-check').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('turns both acts off, with the served reason, while the server is in maintenance', () => {
@@ -191,7 +208,7 @@ describe('TargetCard', () => {
       since: null,
     });
     open();
-    for (const id of ['target-run', 'target-check']) {
+    for (const id of ['target-run', 'target-check', 'target-read']) {
       expect(byId(id).getAttribute('aria-disabled')).toBe('true');
       expect(byId(id).title).toBe('Nothing can be changed until the restore is done.');
     }

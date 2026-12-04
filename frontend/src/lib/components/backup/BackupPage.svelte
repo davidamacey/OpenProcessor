@@ -38,7 +38,7 @@
   let overview = $state<BackupOverview | null>(null);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
-  let busy = $state<Record<string, 'run' | 'check' | null>>({});
+  let busy = $state<Record<string, 'run' | 'check' | 'read' | null>>({});
   let version = $state(0);
   const ctrl = new AbortController();
 
@@ -86,7 +86,7 @@
 
   async function act(
     targetId: string,
-    kind: 'run' | 'check',
+    kind: 'run' | 'check' | 'read',
     start: () => Promise<JobRefWire>,
   ): Promise<void> {
     if (busy[targetId]) return;
@@ -217,6 +217,8 @@
             {version}
             onrun={(id) => void act(id, 'run', () => startBackupRun(id))}
             oncheck={(id) => void act(id, 'check', () => startBackupVerify(id, null))}
+            onread={(id) =>
+              void act(id, 'read', () => startBackupVerify(id, null, 'check'))}
             onsave={save}
           />
         {/each}

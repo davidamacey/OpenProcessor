@@ -648,14 +648,15 @@ async def start_verify(
     session: AsyncSession, target_id: str, body: BackupVerifyRequest
 ) -> JobRefWire:
     """``POST /curation/backup/targets/{target_id}/verify``: restore one backup of the target on the scratch server
-    and count it, as a job. ``body.run_id`` names the backup; ``None`` is the newest.
+    and count it, or (``body.mode`` ``check``) read the repository's data without restoring, as a job.
+    ``body.run_id`` names the backup; ``None`` is the newest.
 
     Raises:
         RequestRejectedError: 404 for an unknown target or backup; 409 ``job_busy`` while another backup job runs.
     """
     async with deployment_tx(session, _REASON):
         target = await targets.target_or_404(session, target_id)
-        params: dict[str, Any] = {'target_id': str(target.target_id), 'mode': MODE_RESTORE}
+        params: dict[str, Any] = {'target_id': str(target.target_id), 'mode': body.mode}
         if body.run_id is not None:
             run = await runs_repo.run_by_id(
                 session, target.target_key, _wire_id(body.run_id, 'backup')
