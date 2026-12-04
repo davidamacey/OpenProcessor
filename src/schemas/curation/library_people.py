@@ -175,6 +175,11 @@ class FaceThumbnailQuery(LibraryWire):
     model_config = example(size=160)
 
     size: int = Field(default=160, ge=32, le=512, description='Edge of the square crop in pixels.')
+    c: str | None = Field(
+        default=None,
+        max_length=64,
+        description='The photo content cache key the served url carries: a cache key only, the server ignores it.',
+    )
 
 
 class FaceActRequest(LibraryWire):

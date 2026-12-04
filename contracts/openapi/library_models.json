@@ -11836,6 +11836,20 @@
           }
         ],
         "properties": {
+          "c": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "title": "C"
+          },
           "size": {
             "default": 160,
             "description": "Edge of the square crop in pixels.",

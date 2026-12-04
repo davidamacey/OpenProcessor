@@ -7,6 +7,7 @@ from __future__ import annotations
 import pytest
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 
 from src.routers.curation import images, library_people, library_photos, phone
 from src.routers.curation._common import router as common_router
@@ -14,6 +15,7 @@ from src.routers.curation._common_models import IngestImageResponse, image_respo
 from src.routers.curation.sharing import link, recipient
 from src.schemas.curation.internal_ingest import CorePhoto
 from src.schemas.curation.library_organise import PhotoNeighbours
+from src.schemas.curation.library_people import FaceThumbnailQuery
 from src.schemas.curation.phone import PhotoRow
 from src.services.curation.ingest_models import IngestResult
 
@@ -21,7 +23,15 @@ from src.services.curation.ingest_models import IngestResult
 def _query_names(router: APIRouter, path: str) -> set[str]:
     routes = [r for r in router.routes if isinstance(r, APIRoute) and r.path == path]
     assert len(routes) == 1, path
-    return {p.name for p in routes[0].dependant.query_params}
+    names: set[str] = set()
+    for param in routes[0].dependant.query_params:
+        model = param.field_info.annotation
+        # A query model (FastAPI 'Query Parameter Models') carries its parameters as its fields.
+        if isinstance(model, type) and issubclass(model, BaseModel):
+            names |= set(model.model_fields)
+        else:
+            names.add(param.name)
+    return names
 
 
 # (router, path of a route that serves a photo, face, crop or share picture)
@@ -97,3 +107,9 @@ def test_source_backfill_accepts_the_source_version_step() -> None:
     assert body.steps == ['source_version']
     with pytest.raises(ValueError, match='steps'):
         SourceBackfillRequest(steps=['nonsense'])
+
+
+def test_face_thumbnail_query_model_takes_the_cache_key() -> None:
+    # The route reads its query through a forbid-extra model, so `c` must be a field of that model:
+    # a separate parameter beside it is refused as an extra field and the served url answers 422.
+    assert FaceThumbnailQuery.model_validate({'size': 160, 'c': '0123456789ab'}).size == 160

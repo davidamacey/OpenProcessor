@@ -21,7 +21,6 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.db.session import async_session_factory
 from src.routers.curation._common import router
-from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import send_derived
 from src.schemas.curation.config_common import JobRefWire
@@ -285,12 +284,10 @@ async def list_person_suggestions(
 async def get_face_thumbnail(
     face_id: str,
     q: Annotated[FaceThumbnailQuery, Query()],
-    c: CacheKeyQ = None,
 ) -> Response:
     """The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels
     long. Written once on its first request and kept; no database session is open while the image
     engine works, a busy engine answers 503 with `Retry-After`."""
-    del c  # a cache key for the client: the picture is named by the photo
     project = current_project_id()
     try:
         wanted = faces.face_uuid(face_id)

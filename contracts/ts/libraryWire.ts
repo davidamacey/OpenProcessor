@@ -1322,6 +1322,7 @@ export interface FaceCard {
 
 export interface FaceThumbnailQuery {
   size: number;
+  c: string | null;
 }
 
 export interface Faces {
