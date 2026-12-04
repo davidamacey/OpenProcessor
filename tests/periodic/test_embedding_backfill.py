@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.reindex_reads import page_sql
 from src.domain.embedding_spaces import Role, Status, Target
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.periodic import embedding_backfill as tick
@@ -28,7 +29,12 @@ def space(
     target: Target = Target.FRAME,
 ) -> Any:
     return SimpleNamespace(
-        id=uuid.uuid5(PROJECT, key), space_key=key, role=role, status=status, target=target
+        id=uuid.uuid5(PROJECT, key),
+        space_key=key,
+        role=role,
+        status=status,
+        target=target,
+        vector_table=f'vectors.v1_{key}',
     )
 
 
@@ -48,7 +54,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         assert live_only
         return state['spaces']
 
-    async def has_missing(_s: Any, _p: uuid.UUID, found: Any) -> bool:
+    async def has_hole(_s: Any, _p: uuid.UUID, found: Any) -> bool:
         return found.space_key in state['missing']
 
     async def build_again(_s: Any, project: uuid.UUID, _capacity: Any, **kw: Any) -> None:
@@ -59,7 +65,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(tick, 'async_session_factory', lambda: session)
     monkeypatch.setattr(tick, 'project_tx', scope)
     monkeypatch.setattr(tick, 'list_spaces', listing)
-    monkeypatch.setattr(tick, 'has_missing', has_missing)
+    monkeypatch.setattr(tick, 'has_hole_to_fill', has_hole)
     monkeypatch.setattr(tick.start, 'build_again', build_again)
     return state
 
@@ -132,3 +138,57 @@ async def test_a_refusal_other_than_busy_is_raised(
     monkeypatch.setattr(tick.start, 'build_again', refuse)
     with pytest.raises(RequestRejectedError):
         await tick.backfill_project(PROJECT, slot=1)
+
+
+class _Pages:
+    """``reindex_reads.page_docs`` over a record of which subjects lack a vector and which have a gap row."""
+
+    def __init__(self, absent: list[int], gapped: set[int]) -> None:
+        self.absent, self.gapped = absent, gapped
+        self.asked: list[dict[str, Any]] = []
+
+    async def page_docs(
+        self, _s: Any, _p: uuid.UUID, target: Target, table: str, **kw: Any
+    ) -> list[int]:
+        self.asked.append(kw)
+        assert kw['missing_only']
+        assert kw['limit'] == 1
+        left = [k for k in self.absent if kw['skip_gapped_in'] is None or k not in self.gapped]
+        return left[:1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('absent', 'gapped', 'expected'),
+    [
+        ([5], {5}, False),  # a failed or not selected subject waits for its input to change
+        ([5, 6], {5}, True),  # another subject is a hole
+        ([], set(), False),
+    ],
+)
+async def test_a_subject_with_a_gap_row_is_not_a_hole_the_beat_starts_a_job_for(
+    monkeypatch: pytest.MonkeyPatch, absent: list[int], gapped: set[int], expected: bool
+) -> None:
+    @asynccontextmanager
+    async def scope(_session: Any, _project: uuid.UUID):
+        yield
+
+    pages = _Pages(absent, gapped)
+    monkeypatch.setattr(tick, 'project_tx', scope)
+    monkeypatch.setattr(tick.reads, 'page_docs', pages.page_docs)
+    one = space('second-frame')
+
+    assert await tick.has_hole_to_fill(object(), PROJECT, one) is expected  # type: ignore[arg-type]
+    assert pages.asked[0]['skip_gapped_in'] == one.id
+
+
+@pytest.mark.parametrize('target', [Target.ITEM, Target.BOX, Target.FRAME])
+def test_the_beat_check_is_the_backfill_page_with_one_more_condition_on_the_gaps(
+    target: Target,
+) -> None:
+    plain = page_sql(target, 'vec.v1_i_second', missing_only=True)
+    beat = page_sql(target, 'vec.v1_i_second', missing_only=True, skip_gapped=True)
+
+    assert 'vector_gaps' not in plain, 'the switch and the backfill job still walk every hole'
+    assert 'NOT EXISTS (SELECT 1 FROM vector_gaps g WHERE g.space_id = :space' in beat
+    assert beat.startswith(plain.split(' ORDER BY ')[0])  # the same walk, one more conjunct

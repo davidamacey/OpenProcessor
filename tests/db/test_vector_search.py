@@ -362,9 +362,9 @@ def test_clearing_the_box_vectors_of_items_finds_the_boxes_by_item_and_the_vecto
 
 
 # --- what the re-index job reads from the record (``src/db/repos/reindex_reads.py``) ---------------
-# ``limit`` 1 is ``switch.has_missing``, which the ``op.periodic.embedding_backfill`` tick asks of each non-primary
-# space: the same statement, so it holds the same plan (a key-ordered walk that probes the vector key and stops at the
-# first hole; with no hole it walks the project's whole key range once per tick).
+# ``limit`` 1 is ``switch.has_missing``; with ``skip_gapped`` it is the ``op.periodic.embedding_backfill`` tick's check of
+# each non-primary space: the same walk (it probes the vector key and stops at the first hole; with no hole it walks the
+# project's whole key range once per tick) with one more probe, of ``pk_vector_gaps``.
 
 
 @pytest.mark.parametrize(
@@ -375,14 +375,20 @@ def test_clearing_the_box_vectors_of_items_finds_the_boxes_by_item_and_the_vecto
         (Target.FRAME, 'ix_photos_project_photo'),
     ],
 )
-@pytest.mark.parametrize('limit', [64, 1], ids=['a_page', 'the_beat_check_for_a_hole'])
+@pytest.mark.parametrize(
+    ('limit', 'skip_gapped'),
+    [(64, False), (1, False), (1, True)],
+    ids=['a_page', 'the_switch_check_for_a_hole', 'the_beat_check_past_the_gaps'],
+)
 def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_the_vector_key(
-    pg: PgDatabase, search_world: World, target: Target, index: str, limit: int
+    pg: PgDatabase, search_world: World, target: Target, index: str, limit: int, skip_gapped: bool
 ) -> None:
     space = search_world.box_space if target is Target.BOX else search_world.item_space
     table = space.vector_table
-    sql = reindex_reads.page_sql(target, table, missing_only=True)
+    sql = reindex_reads.page_sql(target, table, missing_only=True, skip_gapped=skip_gapped)
     params: dict[str, Any] = {'project': search_world.project, 'after': 0, 'limit': limit}
+    if skip_gapped:
+        params['space'] = space.id
     if target is Target.BOX:
         params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
 
@@ -394,6 +400,9 @@ def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_th
     assert f'Index Scan using {index}' in plan or f'Index Only Scan using {index}' in plan, plan
     assert 'Sort' not in plan, plan  # key order comes from the index
     assert f'{_bare(table)}_pkey' in plan, plan  # the backfill's NOT EXISTS probes the primary key
+    if skip_gapped:
+        assert 'pk_vector_gaps' in plan, plan  # the gap probe is by the space and the subject
+        assert 'Seq Scan on vector_gaps' not in plan, plan
 
 
 def test_the_reindex_guards_and_totals_read_by_key_and_summary(

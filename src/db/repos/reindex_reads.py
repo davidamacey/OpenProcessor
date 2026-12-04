@@ -110,14 +110,22 @@ def _live(target: Target) -> list[str]:
     return []
 
 
-def page_sql(target: Target, table: str, *, missing_only: bool) -> str:
-    """The keyset page of a target's subjects after ``:after`` (``:limit`` rows, key order)."""
+def page_sql(target: Target, table: str, *, missing_only: bool, skip_gapped: bool = False) -> str:
+    """The keyset page of a target's subjects after ``:after`` (``:limit`` rows, key order).
+
+    ``skip_gapped`` (with ``missing_only``) also leaves out a subject that has a ``vector_gaps`` row in the space
+    ``:space`` (``pk_vector_gaps``): its absence is on record, either intended (``not_selected``) or tried and failed
+    (``failed``), and a later attempt waits for its input to change (a refresh deletes the photo's gaps)."""
     select, key, project = _shape(target)
     parts = [f'{project} = :project', f'{key} > :after', *_live(target)]
     if missing_only:
         parts.append(
             f'NOT EXISTS (SELECT 1 FROM {checked_table(table)} v WHERE v.subject_key = {key})'  # nosec B608
         )
+        if skip_gapped:
+            parts.append(
+                f'NOT EXISTS (SELECT 1 FROM vector_gaps g WHERE g.space_id = :space AND g.subject_key = {key})'  # nosec B608
+            )
     return f'{select} WHERE {" AND ".join(parts)} ORDER BY {key} LIMIT :limit'  # nosec B608  fixed parts
 
 
@@ -144,13 +152,22 @@ async def page_docs(
     after: int,
     limit: int,
     missing_only: bool,
+    skip_gapped_in: uuid.UUID | None = None,
 ) -> list[ReadDoc]:
-    """Up to ``limit`` subjects with a key above ``after``, in key order."""
+    """Up to ``limit`` subjects with a key above ``after``, in key order. ``skip_gapped_in`` is the id of the space
+    whose ``vector_gaps`` rows leave a subject out (see :func:`page_sql`)."""
     if target is Target.VIDEO_FRAME:
         return []
+    params = {**_params(project_id, target), 'after': after, 'limit': limit}
+    if skip_gapped_in is not None:
+        params['space'] = skip_gapped_in
     rows = await session.execute(
-        text(page_sql(target, table, missing_only=missing_only)),
-        {**_params(project_id, target), 'after': after, 'limit': limit},
+        text(
+            page_sql(
+                target, table, missing_only=missing_only, skip_gapped=skip_gapped_in is not None
+            )
+        ),
+        params,
     )
     return [_doc(r, target) for r in rows]
 

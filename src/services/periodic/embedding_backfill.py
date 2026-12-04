@@ -3,10 +3,11 @@
 Ingest writes the primary spaces only, and a refreshed photo's old vectors are deleted in every live frame space
 (``docs/design/changed_file_same_photo_plan.md`` section 5), so a ready optional or candidate space falls behind its
 library: a photo added or edited since its build has no vector in it. The record of that is the absence of the row,
-which is also what a backfill reads (:func:`~src.db.repos.reindex_reads.page_sql`, ``missing_only``). This tick asks the
-switch's own question for each such space (:func:`~src.services.embedding_spaces.switch.has_missing`: one key-ordered
-walk that stops at the first hole) and, where there is one, starts the same ``embedding_reindex`` backfill job the
-``POST .../build`` route starts (:func:`~src.services.embedding_spaces.start.build_again`).
+which is also what a backfill reads (:func:`~src.db.repos.reindex_reads.page_sql`, ``missing_only``). This tick asks
+the switch's question for each such space (one key-ordered walk that stops at the first hole), except that a
+subject with a ``vector_gaps`` row is left out (:func:`has_hole_to_fill`), and where there is a hole it starts the
+same ``embedding_reindex`` backfill job the ``POST .../build`` route starts
+(:func:`~src.services.embedding_spaces.start.build_again`).
 
 The job is the singleton of its space (the exclusive scope ``<target>:<space_key>``): a start while one is live answers
 ``job_busy`` and waits for the next tick, and the idempotency key carries the time slot, so a message delivered twice
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING
 from src.config.advisory_locks import EMBEDDING_BACKFILL
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
+from src.db.repos import reindex_reads as reads
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Status, Target
@@ -28,12 +30,13 @@ from src.services.embedding_spaces import start
 from src.services.embedding_spaces.capacity import RecordCapacity
 from src.services.embedding_spaces.dependents import is_job_busy
 from src.services.embedding_spaces.reindex import ReindexMode
-from src.services.embedding_spaces.switch import has_missing
 from src.services.periodic.runner import BEAT_REQUESTER, TickProject, TickReport, for_each_project
 
 
 if TYPE_CHECKING:
     import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.embedding_spaces import SpaceRow
 
@@ -60,6 +63,26 @@ def lagging_candidates(spaces: list[SpaceRow]) -> list[SpaceRow]:
     ]
 
 
+async def has_hole_to_fill(session: AsyncSession, project_id: uuid.UUID, space: SpaceRow) -> bool:
+    """:func:`~src.services.embedding_spaces.switch.has_missing` without the subjects whose absence is on record: a
+    subject with a ``vector_gaps`` row in the space (``not_selected``, or ``failed``) is not tried again by the beat,
+    so one that can never be embedded does not start a failing job every tick. An edit of its photo deletes the
+    gap, which is the change of input that earns another try. The switch's own read is unchanged: a hole blocks a
+    promotion."""
+    async with project_tx(session, project_id):
+        found = await reads.page_docs(
+            session,
+            project_id,
+            space.target,
+            space.vector_table,
+            after=0,
+            limit=1,
+            missing_only=True,
+            skip_gapped_in=space.id,
+        )
+    return bool(found)
+
+
 async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
     """Start the backfill of each non-primary ready space of the project that has a hole; the keys of the spaces
     started."""
@@ -68,7 +91,7 @@ async def backfill_project(project_id: uuid.UUID, slot: int) -> list[str]:
         async with project_tx(session, project_id):
             spaces = lagging_candidates(await list_spaces(session, project_id, live_only=True))
         for space in spaces:
-            if not await has_missing(session, project_id, space):
+            if not await has_hole_to_fill(session, project_id, space):
                 continue
             try:
                 await start.build_again(
