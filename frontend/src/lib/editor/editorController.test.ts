@@ -55,6 +55,7 @@ const where = (over: Partial<ImageLocate> = {}): ImageLocate => ({
   cursor_before: 'cb',
   cursor_after: 'ca',
   previous_image_id: 'img-0',
+  previous_thumbnail_url: '/p/images/img-0/thumbnail?c=aaaaaaaaaaaa',
   reason: null,
   reason_message: null,
   ...over,
@@ -478,8 +479,18 @@ describe('walking the list', () => {
     expect(deps.navigate).toHaveBeenCalledWith('img-0');
   });
 
+  it('the previous image comes with its served thumbnail, never one built from its id', async () => {
+    const { c } = await setup(where());
+    expect(c.filmstrip?.before).toEqual({
+      id: 'img-0',
+      thumbnailUrl: '/p/images/img-0/thumbnail?c=aaaaaaaaaaaa',
+    });
+  });
+
   it('the first image has no previous one', async () => {
-    const { c, deps } = await setup(where({ index: 0, previous_image_id: null }));
+    const { c, deps } = await setup(
+      where({ index: 0, previous_image_id: null, previous_thumbnail_url: null }),
+    );
     c.prevImage();
     expect(deps.navigate).not.toHaveBeenCalled();
     expect(c.filmstrip?.index).toBe(0);
@@ -493,6 +504,7 @@ describe('walking the list', () => {
         cursor_before: null,
         cursor_after: null,
         previous_image_id: null,
+        previous_thumbnail_url: null,
         reason: 'filtered_out',
         reason_message: 'The image is not in the current filtered view.',
       }),

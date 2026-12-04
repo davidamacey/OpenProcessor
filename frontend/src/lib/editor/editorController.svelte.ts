@@ -75,8 +75,8 @@ export interface ObjectRow {
 }
 
 export interface Filmstrip {
-  /** The image right before this one; the locate answer serves no thumbnail for it. */
-  before: string | null;
+  /** The image right before this one, with its served thumbnail. */
+  before: { id: string; thumbnailUrl?: string } | null;
   /** The images after it, each with its served thumbnail. */
   after: { id: string; thumbnailUrl: string }[];
   /** 0-based position in the list and its size; null when the image is not in it. */
@@ -203,7 +203,13 @@ export function createEditorController(deps: EditorDeps) {
       }
       const page = await deps.fetchPage(where.cursor_after, abort.signal);
       filmstrip = {
-        before: where.previous_image_id,
+        before:
+          where.previous_image_id === null
+            ? null
+            : {
+                id: where.previous_image_id,
+                thumbnailUrl: where.previous_thumbnail_url ?? undefined,
+              },
         after: page.items
           .slice(0, FILMSTRIP_AFTER)
           .map((i) => ({ id: i.image_id, thumbnailUrl: i.thumbnail_url })),
@@ -358,7 +364,7 @@ export function createEditorController(deps: EditorDeps) {
     if (id) deps.navigate(id);
   }
   function prevImage(): void {
-    if (filmstrip?.before) deps.navigate(filmstrip.before);
+    if (filmstrip?.before) deps.navigate(filmstrip.before.id);
   }
 
   /** Escape: the draw under way, then the picker, then the selection, then back to the Workspace. */

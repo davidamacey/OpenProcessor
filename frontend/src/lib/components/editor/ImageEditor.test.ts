@@ -47,6 +47,7 @@ const LOCATED = {
   cursor_before: 'cb',
   cursor_after: 'ca',
   previous_image_id: 'img-0',
+  previous_thumbnail_url: '/p/images/img-0/thumbnail?c=aaaaaaaaaaaa',
   reason: null,
   reason_message: null,
 };

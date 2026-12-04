@@ -214,9 +214,7 @@
         <div class="shrink-0 border-t border-line p-2">
           <Filmstrip
             tiles={[
-              ...(c.filmstrip.before
-                ? [{ id: c.filmstrip.before, thumbnailUrl: undefined }]
-                : []),
+              ...(c.filmstrip.before ? [c.filmstrip.before] : []),
               { id, thumbnailUrl: c.image.image.file_url },
               ...c.filmstrip.after,
             ].map((tile) => ({
