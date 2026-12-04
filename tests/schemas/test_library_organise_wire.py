@@ -215,10 +215,17 @@ def test_the_wire_words_match_the_stored_vocabularies() -> None:
 
 #: The one field the wire names differently: the full serial is never served, only its end.
 CAPTURE_RENAMES = {'camera_serial': 'serial_suffix'}
-CAPTURE_NOT_SERVED = {'content_identifier', 'exported_edits', 'face_regions', 'projection'}
+CAPTURE_NOT_SERVED = {
+    'content_identifier',
+    'exported_edits',
+    'face_regions',
+    'hdr_kind',
+    'projection',
+}
 """Never served in ``capture``: ``exported_edits`` and ``face_regions`` are the input of an import (they become
 claims at ingest, never a value the file has); ``projection`` is served as the photo's ``panorama``;
-``content_identifier`` is the key that pairs a Live photo with its clip, kept in ``photo_capture``."""
+``content_identifier`` is the key that pairs a Live photo with its clip, kept in ``photo_capture``;
+``hdr_kind`` is served on the photo's info (``PhotoDetail.hdr_kind``) and in the phone feed, not in ``capture``."""
 
 
 def test_capture_wire_has_every_field_of_capture_metadata() -> None:

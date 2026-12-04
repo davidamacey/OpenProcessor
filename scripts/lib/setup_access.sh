@@ -84,12 +84,13 @@ _tls_pair_present() { [[ -s "${1}/secrets/tls/fullchain.pem" && -s "${1}/secrets
 
 # _tls_covers ROOT NAME... : the certificate in ROOT names every NAME (an IPv4 address or a host name)
 _tls_covers() {
-    local root="$1" name check
+    local root="$1" name check verdict
     shift
     for name in "$@"; do
         check=-checkhost
         [[ "$name" =~ ^[0-9.]+$ ]] && check=-checkip
-        openssl x509 -in "${root}/secrets/tls/fullchain.pem" -noout "$check" "$name" 2>/dev/null | grep -q 'does match' || return 1
+        verdict="$(openssl x509 -in "${root}/secrets/tls/fullchain.pem" -noout "$check" "$name" 2>/dev/null || true)"
+        grep -q 'does match' <<<"$verdict" || return 1
     done
 }
 

@@ -45,6 +45,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
+
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -81,7 +88,9 @@ class Stack:
         if not base.startswith(('http://', 'https://')):
             msg = f'--base must be an http or https URL, not {base!r}'
             raise ValueError(msg)
-        self._root = f'{base.rstrip("/")}/curation/projects/{urllib.parse.quote(project)}'
+        self._root = scoped_url(
+            base.rstrip('/'), curation_api_prefix(), urllib.parse.quote(project), ''
+        )
         self._key = key
 
     def get(self, path: str, **query: str | int) -> dict[str, Any]:

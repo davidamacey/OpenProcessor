@@ -91,6 +91,7 @@ _network_apply() {
     dc up -d --no-deps --force-recreate cropwright api api-py || { log_error "could not recreate the web app and the API"; return 1; }
     host="$bind"
     [[ "$bind" == 0.0.0.0 ]] && host=127.0.0.1
+    # shellcheck disable=SC2034  # verify_cropwright (cropwright_access.sh) reads OP_CROPWRIGHT_PORT
     OP_CROPWRIGHT_PORT="$port"
     verify_cropwright "$host"
     if (( ${#fails[@]} )); then
@@ -104,13 +105,14 @@ _network_apply() {
 
 # lan [--address IPV4] [--url URL] [--tls-cert FILE --tls-key FILE]
 _network_lan() {
-    local address=0.0.0.0 url="" port
+    local address=0.0.0.0 url="" port lan_addresses
     port="$(_env_value OP_CROPWRIGHT_PORT)"
     while (( $# )); do
         case "$1" in
             --address)
-                if [[ -z "${2:-}" ]] || ! lan_ipv4_addresses | grep -qxF -- "$2"; then
-                    log_error "--address must be one of this computer's LAN addresses ($(lan_ipv4_addresses | paste -sd' ' -)); ${_NETWORK_USAGE}"
+                lan_addresses="$(lan_ipv4_addresses || true)"
+                if [[ -z "${2:-}" ]] || ! grep -qxF -- "$2" <<<"$lan_addresses"; then
+                    log_error "--address must be one of this computer's LAN addresses ($(paste -sd' ' - <<<"$lan_addresses")); ${_NETWORK_USAGE}"
                     return 2
                 fi
                 address="$2"; OP_LAN_ADDRESS="$2"; shift 2 ;;
