@@ -669,9 +669,24 @@ def test_ec1_the_candidates_of_a_page_probe_the_taken_index_of_the_window(planne
     assert 'Seq Scan on photo_capture' not in found, found
 
 
+def _photos_index_cond(plan: str) -> str:
+    """The ``Index Cond`` line of the scan of ``photos`` (the line after the scan node, the node's own)."""
+    lines = plan.splitlines()
+    for number, line in enumerate(lines):
+        if re.search(r'Index (Only )?Scan using \w+ on photos p\b', line) or re.search(
+            r'Bitmap Index Scan on (ix_photos_project_photo|pk_photos)\b', line
+        ):
+            conds = [x for x in lines[number + 1 : number + 4] if 'Index Cond:' in x]
+            if conds:
+                return conds[0]
+    raise AssertionError(f'no index condition on photos:\n{plan}')
+
+
 def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
     """Statements of lane L-ZX: the totals, the capture order and the file facts of a zip's photos, each a
-    set read on ``photo_key = ANY(:keys)`` (``photos`` and ``photo_state`` primary keys)."""
+    set read on ``photo_key = ANY(:keys)`` (the photos' key probe). Row-level security's own filter is an ``OR`` the planner cannot
+    turn into an index condition, so each statement names its project: the probe holds ``project_id`` and
+    ``photo_key`` in its index condition (``ix_photos_project_photo``), not the key alone."""
     from src.db.repos import library_zip
 
     conn, params = planner
@@ -683,10 +698,17 @@ def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
         ).fetchall()
     ]
     for statement in (library_zip._TOTALS, library_zip._ORDER, library_zip._FILES):
-        found = explain(conn, _named(statement), {**params, 'keys': keys}, project=params['p'])
+        found = explain(
+            conn,
+            _named(statement),
+            {**params, 'project': params['p'], 'keys': keys},
+            project=params['p'],
+        )
         assert 'Seq Scan on photos' not in found, found
         assert 'Seq Scan on photo_state' not in found, found
-        assert 'photos_pkey' in found or 'pk_photos' in found, found
+        cond = _photos_index_cond(found)
+        assert 'project_id' in cond, f'the probe does not hold the project:\n{cond}\n{found}'
+        assert 'photo_key' in cond, f'the probe does not hold the key:\n{cond}\n{found}'
 
 
 KEYWORDS = 2_000

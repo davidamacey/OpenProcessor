@@ -159,7 +159,7 @@ async def link_photos(
         keys, capped = await _walk_album(session, project, source.share_key, rule)
     if capped:
         return LinkPhotoKeys([], 0, capped=True)
-    found = await zip_repo.totals(session, keys)
+    found = await zip_repo.totals(session, project, keys)
     return LinkPhotoKeys(keys, found.size_bytes, capped=False)
 
 
@@ -340,7 +340,9 @@ async def _job_photos(
         chosen = await link_photos(session, project, source, rule)
         if chosen.too_big:
             raise ShareZipRefusedError(LINK_ZIP_TOO_BIG_WORDS)
-        sizes = {o.photo_key: o for o in await zip_repo.capture_order(session, chosen.keys)}
+        sizes = {
+            o.photo_key: o for o in await zip_repo.capture_order(session, project, chosen.keys)
+        }
     return link.details, [sizes[k] for k in chosen.keys if k in sizes]
 
 

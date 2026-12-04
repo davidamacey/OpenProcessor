@@ -265,7 +265,7 @@ async def _ordered(ctx: JobContext, project: uuid.UUID) -> list[repo.OrderedPhot
         )
         if measured.refusal is not None:
             raise ZipRefusedError(measured.refusal)
-        return await repo.capture_order(session, measured.keys)
+        return await repo.capture_order(session, project, measured.keys)
 
 
 def _manifest(params: Any, tally: _Tally, now: dt.datetime, *, share: bool) -> bytes:
@@ -336,7 +336,7 @@ async def _write_zip(
                 return JobResult({'cancelled': True, 'n_photos': len(tally.packed)})
             keys = [o.photo_key for o in order[start : start + words.ZIP_PROGRESS_EVERY]]
             async with ctx.session() as session:
-                files = await repo.photo_files(session, keys)
+                files = await repo.photo_files(session, project, keys)
             plans = _plan_slice(keys, files, names, numbers)
             copies = await _copies(client, project_key, work, plans, choice, tally, share=share)
             kept = [p for p in plans if choice == words.KEEP or p.photo_key in copies]

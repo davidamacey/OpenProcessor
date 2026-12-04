@@ -117,7 +117,7 @@ async def measure(
             break
     if capped:
         return Measured(frozenset(), words.ZIP_MAX_PHOTOS + 1, 0, capped=True)
-    found = await repo.totals(session, keys)
+    found = await repo.totals(session, project, keys)
     return Measured(frozenset(keys), found.n, found.size_bytes, capped=False)
 
 
