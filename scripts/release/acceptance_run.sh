@@ -151,7 +151,7 @@ Options:
                          then required
   --strict               optional-phase failures also fail the run
   --report PATH          JSON report path (default acceptance-report.json)
-  --workdir DIR          scratch/evidence directory (default: mktemp)
+  --workdir DIR          scratch/evidence directory (default: mktemp); must hold no state of an earlier run
   --list                 print phase names and exit
 EOF
 }
@@ -227,6 +227,11 @@ for list in "$ONLY" "$SKIP"; do
 done
 
 if [[ -z "$WORKDIR" ]]; then WORKDIR="$(mktemp -d)"; fi
+# The state files (cleaned, extra_projects, promoted_models, ...) are one run's record: a leftover `cleaned` makes
+# the teardown return at once, so a reused directory would silently skip this run's deletes.
+if [[ -n "$(ls -A "$WORKDIR/state" 2>/dev/null)" ]]; then
+    die_usage "--workdir $WORKDIR already holds state of an earlier run (its 'cleaned' flag would make the teardown skip this run's deletes): use a new directory"
+fi
 # curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
 # file is removed by the exit handler of acceptance_lib.sh.
 AUTH_HEADER_FILE="$(mktemp)"

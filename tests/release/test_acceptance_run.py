@@ -205,14 +205,29 @@ class Fake:
         return sum(1 for r in self.requests if r == (method, path))
 
 
+def fresh_workdir(tmp_path: Path) -> Path:
+    """``work`` for the first run of a test, ``work-1``, ``work-2`` ... for the next: the script refuses a directory
+    that holds the state of an earlier run."""
+    workdir, n = tmp_path / 'work', 0
+    while (workdir / 'state').is_dir() and any((workdir / 'state').iterdir()):
+        n += 1
+        workdir = tmp_path / f'work-{n}'
+    return workdir
+
+
 def run(
-    fake: Fake, tmp_path: Path, *args: str, path_prefix: str = '', extra_env: dict | None = None
+    fake: Fake,
+    tmp_path: Path,
+    *args: str,
+    path_prefix: str = '',
+    extra_env: dict | None = None,
+    workdir: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict]:
     report = tmp_path / 'r.json'
     proc = subprocess.run(
         [
             'bash', str(SCRIPT), '--base-url', fake.url, '--project', SLUG,
-            '--report', str(report), '--workdir', str(tmp_path / 'work'), *args,
+            '--report', str(report), '--workdir', str(workdir or fresh_workdir(tmp_path)), *args,
         ],
         capture_output=True, text=True, timeout=120, check=False,
         env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), 'OP_API_KEY': KEY, **(extra_env or {})},
@@ -459,6 +474,25 @@ def test_cleanup_trap_runs_on_sigterm(fake, tmp_path):
     proc.communicate(timeout=30)
     assert proc.returncode != 0
     assert f.count('DELETE', P) == 1, f.requests
+
+
+def test_a_workdir_that_holds_state_of_an_earlier_run_is_refused(fake, tmp_path):
+    f = fake()
+    first, _ = run(f, tmp_path, '--only', 'health')
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert (tmp_path / 'work' / 'state').is_dir()
+    requests_before = len(f.requests)
+    second, _ = run(f, tmp_path, '--only', 'health', workdir=tmp_path / 'work')
+    assert second.returncode == 2, second.stdout + second.stderr
+    assert 'already holds state of an earlier run' in second.stderr
+    assert 'cleaned' in second.stderr  # why: its teardown would skip this run's deletes
+    assert len(f.requests) == requests_before  # refused before any call
+
+
+def test_an_empty_or_new_workdir_is_accepted(fake, tmp_path):
+    (tmp_path / 'work' / 'state').mkdir(parents=True)
+    proc, _ = run(fake(), tmp_path, '--only', 'health')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_installer_phases_skip_without_install_dir(fake, tmp_path):
