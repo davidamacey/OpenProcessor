@@ -38,6 +38,18 @@ def test_only_the_kinds_whose_subject_is_an_event_key_are_reconciled() -> None:
     assert RE_CUT_KINDS == ('trip', 'event')
 
 
+def _supersede(
+    pools: dict[str, frozenset[int]],
+    fresh: set[str],
+    orphans: dict[int, frozenset[int]],
+    max_overlap: float,
+    *,
+    own: dict[str, int] | None = None,
+    surfaced: frozenset[int] = frozenset(),
+) -> Supersession:
+    return supersession(pools, fresh, orphans, max_overlap, own=own or {}, surfaced=surfaced)
+
+
 def _orphans(**sets: range) -> dict[int, frozenset[int]]:
     return {int(k[1:]): frozenset(v) for k, v in sets.items()}
 
@@ -45,13 +57,11 @@ def _orphans(**sets: range) -> dict[int, frozenset[int]]:
 def test_a_new_subject_takes_over_the_orphan_that_shares_more_than_the_limit() -> None:
     orphans = _orphans(k7=range(10))
     over = {'event:9': frozenset(range(4, 14))}  # 6 of 10 of the smaller set
-    assert supersession(over, {'event:9'}, orphans, 0.5) == Supersession(
-        {'event:9': 7}, frozenset()
-    )
+    assert _supersede(over, {'event:9'}, orphans, 0.5) == Supersession({'event:9': 7}, frozenset())
     at = {'event:9': frozenset(range(5, 15))}  # exactly the limit is not over it
-    assert supersession(at, {'event:9'}, orphans, 0.5) == Supersession({}, frozenset())
+    assert _supersede(at, {'event:9'}, orphans, 0.5) == Supersession({}, frozenset())
     under = {'event:9': frozenset(range(6, 16))}
-    assert supersession(under, {'event:9'}, orphans, 0.5) == Supersession({}, frozenset())
+    assert _supersede(under, {'event:9'}, orphans, 0.5) == Supersession({}, frozenset())
 
 
 def test_the_best_overlap_wins_and_an_orphan_is_taken_once() -> None:
@@ -60,7 +70,7 @@ def test_the_best_overlap_wins_and_an_orphan_is_taken_once() -> None:
         'a': frozenset(range(10)) | frozenset(range(100, 104)),  # all of k1, 4 of 10 of k2
         'b': frozenset(range(100, 110)),
     }
-    found = supersession(pools, {'a', 'b'}, orphans, 0.3)
+    found = _supersede(pools, {'a', 'b'}, orphans, 0.3)
     assert found.rekeyed == {'a': 1, 'b': 2}
     assert found.retired == frozenset()
 
@@ -68,14 +78,60 @@ def test_the_best_overlap_wins_and_an_orphan_is_taken_once() -> None:
 def test_an_orphan_no_new_subject_can_take_is_retired_and_one_under_a_stored_subject_too() -> None:
     orphans = _orphans(k1=range(10), k2=range(10))  # two stored memories of one event: a merge
     pools = {'a': frozenset(range(10)), 'kept': frozenset(range(10))}
-    found = supersession(pools, {'a'}, orphans, 0.5)  # 'kept' already has its stored memory
+    found = _supersede(pools, {'a'}, orphans, 0.5)  # 'kept' already has its stored memory
     assert found.rekeyed == {'a': 1}
     assert found.retired == {2}
-    only_stored = supersession({'kept': frozenset(range(10))}, set(), orphans, 0.5)
+    only_stored = _supersede({'kept': frozenset(range(10))}, set(), orphans, 0.5)
     assert only_stored == Supersession({}, frozenset({1, 2}))
 
 
 def test_an_orphan_that_overlaps_no_candidate_is_left_to_the_age_cut() -> None:
-    far = supersession({'a': frozenset({1, 2})}, {'a'}, _orphans(k1=range(50, 60)), 0.5)
+    far = _supersede({'a': frozenset({1, 2})}, {'a'}, _orphans(k1=range(50, 60)), 0.5)
     assert far == Supersession({}, frozenset())
-    assert supersession({}, set(), _orphans(k1=range(3)), 0.5) == Supersession({}, frozenset())
+    assert _supersede({}, set(), _orphans(k1=range(3)), 0.5) == Supersession({}, frozenset())
+
+
+TWINS = frozenset(range(10))
+
+
+def test_twins_of_a_stored_subject_keep_the_surfaced_one_and_retire_the_other() -> None:
+    # key 1 is the older orphan, key 5 the memory the candidate 'kept' has stored: the same photos
+    orphans = _orphans(k1=range(10))
+    pools = {'kept': TWINS}
+    seen_old = _supersede(pools, set(), orphans, 0.5, own={'kept': 5}, surfaced=frozenset({1}))
+    assert seen_old == Supersession(
+        {'kept': 1}, frozenset({5})
+    )  # the shown orphan takes the subject
+    seen_new = _supersede(pools, set(), orphans, 0.5, own={'kept': 5}, surfaced=frozenset({5}))
+    assert seen_new == Supersession({}, frozenset({1}))  # the shown stored memory stays
+
+
+def test_twins_neither_or_both_shown_keep_the_older_one() -> None:
+    orphans = _orphans(k1=range(10))
+    pools = {'kept': TWINS}
+    for shown in (frozenset(), frozenset({1, 5})):
+        older_orphan = _supersede(pools, set(), orphans, 0.5, own={'kept': 5}, surfaced=shown)
+        assert older_orphan == Supersession({'kept': 1}, frozenset({5}))
+    older_stored = _supersede(pools, set(), _orphans(k9=range(10)), 0.5, own={'kept': 5})
+    assert older_stored == Supersession({}, frozenset({9}))
+
+
+def test_a_memory_a_person_touched_wins_and_its_twin_is_retired_even_if_shown() -> None:
+    # a touched stored memory is not in ``own``: the orphan is retired although it was shown
+    found = _supersede({'kept': TWINS}, set(), _orphans(k1=range(10)), 0.5, surfaced=frozenset({1}))
+    assert found == Supersession({}, frozenset({1}))
+
+
+def test_a_shown_twin_of_a_taken_over_pair_is_the_one_a_new_subject_takes() -> None:
+    orphans = _orphans(k1=range(10), k2=range(10))  # two stored memories of one event, k2 was shown
+    found = _supersede({'a': TWINS}, {'a'}, orphans, 0.5, surfaced=frozenset({2}))
+    assert found == Supersession({'a': 2}, frozenset({1}))
+
+
+def test_a_shown_orphan_is_kept_when_the_own_memory_is_only_one_of_two_contenders() -> None:
+    # k1 older and k2 shown both twin 'kept''s stored 7: the shown one survives, the others go
+    orphans = _orphans(k1=range(10), k2=range(10))
+    found = _supersede(
+        {'kept': TWINS}, set(), orphans, 0.5, own={'kept': 7}, surfaced=frozenset({2})
+    )
+    assert found == Supersession({'kept': 2}, frozenset({1, 7}))

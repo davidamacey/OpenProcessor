@@ -9,8 +9,11 @@ and applies the answer to the slice:
 * a candidate with no stored memory of its own that holds a stored, untouched memory's photos takes that
   memory over: ``stored`` carries it under the candidate's subject, so the slice rebuilds it and the entity
   key (and the surfaced log that names it) stay;
-* an untouched memory no candidate takes over but one holds beyond the bar is handed to the clean-up
-  (:attr:`Reconciled.superseded`), which deletes it without waiting for ``stale_days``;
+* when a candidate's own stored memory and an orphan are twins, the one that was shown stays (the older one
+  when both or neither were): the orphan takes the subject over, or it is retired; the loser is handed to the
+  clean-up (:attr:`Reconciled.superseded`), which deletes it at once, shown or not (a person never sees two
+  identical cards, and a card they saw is not the one that goes);
+* an untouched memory no candidate takes over but one holds beyond the bar is retired the same way;
 * a memory a person touched stays as it is and wins like a memory of an earlier kind: its photos go to the
   slice's twin test (:attr:`Reconciled.kept`).
 
@@ -43,7 +46,7 @@ class Reconciled:
     kept: Sequence[writes.EarlierSet]
     """The photos of the stored memories a person touched whose subject is gone."""
     superseded: frozenset[int] = frozenset()
-    """Entity keys the clean-up deletes whatever their age."""
+    """Entity keys the clean-up deletes whatever their age or whether they were shown."""
 
 
 async def reconcile(
@@ -73,6 +76,12 @@ async def reconcile(
     ]
     if not touching:
         return Reconciled(stored, kept)
+    suggested = {
+        c.subject: stored[c.subject].entity_key
+        for c in touching
+        if c.subject in stored and stored[c.subject].state == 'suggested'
+    }
+    marks = await writes.twin_marks(session, ctx.project, sorted({*untouched, *suggested.values()}))
     pools = {
         c.subject: frozenset(await shots.pool_keys(session, ctx.project, c, ctx.eligibility))
         for c in touching
@@ -82,6 +91,8 @@ async def reconcile(
         {c.subject for c in touching if c.subject not in stored},
         {key: o.photos for key, o in untouched.items()},
         ctx.profile.surfacing.max_overlap,
+        own={s: key for s, key in suggested.items() if key in marks and marks[key].untouched},
+        surfaced={key for key, mark in marks.items() if mark.surfaced},
     )
     taken = {by_key[key].subject for key in found.rekeyed.values()}
     moved = {s: replace(by_key[key], subject=s) for s, key in found.rekeyed.items()}

@@ -1366,8 +1366,10 @@ build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `
 When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
 again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
 of those of a suggested memory nobody touched takes that memory over: the memory is rebuilt under the new
-identity and stays the same memory. A duplicate that no new trip or event can take over (two events merged into
-one) is removed at the end of the build without waiting for `stale_days`. A memory you saved, edited or rendered is
+identity and stays the same memory. Two memories of the same photos (two events merged into one, or a
+duplicate an older build left) are twins: the one you saw stays (the older one when you saw both or neither) and the other is
+removed at the end of the build without waiting for `stale_days`, so you never see two identical cards and a card you
+saw does not vanish. A memory you saved, edited or rendered is
 never taken over or removed: a new trip or event that holds more than `surfacing.max_overlap` of its photos is not
 made, as with the memories of an earlier kind.
 
@@ -1375,8 +1377,8 @@ After a build that ran all its kinds to the end, a clean-up removes the memories
 result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
-tonight's build did not find it again, and it was last built more than `stale_days` ago (or a newer memory
-replaced it, see below). A saved, edited, rendered or recently shown memory is never removed. A stopped or cancelled build removes nothing. Each batch
+tonight's build did not find it again, and it was last built more than `stale_days` ago (or it is the twin of a
+memory that stays, see above, which is removed whether it was shown or not). A saved, edited or rendered memory is never removed, nor is a recently shown one unless an identical memory you also saw stays in its place. A stopped or cancelled build removes nothing. Each batch
 locks the memories it removes and decides again after the lock: an edit that lands first keeps the memory, and an
 edit sent while a batch holds it waits and then answers `404`, so no edit is lost silently.
 
@@ -1520,7 +1522,7 @@ last shown); then `surfacing.max_new_per_day` (3) are kept, one per kind, none t
 `surfacing.max_overlap` of its photos with a memory you saved or saw lately, one shown lately or one already picked.
 No memory is shown twice inside `surfacing.shown_days`, whatever its reason. A day is picked once: a repeat of the
 job, or two at once, changes nothing you already saw. The photos of the picks count as shown (see below), and the
-clean-up never deletes a memory that was shown in the last `lifecycle.stale_days`.
+clean-up deletes a memory that was shown in the last `lifecycle.stale_days` only when an identical one stays (see above).
 
 Nothing on the card is trusted from when it was picked. Each memory is read again through the library's rules, so a
 person you exclude after the pick, a photo you trash, or a memory you dismiss leaves the card at once; the

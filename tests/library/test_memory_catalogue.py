@@ -267,6 +267,7 @@ def _reconcile_world(
     stored: dict[str, writes.StoredMemory],
     orphans: list[writes.Orphan],
     pool: range,
+    marks: dict[int, writes.TwinMark] | None = None,
 ) -> list[Candidate]:
     """Event candidate ``event:9`` over June 1-3 holding the photos of ``pool``; ``stored`` and ``orphans`` as given."""
     made = [Candidate('event', 'event:9', *JUNE, len(pool), entity_key=9)]
@@ -280,7 +281,11 @@ def _reconcile_world(
     async def pool_keys(*_a: Any, **_k: Any) -> list[int]:
         return list(pool)
 
+    async def twin_marks(_session: Any, _project: Any, keys: Any) -> dict[int, writes.TwinMark]:
+        return {k: (marks or {}).get(k, writes.TwinMark(True, False)) for k in keys}
+
     _fake_reads(monkeypatch, made)
+    monkeypatch.setattr(builder.writes, 'twin_marks', twin_marks)
     monkeypatch.setattr(builder, '_stored', read_stored)
     monkeypatch.setattr(builder.writes, 'orphans', read_orphans)
     monkeypatch.setattr(builder.supersede.shots, 'pool_keys', pool_keys)
@@ -310,20 +315,49 @@ def test_a_new_event_key_takes_over_the_untouched_memory_of_the_same_photos(
     assert t.superseded == frozenset()
 
 
-def test_a_duplicate_of_a_candidate_that_has_its_own_memory_is_handed_to_the_clean_up(
+def _twins(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    own = _stored_event(8, 'event:9')
+    marks: dict[int, writes.TwinMark],
+    *,
+    own_state: str = 'suggested',
+) -> Any:
+    """Candidate ``event:9`` with its own stored memory 8 and an orphan 5 over the same photos."""
     orphan = writes.Orphan(5, *JUNE, True, frozenset(range(1, 11)))
     made = _reconcile_world(
         monkeypatch,
-        {'event:9': own, 'event:3': _stored_event(5, 'event:3')},
+        {'event:9': _stored_event(8, 'event:9', own_state), 'event:3': _stored_event(5, 'event:3')},
         [orphan],
         range(1, 25),
+        marks,
     )
-    t = _targets_of(made)
+    return _targets_of(made)
+
+
+def test_a_duplicate_of_a_candidate_that_has_its_own_memory_is_handed_to_the_clean_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = _twins(monkeypatch, {})
+    assert t.stored['event:9'].entity_key == 5  # the older memory carries the subject
+    assert t.superseded == {8}
+
+
+def test_twins_keep_the_one_that_was_shown_even_if_it_is_the_newer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = _twins(monkeypatch, {8: writes.TwinMark(True, True)})
     assert t.stored['event:9'].entity_key == 8
     assert t.superseded == {5}
+
+
+def test_a_twin_of_a_memory_a_person_touched_is_retired_even_if_it_was_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = _twins(monkeypatch, {5: writes.TwinMark(True, True), 8: writes.TwinMark(False, False)})
+    assert t.stored['event:9'].entity_key == 8
+    assert t.superseded == {5}
+    saved = _twins(monkeypatch, {5: writes.TwinMark(True, True)}, own_state='saved')
+    assert saved.stored['event:9'].entity_key == 8
+    assert saved.superseded == {5}
 
 
 def test_an_orphan_beside_other_photos_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,7 +10,7 @@ the catalogue tidy:
 * **The clean-up.** A memory is deleted only when the machine suggested it, nobody touched it (no claim on
   it, live or withdrawn: the claim log is append-only and never loses a row), it has no render, it was not
   shown in the last ``stale_days``, no candidate of tonight's build is its subject, and it was last built
-  more than ``stale_days`` ago, or was superseded (below). The rule is written once, in SQL
+  more than ``stale_days`` ago, or was retired as the twin of a kept memory (below; shown or not). The rule is written once, in SQL
   (``library_memory_writes._MAY_CLEAN``, used by both clean-up statements);
   ``tests/db/test_memory_cleanup.py`` names each reason to keep.
 * **A rebuild reconciles, it does not duplicate.** The subject of a trip or an event is the key of the
@@ -20,11 +20,13 @@ the catalogue tidy:
   A candidate of the same kind that has no stored memory of its own and holds more than
   ``surfacing.max_overlap`` of an untouched orphan's photos (:func:`supersession`: the best overlap first,
   one orphan for one candidate) takes that memory over: it is rebuilt under the new subject, so its entity
-  key and everything that shows it (the surfaced log) stay. An untouched orphan that no candidate can take
-  over but one holds beyond the bar (a merge of two events, or a candidate that already has its own memory)
-  is superseded: the clean-up deletes it without waiting for ``stale_days`` (not while it was shown in them).
+  key and everything that shows it (the surfaced log) stay. Twins are one memory: when a candidate that has its
+  own stored memory also holds an orphan's photos, or two orphans hold one candidate's, the memory that was shown
+  stays (the older one when both or neither were) and the other is retired: the clean-up deletes it at once,
+  shown or not. The orphan that stays takes the candidate's subject over. A user never sees two identical cards
+  and a card they saw is not the one that goes.
   An orphan a person touched (saved, edited, claimed, rendered) is never deleted or re-keyed; it wins like
-  an earlier kind does: a candidate holding more than the bar of its photos is a twin and is not made.
+  an earlier kind does: a candidate holding more than the bar of its photos is a twin and is not made, and it wins every twin test.
 
 Pure: no database, no clock.
 """
@@ -70,9 +72,9 @@ class Supersession:
     """What tonight's candidates do with the stored memories whose subject is gone."""
 
     rekeyed: Mapping[str, int]
-    """``subject of a candidate: entity key`` of the orphan it takes over."""
+    """``subject of a candidate: entity key`` of the stored memory that carries the subject from now on."""
     retired: frozenset[int]
-    """The orphans no candidate takes over but one holds beyond the bar: the clean-up deletes them."""
+    """The untouched memories that are the twin of a kept one: the clean-up deletes them at once."""
 
 
 def supersession(
@@ -80,22 +82,42 @@ def supersession(
     fresh: Collection[str],
     orphans: Mapping[int, frozenset[int]],
     max_overlap: float,
+    *,
+    own: Mapping[str, int],
+    surfaced: Collection[int],
 ) -> Supersession:
     """Match the candidates (``pools``: subject to photos) with the untouched ``orphans`` (entity key to
-    photos) they hold more than ``max_overlap`` of the smaller set of. A candidate of ``fresh`` (no stored
-    memory of its own) takes over one orphan, the best overlap first (then subject and key, so the match
-    does not depend on order), an orphan once. Every other orphan a candidate holds beyond the bar is
-    retired."""
+    photos) they hold more than ``max_overlap`` of the smaller set of, and keep one memory of each set of
+    twins.
+
+    A candidate of ``fresh`` (no stored memory of its own) takes over one orphan, the best overlap first
+    (then the shown one, the older one, then the subject, so the match does not depend on order), an orphan
+    once. A candidate with an untouched stored memory of its own (``own``: subject to entity key; a memory a
+    person touched is not in it, and wins) and orphans beyond the bar has its twins decided: the memory
+    among them that was shown (``surfaced``: entity keys ever surfaced) stays, the older one when both or
+    neither were shown, and the stored memory is retired when an orphan stays (the orphan takes the subject:
+    its entity key and surfaced log are kept). Every orphan left over that a candidate holds beyond the bar
+    is retired."""
     pairs = sorted(
-        (-share, subject, key)
+        (-share, key not in surfaced, key, subject)
         for subject, pool in pools.items()
         for key, photos in orphans.items()
         if (share := overlap(pool, photos)) > max_overlap
     )
     rekeyed: dict[str, int] = {}
     taken: set[int] = set()
-    for _share, subject, key in pairs:
+    for _share, _unseen, key, subject in pairs:
         if subject in fresh and subject not in rekeyed and key not in taken:
             rekeyed[subject] = key
             taken.add(key)
-    return Supersession(rekeyed, frozenset(key for _s, _subject, key in pairs) - taken)
+    retired: set[int] = set()
+    for subject, mine in sorted(own.items()):
+        rivals = {key for _s, _u, key, who in pairs if who == subject and key not in taken}
+        survivor = min(rivals | {mine}, key=lambda key: (key not in surfaced, key))
+        if survivor != mine:
+            rekeyed[subject] = survivor
+            taken.add(survivor)
+            retired.add(mine)
+    return Supersession(
+        rekeyed, frozenset(key for _s, _u, key, _subject in pairs) - taken | retired
+    )

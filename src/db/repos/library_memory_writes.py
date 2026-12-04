@@ -22,6 +22,10 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   memories, filtered by kind), the primary keys of ``entity_state`` and ``memory_member_details``; claims and
   renders are probes by the memory's key (``ix_claims_entity``, ``ix_renders_memory``). The plan test is in
   ``tests/db/test_memories8_plans.py``.
+* ``twin_marks`` (statement O2, which of two twins stays): ``memory_details`` and ``entity_state`` by their
+  primary keys for the keys named; claims, renders and the surfaced days are probes by the memory's key
+  (``ix_claims_entity``, ``ix_renders_memory``, ``ix_memory_surfaced_entity``). The plan test is in
+  ``tests/db/test_memories8_plans.py``.
 * ``lock_cleanable`` (C2) and ``delete_cleanable`` (C3), the clean-up: ``memory_details`` by its primary
   key (keyset by entity key), ``entity_state`` and ``entities`` by theirs; the reasons to keep are probes
   by the memory's key: ``ix_claims_entity``, ``ix_renders_memory``, ``ix_memory_surfaced_entity``. The plan
@@ -206,8 +210,8 @@ class Orphan:
 @dataclass(frozen=True)
 class CleanTerms:
     """The bound values of the clean-up: the kinds whose slices ran, tonight's subjects of those kinds,
-    the two cut-offs of ``lifecycle.stale_days`` and the memories superseded by a new candidate (the age cut
-    does not apply to them)."""
+    the two cut-offs of ``lifecycle.stale_days`` and the memories retired as the twin of a kept one (the age,
+    subject and surfaced terms do not apply to them)."""
 
     kinds: tuple[str, ...]
     present: tuple[str, ...]
@@ -238,19 +242,49 @@ _SUBJECT_GONE = (
     'AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:present AS text[])) AS t(subject) '
     "WHERE t.subject = d.reasons->>'subject')"
 )
+# The probes by the memory's key of a person's touch (``ix_claims_entity``, ``ix_renders_memory``). LIMIT 1
+# keeps each a lateral index probe: as a NOT EXISTS in the select list the planner may read the whole of
+# ``renders`` into a hash instead.
+_TOUCH_PROBES = (
+    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM claims c WHERE c.subject_entity_key = d.entity_key LIMIT 1) cl ON true '
+    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM renders r WHERE r.memory_entity_key = d.entity_key LIMIT 1) rn ON true '
+)
+_UNTOUCHED = "(s.state = 'suggested' AND cl.hit IS NULL AND rn.hit IS NULL)"
 # Statement O1: the photos of the stored, not dismissed memories of one kind whose subject is gone, and whether
 # a person (or a render) touched each. ``ix_memory_details_period`` reads the project's memories; the rest by key.
 ORPHANS_SQL = text(
-    'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key, '
-    "(s.state = 'suggested' AND cl.hit IS NULL AND rn.hit IS NULL) AS untouched "
+    f'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key, {_UNTOUCHED} AS untouched '  # nosec B608  constant fragments; values are bound
     'FROM memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
-    'JOIN memory_member_details m ON m.entity_key = d.entity_key '
-    # LIMIT 1 keeps each probe a lateral index probe by the memory's key: as a NOT EXISTS in the select list
-    # the planner may read the whole of ``renders`` into a hash instead.
-    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM claims c WHERE c.subject_entity_key = d.entity_key LIMIT 1) cl ON true '
-    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM renders r WHERE r.memory_entity_key = d.entity_key LIMIT 1) rn ON true '
-    f"WHERE d.project_id = :project AND d.kind = :kind AND {_SUBJECT_GONE} AND s.state <> 'dismissed'"  # nosec B608  constant fragment; values are bound
+    f'JOIN memory_member_details m ON m.entity_key = d.entity_key {_TOUCH_PROBES}'
+    f"WHERE d.project_id = :project AND d.kind = :kind AND {_SUBJECT_GONE} AND s.state <> 'dismissed'"
 )
+# Statement O2: for memories named by key, whether a person touched each and whether it was ever shown
+# (``ix_memory_surfaced_entity``): the facts that decide which of two twins stays.
+TWIN_MARKS_SQL = text(
+    f'SELECT d.entity_key, {_UNTOUCHED} AS untouched, sr.hit IS NOT NULL AS surfaced '  # nosec B608  constant fragments; values are bound
+    'FROM memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
+    f'{_TOUCH_PROBES}'
+    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM memory_surfaced m WHERE m.entity_key = d.entity_key LIMIT 1) sr ON true '
+    'WHERE d.project_id = :project AND d.entity_key = ANY(CAST(:keys AS bigint[]))'
+)
+
+
+@dataclass(frozen=True)
+class TwinMark:
+    """Whether a memory is untouched by a person (suggested, no claim, no render) and was ever shown."""
+
+    untouched: bool
+    surfaced: bool
+
+
+async def twin_marks(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, TwinMark]:
+    """The :class:`TwinMark` of each of ``keys`` (statement O2)."""
+    if not keys:
+        return {}
+    rows = await session.execute(TWIN_MARKS_SQL, {'project': project, 'keys': list(keys)})
+    return {int(r.entity_key): TwinMark(bool(r.untouched), bool(r.surfaced)) for r in rows}
 
 
 async def orphans(
@@ -269,16 +303,18 @@ async def orphans(
 
 
 # The clean-up rule of ``src.domain.memory_catalogue``, written once for both clean-up statements:
-# suggested, untouched, not surfaced after the cut (``ix_memory_surfaced_entity``), not a subject of tonight,
-# and built before the cut or superseded by a new candidate.
+# suggested and untouched, and either retired as the twin of a kept memory (the build decided that, from who
+# was shown and who is older, so the age, subject and surfaced terms do not apply) or built before the cut,
+# not a subject of tonight and not surfaced after the cut (``ix_memory_surfaced_entity``).
 _MAY_CLEAN = (
     'd.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '  # nosec B608  constant fragments; values are bound
     "AND s.state = 'suggested' "
-    'AND (d.built_at < :built_before OR d.entity_key = ANY(CAST(:superseded AS bigint[]))) '
-    f'AND {_SUBJECT_GONE} '
     f'AND {_NO_CLAIM_NO_RENDER} '
+    'AND (d.entity_key = ANY(CAST(:superseded AS bigint[])) OR ('
+    'd.built_at < :built_before '
+    f'AND {_SUBJECT_GONE} '
     'AND NOT EXISTS (SELECT 1 FROM memory_surfaced m WHERE m.entity_key = d.entity_key '
-    'AND m.surfaced_on > :surfaced_after)'
+    'AND m.surfaced_on > :surfaced_after)))'
 )
 # Statement C2: lock a batch of the memories the rule lets go, keyset by entity key, skipping any a
 # writer holds (a person's edit holds ``FOR NO KEY UPDATE``, a new claim or render ``FOR KEY SHARE``:
