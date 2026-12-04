@@ -169,7 +169,7 @@ async fn crop_files_are_real_jpegs_of_the_box() {
         panic!("crop_jpegs")
     };
     assert_eq!(files.len(), 1);
-    let crop = host::decode(&files[0]).expect("the crop decodes");
+    let crop = host::decode(&files[0], frame_engine::scale::Scale::ONE).expect("the crop decodes");
     // 640 canvas over 160x120: scale 4, pad 80 above; the box 128..512 is x 32..128, y 12..108
     assert_eq!((crop.width, crop.height), (96, 96));
 }

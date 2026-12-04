@@ -27,7 +27,7 @@
 //!
 //! The format is found by content: `8BPS`.
 
-use super::Pixels;
+use super::{Pixels, need};
 
 const SIGNATURE: &[u8; 4] = b"8BPS";
 /// The fixed header: signature, version, six reserved bytes, channels, height, width, depth, mode.
@@ -114,6 +114,12 @@ fn header(data: &[u8]) -> Result<Header, String> {
 pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     let h = header(data)?;
     Ok((h.width, h.height, 1))
+}
+
+/// The decode path's peak beyond the RGB frame: the colour planes.
+pub fn peak(data: &[u8], source: (u32, u32)) -> Result<u64, String> {
+    let colours = if header(data)?.mode == RGB { 3 } else { 1 };
+    Ok(need::pixels(source, colours))
 }
 
 /// The offset of the image data section: past the colour mode data, the image resources and the

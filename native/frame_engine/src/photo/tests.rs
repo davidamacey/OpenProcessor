@@ -69,12 +69,16 @@ struct Bed {
     flow: PhotoFlow<Fake, GpuBudget>,
 }
 
+/// The host decode budget of the test flows: room for several of the corpus's small photos.
+const HOST_BUDGET: u64 = 64 * MIB as u64;
+
 fn bed_with(region: usize, window: usize, budget: u64, workers: u32) -> Bed {
     let fake = Fake::new(region, 2);
     fake.set(|s| s.detections = ROWS.to_vec());
     let flow = PhotoFlow {
         device: Arc::clone(&fake),
         budget: GpuBudget::new(workers, budget, 0.2, Gauge::default()),
+        host: HostDecodeBudget::new(HOST_BUDGET, 0.2, Gauge::default()),
         settings: PhotoSettings {
             min_megapixels: 0.0,
             max_megapixels: 100.0,
@@ -139,6 +143,7 @@ async fn assert_released(b: &Bed) {
     assert_eq!(b.fake.slab.usage().in_use, 0, "region bytes held");
     assert_eq!(b.flow.budget.bytes_in_use(), 0, "budget bytes held");
     assert_eq!(b.flow.budget.workers_in_use(), 0, "worker slots held");
+    assert_eq!(b.flow.host.bytes_in_use(), 0, "host decode bytes held");
 }
 
 #[tokio::test]
@@ -726,7 +731,7 @@ async fn photos_no_decoder_takes_answer_without_a_decode() {
     for (image, status) in [
         (Bytes::from_static(b"\x89PNG\r\n\x1a\n...."), "decoder"),
         (Bytes::from_static(b"\xff\xd8\xff\xd9"), "corrupt"),
-        (jpeg(12000, 9000, 1), "huge"),
+        (jpeg(65_000, 20_000, 1), "huge"),
     ] {
         let answer = b
             .flow

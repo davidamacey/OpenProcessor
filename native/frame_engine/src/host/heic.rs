@@ -15,13 +15,19 @@
 //! - the embedded ICC profile of the image, for the colour step (an `nclx` colour description
 //!   moves no primaries here, as in pillow-heif).
 //!
+//! libheif's own security limits stay at their defaults (2^30 pixels, the engine's ceiling too, so
+//! a larger claim is refused as `decoder` by libheif before the engine's gate answers `huge`):
+//! `SecurityLimits` per context, and `max_total_memory`, need `libheif-rs`'s `v1_19` and `v1_20`
+//! features, which a development host with libheif 1.17 cannot link. The photo's reserve is
+//! therefore not libheif's limit; the host budget bounds it by the estimate of [`peak`].
+//!
 //! The format is found by content: the `ftyp` box's major brand.
 
 use std::sync::LazyLock;
 
 use libheif_rs::{ColorSpace, HeifContext, ImageHandle, LibHeif, RgbChroma};
 
-use super::Pixels;
+use super::{Pixels, need};
 
 /// The brands of a HEIF still image or sequence (ISO/IEC 23008-12): HEVC pictures, AV1 pictures
 /// (`avif` and `avis`, AVIF), and the generic ones every HEIF writer lists. An AV1 picture is
@@ -65,6 +71,12 @@ fn primary(context: &HeifContext<'_>) -> Result<ImageHandle, String> {
 pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     let handle = primary(&open(data)?)?;
     Ok((handle.width(), handle.height(), 1))
+}
+
+/// The decode path's peak beyond the RGB frame, 6 bytes per source pixel: the YCbCr planes (up to
+/// 3 B at 10 bit) and libheif's interleaved RGB (3), of which the engine makes its copy.
+pub fn peak(source: (u32, u32)) -> u64 {
+    need::pixels(source, 6)
 }
 
 /// The embedded ICC profile (`prof` or `rICC`) of the primary image, if it has one: libheif's raw

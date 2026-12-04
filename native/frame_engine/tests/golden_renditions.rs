@@ -78,6 +78,8 @@ fn the_frame_budget_with_renditions_equals_pythons_need_bytes() {
             progressive: false,
             orientation: int(&r[2]) as u32,
             lossless: false,
+            sampling: Vec::new(),
+            first_scan_components: 0,
             end: 0,
             icc: None,
         };

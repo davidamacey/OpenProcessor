@@ -60,6 +60,11 @@ def test_a_reason_the_engine_decodes_is_not_also_a_status_it_refuses_with() -> N
     assert not set(CPU_REASONS) & set(PREP_STATUSES)
 
 
+def test_an_over_cap_photo_has_its_own_host_route() -> None:
+    assert 'cpu_over_cap' in DECODE_ROUTES
+    assert check_route('cpu_over_cap') == 'cpu_over_cap'
+
+
 def test_the_names_are_unique_and_cpu_routes_are_prefixed() -> None:
     assert len(set(DECODE_ROUTES)) == len(DECODE_ROUTES)
     assert all(r == 'gpu' or r.startswith('cpu_') for r in DECODE_ROUTES)

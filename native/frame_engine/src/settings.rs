@@ -39,6 +39,12 @@ impl std::error::Error for SettingsError {}
 /// The setting the upload receiver reads its extensions from; the engine reads the same one.
 const UPLOAD_EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 
+const MIB: u64 = 1 << 20;
+/// The range of `OP_FRAME_ENGINE_HOST_DECODE_MIB`, MiB (up to 1 TiB).
+const HOST_DECODE_MIB_RANGE: (i64, i64) = (256, 1_048_576);
+/// The most the default host decode budget grows to, MiB, however much memory the host has.
+pub const HOST_DECODE_DEFAULT_CEILING_MIB: u64 = 8192;
+
 fn refuse<T>(text: String) -> Result<T, SettingsError> {
     Err(SettingsError(text))
 }
@@ -116,7 +122,9 @@ pub struct Settings {
     pub colour_tables: u32,
     /// Images below this many megapixels decode on the host, `OP_FRAME_ENGINE_MIN_MEGAPIXELS`.
     pub min_megapixels: f64,
-    /// Images above this many megapixels are refused as `huge`, `OP_FRAME_ENGINE_MAX_MEGAPIXELS`.
+    /// The largest frame the engine holds, megapixels, `OP_FRAME_ENGINE_MAX_MEGAPIXELS`: a photo
+    /// larger than this is decoded once, reduced, to fit; only one past the ceiling of
+    /// [`crate::scale`] is refused as `huge`.
     pub max_megapixels: f64,
     /// The decoder libraries the photo types of `OP_UPLOAD_ACCEPTED_EXTENSIONS` name (the
     /// `decoder` column of the table of accepted formats). The engine picks a decoder by content,
@@ -135,6 +143,9 @@ pub struct Settings {
     pub metrics_port: u16,
     /// Largest gRPC message in either direction, MiB, `OP_FRAME_ENGINE_MAX_MESSAGE_MIB`.
     pub max_message_mib: u32,
+    /// Host memory the photo decodes may reserve together, MiB, `OP_FRAME_ENGINE_HOST_DECODE_MIB`;
+    /// unset (`None`): derived from the memory the engine can use ([`Settings::host_decode_bytes`]).
+    pub host_decode_mib: Option<u32>,
     /// Seconds in-flight photos get to finish on shutdown, `OP_FRAME_ENGINE_DRAIN_SECONDS`.
     pub drain_seconds: f64,
     /// Seconds between the engine's readiness checks of the model server, `OP_FRAME_ENGINE_HEALTH_SECONDS`.
@@ -191,6 +202,7 @@ impl Settings {
             port: 8001,
             metrics_port: 8002,
             max_message_mib: 256,
+            host_decode_mib: None,
             drain_seconds: 30.0,
             health_seconds: 2.0,
             expect_bus_id: None,
@@ -302,6 +314,7 @@ impl Settings {
                 1,
                 2047,
             )?,
+            host_decode_mib: read_host_decode_mib(&env)?,
             drain_seconds: env.float(
                 "OP_FRAME_ENGINE_DRAIN_SECONDS",
                 d.drain_seconds,
@@ -358,9 +371,45 @@ impl Settings {
         Ok((instance, expect_bus_id))
     }
 
+    /// The smallest host decode budget that never refuses a photo that decodes without it: the
+    /// need of the most expensive path for a photo of exactly `max_megapixels` whose file is
+    /// `max_message_mib` ([`crate::host::need::floor_bytes`]).
+    #[must_use]
+    pub fn host_decode_floor_bytes(&self) -> u64 {
+        crate::host::need::floor_bytes(
+            crate::scale::cap_pixels(self.max_megapixels),
+            u64::from(self.max_message_mib) * MIB,
+        )
+    }
+
+    /// The host decode budget in bytes: `OP_FRAME_ENGINE_HOST_DECODE_MIB` when set, else the
+    /// larger of the floor and the smaller of [`HOST_DECODE_DEFAULT_CEILING_MIB`] and a quarter of
+    /// `usable` (the memory the engine can use, [`crate::memory::usable_bytes`]).
+    #[must_use]
+    pub fn host_decode_bytes(&self, usable: Option<u64>) -> u64 {
+        if let Some(mib) = self.host_decode_mib {
+            return u64::from(mib) * MIB;
+        }
+        let quarter = usable.map_or(0, |bytes| bytes / 4);
+        self.host_decode_floor_bytes()
+            .max(quarter.min(HOST_DECODE_DEFAULT_CEILING_MIB * MIB))
+    }
+
     /// Settings that must agree with each other.
     fn check_relations(&self) -> Result<(), SettingsError> {
         let s = self;
+        if let Some(mib) = s.host_decode_mib {
+            let floor = s.host_decode_floor_bytes().div_ceil(MIB);
+            if u64::from(mib) < floor {
+                return refuse(format!(
+                    "OP_FRAME_ENGINE_HOST_DECODE_MIB {mib} is below the floor of {floor} MiB: \
+                     one photo of OP_FRAME_ENGINE_MAX_MEGAPIXELS {} MP with a file of \
+                     OP_FRAME_ENGINE_MAX_MESSAGE_MIB {} MiB",
+                    format_g(s.max_megapixels),
+                    s.max_message_mib
+                ));
+            }
+        }
         if s.budget_mib > s.pool_mib {
             return refuse(format!(
                 "OP_FRAME_ENGINE_BUDGET_MIB {} exceeds OP_FRAME_ENGINE_POOL_MIB {}",
@@ -377,6 +426,16 @@ impl Settings {
         }
         Ok(())
     }
+}
+
+/// `OP_FRAME_ENGINE_HOST_DECODE_MIB`: `None` when unset (derived at start), else a value in range.
+fn read_host_decode_mib(env: &Env<'_>) -> Result<Option<u32>, SettingsError> {
+    const NAME: &str = "OP_FRAME_ENGINE_HOST_DECODE_MIB";
+    if env.raw(NAME).is_none() {
+        return Ok(None);
+    }
+    env.int(NAME, 0, HOST_DECODE_MIB_RANGE.0, HOST_DECODE_MIB_RANGE.1)
+        .map(Some)
 }
 
 /// A PCI bus id (`domain:bus:device.function`, hex, as CUDA's `0000:65:00.0` and nvidia-smi's
@@ -636,6 +695,54 @@ mod tests {
             let full = format!("OP_FRAME_ENGINE_{name}");
             let text = refusal(&[(full.as_str(), value)]);
             assert!(text.contains(&full), "{name}={value}: {text}");
+        }
+    }
+
+    #[test]
+    fn an_unset_host_decode_budget_is_the_floor_or_a_quarter_of_the_memory_up_to_the_ceiling() {
+        let s = read(&[]).expect("defaults");
+        assert_eq!(s.host_decode_mib, None);
+        let floor = s.host_decode_floor_bytes();
+        // 100 MP at 30 B/px, a 256 MiB file and the slack
+        assert_eq!(floor, (3 + 256) * MIB + 3_000_000_000);
+        // a small host gets the floor; a big one a quarter of what it has, never past the ceiling
+        assert_eq!(s.host_decode_bytes(None), floor);
+        assert_eq!(s.host_decode_bytes(Some(8 << 30)), floor);
+        assert_eq!(s.host_decode_bytes(Some(24 << 30)), 6 << 30);
+        assert_eq!(
+            s.host_decode_bytes(Some(512 << 30)),
+            HOST_DECODE_DEFAULT_CEILING_MIB * MIB
+        );
+    }
+
+    #[test]
+    fn a_set_host_decode_budget_is_used_unless_it_is_below_the_floor_or_out_of_range() {
+        let s = read(&[("OP_FRAME_ENGINE_HOST_DECODE_MIB", "16384")]).expect("above the floor");
+        assert_eq!(s.host_decode_bytes(Some(1 << 30)), 16384 * MIB);
+        let floor_mib = s.host_decode_floor_bytes().div_ceil(MIB);
+        let at = floor_mib.to_string();
+        assert!(read(&[("OP_FRAME_ENGINE_HOST_DECODE_MIB", at.as_str())]).is_ok());
+        let below = (floor_mib - 1).to_string();
+        let text = refusal(&[("OP_FRAME_ENGINE_HOST_DECODE_MIB", below.as_str())]);
+        assert!(
+            text.contains(&format!("is below the floor of {floor_mib} MiB")),
+            "{text}"
+        );
+        // a smaller photo has a smaller floor, so the range's own low end is reachable
+        let small = [
+            ("OP_FRAME_ENGINE_MAX_MEGAPIXELS", "1"),
+            ("OP_FRAME_ENGINE_MAX_MESSAGE_MIB", "1"),
+        ];
+        let mut lowest = small.to_vec();
+        lowest.push(("OP_FRAME_ENGINE_HOST_DECODE_MIB", "256"));
+        assert!(read(&lowest).is_ok());
+        for bad in ["255", "1048577", "lots"] {
+            let mut env = small.to_vec();
+            env.push(("OP_FRAME_ENGINE_HOST_DECODE_MIB", bad));
+            assert!(
+                refusal(&env).contains("OP_FRAME_ENGINE_HOST_DECODE_MIB"),
+                "{bad}"
+            );
         }
     }
 

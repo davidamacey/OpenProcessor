@@ -14,6 +14,8 @@
 //! The ICC profile is returned as its joined bytes; what kind of profile it is (sRGB, convert or
 //! other) is decided by the colour step ([`crate::colour`]).
 
+use crate::scale;
+
 const SOF_MARKERS: [u8; 13] = [
     0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
 ];
@@ -61,6 +63,12 @@ pub struct JpegHeader {
     pub orientation: u32,
     /// Whether the frame is lossless (SOF3 or the other lossless frame types).
     pub lossless: bool,
+    /// `(horizontal, vertical)` sampling factors of each frame component, in frame order (SOF).
+    pub sampling: Vec<(u32, u32)>,
+    /// `Ns` of the first scan header: the components that scan carries. Fewer than
+    /// [`JpegHeader::components`] is a non-interleaved file, which libjpeg decodes through a
+    /// whole-image coefficient buffer; 0 when no scan header follows.
+    pub first_scan_components: u32,
     /// Bytes of the image proper, end-of-image marker included (set by [`route`]).
     pub end: usize,
     /// The embedded ICC profile (the APP2 chunks before the frame header, joined), if any.
@@ -78,6 +86,8 @@ impl JpegHeader {
             progressive: false,
             orientation,
             lossless: false,
+            sampling: Vec::new(),
+            first_scan_components: 0,
             end: 0,
             icc: None,
         }
@@ -93,6 +103,12 @@ fn be16(data: &[u8], at: usize) -> Option<u16> {
 /// up to the first scan or the first byte that is not a marker. A length that reaches past the
 /// end gives the bytes that are there.
 pub(crate) fn header_segments(data: &[u8]) -> Vec<(u8, &[u8])> {
+    walk_header(data).0
+}
+
+/// The segments of [`header_segments`] and the offset where the walk stopped: the `0xFF` of the
+/// first scan header when there is one.
+fn walk_header(data: &[u8]) -> (Vec<(u8, &[u8])>, usize) {
     let mut out = Vec::new();
     let mut i = 2usize;
     while i + 4 <= data.len() {
@@ -117,7 +133,17 @@ pub(crate) fn header_segments(data: &[u8]) -> Vec<(u8, &[u8])> {
         out.push((marker, &data[from..to]));
         i += 2 + length;
     }
-    out
+    (out, i)
+}
+
+/// `Ns` of the first scan header: how many components that scan carries; 0 when no scan header
+/// follows the segments.
+fn first_scan_components(data: &[u8]) -> u32 {
+    let (_, at) = walk_header(data);
+    match (data.get(at), data.get(at + 1), data.get(at + 4)) {
+        (Some(0xFF), Some(&SOS), Some(&ns)) => u32::from(ns),
+        _ => 0,
+    }
 }
 
 /// `join_icc_chunks`: the profile split over APP2 payloads (`ICC_PROFILE\0`, the sequence
@@ -192,6 +218,20 @@ fn exif_orientation(payload: &[u8]) -> u32 {
     1
 }
 
+/// The `(h, v)` sampling factors of each component of a frame header payload (precision, height,
+/// width, count, then id, `H<<4|V` and table per component); a component that is cut off is not
+/// listed.
+fn sampling_factors(payload: &[u8]) -> Vec<(u32, u32)> {
+    let count = usize::from(payload[5]);
+    payload[6..]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .take(count)
+        .map(|c| (u32::from(c[1] >> 4), u32::from(c[1] & 0x0F)))
+        .collect()
+}
+
 /// `jpeg_header`: parses `data`'s markers up to the first frame header.
 pub fn jpeg_header(data: &[u8]) -> JpegHeader {
     if !data.starts_with(&[0xFF, 0xD8]) {
@@ -214,6 +254,8 @@ pub fn jpeg_header(data: &[u8]) -> JpegHeader {
                 progressive: PROGRESSIVE.contains(&marker),
                 orientation,
                 lossless: LOSSLESS.contains(&marker),
+                sampling: sampling_factors(payload),
+                first_scan_components: first_scan_components(data),
                 end: 0,
                 icc: join_icc_chunks(icc),
             };
@@ -278,7 +320,7 @@ pub enum Decoder {
     /// nvJPEG takes it.
     Gpu,
     /// The host decode, for this reason (`not_jpeg`, `precision`, `components`, `progressive`,
-    /// `truncated`, `small`).
+    /// `truncated`, `small`, `over_cap`).
     Cpu(&'static str),
     /// Nothing is decoded: `corrupt` or `huge`.
     Refused(&'static str),
@@ -312,9 +354,10 @@ fn structural_reason(h: &JpegHeader) -> Option<&'static str> {
 /// nvJPEG takes a baseline, 8-bit, 1- or 3-component JPEG that has its end-of-image marker and
 /// is at least `min_megapixels`; every other readable image goes to the host decode with the first
 /// reason that applies. Fail closed: the GPU decoders return an image for a truncated file, so a
-/// JPEG without its end-of-image marker is never given to them. Refused without a decode: a JPEG
-/// start marker with no readable frame header (`corrupt`) and a baseline JPEG above
-/// `max_megapixels` (`huge`).
+/// JPEG without its end-of-image marker is never given to them. A baseline JPEG above
+/// `max_megapixels` goes to the host as `over_cap`: it is decoded reduced there (`crate::scale`).
+/// Refused without a decode: a JPEG start marker with no readable frame header (`corrupt`) and a
+/// JPEG past the ceiling of [`crate::scale`] (`huge`).
 pub fn route(data: &[u8], min_megapixels: f64, max_megapixels: f64) -> Route {
     let header = jpeg_header(data);
     if header.kind == Kind::Corrupt {
@@ -337,10 +380,14 @@ pub fn route(data: &[u8], min_megapixels: f64, max_megapixels: f64) -> Route {
     };
     let header = JpegHeader { end, ..header };
     let mp = f64::from(header.width) * f64::from(header.height) / 1e6;
-    let decoder = if mp < min_megapixels {
+    let decoder = if !scale::within_pixel_ceiling(header.width, header.height)
+        || !scale::jpeg_sides_allowed(header.width, header.height)
+    {
+        Decoder::Refused("huge")
+    } else if mp < min_megapixels {
         Decoder::Cpu("small")
     } else if mp > max_megapixels {
-        Decoder::Refused("huge")
+        Decoder::Cpu("over_cap")
     } else {
         Decoder::Gpu
     };
@@ -457,13 +504,63 @@ mod tests {
         );
         assert_eq!(
             route(&photo(10001, 10000), 0.0, 100.0).decoder,
-            Decoder::Refused("huge")
+            Decoder::Cpu("over_cap")
         );
         assert_eq!(
             route(&photo(10000, 10000), 0.0, 100.0).decoder,
             Decoder::Gpu
         );
         assert_eq!(route(&photo(1000, 1000), 1.0, 100.0).decoder, Decoder::Gpu);
+    }
+
+    #[test]
+    fn a_photo_past_the_ceiling_is_huge_and_one_under_it_is_not() {
+        // 65500 x 16393 is 1,073,741,500 pixels, 324 under 2^30; one more row is over
+        assert_eq!(
+            route(&photo(65_500, 16_393), 0.0, 100.0).decoder,
+            Decoder::Cpu("over_cap")
+        );
+        assert_eq!(
+            route(&photo(65_500, 16_394), 0.0, 100.0).decoder,
+            Decoder::Refused("huge")
+        );
+        assert_eq!(
+            route(&photo(65_000, 20_000), 0.0, 100.0).decoder,
+            Decoder::Refused("huge")
+        );
+        // the side ceiling of a JPEG, with few pixels
+        assert_eq!(
+            route(&photo(65_501, 100), 0.0, 100.0).decoder,
+            Decoder::Refused("huge")
+        );
+        assert_eq!(
+            route(&photo(100, 65_501), 0.0, 100.0).decoder,
+            Decoder::Refused("huge")
+        );
+    }
+
+    #[test]
+    fn the_sampling_factors_and_the_components_of_the_first_scan_are_read() {
+        let interleaved = photo(64, 64);
+        let h = jpeg_header(&interleaved);
+        assert_eq!(h.sampling, [(1, 1), (1, 1), (1, 1)]);
+        assert_eq!(h.first_scan_components, 3);
+
+        let mut body = vec![8];
+        body.extend_from_slice(&64u16.to_be_bytes());
+        body.extend_from_slice(&64u16.to_be_bytes());
+        body.push(3);
+        body.extend_from_slice(&[1, 0x22, 0, 2, 0x11, 0, 3, 0x11, 0]);
+        let mut non_interleaved = vec![0xFF, 0xD8];
+        non_interleaved.extend(segment(0xC0, &body));
+        non_interleaved.extend(segment(SOS, &[1, 1, 0, 0, 63, 0]));
+        non_interleaved.extend_from_slice(&[0x12, 0xFF, EOI]);
+        let h = jpeg_header(&non_interleaved);
+        assert_eq!(h.sampling, [(2, 2), (1, 1), (1, 1)]);
+        assert_eq!(h.first_scan_components, 1);
+
+        let no_scan = [vec![0xFF, 0xD8], frame(0xC0, 64, 64, 3, 8)].concat();
+        assert_eq!(jpeg_header(&no_scan).first_scan_components, 0);
     }
 
     #[test]

@@ -127,6 +127,12 @@ pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     Ok((w, h, 1))
 }
 
+/// The decode path's peak beyond the RGB frame: the premultiplied RGBA pixmap, 4 bytes per pixel,
+/// and the renderer's own state (measured under 0.3 B/px beyond it).
+pub fn peak(source: (u32, u32)) -> u64 {
+    super::need::pixels(source, 5)
+}
+
 /// The picture as 8-bit RGB on white.
 pub fn decode(data: &[u8]) -> Result<Pixels, String> {
     let tree = parse(data)?;

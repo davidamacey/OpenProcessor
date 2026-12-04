@@ -6,7 +6,9 @@
 
 use std::collections::BTreeMap;
 
-use frame_engine::metrics::{ByCause, ByCode, ByImage, ByModelCall, ByOutcome, Metrics};
+use frame_engine::metrics::{
+    ByCause, ByCode, ByContainer, ByImage, ByModelCall, ByOutcome, Metrics,
+};
 use serde_json::Value;
 
 const FAMILIES: &str = include_str!("golden/metrics_families.json");
@@ -38,6 +40,11 @@ fn used() -> std::sync::Arc<Metrics> {
         .get_or_create(&ByCode { code: "700".into() })
         .inc();
     m.colour.get_or_create(&by_outcome("srgb")).inc();
+    m.reduced_decodes
+        .get_or_create(&ByContainer {
+            container: "jpeg".into(),
+        })
+        .inc();
     m.publish_stages([("queue", 0.0)]);
     m.count_deadline("queue");
     m.count_overload("slab");

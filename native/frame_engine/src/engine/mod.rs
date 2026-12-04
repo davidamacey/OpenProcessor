@@ -30,7 +30,7 @@ use crate::branches::ocr::ctc::{CtcDecoder, DICTIONARY_PATH};
 use crate::colour::ColourStep;
 use crate::lane_budget;
 use crate::metrics::{ByCause, ByCode, Metrics};
-use crate::photo::budget::GpuBudget;
+use crate::photo::budget::{GpuBudget, HostDecodeBudget};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
@@ -160,6 +160,22 @@ pub struct GpuPipeline {
 
 /// `now` when it differs from the failure last seen (and remembers it); None when it repeats or
 /// the failure is gone, so a failure that comes back is logged again.
+/// The host decode budget: `OP_FRAME_ENGINE_HOST_DECODE_MIB`, or what the memory this engine can
+/// use gives ([`Settings::host_decode_bytes`]), with its floor in the log.
+fn host_decode_budget(s: &Settings, metrics: &Metrics) -> HostDecodeBudget {
+    let bytes = s.host_decode_bytes(crate::memory::usable_bytes());
+    tracing::info!(
+        "host decode budget {} MiB (floor {} MiB)",
+        bytes / MIB,
+        s.host_decode_floor_bytes().div_ceil(MIB)
+    );
+    HostDecodeBudget::new(
+        bytes,
+        s.budget_wait_seconds,
+        metrics.host_decode_in_use.clone(),
+    )
+}
+
 fn new_failure(seen: &StdMutex<Option<String>>, now: Option<String>) -> Option<String> {
     let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if *seen == now {
@@ -279,6 +295,7 @@ impl GpuPipeline {
                 s.budget_wait_seconds,
                 metrics.budget_in_use.clone(),
             ),
+            host: host_decode_budget(s, &metrics),
             settings: PhotoSettings {
                 min_megapixels: s.min_megapixels,
                 max_megapixels: s.max_megapixels,

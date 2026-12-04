@@ -38,6 +38,7 @@ use crate::photo::device::{
     Write,
 };
 use crate::photo::source::Origin;
+use crate::scale::Scale;
 
 /// A decoded, oriented frame: interleaved RGB on the card, and the budget it holds.
 pub struct Frame {
@@ -407,21 +408,29 @@ fn nvjpeg_frame(
 
 /// The host route (`FrameEngine._decode_host`): the upright frame decoded on this lane's CPU,
 /// then copied into a frame-pool buffer on the lane's stream. The copy is from pageable memory,
-/// which the driver stages before the call returns, so the host frame may drop at once; the
+/// which the driver stages before the call returns, so the host frame drops at once, and with it
+/// the photo's `host_hold` on the host decode budget (on every path, a refusal included); the
 /// buffer is read only after the lane's stream wait.
 fn host_frame(
     shared: &Shared,
     stream: &Arc<Stream>,
     image: &[u8],
     size: (u32, u32),
+    (scale, host_hold): (Scale, Option<Box<dyn Send + Sync>>),
 ) -> Result<LaneFrame, GpuFault> {
-    let host = match crate::host::decode_checked(image, size) {
+    if !scale.is_one() {
+        tracing::debug!("reduced decode at {}/{}", scale.num, scale.denom);
+    }
+    let host = match crate::host::decode_checked(image, size, scale) {
         Ok(f) => f,
         Err(status) => return Ok(Err(status)),
     };
     let buf = shared.frames.alloc(host.rgb.len(), stream)?;
     stream.copy_from_host(&buf, 0, &host.rgb)?;
-    Ok(Ok((buf, host.width, host.height)))
+    let (width, height) = (host.width, host.height);
+    drop(host);
+    drop(host_hold);
+    Ok(Ok((buf, width, height)))
 }
 
 fn decode_on_lane(
@@ -436,6 +445,7 @@ fn decode_on_lane(
         writes,
         colour,
         hold,
+        host_hold,
         request,
     } = job;
     let stream = Arc::clone(lane.stream());
@@ -457,12 +467,15 @@ fn decode_on_lane(
                     // has the last word, and is as strict as it always is.
                     Err("decoder") => {
                         tracing::warn!("nvJPEG refused a photo: decoding it on the host");
-                        host_frame(shared, &stream, &image, size)?
+                        // unadmitted by the host budget and under the cap, so never reduced
+                        host_frame(shared, &stream, &image, size, (Scale::ONE, None))?
                     }
                     other => other,
                 }
             }
-            Origin::Host => host_frame(shared, &stream, &image, size)?,
+            Origin::Host { scale } => {
+                host_frame(shared, &stream, &image, size, (scale, host_hold))?
+            }
         };
         // the upright frame of either route, as `image_decode` converts after the orientation
         if let (Ok((buf, w, h)), Some(table)) = (&decoded, &colour) {

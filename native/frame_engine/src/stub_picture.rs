@@ -16,6 +16,7 @@ use crate::branches::detect::Detections;
 use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
 use crate::host;
 use crate::pipeline::Tensor;
+use crate::scale::Scale;
 use crate::wire::EnginePlan;
 use crate::wire::plan::DetectorSpec;
 
@@ -93,7 +94,7 @@ pub fn render(
     boxes: Option<&[[f64; 4]]>,
     dim: usize,
 ) -> Result<Rendered, RenderError> {
-    let frame = host::decode(data).map_err(|_| RenderError::Corrupt)?;
+    let frame = host::decode(data, Scale::ONE).map_err(|_| RenderError::Corrupt)?;
     let size = (frame.width, frame.height);
     let detections = match (boxes, &plan.detector) {
         (None, Some(spec)) => Some(one_detection(spec, size).map_err(RenderError::Engine)?),

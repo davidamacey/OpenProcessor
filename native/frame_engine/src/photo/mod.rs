@@ -48,6 +48,7 @@ pub mod device;
 mod faces;
 pub mod late;
 mod phases;
+pub mod photo_pixels;
 mod quality;
 pub mod read;
 mod region;
@@ -63,20 +64,21 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use gpu_frame::CancelToken;
 
+use self::budget::{HostDecodeBudget, HostPermit, HostRefusal};
 use self::calls::PhotoCalls;
 use self::clock::{BUDGET, DECODE, QUEUE, StageClock};
 use self::derived_files::{DerivedRequest, DerivedStore};
 use self::derived_flow::{DerivedWork, rendition_specs};
 use self::device::{DecodeJob, Decoded, Device, Write};
 use self::rounds::Work;
-use self::source::Source;
+use self::source::{Origin, Source};
 use crate::admission::FrameBudget;
 use crate::branches::ocr::{self, ctc::CtcDecoder};
 use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::jpeg_header::route;
-use crate::metrics::{ByImage, ByOutcome, Metrics};
+use crate::metrics::{ByContainer, ByImage, ByOutcome, Metrics};
 use crate::pipeline::{ImageInput, Photo, PhotoAnswer, PipelineError, Tensor};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{
@@ -110,12 +112,25 @@ fn engine(m: impl std::fmt::Display) -> Stop {
     Stop::Fail(PipelineError::Engine(m.to_string()))
 }
 
+const MIB: u64 = 1 << 20;
+
+/// What the engine logs when a host decode needs more than the whole host decode budget: the need
+/// and the setting that holds it, so an operator knows what to raise.
+fn never_fits_text(need: u64, budget: u64) -> String {
+    format!(
+        "host decode needs {} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {} MiB",
+        need.div_ceil(MIB),
+        budget / MIB
+    )
+}
+
 /// What the flow reads from the settings.
 #[derive(Debug, Clone)]
 pub struct PhotoSettings {
     /// Smallest image, in megapixels, that goes to the GPU decoder; smaller ones decode on the host.
     pub min_megapixels: f64,
-    /// Largest image, in megapixels, that is decoded at all; a larger one answers `huge`.
+    /// Largest frame, in megapixels, the flow holds: a larger photo is decoded once, reduced, to
+    /// fit (only one past the ceiling of `crate::scale` answers `huge`).
     pub max_megapixels: f64,
     /// The decoder libraries left switched on by `OP_UPLOAD_ACCEPTED_EXTENSIONS`; content read by
     /// another one answers `decoder`.
@@ -138,6 +153,8 @@ pub struct PhotoFlow<D, B> {
     pub device: Arc<D>,
     /// The decoded-frame budget a photo reserves from before decoding.
     pub budget: B,
+    /// The host memory budget a host-route photo reserves from before its decoder allocates.
+    pub host: HostDecodeBudget,
     /// The limits the flow works to.
     pub settings: PhotoSettings,
     /// Where the flow's stage and outcome series are written.
@@ -338,15 +355,18 @@ where
         Ok(answer)
     }
 
-    /// The route and the reservation of one photo: its source and the permit that holds its frame
-    /// budget, or the status that refuses it.
+    /// The route and the reservations of one photo: its source, the permit of the host memory its
+    /// decode needs (a host-route photo) and the permit that holds its frame budget, or the status
+    /// that refuses it. One deadline covers both waits, the host permit first: host memory held
+    /// while waiting for the card is cheaper than the card held idle while waiting for memory, and a
+    /// photo that holds both never asks for more, so the two cannot deadlock.
     async fn admit(
         &self,
         clock: &mut StageClock,
         photo: &Photo,
         image: &Bytes,
         runs: &Runs,
-    ) -> Result<(Source, B::Permit), Stop> {
+    ) -> Result<(Source, B::Permit, Option<HostPermit>), Stop> {
         let s = &self.settings;
         let source = clock
             .time(DECODE, || {
@@ -365,11 +385,13 @@ where
             return Err(Stop::Status("over_budget"));
         }
         let reserve = source.reserve.min(s.budget_bytes);
+        let deadline = Instant::now() + s.budget_wait;
+        let host = match source.origin {
+            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, deadline).await?),
+            Origin::Gpu { .. } => None,
+        };
         let permit = clock
-            .wait(
-                BUDGET,
-                self.budget.admit(reserve, Instant::now() + s.budget_wait),
-            )
+            .wait(BUDGET, self.budget.admit(reserve, deadline))
             .await;
         let waited = if permit.is_ok() {
             "admitted"
@@ -383,7 +405,25 @@ where
             })
             .inc();
         let permit = permit.map_err(|o| Stop::Fail(PipelineError::Overload(o)))?;
-        Ok((source, permit))
+        Ok((source, permit, host))
+    }
+
+    /// The host decode memory of one photo: `over_budget` when it needs more than the whole budget
+    /// (logged with the setting to raise), the budget's retryable overload when the wait runs out.
+    async fn admit_host(
+        &self,
+        clock: &mut StageClock,
+        need: u64,
+        deadline: Instant,
+    ) -> Result<HostPermit, Stop> {
+        match clock.wait(BUDGET, self.host.admit(need, deadline)).await {
+            Ok(permit) => Ok(permit),
+            Err(HostRefusal::NeverFits) => {
+                tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
+                Err(Stop::Status("over_budget"))
+            }
+            Err(HostRefusal::Overload(o)) => Err(Stop::Fail(PipelineError::Overload(o))),
+        }
     }
 
     /// The photo's encoded bytes: the request's own, or the file its key names, read on the
@@ -426,7 +466,7 @@ where
         &self,
         work: &mut Work<'_, D>,
         source: &Source,
-        permit: B::Permit,
+        (permit, host): (B::Permit, Option<HostPermit>),
         writes: Vec<Write<D::Input>>,
         colour: Option<Table>,
     ) -> Result<(Arc<D::Frame>, Vec<D::Input>), Stop> {
@@ -437,6 +477,7 @@ where
             writes,
             colour,
             hold: Box::new(permit),
+            host_hold: host.map(|p| Box::new(p) as Box<dyn Send + Sync>),
             request: Arc::clone(&work.request),
         };
         work.clock.enter(DECODE);
@@ -482,7 +523,7 @@ where
         let plan = &photo.plan;
         let runs = Runs::of(plan, photo.derived.as_ref());
         let image = self.load(clock, &photo).await?;
-        let (source, permit) = self.admit(clock, &photo, &image, &runs).await?;
+        let (source, permit, host) = self.admit(clock, &photo, &image, &runs).await?;
         let size = source.size;
         *seen = size;
         *whole_budget = source.reserve > s.budget_bytes;
@@ -518,8 +559,16 @@ where
         };
         let writes = std::mem::take(&mut round1.writes);
         let (frame, inputs) = self
-            .decode(&mut work, &source, permit, writes, table)
+            .decode(&mut work, &source, (permit, host), writes, table)
             .await?;
+        if let Some(container) = source.reduced {
+            self.metrics
+                .reduced_decodes
+                .get_or_create(&ByContainer {
+                    container: container.into(),
+                })
+                .inc();
+        }
         self.metrics
             .colour
             .get_or_create(&ByOutcome {
@@ -532,7 +581,12 @@ where
             .after_round1(&photo, &runs, round1, sent, &late, frame)
             .await?;
         later.finish(&mut work, &runs, &self.dictionary).await?;
-        let mut outputs = ordered(plan, size, source.frame, work.answers.out);
+        let mut outputs = ordered(
+            plan,
+            (source.photo_size, size),
+            source.frame,
+            work.answers.out,
+        );
         outputs.extend(work.derived.into_iter().flat_map(DerivedWork::into_outputs));
         Ok(PhotoAnswer {
             status: "ok".into(),
@@ -576,14 +630,17 @@ fn settle_job_time(clock: &mut StageClock, waited: f64, stages: Vec<(&'static st
     clock.merge(stages);
 }
 
-/// `size` and `frame` (the orientation the pixels were made in), then the plan's outputs in the
-/// wire module's order, those the photo has.
+/// `size` (the photo's, upright) and `frame` (the orientation the pixels were made in), then the
+/// plan's outputs in the wire module's order, those the photo has, with the pixel-unit ones mapped
+/// from the frame's pixels to the photo's (`photo_pixels`).
 fn ordered(
     plan: &EnginePlan,
-    (w, h): (u32, u32),
+    (photo, frame_size): ((u32, u32), (u32, u32)),
     frame: u32,
     mut out: Vec<(&'static str, Tensor)>,
 ) -> Vec<(String, Tensor)> {
+    photo_pixels::to_photo(&mut out, photo, frame_size);
+    let (w, h) = photo;
     let size = Tensor::Int32 {
         shape: vec![2],
         data: vec![

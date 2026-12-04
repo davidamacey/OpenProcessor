@@ -8,6 +8,7 @@ use bytes::Bytes;
 use super::budget;
 use crate::host;
 use crate::jpeg_header::{Decoder, Route, oriented_size};
+use crate::scale::Scale;
 
 /// How the decode lane makes the frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +19,11 @@ pub enum Origin {
         /// The header's EXIF orientation.
         orientation: u32,
     },
-    /// Decoded upright on the host (`host::decode_checked`), then copied to the card.
-    Host,
+    /// Decoded upright on the host (`host::decode_checked`) at `scale`, then copied to the card.
+    Host {
+        /// The decode scale: one for a photo at or under the cap.
+        scale: Scale,
+    },
 }
 
 /// One photo's decode, as decided from its header.
@@ -32,6 +36,9 @@ pub struct Source {
     pub origin: Origin,
     /// `(width, height)` of the upright frame; a decode of another size is refused.
     pub size: (u32, u32),
+    /// `(width, height)` of the photo upright, what the answer reports: the frame's size, but for a
+    /// photo larger than the cap, which is held reduced.
+    pub photo_size: (u32, u32),
     /// The EXIF orientation 1 to 8 the frame's pixels were made in, answered as `frame`: the
     /// header's on the GPU route, the one the host decode applies on the host route.
     pub frame: u32,
@@ -39,6 +46,12 @@ pub struct Source {
     pub need: u64,
     /// Bytes reserved: the need, or the frame and its resample scratch when that is more.
     pub reserve: u64,
+    /// Bytes the host decode needs, reserved from the host decode budget before it starts (0 on
+    /// the GPU route, which decodes on the card).
+    pub host_need: u64,
+    /// The container of a photo decoded reduced (a host-route photo larger than the cap), for the
+    /// reduced-decode counter; `None` for every other photo.
+    pub reduced: Option<&'static str>,
     /// `gpu` or `cpu_<reason>` (`src/domain/decode_route.py`).
     pub decode_route: String,
     /// The embedded profile the colour step reads (`JpegHeader::icc`; on the host route an `RGB`
@@ -87,9 +100,12 @@ pub fn decide(
                     orientation: h.orientation,
                 },
                 size,
+                photo_size: size,
                 frame: h.orientation,
                 need: budget::need_bytes(&h, sides),
                 reserve: budget::reserve_bytes(&h, sides, &written(size)),
+                host_need: 0,
+                reduced: None,
                 decode_route: "gpu".into(),
                 icc: h.icc,
                 components: h.components,
@@ -100,11 +116,16 @@ pub fn decide(
             let need = budget::host_need_bytes(admitted.stored, sides);
             Ok(Source {
                 image: image.clone(),
-                origin: Origin::Host,
+                origin: Origin::Host {
+                    scale: admitted.scale,
+                },
                 size: admitted.size,
+                photo_size: admitted.photo_size,
                 frame: admitted.frame,
                 need,
                 reserve: budget::host_reserve_bytes(need, admitted.size, &written(admitted.size)),
+                host_need: admitted.need,
+                reduced: (!admitted.scale.is_one()).then_some(admitted.container),
                 decode_route: format!("cpu_{reason}"),
                 icc: admitted.icc,
                 components: 3,

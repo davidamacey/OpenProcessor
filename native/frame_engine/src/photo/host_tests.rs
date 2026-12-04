@@ -120,7 +120,9 @@ async fn host_refusals_come_before_the_budget_and_decode_failures_after_it() {
     for (file, status) in [
         ("damaged_text.bin", "decoder"),
         ("damaged_empty.bin", "decoder"),
-        ("huge_png_header.png", "huge"),
+        // 400 MP by its header is under the ceiling; the file has no pixels, which the profile
+        // read at admission finds
+        ("huge_png_header.png", "decoder"),
         ("huge_png_bomb.png", "huge"),
         ("damaged_soi_only.jpg", "corrupt"),
     ] {
@@ -191,7 +193,7 @@ async fn scenario(status: &str) -> PhotoAnswer {
     let (b, image) = match status {
         "ok" => (bed(), corpus("png_rgb.png")),
         "corrupt" => (bed(), corpus("damaged_soi_garbage.jpg")),
-        "huge" => (bed(), jpeg(12000, 9000, 1)),
+        "huge" => (bed(), jpeg(65_000, 20_000, 1)),
         "over_budget" => (
             bed_with(64 * MIB, 4 * MIB, MIB as u64, 4),
             jpeg(1000, 750, 1),
@@ -263,10 +265,11 @@ fn content_of_a_switched_off_decoder_is_refused_whatever_the_file_is_named() {
 
 #[test]
 fn every_decode_route_of_the_contract_is_one_the_source_decides() {
-    let decide = |image: &Bytes, lo: f64| {
+    // `hi` is the cap the route compares the header with; the host admission keeps its own
+    let decide = |image: &Bytes, lo: f64, hi: f64| {
         source::decide(
             image,
-            route(image, lo, 100.0),
+            route(image, lo, hi),
             100.0,
             &op_config::formats::decoders_of_setting(None).unwrap(),
             &[],
@@ -276,14 +279,16 @@ fn every_decode_route_of_the_contract_is_one_the_source_decides() {
     };
     for name in &contract().decode_routes {
         let got = match name.as_str() {
-            "gpu" => decide(&jpeg(1000, 750, 1), 0.0),
-            "cpu_not_jpeg" => decide(&corpus("png_rgb.png"), 0.0),
-            "cpu_precision" => decide(&twelve_bit_jpeg(), 0.0),
-            "cpu_components" => decide(&corpus("jpeg_cmyk.jpg"), 0.0),
-            "cpu_progressive" => decide(&corpus("jpeg_progressive.jpg"), 0.0),
-            "cpu_truncated" => decide(&corpus("damaged_truncated_no_eoi_gpu.jpg"), 0.0),
-            "cpu_small" => decide(&corpus("jpeg_baseline_420_small.jpg"), 1.0),
-            "none" => decide(&corpus("damaged_soi_only.jpg"), 0.0)
+            "gpu" => decide(&jpeg(1000, 750, 1), 0.0, 100.0),
+            "cpu_not_jpeg" => decide(&corpus("png_rgb.png"), 0.0, 100.0),
+            "cpu_precision" => decide(&twelve_bit_jpeg(), 0.0, 100.0),
+            "cpu_components" => decide(&corpus("jpeg_cmyk.jpg"), 0.0, 100.0),
+            "cpu_progressive" => decide(&corpus("jpeg_progressive.jpg"), 0.0, 100.0),
+            "cpu_truncated" => decide(&corpus("damaged_truncated_no_eoi_gpu.jpg"), 0.0, 100.0),
+            "cpu_small" => decide(&corpus("jpeg_baseline_420_small.jpg"), 1.0, 100.0),
+            // a cap of 0.0001 MP (100 pixels) is below the small file's header
+            "cpu_over_cap" => decide(&corpus("jpeg_baseline_420_small.jpg"), 0.0, 0.0001),
+            "none" => decide(&corpus("damaged_soi_only.jpg"), 0.0, 100.0)
                 .map_err(|_| ())
                 .err()
                 .map(|()| "none".to_owned())
@@ -292,4 +297,290 @@ fn every_decode_route_of_the_contract_is_one_the_source_decides() {
         };
         assert_eq!(got.as_deref(), Ok(name.as_str()), "{name}");
     }
+}
+
+/// A flow over `bed()` whose host decode budget is `bytes`.
+fn bed_with_host_budget(bytes: u64) -> Bed {
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(bytes, 0.2, Gauge::default()),
+        ..flow
+    };
+    Bed { fake, flow }
+}
+
+/// Bytes as the budget holds them: whole KiB, rounded up.
+fn held(bytes: u64) -> u64 {
+    bytes.div_ceil(1024) * 1024
+}
+
+/// What a corpus photo needs of the host decode budget.
+fn host_need(name: &str) -> u64 {
+    crate::host::admit(&corpus(name), 100.0)
+        .expect("admitted")
+        .need
+}
+
+#[tokio::test]
+async fn a_host_need_above_the_whole_budget_is_over_budget_before_any_decode_and_says_why() {
+    let need = host_need("png_rgb.png");
+    let b = bed_with_host_budget(need - 1024);
+    let answer = b
+        .flow
+        .process(photo_of(corpus("png_rgb.png"), FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (answer.status.as_str(), answer.decode_route.as_str()),
+        ("over_budget", "none")
+    );
+    assert_eq!(b.fake.events(), [], "no decoder was called");
+    // the text the engine logs for it names the need and the setting
+    let (needs, has) = (need.div_ceil(1 << 20), (need - 1024) >> 20);
+    assert_eq!(
+        never_fits_text(need, need - 1024),
+        format!("host decode needs {needs} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {has} MiB")
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn two_photos_that_do_not_fit_together_decode_one_after_the_other() {
+    let need = host_need("png_rgb.png");
+    // room for one and a half
+    let b = bed_with_host_budget(need + need / 2);
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await
+    };
+    // read while the second waits, then open the gate before anything is asserted: a failed
+    // assertion must not leave the lane's decode blocked
+    let opener = async {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        let in_use = b.flow.host.bytes_in_use();
+        gate.store(true, Ordering::SeqCst);
+        in_use
+    };
+    let (one, two, in_use) = tokio::join!(first, second, opener);
+    assert_eq!(
+        in_use,
+        held(need),
+        "the second was still waiting for the first's bytes"
+    );
+    assert_eq!(one.expect("first").status, "ok");
+    assert_eq!(two.expect("second").status, "ok");
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_host_wait_that_runs_out_is_the_retryable_overload_not_over_budget() {
+    let need = host_need("png_rgb.png");
+    let b = bed_with_host_budget(need + need / 2);
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let r = b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await;
+        gate.store(true, Ordering::SeqCst);
+        r
+    };
+    let (one, two) = tokio::join!(first, second);
+    assert_eq!(one.expect("first").status, "ok");
+    let two = two.expect_err("overload");
+    assert!(
+        matches!(&two, PipelineError::Overload(o) if o.cause == "budget"),
+        "{two:?}"
+    );
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn the_host_permit_is_taken_before_the_frame_permit_under_one_deadline() {
+    let need = host_need("png_rgb.png");
+    // one frame worker: the second photo gets its host bytes, then waits for the frame
+    let Bed { fake, flow } = bed_with(64 * MIB, 4 * MIB, 512 * MIB as u64, 1);
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(need * 4, 0.2, Gauge::default()),
+        ..flow
+    };
+    let b = Bed { fake, flow };
+    let gate = Arc::new(AtomicBool::new(false));
+    b.fake.set(|s| s.decode_gate = Some(Arc::clone(&gate)));
+    let first = async { b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await };
+    let second = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let started = Instant::now();
+        let r = b.flow.process(photo_of(corpus("png_rgb.png"), FRAME)).await;
+        gate.store(true, Ordering::SeqCst);
+        (r, started.elapsed())
+    };
+    let watcher = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        b.flow.host.bytes_in_use()
+    };
+    let (one, (two, waited), in_use) = tokio::join!(first, second, watcher);
+    assert_eq!(
+        in_use,
+        2 * held(need),
+        "the waiting photo already held its host bytes"
+    );
+    assert_eq!(one.expect("first").status, "ok");
+    assert!(matches!(two, Err(PipelineError::Overload(_))), "{two:?}");
+    assert!(
+        waited < Duration::from_millis(600),
+        "one deadline covers both waits, not one each: {waited:?}"
+    );
+    assert_released(&b).await;
+}
+
+/// The detections of an answer as boxes normalised by the answer's own `size`, through the
+/// letterbox as Python undoes it: `(l - pad) / scale / size`.
+fn normalised_boxes(a: &PhotoAnswer) -> Vec<[f64; 4]> {
+    let Some(Tensor::Fp32 { data, .. }) = output(a, "det_boxes") else {
+        panic!("no det_boxes");
+    };
+    let Some(Tensor::Fp64 { data: lb, .. }) = output(a, "letterbox") else {
+        panic!("no letterbox");
+    };
+    let size = size_of(a).expect("size");
+    let (w, h) = (f64::from(size[0]), f64::from(size[1]));
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| {
+            let at = |v: f32, pad: f64, side: f64| (f64::from(v) - pad) / lb[0] / side;
+            [
+                at(b[0], lb[1], w),
+                at(b[1], lb[2], h),
+                at(b[2], lb[1], w),
+                at(b[3], lb[2], h),
+            ]
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_photo_over_the_cap_answers_its_own_size_and_boxes_at_the_same_normalised_place() {
+    let whole = bed();
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        // 100 pixels: the 23 x 15 photo is reduced to 12 x 8
+        settings: PhotoSettings {
+            max_megapixels: 0.0001,
+            ..flow.settings.clone()
+        },
+        ..flow
+    };
+    let reduced = Bed { fake, flow };
+    let image = corpus("jpeg_baseline_gpu.jpg");
+    let full = whole
+        .flow
+        .process(photo_of(image.clone(), FRAME))
+        .await
+        .expect("answer");
+    let small = reduced
+        .flow
+        .process(photo_of(image, FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (full.status.as_str(), full.decode_route.as_str()),
+        ("ok", "gpu")
+    );
+    assert_eq!(
+        (small.status.as_str(), small.decode_route.as_str()),
+        ("ok", "cpu_over_cap")
+    );
+    assert_eq!(size_of(&full), Some(vec![23, 15]));
+    assert_eq!(
+        size_of(&small),
+        Some(vec![23, 15]),
+        "the photo's size, not the frame's"
+    );
+    let (a, b) = (normalised_boxes(&full), normalised_boxes(&small));
+    assert_eq!(a.len(), b.len());
+    assert!(!a.is_empty());
+    for (x, y) in a.iter().zip(&b) {
+        for (k, (p, q)) in x.iter().zip(y).enumerate() {
+            // one pixel of the 12 x 8 frame, along either axis
+            assert!((p - q).abs() <= 1.0 / 8.0, "box {x:?} against {y:?} at {k}");
+        }
+    }
+    let jpeg = ByContainer {
+        container: "jpeg".into(),
+    };
+    assert_eq!(
+        whole
+            .flow
+            .metrics
+            .reduced_decodes
+            .get_or_create(&jpeg)
+            .get(),
+        0
+    );
+    assert_eq!(
+        reduced
+            .flow
+            .metrics
+            .reduced_decodes
+            .get_or_create(&jpeg)
+            .get(),
+        1,
+        "the reduced decode is counted by container"
+    );
+    assert_released(&whole).await;
+    assert_released(&reduced).await;
+}
+
+/// A PNG that claims `side` by `side` 8-bit RGB pixels and holds the start of its image data.
+fn png_claiming(side: u32) -> Bytes {
+    let chunk = |kind: &[u8; 4], body: &[u8]| {
+        let mut out = u32::try_from(body.len())
+            .expect("short")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out.extend_from_slice(&crc32fast::hash(&[kind.as_slice(), body].concat()).to_be_bytes());
+        out
+    };
+    let mut ihdr = side.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&side.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    file.extend(chunk(b"IHDR", &ihdr));
+    file.extend(chunk(
+        b"IDAT",
+        &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01],
+    ));
+    file.extend(chunk(b"IEND", &[]));
+    Bytes::from(file)
+}
+
+#[tokio::test]
+async fn a_20000_pixel_square_png_claim_is_over_budget_of_a_256_mib_host_budget_before_any_decode()
+{
+    // 400 MP, reduced to 100 MP by the cap, needs gigabytes of host memory; the frame budget is
+    // large enough that only the host budget refuses it
+    let Bed { fake, flow } = bed_with(64 * MIB, 4 * MIB, 8 << 30, 4);
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(256 << 20, 0.2, Gauge::default()),
+        ..flow
+    };
+    let b = Bed { fake, flow };
+    let answer = b
+        .flow
+        .process(photo_of(png_claiming(20_000), FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (answer.status.as_str(), answer.decode_route.as_str()),
+        ("over_budget", "none")
+    );
+    assert_eq!(b.fake.events(), [], "no decoder was called");
+    assert_released(&b).await;
 }

@@ -68,7 +68,7 @@ fn every_corpus_file_decodes_to_the_pixels_pillow_heif_gives() {
             ));
             continue;
         }
-        let frame = match decode_checked(&data, admitted.size) {
+        let frame = match decode_checked(&data, admitted.size, admitted.scale) {
             Ok(f) => f,
             Err(status) => {
                 failures.push(format!("{name}: decode answered {status}"));
@@ -112,7 +112,7 @@ fn the_container_rotation_is_applied_once_and_the_exif_tag_is_not_applied_again(
         let admitted = admit(&data, MAX_MEGAPIXELS).expect("admitted");
         assert_eq!(admitted.size, upright, "{name}");
         assert_eq!(admitted.frame, 1, "{name}");
-        let frame = decode_checked(&data, admitted.size).expect("decoded");
+        let frame = decode_checked(&data, admitted.size, admitted.scale).expect("decoded");
         assert_eq!((frame.width, frame.height), upright, "{name}");
     }
 }
@@ -158,7 +158,7 @@ fn a_damaged_file_fails_that_photo_with_the_decode_status() {
     }
     for (what, data) in damaged {
         let answer = admit(&data, MAX_MEGAPIXELS)
-            .and_then(|admitted| decode_checked(&data, admitted.size).map(|_| ()));
+            .and_then(|admitted| decode_checked(&data, admitted.size, admitted.scale).map(|_| ()));
         assert_eq!(answer, Err("decoder"), "{what}");
     }
 }

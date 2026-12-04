@@ -48,6 +48,13 @@ pub struct ByCause {
     pub cause: String,
 }
 
+/// Label set of a series split by the container of a photo.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByContainer {
+    /// The container the photo was in: `jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg` or `image`.
+    pub container: String,
+}
+
 /// Label set of a series split by CUDA error code.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 pub struct ByCode {
@@ -97,6 +104,10 @@ pub struct Metrics {
     pub budget_in_use: Gauge,
     /// Requests that waited for the frame budget, by outcome (`admitted` or `timeout`).
     pub budget_waits: Family<ByOutcome, Counter>,
+    /// Bytes of the host decode budget held by host-route decodes.
+    pub host_decode_in_use: Gauge,
+    /// Photos decoded reduced because they were larger than the frame cap, by container.
+    pub reduced_decodes: Family<ByContainer, Counter>,
     /// Shared-memory region registrations with the model server, by cause.
     pub registrations: Family<ByCause, Counter>,
     /// Failed model-server calls, by model, gRPC status and reason.
@@ -175,6 +186,18 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
         "op_frame_engine_budget_in_use_bytes",
         "Bytes of the decoded-frame budget held by requests.",
         m.budget_in_use.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_host_decode_bytes_in_use",
+        "Bytes of the host decode budget held by host-route decodes.",
+        m.host_decode_in_use.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_reduced_decodes",
+        "Photos decoded reduced because they were larger than the frame cap, by container.",
+        m.reduced_decodes.clone(),
     );
     register(
         registry,
@@ -267,6 +290,8 @@ impl Metrics {
             slab_waits: Gauge::default(),
             budget_in_use: Gauge::default(),
             budget_waits: Family::default(),
+            host_decode_in_use: Gauge::default(),
+            reduced_decodes: Family::default(),
             registrations: Family::default(),
             triton_errors: Family::default(),
             deadlines: Family::default(),

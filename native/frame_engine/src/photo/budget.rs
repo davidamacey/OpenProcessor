@@ -100,6 +100,93 @@ impl GpuBudget {
     }
 }
 
+/// Why the host decode budget gave no permit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostRefusal {
+    /// The photo needs more than the whole budget: it can never decode (`over_budget`).
+    NeverFits,
+    /// The bytes were not free by the deadline: a retryable overload.
+    Overload(Overload),
+}
+
+/// The host decode budget (`OP_FRAME_ENGINE_HOST_DECODE_MIB`): bytes only, on `gpu_frame`'s fair
+/// admission, so every host-route decode reserves its need before its decoder allocates and
+/// the decoders together never hold more host memory than the budget.
+pub struct HostDecodeBudget {
+    admission: Arc<Admission>,
+    in_use: Gauge,
+    wait_seconds: f64,
+}
+
+impl HostDecodeBudget {
+    /// A budget of `budget_bytes`, waiting at most `wait_seconds` (reported in the overload text);
+    /// `in_use` is the gauge it keeps current.
+    pub fn new(budget_bytes: u64, wait_seconds: f64, in_use: Gauge) -> Self {
+        Self {
+            // no bound on the count: the bytes alone decide
+            admission: Arc::new(Admission::new(u32::MAX, budget_bytes)),
+            in_use,
+            wait_seconds,
+        }
+    }
+
+    /// The whole budget, bytes.
+    pub fn total_bytes(&self) -> u64 {
+        self.admission.budget_bytes()
+    }
+
+    /// Bytes reserved now.
+    pub fn bytes_in_use(&self) -> u64 {
+        self.admission.bytes_in_use()
+    }
+
+    /// Reserves `bytes`, waiting no later than `deadline`.
+    ///
+    /// # Errors
+    ///
+    /// [`HostRefusal::NeverFits`] when `bytes` exceed the whole budget; [`HostRefusal::Overload`]
+    /// (cause `budget`, as the frame budget's) when they were not free by the deadline.
+    pub async fn admit(&self, bytes: u64, deadline: Instant) -> Result<HostPermit, HostRefusal> {
+        let at = tokio::time::Instant::from_std(deadline);
+        let permit = self
+            .admission
+            .admit(1, bytes, at)
+            .await
+            .map_err(|e| match e {
+                AdmitError::NeverFits(_) => HostRefusal::NeverFits,
+                AdmitError::Overload(_) => HostRefusal::Overload(Overload {
+                    cause: "budget".into(),
+                    detail: format!(
+                        "{bytes} bytes of host decode memory not free within {} s",
+                        format_g(self.wait_seconds)
+                    ),
+                }),
+            })?;
+        self.in_use
+            .set(i64::try_from(self.admission.bytes_in_use()).unwrap_or(i64::MAX));
+        Ok(HostPermit {
+            permit: Some(permit),
+            admission: Arc::clone(&self.admission),
+            in_use: self.in_use.clone(),
+        })
+    }
+}
+
+/// Host decode bytes held until dropped.
+pub struct HostPermit {
+    permit: Option<Permit>,
+    admission: Arc<Admission>,
+    in_use: Gauge,
+}
+
+impl Drop for HostPermit {
+    fn drop(&mut self) {
+        drop(self.permit.take());
+        self.in_use
+            .set(i64::try_from(self.admission.bytes_in_use()).unwrap_or(i64::MAX));
+    }
+}
+
 /// A worker slot and the frame's bytes, held until dropped (with the frame).
 pub struct BudgetPermit {
     permit: Option<Permit>,

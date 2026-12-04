@@ -10,13 +10,19 @@
 //! embedded colour profile is not read (the crate does not give it), so the picture is taken as
 //! sRGB.
 //!
+//! A photo that is reduced is decoded by openjp2 at `2^-r` of its size (`DecodeParameters::reduce`,
+//! "reduce the decoded image by a factor of 2^reduce", <https://docs.rs/jpeg2k/0.11.0/jpeg2k/>),
+//! `r` the largest that is not smaller than the scale and that the codestream's decomposition
+//! levels (the COD marker) allow; the caller shrinks the remainder to the exact target.
+//!
 //! The format is found by content: the JP2 signature box or the codestream's `FF 4F FF 51`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use jpeg2k::{DecodeLimits, DecodeParameters, Image, ImagePixelData};
 
-use super::Pixels;
+use super::{Pixels, need};
+use crate::scale::Scale;
 
 /// The JP2 signature box: length 12, `jP  `, `0D 0A 87 0A`.
 const SIGNATURE_BOX: [u8; 12] = [
@@ -24,8 +30,6 @@ const SIGNATURE_BOX: [u8; 12] = [
 ];
 /// A codestream starts with SOC and SIZ.
 const CODESTREAM: [u8; 4] = [0xFF, 0x4F, 0xFF, 0x51];
-/// The most memory the decoder may use for one photo (its own cap).
-const MAX_MEM_ALLOC: u64 = 4 << 30;
 
 /// Whether the file is JPEG 2000 by its signature.
 pub fn is_jp2(data: &[u8]) -> bool {
@@ -95,11 +99,65 @@ pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     Ok((w, h, 1))
 }
 
-/// The picture as 8-bit RGB.
-pub fn decode(data: &[u8]) -> Result<Pixels, String> {
+/// The decomposition levels of the codestream's COD marker (T.800, A.6.1), 0 when there is none
+/// before the first tile.
+fn levels(stream: &[u8]) -> u32 {
+    // markers after SOC: SIZ, then COD and the rest of the main header until SOT
+    let mut at = 2;
+    while let (Some(&0xFF), Some(&marker)) = (stream.get(at), stream.get(at + 1)) {
+        if marker == 0x90 {
+            break;
+        }
+        let Some(length) = stream
+            .get(at + 2..at + 4)
+            .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+        else {
+            break;
+        };
+        if marker == 0x52 {
+            // Lcod, Scod, SGcod (progression, layers, mct), then SPcod's decomposition levels
+            return stream.get(at + 9).map_or(0, |l| u32::from(*l));
+        }
+        at += 2 + length;
+    }
+    0
+}
+
+/// The reduction `r`: the largest with `2^-r` at least `scale`, within the codestream's levels.
+fn reduction(data: &[u8], scale: Scale) -> u32 {
+    let levels = codestream(data).map_or(0, levels);
+    (1..=levels)
+        .take_while(|r| u64::from(scale.denom) >= u64::from(scale.num) << r)
+        .last()
+        .unwrap_or(0)
+}
+
+/// The size openjp2 decodes to at reduction `r`: `ceil(side / 2^r)`.
+fn reduced_side(side: u32, r: u32) -> u32 {
+    u32::try_from(u64::from(side).div_ceil(1 << r)).unwrap_or(u32::MAX)
+}
+
+/// The decode path's peak beyond the RGB frame: openjp2's `i32` samples of every component and the
+/// narrower pixel buffer made of them, at the reduced size, and the RGB at that size when the
+/// frame is smaller still (the caller shrinks it).
+pub fn peak(data: &[u8], (w, h): (u32, u32), scale: Scale) -> Result<u64, String> {
+    let stream = codestream(data)?;
+    let components = stream
+        .get(40..42)
+        .map(|b| u64::from(u16::from_be_bytes([b[0], b[1]])))
+        .ok_or("truncated JPEG 2000 SIZ marker")?;
+    let r = reduction(data, scale);
+    let reduced = (reduced_side(w, r), reduced_side(h, r));
+    let rgb = if reduced == scale.size(w, h) { 0 } else { 3 };
+    Ok(need::pixels(reduced, components * (4 + 2) + rgb))
+}
+
+/// The picture as 8-bit RGB at `scale` or a little above it, the decoder allowed `memory` bytes.
+pub fn decode(data: &[u8], scale: Scale, memory: u64) -> Result<Pixels, String> {
     let params = DecodeParameters::new()
         .strict(true)
-        .limits(DecodeLimits::default().max_mem_alloc(MAX_MEM_ALLOC));
+        .reduce(reduction(data, scale))
+        .limits(DecodeLimits::default().max_mem_alloc(memory));
     let pixels = catch_unwind(AssertUnwindSafe(|| {
         Image::from_bytes_with(data, params)
             .and_then(|image| image.get_pixels(None))
@@ -180,5 +238,37 @@ mod tests {
         file.extend_from_slice(&stream);
         assert_eq!(probe(&file), Ok((30, 20, 1)));
         assert!(probe(&SIGNATURE_BOX).is_err());
+    }
+
+    /// The main header of a codestream: SOC, a SIZ of one component, and a COD with `levels`
+    /// decomposition levels.
+    fn header_with_levels(levels: u8) -> Vec<u8> {
+        let mut v = siz(1000, 800, 0, 0);
+        // Lsiz 41 covers one component: tile size, tile offset, Csiz and its three bytes
+        v.extend_from_slice(&[0; 16]);
+        v.extend_from_slice(&[0, 1, 7, 1, 1]);
+        v.extend_from_slice(&[0xFF, 0x52, 0, 12, 0, 0, 0, 1, 0, levels, 4, 4, 0, 0]);
+        v
+    }
+
+    #[test]
+    fn the_reduction_is_the_largest_power_of_two_not_below_the_scale_within_the_levels() {
+        let at = |levels, num, denom| reduction(&header_with_levels(levels), Scale { num, denom });
+        assert_eq!(at(5, 1, 1), 0);
+        assert_eq!(at(5, 7, 8), 0);
+        assert_eq!(at(5, 1, 2), 1);
+        assert_eq!(at(5, 3, 8), 1);
+        assert_eq!(at(5, 1, 4), 2);
+        assert_eq!(at(5, 1, 8), 3);
+        // a codestream of one level cannot be reduced past it
+        assert_eq!(at(1, 1, 8), 1);
+        assert_eq!(at(0, 1, 8), 0);
+    }
+
+    #[test]
+    fn a_reduced_side_rounds_up_as_openjp2_does() {
+        assert_eq!(reduced_side(1000, 3), 125);
+        assert_eq!(reduced_side(1001, 3), 126);
+        assert_eq!(reduced_side(7, 0), 7);
     }
 }

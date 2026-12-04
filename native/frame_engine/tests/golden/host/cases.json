@@ -1139,7 +1139,7 @@
   "min_megapixels": 0.0,
   "max_megapixels": 100.0,
   "route": "none",
-  "status": "huge"
+  "status": "decoder"
  },
  {
   "name": "huge_png_bomb",

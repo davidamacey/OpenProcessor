@@ -16,7 +16,7 @@
 
 use std::io::Cursor;
 
-use super::{Pixels, modes};
+use super::{Pixels, modes, need};
 
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const XMP_KEY: &[u8] = b"XML:com.adobe.xmp";
@@ -117,23 +117,49 @@ pub fn chunks(data: &[u8]) -> Result<Meta<'_>, String> {
     })
 }
 
-/// The crate's reader past the chunks before the image data, with Pillow's checksum policy.
-fn reader(data: &[u8]) -> Result<png::Reader<Cursor<&[u8]>>, String> {
+/// The crate's reader past the chunks before the image data, with Pillow's checksum policy. The
+/// allocation limit is `limit` bytes when given (the photo's reserve), else the crate's default,
+/// which holds for reads of the header alone.
+fn reader(data: &[u8], limit: Option<u64>) -> Result<png::Reader<Cursor<&[u8]>>, String> {
     let mut options = png::DecodeOptions::default();
     options.set_ignore_crc(true);
     // zlib checks the stream's Adler-32 for Pillow; the crate skips it by default
     options.set_ignore_adler32(false);
     let mut decoder = png::Decoder::new_with_options(Cursor::new(data), options);
-    // the engine's megapixel gate bounds the frame, not the crate's 64 MiB default
-    decoder.set_limits(png::Limits { bytes: usize::MAX });
+    if let Some(bytes) = limit {
+        decoder.set_limits(png::Limits {
+            bytes: usize::try_from(bytes).unwrap_or(usize::MAX),
+        });
+    }
     decoder.set_transformations(png::Transformations::EXPAND);
     decoder.read_info().map_err(|e| e.to_string())
+}
+
+/// The decode path's peak beyond the RGB frame: the crate's output buffer (after the `EXPAND`
+/// transformation) and, for 16-bit samples, the `u16` copy made of it. Depth and colour type are
+/// bytes 24 and 25 of the file (the `IHDR` payload).
+pub fn peak(data: &[u8], source: (u32, u32)) -> Result<u64, String> {
+    let (&depth, &colour) = data
+        .get(24)
+        .zip(data.get(25))
+        .ok_or("PNG with no IHDR chunk")?;
+    // palette images expand to RGB, or to RGBA with a transparency chunk
+    let channels = match colour {
+        0 => 1,
+        4 => 2,
+        2 => 3,
+        3 | 6 => 4,
+        other => return Err(format!("PNG colour type {other}")),
+    };
+    let wide = depth == 16;
+    let output = need::pixels(source, channels * if wide { 2 } else { 1 });
+    Ok(output * if wide { 2 } else { 1 })
 }
 
 /// The profile of an `RGB` or `RGBA` image (`iCCP`, read before the image data as Pillow's open
 /// reads it).
 pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    let reader = reader(data)?;
+    let reader = reader(data, None)?;
     let info = reader.info();
     Ok(
         matches!(info.color_type, png::ColorType::Rgb | png::ColorType::Rgba)
@@ -142,9 +168,9 @@ pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     )
 }
 
-/// The frame as Pillow converts it to RGB.
-pub fn decode(data: &[u8]) -> Result<Pixels, String> {
-    let mut reader = reader(data)?;
+/// The frame as Pillow converts it to RGB, the decoder allowed `memory` bytes.
+pub fn decode(data: &[u8], memory: u64) -> Result<Pixels, String> {
+    let mut reader = reader(data, Some(memory))?;
     let source = reader.info().color_type;
     let size = reader.output_buffer_size().ok_or("frame too large")?;
     let mut buf = vec![0u8; size];
