@@ -6,10 +6,13 @@
    * `describing` draws a bar where it will be, and `titleLoading` one for a title that is
    * not known yet (the h1 then reads `title` to assistive tech only), so the page below does
    * not move. A page one level below a list has `back`: one link above the title that names
-   * where it goes ("Settings", "Region profiles"), the same on every such page.
+   * where it goes ("Settings", "Region profiles"), the same on every such page. A click does what
+   * the browser's Back does when the app has a page before this one (`$lib/navigation/historyBack`),
+   * so the query, filters and scroll of the page before return; a direct visit goes to `href`.
    */
   import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
+  import { backClick } from '$lib/navigation/historyBack';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -42,6 +45,8 @@
       <a
         class="link-meta mb-1 gap-1"
         href={resolve(back.href as '/')}
+        aria-label="Back to {back.label}"
+        onclick={backClick}
         data-testid="page-back"
       >
         <Icon name="arrow-left" size={14} />{back.label}

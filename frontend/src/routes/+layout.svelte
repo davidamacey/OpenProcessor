@@ -10,6 +10,7 @@
   import '@fontsource-variable/inter';
   import '@fontsource-variable/jetbrains-mono';
   import '../app.css';
+  import { afterNavigate } from '$app/navigation';
   import { updated } from '$app/state';
   import type { Snippet } from 'svelte';
   import Toast from '$components/Toast.svelte';
@@ -17,6 +18,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { SessionInfo } from '$lib/api_account';
   import MaintenanceScreen from '$lib/components/backup/MaintenanceScreen.svelte';
+  import { noteNavigation } from '$lib/navigation/historyBack';
   import { subscribeGlobalEvents } from '$lib/sse';
   import { handleProjectEvent } from '$lib/projects/projectEvents';
 
@@ -30,6 +32,8 @@
     };
   }
   let { children, data }: Props = $props();
+
+  afterNavigate(({ from }) => noteNavigation(from));
 
   // The global `project.*` stream keeps the switcher's list fresh: any
   // project event (created, archived, deleted, paused, ...) re-reads the
