@@ -209,7 +209,8 @@ Every flag also has an environment variable (the flag wins).
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
 | `--vlm-model-id ID` | `OP_VLM_CATALOG_ID` | choose a VLM catalog entry explicitly |
 | `--bind ADDR` | `OP_BIND_ADDRESS` | publish address for the API and backend ports (default `127.0.0.1`); see [Network access](#network-access) |
-| `--local-only` | | keep Cropwright on `127.0.0.1` too |
+| `--local-only` | | keep Cropwright on `127.0.0.1` too; also switches an existing LAN install back |
+| `--lan` | | publish Cropwright on every interface; switches an existing `--local-only` install to the LAN (a plain re-run keeps what is installed) |
 | `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |

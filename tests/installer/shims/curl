@@ -46,7 +46,7 @@ case "$url" in
   \"sha\": \"${SHIM_BRANCH_SHA:-}\"
 }" ;;
     https://huggingface.co/api/models/*) code="$(cat "${state}/hf_code" 2>/dev/null || echo 200)"; body="{}" ;;
-    http://127.0.0.1:*|http://0.0.0.0:*)
+    http://127.0.0.1:*|http://0.0.0.0:*|http://192.0.2.20:*)
         if [[ -e "${state}/health_down" ]]; then
             # real curl still prints 000 for -w http_code when the connection is refused
             [[ -n "$wfmt" ]] && printf '%s' "${wfmt//%\{http_code\}/000}"
