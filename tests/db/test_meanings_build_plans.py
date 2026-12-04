@@ -22,6 +22,7 @@ from _app_plan import app_explain
 from _plan_seed import analyse
 from _storage_seed import analyser
 
+from scripts.bench import _eval_keep_out as keep_out_eval
 from src.db import vector_ddl
 from src.db.repos import (
     event_judge_work as judging,
@@ -399,3 +400,32 @@ def test_the_text_read_guard_returns_only_photos_whose_text_reader_row_is_done(p
         )
     rows = conn.execute(_psycopg(reads._GUARD_TEXT_READ), {**params, 'keys': photos}).fetchall()
     assert [r[0] for r in rows] == [photos[0]]
+
+
+def test_the_keep_out_union_row_reads_a_batch_of_photos_by_index_as_the_app_role(planner) -> None:
+    """``keep_out_union`` (lane L-MF) reads 5,000 photos of the judged truth per statement: the photos by
+    their project and image id, ``photo_state`` by its key, the membership, keep-out and ledger tables by
+    their keys. It answers every photo asked for, with the keep-out the created-output rule gives."""
+    conn, params, _table = planner
+    ids = [
+        r[0].hex
+        for r in conn.execute(
+            'SELECT image_id FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+            (params['project'], keep_out_eval.BATCH),
+        )
+    ]
+    given = {'project': str(params['project']), 'ids': ids}
+    plan = explain(conn, keep_out_eval.STATEMENT, given)
+    assert 'uq_photos_image_id' in plan, plan
+    for large in (
+        'photos',
+        'photo_state',
+        'membership_state',
+        'meaning_keep_out',
+        'analysis_ledger',
+    ):
+        assert f'Seq Scan on {large}' not in plan, plan
+    rows = conn.execute(keep_out_eval.STATEMENT, given).fetchall()
+    assert len(rows) == len(ids)
+    assert all(analysed for _, analysed, _ in rows)
+    assert {kept for _, _, kept in rows} == {True, False}
