@@ -31,7 +31,13 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.framing import animals_clipped, frame_cut, frame_to_aspect, grow_face
+from src.domain.framing import (
+    ASPECT_TOLERANCE,
+    animals_clipped,
+    frame_cut,
+    frame_to_aspect,
+    grow_face,
+)
 from src.domain.memory_scoring import UNMEASURED
 from src.domain.memory_timeline import FULL_FRAME
 from src.domain.print_geometry import (
@@ -414,6 +420,15 @@ def _whole(photo: BookPhoto, frame: PageFrame, box: Box, *, by_fit: bool) -> Pla
     return Placed(inner, FULL_FRAME, 'whole', empty + penalty)
 
 
+def is_letterboxed(photo_aspect: float, placed: Placed) -> bool:
+    """Whether a photo shown whole leaves white bands in its slot: the slot's aspect is not within
+    ``ASPECT_TOLERANCE`` (the framing rule's own tolerance for "the aspect of the preset") of the photo's."""
+    if placed.fit != 'whole':
+        return False
+    slot_aspect = (placed.box[2] - placed.box[0]) / (placed.box[3] - placed.box[1])
+    return abs(photo_aspect - slot_aspect) > ASPECT_TOLERANCE * slot_aspect
+
+
 def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Placed:
     """The crop of ``photo`` for ``slot`` (``frame_to_aspect`` on the slot's aspect, faces kept in the
     safe part), or the whole photo inside the safe part of the slot when no crop of that shape holds
@@ -541,7 +556,20 @@ class BookPlanner:
             self._cost[key] = waste + quality + PAGE_COST
         return self._cost[key]
 
-    def solve(self, target: int | None) -> tuple[float, list[tuple[int, Template]]] | None:
+    def letterboxes(self, i: int, template: Template) -> bool:
+        """Whether a page of ``template`` from photo ``i`` shares its page between photos and shows one of
+        them whole in a slot of another shape (``is_letterboxed``). A page of one photo is a matte, not a
+        gap beside a filled photo, so it never does."""
+        return template.n_photos > 1 and any(
+            is_letterboxed(self.photos[i + j].subject.aspect, self.placed(i, template, j))
+            for j in range(template.n_photos)
+        )
+
+    def solve(
+        self, target: int | None, *, strict: bool = False
+    ) -> tuple[float, list[tuple[int, Template]]] | None:
+        """The cheapest page sequence of ``target`` pages (any count when ``None``); ``strict`` leaves out
+        the pages that ``letterboxes``. ``None`` when no sequence is left."""
         n = len(self.photos)
         states: list[dict[int, list[_Entry]]] = [{} for _ in range(n + 1)]
         states[0][0] = [(0.0, None, None)]
@@ -555,6 +583,8 @@ class BookPlanner:
                     ):
                         continue
                     for t in templates:
+                        if strict and self.letterboxes(i, t):
+                            continue
                         base = self.page_cost(i, t)
                         best: _Entry | None = None
                         for idx, e in enumerate(entries):
@@ -591,7 +621,10 @@ class BookPlanner:
     def plan(self, fixed_pages: int, profile: Profile) -> tuple[float, list[tuple[int, Template]]]:
         """The cheapest page sequence whose count plus ``fixed_pages`` (cover, title, chapter and back
         pages) is inside the profile's range and step: the free optimum when it is, else the cheapest
-        sequence with the nearest valid count. Raises ``PrintLayoutError`` when no count is valid."""
+        sequence with the nearest valid count. No page may show a photo whole in a slot of another shape
+        beside other photos (``letterboxes``): such a photo goes where its shape fits or on a page of its
+        own; only when no sequence of the count is left without one is the rule dropped (the fallback).
+        Raises ``PrintLayoutError`` when no count is valid."""
         n = len(self.photos)
         low = self.min_from[0]
         valid = [k for k in range(low, n + 1) if profile.page_count_ok(fixed_pages + k)]
@@ -603,19 +636,23 @@ class BookPlanner:
                     too_few_photos(n, top, profile.min_pages, profile.page_step),
                 )
             raise PrintLayoutError('print_too_many_photos', too_many_photos(n, profile.max_pages))
-        free = self.solve(None)
-        if free is None:
-            msg = 'the programme found no page sequence'
-            raise PrintLayoutError('print_too_few_photos', msg)
-        free_pages = len(free[1])
-        if free_pages in valid:
+        for strict in (True, False):
+            found = self._valid_sequence(valid, strict=strict)
+            if found is not None:
+                return found
+        msg = 'the programme found no page sequence'
+        raise PrintLayoutError('print_too_few_photos', msg)
+
+    def _valid_sequence(
+        self, valid: Sequence[int], *, strict: bool
+    ) -> tuple[float, list[tuple[int, Template]]] | None:
+        """The free optimum when its page count is one of ``valid``, else the cheapest sequence with the
+        nearest valid count; ``None`` when ``solve`` finds none."""
+        free = self.solve(None, strict=strict)
+        if free is None or len(free[1]) in valid:
             return free
-        goal = min(valid, key=lambda k: (abs(k - free_pages), k))
-        fixed = self.solve(goal)
-        if fixed is None:
-            msg = 'the programme found no page sequence'
-            raise PrintLayoutError('print_too_few_photos', msg)
-        return fixed
+        goal = min(valid, key=lambda k: (abs(k - len(free[1])), k))
+        return self.solve(goal, strict=strict)
 
 
 def book_fixed_pages(profile: Profile, n_chapters: int) -> int:
