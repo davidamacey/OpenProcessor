@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0044_place_aliases'
+HEAD = '0045_photo_source_version'
 
 
 def test_there_is_exactly_one_head() -> None:

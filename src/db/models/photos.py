@@ -93,6 +93,10 @@ class Photo(Base):
     media_kind: Mapped[str] = mapped_column(server_default='photo')
     """``video`` for a video registered as a library item; its stream facts are in ``library_videos`` by
     ``photo_key``. Written once at registration; ``photo_state.media_kind`` is folded from it."""
+    source_version: Mapped[str | None]
+    """``<mtime_ns>:<size>`` of the folder file the current content came from (the version the Rust front hashed);
+    ``NULL``: unknown (stored before revision 0045, or no folder file). Written by ingest and by the
+    ``source_backfill`` job's ``source_version`` step, never by a client."""
 
 
 Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
