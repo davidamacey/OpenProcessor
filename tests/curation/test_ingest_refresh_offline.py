@@ -576,3 +576,44 @@ async def test_the_items_an_edited_photo_keeps_go_back_to_the_region_stage_with_
     assert seeded[1] == [item_key], (
         'the edit: the item attach kept is read again by the region stage'
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('cropped', [False, True], ids=['colour_edit', 'crop'])
+async def test_a_refresh_deletes_the_box_vectors_of_the_items_a_claim_holds_that_the_run_did_not_find(
+    tmp_path: Path,
+    photo_front: PhotoFront,
+    record_rows: Record,
+    monkeypatch: pytest.MonkeyPatch,
+    cropped: bool,
+) -> None:
+    from src.services.curation import ingest_refresh
+
+    box_space = SimpleNamespace(
+        id=uuid.uuid5(uuid.NAMESPACE_OID, 'box_space'),
+        space_key='box_space',
+        target=Target.BOX,
+        role=Role.OPTIONAL,
+    )
+    record_rows.spaces.append(box_space)
+    deleted: list[tuple[list[str], list[int]]] = []
+
+    async def drop(_session: Any, _lock: int, spaces: Any, item_keys: Any) -> int:
+        deleted.append(([s.space_key for s in spaces], sorted(item_keys)))
+        return 0
+
+    monkeypatch.setattr(ingest_refresh, 'delete_box_vectors_of_items', drop)
+    svc, _engine = _service(tmp_path, A, B, sized={B: (32, 48)} if cropped else None)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    photo_key = record_rows.photo_keys[first.image_id]
+    found = [key for key, photo in record_rows.items.values() if photo == photo_key]
+    held = max(found) + 100  # an item only a person's claim keeps: the run finds no object for it
+    record_rows.items['held'] = (held, photo_key)
+
+    await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+
+    [(spaces, item_keys)] = deleted
+    assert spaces == ['box_space']
+    assert held in item_keys
+    if not cropped:
+        assert item_keys == [held], 'the items the run found are read again by the region stage'

@@ -337,6 +337,30 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
     assert 'pk_item_state' in plans[-1], plans[-1]
 
 
+def test_clearing_the_box_vectors_of_items_finds_the_boxes_by_item_and_the_vectors_by_key(
+    pg: PgDatabase, search_world: World
+) -> None:
+    """The refresh of an edited photo deletes the box vectors of the items a claim holds
+    (``ingest_refresh.clear_held_box_vectors``)."""
+    table = search_world.box_space.vector_table
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        plan = '\n'.join(
+            r[0]
+            for r in app_explain(
+                conn,
+                'EXPLAIN '
+                + vectors.delete_box_vectors_of_items_sql(table).replace(
+                    'CAST(:items AS bigint[])', '%s'
+                ),
+                ([3, 4, 5],),
+            )
+        )
+    assert 'uq_region_boxes_item_box' in plan, plan
+    assert f'{_bare(table)}_pkey' in plan, plan
+    assert f'Seq Scan on {_bare(table)}' not in plan, plan
+    assert 'Seq Scan on region_boxes' not in plan, plan
+
+
 # --- what the re-index job reads from the record (``src/db/repos/reindex_reads.py``) ---------------
 # ``limit`` 1 is ``switch.has_missing``, which the ``op.periodic.embedding_backfill`` tick asks of each non-primary
 # space: the same statement, so it holds the same plan (a key-ordered walk that probes the vector key and stops at the

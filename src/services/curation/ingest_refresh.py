@@ -45,7 +45,13 @@ from src.db.repos.photo_refresh import (
     reread_for_refresh,
     update_photo_contents,
 )
-from src.db.repos.vectors import VectorRow, delete_vectors, record_gaps, replace_vectors
+from src.db.repos.vectors import (
+    VectorRow,
+    delete_box_vectors_of_items,
+    delete_vectors,
+    record_gaps,
+    replace_vectors,
+)
 from src.domain import derived_keys
 from src.domain.embedding_spaces import Target
 from src.domain.photo_refresh import (
@@ -195,8 +201,9 @@ async def clear_frame_vectors(
     session: AsyncSession, project: uuid.UUID, lock_key: int, photo_keys: Sequence[int]
 ) -> None:
     """Delete the photos' vectors and the reasons they had none in every live frame space: the old pixels made them.
-    The primary space is written again by the group; the others fill again from their ledger kind, which a refresh
-    clears."""
+    The primary space is written again by the group. A space that is not primary is not written by ingest: its
+    vector is absent now, and the beat's backfill (``op.periodic.embedding_backfill``) embeds it again from the new
+    pixels."""
     spaces = await list_spaces(session, project, target=Target.FRAME, live_only=True)
     await delete_vectors(session, lock_key, spaces, photo_keys)
     await forget_gaps(session, [s.id for s in spaces], photo_keys)
@@ -278,6 +285,21 @@ async def redo_kept(
     await replace_vectors(session, project, lock_key, space, fresh)
     await delete_vectors(session, lock_key, [space], stale)
     await record_gaps(session, project, space.id, [(k, kept[k][1]) for k in stale])
+
+
+async def clear_held_box_vectors(
+    session: AsyncSession, project: uuid.UUID, lock_key: int, item_keys: Sequence[int]
+) -> None:
+    """Delete the box vectors of the items a refreshed photo keeps only because a person's claim holds them, which
+    the run did not find again. Their box is as it was (a person's, or the machine's until the next region pass), so
+    their token does not move, but the pixels under it did (a crop, a rotation or a colour edit alike): the vector
+    stands for the old pixels and region "more like this" and box clustering would read it. With no vector the
+    box is absent from the space, which the backfill reads (``op.periodic.embedding_backfill``) and embeds again
+    from the new pixels."""
+    if not item_keys:
+        return
+    spaces = await list_spaces(session, project, target=Target.BOX, live_only=True)
+    await delete_box_vectors_of_items(session, lock_key, spaces, item_keys)
 
 
 @dataclass(frozen=True)
