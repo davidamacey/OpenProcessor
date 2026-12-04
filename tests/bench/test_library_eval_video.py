@@ -1221,3 +1221,10 @@ def test_help_lists_the_last_four_rows_of_this_step(capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     for row in ('playback', 'motion', 'trim', 'storage', '--store-root'):
         assert row in out
+
+
+def test_every_row_parses_without_the_engine_options() -> None:
+    """A row run names no engine option; the context reads ``compose_project`` from the parser all the same."""
+    ns = ev.build_parser().parse_args(['--row', 'ingest', '--compose-project', 'op-x'])
+    assert ns.compose_project == 'op-x'
+    assert ev.build_parser().parse_args(['--row', 'ingest']).compose_project is None

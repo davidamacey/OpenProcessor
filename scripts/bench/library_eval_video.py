@@ -236,6 +236,10 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help='transcript row: OpenTranscribe is stopped; check not_connected only',
     )
+    ap.add_argument(
+        '--compose-project',
+        help='engine row: the compose project under test, to tell its engine processes from foreign ones',
+    )
     ap.add_argument('--store-root', type=Path, help='the store folder the storage row walks')
     ap.add_argument(
         '--truth', type=Path, help='the truth folder of set V (DV14: <data root>/truth)'
