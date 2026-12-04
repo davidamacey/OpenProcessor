@@ -1,0 +1,3 @@
+# Lane c11-kit8 (chapter 11): the corruption row follows the product's rotating check share, not one run.
+tests/scripts/test_backup_eval.py::test_a_flipped_byte_fails_the_read_and_leaves_the_run_unverified_and_is_repaired	gone: replaced by test_damage_in_the_next_share_fails_the_first_check_run_and_is_repaired and the several-shares-ahead and last-share tests
+tests/scripts/test_backup_eval.py::test_corruption_bars_fail_when_the_read_misses_it_or_the_run_is_verified	gone: split into test_corruption_bars_fail_when_restic_does_not_see_the_flip and the never-fails, fails-on-clean-share and passes-damaged-share tests

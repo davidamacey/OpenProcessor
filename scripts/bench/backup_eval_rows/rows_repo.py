@@ -67,9 +67,47 @@ def flip_pack_byte(ctx: Ctx, spec: TargetSpec) -> str:
     return out.stdout.strip()
 
 
+def check_run(ctx: Ctx, tid: str) -> dict[str, Any]:
+    """One verify of mode ``check``, finished; the verify result of the run it wrote."""
+    cx.finish_job(
+        ctx,
+        ctx.api.post(
+            cx.path(wire.TARGET_VERIFY, target_id=tid), {wire.VERIFY_MODE: wire.MODE_CHECK}
+        ),
+    )
+    run = cx.newest_run(ctx, tid)
+    verify = dict(run.get(wire.RUN_VERIFY) or {})
+    return {**verify, wire.VERIFY_PASSED: cx.verify_passed(run)}
+
+
+def split_share(share: str | None) -> tuple[int, int]:
+    """``(n, t)`` of a served ``read_subset`` "n/t"; a check run that serves none cannot be judged."""
+    match = re.fullmatch(r'(\d+)/(\d+)', share or '')
+    if match is None:
+        raise StackError(f'the check run served no read_subset "n/t": {share!r}')
+    return int(match[1]), int(match[2])
+
+
+def damaged_shares(ctx: Ctx, spec: TargetSpec, groups: int) -> list[int]:
+    """The shares ``n`` of ``groups`` whose ``restic check --read-data-subset=n/groups`` fails."""
+    return [
+        n
+        for n in range(1, groups + 1)
+        if ctx.stack.restic(
+            spec, 'check', f'--read-data-subset={n}/{groups}', check=False
+        ).returncode
+    ]
+
+
 def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
-    """Flip a byte in a pack file: ``check --read-data`` fails and the product's data check (verify mode ``check``,
-    not the restore test, which never reads the pack) leaves the new run not verified; flip it back."""
+    """Flip a byte in a pack file: ``check --read-data`` fails and, within one rotation, the product's data check
+    (verify mode ``check``, not the restore test, which never reads the pack) leaves a run not verified.
+
+    The product reads one rotating share ``n/t`` of the repository per check run (restic's ``--read-data-subset``,
+    https://restic.readthedocs.io/en/stable/045_working_with_repos.html#checking-integrity-and-consistency), so the
+    first run alone need not meet the pack. The first check run is made right after the flip: its ``read_subset``
+    gives ``t``; restic then names the damaged shares itself; check runs follow one at a time, at most ``t`` in all,
+    up to the first one not verified. The byte is flipped back at the end."""
     if not ctx.selected:
         refuse('the corruption row needs --target')
     bars = bars_for('corruption')
@@ -80,13 +118,11 @@ def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
     pack = flip_pack_byte(ctx, spec)
     try:
         damaged = ctx.stack.restic(spec, 'check', '--read-data', check=False)
-        cx.finish_job(
-            ctx,
-            ctx.api.post(
-                cx.path(wire.TARGET_VERIFY, target_id=tid), {wire.VERIFY_MODE: wire.MODE_CHECK}
-            ),
-        )
-        verified = cx.verify_passed(cx.newest_run(ctx, tid))
+        runs = [check_run(ctx, tid)]
+        groups = split_share(runs[0].get(wire.VERIFY_READ_SUBSET))[1]
+        bad_shares = damaged_shares(ctx, spec, groups)
+        while runs[-1][wire.VERIFY_PASSED] and len(runs) < groups:
+            runs.append(check_run(ctx, tid))
     finally:
         ctx.stack.exec(
             wire.WORKER_SERVICE,
@@ -97,9 +133,21 @@ def row_corruption(ctx: Ctx) -> list[dict[str, Any]]:
             str(FLIP_OFFSET),
         )
     repaired = ctx.stack.restic(spec, 'check', '--read-data', check=False)
+    last = runs[-1]
+    failed = not last[wire.VERIFY_PASSED]
+    earlier = runs[:-1] if failed else runs
+    served = [split_share(r.get(wire.VERIFY_READ_SUBSET)) for r in runs]
+    detail = {
+        'check_runs': len(runs),
+        'damaged_shares': bad_shares,
+        'shares_read': [f'{n}/{t}' for n, t in served],
+    }
     return [
-        score(bars, 'corruption_check_read_data_failed', int(damaged.returncode != 0), 1, pack=pack.rsplit('/', 1)[-1]),
-        score(bars, 'corruption_run_verified_after_flip', int(verified), 1),
+        score(bars, 'corruption_check_read_data_failed', int(damaged.returncode != 0), 1, pack=pack.rsplit('/', 1)[-1], **detail),
+        score(bars, 'corruption_run_verified_after_flip', int(not failed), 1, **detail),
+        score(bars, 'corruption_failed_run_code_is_verify_mismatch', int(failed and last.get(wire.VERIFY_ERROR_CODE) == wire.VERIFY_MISMATCH), 1),
+        score(bars, 'corruption_failed_share_is_damaged', int(failed and served[-1][1] == groups and served[-1][0] in bad_shares), 1),
+        score(bars, 'corruption_earlier_runs_read_clean_shares', int(all(r[wire.VERIFY_PASSED] and n not in bad_shares for r, (n, _) in zip(earlier, served, strict=False))), 1),
         score(bars, 'corruption_check_failed_after_repair', int(repaired.returncode != 0), 1),
     ]  # fmt: skip
 

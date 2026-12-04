@@ -565,7 +565,14 @@ class Repo(Rollback):
     def __init__(self) -> None:
         super().__init__()
         self.flipped = False
-        self.check_when_flipped = 1
+        self.check_when_flipped = 1  # restic's exit code on a damaged share (0: restic is blind)
+        self.check_groups = 4  # the target's t: the product reads one share n/t per check run
+        self.next_group = 1
+        self.damaged_shares: set[int] = {1}  # shares n of t that hold the flipped pack
+        self.product_fails_on: set[int] | None = (
+            None  # shares the product reports damaged (None: the damaged ones)
+        )
+        self.share_served = ''
         self.verify_passed = False  # the newest run is a verify run whose own result this is
         self.verify_bodies: list[dict[str, Any]] = []
         self.run_error: dict[str, str] = {}
@@ -587,7 +594,12 @@ class Repo(Rollback):
             self.flipped = not self.flipped
             return stk.Result(0, '/repo/data/00/pack1\n')
         if 'check' in rest:
-            return stk.Result(self.check_when_flipped if self.flipped else 0)
+            subset = next((a for a in rest if a.startswith('--read-data-subset=')), None)
+            if subset is None:
+                hit = bool(self.damaged_shares)
+            else:
+                hit = int(subset.split('=')[1].split('/')[0]) in self.damaged_shares
+            return stk.Result(self.check_when_flipped if self.flipped and hit else 0)
         if rest[-3:-1] == ['test', '-d'] or 'test' in rest:
             return stk.Result(0 if '-d' in rest or ('-e' in rest and self.config_exists) else 1)
         if 'sh' in rest and 'pg_restore' in ' '.join(rest):
@@ -603,6 +615,9 @@ class Repo(Rollback):
 
     def start_verify(self, body: dict[str, Any], target_id: str) -> dict[str, str]:
         self.verify_bodies.append(body)
+        if body.get('mode') == 'check':
+            self.share_served = f'{self.next_group}/{self.check_groups}'
+            self.next_group = self.next_group % self.check_groups + 1
         return {wire.JOB_ID: 'job1'}
 
     def overview(self) -> dict[str, Any]:
@@ -650,8 +665,16 @@ class Repo(Rollback):
         asked = self.verify_bodies[-1].get('mode', 'restore') if self.verify_bodies else 'restore'
         # A restore test restores from the dump and never reads the damaged pack; only a data check sees it.
         passed = self.verify_passed or (self.flipped and asked == 'restore')
+        verify: dict[str, Any] = {'passed': passed}
+        if asked == 'check':
+            n = int(self.share_served.split('/')[0])
+            fails = self.damaged_shares if self.product_fails_on is None else self.product_fails_on
+            passed = self.verify_passed or not (self.flipped and n in fails)
+            verify = {'passed': passed, 'read_subset': self.share_served}
+            if not passed:
+                verify['error_code'] = 'verify_mismatch'
         return {
-            'run_id': REPO_RUN_ID, 'kind': 'verify', 'verified_at': None, 'verify': {'passed': passed},
+            'run_id': REPO_RUN_ID, 'kind': 'verify', 'verified_at': None, 'verify': verify,
             'error_code': self.run_error.get(target_id),
             **self.run_extra,
         }  # fmt: skip

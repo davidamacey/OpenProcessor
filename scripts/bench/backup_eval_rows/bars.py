@@ -92,10 +92,15 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
     ),
     # a rule triggered by ingested photos acts on the restored photos within one tick
     'xid': (all_of('xid_rule_acted_within_tick', 1), ran('xid')),
-    # a flipped byte in a pack file fails check --read-data and the run stays "not verified"
+    # a flipped byte in a pack file fails check --read-data; the product's check reads one rotating share per run, so
+    # within one rotation a run is "not verified" with verify_mismatch, on a share restic itself finds damaged, and
+    # every run before it read a share restic finds clean and passed
     'corruption': (
         all_of('corruption_check_read_data_failed', 1),
         zero('corruption_run_verified_after_flip', 1),
+        all_of('corruption_failed_run_code_is_verify_mismatch', 1),
+        all_of('corruption_failed_share_is_damaged', 1),
+        all_of('corruption_earlier_runs_read_clean_shares', 1),
         zero('corruption_check_failed_after_repair', 1),
         ran('corruption'),
     ),
