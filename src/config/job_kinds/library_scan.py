@@ -10,7 +10,7 @@ KINDS: tuple[JobKind, ...] = (
     JobKind(
         name='library_metadata_scan',
         task_name='op.library_scan.metadata',
-        queue=TaskQueues.LIBRARY,
+        queue=TaskQueues.LIBRARY_SCAN,
         project_scope='project',
         soft_limit_s=30 * 60,
         hard_limit_s=35 * 60,

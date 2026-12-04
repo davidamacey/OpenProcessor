@@ -20,7 +20,7 @@ KINDS: tuple[JobKind, ...] = (
     JobKind(
         name='library_health',
         task_name='op.library_health.run',
-        queue=TaskQueues.LIBRARY,
+        queue=TaskQueues.LIBRARY_SCAN,
         project_scope='project',
         soft_limit_s=11 * HOUR,
         hard_limit_s=11 * HOUR + 900,
