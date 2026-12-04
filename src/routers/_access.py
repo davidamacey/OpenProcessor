@@ -178,6 +178,8 @@ _SHARE_OWNER = {
     **_routes('member', 'POST', f'{_ALBUM_SHARE}/grants'),
     **_routes('member', 'PATCH', f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
     **_routes('member', 'DELETE', _ALBUM_SHARE, f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
+    # the owner's moderation of the album's activity (lane L-AC's rule, the owner's own route)
+    **_routes('member', 'DELETE', f'{_ALBUM_SHARE}/activity/{{activity_id}}'),
 }
 
 # chapter 15's other owner routes, one line each so the share tables name every route of section 11:

@@ -448,7 +448,7 @@ People an album is shared with talk about it: `POST /curation/shared/albums/{sha
 
 `GET /curation/shared/albums/{share_id}/activity?after=` lists what happened, newest first, 50 lines a page (`next_after` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
 
-`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. A photo that is erased takes its comments and likes with it.
+`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. The owner moderates from their own side with `DELETE /curation/projects/{project}/library/albums/{album_id}/share/activity/{activity_id}` (204, 404 for a line that is not there). A photo that is erased takes its comments and likes with it.
 
 ## Settings and the config store
 

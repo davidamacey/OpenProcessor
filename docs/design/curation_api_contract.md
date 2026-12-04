@@ -3647,6 +3647,7 @@ Share JSON answers `Cache-Control: no-store`. The least role of each route is `R
 | `POST {L}/albums/{album_id}/share/grants` (`GrantCreate`) | `AlbumShare`; a grantee who has a grant gets the new role; 422 `share_self`, `share_unknown_user` (also a group that is not the owner's), `validation_failed` (500 grants) |
 | `PATCH {L}/albums/{album_id}/share/grants/{grant_id}` (`GrantEdit`), `DELETE ...` | `AlbumShare`; 404 `not_found` |
 | `DELETE {L}/albums/{album_id}/share` | 204, also when the album is not shared; grants, links, activity and contributions go with the share |
+| `DELETE {L}/albums/{album_id}/share/activity/{activity_id}` | 204; the library's owner takes any comment or like out of the album's share; 404 for a line, album or share that is not there |
 | `GET /curation/shared` | `SharedWithMe`: the albums shared with the person, directly or by group, each read in its own library |
 | `GET /curation/shared/albums/{share_id}`, `.../photos?cursor=&limit=`, `.../photos/{image_id}`, `/thumbnail?size=256\|512`, `/preview`, `/full`, `/download` | `SharedAlbum`, `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |
 | `PATCH /curation/shared/albums/{share_id}` (`SharedAlbumEdit`; editor) | `SharedAlbum`; 409 `revision_conflict` |

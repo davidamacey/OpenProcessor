@@ -19,7 +19,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import share_activity as repo
+from src.db.repos import album_shares, share_activity as repo
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.share_words import (
@@ -34,6 +34,7 @@ from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.sharing import MAX_COMMENT
 from src.schemas.curation.sharing_reads import AddedBy, ShareActivity, ShareActivityItem
 from src.services.curation.list_cursor import cursor_for_row, decode_cursor_state
+from src.services.library import albums as library_albums
 from src.services.rejections import rejection
 from src.services.sharing import credentials, views
 from src.services.sharing.email.outbox import enqueue
@@ -221,25 +222,54 @@ async def post_like(
     return item, created
 
 
+async def _delete_line(
+    session: AsyncSession, project: uuid.UUID, share_key: int, *, person: int, activity_id: str
+) -> None:
+    """The one rule of deleting a line: the author's own, or any when ``person`` owns the library. Anyone else,
+    an unknown line and a malformed id get the one 404."""
+    try:
+        wanted = to_uuid(activity_id)
+    except WireIdError:
+        raise not_found('malformed_activity_id') from None
+    owner = await owner_key_of(session, project)
+    if not await repo.delete_activity(session, share_key, wanted, person, owner=owner == person):
+        raise not_found('activity_not_deletable')
+
+
 async def delete_activity(scope: ShareScope, *, person: int, activity_id: str) -> None:
-    """Delete a comment or a like: the author's own, or any one when the person owns the library. Anyone else,
-    an unknown line and a malformed id all get the one 404.
+    """Delete a comment or a like of the share a recipient is bound to (the recipient's route).
 
     Raises:
         RequestRejectedError: the one 404.
     """
     source = _album(scope)
-    try:
-        wanted = to_uuid(activity_id)
-    except WireIdError:
-        raise not_found('malformed_activity_id') from None
     async with _write(scope) as session:
-        owner = await owner_key_of(session, scope.project_id)
-        gone = await repo.delete_activity(
-            session, source.share_key, wanted, person, owner=owner == person
+        await _delete_line(
+            session, scope.project_id, source.share_key, person=person, activity_id=activity_id
         )
-    if not gone:
-        raise not_found('activity_not_deletable')
+
+
+async def delete_as_owner(
+    project: uuid.UUID, album_id: str, *, person: int | None, activity_id: str
+) -> None:
+    """``DELETE {L}/albums/{album_id}/share/activity/{activity_id}``: the library's owner takes any line out of
+    their album's share (moderation). The owner holds no grant, so this runs outside the recipient's guard; the
+    rule is :func:`_delete_line`'s, so a person who is not the owner gets the one 404.
+
+    Raises:
+        RequestRejectedError: 404 for an unknown album, an album that is not shared, an unknown or malformed
+            line, a person who is not the owner, or a caller that is no person.
+    """
+    if person is None:
+        raise not_found('not_a_person')
+    async with async_session_factory()() as session, project_tx(session, project):
+        album = await library_albums.album_row(session, project, album_id)
+        share = await album_shares.share_of_album(session, project, album.entity_key)
+        if share is None:
+            raise not_found('album_not_shared')
+        await _delete_line(
+            session, project, share.share_key, person=person, activity_id=activity_id
+        )
 
 
 # --- the list ---------------------------------------------------------------------------------------------

@@ -143,6 +143,7 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('PATCH', _A + '/grants/{grant_id}', 'member', 'owner', 'album'),
     _r('DELETE', _A + '/grants/{grant_id}', 'member', 'owner', 'album', destructive=True),
     _r('DELETE', _A, 'member', 'owner', 'album', destructive=True),
+    _r('DELETE', _A + '/activity/{activity_id}', 'member', 'owner', 'album', destructive=True),
     _r('POST', _LK, 'member', 'owner', 'album'),
     _r('GET', _LK, 'member', 'owner', 'none'),
     _r('PATCH', _LK + '/{link_id}', 'member', 'owner', 'link'),

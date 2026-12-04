@@ -107185,6 +107185,60 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/albums/{album_id}/share/activity/{activity_id}": {
+      "delete": {
+        "description": "Take any comment or like out of the album's share (the owner moderates; a recipient deletes their own\nthrough `DELETE /curation/shared/albums/{share_id}/activity/{activity_id}`). 404 for a line that is not there.",
+        "operationId": "delete_album_activity_curation_projects__project__library_albums__album_id__share_activity__activity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Album Activity",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/albums/{album_id}/share/grants": {
       "post": {
         "description": "Share the album with a person or a group as viewer, contributor or editor. Someone who has a grant\nalready gets the new role. 422 `share_self`, `share_unknown_user`.",

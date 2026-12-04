@@ -36,7 +36,7 @@ from src.schemas.curation.sharing import (
     ShareOptout,
 )
 from src.services.library.scope import require_library
-from src.services.sharing import albums, links, partners, people
+from src.services.sharing import activity, albums, links, partners, people
 
 
 router = APIRouter(prefix='/library', tags=['Sharing'], dependencies=[Depends(require_library)])
@@ -96,6 +96,20 @@ async def delete_album_grant(album_id: str, grant_id: uuid.UUID, request: Reques
 async def delete_album_share(album_id: str, request: Request) -> Response:
     """Stop sharing the album: its grants, links, activity and who-added-what go with the share."""
     await albums.stop_sharing(current_project_id(), album_id, request_context(request))
+    return Response(status_code=204)
+
+
+@router.delete(
+    '/albums/{album_id}/share/activity/{activity_id}', status_code=204, dependencies=OWNER_ONLY
+)
+async def delete_album_activity(
+    album_id: str, activity_id: str, principal: PrincipalDep
+) -> Response:
+    """Take any comment or like out of the album's share (the owner moderates; a recipient deletes their own
+    through `DELETE /curation/shared/albums/{share_id}/activity/{activity_id}`). 404 for a line that is not there."""
+    await activity.delete_as_owner(
+        current_project_id(), album_id, person=principal.user_key, activity_id=activity_id
+    )
     return Response(status_code=204)
 
 
