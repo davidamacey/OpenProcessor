@@ -79,13 +79,35 @@ def test_the_search_carries_the_served_filter_and_the_words_left_over(stub, page
     assert 'taken_from=2019-01-01' in last and 'taken_to=2019-12-31' in last
 
 
+def test_an_offered_chip_is_ranked_not_filtered_until_it_is_tapped(stub, page, app_url):
+    _, seen = _open(stub, page, app_url, '?q=cats+in+Italy')
+    offered = page.get_by_role('button', name='Only photos with Cat — tap to filter')
+    expect(offered).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(_chips(page).nth(0)).to_have_attribute('data-applied', 'false')
+    expect(_chips(page).nth(1)).to_have_attribute('data-applied', 'true')
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    # the search carries the sentence's words and the applied place, and no class filter
+    last = [u for u in seen['requests'] if '/library/search?' in u][-1]
+    assert 'q=cats&' in last + '&' and 'place=country%3AIT' in last and 'class=cat' not in last
+    offered.click()
+    expect(page).to_have_url(re.compile(r'apply=class%3Acat'))
+    assert seen['understand'][-1]['apply'] == ['class:cat']
+    expect(_chips(page).nth(0)).to_have_attribute('data-applied', 'true', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('button', name=re.compile('^Only photos with'))).to_have_count(0)
+    expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    last = [u for u in seen['requests'] if '/library/search?' in u][-1]
+    assert 'class=cat' in last and 'q=' not in last
+
+
 def test_taking_a_chip_out_searches_again_and_its_words_go_back(stub, page, app_url):
     _, seen = _open(stub, page, app_url, '?q=pizza+in+Italy+2019')
     expect(_chips(page)).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
     page.get_by_role('button', name='Remove Italy').click()
     expect(page).to_have_url(re.compile(r'drop=place%3Acountry%3AIT'))
     expect(_chips(page)).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('understood-words')).to_have_text('Also searching for: pizza Italy')
+    expect(page.get_by_test_id('understood-words')).to_have_text(
+        'Also searching for: pizza in Italy'
+    )
     assert seen['understand'][-1]['drop'] == ['place:country:IT']
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 

@@ -2,13 +2,21 @@
   /**
    * A small tag (the xs control tier). Static by default; with `onclick` it is a button, and
    * `pressed` makes it a filter toggle (accent when on). `onremove` adds a close button named
-   * by `removeLabel`. Tones are the `.chip-*` classes in app.css.
+   * by `removeLabel`. Tones are the `.chip-*` classes in app.css; `suggested` is a dashed outline for something offered, not yet applied.
    */
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import type { IconName } from './iconRegistry';
 
-  type Tone = 'neutral' | 'accent' | 'success' | 'warn' | 'danger' | 'info' | 'holdout';
+  type Tone =
+    | 'neutral'
+    | 'accent'
+    | 'success'
+    | 'warn'
+    | 'danger'
+    | 'info'
+    | 'holdout'
+    | 'suggested';
 
   interface Props {
     tone?: Tone;

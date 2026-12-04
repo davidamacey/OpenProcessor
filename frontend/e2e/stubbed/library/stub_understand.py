@@ -5,7 +5,8 @@ that carry `questions`.
 
 A sentence is answered from `SENTENCES` by its folded text: chips, the words left over, the note.
 `drop` takes a chip out and gives its typed words back to the words; `pick` swaps a chip for the
-alternative it names. A sentence the table does not hold is a plain search of its words: no chips,
+alternative it names; `apply` turns an offered chip (a keyword, an object, a rule of those) into a
+filter. As the route does, only the applied chips are in `filter` and out of `query`. A sentence the table does not hold is a plain search of its words: no chips,
 no note. The route is rules and reads only, so it answers at once; a question is a job that
 answers `running` for `running_polls` reads and then its answer.
 """
@@ -13,6 +14,7 @@ answers `running` for `running_polls` reads and then its answer.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from harness.stub import UNDERSTOOD_NOTHING_NOTE as UNSURE_NOTE
 from stub_places_search import NO_FILTER
 
 
+OFFERED_KINDS = frozenset({'keyword', 'class', 'rule', 'meaning'})
 MODEL_LABEL = 'Qwen3-VL 4B'
 ASK_NOTE = 'The question was understood with the help of the model.'
 REFUSED_NOTE = (
@@ -54,7 +57,8 @@ def chip(
     alternatives: list[dict[str, str]] | None = None,
     **terms: Any,
 ) -> dict[str, Any]:
-    """One `QueryChip`; `terms` are the chip's own filter terms."""
+    """One `QueryChip`; `terms` are the chip's own filter terms. A keyword, an object or a rule is
+    offered (`applied` false) until `apply` names it, like the route's."""
     return library_model(
         'QueryChip',
         chip_id=chip_id,
@@ -62,6 +66,7 @@ def chip(
         label=label,
         typed=typed,
         source=source,
+        applied=kind not in OFFERED_KINDS,
         alternatives=alternatives or [],
         filter={**NO_FILTER, 'rule': None, **terms},
     )
@@ -102,6 +107,7 @@ NOT_BEACH = chip(
 CAMERA = chip(
     'camera-make:FUJIFILM', 'camera', 'FUJIFILM', 'my Fuji', camera_model=['X-T4', 'X100V']
 )
+CAT = chip('class:cat', 'class', 'Cat', 'cats', class_name=['cat'])
 PIZZA_MODEL = chip('keyword:pizza', 'keyword', 'pizza', 'pizza', source='model', keyword=['pizza'])
 
 # folded sentence -> (chips, words, unsure, note); the alternatives of a chip are in `ALTERNATIVES`.
@@ -109,6 +115,7 @@ SENTENCES: dict[str, tuple[list[dict[str, Any]], str | None, bool, str | None]] 
     'pizza in italy 2019': ([ITALY, Y2019], 'pizza', False, None),
     'my fuji photos in italy': ([CAMERA, ITALY], None, False, None),
     'paris': ([PARIS_CITY], None, False, None),
+    'cats in italy': ([CAT, ITALY], None, False, None),
     'not at the beach': ([NOT_BEACH], None, False, None),
     'xyzzy': ([], 'xyzzy', True, UNSURE_NOTE),
 }
@@ -124,7 +131,7 @@ QUESTIONS: dict[str, tuple[str, list[dict[str, Any]], str | None, str]] = {
 
 def _merged(chips: list[dict[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {**NO_FILTER, 'rule': None}
-    for c in chips:
+    for c in (c for c in chips if c['applied']):
         for key, value in c['filter'].items():
             if isinstance(value, list):
                 out[key] = [*(out.get(key) or []), *value]
@@ -141,8 +148,19 @@ def _typed_words(typed: str) -> str:
     return ' '.join(w for w in typed.split() if w.lower() not in LITTLE_WORDS)
 
 
-def understood(q: str, drop: list[str], pick: list[str]) -> dict[str, Any]:
-    """The `Understood` of a sentence with the chips taken out in `drop` and the readings in `pick`."""
+def _query_of(sentence: str, chips: list[dict[str, Any]]) -> str | None:
+    """The sentence without the typed words of the applied chips; null when nothing is left."""
+    left = sentence.strip()
+    for c in (c for c in chips if c['applied']):
+        left = re.sub(re.escape(c['typed']), ' ', left, count=1, flags=re.IGNORECASE)
+    return ' '.join(left.split()) or None
+
+
+def understood(
+    q: str, drop: list[str], pick: list[str], apply: list[str] | None = None
+) -> dict[str, Any]:
+    """The `Understood` of a sentence with the chips taken out in `drop`, the readings in `pick` and
+    the offered chips turned on in `apply`."""
     chips, words, unsure, note = SENTENCES.get(
         q.strip().lower(), ([], q.strip(), True, UNSURE_NOTE)
     )
@@ -153,7 +171,9 @@ def understood(q: str, drop: list[str], pick: list[str]) -> dict[str, Any]:
         if c['chip_id'] in drop:
             words = ' '.join(w for w in (words, _typed_words(c['typed'])) if w)
         else:
-            kept.append(c)
+            kept.append(
+                {**c, 'applied': True} if c['chip_id'] in (apply or []) and c['filter'] else c
+            )
     if drop:  # taking a chip out is the person's choice: nothing is "unsure" any more
         unsure, note = False, None
     return library_model(
@@ -161,6 +181,7 @@ def understood(q: str, drop: list[str], pick: list[str]) -> dict[str, Any]:
         sentence=q,
         chips=kept,
         words=words,
+        query=_query_of(q, kept),
         filter=_merged(kept),
         unsure=unsure,
         note=note,
@@ -185,7 +206,9 @@ def serve_understand(
         seen['understand'].append(query)
         if fail:
             return (500, FAILURE)
-        return understood(query['q'][0], query.get('drop', []), query.get('pick', []))
+        return understood(
+            query['q'][0], query.get('drop', []), query.get('pick', []), query.get('apply', [])
+        )
 
     def ask(request: Any, _m: Any) -> Any:
         body = json.loads(request.post_data)
@@ -218,6 +241,7 @@ def serve_understand(
                 sentence=question,
                 chips=chips,
                 words=words,
+                query=_query_of(question, chips),
                 filter=_merged(chips),
                 unsure=False,
                 note=None,

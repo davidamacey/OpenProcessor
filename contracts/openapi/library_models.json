@@ -2112,6 +2112,21 @@
               "chips": [
                 {
                   "alternatives": [],
+                  "applied": false,
+                  "chip_id": "keyword:pizza",
+                  "filter": {
+                    "keyword": [
+                      "pizza"
+                    ]
+                  },
+                  "kind": "keyword",
+                  "label": "pizza",
+                  "source": "parser",
+                  "typed": "pizza"
+                },
+                {
+                  "alternatives": [],
+                  "applied": true,
                   "chip_id": "place:country:IT",
                   "filter": {
                     "place": [
@@ -2125,6 +2140,7 @@
                 },
                 {
                   "alternatives": [],
+                  "applied": true,
                   "chip_id": "date:2019-01-01..2019-12-31",
                   "filter": {
                     "taken_from": "2019-01-01",
@@ -2144,9 +2160,10 @@
                 "taken_to": "2019-12-31"
               },
               "note": null,
+              "query": "pizza",
               "sentence": "pizza in Italy 2019",
               "unsure": false,
-              "words": "pizza"
+              "words": null
             }
           }
         ],
@@ -32122,6 +32139,7 @@
         "examples": [
           {
             "alternatives": [],
+            "applied": true,
             "chip_id": "place:country:IT",
             "filter": {
               "place": [
@@ -32135,6 +32153,7 @@
           },
           {
             "alternatives": [],
+            "applied": true,
             "chip_id": "date:2019-01-01..2019-12-31",
             "filter": {
               "taken_from": "2019-01-01",
@@ -32147,6 +32166,7 @@
           },
           {
             "alternatives": [],
+            "applied": false,
             "chip_id": "meaning:4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
             "filter": {},
             "kind": "meaning",
@@ -32156,6 +32176,7 @@
           },
           {
             "alternatives": [],
+            "applied": false,
             "chip_id": "rule:d7c152451df0",
             "filter": {
               "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
@@ -32166,12 +32187,27 @@
             "typed": "cats or dogs"
           },
           {
+            "alternatives": [],
+            "applied": false,
+            "chip_id": "keyword:pizza",
+            "filter": {
+              "keyword": [
+                "pizza"
+              ]
+            },
+            "kind": "keyword",
+            "label": "pizza",
+            "source": "parser",
+            "typed": "pizza"
+          },
+          {
             "alternatives": [
               {
                 "chip_id": "person:9a3f6e21-4c7d-4b58-8e10-2d5a7c9e1f64",
                 "label": "Paris (person)"
               }
             ],
+            "applied": true,
             "chip_id": "place:locality:2988507",
             "filter": {
               "place": [
@@ -32191,6 +32227,11 @@
             },
             "title": "Alternatives",
             "type": "array"
+          },
+          "applied": {
+            "description": "True when `filter` is part of `Understood.filter` and the chip left the search words. False for a chip only offered: a keyword, an object class, an any-of rule of nothing else, and a meaning; a negation (\"without dogs\") is applied. Send its id in `apply` to turn an offered chip into a filter; a meaning has no terms to apply.",
+            "title": "Applied",
+            "type": "boolean"
           },
           "chip_id": {
             "description": "`<kind>:<value>`, stable for the same sentence and library.",
@@ -32243,6 +32284,7 @@
           "typed",
           "filter",
           "source",
+          "applied",
           "alternatives"
         ],
         "title": "QueryChip",
@@ -45162,12 +45204,24 @@
         "description": "``GET {L}/search/understand``.",
         "examples": [
           {
+            "apply": [],
             "drop": [],
             "pick": [],
             "q": "pizza in Italy 2019"
           }
         ],
         "properties": {
+          "apply": {
+            "description": "Offered chips turned into filters: their terms join `filter` and their words leave `query`. An id that is no offered chip of this sentence changes nothing.",
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Apply",
+            "type": "array"
+          },
           "drop": {
             "description": "Chips taken away: their typed words go back into the search words.",
             "items": {
@@ -45211,6 +45265,21 @@
             "chips": [
               {
                 "alternatives": [],
+                "applied": false,
+                "chip_id": "keyword:pizza",
+                "filter": {
+                  "keyword": [
+                    "pizza"
+                  ]
+                },
+                "kind": "keyword",
+                "label": "pizza",
+                "source": "parser",
+                "typed": "pizza"
+              },
+              {
+                "alternatives": [],
+                "applied": true,
                 "chip_id": "place:country:IT",
                 "filter": {
                   "place": [
@@ -45224,6 +45293,7 @@
               },
               {
                 "alternatives": [],
+                "applied": true,
                 "chip_id": "date:2019-01-01..2019-12-31",
                 "filter": {
                   "taken_from": "2019-01-01",
@@ -45243,14 +45313,16 @@
               "taken_to": "2019-12-31"
             },
             "note": null,
+            "query": "pizza",
             "sentence": "pizza in Italy 2019",
             "unsure": false,
-            "words": "pizza"
+            "words": null
           },
           {
             "chips": [
               {
                 "alternatives": [],
+                "applied": false,
                 "chip_id": "rule:d7c152451df0",
                 "filter": {
                   "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
@@ -45261,10 +45333,9 @@
                 "typed": "cats or dogs"
               }
             ],
-            "filter": {
-              "rule": "{\"match\":\"any\",\"rules\":[{\"field\":\"class_name\",\"op\":\"contains_any\",\"value\":[\"cat\",\"dog\"]}]}"
-            },
+            "filter": {},
             "note": null,
+            "query": "cats or dogs",
             "sentence": "cats or dogs",
             "unsure": false,
             "words": null
@@ -45280,7 +45351,7 @@
           },
           "filter": {
             "$ref": "#/components/schemas/LibraryFilter",
-            "description": "The chips' terms merged; pass it to the search."
+            "description": "The applied chips' terms merged; pass it to the search with `query`."
           },
           "note": {
             "anyOf": [
@@ -45293,6 +45364,18 @@
             ],
             "description": "A served sentence, or null.",
             "title": "Note"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `q` of the search: the sentence as typed without the words of the applied chips (little words and the words of an offered chip stay), or null when nothing is left.",
+            "title": "Query"
           },
           "sentence": {
             "description": "The sentence as typed.",
@@ -45313,7 +45396,7 @@
                 "type": "null"
               }
             ],
-            "description": "The words no chip took: the `q` of the search.",
+            "description": "The words no chip took, the little words aside.",
             "title": "Words"
           }
         },
@@ -45321,6 +45404,7 @@
           "sentence",
           "chips",
           "words",
+          "query",
           "filter",
           "unsure",
           "note"

@@ -95,10 +95,16 @@ export function getFacets(
   return apiFetch<Facets>(`${scoped()}/library/facets${qs({ ...query })}`, {}, signal);
 }
 
-/** `GET {L}/search/understand`: what a sentence means as chips and the words left over. `drop` takes
- *  chips out (their typed words go back to the words); `pick` chooses another reading of a chip. */
+/** `GET {L}/search/understand`: what a sentence means as chips, the words left over and the `query`
+ *  to search. `drop` takes chips out (their typed words go back to the words); `pick` chooses another
+ *  reading of a chip; `apply` turns offered chips (keywords, objects) into filters. */
 export function understand(
-  query: { q: string; drop: readonly string[]; pick: readonly string[] },
+  query: {
+    q: string;
+    drop: readonly string[];
+    pick: readonly string[];
+    apply: readonly string[];
+  },
   signal?: AbortSignal,
 ): Promise<Understood> {
   return apiFetch<Understood>(

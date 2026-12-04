@@ -23,8 +23,15 @@ describe('the search address', () => {
       filter: NO_FILTER,
       drop: [],
       pick: [],
+      apply: [],
       ask: false,
     });
+  });
+
+  it('reads and writes the offered chips the person turned into filters', () => {
+    const state = searchStateOf(url('?q=cats+on+the+beach&apply=class%3Acat'));
+    expect(state.apply).toEqual(['class:cat']);
+    expect(searchQueryOf(state)).toContain('apply=class%3Acat');
   });
 
   it('reads the words and every filter term', () => {
@@ -60,6 +67,7 @@ describe('the search address', () => {
       q: 'beach',
       drop: [],
       pick: [],
+      apply: [],
       ask: false,
       filter: {
         ...NO_FILTER,
@@ -96,6 +104,7 @@ describe('the sentence in the address', () => {
       filter: NO_FILTER,
       drop: ['date:2019', 'place:country:IT'],
       pick: ['person:a1'],
+      apply: ['class:cat'],
       ask: true,
     };
     const query = searchQueryOf(state);
@@ -105,7 +114,14 @@ describe('the sentence in the address', () => {
 
   it('leaves out what is empty, so a plain search keeps its short address', () => {
     expect(
-      searchQueryOf({ q: 'beach', filter: NO_FILTER, drop: [], pick: [], ask: false }),
+      searchQueryOf({
+        q: 'beach',
+        filter: NO_FILTER,
+        drop: [],
+        pick: [],
+        apply: [],
+        ask: false,
+      }),
     ).toBe('q=beach');
   });
 });

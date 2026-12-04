@@ -65,6 +65,7 @@ class QueryChip(LibraryResponse):
             'typed': 'in Italy',
             'filter': {'place': ['country:IT']},
             'source': 'parser',
+            'applied': True,
             'alternatives': [],
         },
         {
@@ -74,6 +75,7 @@ class QueryChip(LibraryResponse):
             'typed': '2019',
             'filter': {'taken_from': '2019-01-01', 'taken_to': '2019-12-31'},
             'source': 'parser',
+            'applied': True,
             'alternatives': [],
         },
         {
@@ -83,6 +85,7 @@ class QueryChip(LibraryResponse):
             'typed': 'sunset',
             'filter': {},
             'source': 'parser',
+            'applied': False,
             'alternatives': [],
         },
         {
@@ -92,6 +95,17 @@ class QueryChip(LibraryResponse):
             'typed': 'cats or dogs',
             'filter': {'rule': CATS_OR_DOGS_RULE},
             'source': 'parser',
+            'applied': False,
+            'alternatives': [],
+        },
+        {
+            'chip_id': 'keyword:pizza',
+            'kind': 'keyword',
+            'label': 'pizza',
+            'typed': 'pizza',
+            'filter': {'keyword': ['pizza']},
+            'source': 'parser',
+            'applied': False,
             'alternatives': [],
         },
         {
@@ -101,6 +115,7 @@ class QueryChip(LibraryResponse):
             'typed': 'Paris',
             'filter': {'place': ['locality:2988507']},
             'source': 'parser',
+            'applied': True,
             'alternatives': [sample(ChipAlternative)],
         },
     )
@@ -113,6 +128,11 @@ class QueryChip(LibraryResponse):
         description="The chip's own terms: empty for `meaning`; only `rule` set for a `rule` chip."
     )
     source: ChipSource
+    applied: bool = Field(
+        description='True when `filter` is part of `Understood.filter` and the chip left the search words. '
+        'False for a chip only offered: a keyword, an object class, an any-of rule of nothing else, and a meaning; a negation ("without dogs") is applied. '
+        'Send its id in `apply` to turn an offered chip into a filter; a meaning has no terms to apply.'
+    )
     alternatives: list[ChipAlternative] = Field(default_factory=list)
 
     @model_validator(mode='after')
@@ -120,6 +140,8 @@ class QueryChip(LibraryResponse):
         terms = self.filter.model_dump(exclude_none=True, exclude_defaults=True)
         if self.kind == 'meaning' and terms:
             raise ValueError('a meaning chip holds words, not filter terms')
+        if self.kind == 'meaning' and self.applied:
+            raise ValueError('a meaning chip has no terms to apply')
         if self.kind == 'rule' and set(terms) != {'rule'}:
             raise ValueError('a rule chip holds `rule` in its filter and no other term')
         return self
@@ -128,7 +150,7 @@ class QueryChip(LibraryResponse):
 class UnderstandQuery(LibraryWire):
     """``GET {L}/search/understand``."""
 
-    model_config = example(q='pizza in Italy 2019', drop=[], pick=[])
+    model_config = example(q='pizza in Italy 2019', drop=[], pick=[], apply=[])
 
     q: str = Field(min_length=1, max_length=SENTENCE_MAX)
     drop: list[ChipId] = Field(
@@ -141,6 +163,12 @@ class UnderstandQuery(LibraryWire):
         max_length=CHIP_IDS_MAX,
         description='Alternatives chosen in place of a chip first read.',
     )
+    apply: list[ChipId] = Field(
+        default_factory=list,
+        max_length=CHIP_IDS_MAX,
+        description='Offered chips turned into filters: their terms join `filter` and their words leave `query`. '
+        'An id that is no offered chip of this sentence changes nothing.',
+    )
 
 
 class Understood(LibraryResponse):
@@ -149,8 +177,9 @@ class Understood(LibraryResponse):
     model_config = examples(
         {
             'sentence': 'pizza in Italy 2019',
-            'chips': [sample(QueryChip, 0), sample(QueryChip, 1)],
-            'words': 'pizza',
+            'chips': [sample(QueryChip, 4), sample(QueryChip, 0), sample(QueryChip, 1)],
+            'words': None,
+            'query': 'pizza',
             'filter': {
                 'place': ['country:IT'],
                 'taken_from': '2019-01-01',
@@ -163,7 +192,8 @@ class Understood(LibraryResponse):
             'sentence': 'cats or dogs',
             'chips': [sample(QueryChip, 3)],
             'words': None,
-            'filter': {'rule': CATS_OR_DOGS_RULE},
+            'query': 'cats or dogs',
+            'filter': {},
             'unsure': False,
             'note': None,
         },
@@ -171,8 +201,14 @@ class Understood(LibraryResponse):
 
     sentence: str = Field(description='The sentence as typed.')
     chips: list[QueryChip]
-    words: str | None = Field(description='The words no chip took: the `q` of the search.')
-    filter: LibraryFilter = Field(description="The chips' terms merged; pass it to the search.")
+    words: str | None = Field(description='The words no chip took, the little words aside.')
+    query: str | None = Field(
+        description='The `q` of the search: the sentence as typed without the words of the applied chips '
+        '(little words and the words of an offered chip stay), or null when nothing is left.'
+    )
+    filter: LibraryFilter = Field(
+        description="The applied chips' terms merged; pass it to the search with `query`."
+    )
     unsure: bool = Field(description='Nothing was matched: the sentence is searched as typed.')
     note: str | None = Field(description='A served sentence, or null.')
 

@@ -98,6 +98,7 @@ __all__ = [
     'merge_terms',
     'parse',
     'rule_of',
+    'search_text',
     'shipped_languages',
     'split',
     'warm_dates',
@@ -269,6 +270,9 @@ class ParsedChip:
     alternatives: tuple[Reading, ...] = ()
     spans: tuple[tuple[int, int], ...] = ()
     """The token spans of the sentence the chip took (its own, then the second date or album folded in)."""
+    applied: bool = True
+    """Whether its terms are in the filter: false for a chip only offered (see :func:`_offered`) until
+    the person applies it."""
 
     @property
     def kind(self) -> str:
@@ -340,12 +344,12 @@ _ANY_OF = ('place', 'camera_model', 'person_any')
 
 
 def merge_terms(chips: Sequence[ParsedChip]) -> dict[str, Any]:
-    """The chips' filter terms as one flat AND (INTERFACE section 3): person, class and keyword hold
-    all of their values, place and camera any of them, a date or an album one value; several rule
-    chips are ANDed as groups."""
+    """The applied chips' filter terms as one flat AND (INTERFACE section 3): person, class and keyword
+    hold all of their values, place and camera any of them, a date or an album one value; several rule
+    chips are ANDed as groups. An offered chip adds nothing."""
     out: dict[str, Any] = {}
     rules: list[Any] = []
-    for chip in chips:
+    for chip in (c for c in chips if c.applied):
         for name, value in chip.terms.items():
             if name in (*_ALL_OF, *_ANY_OF):
                 out[name] = [*out.get(name, []), *(v for v in value if v not in out.get(name, []))]
@@ -435,8 +439,30 @@ def _shape(chain: Sequence[Found], *, negated: bool) -> tuple[list[tuple[str, li
     return [], False
 
 
+_SOFT_KINDS: Final = frozenset({'keyword', 'class'})
+
+
+def _offered(shape: str, readings: Sequence[Reading]) -> bool:
+    """Whether a chip is a suggestion, not a filter, until the person applies it: a keyword or a class (or an
+    any-of of nothing else) and a meaning. A negation is never offered: a text embedding cannot exclude (a query
+    "without dogs" ranks dogs higher), so what the person excluded filters. A keyword imported from a file sits on a few photos and the detector
+    misses objects, so filtering by one drops the photo a caption names (w9 replay of 500 captions: 81 of 81
+    keyword chips and 30 of 124 class chips excluded the target); the ranking of the words carries the concept
+    instead. Hybrid search keeps hard filters for exact references: a person, a place, a date, a camera, an
+    album."""
+    if shape == 'rule_none':
+        return False
+    if shape == 'one' and readings[0].chip_kind == 'meaning':
+        return True
+    return all(r.chip_kind in _SOFT_KINDS for r in readings)
+
+
 def _assemble(
-    tokens: Sequence[Token], found: Sequence[Found], ctx: Context, drop: frozenset[str]
+    tokens: Sequence[Token],
+    found: Sequence[Found],
+    ctx: Context,
+    drop: frozenset[str],
+    apply: frozenset[str],
 ) -> Parsed:
     words = [t.word for t in tokens]
     used = [False] * len(words)
@@ -455,13 +481,18 @@ def _assemble(
             hi = parts[-1].end
             extra = [span for p in parts for span in p.folded]
             said = join_words([typed(tokens[lo:hi]), *(typed(tokens[a:b]) for a, b in extra)])
+            readings = tuple(p.reading for p in parts)
             chip = ParsedChip(
                 shape,
-                tuple(p.reading for p in parts),
+                readings,
                 said,
                 parts[0].alternatives if shape == 'one' else (),
                 ((lo, hi), *extra),
             )
+            if _offered(shape, readings):
+                # a meaning has no terms to apply: its words stay in the search
+                turned = chip.chip_id in apply and readings[0].chip_kind != 'meaning'
+                chip = replace(chip, applied=turned)
             claimed[lo:hi] = [True] * (hi - lo)
             if chip.chip_id in drop:
                 continue
@@ -483,6 +514,15 @@ def _assemble(
     return Parsed(tuple(chips), tuple(t.typed for t in left))
 
 
+def _typed_outside(text: str, spans: Iterable[tuple[int, int]]) -> str:
+    """``text`` as typed without the words of the token ``spans``."""
+    tokens = split(text)
+    hidden = [False] * len(tokens)
+    for lo, hi in spans:
+        hidden[lo:hi] = [True] * (hi - lo)
+    return join_words(t.typed for i, t in first_of_word(tokens) if not hidden[i])
+
+
 _COMMON_KINDS: Final = frozenset({'class', 'meaning'})
 """The chips that name a word of the language, not something of the library: a model may read them."""
 
@@ -492,15 +532,21 @@ def words_for_model(text: str, parsed: Parsed) -> str | None:
     place, an album, a keyword, a camera, a date): what a model may read of a search (INTERFACE section 7: a
     name the parser resolved never reaches a model; the words it did not resolve go as typed). The little words
     and the words of a class or a meaning stay, so a translator reads a sentence, not a list of words (run
-    RQ4 measured its recall on the whole caption); ``None`` when nothing is left."""
-    tokens = split(text)
-    hidden = [False] * len(tokens)
-    for chip in parsed.chips:
-        if all(r.chip_kind in _COMMON_KINDS for r in chip.readings):
-            continue
-        for lo, hi in chip.spans:
-            hidden[lo:hi] = [True] * (hi - lo)
-    return join_words(t.typed for i, t in first_of_word(tokens) if not hidden[i]) or None
+    RQ4 measured its recall on the whole caption); ``None`` when nothing is left. Not the text of the
+    search: :func:`search_text` takes out the applied chips instead."""
+    named = (c for c in parsed.chips if not all(r.chip_kind in _COMMON_KINDS for r in c.readings))
+    return _typed_outside(text, (span for c in named for span in c.spans)) or None
+
+
+def search_text(text: str, parsed: Parsed) -> str | None:
+    """The words the text search of a sentence runs: ``text`` as typed without the words of the applied chips
+    (the filter holds their terms), so the little words and the words of an offered chip stay and the ranking
+    carries them (hybrid search: hard filters for exact references, the rest in the query). A sentence with
+    no applied chip is searched as typed, a phrase in quotes included; ``None`` when nothing is left."""
+    spans = [span for c in parsed.chips if c.applied for span in c.spans]
+    if not spans:
+        return text.strip() or None
+    return _typed_outside(text, spans) or None
 
 
 def parse(
@@ -510,13 +556,15 @@ def parse(
     *,
     drop: Iterable[str] = (),
     pick: Iterable[str] = (),
+    apply: Iterable[str] = (),
 ) -> Parsed:
     """One sentence into chips and leftover words. ``drop`` names chips taken away (their words
     return to the leftover words, and nothing else takes the span); ``pick`` names the alternatives
-    chosen in place of the reading first taken."""
+    chosen in place of the reading first taken; ``apply`` names offered chips the person turned into
+    filters (an id that is no offered chip of this sentence changes nothing)."""
     tokens = split(text)
     words = [t.word for t in tokens]
     dated = dates_in(words[:MAX_WORDS], ctx)
     dated += _phrase_dates(text, tokens, ctx, dated)
     found = _claims(words, vocab, ctx, dated, frozenset(pick))
-    return _assemble(tokens, found, ctx, frozenset(drop))
+    return _assemble(tokens, found, ctx, frozenset(drop), frozenset(apply))

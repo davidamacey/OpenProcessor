@@ -7,7 +7,8 @@ a class or a camera of the library (:mod:`src.db.repos.library_vocabulary_reads`
 named is kept only while a photo of it is in view. The parse itself (including ``dateparser``, which is
 CPU work) runs on the process's CPU pool (:func:`src.utils.cpu_pool.run_cpu`), never on the event
 loop, and after the database transaction has closed. The photos of a sentence are the existing
-search over the served filter and words.
+search over the served filter and query: only the applied chips are filters, a keyword or a class is
+offered and ranked through the query until the person applies it.
 """
 
 from __future__ import annotations
@@ -223,6 +224,7 @@ def _wire_chip(chip: qs.ParsedChip, served: Mapping[str, Any]) -> QueryChip:
         typed=chip.typed,
         filter=LibraryFilter(**chip.terms),
         source='parser',
+        applied=chip.applied,
         alternatives=[
             ChipAlternative(
                 chip_id=a.chip_id,
@@ -250,6 +252,7 @@ def _answer(
         sentence=sentence,
         chips=chips,
         words=words or None,
+        query=qs.search_text(sentence, parsed),
         filter=LibraryFilter(**qs.merge_terms(parsed.chips)),
         unsure=unsure,
         note=served['unsure_note'] if unsure else None,
@@ -259,8 +262,9 @@ def _answer(
 async def understand(
     session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery
 ) -> Understood:
-    """The sentence ``q.q`` as chips, leftover words and the merged filter. ``q.drop`` takes chips
-    away (their words return), ``q.pick`` chooses alternatives. The sentence is read in its own language
+    """The sentence ``q.q`` as chips, leftover words, the search text and the merged filter of the applied
+    chips. ``q.drop`` takes chips away (their words return), ``q.pick`` chooses alternatives, ``q.apply``
+    turns offered chips (keywords, classes, meanings aside) into filters. The sentence is read in its own language
     when it is one of the library's ``search_languages``, else in English."""
     return await _understand(session, project_id, q, None)
 
@@ -346,5 +350,5 @@ async def _parsed(
     unseen = set(named) - set(seen)
     kept = [p for p in pairs if p not in unseen]
     vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named, seen)
-    parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
+    parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick, apply=q.apply)
     return parsed, served, ctx.words

@@ -554,6 +554,13 @@ button {
     border-color: var(--color-accent-line);
     color: var(--color-accent-text);
   }
+  /* Offered, not applied: the accent text on the page's own surface, with a dashed accent outline. */
+  .chip-suggested {
+    background-color: transparent;
+    border-style: dashed;
+    border-color: var(--color-accent-line);
+    color: var(--color-accent-text);
+  }
   .chip-success {
     background-color: var(--color-success-soft);
     border-color: var(--color-success-line);

@@ -13,13 +13,15 @@ export interface SearchState {
   drop?: readonly string[];
   /** Chips whose other reading the person chose (`pick`). */
   pick?: readonly string[];
+  /** Offered chips (a keyword, an object) the person turned into filters (`apply`). */
+  apply?: readonly string[];
   /** The box holds a question for the model, not a sentence for the rules. */
   ask?: boolean;
 }
 
 /** What `searchStateOf` reads: the sentence parts are always there. */
 export type ReadSearchState = SearchState &
-  Required<Pick<SearchState, 'drop' | 'pick' | 'ask'>>;
+  Required<Pick<SearchState, 'drop' | 'pick' | 'apply' | 'ask'>>;
 
 type SearchUrl = { searchParams: Pick<URLSearchParams, 'get' | 'getAll'> };
 
@@ -48,6 +50,7 @@ export function searchStateOf(url: SearchUrl): ReadSearchState {
     filter,
     drop: params.getAll('drop'),
     pick: params.getAll('pick'),
+    apply: params.getAll('apply'),
     ask: params.get('ask') === '1',
   };
 }
@@ -55,6 +58,7 @@ export function searchStateOf(url: SearchUrl): ReadSearchState {
 function writeSentenceParts(params: URLSearchParams, state: SearchState): void {
   for (const id of state.drop ?? []) params.append('drop', id);
   for (const id of state.pick ?? []) params.append('pick', id);
+  for (const id of state.apply ?? []) params.append('apply', id);
   if (state.ask) params.set('ask', '1');
 }
 

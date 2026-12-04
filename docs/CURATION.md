@@ -1806,14 +1806,25 @@ erasure of the collection erases it.
 
 A person types what they remember ("pizza in Italy 2019", "Anna at the beach last summer") and the search
 understands it by rules, without a model. `GET /curation/projects/{project}/library/search/understand` takes `q`
-(1 to 500 characters), `drop` and `pick` (each repeatable, at most 20) and answers `Understood`: the chips a person
-can see and remove, the `words` no chip took, the merged `filter` and, when nothing matched, `unsure` with a
-served `note`. The photos are the ordinary `GET .../library/search` with that `filter` and those `words`, so a
-sentence and the same filter set by hand give the same list.
+(1 to 500 characters), `drop`, `pick` and `apply` (each repeatable, at most 20) and answers `Understood`: the chips a
+person can see and remove, the `words` no chip took, the search `query`, the merged `filter` of the applied chips and,
+when nothing matched, `unsure` with a served `note`. The photos are the ordinary `GET .../library/search` with `query`
+as `q` and that `filter`.
+
+- **Applied and offered chips.** A person, place, date, camera or album chip is applied (`applied` true): its terms are in
+  `filter` and its words are not in `query`. A keyword, an object class, an "or" rule made only of those, and a meaning are
+  offered (`applied` false): they add nothing to `filter` and their words stay in `query`, so the ranking carries "cats"
+  and a photo whose keyword or detection is missing is still found. Keywords come from file metadata and sit on few
+  photos, and the detector misses objects; filtering by them lost the photo a caption describes (500 captions replayed:
+  the sentence path found 309 and plain search 449). A negation ("without dogs", "not cats or dogs") is always applied: a
+  text ranking cannot exclude (a query "without dogs" ranks dogs higher), so what the person excluded filters. Tapping an offered chip sends its id in `apply`: its terms then join
+  `filter` and its words leave `query`. An `apply` id that is no offered chip of the sentence changes nothing, as for
+  `pick` and `drop`; a meaning has no terms to apply. `query` is the sentence as typed without the typed words of the
+  applied chips (the little words stay), or null when nothing is left; `words` is unchanged.
 
 - **What a chip can be.** A person (a named, visible person with a photo), a place the library holds (a country,
   a first-level region or a town), a date, a camera (a make such as "Canon" or "my Fuji", or a model such as
-  "iPhone 14"), an album, a keyword, an object class, a meaning of the library (it adds its words and no filter),
+  "iPhone 14"), an album, a keyword, an object class (offered, see below), a meaning of the library (it adds its words and no filter),
   or one advanced rule. A person a hide rule names, and a place, album or keyword no photo in view holds, is never a
   chip; a camera is a chip only while a photo of it is in view (not trashed, hidden or archived).
 - **Dates.** A year (1900 to the year of the library's day), a month (with or without a year), a season

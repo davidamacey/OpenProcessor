@@ -726,3 +726,116 @@ def test_a_word_typed_without_a_capital_is_no_proper_name():
 def test_an_everyday_word_camera_and_a_keyword_are_no_proper_name():
     vocab = vocabulary(cameras=[('SAMSUNG', 'Galaxy S21')])
     assert qs.without_names('Galaxy Pizza Garden', vocab, CTX) == 'Galaxy Pizza Garden'
+
+
+# ------------------------------------------------------------------ offered chips and the search text
+
+
+def test_a_class_chip_is_offered_not_applied_and_its_words_stay_in_the_search_text():
+    # w9 replay of the COCO captions: a class chip excluded the photo the caption names in 30 of 124
+    # cases, so the person turns it on; until then it is a suggestion and the ranking carries "cats"
+    text = 'cats on the beach'
+    r = parsed(text)
+    assert shape(r) == [('class', 'class:cat')]
+    assert [c.applied for c in r.chips] == [False]
+    assert qs.merge_terms(r.chips) == {}
+    assert qs.search_text(text, r) == text
+
+
+def test_a_keyword_is_offered_while_the_place_and_the_date_are_applied():
+    text = 'pizza in Italy 2019'
+    r = parsed(text)
+    assert [(c.kind, c.applied) for c in r.chips] == [
+        ('keyword', False),
+        ('place', True),
+        ('date', True),
+    ]
+    assert qs.merge_terms(r.chips) == {
+        'place': ['country:IT'],
+        'taken_from': '2019-01-01',
+        'taken_to': '2019-12-31',
+    }
+    assert qs.search_text(text, r) == 'pizza'
+
+
+def test_the_search_text_loses_the_typed_words_of_applied_chips_only():
+    text = 'Anna with a cat at the beach in Italy last summer'
+    r = parsed(text)
+    assert [(c.kind, c.applied) for c in r.chips] == [
+        ('person', True),
+        ('class', False),
+        ('place', True),
+        ('date', True),
+    ]
+    assert qs.search_text(text, r) == 'with a cat at the beach'
+    assert qs.search_text('Anna in Italy', parsed('Anna in Italy')) is None
+    assert qs.search_text('Anna or Ben at the beach', parsed('Anna or Ben at the beach')) == (
+        'at the beach'
+    )
+
+
+def test_a_dropped_chip_gives_its_words_back_to_the_search_text():
+    text = 'Anna in Italy'
+    assert qs.search_text(text, parsed(text, drop=['place:country:IT'])) == 'in Italy'
+
+
+def test_nothing_applied_searches_the_sentence_as_typed():
+    text = '  a "red door" in the dusk '
+    assert qs.search_text(text, parsed(text)) == 'a "red door" in the dusk'
+
+
+def test_applying_an_offered_chip_filters_by_it_and_takes_its_words_out_of_the_search_text():
+    text = 'cats on the beach'
+    r = parsed(text, apply=['class:cat'])
+    assert [c.applied for c in r.chips] == [True]
+    assert qs.merge_terms(r.chips) == {'class_name': ['cat']}
+    assert qs.search_text(text, r) == 'on the beach'
+    kept = parsed('pizza in Italy', apply=['keyword:pizza'])
+    assert qs.merge_terms(kept.chips) == {'keyword': ['pizza'], 'place': ['country:IT']}
+
+
+def test_an_apply_of_a_chip_this_sentence_does_not_offer_is_ignored():
+    text = 'cats in Italy'
+    # an unknown id and a chip that is already applied change nothing
+    assert parsed(text, apply=['class:unicorn', 'place:country:IT']) == parsed(text)
+    dropped = parsed(text, drop=['class:cat'])
+    assert parsed(text, drop=['class:cat'], apply=['class:cat']) == dropped
+
+
+def test_a_rule_of_classes_is_offered_and_a_rule_with_a_person_is_applied():
+    text = 'cats or dogs'
+    r = parsed(text)
+    (chip,) = r.chips
+    assert (chip.kind, chip.applied) == ('rule', False)
+    assert 'rule' in chip.terms  # the chip still holds its rule
+    assert qs.merge_terms(r.chips) == {}
+    assert qs.search_text(text, r) == text
+    turned = parsed(text, apply=[chip.chip_id])
+    assert qs.merge_terms(turned.chips) == {'rule': chip.terms['rule']}
+    assert qs.search_text(text, turned) is None
+    mixed = parsed('Anna or dogs')
+    assert [(c.kind, c.applied) for c in mixed.chips] == [('rule', True)]
+
+
+def test_a_meaning_chip_is_never_applied_and_keeps_its_words():
+    text = 'a beach day'
+    r = parsed(text)
+    assert [(c.kind, c.applied) for c in r.chips] == [('meaning', False)]
+    chip_id = r.chips[0].chip_id
+    again = parsed(text, apply=[chip_id])
+    assert [c.applied for c in again.chips] == [False]
+    assert qs.merge_terms(again.chips) == {}
+    assert qs.search_text(text, again) == text
+
+
+def test_a_negation_stays_applied_because_a_text_embedding_cannot_exclude():
+    # a CLIP query "without dogs" ranks dogs higher, so what the person excluded must filter
+    text = 'beach without dogs'
+    r = parsed(text)
+    (chip,) = r.chips
+    assert (chip.shape, chip.applied) == ('rule_none', True)
+    assert qs.merge_terms(r.chips) == {'rule': chip.terms['rule']}
+    assert qs.search_text(text, r) == 'beach'
+    # the any-of of positive classes stays offered, its negation is applied
+    assert [(c.shape, c.applied) for c in parsed('cats or dogs').chips] == [('rule_any', False)]
+    assert [(c.shape, c.applied) for c in parsed('not cats or dogs').chips] == [('rule_none', True)]

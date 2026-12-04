@@ -500,6 +500,7 @@ class Stub:
             sentence=q,
             chips=[],
             words=q.strip() or None,
+            query=q.strip() or None,
             filter={},
             unsure=True,
             note=UNDERSTOOD_NOTHING_NOTE,

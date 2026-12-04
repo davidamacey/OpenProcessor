@@ -3525,6 +3525,7 @@ export interface QueryChip {
   typed: string;
   filter: LibraryFilter;
   source: string;
+  applied: boolean;
   alternatives: ChipAlternative[];
 }
 
@@ -4952,12 +4953,14 @@ export interface UnderstandQuery {
   q: string;
   drop: string[];
   pick: string[];
+  apply: string[];
 }
 
 export interface Understood {
   sentence: string;
   chips: QueryChip[];
   words: string | null;
+  query: string | null;
   filter: LibraryFilter;
   unsure: boolean;
   note: string | null;
