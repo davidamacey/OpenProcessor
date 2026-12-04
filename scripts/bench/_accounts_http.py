@@ -81,9 +81,12 @@ class Client:
         used = self.origin if origin is _UNSET else origin
         if used is not None and method not in ('GET', 'HEAD'):
             sent.setdefault('Origin', used)
+        request = self._http.build_request(method, path, json=json, headers=sent, **kwargs)
         if key:
-            sent['Authorization'] = f'Bearer {key}'
-        response = self._http.request(method, path, json=json, headers=sent, **kwargs)
+            # one credential per call: the product answers 400 two_credentials to a cookie and a bearer together
+            request.headers.pop('cookie', None)
+            request.headers['Authorization'] = f'Bearer {key}'
+        response = self._http.send(request)
         return Reply(response.status_code, response.headers, response.text)
 
     def stream_text(

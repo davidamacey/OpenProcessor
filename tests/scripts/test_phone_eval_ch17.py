@@ -976,3 +976,41 @@ def test_a_sample_download_follows_a_redirect_by_hand_and_never_loops(
     with pytest.raises(hdr_set.SampleError, match='redirected more than'):
         hdr_set.download('https://h.test/loop')
     assert len(asked) == hdr_set.MAX_REDIRECTS + 1
+
+
+def test_a_sample_download_backs_off_on_a_429_by_its_retry_after_and_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = iter(
+        [
+            httpx.Response(429, headers={'Retry-After': '17'}),
+            httpx.Response(429),
+            httpx.Response(200, content=b'bytes'),
+        ]
+    )
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return next(replies)
+
+    monkeypatch.setattr(
+        hdr_set.httpx,
+        'Client',
+        lambda **kw: _REAL_CLIENT(transport=httpx.MockTransport(handler), **kw),
+    )
+    waits: list[float] = []
+    assert hdr_set.download('https://h.test/a', sleep=waits.append) == b'bytes'
+    assert waits == [17.0, hdr_set.BACKOFF_FIRST_SECONDS * 2]
+    assert len(asked) == 3
+
+
+def test_a_sample_download_that_stays_busy_gives_up_with_the_429_after_its_tries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _redirecting(monkeypatch, {'/a': httpx.Response(429, headers={'Retry-After': '99999'})})
+    waits: list[float] = []
+    with pytest.raises(httpx.HTTPStatusError, match='429'):
+        hdr_set.download('https://h.test/a', sleep=waits.append)
+    assert len(waits) == hdr_set.FETCH_TRIES - 1
+    assert max(waits) == hdr_set.BACKOFF_MAX_SECONDS

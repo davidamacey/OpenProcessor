@@ -783,6 +783,7 @@ def make_run(tmp_path: Path, defects: frozenset[str] = frozenset()) -> tuple[Run
     by = m.by_file()
     fake.serves = {'link-photos': {str(by[f].image_id) for f in m.link_photos if by[f].shared}}
     fake.defects = set(defects)
+    fake.images = {str(i.image_id): i.file for i in m.items if i.image_id}
     world = sw.World(projects={'main': 'ek15-main'})
     world.accounts = {
         n: {
@@ -1039,3 +1040,75 @@ def test_the_mailpit_overlay_pins_the_image_and_publishes_no_port() -> None:
     assert mailpit['environment']['MP_ENABLE_CHAOS'] == 'true'
     for service in ('api', 'periodic-worker'):
         assert doc['services'][service]['environment']['OP_SMTP_HOST'] == 'mailpit'
+
+
+# --- the wire as merged (lane c-ekkits) ------------------------------------------------------------------------
+
+
+def test_the_kit_names_match_the_served_contract() -> None:
+    assert contract_check.check() == []
+
+
+def stub_front(handler: Any) -> Caller:
+    return Caller('front', 'https://front.test', ORIGIN, transport=httpx.MockTransport(handler))
+
+
+def test_a_setup_redemption_waits_the_retry_after_and_tries_again() -> None:
+    answers = iter([429, 429, 200])
+    waits: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status = next(answers)
+        headers = {'retry-after': '7'} if status == 429 else {}
+        return httpx.Response(
+            status, headers=headers, json={'detail': {'error': 'too_many_attempts'}}
+        )
+
+    sw.redeem(stub_front(handler), 'x', 'https://front.test/setup/TOK', 'pw', sleep=waits.append)
+    assert waits == [7.0, 7.0]
+
+
+def test_a_setup_redemption_gives_up_after_its_tries_and_names_the_429() -> None:
+    waits: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={'retry-after': '9999'}, json={})
+
+    with pytest.raises(sw.StepError, match='429'):
+        sw.redeem(
+            stub_front(handler), 'x', 'https://front.test/setup/TOK', 'pw', sleep=waits.append
+        )
+    assert len(waits) == sw.REDEEM_TRIES - 1
+    assert max(waits) == sw.RETRY_MAX_S
+
+
+def summary_front(done: int, pending: int) -> Caller:
+    body = {'coverage': {'faces': {'done': done, 'pending': pending, 'failed': 0}}}
+    return stub_front(lambda request: httpx.Response(200, json=body))
+
+
+def test_waiting_for_photos_ignores_a_pending_count_that_holds_videos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    sw.wait_processed(summary_front(done=293, pending=3), '/lib', photos=293, timeout=5.0)
+
+
+def test_waiting_for_photos_ends_with_a_clear_error_at_its_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    with pytest.raises(sw.StepError, match=r'293 photos .* \{.faces.: 3\}'):
+        sw.wait_processed(summary_front(done=290, pending=3), '/lib', photos=293, timeout=0.05)
+
+
+def test_the_photo_count_leaves_out_videos_and_counts_a_duplicate_once() -> None:
+    uploaded = {'a.jpg': 'i1', 'b.jpg': 'i1', 'c.heic': 'i2', 'clip.mp4': 'v1', 'clip2.MOV': 'v2'}
+    assert sw.photo_count(uploaded) == 2
+
+
+def test_a_plain_http_base_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        share_eval.main(
+            ['--row', 'authz', '--work', '/nonexistent-ek', '--base', 'http://front.test']
+        )

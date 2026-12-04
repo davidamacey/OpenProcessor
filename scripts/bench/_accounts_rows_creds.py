@@ -17,7 +17,12 @@ from scripts.bench import (
 from scripts.bench._accounts_ctx import new_password
 from scripts.bench._accounts_direct import direct
 from scripts.bench._accounts_http import Client
-from scripts.bench._accounts_rows_access import add_person, make_key_with_id, reauth
+from scripts.bench._accounts_rows_access import (
+    add_person,
+    library_wire_id,
+    make_key_with_id,
+    reauth,
+)
 
 
 if TYPE_CHECKING:
@@ -49,9 +54,9 @@ def creds(ctx: Ctx, name: str) -> dict[str, str]:
 
 def session_ids(client: Client) -> set[str]:
     items = (client.send('GET', wire.ACCOUNT_SESSIONS, params={'limit': 200}).json() or {}).get(
-        'items', []
+        'sessions', []
     )
-    return {str(i['id']) for i in items}
+    return {str(i['session_id']) for i in items}
 
 
 def new_session(ctx: Ctx, name: str, other: Client) -> tuple[Client, str]:
@@ -252,8 +257,7 @@ def row_keys(ctx: Ctx) -> dict[str, Any]:
     a, slug = ctx.session('a'), ctx.slugs['a_lib']
     reauth(a, ctx.people['a'])
     read_key, _ = make_key_with_id(ctx, 'a', ['library.read'])
-    projects = (a.send('GET', wire.PROJECTS).json() or {}).get('items', [])
-    pid = next(p['id'] for p in projects if p.get('slug') == slug)
+    pid = library_wire_id(a, slug)
     one_key, _ = make_key_with_id(ctx, 'a', ['library.read'], project_id=pid)
     gone_key, gone_id = make_key_with_id(ctx, 'a', ['library.read'])
     old_key, _ = make_key_with_id(ctx, 'a', ['library.read'])
@@ -285,9 +289,6 @@ def row_keys(ctx: Ctx) -> dict[str, Any]:
         ).status
         for m, t in account_ops
     ]
-    dump = ctx.stack.compose(
-        'exec', '-T', 'postgres', 'pg_dump', '-U', 'op_super', '-d', 'openprocessor', timeout=1800.0
-    ).stdout
     secrets = [
         s
         for p in ctx.people.values()
@@ -303,7 +304,7 @@ def row_keys(ctx: Ctx) -> dict[str, Any]:
         'revoked': anon.send('GET', timeline, key=gone_key).status,
         'expired': anon.send('GET', timeline, key=old_key).status,
         'account': account,
-        'dump_hits': sum(dump.count(s) for s in secrets),
+        'dump_hits': ctx.stack.dump_hits(secrets),
     }
     return judge.judge_keys(o)
 

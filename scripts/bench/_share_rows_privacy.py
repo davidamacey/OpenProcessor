@@ -86,8 +86,10 @@ def readers(run: Run) -> list[Reader]:
     ]
 
 
-def pending(run: Run) -> int:
-    return sw.coverage_pending(run.person('owner'), run.world.lib())
+def all_processed(run: Run) -> bool:
+    """Every planted photo that is still in the library has a result for each coverage signal (videos are no photos)."""
+    photos = sw.planted_photo_count(run.manifest)
+    return not sw.coverage_short(run.person('owner'), run.world.lib(), photos)
 
 
 def expected_ids(run: Run, kind: str, processed: bool) -> set[str]:
@@ -115,7 +117,7 @@ def fetch_zip(visitor: Caller, link_id: str) -> tuple[str | None, bytes | None]:
         return None, None
     deadline = time.monotonic() + ZIP_WAIT_S
     while time.monotonic() < deadline:
-        if str(visitor.send('GET', f'{w.V}/{link_id}/zip/{export}').pick('status')) in ZIP_DONE:
+        if str(visitor.send('GET', f'{w.V}/{link_id}/zip/{export}').pick('state')) in ZIP_DONE:
             return str(export), visitor.send('GET', f'{w.V}/{link_id}/zip/{export}/file').body
         time.sleep(ZIP_POLL_S)
     return str(export), None
@@ -156,7 +158,7 @@ def forbidden_for(run: Run, choice: str) -> dict[str, list[str]]:
 
 def privacy(run: Run) -> RowResult:
     res = RowResult('privacy')
-    processed = pending(run) == 0
+    processed = all_processed(run)
     never = [i for i in run.manifest.items if not i.shared and i.image_id]
     probes = [
         i.image_id

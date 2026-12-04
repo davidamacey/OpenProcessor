@@ -123,6 +123,10 @@ def _secret(path: Path | None) -> str | None:
 
 
 def front_caller(args: argparse.Namespace) -> Caller:
+    if not args.base.startswith('https://'):
+        refuse(
+            f'--base {args.base!r} is not an https address: the __Host- cookie is not sent over plain http'
+        )
     return Caller('front', args.base, args.base.rstrip('/'), verify=not args.insecure)
 
 

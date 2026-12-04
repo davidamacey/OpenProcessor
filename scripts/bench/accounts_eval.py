@@ -96,6 +96,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="the owner's setup link, if the installer's output is not at hand",
     )
     parser.add_argument(
+        '--owner-email',
+        default='',
+        help='an owner who is already set up: the e-mail to sign in with',
+    )
+    parser.add_argument(
+        '--owner-password-file',
+        type=Path,
+        help="an owner who is already set up: a file holding the owner's password",
+    )
+    parser.add_argument(
         '--a-library',
         action='append',
         default=[],
@@ -221,7 +231,7 @@ def make_ctx(args: argparse.Namespace, stack: Stack, specs: list[dict[str, Any]]
         verify = str(args.ca_file)
     options = Options(
         install_dir=args.install_dir, app_url=args.app_url, origin=args.origin or args.app_url, verify=verify,
-        py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link,
+        py_service=args.py_service, py_port=args.py_port, setup_link=args.setup_link, owner_email=args.owner_email, owner_password_file=args.owner_password_file,
         a_libraries=parse_libraries(args.a_library), b_upload_folder=args.b_upload_folder,
         expiry_wait_s=args.expiry_wait_s,
         extra={'walk_cmd': args.walk_cmd, 'quota_folder': args.quota_folder, 'argon_params': args.argon_params, 'dex_dir': args.dex_dir,

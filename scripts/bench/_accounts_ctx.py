@@ -43,6 +43,8 @@ class Options:
     py_service: str = 'api'
     py_port: int = 8000
     setup_link: str = ''
+    owner_email: str = ''
+    owner_password_file: Path | None = None
     a_libraries: list[tuple[str, Path]] = field(default_factory=list)
     b_upload_folder: Path | None = None
     expiry_wait_s: float = 960.0

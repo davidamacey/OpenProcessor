@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
 import sys
@@ -16,7 +17,7 @@ from scripts.bench import (
     _accounts_judge as judge,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with
+from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with, sign_in
 from scripts.bench._accounts_judge import verdict
 from scripts.bench._test_password import generic_password
 
@@ -110,15 +111,34 @@ def _first_key(text: str) -> str:
     return found.group(0)
 
 
+ID_FIELDS = ('user_id', 'key_id', 'id')
+
+
 def _first_id(body: Any) -> str:
-    """The ``id`` of an answer (at its top or one level down)."""
+    """The public id of an answer (``user_id`` or ``key_id``), at its top or one level down."""
     if isinstance(body, dict):
-        if isinstance(body.get('id'), str):
-            return str(body['id'])
-        for value in body.values():
-            if isinstance(value, dict) and isinstance(value.get('id'), str):
-                return str(value['id'])
+        for scope in (body, *(v for v in body.values() if isinstance(v, dict))):
+            for name in ID_FIELDS:
+                if isinstance(scope.get(name), str):
+                    return str(scope[name])
     raise RuntimeError('the answer holds no id')
+
+
+def session_user_id(client: Client) -> str:
+    """The ``user_id`` of the person a client is signed in as."""
+    me = client.send('GET', wire.SESSION).json() or {}
+    return str((me.get('user') or {}).get('user_id', ''))
+
+
+def library_wire_id(client: Client, slug: str) -> str:
+    """The wire id of a library (the key's ``project_id``): the project list has none, the key page lists it."""
+    projects = (client.send('GET', wire.PROJECTS).json() or {}).get('projects', [])
+    names = {slug} | {p['display_name'] for p in projects if p.get('slug') == slug}
+    options = (client.send('GET', wire.ACCOUNT_KEYS).json() or {}).get('library_options', [])
+    found = next((o['value'] for o in options if o.get('label') in names), None)
+    if found is None:
+        raise RuntimeError(f'the key page lists no library for {slug}')
+    return str(found)
 
 
 def reauth(client: Client, person: Person) -> None:
@@ -149,8 +169,7 @@ def _create_person(ctx: Ctx, admin: Client, person: Person, quota: int | None = 
         raise RuntimeError(f'creating {person.name} answered {reply.status} {reply.error}')
     ctx.remember(token)
     ctx.set_session(person.name, _redeem(ctx, token, person))
-    session = ctx.session(person.name).send('GET', wire.SESSION)
-    person.user_id = str((session.json() or {}).get('user', {}).get('id', ''))
+    person.user_id = session_user_id(ctx.session(person.name))
 
 
 def make_key_with_id(
@@ -178,7 +197,7 @@ def add_person(ctx: Ctx, name: str, quota: int | None = None) -> Person:
     """A disposable person made through the admin route (the owner steps up first)."""
     owner = ctx.session('a')
     reauth(owner, ctx.people['a'])
-    person = Person(name, f'{name}@example.test', generic_password())
+    person = Person(name, f'{name}-{secrets.token_hex(3)}@example.test', generic_password())
     ctx.people[name] = person
     _create_person(ctx, owner, person, quota)
     ctx.save()
@@ -198,12 +217,22 @@ def setup_token(ctx: Ctx) -> str:
 
 
 def setup_owner(ctx: Ctx) -> Person:
-    """The owner sets a password from the setup link; the session stays in the kit's jar for person ``a``."""
-    owner = Person('a', 'a@example.test', generic_password())
+    """Person ``a`` is the owner. A pending owner sets a password from the setup link; an owner who is already
+    set up signs in with ``--owner-email`` and ``--owner-password-file``. The session stays in the kit's jar."""
+    status = ctx.new_client().send('GET', wire.STATUS).json() or {}
+    if status.get('setup_required') is True:
+        owner = Person('a', 'a@example.test', generic_password())
+        ctx.set_session('a', _redeem(ctx, setup_token(ctx), owner))
+    else:
+        options = ctx.options
+        if not (options.owner_email and options.owner_password_file):
+            raise RuntimeError(
+                'the owner is already set up: pass --owner-email and --owner-password-file'
+            )
+        owner = Person('a', options.owner_email, options.owner_password_file.read_text().strip())
+        ctx.set_session('a', sign_in(ctx.new_client(), owner))
     ctx.people['a'] = owner
-    ctx.set_session('a', _redeem(ctx, setup_token(ctx), owner))
-    me = ctx.session('a').send('GET', wire.SESSION).json() or {}
-    owner.user_id = str(me.get('user', {}).get('id', ''))
+    owner.user_id = session_user_id(ctx.session('a'))
     ctx.save()
     return owner
 
@@ -252,7 +281,7 @@ def upload_folder(
 
 
 def row_bootstrap(ctx: Ctx) -> dict[str, Any]:
-    """The owner sets up from the link, adds B and a disposable person, and loads the public libraries."""
+    """The owner sets up from the link (or signs in), adds B and a disposable person, and loads the public libraries."""
     a = setup_owner(ctx)
     add_person(ctx, 'b')
     ctx.people['a'].key = make_key(ctx, 'a')
@@ -293,7 +322,7 @@ def harvest(ctx: Ctx) -> tuple[dict[str, str], list[str]]:
     values = {'project': ctx.slugs['a_lib']}
     ids = [ctx.slugs['a_lib']]
     page = a.send('GET', wire.TIMELINE.format(project=ctx.slugs['a_lib']), params={'limit': 200})
-    ids += [str(i['id']) for i in (page.json() or {}).get('items', []) if 'id' in i]
+    ids += [str(i['image_id']) for i in (page.json() or {}).get('photos', []) if 'image_id' in i]
     jobs = a.send('GET', f'{wire.PROJECTS}/{ctx.slugs["a_lib"]}/jobs', params={'limit': 1})
     items = (jobs.json() or {}).get('items', [])
     if items:
@@ -326,9 +355,11 @@ def _b_searches(ctx: Ctx, b: Client) -> str:
         ]
         calls.append((f'{wire.PROJECTS}/{{project}}/search/text', {'q': q}))
     own = b.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 1}).json() or {}
-    for item in own.get('items', [])[:1]:
-        calls.append((f'{wire.LIBRARY}/search', {'example_image_id': item['id']}))
-        calls.append((f'{wire.PROJECTS}/{{project}}/search/similar', {'image_id': item['id']}))
+    for item in own.get('photos', [])[:1]:
+        calls.append((f'{wire.LIBRARY}/search', {'example_image_id': item['image_id']}))
+        calls.append(
+            (f'{wire.PROJECTS}/{{project}}/search/similar', {'image_id': item['image_id']})
+        )
     return '\n'.join(b.send('GET', t.format(project=slug), params=p).text for t, p in calls)
 
 

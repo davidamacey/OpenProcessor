@@ -12,6 +12,7 @@ import secrets
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench import _share_planted as planted, _share_wire as w
@@ -20,7 +21,7 @@ from scripts.bench._test_password import generic_password
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
 
     from scripts.bench._share_http import Answer, Caller
 
@@ -32,6 +33,11 @@ ACTIVE_WAIT_S: Final = 300.0
 JOB_WAIT_S: Final = 1800.0
 PROCESSED_WAIT_S: Final = 3600.0
 POLL_S: Final = 3.0
+NOT_PHOTOS_IN_LIBRARY: Final = ('video', 'dedupe_erased')
+VIDEO_SUFFIXES: Final = frozenset({'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'})
+REDEEM_TRIES: Final = 5
+RETRY_DEFAULT_S: Final = 30.0
+RETRY_MAX_S: Final = 120.0
 PEOPLE: Final = (  # account name -> role; the first three are the gate's accounts, the rest fill the matrix
     ('partner', 'user'), ('family', 'user'), ('viewer', 'user'), ('contributor', 'user'), ('editor', 'user'),
     ('member', 'user'), ('stranger', 'user'), ('admin2', 'admin'), ('other', 'user'), ('disabled', 'user'),
@@ -96,13 +102,31 @@ def step_up(c: Caller, password: str) -> None:
     need(c.send('POST', f'{AUTH}/reauth', json={'password': password}), 'step-up')
 
 
-def redeem(front: Caller, name: str, link: str, password: str) -> Caller:
+def retry_after_s(a: Answer) -> float:
+    """The wait a 429 asks for (``Retry-After`` in seconds), within the bounds of one retry."""
+    asked = a.headers.get('retry-after', '')
+    return min(float(asked) if asked.isdigit() else RETRY_DEFAULT_S, RETRY_MAX_S)
+
+
+def redeem(
+    front: Caller,
+    name: str,
+    link: str,
+    password: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Caller:
+    """Set the password of a setup link. The limiter throttles redemptions: a 429 waits as long as its
+    ``Retry-After`` says (bounded) and tries again, at most :data:`REDEEM_TRIES` times."""
     token = link.rstrip('/').rsplit('/', 1)[-1].split('#')[-1].split('?')[0]
     c = front.clone(name)
-    need(
-        c.send('POST', f'{AUTH}/setup/{token}/password', json={'password': password}),
-        f'setup of {name}',
-    )
+    path = f'{AUTH}/setup/{token}/password'
+    a = c.send('POST', path, json={'password': password})
+    for _ in range(REDEEM_TRIES - 1):
+        if a.status != w.HTTP_TOO_MANY:
+            break
+        sleep(retry_after_s(a))
+        a = c.send('POST', path, json={'password': password})
+    need(a, f'setup of {name}')
     return c
 
 
@@ -171,18 +195,38 @@ def upload(owner: Caller, slug: str, folder: Path, names: list[str]) -> dict[str
     return ids
 
 
-def coverage_pending(owner: Caller, library: str) -> int:
+def photo_count(uploaded: dict[str, str]) -> int:
+    """The distinct photos among the uploaded files (a duplicate names the photo the library holds; a video is no photo)."""
+    return len({i for f, i in uploaded.items() if Path(f).suffix.lower() not in VIDEO_SUFFIXES})
+
+
+def planted_photo_count(m: planted.Manifest) -> int:
+    """The planted photos still in the library: the videos are no photos and the erased pair is gone."""
+    return len({i.image_id for i in m.items if i.image_id and i.kind not in NOT_PHOTOS_IN_LIBRARY})
+
+
+def coverage_short(owner: Caller, library: str, photos: int) -> dict[str, int]:
+    """Per signal, how many of ``photos`` have no result yet. A video has no face work and the library's
+    ``pending`` count can still hold one, so the kit counts photos: ``done + failed`` against its own upload."""
     summary = need(owner.send('GET', library), 'library summary').json()
-    return int(sum(c['pending'] for c in summary['coverage'].values()))
+    left = {k: photos - int(c['done']) - int(c['failed']) for k, c in summary['coverage'].items()}
+    return {k: n for k, n in left.items() if n > 0}
 
 
-def wait_processed(owner: Caller, library: str, timeout: float = PROCESSED_WAIT_S) -> None:
+def wait_processed(
+    owner: Caller, library: str, photos: int, timeout: float = PROCESSED_WAIT_S
+) -> None:
+    """Wait, bounded, until each coverage signal has a result (done or failed) for all ``photos`` photos."""
     deadline = time.monotonic() + timeout
+    short: dict[str, int] = {}
     while time.monotonic() < deadline:
-        if coverage_pending(owner, library) == 0:
+        short = coverage_short(owner, library, photos)
+        if not short:
             return
         time.sleep(POLL_S)
-    raise StepError(f'the library did not finish processing in {timeout:.0f} s')
+    raise StepError(
+        f'the library did not finish processing {photos} photos in {timeout:.0f} s; photos still without a result: {short}'
+    )
 
 
 def act(

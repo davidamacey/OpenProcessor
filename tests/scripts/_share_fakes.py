@@ -46,9 +46,7 @@ class FakeFront:
             (
                 'GET',
                 r'/library$',
-                lambda *_: self.json(
-                    {'coverage': {'faces': {'done': 1, 'pending': 0, 'failed': 0}}}
-                ),
+                lambda *_: self.json(self.summary()),
             ),
             ('GET', rf'/library/photos/{ID}$', self.photo),
             (
@@ -143,6 +141,11 @@ class FakeFront:
         name = self.images.get(path.rsplit('/', 1)[-1], '')
         return self.json({'faces': [{'person_id': 'p-' + name.split('-')[0]}]})
 
+    def summary(self) -> dict[str, Any]:
+        """Every image done, and one video the library still counts as pending (the product's old count)."""
+        photos = len(self.images)
+        return {'coverage': {'faces': {'done': photos, 'pending': 1, 'failed': 0}}}
+
     def create_link(
         self, path: str, body: dict[str, Any], request: httpx.Request
     ) -> httpx.Response:
@@ -153,7 +156,7 @@ class FakeFront:
             else 'https://x/s/#' + uuid.uuid4().hex
         )
         self.links[lid] = body
-        return self.json({'link_id': lid, 'url': url}, 201)
+        return self.json({'link': {'link_id': lid}, 'url': url}, 201)
 
 
 # ------------------------------------------------------------------ a front that models the sharing guard
@@ -167,8 +170,8 @@ ACCOUNT_KIND = {
 OPEN_LIMIT = 30
 COMMENT_LIMIT = 2000
 BIDI_CONTROLS = frozenset(chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
-CREATED = {  # what a creating route answers (the fields the kit reads back)
-    '/share/grants': {'grant_id': 'grant-new'}, '/shares/links': {'link_id': 'link-new', 'url': 'https://x/s/#newkey'},
+CREATED: dict[str, dict[str, Any]] = {  # what a creating route answers (the fields the kit reads back)
+    '/share/grants': {'grant_id': 'grant-new'}, '/shares/links': {'link': {'link_id': 'link-new'}, 'url': 'https://x/s/#newkey'},
     '/partners': {'partner_id': 'partner-new'}, '/account/groups': {'group_id': 'group-new'}, '/share': {'share_id': 'share-new'},
 }  # fmt: skip
 
@@ -323,7 +326,7 @@ class FakeShareFront(FakeFront):
         if route.method == 'POST' and path.endswith('/zip'):
             return self.json({'export_id': 'exp-1'}, headers=self.share_headers())
         if route.method == 'GET' and path.endswith('/zip/exp-1'):
-            return self.json({'status': 'completed'}, headers=self.share_headers())
+            return self.json({'state': 'completed'}, headers=self.share_headers())
         if route.method == 'GET' and path.endswith('/zip/exp-1/file'):
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, 'w') as z:

@@ -40,7 +40,7 @@ CRAFTED: Final = (
 
 
 def settle(run: Run) -> None:
-    sw.wait_processed(run.person('owner'), run.world.lib())
+    sw.wait_processed(run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest))
 
 
 def shared_with_me(person: Caller) -> set[str]:
@@ -132,7 +132,7 @@ def group_checks(run: Run, fx: dict[str, str]) -> list[judge.Check]:
 
 def partner(run: Run) -> RowResult:
     res = RowResult('partner')
-    sw.wait_processed(run.person('owner'), run.world.lib())
+    sw.wait_processed(run.person('owner'), run.world.lib(), sw.planted_photo_count(run.manifest))
     p = run.person('partner')
     base = f'{w.R}/partners/{run.world.ids["partner_id"]}'
     rows: list[dict[str, Any]] = []

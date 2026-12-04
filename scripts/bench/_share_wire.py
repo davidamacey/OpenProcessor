@@ -251,7 +251,7 @@ TIMING_PASSWORD_VISITORS: Final = 20
 # wire models name them, ``share_eval.py --check-routes`` checks every field against the served contract before a row runs).
 REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'LinkCreate': (
-        'target', 'album_id', 'photo_ids', 'expires_in_days', 'password', 'slug', 'title', 'details',
+        'target', 'album_id', 'image_ids', 'expires_in_days', 'password', 'slug', 'title', 'details',
         'allow_download', 'allow_upload', 'upload_max_files', 'upload_max_bytes',
     ),
     'AlbumShareSettings': ('details', 'allow_download', 'comments_enabled'),
@@ -267,7 +267,8 @@ REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'SharedCopy': ('image_ids',),
 }  # fmt: skip
 RESPONSE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
-    'ShareLinkCreated': ('link_id', 'url'),
+    'ShareLinkCreated': ('link', 'url'),
+    'ShareLink': ('link_id',),
     'AlbumShare': ('share_id',),
     'LinkGate': ('link_id', 'needs_password'),
     'PartnerShare': ('partner_id',),
@@ -278,7 +279,7 @@ RESPONSE_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'ShareActivity': ('items',),
     'ShareActivityItem': ('activity_id', 'body'),
     'SharedWithMe': ('albums',),
-    'ShareZip': ('export_id', 'status'),
+    'ShareZip': ('export_id', 'state'),
     'PersonLinks': ('links',),
     'PersonLink': ('link_id', 'state', 'crop_url'),
 }  # fmt: skip

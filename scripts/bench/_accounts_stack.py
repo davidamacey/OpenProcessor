@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
+import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -17,7 +18,7 @@ from scripts.bench._eval_api import refuse
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
 
 LIVE_PROJECT = 'openprocessor'
@@ -26,6 +27,8 @@ COMMAND_TIMEOUT = 300.0
 DB_SERVICE = 'postgres'
 DB_SUPERUSER = 'op_super'
 DB_NAME = 'openprocessor'
+CHUNK_BYTES = 1 << 20
+DUMP_TIMEOUT = 1800.0
 
 
 class StackError(RuntimeError):
@@ -53,6 +56,48 @@ def subprocess_runner(argv: Sequence[str], timeout: float) -> Result:
     return Result(done.returncode, done.stdout, done.stderr)
 
 
+class Streamer(Protocol):
+    def __call__(self, argv: Sequence[str], timeout: float) -> Iterator[bytes]: ...
+
+
+def subprocess_chunks(argv: Sequence[str], timeout: float) -> Iterator[bytes]:
+    """The stdout of ``argv`` in chunks, never held whole; the process is killed at ``timeout``."""
+    proc = subprocess.Popen(  # nosec B603  fixed argv list, no shell
+        list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    timer = threading.Timer(timeout, proc.kill)
+    timer.start()
+    try:
+        assert proc.stdout is not None
+        while chunk := proc.stdout.read(CHUNK_BYTES):
+            yield chunk
+    finally:
+        expired = timer.finished.is_set()
+        timer.cancel()
+        proc.kill()
+        proc.wait()
+    if expired:
+        raise StackError(f'{shlex.join(argv)} ran past {timeout:.0f} s')
+    if proc.returncode != 0:
+        raise StackError(f'{shlex.join(argv)} exited {proc.returncode}')
+
+
+def count_in_chunks(chunks: Iterable[bytes], needles: Sequence[str]) -> int:
+    """How often any needle occurs in the stream; memory is one chunk plus the longest needle."""
+    wanted = [n.encode() for n in needles if n]
+    keep = max((len(n) for n in wanted), default=1) - 1
+
+    def count(data: bytes) -> int:
+        return sum(data.count(n) for n in wanted)
+
+    hits, tail = 0, b''
+    for chunk in chunks:
+        window = tail + chunk
+        hits += count(window) - count(tail)  # a match inside the old tail was counted last round
+        tail = window[max(0, len(window) - keep) :] if keep else b''
+    return hits
+
+
 def lit(value: str | int) -> str:
     """A SQL literal: an integer as it is, text in single quotes with the quotes doubled."""
     if isinstance(value, int):
@@ -62,7 +107,12 @@ def lit(value: str | int) -> str:
 
 class Stack:
     def __init__(
-        self, project: str, install_dir: Path, work: Path, runner: Runner = subprocess_runner
+        self,
+        project: str,
+        install_dir: Path,
+        work: Path,
+        runner: Runner = subprocess_runner,
+        streamer: Streamer = subprocess_chunks,
     ) -> None:
         if project.lower() == LIVE_PROJECT:
             refuse(f'--compose-project {project!r} is the live stack: the kit never touches it')
@@ -72,9 +122,13 @@ class Stack:
         self.install_dir = install_dir
         self.work = work
         self.run = runner
+        self.stream = streamer
+
+    def compose_argv(self, *args: str) -> list[str]:
+        return ['docker', 'compose', '-p', self.project, *args]
 
     def compose(self, *args: str, timeout: float = COMMAND_TIMEOUT, check: bool = True) -> Result:
-        argv = ['docker', 'compose', '-p', self.project, *args]
+        argv = self.compose_argv(*args)
         out = self.run(argv, timeout)
         if check and out.returncode != 0:
             raise StackError(
@@ -94,6 +148,13 @@ class Stack:
             '-v', 'ON_ERROR_STOP=1', '-c', sql,
         )  # fmt: skip
         return [line.split('\t') for line in out.stdout.splitlines() if line]
+
+    def dump_hits(self, secrets: Sequence[str], timeout: float = DUMP_TIMEOUT) -> int:
+        """How often any of ``secrets`` appears in a ``pg_dump`` of the database, searched as the dump streams."""
+        argv = self.compose_argv(
+            'exec', '-T', DB_SERVICE, 'pg_dump', '-U', DB_SUPERUSER, '-d', DB_NAME
+        )
+        return count_in_chunks(self.stream(argv, timeout), secrets)
 
     def service_healthy(self, service: str) -> bool:
         out = self.compose('ps', '--format', '{{.Health}}', service, check=False)

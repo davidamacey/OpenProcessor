@@ -135,5 +135,9 @@ def judge_csrf(cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         'refused_cases': sum(c['expect'] == 'refused' for c in cases),
         'failed': failed[:SHOWN],
         'failed_total': len(failed),
+        'statuses': [
+            {k: c[k] for k in ('name', 'expect', 'status', 'error', 'changed', 'set_cookie')}
+            for c in cases
+        ],
     }
     return verdict(BARS['csrf'], measured, not failed, judged=bool(cases))
