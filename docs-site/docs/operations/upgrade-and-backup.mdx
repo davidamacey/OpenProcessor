@@ -210,6 +210,12 @@ upgrade in place (0.7.0 and later) has it; a release whose command line has no `
 step before changing anything. An install that never made a backup place (`./openprocessor backup init`) is
 told so and upgraded without a restore point; its files and `.env` are still backed up.
 
+An upgrade that stops after that, before it starts the new version (a failed image check, a refused GPU plan,
+Ctrl-C), puts the release files, `.env`, `managed.env` and `state.json` back from the backup it took first and
+says so, so the install stays on the version it had and the next run can back it up and try again. Services the
+run had stopped for the GPU plan stay stopped: `./openprocessor start` starts them. If the files could not be put
+back, `./setup-openprocessor.sh --rollback` restores them from that backup.
+
 ## What lives where
 
 | Data | Where | In the installer's backup? |

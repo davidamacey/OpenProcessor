@@ -87,7 +87,7 @@ def test_a_failed_dump_stops_the_upgrade_before_anything_changes(
     shimmed.flag('backup_cli_fail')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode != 0
-    assert 'nothing was changed' in done.stderr + done.stdout
+    assert 'files, .env and state were not changed' in done.stderr + done.stdout
     assert _installed_version(shimmed.root / 'inst') == RELEASE
     assert any(c.endswith(' stop postgres') for c in _compose_calls(shimmed))
 
@@ -131,7 +131,7 @@ def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
     shimmed.flag('pg_up_fail')
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode != 0
-    assert 'nothing was changed' in done.stderr + done.stdout
+    assert 'files, .env and state were not changed' in done.stderr + done.stdout
     assert _installed_version(shimmed.root / 'inst') == RELEASE
     assert not _backups(shimmed)
     assert any(c.endswith(' rm -s -f postgres') for c in _compose_calls(shimmed))
