@@ -63,7 +63,6 @@ device_type_id() {
   xcrun simctl list devicetypes | grep -F "$1 (" | head -1 | sed -E 's/.*\((com\.apple[^)]*)\)$/\1/'
 }
 
-SIM_UDIDS=()
 # sim_create <tag> <device name>: a simulator named with the prefix, booted; prints its UDID.
 sim_create() {
   local tag=$1 name=$2 type runtime udid
@@ -71,20 +70,20 @@ sim_create() {
   runtime=$(runtime_id)
   [[ -n $type && -n $runtime ]] || die "no simulator device type '$name' or no iOS runtime" 5
   udid=$(xcrun simctl create "$OP_SIM_PREFIX-$tag" "$type" "$runtime")
-  SIM_UDIDS+=("$udid")
   xcrun simctl boot "$udid" >/dev/null 2>&1 || true
   xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1 || true
   echo "$udid"
 }
 
+# Removes every simulator carrying OP_SIM_PREFIX. Found by name, not from a list kept in the shell: sim_create
+# runs inside $(...), so a list it appended to would be lost with that subshell.
 sims_remove() {
   local udid
-  for udid in "${SIM_UDIDS[@]:-}"; do
+  while read -r udid; do
     [[ -n $udid ]] || continue
     xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
     xcrun simctl delete "$udid" >/dev/null 2>&1 || true
-  done
-  SIM_UDIDS=()
+  done < <(xcrun simctl list devices | sed -nE "s/^ *$OP_SIM_PREFIX-.* \\(([0-9A-F-]{36})\\) \\(.*/\\1/p")
 }
 
 # summarise <xcresult> <label>: the counts from the result bundle into $OP_RESULTS_DIR/<label>.json
