@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 def row(**kw: object) -> AnalysisRow:
     base: dict[str, object] = {
         'analysed_at': None, 'analysed_to_s': None, 'duration_s': 600.0, 'state': 'pending', 'reason': None,
+        'poster_t_s': None,
     }  # fmt: skip
     return AnalysisRow(**{**base, **kw})  # type: ignore[arg-type]
 
@@ -137,3 +138,12 @@ def test_a_video_tile_says_why_it_has_no_poster_and_a_photo_or_an_analysed_video
     assert _analysis_words(tile(), analysing_on=False) == 'Not analysed'
     assert _analysis_words(tile(analysed=True, analysis_state='done'), analysing_on=True) is None
     assert _analysis_words(tile(media_kind='photo'), analysing_on=True) is None
+
+
+def test_the_stored_poster_time_is_served_and_null_before_the_analysis_ran() -> None:
+    assert build_analysis(row(), on=True).poster_t_s is None
+    done = build_analysis(
+        row(analysed_at=dt.datetime(2026, 1, 1, tzinfo=dt.UTC), state='done', poster_t_s=12.5),
+        on=True,
+    )
+    assert done.poster_t_s == 12.5

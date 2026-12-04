@@ -10,6 +10,7 @@ const analysis = (over: Partial<VideoAnalysis>): VideoAnalysis => ({
   windows_done: 2,
   windows_total: 5,
   eta_words: null,
+  poster_t_s: null,
   refusal: null,
   analysed_at: null,
   ...over,

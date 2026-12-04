@@ -99,6 +99,7 @@ describe('VideoPane', () => {
           windows_done: 1,
           windows_total: 2,
           eta_words: null,
+          poster_t_s: null,
           refusal: null,
           analysed_at: null,
         },

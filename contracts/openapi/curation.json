@@ -81870,6 +81870,19 @@
             "description": "Served words for the time left on this video while it is analysed, e.g. `About 2 minutes left.`; null when it is not running or no estimate is known.",
             "title": "Eta Words"
           },
+          "poster_t_s": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second of the frame chosen as the poster of this video; null before the analysis has chosen one.",
+            "title": "Poster T S"
+          },
           "progress": {
             "anyOf": [
               {
@@ -81947,7 +81960,8 @@
           "windows_total",
           "refusal",
           "analysed_at",
-          "eta_words"
+          "eta_words",
+          "poster_t_s"
         ],
         "title": "VideoAnalysis",
         "type": "object"

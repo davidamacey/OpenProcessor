@@ -150,7 +150,8 @@ async def rate(session: AsyncSession, project: uuid.UUID) -> Rate:
 
 
 ANALYSIS_SQL = text(
-    'SELECT v.analysed_at, v.analysed_to_s, v.duration_s, l.state, l.reason '
+    'SELECT v.analysed_at, v.analysed_to_s, v.duration_s, l.state, l.reason, '
+    'v.poster_t_s '
     'FROM photos ph JOIN library_videos v ON v.photo_key = ph.photo_key '
     "LEFT JOIN analysis_ledger l ON l.photo_key = ph.photo_key AND l.kind = 'video_analysis' "
     'WHERE ph.project_id = :project AND ph.image_id = :image_id'
@@ -166,6 +167,7 @@ class AnalysisRow:
     duration_s: float | None
     state: str | None
     reason: str | None
+    poster_t_s: float | None
 
 
 async def analysis_row(

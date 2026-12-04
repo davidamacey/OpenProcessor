@@ -5128,6 +5128,7 @@ export interface VideoAnalysis {
   refusal: string | null;
   analysed_at: string | null;
   eta_words: string | null;
+  poster_t_s: number | null;
 }
 
 export interface VideoBacklog {
