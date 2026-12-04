@@ -1072,3 +1072,35 @@ def test_the_timing_report_lists_each_document_and_names_what_it_cannot_measure(
 
 def test_the_prints_list_is_paged_at_the_routes_own_maximum() -> None:
     assert kit_mod.route_page_limit('/library/prints') == PRINTS_LIST_MAX
+
+
+@needs_font
+def test_the_book_row_forgets_the_books_of_memories_built_before(tmp_path: Path) -> None:
+    """Memories built again get new ids: the earlier books must not stay recorded for the vision and faces rows."""
+    k, _api = _kit(tmp_path)
+    k.cases.add(
+        kit_mod.Case(
+            library='prj',
+            row='book',
+            label='old-memory',
+            print_id='old',
+            kind='book',
+            media='pdf',
+            file='old.pdf',
+        )
+    )
+    rows_book.row_book(k)
+    assert 'old' not in {c.print_id for c in k.cases.all()}
+
+
+def test_the_prints_list_is_paged_by_the_routes_own_cursor_name() -> None:
+    assert kit_mod.route_cursor_param('/library/prints') == 'after'
+    assert kit_mod.route_cursor_param('/library/albums') == 'cursor'
+
+
+@needs_font
+def test_book_sources_counts_a_prints_list_longer_than_one_page(tmp_path: Path) -> None:
+    """A library with more documents than one page: the count follows ``after`` to the end instead of looping."""
+    k, _api = _kit(tmp_path, profiles=[PROFILE, BOOK_SHOP], padding=120)
+    rows = {r['bar']: r for r in rows_book.row_book_sources(k)}
+    assert rows['sources_too_few']['k'] == 0
