@@ -178,7 +178,9 @@ describe('TargetCard', () => {
   it('says in a tooltip what each check does', () => {
     open();
     expect(byId('target-check').title).toContain('Restores');
-    expect(byId('target-read').title).toContain('restores nothing');
+    expect(byId('target-read').title).toBe(
+      'Each check reads the next share of the backup data to find damage, so all of it is read over several checks. Restores nothing.',
+    );
   });
 
   it('shows the running act busy and the other off with a reason', () => {
