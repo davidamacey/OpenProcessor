@@ -37,14 +37,6 @@ use crate::wire_hints::{
 /// fails the comparison.
 const LINES_NOT_READ: &[(&str, &str)] = &[
     (
-        "photo.v1",
-        "the phone asks for photo.v2; the server deletes photo.v1 when it switches the feed",
-    ),
-    (
-        "photo.delete.v1",
-        "the phone asks for photo.v2; the server deletes photo.v1 when it switches the feed",
-    ),
-    (
         "shared_album.v1",
         "shared albums are read by the lane that builds their section, not by this core yet",
     ),

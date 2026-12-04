@@ -1975,7 +1975,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `full` routes) accept an optional `c` query parameter: the photo's content cache key. Every served
   picture url carries it, so a browser or phone that holds the old picture of an edited photo fetches the
   new one. The server ignores the value. The neighbours answer serves `before_thumbnail_urls` and
-  `after_thumbnail_urls` (parallel to `before` and `after`), and the phone `photo.v1` row serves
+  `after_thumbnail_urls` (parallel to `before` and `after`), and the phone `photo.v2` row serves
   `content_etag`, an opaque tag that differs when the bytes differ, so the app downloads the files again.
 - `error_kind` is one of `empty`, `unservable_path`, `unsupported_type`,
   `decode_failed`, `detector_infer`, `bulk_index`, `blur_failed`, `incomplete_write`,

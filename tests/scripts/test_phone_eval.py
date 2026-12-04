@@ -43,21 +43,21 @@ def test_parse_ack_reads_kind_with_dots_and_three_numbers() -> None:
         'album_member.v1', 7330213, 1882, 5
     )
     with pytest.raises(ValueError, match='not an ack'):
-        parse_ack('photo.v1:1:2')
+        parse_ack('photo.v2:1:2')
 
 
 def test_ack_book_never_moves_back_and_offers_only_forward_acks() -> None:
     book = AckBook()
-    assert book.observe('photo.v1:10:5:0')
-    assert not book.observe('photo.v1:10:4:0')  # older by key
-    assert not book.observe('photo.v1:9:99:0')  # older by xid
-    assert not book.observe('photo.v1:10:5:0')  # equal
-    assert book.seen['photo.v1'].order == (10, 5, 0)
-    assert book.unposted() == ['photo.v1:10:5:0']
-    book.mark_posted(['photo.v1:10:5:0'])
+    assert book.observe('photo.v2:10:5:0')
+    assert not book.observe('photo.v2:10:4:0')  # older by key
+    assert not book.observe('photo.v2:9:99:0')  # older by xid
+    assert not book.observe('photo.v2:10:5:0')  # equal
+    assert book.seen['photo.v2'].order == (10, 5, 0)
+    assert book.unposted() == ['photo.v2:10:5:0']
+    book.mark_posted(['photo.v2:10:5:0'])
     assert book.unposted() == []
-    assert book.observe('photo.v1:11:0:0')
-    assert book.unposted() == ['photo.v1:11:0:0']
+    assert book.observe('photo.v2:11:0:0')
+    assert book.unposted() == ['photo.v2:11:0:0']
 
 
 def test_the_store_records_an_ack_only_with_its_stored_page_and_keeps_it_between_runs(
@@ -66,13 +66,13 @@ def test_the_store_records_an_ack_only_with_its_stored_page_and_keeps_it_between
     path = str(tmp_path / 'phone.db')
     first = PhoneStore(path)
     result = first.apply_page(
-        [{'type': 'photo.v1', 'data': {'image_id': 'a'}, 'ack': 'photo.v1:7:1:0'}]
+        [{'type': 'photo.v2', 'data': {'image_id': 'a'}, 'ack': 'photo.v2:7:1:0'}]
     )
-    assert result.acks == ['photo.v1:7:1:0']
+    assert result.acks == ['photo.v2:7:1:0']
     first.close()
     again = PhoneStore(path)
     assert again.photos() == {'a': {'image_id': 'a'}}
-    assert again.checkpoint('photo.v1') == 'photo.v1:7:1:0'
+    assert again.checkpoint('photo.v2') == 'photo.v2:7:1:0'
     assert again.book.unposted() == []  # a restart does not post an old ack again
 
 
@@ -83,7 +83,7 @@ def test_lines_apply_exactly_as_they_say_and_a_reset_clears_everything() -> None
     s = PhoneStore()
     s.apply_page(
         [
-            {'type': 'photo.v1', 'data': {'image_id': 'a'}, 'ack': 'photo.v1:1:1:0'},
+            {'type': 'photo.v2', 'data': {'image_id': 'a'}, 'ack': 'photo.v2:1:1:0'},
             {'type': 'album.v1', 'data': {'album_id': 'x', 'name': 'X'}, 'ack': 'album.v1:2:1:0'},
             {
                 'type': 'album_member.v1',
@@ -92,7 +92,7 @@ def test_lines_apply_exactly_as_they_say_and_a_reset_clears_everything() -> None
             },
         ]
     )
-    s.apply_page([{'type': 'photo.delete.v1', 'data': {'image_id': 'a'}, 'ack': 'photo.v1:4:1:0'}])
+    s.apply_page([{'type': 'photo.delete.v1', 'data': {'image_id': 'a'}, 'ack': 'photo.v2:4:1:0'}])
     assert s.photos() == {}
     assert s.members() == {'x': ['a']}  # nothing cascades: the feed must say it
     odd = s.apply_page([{'type': 'future.v9', 'data': {}}])
@@ -101,7 +101,7 @@ def test_lines_apply_exactly_as_they_say_and_a_reset_clears_everything() -> None
     assert reset.reset
     assert s.members() == {}
     assert s.albums() == {}
-    assert s.checkpoint('photo.v1') is None
+    assert s.checkpoint('photo.v2') is None
 
 
 # ------------------------------------------------------------------ diff
@@ -153,7 +153,7 @@ def test_a_full_sync_equals_the_servers_view_and_posts_acks_after_each_stored_pa
     assert run.pages >= 3
     assert api.compare_store(http, store).differences == 0
     assert (
-        server.checkpoints[device]['photo.v1'][0] == server.xid + 1
+        server.checkpoints[device]['photo.v2'][0] == server.xid + 1
     )  # the completion ack moved it to the horizon
     assert all(a for a in server.acks_received)
 
@@ -211,7 +211,7 @@ def test_a_checkpoint_ahead_of_the_cluster_resets_once_and_the_resync_equals_the
     server = world()
     http, store, device = phone(server)
     api.sync_once(http, store, device)
-    http.post_acks(device, [f'photo.v1:{server.xid + 10_000}:0:0'])
+    http.post_acks(device, [f'photo.v2:{server.xid + 10_000}:0:0'])
     run = api.sync_once(http, store, device)
     assert run.resets == 1
     assert run.first_type == 'sync.reset.v1'

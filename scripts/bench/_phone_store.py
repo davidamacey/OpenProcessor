@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-PHOTO, ALBUM, MEMBER = 'photo.v1', 'album.v1', 'album_member.v1'
+PHOTO, ALBUM, MEMBER = 'photo.v2', 'album.v1', 'album_member.v1'
 KINDS = (PHOTO, ALBUM, MEMBER)
 RESET_LINE = 'sync.reset.v1'
 COMPLETE_LINE = 'sync.complete.v1'
@@ -51,7 +51,7 @@ class Ack(NamedTuple):
 
 
 def parse_ack(text: str) -> Ack:
-    """``"photo.v1:7330213:1882:0"`` as an :class:`Ack`; anything else raises ``ValueError``."""
+    """``"photo.v2:7330213:1882:0"`` as an :class:`Ack`; anything else raises ``ValueError``."""
     parts = text.rsplit(':', ACK_PARTS - 1)
     if len(parts) != ACK_PARTS:
         raise ValueError(f'not an ack: {text!r}')
