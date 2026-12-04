@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from _accounts_rows import person
 from _library_gf_seed import library_project
-from _sharing_rows import Library, album_share, entity, grant
+from _sharing_rows import Library, album_share, entity, grant, partner
 from db._library_people_seed import PeopleWorld, blend, look, new_people_world, put_faces
 
 from src.core.exceptions import RequestRejectedError
@@ -587,3 +587,89 @@ def test_every_route_of_the_links_is_a_member_route() -> None:
         ('PUT', '/share_optout'),
     ):
         assert route_class(method, base + tail) == 'member', (method, tail)
+
+
+# --- a library shared whole as a partner matches the same way --------------------------------------------------
+
+
+@pytest.fixture
+def partner_libraries(pg: Any, bound_async_engine: Any, served_real: None) -> dict[str, Any]:
+    """The recipient's library R (Anna, axis 0) and the owner's O (Mum's Anna, axis 0), shared whole with the
+    recipient as a partner: no album of O's holds her."""
+    mine, theirs = new_people_world(pg), new_people_world(pg)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        user = _owner(conn, mine)
+        owner = _owner(conn, theirs)
+        made = partner(conn, Library(theirs.project, owner, 0, 0), user)
+    theirs.sql(
+        "UPDATE projects SET status = 'active' WHERE id = %s", theirs.project
+    )  # a share binds a served library
+    anna = _someone(mine, 0, 1, album=None, name='Anna')
+    mums_anna = _someone(theirs, 0, 1, album=None, name="Mum's Anna")
+    partner_id = theirs.sql('SELECT partner_id FROM partner_shares WHERE partner_key = %s', made)[
+        0
+    ][0]
+    return {
+        'mine': mine,
+        'theirs': theirs,
+        'user': user,
+        'anna': anna,
+        'mums_anna': mums_anna,
+        'partner_id': partner_id,
+    }
+
+
+def test_a_person_in_a_library_shared_as_a_partner_is_proposed_like_one_in_a_shared_album(
+    partner_libraries: dict[str, Any],
+) -> None:
+    result = _match(partner_libraries)
+    assert (result.proposed, result.libraries) == (1, 1)
+    assert _links(partner_libraries) == [
+        (
+            partner_libraries['theirs'].project,
+            _entity_id(partner_libraries['theirs'], partner_libraries['mums_anna']),
+            'proposed',
+        )
+    ]
+
+
+def test_a_partner_proposal_shows_a_picture_through_the_partner_route_and_nothing_else_of_them(
+    partner_libraries: dict[str, Any],
+) -> None:
+    _match(partner_libraries)
+    [only] = _list(partner_libraries).links
+    assert only.crop_url.startswith(
+        f'{PREFIX}/shared/partners/{partner_libraries["partner_id"]}/photos/'
+    )
+    assert only.crop_url.endswith('/thumbnail')
+    assert "Mum's Anna" not in only.model_dump_json()
+
+
+def test_a_partner_library_photo_the_share_rule_leaves_out_proposes_nobody(
+    partner_libraries: dict[str, Any],
+) -> None:
+    theirs: PeopleWorld = partner_libraries['theirs']
+    theirs.sql('UPDATE photo_state SET trashed_at = now() WHERE project_id = %s', theirs.project)
+    assert _match(partner_libraries).proposed == 0
+    assert _links(partner_libraries) == []
+
+
+def test_an_ended_partner_share_proposes_nobody(partner_libraries: dict[str, Any]) -> None:
+    theirs: PeopleWorld = partner_libraries['theirs']
+    theirs.sql('DELETE FROM partner_shares WHERE project_id = %s', theirs.project)
+    assert _match(partner_libraries).proposed == 0
+    assert _list(partner_libraries).sentence == PEOPLE_NO_SHARE_WORDS
+
+
+def test_a_never_share_person_of_a_partner_library_is_not_proposed(
+    partner_libraries: dict[str, Any],
+) -> None:
+    theirs: PeopleWorld = partner_libraries['theirs']
+    asyncio.run(
+        set_never_share(
+            theirs.project,
+            str(_entity_id(theirs, partner_libraries['mums_anna'])),
+            never_share=True,
+        )
+    )
+    assert _match(partner_libraries).proposed == 0

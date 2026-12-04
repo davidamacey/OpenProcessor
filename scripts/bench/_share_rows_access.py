@@ -173,24 +173,22 @@ def authz(run: Run) -> RowResult:
         not diffs,
     )
     res.detail.update(cells=len(cells), differences=diffs[:50], callers_not_run=skipped)
-    forbidden = sum(
-        c['status'] == w.HTTP_FORBIDDEN
-        and c['route'].split(' ', 1)[1].startswith((w.R + '/', w.V + '/'))
-        for c in cells
-    )
+    forbidden = [c for c in cells if is_leaking_403(c)]
     res.add(
         'no_403_on_a_share_route',
-        'a route outside a share answers 404, never 403',
-        forbidden,
-        forbidden == 0,
+        f'a person outside a share answers the one 404; a 403 is only {w.ROLE_MISSING_CODE} for a person who has a grant',
+        [(c['route'], c['caller'], c['code']) for c in forbidden[:10]] or 0,
+        not forbidden,
     )
-    cover = table_check()
+    cover, waiting = table_check()
     if cover:
         res.add(
             'routes_in_neither_table', '0 routes in neither table', cover, not any(cover.values())
         )
     else:
         res.detail['tables'] = 'chapter 13/15 tables not importable here: the kit catalogue only'
+    if waiting:
+        res.detail['not_built'] = {lane: sorted(routes) for lane, routes in waiting.items()}
     return res
 
 
@@ -200,14 +198,52 @@ def send_cell(caller: Caller, route: w.Route, ids: dict[str, str]) -> Answer:
     return caller.send(route.method, fill(route.path, ids), json=bodies(ids).get(route.key))
 
 
-def table_check() -> dict[str, list[str]]:
-    """The kit's catalogue against chapter 13's ``ROUTE_ACCESS`` and this chapter's ``ROUTE_ROLES`` when they import."""
+def is_leaking_403(cell: dict[str, Any]) -> bool:
+    """A 403 on a recipient or visitor route that could tell an outsider the share exists. Allowed: the role
+    refusal for a caller who has a grant, ``scope_missing`` for an API key and ``user_not_active`` for an ended
+    account (neither says anything about the share)."""
+    if cell['status'] != w.HTTP_FORBIDDEN or not cell['route'].split(' ', 1)[1].startswith(
+        (w.R + '/', w.V + '/')
+    ):
+        return False
+    caller, code = cell['caller'], cell['code']
+    if code == w.ROLE_MISSING_CODE:
+        return judge.role_on_album(caller) is None
+    if code == 'scope_missing':
+        return not caller.startswith('key_')
+    return not (code == 'user_not_active' and caller in ('disabled_with_grant', 'owner_deleting'))
+
+
+def mounted_shapes() -> set[tuple[str, str]] | None:
+    """The ``(method, path shape)`` of every route the curation app mounts, or ``None`` when it cannot be built
+    here (the kit then checks its whole catalogue)."""
+    try:
+        from fastapi import FastAPI
+        from fastapi.routing import APIRoute
+
+        mount = importlib.import_module('src.routers.curation._mounting').mount_all_curation_routers
+    except (ImportError, AttributeError):
+        return None
+    app = FastAPI()
+    mount(app)
+    return {
+        w.route_shape(method, r.path)
+        for r in app.routes
+        if isinstance(r, APIRoute)
+        for method in r.methods or ()
+    }
+
+
+def table_check() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """The kit's catalogue against chapter 13's ``ROUTE_ACCESS`` and this chapter's ``ROUTE_ROLES`` when they import,
+    and ``lane -> routes`` of the routes whose lane has not built them yet (left out of the comparison)."""
     try:
         access = importlib.import_module('src.routers._access').ROUTE_ACCESS
         roles = importlib.import_module('src.domain.share_roles').ROUTE_ROLES
     except (ImportError, AttributeError):
-        return {}
-    return judge.table_coverage(w.ROUTES, access, roles)
+        return {}, {}
+    built, waiting = judge.split_unbuilt(w.ROUTES, mounted_shapes())
+    return judge.table_coverage(built, access, roles), waiting
 
 
 # ------------------------------------------------------------------ enumeration, rate limits, passwords

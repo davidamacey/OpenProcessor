@@ -97,6 +97,19 @@ _IN_ALBUMS = (
     "WHERE m.project_id = :p AND m.entity_key = ANY(:albums) AND m.subject_kind = 'photo' "
     'AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states){rule}'
 )
+# The persons that hold a face in a photo of a whole library that passes the share rule (a partner share): each
+# person of the library (``uq_entities_entity_id`` by the project) probes ``face_state`` through its person index
+# until one face of a shared photo is found (the faces by their primary key, the photo by the primary key of
+# photo_state). The probe is a lateral subquery with a LIMIT, which the planner does not pull up into a join
+# (PostgreSQL 18, 7.2.1.5 "LATERAL Subqueries"), so the cost follows the persons, never a pass over the
+# library's faces.
+_IN_LIBRARY = (
+    'SELECT e.entity_key AS person_entity_key FROM entities e CROSS JOIN LATERAL (SELECT 1 AS found '
+    'FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:states) AND s.project_id = :p{rule} '
+    "LIMIT 1) x WHERE e.project_id = :p AND e.kind = 'person'"
+)
 # What a person's links are (S17: ix_person_links_person).
 _LINK_COLUMNS = (
     'link_key, link_id, other_project_id, other_person_entity_id, state, created_at, decided_at'
@@ -135,6 +148,27 @@ async def persons_in_albums(
     """The persons with a face (one a person owns) in a photo of the albums that the share rule lets through."""
     bound = {**params, 'p': project, 'albums': list(albums), 'states': list(OWNING)}
     found = await session.execute(persons_in_albums_stmt(where_shared), bound)
+    return {int(r.person_entity_key) for r in found}
+
+
+def persons_in_library_stmt(where_shared: Sequence[str]) -> Any:
+    """The statement of :func:`persons_in_library`; the conjuncts are the share rule's, over ``photo_state s``."""
+    rule = ''.join(f' AND {conjunct}' for conjunct in where_shared)
+    return text(_IN_LIBRARY.format(rule=rule)).bindparams(  # nosec B608  constant text; every value is bound
+        bindparam('states', type_=ARRAY(Text()))
+    )
+
+
+async def persons_in_library(
+    session: AsyncSession,
+    project: uuid.UUID,
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[int]:
+    """The persons with a face (one a person owns) in a photo of the whole library that the share rule lets
+    through: what a partner share shows."""
+    bound = {**params, 'p': project, 'states': list(OWNING)}
+    found = await session.execute(persons_in_library_stmt(where_shared), bound)
     return {int(r.person_entity_key) for r in found}
 
 
@@ -220,6 +254,36 @@ async def person_keys(
         return {}
     rows = await session.execute(_PERSON_KEYS, {'p': project, 'ids': list(set(person_ids))})
     return {r.entity_id: int(r.entity_key) for r in rows}
+
+
+# A photo of the whole library that holds a face of the person and passes the share rule (a partner share): the
+# person's faces by their index, each photo by the primary key of photo_state; the first found is the answer.
+_PHOTO_OF_IN_LIBRARY = (
+    'SELECT p.image_id FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+    'JOIN photo_state s ON s.photo_key = f.photo_key JOIN photos p ON p.photo_key = s.photo_key '
+    'WHERE fs.person_entity_key = :person AND fs.person_state = ANY(:states) AND s.project_id = :p{rule} LIMIT 1'
+)
+
+
+def photo_of_person_in_library_stmt(where_shared: Sequence[str]) -> Any:
+    """The statement of :func:`photo_of_person_in_library`; the conjuncts are the share rule's."""
+    rule = ''.join(f' AND {conjunct}' for conjunct in where_shared)
+    return text(_PHOTO_OF_IN_LIBRARY.format(rule=rule)).bindparams(  # nosec B608  constant text; every value is bound
+        bindparam('states', type_=ARRAY(Text()))
+    )
+
+
+async def photo_of_person_in_library(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person: int,
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> uuid.UUID | None:
+    """The ``image_id`` of a photo of the library that shows the person and passes the share rule, or ``None``."""
+    bound = {**params, 'p': project, 'person': person, 'states': list(OWNING)}
+    row = (await session.execute(photo_of_person_in_library_stmt(where_shared), bound)).first()
+    return None if row is None else row.image_id
 
 
 def photo_of_person_stmt(where_shared: Sequence[str]) -> Any:

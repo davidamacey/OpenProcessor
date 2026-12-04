@@ -307,7 +307,7 @@ def test_the_chapter_error_codes_are_in_the_error_code_list() -> None:
         'share_needs_https', 'share_this_device_only', 'share_slug_taken',
         'share_slug_needs_password', 'share_details_refused', 'share_self', 'share_unknown_user',
         'share_zip_stale', 'share_zip_too_big', 'share_zip_limit', 'share_picture_busy',
-        'share_upload_limit', 'share_comment_refused',
+        'share_upload_limit', 'share_comment_refused', 'share_role_missing', 'share_password_wrong',
     } <= codes  # fmt: skip
     assert 'share_lan_only' not in codes
 
@@ -389,7 +389,8 @@ def test_the_sharing_routers_mount_under_their_prefixes_and_every_route_is_class
     assert not [
         r
         for r in held
-        if not r[1].startswith(
+        if r[1] != '/curation/shared'
+        and not r[1].startswith(
             (*homes, '/curation/account/', '/curation/notifications/', '/curation/server/')
         )
     ]

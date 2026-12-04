@@ -22,7 +22,7 @@ import asyncio
 import dataclasses
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from src.clients.photo_path import get_photo_path_client
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
@@ -60,14 +60,13 @@ from src.services.rejections import rejection
 from src.services.sharing import views
 from src.services.sharing.guard import LinkAlbum, LinkPhotos, ShareScope
 from src.services.sharing.refusals import not_found
-from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.storage.roots import RootedStore
-    from src.tasks.runtime.context import JobContext
+    from src.tasks.runtime.context import JobContext, JobResult
 
 JOB_KIND: Final = 'share_zip'
 JOB_LABEL: Final = 'Zip of the shared photos'
@@ -347,8 +346,8 @@ async def _job_photos(
 
 async def run_share_zip(ctx: JobContext) -> JobResult:
     """``share_zip``: the zip of the link's photos, or ``{'cancelled': True}``. The result keeps the keys of the
-    photos asked for (a photo that could not be copied is among them: a withdrawal for a photo left out is
-    cautious, never a leak)."""
+    photos the zip holds (``photo_keys``, from the zip job itself): a photo that could not be copied is not in
+    the zip, so it cannot withdraw it."""
     link_id = uuid.UUID(str(ctx.params['link_id']))
     async with bound_job_project(ctx) as project:
         policy, _revision = await read_location_policy(fresh=True)
@@ -361,13 +360,7 @@ async def run_share_zip(ctx: JobContext) -> JobResult:
             record = await get_by_id(session, project)
         if record is None:
             raise LookupError(f'project {project} is gone')
-        done = await zip_job._write_zip(ctx, project, record.lock_key, order, choice, share=True)
-    result: Any = done.result
-    if not result or result.get('cancelled'):
-        return done
-    return JobResult(
-        {**result, 'photo_keys': [o.photo_key for o in order]}, with_errors=done.with_errors
-    )
+        return await zip_job._write_zip(ctx, project, record.lock_key, order, choice, share=True)
 
 
 # --- files ------------------------------------------------------------------------------------------

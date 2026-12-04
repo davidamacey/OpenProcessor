@@ -132,6 +132,15 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 @pytest.mark.asyncio
+async def test_a_library_zip_result_holds_no_photo_keys_only_a_shares_does(
+    world: SimpleNamespace,
+) -> None:
+    result = await zip_job.run_zip_job(Ctx({'location': 'keep', 'sidecars': False}))  # type: ignore[arg-type]
+    assert 'photo_keys' not in res(result)
+    assert res(result)['n_photos'] == 3
+
+
+@pytest.mark.asyncio
 async def test_keep_packs_the_originals_byte_for_byte_in_capture_order(
     world: SimpleNamespace,
 ) -> None:

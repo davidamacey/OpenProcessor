@@ -140,8 +140,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         w.record('audit', {'kind': kind, 'outcome': outcome, **kw})
         return uuid.uuid4()
 
-    async def ensure_album_share(_s: Any, _p: Any, album: int, **_kw: Any) -> int:
-        return 21
+    async def ensure_share(_s: Any, _p: Any, album: int, **_kw: Any) -> Any:
+        return SimpleNamespace(share_key=21)
 
     async def photo_counts(*_a: Any) -> dict[int, int]:
         return {}
@@ -179,12 +179,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'link_by_id': link_by_id,
         'update_link': update_link,
         'revoke_link': revoke_link,
-        'ensure_album_share': ensure_album_share,
         'photo_counts': photo_counts,
         'album_counts': album_counts,
         'media_photos': media_photos,
     }.items():
         monkeypatch.setattr(links.repo, name, fn)
+    monkeypatch.setattr(links.album_shares, 'ensure_share', ensure_share)
     monkeypatch.setattr(links.share_directory, 'delete_link_sessions', delete_link_sessions)
     monkeypatch.setattr(links.audit, 'record_in', record_in)
     monkeypatch.setattr(links.library_albums, 'album_rows', album_rows)
@@ -196,7 +196,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def _address(monkeypatch: pytest.MonkeyPatch, origin: str | None) -> None:
-    monkeypatch.setattr(links, 'account_settings', lambda: SimpleNamespace(public_origin=origin))
+    for module in (links, links.share_albums):
+        monkeypatch.setattr(
+            module, 'account_settings', lambda: SimpleNamespace(public_origin=origin)
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -608,3 +611,22 @@ def test_a_link_answer_is_never_cached_and_only_the_owner_makes_one(
         == 204
     )
     assert calls == ['owner_check', 'revoke']
+
+
+def test_a_link_is_classified_by_the_one_address_function_the_share_dialog_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        links.share_albums,
+        'account_settings',
+        lambda: SimpleNamespace(public_origin='http://localhost:5184'),
+    )
+    assert links.public_address().this_device_only is True
+    monkeypatch.setattr(
+        links.share_albums,
+        'account_settings',
+        lambda: SimpleNamespace(public_origin='https://photos.example.org'),
+    )
+    assert links.public_address() == links.PublicAddress(
+        'https://photos.example.org', this_device_only=False
+    )

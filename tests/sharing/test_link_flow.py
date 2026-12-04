@@ -61,7 +61,7 @@ def world(shared: Shared, monkeypatch: pytest.MonkeyPatch) -> Shared:
     hash_limiter._Slots.limiter = None
     monkeypatch.setattr(passwords, '_hasher', lambda: PasswordHasher.from_parameters(CHEAPEST))
     monkeypatch.setattr(
-        links,
+        links.share_albums,
         'account_settings',
         lambda: SimpleNamespace(public_origin='https://photos.example.org'),
     )

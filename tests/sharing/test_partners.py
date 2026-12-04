@@ -489,6 +489,62 @@ async def test_a_partner_page_carries_no_favourite_pick_or_person_and_no_owner_u
     assert detail.people == []
 
 
+async def _sync_month_summary(world: dict[str, Any]) -> None:
+    """The library's month summary as its writers keep it: the test changed ``photo_state`` by raw SQL, so the
+    correcting deltas the library's own rebuild writes bring the summary back to what the rows say."""
+    from src.db.repos.sum_compact import rebuild_tallies
+    from src.domain.tallies import KIND_TIMELINE
+
+    await rebuild_tallies(async_session_factory(), world['project'], kinds=(KIND_TIMELINE,))
+
+
+async def _months_by_the_rule(world: dict[str, Any]) -> list[tuple[int, int, int]]:
+    """The oracle: the dated photos under ``where_shared`` grouped by month in one pass over ``photo_state``."""
+    from src.services.library.memories.eligibility import shared_eligibility
+
+    async with async_session_factory()() as session:
+        rule = await shared_eligibility(session, world['project'])
+    where = ' AND '.join(rule.where_shared)
+    statement = text(
+        "SELECT date_part('year', s.taken_local)::int, date_part('month', s.taken_local)::int, count(*) "
+        f'FROM photo_state s WHERE s.project_id = :p AND s.taken_local IS NOT NULL AND {where} '
+        'GROUP BY 1, 2 ORDER BY 1 DESC, 2 DESC'
+    )
+    async with async_session_factory()() as session, project_tx(session, world['project']):
+        found = await session.execute(statement, {'p': world['project'], **rule.params})
+        return [(int(y), int(m), int(n)) for y, m, n in found]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_months_are_the_summary_less_every_kind_of_photo_the_share_rule_leaves_out(
+    world: dict[str, Any], served_real: None, super_conn: Any
+) -> None:
+    owner_key = _own(world, super_conn)
+    friend, friend_id = named(super_conn, 'Alex')
+    keys = world['keys']
+    _sql(world['pg'], 'UPDATE photo_state SET hidden = true WHERE photo_key = %s', keys[3])
+    _sql(world['pg'], 'UPDATE photo_state SET archived = true WHERE photo_key = %s', keys[4])
+    _sql(world['pg'], 'UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', keys[5])
+    _sql(world['pg'], "UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", keys[6])
+    _sql(world['pg'], 'UPDATE photo_state SET taken_local = NULL WHERE photo_key = %s', keys[7])
+    _sql(
+        world['pg'],
+        "UPDATE photo_state SET taken_local = '2019-07-04 12:00' WHERE photo_key = %s",
+        keys[2],
+    )
+    await add_june_photo(world, 9)  # not yet checked for faces
+    await create_person_rule(world, 'block')  # Ana's photos: keys[0] and keys[1]
+    await _sync_month_summary(world)
+    made = await _as(owner_key, world, _make(owner_key, world, str(friend_id)))
+    async with guard.partner_binding(made.partner_id, user_key=friend, method='GET') as scope:
+        page = await partners.library_of(scope, made.partner_id)
+    got = [(m.year, m.month, m.count) for m in page.months]
+    assert got == await _months_by_the_rule(world)
+    assert got == [(2019, 7, 1)]
+    assert page.undated == 1
+
+
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_the_library_page_counts_and_months_are_under_where_shared_and_exclude_videos(
@@ -500,6 +556,7 @@ async def test_the_library_page_counts_and_months_are_under_where_shared_and_exc
     _sql(world['pg'], "UPDATE photo_state SET media_kind = 'video' WHERE photo_key = %s", keys[0])
     _sql(world['pg'], 'UPDATE photo_state SET hidden = true WHERE photo_key = %s', keys[1])
     _sql(world['pg'], 'UPDATE photo_state SET taken_local = NULL WHERE photo_key = %s', keys[2])
+    await _sync_month_summary(world)
     made = await _as(owner_key, world, _make(owner_key, world, str(friend_id)))
     async with guard.partner_binding(made.partner_id, user_key=friend, method='GET') as scope:
         page = await partners.library_of(scope, made.partner_id)

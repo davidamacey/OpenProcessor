@@ -450,7 +450,7 @@ People an album is shared with talk about it: `POST /curation/shared/albums/{sha
 
 `GET /curation/shared/albums/{share_id}/activity?after=` lists what happened, newest first, 50 lines a page (`next_after` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
 
-`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. A photo that is erased takes its comments and likes with it.
+`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. The owner moderates from their own side with `DELETE /curation/projects/{project}/library/albums/{album_id}/share/activity/{activity_id}` (204, 404 for a line that is not there). A photo that is erased takes its comments and likes with it.
 
 ## Settings and the config store
 
@@ -2599,9 +2599,9 @@ and promoted models; it does not hold `secrets/`, thumbnails and previews, expor
 
 ## The same person in a shared library
 
-When a library is shared with you (an album), a person of your own library may be the same person as one in the
+When a library is shared with you (an album, or the whole library as a partner), a person of your own library may be the same person as one in the
 owner's library. `POST {L}/people/{person_id}/links/find` queues the job `share_people_match` for that person
-(409 `job_busy` while it runs). It looks only at people with a face in a photo you already see through a share,
+(409 `job_busy` while it runs). It looks only at people with a face in a photo you already see through a share (the photos of a shared album, or of a whole library shared with you as a partner),
 in libraries made with the same face model, and proposes the best match at the same cosine the people service
 uses to place a face (0.45). `GET {L}/people/{person_id}/links` lists what was found: the state, the owner of the
 other library and a picture of a photo that share shows. It never carries the other person's name, id or a score,
@@ -2665,7 +2665,7 @@ or stopping it (`DELETE {L}/shares/links/{link_id}`) ends every open visit at on
 "not available". `GET {L}/shares/links` lists the links, newest first, never a key.
 
 A visitor opens the page, which posts the key once (`POST /curation/s/open`) and gets a cookie for that link. A link with
-a password asks for it (`POST /curation/s/{link_id}/password`): after ten wrong passwords from one address in 15 minutes
+a password asks for it (`POST /curation/s/{link_id}/password`; a wrong one answers 403 `share_password_wrong`): after ten wrong passwords from one address in 15 minutes
 that address is locked out for that link (even with the right password), and a hundred wrong ones in an hour from anyone
 lock it for everybody; the lock ends by itself. An unknown address, a link you stopped and a link that was stopped and
 also expired all answer the same "not available"; only a link that has simply expired says so.

@@ -17,17 +17,14 @@ list, never reported.
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import TYPE_CHECKING
 
-from src.core.exceptions import RequestRejectedError
 from src.db.repos import partner_shares as repo
 from src.db.repos.project_members import owner_key_of
-from src.db.session import async_session_factory, deployment_tx, project_tx, system_actor
+from src.db.session import async_session_factory, project_tx
 from src.domain.export_words import allowed_values
 from src.domain.share_words import (
-    MAX_PARTNER_LIBRARIES,
     MAX_PARTNERS_PER_LIBRARY,
     NO_PARTNERS_WORDS,
     PARTNER_REFUSAL_WORDS,
@@ -46,11 +43,10 @@ from src.services.sharing.refusals import not_found
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.core.exceptions import RequestRejectedError
     from src.db.repos.share_directory import PartnerRecord
     from src.schemas.curation.config_common import ErrorCode
     from src.services.accounts.audit import AuditContext
-
-logger = logging.getLogger(__name__)
 
 _REFUSALS: dict[str, tuple[int, ErrorCode]] = {
     'share_self': (422, 'share_self'),
@@ -245,26 +241,7 @@ async def library_of(scope: guard.ShareScope, partner_id: str) -> PartnerLibrary
     return await library_view(scope, record)
 
 
-async def _records_of(user_key: int) -> list[PartnerRecord]:
-    with system_actor('partner shares of a person'):
-        async with async_session_factory()() as session, deployment_tx(session, 'partner shares'):
-            return await repo.partners_of_person(
-                session, user_key, after=None, limit=MAX_PARTNER_LIBRARIES
-            )
-
-
 async def libraries_shared_with(user_key: int) -> SharedPartners:
-    """The libraries shared as a partner with this person, newest share first. Each is bound as the partner
-    share, one after the other, so a share that is not live is left out; with none, the served sentence."""
-    found: list[PartnerLibrary] = []
-    for record in await _records_of(user_key):
-        try:
-            async with guard.partner_binding(
-                str(record.partner_id), user_key=user_key, method='GET'
-            ) as scope:
-                found.append(await library_view(scope, record))
-        except RequestRejectedError as exc:
-            if exc.status_code != 404:
-                raise
-            logger.info('partner_share_not_live')
+    """The libraries shared as a partner with this person, newest share first; with none, the served sentence."""
+    found = await guard.each_live_partner(user_key, library_view)
     return SharedPartners(partners=found, sentence=None if found else NO_PARTNERS_WORDS)

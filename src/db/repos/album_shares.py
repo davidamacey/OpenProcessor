@@ -123,9 +123,12 @@ async def ensure_share(
     *,
     details: str,
     created_by: int | None,
+    allow_download: bool | None = None,
 ) -> ShareRow:
-    """The album's share, made with ``details`` and the default switches when there is none (S5). Two callers
-    at once end with one row: the second insert does nothing and reads the first."""
+    """The album's share, made with ``details`` and the default switches (``allow_download`` when given: an album
+    link made first gives the share its own download switch) when there is none (S5). Two callers at once end
+    with one row: the second insert does nothing and reads the first; an existing share keeps its own settings."""
+    switches = {} if allow_download is None else {'allow_download': allow_download}
     await session.execute(
         pg_insert(AlbumShare)
         .values(
@@ -133,6 +136,7 @@ async def ensure_share(
             album_entity_key=album_entity_key,
             details=details,
             created_by_user_key=created_by,
+            **switches,
         )
         .on_conflict_do_nothing(constraint=_ALBUM_KEY)
     )

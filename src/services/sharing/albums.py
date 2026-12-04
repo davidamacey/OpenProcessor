@@ -94,6 +94,7 @@ from src.services.rejections import rejection
 from src.services.sharing import credentials, directory, guard, views
 from src.services.sharing.email import outbox
 from src.services.sharing.refusals import not_found
+from src.services.sharing.remote_access import host_of
 
 
 if TYPE_CHECKING:
@@ -126,7 +127,7 @@ def public_address() -> tuple[str | None, PublicUrlState, str | None]:
     parts = urlsplit(origin)
     if parts.scheme == 'https':
         return origin, 'https', None
-    if parts.hostname in ('localhost', '127.0.0.1', '::1'):
+    if parts.scheme == 'http' and host_of(parts.hostname or '') == 'loopback':
         return origin, 'this_device_only', THIS_DEVICE_ONLY_WORDS
     return None, 'missing', PUBLIC_URL_NEEDS_HTTPS_WORDS
 

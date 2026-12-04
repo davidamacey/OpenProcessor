@@ -178,6 +178,36 @@ _SHARE_OWNER = {
     **_routes('member', 'POST', f'{_ALBUM_SHARE}/grants'),
     **_routes('member', 'PATCH', f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
     **_routes('member', 'DELETE', _ALBUM_SHARE, f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
+    # the owner's moderation of the album's activity (lane L-AC's rule, the owner's own route)
+    **_routes('member', 'DELETE', f'{_ALBUM_SHARE}/activity/{{activity_id}}'),
+}
+
+# chapter 15's other owner routes, one line each so the share tables name every route of section 11:
+# the library's links (lane L-SL), partners (lane L-PA) and the links of its people (lane L-SP).
+_OWNER_LINKS = f'{LIBRARY_SEGMENT}/shares/links'
+_PARTNERS = f'{LIBRARY_SEGMENT}/partners'
+_PERSON = f'{LIBRARY_SEGMENT}/people/{{person_id}}'
+_SHARE_OWNER_MORE = {
+    **_routes('member', 'GET', _OWNER_LINKS, _PARTNERS, f'{_PERSON}/links'),
+    **_routes(
+        'member',
+        'POST',
+        _OWNER_LINKS,
+        f'{_OWNER_LINKS}/{{link_id}}/rotate',
+        _PARTNERS,
+        f'{_PERSON}/links/find',
+        f'{_PERSON}/links/{{link_id}}/accept',
+        f'{_PERSON}/links/{{link_id}}/refuse',
+    ),
+    **_routes('member', 'PATCH', f'{_OWNER_LINKS}/{{link_id}}', f'{_PARTNERS}/{{partner_id}}'),
+    **_routes(
+        'member',
+        'DELETE',
+        f'{_OWNER_LINKS}/{{link_id}}',
+        f'{_PARTNERS}/{{partner_id}}',
+        f'{_PERSON}/links/{{link_id}}',
+    ),
+    **_routes('member', 'PUT', f'{_PERSON}/share_optout'),
 }
 
 # chapter 15's recipient side of album shares (lane L-AL): the class says who may reach the route (a person whose
@@ -294,6 +324,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_ADMIN,
     **_ADMIN_USERS,
     **_SHARE_OWNER,
+    **_SHARE_OWNER_MORE,
     **_SHARE_RECIPIENT,
     **_SESSION,
     **_SHARED,

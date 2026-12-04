@@ -42,7 +42,7 @@ from sqlalchemy import text, update
 from sqlalchemy.dialects import postgresql
 
 from src.db.models.sharing import ShareActivity
-from src.db.queries.library_filter import LibraryScope
+from src.db.queries.library_filter import LibraryScope, summary_buckets_sql
 from src.db.repos import (
     album_shares,
     notifications,
@@ -592,6 +592,41 @@ def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(pe
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')
 
 
+def test_s17_the_persons_of_a_whole_library_are_probed_one_by_one_through_the_face_indexes(
+    people_world,
+) -> None:
+    """A partner share shows the whole library: each person of it (30,000 photos, a thousand persons here) looks for
+    one face of a shared photo through the person's face index and stops at the first, so no pass over the library's
+    faces or photos is read."""
+    owner: Library = people_world['owner']
+    statement = person_links.persons_in_library_stmt(SHARE_RULE).bindparams(
+        p=owner.project, states=['assigned', 'confirmed']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'ix_face_state_person_entity_key' in found, found
+    _no_scan(found, 'photo_state', 'faces', 'face_state')
+
+
+def test_s17_a_photo_of_the_whole_library_that_shows_a_person_is_found_by_the_persons_faces(
+    people_world,
+) -> None:
+    owner: Library = people_world['owner']
+    person = (
+        people_world['conn']
+        .execute(
+            'SELECT person_entity_key FROM face_state WHERE project_id = %s LIMIT 1',
+            (owner.project,),
+        )
+        .fetchone()[0]
+    )
+    statement = person_links.photo_of_person_in_library_stmt(SHARE_RULE).bindparams(
+        p=owner.project, person=person, states=['assigned', 'confirmed']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'ix_face_state_person_entity_key' in found, found
+    _no_scan(found, 'photo_state', 'faces', 'face_state', 'photos')
+
+
 # --- the share read path: S6 to S10 ---------------------------------------------------------------------------
 SHARE_RULE = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
 LINK_PHOTOS = 500
@@ -701,19 +736,55 @@ def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_w
     _no_scan(found, 'share_link_photos', 'photo_state')
 
 
-def test_s8_the_month_counts_of_a_partners_library_are_one_aggregate_over_its_own_rows(
-    read_world,
+@pytest.fixture(scope='module')
+def months_world(read_world):
+    """The read world (30,000 photos of one library) as a library really is: its month summary, a few hundred
+    videos (``ix_photo_state_videos``) and a few hundred photos whose faces are not yet processed
+    (``ix_analysis_ledger_open``, among a ledger of done rows)."""
+    conn, owner = read_world['conn'], read_world['owner']
+    conn.execute(
+        "UPDATE photo_state SET media_kind = 'video' WHERE project_id = %s AND mod(photo_key, 100) = 1",
+        (owner.project,),
+    )
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        "SELECT photo_key, project_id, 'face_detector', (SELECT min(analyser_id) FROM analysers), "
+        "CASE WHEN mod(photo_key, 100) = 2 THEN 'pending' ELSE 'done' END "
+        'FROM photo_state WHERE project_id = %s',
+        (owner.project,),
+    )
+    conn.execute(
+        'INSERT INTO sum_timeline (project_id, bucket, vis, n) '
+        "SELECT project_id, coalesce(date_trunc('month', taken_local)::date, DATE '0001-01-01'), 0, count(*) "
+        'FROM photo_state WHERE project_id = %s GROUP BY 1, 2',
+        (owner.project,),
+    )
+    analyse(conn, 'photo_state', 'analysis_ledger', 'sum_timeline')
+    return read_world
+
+
+def test_s8_the_months_of_a_partners_library_read_the_summary_and_only_the_photos_the_rule_may_leave_out(
+    months_world,
 ) -> None:
-    """One pass over the library's shared photos (30,000 here), grouped by month: it reads the library's rows
-    once and no other library's (the project predicate is in the filter), and has no join."""
-    owner: Library = read_world['owner']
-    statement = share_reads.months_stmt(SHARE_RULE).bindparams(p=owner.project)
-    found = _scoped_plan(read_world, statement, owner.project)
-    assert 'Aggregate' in found, found
-    assert f"project_id = '{owner.project}'" in found, found
-    assert 'Join' not in found, found
-    assert 'Nested Loop' not in found, found
+    """The month counts are the summary (a few rows) less the shown photos the share rule leaves out, each found
+    from the videos index and the open face work and probed by the primary key of ``photo_state``; no pass over the
+    library's photos is read (30,000 here)."""
+    owner: Library = months_world['owner']
+    statement, params = share_reads.left_out_months_stmt(
+        (), LibraryScope(project_id=owner.project, location_policy='store'), SHARE_RULE, {}
+    )
+    found = _scoped_plan(months_world, statement.bindparams(**params), owner.project)
+    assert 'ix_photo_state_videos' in found, found
+    assert 'ix_analysis_ledger_open' in found, found
+    assert 'pk_photo_state' in found, found
+    _no_scan(found, 'photo_state', 'analysis_ledger')
     assert 'JIT' not in found, found
+    summary = _scoped_plan(
+        months_world,
+        text(summary_buckets_sql('vis')).bindparams(sum_project=owner.project, vis=[0]),
+        owner.project,
+    )
+    assert 'Seq Scan on photo_state' not in summary, summary
 
 
 def test_s8_a_page_of_a_partners_library_reads_the_taken_index_dated_then_undated(

@@ -43,7 +43,7 @@ from src.services.jobs.service import start_job
 from src.services.library.memories.eligibility import shared_eligibility
 from src.services.library.people.listing import person_wire, require_person
 from src.services.rejections import rejection
-from src.services.sharing import credentials
+from src.services.sharing import credentials, guard
 
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.share_directory import AlbumShareRecord
+    from src.db.repos.share_directory import AlbumShareRecord, PartnerRecord
     from src.services.accounts.audit import AuditContext
     from src.tasks.runtime.context import JobContext
 
@@ -171,17 +171,25 @@ class _Candidates:
 
 
 async def _their_side(
-    library: uuid.UUID, albums: list[int], face_space: uuid.UUID
+    library: uuid.UUID, reach: _Reach, face_space: uuid.UUID
 ) -> _Candidates | None:
-    """The persons of ``library`` with a face in a photo of the shared ``albums`` that passes the share rule
-    (``where_shared``, as the share's own page reads it), minus the persons kept out of sharing, with their
-    reference vectors; ``None`` when there is no such person. Raises :class:`FaceSpaceDiffersError`."""
+    """The persons of ``library`` with a face in a photo the person is shown there that passes the share rule
+    (``where_shared``, as the share's own page reads it): the whole library for a partner share, else the shared
+    albums. Persons kept out of sharing are left out; the rest come with their reference vectors; ``None`` when
+    there is no such person. Raises :class:`FaceSpaceDiffersError`."""
     async with async_session_factory()() as session:
         rule = await shared_eligibility(session, library)
     async with async_session_factory()() as session, project_tx(session, library):
-        seen = await links.persons_in_albums(
-            session, library, albums, rule.where_shared, rule.params
-        )
+        if reach.partner is not None:
+            seen = await links.persons_in_library(session, library, rule.where_shared, rule.params)
+        else:
+            seen = await links.persons_in_albums(
+                session,
+                library,
+                [a.album_entity_key for a in reach.albums],
+                rule.where_shared,
+                rule.params,
+            )
         decisions = await read_decisions(session, library)
         offered = await _offered(session, library, sorted(seen), decisions)
         if not offered:
@@ -207,20 +215,31 @@ MAX_SHARE_PAGES = 20
 """The shares of a person are read a page at a time, at most this many pages (a bound, not a sort of the list)."""
 
 
-async def _albums_shared_with(
-    user_key: int, own_library: uuid.UUID
-) -> dict[uuid.UUID, list[AlbumShareRecord]]:
-    """The album shares of the person, by the library they are in (S3, one keyset page at a time)."""
-    found: dict[uuid.UUID, list[AlbumShareRecord]] = {}
+@dataclass
+class _Reach:
+    """What of one library is shared with the person: album shares and, when the library is shared whole, the
+    partner share (which covers every album)."""
+
+    albums: list[AlbumShareRecord] = field(default_factory=list)
+    partner: PartnerRecord | None = None
+
+
+async def _shared_with(user_key: int, own_library: uuid.UUID) -> dict[uuid.UUID, _Reach]:
+    """The shares of the person, by the library they are in: the album shares (S3, one keyset page at a time) and
+    the partner shares that are live now (S14, at most ``MAX_PARTNER_LIBRARIES``)."""
+    found: dict[uuid.UUID, _Reach] = {}
     after: int | None = None
     for _ in range(MAX_SHARE_PAGES):
         page = await credentials.shares_of_person(user_key, after=after, limit=SHARE_PAGE)
         for shared in page:
             if shared.share.project_id != own_library:
-                found.setdefault(shared.share.project_id, []).append(shared.share)
+                found.setdefault(shared.share.project_id, _Reach()).albums.append(shared.share)
         if len(page) < SHARE_PAGE:
             break
         after = page[-1].share.share_key
+    for record in await guard.live_partner_shares(user_key):
+        if record.project_id != own_library:
+            found.setdefault(record.project_id, _Reach()).partner = record
     return found
 
 
@@ -251,13 +270,11 @@ async def match_person(
         if mine is None:
             return result
         key, mine_side = mine
-        for library, albums in (await _albums_shared_with(owner_user_key, project)).items():
+        for library, reach in (await _shared_with(owner_user_key, project)).items():
             if cancelled():
                 break
             try:
-                theirs = await _their_side(
-                    library, [a.album_entity_key for a in albums], mine_side.space
-                )
+                theirs = await _their_side(library, reach, mine_side.space)
             except FaceSpaceDiffersError:
                 result.skipped[str(library)] = SKIP_FACE_SPACE
                 continue
@@ -319,16 +336,15 @@ class _Seen:
 
     owner_name: str
     kept_in: bool
-    crop: tuple[uuid.UUID, uuid.UUID] | None
-    """The share and the photo of a picture of the person in a shared album, or ``None``."""
+    crop: tuple[str, uuid.UUID] | None
+    """Where the share's pictures are (``albums/<share id>`` or ``partners/<partner id>``, under the share
+    routes) and the photo of a picture of the person in them, or ``None``."""
 
 
-async def _seen(
-    library: uuid.UUID, shares: Sequence[AlbumShareRecord], other_person: uuid.UUID
-) -> _Seen | None:
+async def _seen(library: uuid.UUID, reach: _Reach, other_person: uuid.UUID) -> _Seen | None:
     """The owner's name, whether the person is still open to sharing and one shared photo that shows them; ``None``
     when the person is gone from that library."""
-    by_album = {s.album_entity_key: s.share_id for s in shares}
+    by_album = {s.album_entity_key: s.share_id for s in reach.albums}
     async with async_session_factory()() as session:
         rule = await shared_eligibility(session, library)
     async with async_session_factory()() as session, project_tx(session, library):
@@ -336,20 +352,23 @@ async def _seen(
         if key is None:
             return None
         kept_in = bool(await _offered(session, library, [key]))
-        photo = None
-        if by_album:
+        crop = None
+        if reach.partner is not None:
+            image = await links.photo_of_person_in_library(
+                session, library, key, rule.where_shared, rule.params
+            )
+            crop = None if image is None else (f'partners/{reach.partner.partner_id}', image)
+        elif by_album:
             photo = await links.photo_of_person(
                 session, library, list(by_album), key, rule.where_shared, rule.params
             )
+            crop = None if photo is None else (f'albums/{by_album[photo[0]]}', photo[1])
         owner = await owner_key_of(session, library)
         user = None if owner is None else await user_by_key(session, owner)
-    crop = None if photo is None else (by_album[photo[0]], photo[1])
     return _Seen(user.display_name if user else '', kept_in, crop)
 
 
-async def _sentence(
-    project: uuid.UUID, shared: dict[uuid.UUID, list[AlbumShareRecord]]
-) -> str | None:
+async def _sentence(project: uuid.UUID, shared: dict[uuid.UUID, _Reach]) -> str | None:
     """Why there is nothing to propose: no library is shared with the person, or every one has another face space."""
     if not shared:
         return PEOPLE_NO_SHARE_WORDS
@@ -375,17 +394,17 @@ async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> P
             person = await require_person(session, project, person_id)
             rows = await links.links_of_person(session, project, person.entity_key)
             owner = await owner_key_of(session, project)
-        shared = {} if owner is None else await _albums_shared_with(owner, project)
+        shared = {} if owner is None else await _shared_with(owner, project)
         shown: list[PersonLink] = []
         for row in rows:
             seen = await _seen(
                 row.other_project_id,
-                shared.get(row.other_project_id, []),
+                shared.get(row.other_project_id) or _Reach(),
                 row.other_person_entity_id,
             )
             if seen is None or (row.state == 'proposed' and seen.crop is None):
                 continue
-            share, photo = seen.crop if seen.crop else (None, None)
+            where, photo = seen.crop if seen.crop else (None, None)
             shown.append(
                 PersonLink(
                     link_id=str(row.link_id),
@@ -394,8 +413,8 @@ async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> P
                     person_name=person.name,
                     owner_name=seen.owner_name,
                     crop_url=''
-                    if share is None or photo is None
-                    else f'{api_prefix}/shared/albums/{share}/photos/{to_wire(photo)}/thumbnail',
+                    if where is None or photo is None
+                    else f'{api_prefix}/shared/{where}/photos/{to_wire(photo)}/thumbnail',
                     active=row.state == 'accepted' and seen.kept_in,
                     created_at=row.created_at.isoformat(),
                     decided_at=None if row.decided_at is None else row.decided_at.isoformat(),

@@ -86,6 +86,35 @@ async def test_a_new_album_is_shared_with_the_asked_details_and_the_default_swit
     assert row[0] == shared.lib.owner
 
 
+async def test_a_link_made_share_takes_the_links_download_switch_and_an_existing_share_keeps_its_own(
+    shared: Shared,
+) -> None:
+    project = shared.world['project']
+    album = shared.conn.execute(
+        'INSERT INTO entities (project_id, kind) VALUES (%s, %s) RETURNING entity_key',
+        (project, 'album'),
+    ).fetchone()[0]
+    async with owner_tx(shared) as session:
+        made = await repo.ensure_share(
+            session,
+            project,
+            album,
+            details='keep',
+            created_by=shared.lib.owner,
+            allow_download=False,
+        )
+        again = await repo.ensure_share(
+            session,
+            project,
+            album,
+            details='drop',
+            created_by=shared.lib.owner,
+            allow_download=True,
+        )
+    assert (made.allow_download, again.allow_download) == (False, False)
+    assert again.share_key == made.share_key
+
+
 async def test_a_second_grant_to_one_person_changes_the_role_and_keeps_one_grant(
     shared: Shared,
 ) -> None:

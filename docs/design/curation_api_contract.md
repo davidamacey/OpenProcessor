@@ -3625,7 +3625,7 @@ before any database statement, and a person's session is never read there.
 | `POST /curation/projects/{project}/library/shares/links/{link_id}/rotate` | `ShareLinkCreated`; a new key, the old one dead at once; 422 `validation_failed` for a custom-address link |
 | `DELETE /curation/projects/{project}/library/shares/links/{link_id}` | 204; sessions deleted in the same transaction |
 | `POST /curation/s/open` (`LinkOpen`) | `LinkGate` and the link's cookie; 404 `share_not_found` (unknown, revoked, revoked and expired: one body), 410 `share_expired`; 429 `too_many_attempts` over 30 a minute per address |
-| `POST /curation/s/{link_id}/password` (`LinkPassword`) | `LinkGate` and a new cookie; 403 `validation_failed` for a wrong password, 429 `share_password_locked` with `Retry-After`, 503 `rate_limiter_unavailable`, 503 `sign_in_busy` |
+| `POST /curation/s/{link_id}/password` (`LinkPassword`) | `LinkGate` and a new cookie; 403 `share_password_wrong` for a wrong password, 429 `share_password_locked` with `Retry-After`, 503 `rate_limiter_unavailable`, 503 `sign_in_busy` |
 | `PUT /curation/s/{link_id}/me` (`GuestName`) | `LinkGate` |
 | `GET /curation/s/{link_id}` | `LinkView` |
 | `GET /curation/s/{link_id}/photos?cursor=&limit=`, `GET .../photos/{image_id}`, `/thumbnail`, `/preview`, `/full`, `/download` | `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |
@@ -3647,6 +3647,7 @@ Share JSON answers `Cache-Control: no-store`. The least role of each route is `R
 | `POST {L}/albums/{album_id}/share/grants` (`GrantCreate`) | `AlbumShare`; a grantee who has a grant gets the new role; 422 `share_self`, `share_unknown_user` (also a group that is not the owner's), `validation_failed` (500 grants) |
 | `PATCH {L}/albums/{album_id}/share/grants/{grant_id}` (`GrantEdit`), `DELETE ...` | `AlbumShare`; 404 `not_found` |
 | `DELETE {L}/albums/{album_id}/share` | 204, also when the album is not shared; grants, links, activity and contributions go with the share |
+| `DELETE {L}/albums/{album_id}/share/activity/{activity_id}` | 204; the library's owner takes any comment or like out of the album's share; 404 for a line, album or share that is not there |
 | `GET /curation/shared` | `SharedWithMe`: the albums shared with the person, directly or by group, each read in its own library |
 | `GET /curation/shared/albums/{share_id}`, `.../photos?cursor=&limit=`, `.../photos/{image_id}`, `/thumbnail?size=256\|512`, `/preview`, `/full`, `/download` | `SharedAlbum`, `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |
 | `PATCH /curation/shared/albums/{share_id}` (`SharedAlbumEdit`; editor) | `SharedAlbum`; 409 `revision_conflict` |
