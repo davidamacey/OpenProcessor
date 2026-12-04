@@ -35,6 +35,7 @@ from src.services.periodic import (
     near_dup_ticks,
     open_vocab_sweep,
     phone_upload_sweep,
+    project_delete_sweep,
     project_size_reconcile,
     region_text_vote,
     reload_promoted,
@@ -266,6 +267,12 @@ def library_exclusion_tick() -> None:
 def project_size_reconcile_tick() -> None:
     """Start the recount of the kept data sizes of every project."""
     run_periodic('project_size_reconcile', project_size_reconcile.tick())
+
+
+@app.task(name='op.periodic.project_delete_sweep', **_TICK)
+def project_delete_sweep_tick() -> None:
+    """Start the finish of every delete left `deleting` with no live finish."""
+    run_periodic('project_delete_sweep', project_delete_sweep.tick())
 
 
 @app.task(name='op.periodic.region_text_vote', **_TICK)
