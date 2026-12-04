@@ -12,6 +12,8 @@
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import type { ShareLink, ShareLinkCreated } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
+  import { undoLibraryOperation } from '$lib/api_library';
+  import { UNDO_TTL_MS } from '$lib/library/libraryActs';
   import { removeLinkUploads, revokeLink, rotateLink } from '$lib/api_sharing';
   import { formatBytes } from '$lib/format/bytes';
   import { formatInstant } from '$lib/format/date';
@@ -76,6 +78,16 @@
     ];
   }
 
+  async function undo(opId: string): Promise<void> {
+    try {
+      await undoLibraryOperation(opId);
+      toastStore.success('Undone');
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    }
+    onchanged();
+  }
+
   async function confirm(): Promise<void> {
     if (!pending || busy) return;
     const { act, link } = pending;
@@ -87,10 +99,15 @@
         await revokeLink(link.link_id);
         toastStore.success(`${nameOf(link)} stopped. Nobody can open it now.`);
       } else {
-        await removeLinkUploads(link.link_id);
-        toastStore.success(
-          `Removing ${plural(link.uploaded_files, 'photo')} guests added. They go to the trash.`,
-        );
+        const op = await removeLinkUploads(link.link_id);
+        toastStore.push({
+          kind: 'success',
+          text: `Removing ${plural(link.uploaded_files, 'photo')} guests added. They go to the trash.`,
+          ttl_ms: UNDO_TTL_MS,
+          ...(op.op_id
+            ? { action: { label: 'Undo', run: () => void undo(op.op_id!) } }
+            : {}),
+        });
       }
       pending = null;
       onchanged();

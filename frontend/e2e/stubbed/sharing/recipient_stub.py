@@ -33,6 +33,14 @@ JOB = {
     'label': 'Copying 1 photo',
     'started_at': None,
 }
+COPY_STATUS = {
+    'id': 'job-1',
+    'status': 'completed',
+    'done': 1,
+    'total': 1,
+    'result': {'added': 1, 'not_added': 0, 'left_out_by_rules': 0, 'cancelled': False},
+    'message': '1 photo added.',
+}
 FLAGS = {
     'viewer': {'can_add': False, 'can_remove_any': False, 'can_edit': False, 'can_leave': False},
     'contributor': {'can_add': True, 'can_remove_any': False, 'can_edit': False, 'can_leave': True},
@@ -182,6 +190,9 @@ def serve_recipient(
         write('POST', 'copy', request.post_data_json)
         return 202, JOB
 
+    def copy_status(_request: Any, _m: Any) -> Any:
+        return COPY_STATUS
+
     def upload(_request: Any, _m: Any) -> Any:
         write('POST', 'upload', None)
         return {}
@@ -191,6 +202,7 @@ def serve_recipient(
         return 204, '', 'text/plain'
 
     stub.on('POST', rf'/shared/albums/{SHARE_ID}/copy$', copy)
+    stub.on('GET', rf'/shared/albums/{SHARE_ID}/copy/job-1$', copy_status)
     stub.on('POST', rf'/shared/albums/{SHARE_ID}/upload$', upload)
     stub.on('DELETE', rf'/shared/albums/{SHARE_ID}/membership$', leave)
 

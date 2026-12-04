@@ -19,7 +19,7 @@ export interface Act {
   done: (photos: string) => string;
 }
 
-const UNDO_TTL_MS = 8000;
+export const UNDO_TTL_MS = 8000;
 
 /** Runs `act` on every part, tells what changed and offers Undo; `onchanged` re-reads the
  *  screen after the write and after an undo. False when a write failed (its served reason is

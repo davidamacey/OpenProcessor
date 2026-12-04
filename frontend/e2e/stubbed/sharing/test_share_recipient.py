@@ -99,6 +99,9 @@ def test_a_contributor_adds_from_this_device_and_from_their_library(stub, page, 
     page.get_by_test_id('add-photo-check').first.check()
     page.get_by_role('button', name='Add').last.click()
     expect(page.get_by_test_id('copying')).to_contain_text('Copying 1 photo')
+    # pending wave run: the status poll answers after two seconds with the served sentence
+    expect(page.get_by_test_id('copying')).to_contain_text('1 photo added.', timeout=6000)
+    expect(page.get_by_test_id('copy-added')).to_contain_text('1')
     kind, what, body = s.writes[-1]
     assert (kind, what) == ('POST', 'copy')
     assert body['image_ids'] == ['own-2024-06']
