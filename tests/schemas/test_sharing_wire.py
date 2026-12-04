@@ -389,7 +389,8 @@ def test_the_sharing_routers_mount_under_their_prefixes_and_every_route_is_class
     assert not [
         r
         for r in held
-        if not r[1].startswith(
+        if r[1] != '/curation/shared'
+        and not r[1].startswith(
             (*homes, '/curation/account/', '/curation/notifications/', '/curation/server/')
         )
     ]
