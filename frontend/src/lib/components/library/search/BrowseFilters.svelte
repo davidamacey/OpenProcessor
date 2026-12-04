@@ -112,7 +112,7 @@
       </label>
     </div>
     <p class="mt-1 text-meta text-fg-2" data-testid="size-help">
-      Type a size and press Enter or move on; the photos narrow at once.
+      Type a size, then leave the box; the photos narrow at once.
     </p>
     {#if sizeError}
       <p class="mt-1 text-meta text-danger-text" role="alert" data-testid="size-error">
