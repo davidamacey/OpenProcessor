@@ -16,12 +16,24 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter import summary_buckets_sql
+from src.db.queries.library_filter.exclusions import (
+    hidden_months_sql,
+    rules_of,
+    shared_left_out_keys_sql,
+)
+from src.db.queries.library_filter.visibility import summary_vis, visibility_clause
+
 
 if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter.scope import FilterScope
+    from src.domain.library_visibility import ActiveRule
 
 _KEYS = ARRAY(BigInteger())
 
@@ -163,17 +175,44 @@ def not_shared_stmt(shown: str, kept: str, processed: str, shared: str) -> Any:
 
 
 # --- a partner's library by month -----------------------------------------------------------------------
-_MONTHS = (
-    "SELECT date_trunc('month', s.taken_local)::date AS month, count(*) AS n FROM photo_state s "
-    'WHERE s.project_id = :p{rule} GROUP BY 1'
-)
+# The month summary of the shown photos (``sum_timeline_now``, exact: it equals a ``GROUP BY`` of ``photo_state``)
+# less, per month, the shown photos the share rule leaves out. Those are read as the library's own views read
+# what a rule hides: from the photos the rule may cover (:func:`shared_left_out_keys_sql`), one primary-key probe
+# of ``photo_state`` each, so the cost follows what the rule leaves out and never the size of the library.
 
 
-def months_stmt(where_shared: Sequence[str]) -> Any:
-    """The shared photos by month of capture (an undated photo has a null month), newest month first."""
-    return text(
-        _MONTHS.format(rule=_rule(where_shared)) + ' ORDER BY 1 DESC NULLS LAST'  # nosec B608  constant text; every value is bound
+def left_out_months_stmt(
+    rules: Sequence[ActiveRule],
+    scope: FilterScope,
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> tuple[Any, dict[str, Any]]:
+    """The statement counting, per month (the first day; ``0001-01-01`` for no date), the shown photos the share
+    rule leaves out, and its bound values (the rule's own and the candidates')."""
+    b = Binder(prefix='shl')
+    candidates = shared_left_out_keys_sql(rules, scope, b)
+    shared = ' AND '.join(where_shared) or 'TRUE'
+    where = (visibility_clause('default'), f'NOT ({shared})')
+    return text(hidden_months_sql(candidates, where)), {**params, **b.params}
+
+
+async def months(
+    session: AsyncSession,
+    project: uuid.UUID,
+    scope: FilterScope,
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[dt.date, int]:
+    """The shared photos by month, newest month first (an undated photo is in the bucket ``UNDATED_BUCKET``)."""
+    vis = summary_vis('default')
+    assert vis is not None  # the default list is a visibility list the summary counts
+    shown = await session.execute(
+        text(summary_buckets_sql('vis')), {'sum_project': project, 'vis': list(vis)}
     )
+    statement, bound = left_out_months_stmt(rules_of(scope), scope, where_shared, params)
+    left = {bucket: int(n) for bucket, n in await session.execute(statement, bound)}
+    counts = {bucket: int(n) - left.get(bucket, 0) for bucket, n in shown}
+    return dict(sorted(((m, n) for m, n in counts.items() if n > 0), reverse=True))
 
 
 # --- the tiles of a page --------------------------------------------------------------------------------

@@ -30,7 +30,7 @@ from src.db.repos import (
 )
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx
-from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_filter import UNDATED_BUCKET, LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.share_details import (
@@ -508,16 +508,20 @@ async def shared_album(scope: ShareScope, share_id: str, *, base: str) -> Shared
 
 
 async def partner_months(scope: ShareScope) -> tuple[list[PartnerMonth], int]:
-    """A partner's shared photos by month of capture (newest first) and how many have no date, in one grouped
-    statement under the share rule."""
+    """A partner's shared photos by month of capture (newest first) and how many have no date: the library's
+    month summary less the shown photos the share rule leaves out (read from the photos the rule may cover, so
+    the cost follows those and not the library)."""
     async with share_read(scope) as session:
-        rows = await session.execute(
-            share_reads.months_stmt(scope.rule.where_shared),
-            {**scope.rule.params, 'p': scope.project_id},
+        lib = await query.library_scope(session, scope.project_id)
+        found = await share_reads.months(
+            session, scope.project_id, lib, scope.rule.where_shared, scope.rule.params
         )
-        found = [(r.month, int(r.n)) for r in rows]
-    months = [PartnerMonth(year=m.year, month=m.month, count=n) for m, n in found if m is not None]
-    return months, sum(n for m, n in found if m is None)
+    months = [
+        PartnerMonth(year=m.year, month=m.month, count=n)
+        for m, n in found.items()
+        if m != UNDATED_BUCKET
+    ]
+    return months, found.get(UNDATED_BUCKET, 0)
 
 
 # --- what an album share leaves out ---------------------------------------------------------------------------

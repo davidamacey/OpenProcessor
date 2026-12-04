@@ -33,7 +33,7 @@ from src.db.queries.library_filter import collections, location, objects, place,
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
 from src.domain.library_filter import UNDATED_BUCKET
-from src.domain.library_visibility import PERSON_RULE, VIEW_LEVELS, ActiveRule
+from src.domain.library_visibility import CREATED_LEVELS, PERSON_RULE, VIEW_LEVELS, ActiveRule
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.tallies import BUCKET_SQL
@@ -587,6 +587,27 @@ def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
     if any(r.subject_kind == PERSON_RULE for r in hiding):
         reads.append(_OPEN_FACE_WORK.format(project=project))
     return _union(reads)
+
+
+def shared_left_out_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> str:
+    """The photo keys the share rule may leave out of the shown photos, as one ``UNION``: the photos each
+    block- or hide-level rule may cover (each subject through its own index, the forced decisions, the candidates
+    of a person rule), the photos whose faces are not yet processed (:data:`_OPEN_FACE_WORK`, which names every one
+    the rule's ``processed`` test fails) and the videos (``ix_photo_state_videos``). A superset: the caller keeps
+    the photos the rule leaves out. Its cost follows the photos the rule leaves out, not the library."""
+    creating = [r for r in rules if r.level in CREATED_LEVELS]
+    project = _project_of(scope, b)
+    videos = (
+        'SELECT xv.photo_key FROM photo_state xv '  # nosec B608  constant fragments; values are bound
+        f"WHERE xv.project_id = {project} AND xv.media_kind = 'video'"
+    )
+    return _union(
+        [
+            *_covering_reads(creating, scope, project, b),
+            _OPEN_FACE_WORK.format(project=project),
+            videos,
+        ]
+    )
 
 
 def _project_of(scope: FilterScope, b: Binder) -> str:
