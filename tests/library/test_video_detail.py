@@ -34,6 +34,7 @@ async def test_the_plain_facts(world: World) -> None:
     got = await _detail()
     assert got.image_id == str(IMAGE_ID)
     assert got.file_name == 'IMG_0001.MOV'
+    assert got.folder == 'Phone/2023'
     assert (got.width, got.height, got.rotation_deg) == (3840, 2160, 0)
     assert got.frame_rate == 29.97
     assert got.bitrate_bps == 36_000_000
@@ -44,6 +45,13 @@ async def test_the_plain_facts(world: World) -> None:
     assert got.file_path.startswith('/curation/projects/')
 
 
+async def test_a_file_with_no_source_name_has_the_folder_of_its_stored_path(world: World) -> None:
+    world.video = video_row(source_identifier=None)
+    assert (await _detail()).folder == 'source/phone'
+    world.video = video_row(source_identifier='IMG_0001.MOV')
+    assert (await _detail()).folder == ''
+
+
 async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words(
     world: World,
 ) -> None:
@@ -51,6 +59,23 @@ async def test_the_analysis_of_a_video_waiting_for_the_engine_is_served_in_words
     assert got.analysis is not None
     assert (got.analysis.state, got.analysis.windows_total) == ('waiting', 10)
     assert got.analysis.words == 'Waiting to be analysed.'
+
+
+async def test_with_no_video_engine_ready_the_detail_says_analysis_is_not_running_and_what_to_do(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fixtures.fake_valkey import FakeValkey
+
+    from src.services import resource_links
+    from src.services.library.video import engine_state
+
+    down = FakeValkey({engine_state.ENGINES_READY_KEY: ('0', 180)})
+    monkeypatch.setattr(resource_links, 'valkey_client', lambda: FakeValkey(down.data))
+    got = await _detail()
+    assert got.analysis is not None
+    assert got.analysis.state == 'off'
+    assert 'not running on this server' in got.analysis.words
+    assert 'start the video engine' in got.analysis.words
 
 
 async def test_the_storyboard_is_linked_only_once_a_whole_one_is_recorded(world: World) -> None:

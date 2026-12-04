@@ -89,6 +89,16 @@ def claim_text(case: str, file_size: int, clip_size: int) -> str:
     return str(clip_size + CRAFTED_FROM_CLIP[case])
 
 
+def _end_at_image_end(path: Path) -> None:
+    """Cut anything after the JPEG's last end-of-image marker: a Commons still can end ``FF D9 0A``, and the
+    motion photo format counts a byte between the image and the video as primary ``Padding``, which these files
+    declare as 0 (so a reader that checks the image end refuses the file, rightly)."""
+    data = path.read_bytes()
+    end = data.rfind(b'\xff\xd9')
+    if end != -1 and end + 2 < len(data):
+        path.write_bytes(data[: end + 2])
+
+
 def write_motion_photo(
     tree: WorkTree,
     exif: Exif,
@@ -102,6 +112,7 @@ def write_motion_photo(
     out = tree.copy(jpeg, 'motion', 'photos', dest)
     claim = length if length is not None else str(len(clip))
     exif.write_xmp(out, motion_packet(claim, padding).encode())
+    _end_at_image_end(out)
     with out.open('ab') as handle:
         handle.write(clip)
     return out

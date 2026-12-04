@@ -7,6 +7,13 @@ truth folder is the ``truth/`` folder of the data root (``<subject>.json`` per j
 * a ``source``, or a ``derived`` file that is a library video, is a ``clip``; ``video_crafted`` is ``crafted_bad`` with
   its ``expected_refusal``; ``motion`` is ``motion_good``; ``live_still`` with ``stem_collision`` is
   ``live_collision``; a motion or Live intermediate (``derive.op`` ``motion_clip``, ``live_clip``) is no library file;
+* a ``source`` or ``derived`` file is a library ``clip`` only in a container the product accepts (the ISO base
+  media family, ``ISO_CONTAINERS``: INTERFACE fact 2). Set V holds the Commons originals (``.ogv``, ``.webm``) and the
+  films' ``.mkv`` as sources to derive from and to judge; the product never registers them, so the ingest row expects
+  their derived MP4 and MOV copies and not them;
+* a file name that set V holds in more than one folder (``tos_00.mp4`` under four) is named by its path from the data
+  root (:attr:`VideoFile.name`); the library item is found by the folder the video detail serves
+  (:meth:`SetV.key_of`);
 * ``codec_class`` is read from the probed ``facts`` (:func:`codec_class_of`); ``container`` is the file suffix;
 * the captions of a ``mov_text`` clip are its own ``captions`` cues, those of a sidecar clip the cues of its
   ``<id>_cues`` entry;
@@ -18,8 +25,9 @@ truth folder is the ``truth/`` folder of the data root (``<subject>.json`` per j
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from scripts.bench._eval_api import refuse
@@ -42,6 +50,9 @@ INTERMEDIATE_OPS = frozenset(
 )  # clips cut only to be packed into a motion or Live photo
 SIDECAR_SOURCES = frozenset({'srt', 'vtt'})
 UHD_WIDTH = 3840
+ISO_CONTAINERS = frozenset(
+    {'mp4', 'm4v', 'mov', '3gp'}
+)  # the only videos the product registers (INTERFACE fact 2)
 
 
 @dataclass(frozen=True)
@@ -66,10 +77,12 @@ class VideoFile:
     caption_truth: tuple[
         tuple[str, tuple[Cue, ...]], ...
     ] = ()  # (source, cues) of each caption source
+    key: str = ''  # the file's path when set V holds its name in several folders
 
     @property
     def name(self) -> str:
-        return Path(self.file).name
+        """The file name, or its path from the data root when the name is not unique in set V."""
+        return self.key or Path(self.file).name
 
 
 @dataclass(frozen=True)
@@ -81,6 +94,23 @@ class SetV:
     planted_text: tuple[
         dict[str, Any], ...
     ] = ()  # {video, string, start_s, end_s} of the burned-in strings
+    ambiguous: dict[str, tuple[str, ...]] = field(
+        default_factory=dict
+    )  # a file name held in several folders, to its paths from the data root
+
+    def key_of(self, file_name: str, folder: str) -> str:
+        """The name of the file the library serves as ``file_name`` in ``folder``: the name itself when set V
+        holds it once, else the path of the one whose folder the served folder ends with (the longest)."""
+        paths = self.ambiguous.get(file_name)
+        if paths is None:
+            return file_name
+        here = folder.strip('/')
+        fits = [
+            p
+            for p in paths
+            if (d := PurePosixPath(p).parent.as_posix()) == here or here.endswith(f'/{d}')
+        ]
+        return max(fits, key=len) if fits else f'{here}/{file_name}'
 
     def of_kind(self, kind: str) -> list[VideoFile]:
         return [f for f in self.files if f.kind == kind]
@@ -123,6 +153,7 @@ def _kind_of(entry: dict[str, Any]) -> str | None:
         if (
             entry.get('derive', {}).get('op') in INTERMEDIATE_OPS
             or 'video_codec' not in entry['facts']
+            or Path(entry['path']).suffix.lstrip('.').lower() not in ISO_CONTAINERS
         ):
             return None
         return 'clip'
@@ -134,13 +165,15 @@ def _kind_of(entry: dict[str, Any]) -> str | None:
     }.get(kind)
 
 
-def _video_file(entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: str) -> VideoFile:
+def _video_file(
+    entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: str, names: dict[str, str]
+) -> VideoFile:
     facts = entry['facts']
     live_clip = None
     if kind in {'live_still', 'live_collision'}:
         group = entry['live_group']
         live_clip = next(
-            Path(e['path']).name
+            names[e['path']]
             for e in by_id.values()
             if e['kind'] == 'live_clip' and e.get('live_group') == group
         )
@@ -157,13 +190,14 @@ def _video_file(entry: dict[str, Any], by_id: dict[str, dict[str, Any]], kind: s
         derive_op=entry.get('derive', {}).get('op', ''),
         fps=float(facts.get('fps', 30.0)),
         caption_truth=_clip_cues(entry, by_id),
+        key=entry['path'] if names[entry['path']] != Path(entry['path']).name else '',
     )
 
 
-def _planted(entries: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+def _planted(entries: list[dict[str, Any]], names: dict[str, str]) -> tuple[dict[str, Any], ...]:
     return tuple(
         {
-            'video': Path(e['path']).name,
+            'video': names[e['path']],
             'string': s['text'],
             'start_s': s['start_s'],
             'end_s': s['end_s'],
@@ -181,14 +215,28 @@ def load_set_v(path: Path, root: Path | None = None) -> SetV:
     if errors:
         refuse(f'{path} is not a valid set V manifest: {"; ".join(errors[:5])}')
     by_id = {e['id']: e for e in doc['files']}
-    files = [_video_file(e, by_id, kind) for e in doc['files'] if (kind := _kind_of(e)) is not None]
+    held = Counter(Path(e['path']).name for e in doc['files'])
+    names = {
+        e['path']: Path(e['path']).name if held[Path(e['path']).name] == 1 else e['path']
+        for e in doc['files']
+    }
+    ambiguous: dict[str, list[str]] = {}
+    for e in doc['files']:
+        if held[Path(e['path']).name] > 1:
+            ambiguous.setdefault(Path(e['path']).name, []).append(e['path'])
+    files = [
+        _video_file(e, by_id, kind, names)
+        for e in doc['files']
+        if (kind := _kind_of(e)) is not None
+    ]
     judged = truth_subjects(doc['files'])
     return SetV(
         root=root or path.parent,
         files=files,
-        subjects={e['id']: Path(e['path']).name for e in judged},
+        subjects={e['id']: names[e['path']] for e in judged},
         sources={e['id']: e['source_id'] for e in judged},
-        planted_text=_planted(doc['files']),
+        planted_text=_planted(doc['files'], names),
+        ambiguous={n: tuple(ps) for n, ps in ambiguous.items()},
     )
 
 

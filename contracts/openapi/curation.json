@@ -37018,7 +37018,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/CoverageCount"
             },
-            "description": "Per signal: photos done, pending, failed.",
+            "description": "Per signal: photos done, pending, failed. Videos are not counted; their analysis is the jobs page `video_backlog`.",
             "title": "Coverage",
             "type": "object"
           },
@@ -82244,6 +82244,7 @@
             "duration_s": 245.3,
             "file_name": "drone-flight.mp4",
             "file_path": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/file",
+            "folder": "Trips/2026",
             "frame_rate": 29.97,
             "has_track": true,
             "height": 3840,
@@ -82370,6 +82371,11 @@
           "file_path": {
             "description": "The full path the browser requests for the original (pass through `resolveApiUrl`).",
             "title": "File Path",
+            "type": "string"
+          },
+          "folder": {
+            "description": "The folder part of the name the file has in its source, as the photo detail serves it; empty when the name has none.",
+            "title": "Folder",
             "type": "string"
           },
           "frame_rate": {
@@ -82531,6 +82537,7 @@
         "required": [
           "image_id",
           "file_name",
+          "folder",
           "taken_local",
           "start_utc",
           "duration_s",

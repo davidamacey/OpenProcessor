@@ -41,7 +41,7 @@ def row_ingest(ctx: Ctx) -> list[dict[str, Any]]:
     code; erased videos absent; a re-scan registers nothing twice; a Live still carries its clip."""
     set_v = ctx.need_set_v()
     tiles = library_tiles(ctx.api)
-    items = library_items(ctx.api, tiles)
+    items = library_items(ctx.api, tiles, ctx.set_v)
     clips = set_v.of_kind('clip')
     missing = [f.name for f in clips if f.name not in items]
     incomplete = [
@@ -151,7 +151,7 @@ def default_frame_checks(
 def row_poster(ctx: Ctx) -> list[dict[str, Any]]:
     """Posters of the analysed videos (not blank, like their source frame) and their storyboards."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     checks = ctx.frame_checks or default_frame_checks(ctx)
     cues_of = ctx.storyboard_cues or read_storyboard_cues
     analysed = [

@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -351,10 +352,9 @@ def test_check_names_reads_the_models_file_beside_the_routes_file() -> None:
         json.loads((root / 'curation.json').read_text()),
         json.loads((root / 'library_models.json').read_text()),
     )
-    owed_fields = {
-        'VideoAnalysis.poster_t_s'
-    }  # no wire model has it yet (PhotoDetail.motion is on the wire now)
-    assert {m for m in missing if not m.startswith('/')} == owed_fields
+    assert [
+        m for m in missing if not m.startswith('/')
+    ] == []  # every field name the kit reads is on the wire
 
 
 @pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
@@ -1190,8 +1190,32 @@ def test_colour_and_media_parsers_and_ffprobe_path() -> None:
         'width_px': 320,
         'audio_streams': 1,
     }
-    assert rub.ffprobe_of('/opt/ffmpeg/ffmpeg') == '/opt/ffmpeg/ffprobe'
+    assert rub.ffprobe_of('ffmpeg', '/x/ffprobe') == '/x/ffprobe'
+
+
+def test_ffprobe_is_the_explicit_one_then_the_one_beside_ffmpeg_then_the_one_on_the_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rub.shutil, 'which', lambda name: '/host/bin/ffprobe')
+    alone = tmp_path / 'image' / 'ffmpeg'  # the product image ships ffmpeg alone
+    alone.parent.mkdir()
+    alone.touch()
+    assert rub.ffprobe_of(str(alone)) == '/host/bin/ffprobe'
+    (alone.parent / 'ffprobe').touch()
+    assert rub.ffprobe_of(str(alone)) == str(alone.parent / 'ffprobe')
+    assert rub.ffprobe_of(str(alone), '/chosen/ffprobe') == '/chosen/ffprobe'
+    assert rub.ffprobe_of('ffmpeg') == '/host/bin/ffprobe'
+    monkeypatch.setattr(rub.shutil, 'which', lambda name: None)
     assert rub.ffprobe_of('ffmpeg') == 'ffprobe'
+
+
+def test_the_kit_help_names_the_engine_row_and_has_no_decode_or_speed_row() -> None:
+    from scripts.bench import library_eval_video as kit
+
+    assert 'engine' in kit.ROWS
+    assert 'decode' not in kit.ROWS
+    assert 'speed' not in kit.ROWS
+    assert '--ffprobe' in kit.build_parser().format_help()
 
 
 @pytest.mark.skipif(shutil.which('ffprobe') is None, reason='needs the ffprobe CLI on the PATH')
@@ -1221,3 +1245,92 @@ def test_help_lists_the_last_four_rows_of_this_step(capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     for row in ('playback', 'motion', 'trim', 'storage', '--store-root'):
         assert row in out
+
+
+def test_every_row_parses_without_the_engine_options() -> None:
+    """A row run names no engine option; the context reads ``compose_project`` from the parser all the same."""
+    ns = ev.build_parser().parse_args(['--row', 'ingest', '--compose-project', 'op-x'])
+    assert ns.compose_project == 'op-x'
+    assert ev.build_parser().parse_args(['--row', 'ingest']).compose_project is None
+
+
+def test_motion_row_counts_a_photo_without_a_clip_as_not_playing(tmp_path: Path) -> None:
+    """The route answers 404 for a motion photo the product read no clip from: a red row, not a crash."""
+    ctx = _motion_ctx(tmp_path, {'i1': {'motion': {'code': 'outside_file'}}}, {})
+    request = httpx.Request('GET', 'http://x/library/photos/i2/motion/playback')
+
+    def gone(_params: dict[str, Any]) -> Any:
+        raise httpx.HTTPStatusError(
+            '404', request=request, response=httpx.Response(404, request=request)
+        )
+
+    ctx.api.gets['/library/photos/i2/motion/playback'] = gone
+    rows = {r['bar']: r for r in ve_rows_play.row_motion(ctx)}
+    assert rows[ve_bars.MOTION_GOOD_NOT_PLAYING.name]['verdict'] == 'fail'
+    assert rows[ve_bars.MOTION_GOOD_NOT_PLAYING.name]['value'] == 1
+
+
+def _same_name_library(tmp_path: Path) -> tuple[Any, fx.FakeApi]:
+    """``tos_00.mp4`` in two folders of set V (``derived/av1``, ``derived/uhd4k``), both registered."""
+    set_v = vin.load_set_v(
+        fx.manifest(
+            tmp_path,
+            [
+                fx.file_entry('p', file='derived/av1/tos_00.mp4', codec_class='av1'),
+                fx.file_entry('q', file='derived/uhd4k/tos_00.mp4', codec_class='hevc_4k_10bit'),
+            ],
+        )
+    )
+    gets = fx.library([fx.tile('i1'), fx.tile('i2')], {})
+    gets['/library/videos/i1'] = fx.detail('tos_00.mp4', folder='ek14v/derived/av1')
+    gets['/library/videos/i2'] = fx.detail('tos_00.mp4', folder='ek14v/derived/uhd4k')
+    return set_v, fx.FakeApi(gets)
+
+
+def test_a_name_set_v_holds_in_two_folders_is_two_items_told_apart_by_the_served_folder(
+    tmp_path: Path,
+) -> None:
+    set_v, api = _same_name_library(tmp_path)
+    assert {f.name for f in set_v.of_kind('clip')} == {
+        'derived/av1/tos_00.mp4',
+        'derived/uhd4k/tos_00.mp4',
+    }
+    items = ve_ctx.library_items(api, ve_ctx.library_tiles(api), set_v)
+    assert {n: i.image_id for n, i in items.items()} == {
+        'derived/av1/tos_00.mp4': 'i1',
+        'derived/uhd4k/tos_00.mp4': 'i2',
+    }
+
+
+def test_ingest_row_registers_both_files_of_a_repeated_name(tmp_path: Path) -> None:
+    set_v, api = _same_name_library(tmp_path)
+    rows = ve_rows_intake.row_ingest(fx.make_ctx(api, set_v, tmp_path))
+    failed = next(r for r in rows if r['bar'] == ve_bars.INGEST_FAILED_FILES.name)
+    assert (failed['verdict'], failed['value'], failed['n']) == ('pass', 0, 2)
+
+
+def test_a_container_the_product_does_not_accept_is_no_library_clip(tmp_path: Path) -> None:
+    set_v = vin.load_set_v(
+        fx.manifest(
+            tmp_path,
+            [
+                fx.file_entry('a'),
+                fx.file_entry('o', file='commons/cv_1.ogv'),
+                fx.file_entry('w', file='commons/cv_2.webm'),
+                fx.file_entry('k', file='films/film.mkv'),
+            ],
+        )
+    )
+    assert [f.name for f in set_v.of_kind('clip')] == ['a.mp4']
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
+    rows = ve_rows_intake.row_ingest(fx.make_ctx(api, set_v, tmp_path))
+    failed = next(r for r in rows if r['bar'] == ve_bars.INGEST_FAILED_FILES.name)
+    assert (failed['verdict'], failed['value'], failed['n']) == ('pass', 0, 1)
+
+
+def test_the_kit_lists_every_photo_of_a_stack_not_one_per_stack() -> None:
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
+    ve_ctx.library_tiles(api)
+    asked = [(path, params) for _verb, path, params in api.calls]
+    assert asked[0] == ('/library/timeline/buckets', {'collapse_stacks': 'false'})
+    assert asked[1][1]['collapse_stacks'] == 'false'

@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
-from src.config.video_engine import analysis_enabled
 from src.db.repos import (
     library_video_reads as reads,
     video_dispatch_reads as dispatch_reads,
@@ -32,6 +31,7 @@ from src.services.curation.image_facts import face_thumbnail_url
 from src.services.library.exclusion_filters import people_filter
 from src.services.library.people.listing import person_wire
 from src.services.library.video.detail import build_analysis
+from src.services.library.video.engine_state import analysis_running
 
 
 if TYPE_CHECKING:
@@ -85,6 +85,6 @@ async def read_video_people(
     note = ''
     if not people:
         row = await dispatch_reads.analysis_row(session, project, image_id)
-        analysis = None if row is None else build_analysis(row, on=analysis_enabled())
+        analysis = None if row is None else build_analysis(row, on=await analysis_running())
         note = '' if analysis is None or analysis.state == 'done' else analysis.words
     return VideoPeople(image_id=str(image_id), people=people, note=note)

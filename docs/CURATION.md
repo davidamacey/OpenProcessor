@@ -402,7 +402,9 @@ beside the prepared versions, never played) and then analysed. An engine that is
 minutes). The video's page, its tile and the jobs page say where each video stands; the analysis of the chosen
 videos can be started again with `POST /curation/projects/{project}/library/videos/analyse` (a frame with a face
 you confirmed is kept). `OP_VIDEO_ANALYSE=off` registers videos and never analyses them; `OP_VIDEO_ENGINE_URLS`
-lists the engines.
+lists the engines. While no engine answers the tick's `Status` call, the video's page and tile say that analysis is
+not running on this server and point to the video engine's install steps (INSTALLATION.md, "Video analysis"),
+instead of "Waiting to be analysed".
 
 The objects the engine followed are part of the library. A video's page lists each class it holds by name, most
 seen first, with the stretches of the video in which it is seen ("A dog, seen 3 times."). The Objects filter and a

@@ -5155,6 +5155,7 @@ export interface VideoClipState {
 export interface VideoDetail {
   image_id: string;
   file_name: string;
+  folder: string;
   taken_local: string | null;
   start_utc: string | null;
   duration_s: number | null;

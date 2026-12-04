@@ -20,6 +20,7 @@ vi.mock('$lib/api_libraryVideo', () => api);
 const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   image_id: 'i1',
   file_name: 'beach.mp4',
+  folder: 'Trips',
   taken_local: null,
   start_utc: null,
   duration_s: 62,

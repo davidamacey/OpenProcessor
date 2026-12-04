@@ -121,6 +121,7 @@ class VideoDetail(LibraryResponse):
     model_config = example(
         image_id=VIDEO_IMAGE_ID,
         file_name='drone-flight.mp4',
+        folder='Trips/2026',
         taken_local='2026-06-14T10:12:00',
         start_utc='2026-06-14T08:12:00Z',
         duration_s=245.3,
@@ -146,6 +147,9 @@ class VideoDetail(LibraryResponse):
 
     image_id: str
     file_name: str
+    folder: str = Field(
+        description='The folder part of the name the file has in its source, as the photo detail serves it; empty when the name has none.'
+    )
     taken_local: str | None
     start_utc: str | None = Field(
         description='Media time 0 in UTC; null when the capture time has no known offset.'

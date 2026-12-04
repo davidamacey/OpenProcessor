@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.config.project_context import project_api_base
-from src.config.video_engine import analysis_enabled
 from src.domain.derived_keys import cache_key
 from src.domain.photo_alt import photo_alt
 from src.domain.video_analysis import analysis_state
@@ -23,6 +22,7 @@ from src.domain.video_words import ANALYSIS_TILE_WORDS, format_duration
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import PhotoTile
 from src.services.curation.image_facts import thumbnail_url
+from src.services.library.video.engine_state import analysis_running
 
 
 if TYPE_CHECKING:
@@ -134,7 +134,12 @@ async def keyed_tiles_for(
     by_key = {r['photo_key']: r for r in rows.mappings()}
     prefix = project_api_base()
     serves = scope.location_policy != 'drop'
-    on = analysis_enabled()
+    # one read of the engines' state per call, and none for a page of photos
+    on = (
+        await analysis_running()
+        if any(r['media_kind'] == 'video' for r in by_key.values())
+        else True
+    )
     return [
         (k, _tile(by_key[k], prefix, serves_positions=serves, analysing_on=on))
         for k in photo_keys

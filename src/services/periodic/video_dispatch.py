@@ -15,6 +15,7 @@ from src.config.advisory_locks import LIBRARY_VIDEO_DISPATCH
 from src.config.video_engine import VideoEngineSettings
 from src.core.logging import get_logger
 from src.services.library.video import dispatch
+from src.services.library.video.engine_state import publish_engines_ready
 from src.services.periodic.runner import read_tick_projects, tick_lock
 
 
@@ -35,7 +36,9 @@ async def tick() -> dict[str, int]:
             statuses = await engines.statuses()
         finally:
             await engines.close()
-        if not dispatch.capacity(statuses):
+        ready = dispatch.capacity(statuses) > 0
+        await publish_engines_ready(ready=ready)
+        if not ready:
             logger.info('video_dispatch_idle', reason='no video engine is ready')
             return {}
         projects = [

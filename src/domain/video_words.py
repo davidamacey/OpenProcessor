@@ -13,7 +13,10 @@ from typing import Final
 
 
 ANALYSIS_STATE_WORDS: Final[dict[str, str]] = {
-    'off': 'Video analysis is off on this server, so this video is not searched by what is in it.',
+    'off': (
+        'Video analysis is not running on this server, so this video is not searched by what is in it. '
+        'To analyse videos, start the video engine; INSTALLATION.md, "Video analysis", says how.'
+    ),
     'waiting': 'Waiting to be analysed.',
     'analysing': 'Analysing this video.',
     'done': 'Analysed.',
