@@ -333,6 +333,45 @@ def test_a_model_reads_the_sentence_as_typed_without_the_names_the_parser_resolv
     assert qs.words_for_model(either, parsed(either)) == 'at the beach'
 
 
+def test_a_model_reads_the_sentence_with_its_punctuation_cut_only_where_a_chip_was():
+    # run RQ4 measured whole captions with their punctuation; a clause mark is the only break in Chinese
+    zh = qs.load_words('zh')
+    zh_ctx = qs.Context(TODAY, zh, southern=False, first_year=1998)
+    zh_vocab = vocabulary(
+        names={
+            'keyword': names(
+                'keyword', ('海滩', read('keyword', '海滩', '海滩', 5, keyword=['海滩']))
+            ),
+            'place': names(
+                'place', ('巴黎', read('place', 'locality:1', '巴黎', 9, place=['locality:1']))
+            ),
+        }
+    )
+    text = '海滩上有一个人站着，天空很蓝。'
+    assert qs.words_for_model(text, parsed(text, zh_vocab, zh_ctx)) == '上有一个人站着，天空很蓝。'
+    # a clause mark left dangling where a name was cut goes with it
+    text = '巴黎，有很多人'
+    assert qs.words_for_model(text, parsed(text, zh_vocab, zh_ctx)) == '有很多人'
+
+    ana = vocabulary(
+        names={
+            'person': names('person', ('ana', read('person', 'p-ana', 'Ana', 3, person=['p-ana'])))
+        }
+    )
+    es = qs.Context(TODAY, qs.load_words('es'), southern=False, first_year=1998)
+    text = 'Ana cenando en el jardín, con una taza.'
+    assert qs.words_for_model(text, parsed(text, ana, es)) == 'cenando en el jardín, con una taza.'
+
+    # punctuation between words that stay stays; what dangles after a cut at either end goes
+    text = 'Anna, a cat at the beach, in Italy'
+    assert qs.words_for_model(text, parsed(text)) == 'a cat at the beach'
+
+
+def test_a_sentence_with_no_name_chip_goes_to_a_model_unchanged_but_for_trimming():
+    text = '  A cat,  on the beach. "Fun".  '
+    assert qs.words_for_model(text, parsed(text)) == 'A cat, on the beach. "Fun".'
+
+
 # ------------------------------------------------------------------ or, not, without
 
 

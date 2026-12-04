@@ -117,19 +117,71 @@ def fold(text: str) -> str:
 
 @dataclass(frozen=True)
 class Token:
-    """A folded word and the word as typed (``at`` is its place among the typed words)."""
+    """A folded word and the word as typed (``at`` is its place among the typed words; ``start`` and ``end``
+    are the offsets of the typed word in the text)."""
 
     word: str
     typed: str
     at: int
+    start: int
+    end: int
 
 
 def split(text: str) -> list[Token]:
     """The folded words of ``text`` (letters and digits of any script), each with its typed form."""
     out: list[Token] = []
     for at, m in enumerate(WORD.finditer(text)):
-        out.extend(Token(w, m.group(), at) for w in PIECE.findall(fold(m.group())))
+        out.extend(
+            Token(w, m.group(), at, m.start(), m.end()) for w in PIECE.findall(fold(m.group()))
+        )
     return out
+
+
+def _is_punctuation(char: str) -> bool:
+    return unicodedata.category(char).startswith('P')
+
+
+def _is_opening(char: str) -> bool:
+    return unicodedata.category(char) in ('Ps', 'Pi')
+
+
+def _trim(text: str, drop: Callable[[str], bool], *, front: bool) -> str:
+    """``text`` without the whitespace and the characters ``drop`` accepts at its front or its end."""
+    chars = list(text)
+    while chars and (chars[0 if front else -1].isspace() or drop(chars[0 if front else -1])):
+        chars.pop(0 if front else -1)
+    return ''.join(chars)
+
+
+def without_spans(text: str, tokens: Sequence[Token], spans: Iterable[tuple[int, int]]) -> str:
+    """``text`` as typed (punctuation kept) without the words of the token ``spans``.
+
+    Where a span was cut, the punctuation that followed it goes too (``Paris, and ate`` gives ``and ate``),
+    an opening bracket or quote before it goes, and so does the punctuation before it when nothing is left
+    after it. Punctuation between two words that stay is kept. Whitespace is collapsed and trimmed."""
+    cuts = sorted(
+        (tokens[lo].start, tokens[hi - 1].end) for lo, hi in spans if 0 <= lo < hi <= len(tokens)
+    )
+    out = ''
+    position = 0
+    cut_before = False
+    dangling = False
+    for start, end in (*cuts, (len(text), len(text))):
+        segment = text[position : max(position, start)]
+        position = max(position, end)
+        if cut_before:
+            segment = _trim(segment, _is_punctuation, front=True)
+        if segment.strip():
+            if cut_before:
+                out = _trim(out, _is_opening, front=False)
+            out += segment
+            dangling = False
+        elif cut_before:
+            dangling = True
+        cut_before = True
+    if dangling:
+        out = _trim(out, _is_punctuation, front=False)
+    return ' '.join(out.split())
 
 
 def join_words(pieces: Iterable[str]) -> str:
