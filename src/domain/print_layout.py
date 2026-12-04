@@ -719,6 +719,15 @@ def _plain(text: str | None) -> str:
     return ' '.join((text or '').casefold().split())
 
 
+def _divider_at(photos: Sequence[BookPhoto], start: int, options: BookOptions) -> Chapter | None:
+    """The chapter whose divider page opens before ``photos[start]``, or ``None``: no chapter starts there,
+    or the chapter is named like the book and its divider would repeat the title page."""
+    chapter = photos[start].chapter
+    if chapter is None or (start > 0 and photos[start - 1].chapter == chapter):
+        return None
+    return None if _plain(chapter.title) == _plain(options.title) else chapter
+
+
 def _specs(
     photos: Sequence[BookPhoto],
     plan: list[tuple[int, Template]],
@@ -736,9 +745,8 @@ def _specs(
     )
     specs.append(_Spec(_by_role(templates, 'title'), (), words))
     for start, template in plan:
-        photo = photos[start]
-        chapter = photo.chapter
-        if chapter is not None and (start == 0 or photos[start - 1].chapter != chapter):
+        chapter = _divider_at(photos, start, options)
+        if chapter is not None:
             words = without_repeats(
                 {'chapter': chapter.title, 'caption': chapter.caption}, 'chapter'
             )
@@ -776,7 +784,7 @@ def layout_book(
         )
     planner = BookPlanner(photos, profile, page_size, book)
     n_runs = sum(
-        1 for i in range(len(photos)) if planner.run_start[i] and photos[i].chapter is not None
+        1 for i in range(len(photos)) if planner.run_start[i] and _divider_at(photos, i, options)
     )
     fixed = book_fixed_pages(profile, n_runs)
     cost, plan = planner.plan(fixed, profile)
