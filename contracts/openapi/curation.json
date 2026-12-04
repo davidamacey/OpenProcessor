@@ -30869,6 +30869,18 @@
             "title": "By Source",
             "type": "array"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a total of no photos means, in words; null when photos exist.",
+            "title": "Note"
+          },
           "total": {
             "title": "Total",
             "type": "integer"

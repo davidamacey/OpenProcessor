@@ -90,7 +90,14 @@
             data-testid="ingest-detector-details"
             summaryClass="text-meta text-fg-2"
           >
-            {#snippet summary()}Detector details{/snippet}
+            {#snippet summary()}
+              <span class="flex flex-col">
+                <span>Detector details</span>
+                <span class="text-caption text-fg-3">
+                  Which detector reads each photo you upload, and the labels it can give.
+                </span>
+              </span>
+            {/snippet}
             <div class="mt-2"><IngestDetectorCard config={shell.servedConfig} /></div>
           </Disclosure>
         {/if}

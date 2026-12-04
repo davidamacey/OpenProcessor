@@ -269,6 +269,7 @@ export interface IngestStatusResponse {
   total: number;
   by_source: SourceBucket[];
   by_day: IngestDayBucket[];
+  note: string | null;
 }
 
 export interface IngestUploadConfig {

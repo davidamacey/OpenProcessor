@@ -51,7 +51,7 @@ def test_ingest_status_serves_the_summary_unchanged(monkeypatch: pytest.MonkeyPa
     asked: list[Any] = []
     r = _client(monkeypatch, asked).get('/curation/projects/default/ingest/status')
     assert r.status_code == 200, r.text
-    assert r.json() == _SUMMARY
+    assert r.json() == {**_SUMMARY, 'note': None}
     assert asked == [None]
 
 
@@ -80,3 +80,16 @@ def test_the_status_buckets_are_typed_in_the_contract() -> None:
     assert schema['properties']['by_day']['items'] == {'$ref': '#/$defs/IngestDayBucket'}
     assert set(defs['IngestDayBucket']['required']) == {'key', 'key_as_string', 'doc_count'}
     assert defs['IngestDayBucket']['properties']['key']['type'] == 'integer'
+
+
+def test_a_status_of_no_photos_says_what_that_means(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.domain.ingest_words import NOTHING_INGESTED
+
+    async def empty(_session: Any, _run_id: str | None) -> dict[str, Any]:
+        return {'total': 0, 'by_source': [], 'by_day': []}
+
+    client = _client(monkeypatch, [])
+    monkeypatch.setattr('src.routers.curation.ingest.ingest_summary', empty)
+    body = client.get('/curation/projects/default/ingest/status').json()
+    assert body['note'] == NOTHING_INGESTED
+    assert 'not ingested' in body['note']

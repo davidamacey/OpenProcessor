@@ -40,6 +40,23 @@ describe('IngestStatusTable', () => {
     expect(target.textContent).toContain('Nas');
   });
 
+  it('says what no photos means in the served words, not words of its own', async () => {
+    vi.mocked(getIngestStatus).mockResolvedValue({
+      total: 0,
+      by_source: [],
+      by_day: [],
+      note: 'No photo has been ingested into this project yet.',
+    });
+    instance = mount(IngestStatusTable, { target, props: {} });
+    await vi.waitFor(() => {
+      flushSync();
+      expect(
+        target.querySelector('[data-testid="ingest-status-note"]')!.textContent,
+      ).toBe('No photo has been ingested into this project yet.');
+    });
+    expect(target.textContent).not.toContain('No sources yet');
+  });
+
   it('shows the served error and never renders 0 on a 503', async () => {
     vi.mocked(getIngestStatus).mockRejectedValue(
       new ApiError(503, 'x', { detail: 'opensearch outage' }),

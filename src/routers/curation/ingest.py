@@ -35,6 +35,7 @@ from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import PhotoFile
 from src.domain.display_names import model_display_name
+from src.domain.ingest_words import status_note
 from src.routers._errors import server_error
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
@@ -235,7 +236,7 @@ async def ingest_status(
         summary = await ingest_summary(session, run_id)
     except Exception as exc:
         raise server_error(503, 'database unavailable', exc) from exc
-    return IngestStatusResponse(**summary)
+    return IngestStatusResponse(**summary, note=status_note(summary['total']))
 
 
 def _detector_info(profile: DetectionProfile) -> IngestDetectorInfo | None:

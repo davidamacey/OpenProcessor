@@ -152,15 +152,12 @@
 
   <div class="flex gap-2">
     {#if isRunning}
-      <button class="btn btn-sm" type="button" onclick={() => run.pause()}>Pause</button>
+      <button class="btn" type="button" onclick={() => run.pause()}>Pause</button>
     {:else if isPaused}
-      <button class="btn btn-sm" type="button" onclick={() => run.resume()}>
-        Resume
-      </button>
+      <button class="btn" type="button" onclick={() => run.resume()}> Resume </button>
     {:else}
       <Button
         variant="primary"
-        size="sm"
         disabled={files.length === 0}
         disabledReason="Choose the photos to upload first."
         onclick={() => void start()}
@@ -169,19 +166,31 @@
       </Button>
     {/if}
     {#if isRunning || isPaused}
-      <button class="btn btn-danger btn-sm" type="button" onclick={() => run.cancel()}>
+      <button class="btn btn-danger" type="button" onclick={() => run.cancel()}>
         Cancel
       </button>
     {/if}
     {#if run.results.retryable().length > 0 && !isRunning}
-      <button class="btn btn-sm" type="button" onclick={() => void retryFailed()}>
+      <button class="btn" type="button" onclick={() => void retryFailed()}>
         Retry failed
       </button>
     {/if}
   </div>
+  {#if files.length === 0 && !isRunning && !isPaused}
+    <p class="text-meta text-fg-2" data-testid="ingest-start-hint">
+      Next step: choose the photos to upload. Start turns on once you have.
+    </p>
+  {/if}
 
   <Disclosure data-testid="ingest-advanced" class="text-meta" summaryClass="text-fg-2">
-    {#snippet summary()}Advanced{/snippet}
+    {#snippet summary()}
+      <span class="flex flex-col">
+        <span>Advanced</span>
+        <span class="text-caption text-fg-3">
+          Source tag, identifier prefix, the already-indexed check and upload speed.
+        </span>
+      </span>
+    {/snippet}
     <div class="mt-2 flex flex-wrap items-end gap-3 rounded border border-line p-3">
       <label class="text-meta text-fg-2">
         Source tag

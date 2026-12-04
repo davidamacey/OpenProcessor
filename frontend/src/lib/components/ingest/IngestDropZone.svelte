@@ -68,20 +68,10 @@
 >
   <p class="mb-3 text-body text-fg-2">Drag files or a folder here</p>
   <div class="flex justify-center gap-2">
-    <button
-      class="btn btn-sm"
-      type="button"
-      {disabled}
-      onclick={() => filesInput?.click()}
-    >
+    <button class="btn" type="button" {disabled} onclick={() => filesInput?.click()}>
       Choose files
     </button>
-    <button
-      class="btn btn-sm"
-      type="button"
-      {disabled}
-      onclick={() => folderInput?.click()}
-    >
+    <button class="btn" type="button" {disabled} onclick={() => folderInput?.click()}>
       Choose folder
     </button>
   </div>
