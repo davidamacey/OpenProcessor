@@ -86,6 +86,7 @@ class PhotoExtras:
     taken_utc: Any
     updated_at: Any
     stack_id: uuid.UUID | None
+    content_etag: str | None
 
 
 @dataclass(frozen=True)
@@ -250,13 +251,16 @@ async def page(
 # --- S2 and S4: what a page reads besides the tile reader and the album rows --------------------------
 
 S2_EXTRAS: Final = (
-    'SELECT s.photo_key, s.taken_utc, s.updated_at, g.lineage_id AS stack_id FROM photo_state s '
+    'SELECT s.photo_key, s.taken_utc, s.updated_at, g.lineage_id AS stack_id, '
+    "left(encode(coalesce(p.content_sha256, p.imohash), 'hex'), 12) AS content_etag "
+    'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN near_dup_members nm ON nm.run_id = CAST(:run AS uuid) '
     "AND nm.purpose = 'dedup' AND nm.member_id = s.photo_key "
     'LEFT JOIN near_dup_groups g ON g.id = nm.group_id '
     'WHERE s.photo_key = ANY(CAST(:keys AS bigint[])) AND s.project_id = :project'
 )
-"""``photo_state`` by its primary key, the member row of the library's current image run by the members'
+"""``photo_state`` by its primary key, its ``photos`` row by primary key (``content_etag``: the first 12 hex
+digits of ``content_sha256``, else of ``imohash``, so it changes when the bytes do), the member row of the library's current image run by the members'
 primary key (run, purpose, member) and its group by its primary key. With no current run the joins find
 nothing (``:run`` is null)."""
 S4_MEMBERS: Final = (
@@ -279,7 +283,10 @@ async def photo_extras(
         text(S2_EXTRAS),
         {'project': project, 'keys': sorted(set(keys)), 'run': None if run is None else str(run)},
     )
-    return {int(r.photo_key): PhotoExtras(r.taken_utc, r.updated_at, r.stack_id) for r in rows}
+    return {
+        int(r.photo_key): PhotoExtras(r.taken_utc, r.updated_at, r.stack_id, r.content_etag)
+        for r in rows
+    }
 
 
 async def album_updated(session: AsyncSession, keys: Sequence[int]) -> dict[int, Any]:

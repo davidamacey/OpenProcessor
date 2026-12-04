@@ -301,6 +301,8 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     assert 'pk_near_dup_members' in extras, extras
     assert 'Seq Scan on photo_state' not in extras, extras
     assert 'Seq Scan on near_dup_members' not in extras, extras
+    assert 'pk_photos' in extras, extras  # content_etag: the photo row by primary key
+    assert 'Seq Scan on photos' not in extras, extras
 
 
 def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) -> None:

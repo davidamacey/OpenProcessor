@@ -270,6 +270,7 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         badges=tile.badges,
         alt=tile.alt,
         hdr_kind=None,
+        content_etag=extra.content_etag,
         updated=_instant(extra.updated_at) or '',
     )
 

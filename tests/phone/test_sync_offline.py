@@ -168,6 +168,7 @@ def _extras() -> Any:
         dt.datetime(2019, 6, 14, 17, 22, 5, tzinfo=dt.UTC).replace(tzinfo=None),
         dt.datetime(2026, 11, 30, 9, 14, 2, tzinfo=dt.UTC),
         uuid.UUID(int=0xE1),
+        None,
     )
 
 
