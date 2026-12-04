@@ -850,7 +850,7 @@ def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
     assert held.cameras == {('Apple', 'iPhone 14 Pro')}
 
 
-def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None:
+def test_a_served_region_chip_compares_by_its_key() -> None:
     region = chip(
         'place',
         'California, United States',
@@ -858,7 +858,47 @@ def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None
         {'place': ['admin1:US.CA']},
         'place:admin1:US.CA',
     )
-    assert lu.served_keys(answer([region]), names()) == [('place', 'california')]
+    assert lu.served_keys(answer([region]), names()) == [('place', 'admin1:US.CA')]
+
+
+def test_a_place_the_product_resolves_through_an_alias_is_the_expected_chip() -> None:
+    # "Algarve" is typed; the product resolves it to Faro (admin1:PT.09) and serves the label of that key
+    vocab = {
+        **VOCAB,
+        'places': [*VOCAB['places'], {'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'}],
+    }
+    faro = chip(
+        'place', 'Faro, Portugal', 'Algarve', {'place': ['admin1:PT.09']}, 'place:admin1:PT.09'
+    )
+    expected = {'id': 'H', 'chips': [{'kind': 'place', 'value': 'admin1:PT.09'}], 'words': []}
+    assert lu.same_parse(expected, answer([faro]), vocab, names())
+    other = chip('place', 'Lisboa, Portugal', 'Algarve', {'place': ['admin1:PT.14']})
+    assert not lu.same_parse(expected, answer([other]), vocab, names())
+
+
+def test_a_place_inside_a_rule_compares_by_its_key_on_both_sides() -> None:
+    vocab = {
+        **VOCAB,
+        'places': [*VOCAB['places'], {'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'}],
+    }
+    rule = json.dumps(
+        {
+            'match': 'any',
+            'rules': [{'field': 'place', 'op': 'contains_any', 'value': ['admin1:PT.09']}],
+        }
+    )
+    served = chip('rule', 'Advanced rule', 'Algarve or x', {'rule': rule}, 'rule:abc')
+    want = {
+        'id': 'R',
+        'chips': [
+            {
+                'kind': 'rule',
+                'value': {'match': 'any', 'parts': [['place', 'admin1:PT.09']]},
+            }
+        ],
+        'words': [],
+    }
+    assert lu.same_parse(want, answer([served]), vocab, names())
 
 
 # ------------------------------------------------------------------ the stack's day

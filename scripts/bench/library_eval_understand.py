@@ -42,7 +42,8 @@ the vocabulary RQ1's sets were written against (exit 3 on a mismatch) and reads 
 the day the stack serves (the product has no way to pin "now"; ``_eval_understand_day``). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
 or a recorder that cannot be trusted.
 
-Chips are compared by kind and value, by name (RQ1's ids are not the library's): a person, place, album or meaning
+Chips are compared by kind and value (RQ1's ids are not the library's): a place by its key (the product may
+resolve a typed name through an alias, so the label differs from the typed name), a person, album or meaning
 by its served label, a date by its span, a camera make by the make, a camera model by the brief's prefix rule, a
 keyword and a class by name; a ``rule`` chip is one unit (its match and its leaves). Order is ignored. The
 fully-right bar counts the chip the product serves first; a sentence that is right only after one ``pick`` of an
@@ -184,7 +185,6 @@ class Matcher:
 
     person: dict[str, str] = field(default_factory=dict)
     album: dict[str, str] = field(default_factory=dict)
-    place: dict[str, str] = field(default_factory=dict)
     make_of: dict[str, str] = field(default_factory=dict)  # folded model -> folded make
 
 
@@ -198,7 +198,7 @@ def _leaf_key(field_name: str, value: Any, names: Matcher) -> Key:
     if field_name == 'album':
         return ('album', fold(names.album.get(value, value)))
     if field_name == 'place':
-        return ('place', fold(names.place.get(value, value)))
+        return ('place', value)
     return (field_name, json.dumps(value, sort_keys=True))
 
 
@@ -234,7 +234,7 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
             # one chip holds every person of the "or" (its label joins their names): read them by id
             members.extend(fold(names.person.get(v, v)) for v in f['person_any'])
         elif kind == 'place':
-            keys.append((kind, fold(data.place_name(chip['label'], data.served_place_key(chip)))))
+            keys.append((kind, data.served_place_key(chip)))
         elif kind in ('person', 'album', 'meaning'):
             keys.append((kind, fold(chip['label'])))
         elif kind == 'keyword':
@@ -262,7 +262,7 @@ def expected_key(kind: str, value: Any, vocab: Mapping[str, Any]) -> Key:
     if kind == 'person_any':
         return ('person_any', frozenset(fold(people[v]) for v in value))
     if kind == 'place':
-        return ('place', fold(next(p['name'] for p in vocab['places'] if p['key'] == value)))
+        return ('place', value)
     if kind == 'album':
         return ('album', fold(next(a['title'] for a in vocab['albums'] if a['id'] == value)))
     if kind == 'meaning':
