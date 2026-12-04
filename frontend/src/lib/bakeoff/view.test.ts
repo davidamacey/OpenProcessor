@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  rankMetricWords,
   buildRunRequest,
   failureWhere,
   formatMetric,
@@ -16,6 +17,13 @@ import {
   EVAL_DATASETS,
   MATRIX,
 } from '$lib/test/fixtures/bakeoff';
+
+describe('rankMetricWords', () => {
+  it('names the accuracy metrics in plain words, keeps the technical name after them', () => {
+    expect(rankMetricWords('map_50_95')).toBe('detection accuracy (mAP@.5:.95)');
+    expect(rankMetricWords('f1')).toBe('F1');
+  });
+});
 
 describe('formatMetric', () => {
   it('renders a missing value as "—", never 0', () => {

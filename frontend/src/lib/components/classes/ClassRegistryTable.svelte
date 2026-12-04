@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import Menu from '$components/ui/Menu.svelte';
@@ -25,6 +27,7 @@
     setHotkey,
     deprecateClassAction,
     mergeInto,
+    onadd,
   }: {
     allClasses: RegistryClass[];
     activeRows: RegistryClass[];
@@ -40,6 +43,8 @@
     setHotkey: (cls: RegistryClass, raw: string) => Promise<void>;
     deprecateClassAction: (cls: RegistryClass) => Promise<void>;
     mergeInto: (classId: number) => void;
+    /** Opens the add-class dialog (the empty state's one next step). */
+    onadd: () => void;
   } = $props();
 
   /** The registry's default group value is the word "unknown": a class nobody sorted yet. */
@@ -219,9 +224,15 @@
     API unavailable: {classesStore.error}
   </section>
 {:else if allClasses.length === 0}
-  <section class="surface p-6 text-body text-fg-3">
-    No classes yet. Add one, or create them from the detector below.
-  </section>
+  <EmptyState
+    icon="keyword"
+    title="No classes yet"
+    description="Add a class, or create them from a detector below."
+  >
+    {#snippet action()}
+      <Button variant="primary" icon="plus" onclick={onadd}>Add class</Button>
+    {/snippet}
+  </EmptyState>
 {:else if activeRows.length === 0}
   <section class="surface p-6 text-body text-fg-3">No classes match this filter.</section>
 {:else}

@@ -26,6 +26,7 @@ function render(allClasses: never[], activeRows: never[] = []): string {
       setHotkey: noop,
       deprecateClassAction: noop,
       mergeInto: () => {},
+      onadd: () => {},
     },
   });
   flushSync();
@@ -43,6 +44,12 @@ describe('ClassRegistryTable empty state', () => {
     const text = render([]);
     expect(text).toContain('No classes yet');
     expect(text).not.toContain('match this filter');
+  });
+
+  it('the empty state offers the one next step, Add class', () => {
+    render([]);
+    const button = target!.querySelector('[data-testid="empty-state"] button');
+    expect(button?.textContent).toContain('Add class');
   });
 });
 
