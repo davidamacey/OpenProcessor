@@ -254,6 +254,7 @@ def served_card(
             'title': card.title or print_words.KIND_WORDS[card.kind][0],
             'state': card.state,
             'page_count': card.page_count,
+            'photo_count': card.n_photos,
             'cover_url': None if cover_image_id is None else thumbnail_url(base, cover_image_id),
             'output_status': 'stale' if output_stale else card.output_status,
             'created_at': stamp(card.created_at),

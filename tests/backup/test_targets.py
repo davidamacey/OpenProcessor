@@ -158,7 +158,7 @@ def _left_out(**over: object) -> list[str]:
 def test_thumbnails_and_the_secrets_folder_are_always_named_as_left_out() -> None:
     said = ' '.join(_left_out())
     assert 'Thumbnails' in said
-    assert 'secrets' in said
+    assert 'keys and passwords' in said
 
 
 def test_originals_off_is_said_and_originals_on_is_not() -> None:
@@ -277,7 +277,9 @@ def test_a_good_last_run_is_ok_and_shows_when_it_ran() -> None:
     )
     assert served.state == 'ok'
     assert served.tone == 'ok'
+    assert served.place_label == 'A folder on this server'
     assert '9 minutes ago' in served.state_message
+    assert 'restore test last passed 2 hours ago' in served.state_message
     assert served.last_success_at == '2026-11-30T11:51:00Z'
     assert served.bytes_total == 48_000_000_000
     assert served.last_run is not None
@@ -526,3 +528,18 @@ def test_the_command_served_for_adding_a_target_is_the_one_the_command_line_docu
     usage = Path('scripts/lib/cli_core.sh').read_text()
     assert targets.ADD_TARGET_COMMAND.removeprefix('./openprocessor ') in usage
     assert targets.ADD_TARGET_COMMAND not in targets.ADD_TARGET_HINT
+
+
+def test_what_a_place_leaves_out_names_no_operator_tool() -> None:
+    left = ' '.join(
+        words.not_included(
+            originals=False,
+            bucket=False,
+            state_files=False,
+            promoted_models=False,
+            install_files=False,
+            sources=0,
+        )
+    )
+    for internal in ('Prometheus', 'Grafana', 'Loki', 'compose', 'secrets folder'):
+        assert internal not in left

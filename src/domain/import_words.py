@@ -27,7 +27,7 @@ LIST_SENTENCE = (
 )
 EMPTY_SENTENCE = (
     'Nothing has been imported yet. The import scripts bring in a Google Takeout or an Immich library; '
-    'their steps are in the guide, under "Bring in a library".'
+    'the guide shows the steps.'
 )
 PERSON_REFUSED = 'People are not imported by name: a named person comes in through face regions.'
 NOT_IN_LIBRARY = 'This photo is not in the library: bring the file in first, then send its details.'

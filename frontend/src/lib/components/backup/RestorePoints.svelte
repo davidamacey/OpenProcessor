@@ -87,7 +87,9 @@
           data-testid="restore-point"
         >
           <div class="min-w-0 flex-1">
-            <p class="text-body font-semibold text-fg-1">{point.label}</p>
+            <p class="text-body font-semibold text-fg-1">
+              {point.taken_at ? formatInstant(point.taken_at) : point.label}
+            </p>
             <p class="text-body text-fg-2">{point.summary}</p>
             <p class="flex flex-wrap items-center gap-2 text-meta text-fg-3">
               <span class="tabular-nums">{formatBytes(point.size_bytes)}</span>
@@ -96,12 +98,17 @@
                   <Chip
                     tone="success"
                     icon="circle-check"
-                    title={`Checked ${formatInstant(point.verified_at)}`}
+                    title={`Restore test passed ${formatInstant(point.verified_at)}`}
                   >
-                    Checked
+                    Restore tested
                   </Chip>
                 {:else}
-                  <Chip icon="circle-help">Not checked yet</Chip>
+                  <Chip
+                    icon="circle-help"
+                    title="No restore test has been run on this copy"
+                  >
+                    Not tested yet
+                  </Chip>
                 {/if}
               </span>
             </p>

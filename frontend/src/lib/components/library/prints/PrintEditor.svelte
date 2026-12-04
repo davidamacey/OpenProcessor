@@ -27,7 +27,12 @@
   import SlotPanel from './SlotPanel.svelte';
   import TemplatePicker from './TemplatePicker.svelte';
   import TextEditor from './TextEditor.svelte';
-  import { EDIT_BUSY, LAYOUT_BUSY, RESOLUTION_TONES } from './printWords';
+  import {
+    EDIT_BUSY,
+    LAYOUT_BUSY,
+    RESOLUTION_TONES,
+    distinctSentences,
+  } from './printWords';
 
   interface Props {
     printId: string;
@@ -204,8 +209,8 @@
       data-testid="print-layout-failed"
     >
       <p class="text-title font-semibold text-fg-1">The pages could not be laid out</p>
-      {#each current.doc.warnings as warning (warning.code)}
-        <p class="text-body text-fg-2">{warning.sentence}</p>
+      {#each distinctSentences(current.doc.warnings) as sentence (sentence)}
+        <p class="text-body text-fg-2">{sentence}</p>
       {/each}
     </div>
   {:else}

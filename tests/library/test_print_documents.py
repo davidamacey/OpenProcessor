@@ -1043,6 +1043,7 @@ def test_a_card_shows_a_cover_only_while_its_photo_may_be_printed_and_names_an_u
     assert covers[0] == f'/api/projects/holiday/images/{31:032x}/thumbnail'
     assert covers[1:] == [None, None]
     assert [c.title for c in page.prints] == ['Photo book', 'Book 20', 'Photo book']
+    assert [(c.page_count, c.photo_count) for c in page.prints] == [(24, 5)] * 3
     assert shelf.asked_rules == [RULE_ADDED]
 
 

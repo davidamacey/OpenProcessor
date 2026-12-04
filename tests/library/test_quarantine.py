@@ -236,6 +236,8 @@ async def test_quarantine_writable_answers_the_reason_per_root_or_none() -> None
 def test_the_served_sentences_name_the_overlay_and_the_reason() -> None:
     assert 'docker-compose.quarantine.yml' in words.read_only_sentence(['NAS photos', 'Archive'])
     assert 'NAS photos, Archive' in words.read_only_sentence(['NAS photos', 'Archive'])
+    assert 'in the settings' not in words.PAGE_SENTENCE_OFF
+    assert 'Move files aside instead of leaving them' in words.PAGE_SENTENCE_OFF
     assert words.state_label(30, ready=False) == 'Held for 30 days'
     assert words.state_label(1, ready=False) == 'Held for 1 day'
     assert words.state_label(30, ready=True) == 'Ready for you to delete'

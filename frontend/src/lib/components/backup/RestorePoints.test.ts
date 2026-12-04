@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { ApiError } from '$lib/api_errors';
+import { formatInstant } from '$lib/format/date';
 import { mountUi } from '$lib/test/mountUi';
 import { TARGET_ID, testRestorePoint } from '$lib/test/fixtures/backup';
 import { maintenance } from '$stores/maintenance.svelte';
@@ -55,11 +56,11 @@ describe('RestorePoints', () => {
     expect(el.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
     await settle();
     expect(rows()).toHaveLength(2);
-    expect(rows()[0]!.textContent).toContain('Copy 0');
+    expect(rows()[0]!.textContent).toContain('2026');
     expect(rows()[0]!.textContent).toContain('Summary 0');
     expect(rows()[0]!.textContent).toContain('48.0 GB');
-    expect(rows()[0]!.textContent).toContain('Checked');
-    expect(rows()[1]!.textContent).toContain('Not checked yet');
+    expect(rows()[0]!.textContent).toContain('Restore tested');
+    expect(rows()[1]!.textContent).toContain('Not tested yet');
     expect(api.getRestorePoints).toHaveBeenCalledWith(TARGET_ID, null, expect.anything());
   });
 
@@ -74,13 +75,15 @@ describe('RestorePoints', () => {
     );
     mountUi(RestorePoints, { targetId: TARGET_ID });
     await settle();
-    expect(rows()[0]!.querySelector('p')!.textContent).toBe(testRestorePoint().label);
+    expect(rows()[0]!.querySelector('p')!.textContent!.trim()).toBe(
+      formatInstant(testRestorePoint().taken_at),
+    );
     const chipOf = (i: number) =>
       rows()[i]!.querySelector<HTMLElement>('[data-testid="point-checked"] .chip')!;
     expect(chipOf(0).className).toContain('chip-success');
-    expect(chipOf(0).textContent!.trim()).toBe('Checked');
-    expect(chipOf(0).title).toMatch(/^Checked .*2026/);
-    expect(chipOf(1).textContent!.trim()).toBe('Not checked yet');
+    expect(chipOf(0).textContent!.trim()).toBe('Restore tested');
+    expect(chipOf(0).title).toMatch(/^Restore test passed .*2026/);
+    expect(chipOf(1).textContent!.trim()).toBe('Not tested yet');
     expect(chipOf(1).className).not.toContain('chip-success');
   });
 

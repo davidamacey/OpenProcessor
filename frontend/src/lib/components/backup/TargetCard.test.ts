@@ -116,6 +116,14 @@ describe('TargetCard', () => {
     expect(text).toContain('14 daily, 8 weekly, 12 monthly');
   });
 
+  it('says where the copies are kept in words, with the repository only in a tooltip', () => {
+    open({ target: testTarget() });
+    const place = byId('backup-target').querySelector('p[title]')!;
+    expect(place.textContent!.trim()).toBe('A folder on this server');
+    expect(place.getAttribute('title')).toBe('/backup/local/repository');
+    expect(byId('backup-target').querySelector('code')).toBeNull();
+  });
+
   it('says plainly when nothing has run, been checked or been scheduled', () => {
     open({
       target: testTarget({
@@ -127,7 +135,7 @@ describe('TargetCard', () => {
         bytes_total: null,
       }),
     });
-    expect(byId('target-last-good').textContent).toContain('Not checked yet');
+    expect(byId('target-last-good').textContent).toContain('Not tested yet');
     expect(byId('target-last-run').textContent).toContain('No backup yet');
     expect(byId('target-next').textContent).toContain('Not scheduled');
     expect(byId('backup-target').textContent).toContain('Scheduled backups are off');

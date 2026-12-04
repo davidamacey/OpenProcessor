@@ -39,7 +39,9 @@ if TYPE_CHECKING:
 
 JOB_KIND: Final = 'library_statistics'
 JOB_LABEL: Final = 'Library statistics'
-NOT_YET: Final = 'Not computed yet. Refresh to count your library.'
+NOT_YET: Final = (
+    'Count your library to see how many photos and videos it holds and how much space they take.'
+)
 COMPUTED: Final = 'Computed on {day}.'
 
 

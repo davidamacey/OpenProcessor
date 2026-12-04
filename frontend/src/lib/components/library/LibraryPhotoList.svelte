@@ -258,7 +258,9 @@
 {/snippet}
 {#snippet headerActions()}
   {@render actions?.()}
-  <ZoomControl {zoom} onchange={setZoom} />
+  {#if store.status !== 'ready' || store.buckets.length > 0}
+    <ZoomControl {zoom} onchange={setZoom} />
+  {/if}
 {/snippet}
 
 <div class="flex h-full min-h-0 w-full max-w-page-wide flex-col" data-testid="timeline">

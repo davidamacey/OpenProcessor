@@ -458,6 +458,7 @@ export interface BackupTarget {
   name: string;
   kind: string;
   repository: string;
+  place_label: string;
   enabled: boolean;
   state: string;
   tone: string;
@@ -3260,6 +3261,7 @@ export interface PrintCard {
   title: string;
   state: string;
   page_count: number;
+  photo_count: number;
   cover_url: string | null;
   output_status: string | null;
   created_at: string;

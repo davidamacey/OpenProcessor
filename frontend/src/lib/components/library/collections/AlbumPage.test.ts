@@ -51,4 +51,20 @@ describe('AlbumPage', () => {
       'Summer',
     );
   });
+
+  it('offers no print or share act while the album is empty', async () => {
+    api.getAlbum.mockResolvedValue({
+      album_id: 'a2',
+      title: 'Empty',
+      kind: 'manual',
+      description: null,
+      member_count: 0,
+    });
+    const el = mountUi(AlbumPage, { albumId: 'a2' });
+    await settle();
+    const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    expect(q('album-print')).toBeNull();
+    expect(q('share-album')).toBeNull();
+    expect(q('edit-album')).not.toBeNull();
+  });
 });

@@ -328,7 +328,7 @@ def test_the_bars_are_the_kinds_with_bytes_largest_first_with_served_labels() ->
     # crops have no bar but are used space: 3000 + 600 + 300 + 700 + 100
     assert store.used_bytes == 4_700
     assert store.bars[0].share == pytest.approx(3_000 / 4_700, abs=1e-4)
-    assert store.bars[0].size_words == '3.0 kB'
+    assert store.bars[0].size_words == '3.0 KB'
     assert served.snapshot_at == '2026-12-01T03:10:00Z'
     assert served.note == ''
 

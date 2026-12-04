@@ -39,6 +39,13 @@ def test_every_registry_entry_is_served_in_order_with_its_words() -> None:
     assert {e.scope_label for e in page.entries} == {'This library', 'The whole server'}
 
 
+@pytest.mark.parametrize('entry', outbound.entries_of(QUIET).entries, ids=lambda e: e.entry_id)
+def test_no_served_sentence_names_a_setting_variable_or_a_url_scheme(entry) -> None:
+    said = f'{entry.label} {entry.sends} {entry.where_to_change}'
+    for internal in ('OP_', 'HF_', 'file://', 's3://', 'settings file', '.env'):
+        assert internal not in said, (entry.entry_id, internal)
+
+
 def test_a_quiet_server_sends_only_the_starter_music_request() -> None:
     assert [k for k, v in states(QUIET).items() if v == 'on'] == ['starter_music']
 

@@ -39,6 +39,7 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
   title: 'Lisbon 2026',
   state: 'draft',
   page_count: 24,
+  photo_count: 60,
   cover_url: '/c.jpg',
   output_status: null,
   created_at: '2026-06-10T10:00:00Z',

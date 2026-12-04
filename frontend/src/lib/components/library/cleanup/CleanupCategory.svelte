@@ -3,7 +3,7 @@
    * One clean-up category: its served title, how many, how many bytes, the space emptying the
    * trash frees and, apart, the space that is only moved aside (which still takes room), the
    * served sentence that says both, and the way into its list. "Keep the best" is offered for
-   * near copies, the one category a merge acts on.
+   * near copies, the one category a merge acts on, and only while there is something to merge.
    */
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
@@ -58,7 +58,7 @@
     </dl>
     <p class="text-meta text-fg-2" data-testid="category-sentence">{category.sentence}</p>
     <div class="flex flex-wrap items-center gap-2">
-      {#if category.kind === 'near_copies'}
+      {#if category.kind === 'near_copies' && (category.count > 0 || category.count_capped || category.count_unknown)}
         <Button
           variant="primary"
           icon="merge"

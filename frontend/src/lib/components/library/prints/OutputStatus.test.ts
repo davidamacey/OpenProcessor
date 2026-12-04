@@ -67,6 +67,23 @@ describe('OutputStatus', () => {
     );
   });
 
+  it('shows a sentence once however many places it was served for', () => {
+    const note = { code: 'print_text_shortened', sentence: 'A text was shortened.' };
+    mountUi(OutputStatus, {
+      output: out({
+        warnings: [
+          { ...note, page_id: 'page-0001', slot_id: null },
+          { ...note, page_id: 'page-0001', slot_id: null },
+          { ...note, page_id: 'page-0002', slot_id: null },
+        ],
+      }),
+      revision: 3,
+    });
+    expect(q('export-status')!.textContent!.split('A text was shortened.')).toHaveLength(
+      2,
+    );
+  });
+
   it('shows no note when every warning is listed', () => {
     mountUi(OutputStatus, { output: out(), revision: 3 });
     expect(q('export-warnings-note')).toBeNull();

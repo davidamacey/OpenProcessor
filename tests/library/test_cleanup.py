@@ -90,7 +90,7 @@ def test_an_uploaded_original_is_freed_whole() -> None:
     uploaded = repo.Totals(n=1, bytes=4_000, uploaded=4_000, folders=0)
     one = cleanup._category('blurry', uploaded, quarantine=True, filter_=None)
     assert (one.bytes_freed, one.bytes_moved) == (4_000, 0)
-    assert one.sentence == 'Emptying the trash frees 4.0 kB.'
+    assert one.sentence == 'Emptying the trash frees 4.0 KB.'
 
 
 def test_a_category_over_its_budget_is_served_unknown() -> None:

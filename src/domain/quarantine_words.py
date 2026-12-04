@@ -12,7 +12,7 @@ OVERLAY_FILE = 'docker-compose.quarantine.yml'
 PAGE_SENTENCE = 'Files are moved into a hidden folder of their source and never deleted.'
 PAGE_SENTENCE_OFF = (
     'Quarantine is off: files you delete from your folders are left where they are. '
-    'Turn it on in the settings to have them moved aside instead.'
+    'The switch "Move files aside instead of leaving them" in the library settings moves them aside instead.'
 )
 READY_LABEL = 'Ready for you to delete'
 

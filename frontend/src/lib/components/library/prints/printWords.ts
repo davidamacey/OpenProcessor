@@ -86,3 +86,9 @@ export const TEXT_LABELS: Record<string, string> = {
   file_name: 'File name',
   page_number: 'Page number',
 };
+
+/** The sentences of served warnings, each once: the same sentence is served for every page or photo
+ *  it applies to, and a list of a thousand identical lines tells the person nothing more. */
+export function distinctSentences(warnings: readonly { sentence: string }[]): string[] {
+  return [...new Set(warnings.map((w) => w.sentence))];
+}

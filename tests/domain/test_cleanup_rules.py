@@ -187,7 +187,7 @@ def test_every_category_has_a_title() -> None:
 
 
 def test_sizes_are_decimal() -> None:
-    assert size_words(999) == '999 bytes'
+    assert size_words(999) == '999 B'
     assert size_words(1_200_000_000) == '1.2 GB'
     assert size_words(630_000_000) == '630.0 MB'
 

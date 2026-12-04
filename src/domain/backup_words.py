@@ -128,6 +128,12 @@ RUN_KIND_LABELS: Final[Mapping[str, str]] = {
     'restore_undo': 'Undo of a restore',
     'restore_discard': 'Freeing the previous library',
 }
+PLACE_WORDS: Final[Mapping[str, str]] = {
+    'local': 'A folder on this server',
+    's3': 'A bucket',
+    'rest': 'A backup server',
+}
+"""Where a target keeps its copies, by its kind: the card says this, the repository string is its tooltip."""
 STATUS_WORDS: Final[Mapping[str, str]] = {
     'running': 'is running',
     'succeeded': 'finished',
@@ -142,7 +148,7 @@ BUCKET_ORIGINALS_REFUSAL: Final = (
 )
 NEVER_RAN: Final = 'Nothing has been backed up to this place yet.'
 BACKED_UP: Final = 'Backed up {when}.'
-BACKED_UP_CHECKED: Final = 'Backed up {when} and checked {checked}.'
+BACKED_UP_CHECKED: Final = 'Backed up {when}. A restore test last passed {checked}.'
 FAILING: Final = 'The last backup did not finish. {reason}'
 OVERDUE: Final = 'The last backup was {when}, and the next one is overdue.'
 NOT_VERIFIED: Final = (
@@ -158,11 +164,11 @@ PARTIAL: Final = (
 
 _LEFT_OUT_THUMBS = 'Thumbnails, crops and previews are made again when you look at a photo.'
 _LEFT_OUT_SECRETS = (
-    'The secrets folder (database, bucket and calendar keys, backup passwords) is never copied. '
+    'The keys and passwords of this server (database, bucket, calendar and backup) are never copied. '
     'Keep your own copy.'
 )
 _LEFT_OUT_ACTIVITY = 'The activity log is not copied; it is emptied on every restore.'
-_LEFT_OUT_MONITORING = 'Monitoring history (Prometheus, Grafana, Loki) is not copied.'
+_LEFT_OUT_MONITORING = 'The charts and logs of how the server ran are not copied.'
 _LEFT_OUT_ORIGINALS = (
     'Your uploaded photos are not copied by this place. Turn on "Photos you uploaded" in its '
     'settings to copy them, or keep another copy of them.'
@@ -175,7 +181,7 @@ _LEFT_OUT_STATE = (
     'Training runs, dataset copies and workspace uploads are not copied by this place.'
 )
 _LEFT_OUT_MODELS = 'Your trained models are not copied by this place.'
-_LEFT_OUT_INSTALL = "The install folder's settings file and compose overlays are not copied."
+_LEFT_OUT_INSTALL = "The server's own settings and set-up files are not copied."
 _LEFT_OUT_FOLDERS = (
     'Photo folders you read in place are your own files and are not copied unless you name them.'
 )

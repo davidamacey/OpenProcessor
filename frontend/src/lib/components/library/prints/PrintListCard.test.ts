@@ -9,6 +9,7 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
   title: 'Summer in Lisbon',
   state: 'draft',
   page_count: 24,
+  photo_count: 60,
   cover_url: null,
   output_status: null,
   created_at: '2026-12-01T10:00:00Z',
@@ -20,6 +21,13 @@ const marks = (): string =>
   document.querySelector('[data-testid="print-card-marks"]')?.textContent ?? '';
 
 describe('PrintListCard', () => {
+  it('tells documents apart by kind, pages, photos and the day made', () => {
+    const el = mountUi(PrintListCard, { print: card(), kindLabel: 'Photo book' });
+    const line = el.querySelector('p.text-meta')!.textContent!;
+    expect(line).toContain('Photo book, 24 pages, 60 photos, made ');
+    expect(line).toContain('2026');
+  });
+
   it('marks an export that is ready', () => {
     mountUi(PrintListCard, {
       print: card({ output_status: 'done' }),

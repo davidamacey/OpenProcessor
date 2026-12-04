@@ -3615,6 +3615,7 @@
                 "not_included": [
                   "Thumbnails are made again when you look at a photo."
                 ],
+                "place_label": "A folder on this server",
                 "repository": "/backup/local/repository",
                 "retention": {
                   "keep_daily": 14,
@@ -4082,6 +4083,7 @@
             "not_included": [
               "Thumbnails are made again when you look at a photo."
             ],
+            "place_label": "A folder on this server",
             "repository": "/backup/local/repository",
             "retention": {
               "keep_daily": 14,
@@ -4228,6 +4230,12 @@
             "title": "Not Included",
             "type": "array"
           },
+          "place_label": {
+            "default": "",
+            "description": "Served: where the copies are kept, in plain words (the card shows this, not `repository`).",
+            "title": "Place Label",
+            "type": "string"
+          },
           "repository": {
             "default": "",
             "description": "The repository string, without credentials.",
@@ -4299,6 +4307,7 @@
           "name",
           "kind",
           "repository",
+          "place_label",
           "enabled",
           "state",
           "tone",
@@ -29434,6 +29443,7 @@
             "kind": "book",
             "output_status": "done",
             "page_count": 24,
+            "photo_count": 60,
             "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
             "state": "draft",
             "title": "Summer in Lisbon",
@@ -29491,6 +29501,12 @@
             "title": "Page Count",
             "type": "integer"
           },
+          "photo_count": {
+            "description": "The photos the pages hold.",
+            "minimum": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
           "print_id": {
             "title": "Print Id",
             "type": "string"
@@ -29519,6 +29535,7 @@
           "title",
           "state",
           "page_count",
+          "photo_count",
           "cover_url",
           "output_status",
           "created_at",
@@ -31613,6 +31630,7 @@
                 "kind": "book",
                 "output_status": "done",
                 "page_count": 24,
+                "photo_count": 60,
                 "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
                 "state": "draft",
                 "title": "Summer in Lisbon",

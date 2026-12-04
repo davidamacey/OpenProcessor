@@ -91,4 +91,19 @@ describe('CleanupCategory', () => {
     expect(onmerge).toHaveBeenCalledOnce();
     expect(near.querySelector('[data-testid="category-files"]')).toBeNull();
   });
+
+  it('offers Keep the best only when there are near copies to merge', () => {
+    const none = mountUi(CleanupCategory, {
+      category: wire({ kind: 'near_copies', count: 0 }),
+      onfiles: vi.fn(),
+      onmerge: vi.fn(),
+    });
+    expect(none.querySelector('[data-testid="category-merge"]')).toBeNull();
+    const capped = mountUi(CleanupCategory, {
+      category: wire({ kind: 'near_copies', count: 10_000, count_capped: true }),
+      onfiles: vi.fn(),
+      onmerge: vi.fn(),
+    });
+    expect(capped.querySelector('[data-testid="category-merge"]')).not.toBeNull();
+  });
 });

@@ -56,14 +56,14 @@ PAGE: Final = 500
 ROUNDS: Final = 20
 SENTENCE: Final = (
     'Share the tree read-only: its files are the originals, so a change made through it would change '
-    'them. Other tools can reach it only when the store is a folder on this host (OP_DATA_DIR), shared '
+    'them. Other tools can reach it only when the store is a folder on this host, shared '
     'read-only.'
 )
 ONE_MOUNT_REFUSAL: Final = (
     'The readable folder tree is on another disk than the originals, so it cannot link to them. Keep the '
     'whole store on one volume.'
 )
-OFF: Final = 'The readable folder tree is off. Turn it on in the settings first.'
+OFF: Final = 'The readable folder tree is off. Switch on "Keep a readable folder tree" first.'
 
 
 def refusal(template: str) -> str | None:

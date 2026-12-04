@@ -169,7 +169,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'for its public settings and keys, and the code the person was given. No photo and no library data.',
         'deployment',
         'OP_OIDC_ISSUER',
-        'Server settings file: leave OP_OIDC_ISSUER empty to turn single sign-on off.',
+        'Ask the person who runs this server to remove the single sign-on provider.',
         ('src.services.accounts.oidc_provider',),
     ),
     OutboundSpec(
@@ -179,7 +179,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         "album's title, a count and a link. No picture, no file name, no place and no comment text.",
         'deployment',
         'OP_SMTP_HOST',
-        'Server settings file: leave OP_SMTP_HOST empty to send no email.',
+        'Ask the person who runs this server to remove its mail account; no email is sent then.',
         ('src.services.sharing.email.send',),
     ),
     OutboundSpec(
@@ -188,7 +188,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'The area of the map you look at, from your browser to {where}.',
         'deployment',
         'OP_MAP_TILE_URL',
-        'Set in the server settings file: point it at a tile server on your network.',
+        'Ask the person who runs this server to point the map at a tile server on your network.',
     ),
     OutboundSpec(
         'object_store',
@@ -196,7 +196,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'Your original photos and their copies, to {where}.',
         'deployment',
         'OP_STORAGE_URL',
-        'Set in the server settings file: use a folder (file://) to keep photos on this host.',
+        'Ask the person who runs this server to keep photos in a folder on this host instead.',
         ('src.clients.s3_client',),
     ),
     OutboundSpec(
@@ -224,7 +224,7 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'A request for a model file, from the model containers to {where}.',
         'deployment',
         'HF_HUB_OFFLINE',
-        'Set HF_HUB_OFFLINE=1 in the server settings file once the models are on disk.',
+        'Ask the person who runs this server to switch model downloads off once the models are on disk.',
     ),
 )
 
