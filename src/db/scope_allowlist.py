@@ -60,6 +60,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.routers.health',  # /ready has no caller: its core-library and face-data probes read as the system
     'src.core.auth',  # a service key (the detection worker's event publish) acts as the system: no person owns it
     'src.services.accounts.credentials',  # a session or key lookup runs before the person is known
+    'src.services.accounts.device_connect',  # the phone has no session: its one-time code is found and spent before the person is known (chapter 16)
     'src.services.accounts.deletion',  # removing a person's data after the grace runs for no person
     'src.services.accounts.admin',  # admin lists read other people's rows; the admin route class is the permission
     'src.services.accounts.source_roots',  # the admin reads and sets other people's source folders; the route class is the permission

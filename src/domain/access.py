@@ -158,6 +158,8 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     # a link visitor has no account: the key, the address and the password travel in the body (chapter 15, lane L-SL)
     ('POST', '/curation/s/open'),
     ('POST', '/curation/s/{link_id}/password'),
+    # the phone trades its one-time connect code and PKCE verifier for its own key (chapter 16, lane L-DC)
+    ('POST', '/curation/auth/device/token'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 
@@ -249,6 +251,10 @@ SHARE_PASSWORD_WRONG_PER_ADDRESS: Final = '10/15 minutes'
 SHARE_PASSWORD_WRONG_PER_LINK: Final = '100/hour'
 """Wrong passwords for one link from anyone: high enough that a stranger cannot lock a custom-address link for the
 person it was made for, low enough to stop a spread-out guess."""
+DEVICE_TOKEN_PER_ADDRESS: Final = '30/minute'
+"""Calls of the device token route (chapter 16), each counted per address."""
+DEVICE_CODE_WRONG_PER_CODE: Final = '10/15 minutes'
+"""Wrong verifiers for one connect code: the eleventh is refused even with the right verifier."""
 
 RATE_LIMITS: Final[dict[str, str]] = {
     'sign_in_account': SIGN_IN_PER_ACCOUNT,
@@ -264,4 +270,6 @@ RATE_LIMITS: Final[dict[str, str]] = {
     'share_address': SHARE_PER_ADDRESS,
     'share_password_wrong': SHARE_PASSWORD_WRONG_PER_ADDRESS,
     'share_password_link': SHARE_PASSWORD_WRONG_PER_LINK,
+    'device_token_address': DEVICE_TOKEN_PER_ADDRESS,
+    'device_code_wrong': DEVICE_CODE_WRONG_PER_CODE,
 }

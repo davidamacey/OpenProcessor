@@ -19720,6 +19720,84 @@
         "title": "DetectorView",
         "type": "object"
       },
+      "DeviceConnectAnswer": {
+        "additionalProperties": false,
+        "description": "The address the page opens to hand the one-time code to the app (RFC 8252 section 7.1).",
+        "examples": [
+          {
+            "redirect": "io.github.davidamacey.cropwright://connect?code=Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG&state=k3j9x"
+          }
+        ],
+        "properties": {
+          "redirect": {
+            "title": "Redirect",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect"
+        ],
+        "title": "DeviceConnectAnswer",
+        "type": "object"
+      },
+      "DeviceConnectRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/account/devices/connect``: asked by the web page after the person signed in and\nconfirmed; answers a ``DeviceConnectAnswer``.",
+        "examples": [
+          {
+            "challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "device_name": "Anna's iPhone",
+            "platform": "ios",
+            "project": "holiday",
+            "state": "k3j9x"
+          }
+        ],
+        "properties": {
+          "challenge": {
+            "description": "Base64url of the SHA-256 of the app's code verifier (RFC 7636, S256).",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "device_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Device Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "project": {
+            "description": "The library slug.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Project",
+            "type": "string"
+          },
+          "state": {
+            "description": "The app's own value, returned as it was.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_name",
+          "platform",
+          "challenge",
+          "state",
+          "project"
+        ],
+        "title": "DeviceConnectRequest",
+        "type": "object"
+      },
       "DeviceReport": {
         "additionalProperties": false,
         "description": "``PUT {L}/phone/devices/{device_id}``: what the app reports after a run.",
@@ -19838,6 +19916,35 @@
           "failed"
         ],
         "title": "DeviceReport",
+        "type": "object"
+      },
+      "DeviceTokenRequest": {
+        "additionalProperties": false,
+        "description": "``POST /curation/auth/device/token``: the app trades the code and its verifier for a key.",
+        "examples": [
+          {
+            "code": "Xk3v9QzR7mA2pL5tYwB8nC4dFhJ6sUeG",
+            "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+          }
+        ],
+        "properties": {
+          "code": {
+            "pattern": "^[A-Za-z0-9_-]{16,128}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "code_verifier": {
+            "description": "RFC 7636 section 4.1.",
+            "pattern": "^[A-Za-z0-9._~-]{43,128}$",
+            "title": "Code Verifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "code_verifier"
+        ],
+        "title": "DeviceTokenRequest",
         "type": "object"
       },
       "DirectUploadFileRequest": {
@@ -85526,6 +85633,69 @@
         ]
       }
     },
+    "/curation/account/devices/connect": {
+      "post": {
+        "description": "Make a one-time code for the person's own library and answer the address that opens the app.",
+        "operationId": "connect_device_curation_account_devices_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceConnectAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Device",
+        "tags": [
+          "Projects",
+          "account"
+        ]
+      }
+    },
     "/curation/account/groups": {
       "get": {
         "description": "The groups the signed-in person made, each with its people. No route lists another person's groups.",
@@ -87620,6 +87790,69 @@
           }
         },
         "summary": "Admin Check",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
+    "/curation/auth/device/token": {
+      "post": {
+        "description": "The phone's key; its secret is in this answer once and nowhere else.",
+        "operationId": "device_token_curation_auth_device_token_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Device Token",
         "tags": [
           "Projects",
           "auth"

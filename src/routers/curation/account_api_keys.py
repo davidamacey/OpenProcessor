@@ -68,7 +68,7 @@ def _state(row: KeyRow, now: dt.datetime) -> str:
     return 'active'
 
 
-def _view(row: KeyRow) -> ApiKeyView:
+def key_view(row: KeyRow) -> ApiKeyView:
     state = _state(row, api_keys.utc_now())
     return ApiKeyView(
         key_id=str(row.id),
@@ -106,7 +106,7 @@ async def list_api_keys(
     except api_keys.KeyRequestError as exc:
         raise _refused(exc) from exc
     return ApiKeyPage(
-        keys=[_view(row) for row in found.keys],
+        keys=[key_view(row) for row in found.keys],
         scope_options=_scope_options(principal),
         library_options=[
             LabelledChoice(value=str(lib.id), label=lib.display_name) for lib in found.libraries
@@ -135,7 +135,7 @@ async def create_api_key(
         )
     except api_keys.KeyRequestError as exc:
         raise _refused(exc) from exc
-    return ApiKeyCreated(key=_view(made.key), secret=made.secret)
+    return ApiKeyCreated(key=key_view(made.key), secret=made.secret)
 
 
 @global_router.delete('/account/api_keys/{key_id}', status_code=204, tags=['account'])
