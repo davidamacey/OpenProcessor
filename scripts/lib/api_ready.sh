@@ -7,6 +7,8 @@
 # the container works; Triton model management: in explicit mode the models load, in minutes on
 # TensorRT engines, after the server is up). `./openprocessor start` and the installer both use it.
 # Sourced by `openprocessor` and by setup-openprocessor.sh, which supply log_info/warn/error/success.
+# It also holds wait_http, the bounded wait for one URL, shared the same way (the installer's health
+# checks and `openprocessor network`).
 
 [[ -n "${_API_READY_SH_LOADED:-}" ]] && return 0
 _API_READY_SH_LOADED=1
@@ -129,6 +131,28 @@ api_ready_wait() {
         fi
         step=$(( secs - waited < _API_READY_STEP_S ? secs - waited : _API_READY_STEP_S ))
         _api_ready_sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
+# wait_http URL SECONDS [GREP_FIXED [CURL_FLAGS]] -- until 200 (and body contains GREP); -sS accepts any status
+wait_http() {
+    local url="$1" secs="$2" want="${3:-}" waited=0 step body curlf="${4:--fsS}" cfg="${5:-}"
+    local -a extra=()
+    [[ -n "$cfg" ]] && extra=(-K "$cfg")
+    local cap="${OP_HEALTH_TIMEOUT:-}"
+    [[ -n "$cap" ]] && (( cap < secs )) && secs=$cap
+    while :; do
+        if body="$(curl "$curlf" ${extra[@]+"${extra[@]}"} --max-time 10 "$url" 2>/dev/null)"; then
+            body="${body//[[:space:]]/}"
+            if [[ -z "$want" || "$body" == *"$want"* ]]; then
+                return 0
+            fi
+        fi
+        (( waited >= secs )) && return 1
+        # The last pause stops at the deadline, so OP_HEALTH_TIMEOUT=1 waits 1 s, not 5.
+        step=$(( secs - waited < 5 ? secs - waited : 5 ))
+        sleep "$step"
         waited=$((waited + step))
     done
 }

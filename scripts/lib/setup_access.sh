@@ -8,8 +8,13 @@
 #   resolve_public_url     OP_PUBLIC_URL: the one address people open; the API refuses to start without it
 #                          when the ports are published beyond this host. An existing value is kept.
 #   resolve_certificate    HTTPS for Cropwright: a certificate the owner supplies (HSTS on), one made here
-#                          (self-signed: a browser warning, no passkeys, HSTS off) or none (plain http).
+#                          (signed by a local authority: a warning until a device trusts it, no passkeys, HSTS off)
+#                          or none (plain http).
 #   print_owner_setup_link the install owner's one-time link, only while the owner has not set up.
+#   configure_lan_access  the web app on the local network: a certificate (supplied, or made here and signed by
+#                          a local authority a device trusts once) and OP_PUBLIC_URL as its https address.
+#                          Shared with `openprocessor network lan|local` (scripts/lib/cli_network.sh), which
+#                          supplies log_*, env_set and read_env_var from the CLI's own helpers.
 # OP_TRUSTED_PROXIES needs no line: the compose files pass `cropwright` when it is empty; a person who puts
 # their own reverse proxy in front sets it (INSTALLATION.md).
 
@@ -43,21 +48,164 @@ _public_host() {
     printf '%s' "${host%%:*}"
 }
 
-resolve_certificate() {
-    _has_tier cropwright || return 0
-    [[ "$OP_DRY_RUN" == 1 ]] && return 0
-    local tls="${OP_DIR}/secrets/tls" marker="${OP_DIR}/.install/self_signed_tls" host choice=""
+# sync_tls_hsts ROOT: OP_TLS_HSTS follows who made the certificate in ROOT/secrets/tls. One the owner supplied
+# turns HSTS on; one made here (marker .install/self_signed_tls) or none keeps it off, because a browser lets
+# nobody click through the warning of a certificate it knows only from a host under HSTS.
+sync_tls_hsts() {
+    local tls="${1}/secrets/tls" marker="${1}/.install/self_signed_tls"
     if [[ -s "${tls}/fullchain.pem" && -s "${tls}/privkey.pem" ]]; then
         if [[ -f "$marker" ]]; then
             env_set OP_TLS_HSTS false
-            log_warn "HTTPS uses a self-signed certificate: browsers warn once and passkeys will not work. For a trusted one, replace secrets/tls/fullchain.pem and privkey.pem (INSTALLATION.md)."
+            if [[ -s "${1}/secrets/tls-ca/ca.pem" ]]; then
+                log_warn "HTTPS uses a certificate signed by this install's own authority: trust secrets/tls-ca/ca.pem once on each device and browsers stop warning; passkeys will not work. For a trusted one, replace secrets/tls/fullchain.pem and privkey.pem (INSTALLATION.md)."
+            else
+                log_warn "HTTPS uses a self-signed certificate: browsers warn once and passkeys will not work. For a trusted one, replace secrets/tls/fullchain.pem and privkey.pem (INSTALLATION.md)."
+            fi
         else
             env_set OP_TLS_HSTS true
             log_info "HTTPS uses the certificate you supplied in secrets/tls (HSTS on)."
         fi
-        return 0
+    else
+        env_set OP_TLS_HSTS false
     fi
-    env_set OP_TLS_HSTS false
+}
+
+# --- The web app on the local network ---------------------------------------------------------------------
+# A browser keeps the session cookie (Secure, __Host-) only over https, and the API accepts a sign-in only from
+# the origin of OP_PUBLIC_URL (src/core/csrf.py: the page's own Host header is not trusted, DNS rebinding forges
+# it). So a web app on the LAN needs a certificate that names the address people type, and that address as
+# OP_PUBLIC_URL. Cropwright's nginx serves the certificate in secrets/tls (frontend/nginx-tls.conf): one
+# certificate, no per-name selection, so a browser that opens a bare IP (it sends no server name) gets it too.
+
+_tls_pair_present() { [[ -s "${1}/secrets/tls/fullchain.pem" && -s "${1}/secrets/tls/privkey.pem" ]]; }
+
+# _tls_covers ROOT NAME... : the certificate in ROOT names every NAME (an IPv4 address or a host name)
+_tls_covers() {
+    local root="$1" name check
+    shift
+    for name in "$@"; do
+        check=-checkhost
+        [[ "$name" =~ ^[0-9.]+$ ]] && check=-checkip
+        openssl x509 -in "${root}/secrets/tls/fullchain.pem" -noout "$check" "$name" 2>/dev/null | grep -q 'does match' || return 1
+    done
+}
+
+# _tls_install_supplied ROOT: copy OP_TLS_CERT_FILE and OP_TLS_KEY_FILE (both, a matching pair) into
+# ROOT/secrets/tls. The files are mode 644 in a folder under the mode 700 secrets/: nginx runs as uid 101 and
+# reads them through a bind mount, where the host's modes apply.
+_tls_install_supplied() {
+    local root="$1" cert="${OP_TLS_CERT_FILE:-}" key="${OP_TLS_KEY_FILE:-}" tls="${1}/secrets/tls"
+    if [[ -z "$cert" || -z "$key" ]]; then
+        log_error "give both the certificate and its key (--tls-cert and --tls-key, or OP_TLS_CERT_FILE and OP_TLS_KEY_FILE)"
+        return 1
+    fi
+    [[ -r "$cert" && -r "$key" ]] || { log_error "cannot read ${cert} or ${key}"; return 1; }
+    [[ "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" == "$(openssl pkey -in "$key" -pubout 2>/dev/null)" \
+        && -n "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" ]] \
+        || { log_error "${cert} and ${key} are not a certificate and its own key"; return 1; }
+    mkdir -p "$tls" && chmod 700 "${root}/secrets" "$tls" || return 1
+    cp -- "$cert" "${tls}/fullchain.pem" && cp -- "$key" "${tls}/privkey.pem" || return 1
+    chmod 644 "${tls}/fullchain.pem" "${tls}/privkey.pem"
+    rm -f "${root}/.install/self_signed_tls"
+    log_info "using your certificate: secrets/tls/fullchain.pem and privkey.pem"
+}
+
+# provision_lan_tls ROOT NAME... : the certificate for a web app on the network. The owner's own
+# (OP_TLS_CERT_FILE/OP_TLS_KEY_FILE) replaces whatever is there. Otherwise a certificate that is there is kept;
+# one made here is made again when it lacks a NAME (a new address); none: one is made, signed by the local
+# authority in ROOT/secrets/tls-ca (ca.key mode 600 stays there; ca.pem is the file a device trusts once).
+provision_lan_tls() {
+    local root="$1" tls ca marker
+    shift
+    tls="${root}/secrets/tls" ca="${root}/secrets/tls-ca" marker="${root}/.install/self_signed_tls"
+    command -v openssl >/dev/null 2>&1 || { log_error "openssl is required to make or check the certificate (apt install openssl)"; return 1; }
+    if [[ -n "${OP_TLS_CERT_FILE:-}${OP_TLS_KEY_FILE:-}" ]]; then
+        _tls_install_supplied "$root"
+        return
+    fi
+    if _tls_pair_present "$root"; then
+        [[ -f "$marker" ]] || return 0
+        _tls_covers "$root" "$@" && return 0
+        log_info "the certificate lacks an address of this computer: making it again (same authority)"
+        rm -f "${tls}/fullchain.pem" "${tls}/privkey.pem"
+    fi
+    mkdir -p "$tls" "$ca" "${root}/.install" || return 1
+    chmod 700 "${root}/secrets" "$tls" "$ca" || return 1
+    bash "${root}/scripts/tls/make_self_signed.sh" --ca "$ca" "$tls" "$@" || { log_error "could not make the certificate"; return 1; }
+    : >"$marker"
+}
+
+# retire_lan_tls ROOT : a certificate made here goes when the web app is back on this computer only (plain
+# http://localhost is a secure context); the authority stays, so a later LAN switch needs nothing on a device.
+# A certificate the owner supplied stays: the port keeps speaking https.
+retire_lan_tls() {
+    local root="$1"
+    [[ -f "${root}/.install/self_signed_tls" ]] || return 0
+    rm -f "${root}/secrets/tls/fullchain.pem" "${root}/secrets/tls/privkey.pem" "${root}/.install/self_signed_tls"
+}
+
+# _public_url_is_ours VALUE : an OP_PUBLIC_URL of the plain kind this tooling writes (http or https, an IPv4
+# address or localhost, a port); a host name or any other address is the owner's own and is never replaced.
+_public_url_is_ours() {
+    [[ "$1" =~ ^https?://([0-9]{1,3}(\.[0-9]{1,3}){3}|localhost)(:[0-9]+)?$ ]]
+}
+
+# set_lan_public_url ROOT BIND PORT [URL] : OP_PUBLIC_URL for where the web app is published. URL, when given,
+# is written as is (it must say https while a certificate is in place). Otherwise a published bind writes
+# <scheme>://<OP_LAN_ADDRESS, the bind address, or this computer's first LAN address>:PORT, and a loopback
+# bind puts <scheme>://localhost:PORT back; the scheme is https when a certificate is in place. Both replace only
+# an empty value or one of this plain kind.
+set_lan_public_url() {
+    local root="$1" bind="$2" port="$3" url="${4:-}" cur addr scheme=http
+    _tls_pair_present "$root" && scheme=https
+    cur="$(read_env_var "${root}/.env" OP_PUBLIC_URL 2>/dev/null || true)"
+    if [[ -n "$url" ]]; then
+        valid_public_url "$url" || { log_error "OP_PUBLIC_URL must be an origin such as https://photos.example.test:${port} (got '${url}')"; return 1; }
+        [[ "$scheme" == http || "$url" == https://* ]] || { log_error "this install serves https: ${url} must start with https://"; return 1; }
+    else
+        [[ -z "$cur" ]] || _public_url_is_ours "$cur" || return 0
+        if [[ "$bind" == 127.* ]]; then
+            [[ -n "$cur" ]] || return 0
+            url="${scheme}://localhost:${port}"
+        else
+            addr="${OP_LAN_ADDRESS:-}"
+            [[ -n "$addr" ]] || addr="$bind"
+            [[ "$addr" != 0.0.0.0 ]] || addr="$(lan_ipv4_addresses | head -n1)"
+            if [[ -z "$addr" ]]; then
+                log_warn "no LAN address found for this computer: set OP_PUBLIC_URL (the address people open) in ${root}/.env, or sign-in from other computers is refused"
+                return 0
+            fi
+            url="${scheme}://${addr}:${port}"
+        fi
+    fi
+    [[ "$url" == "$cur" ]] || env_set OP_PUBLIC_URL "$url"
+}
+
+# configure_lan_access ROOT BIND PORT [URL] : the certificate and OP_PUBLIC_URL for the web app published on
+# BIND. A published bind gets a certificate naming every LAN address (or the one BIND), this computer's host
+# name and the address people were told to use; a loopback bind retires the one made here.
+configure_lan_access() {
+    local root="$1" bind="$2" port="$3" url="${4:-}" host
+    local -a names=()
+    if [[ "$bind" == 127.* ]]; then
+        retire_lan_tls "$root"
+    else
+        if [[ "$bind" == 0.0.0.0 ]]; then mapfile -t names < <(lan_ipv4_addresses); else names=("$bind"); fi
+        [[ -z "${OP_LAN_ADDRESS:-}" ]] || names+=("$OP_LAN_ADDRESS")
+        [[ -z "$url" ]] || { host="${url#*://}"; names+=("${host%%:*}"); }
+        host="$(hostname 2>/dev/null || true)"
+        [[ ! "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || names+=("$host")
+        provision_lan_tls "$root" "${names[@]}" || return 1
+    fi
+    set_lan_public_url "$root" "$bind" "$port" "$url"
+}
+
+resolve_certificate() {
+    _has_tier cropwright || return 0
+    [[ "$OP_DRY_RUN" == 1 ]] && return 0
+    local tls="${OP_DIR}/secrets/tls" host choice=""
+    sync_tls_hsts "$OP_DIR"
+    [[ -s "${tls}/fullchain.pem" && -s "${tls}/privkey.pem" ]] && return 0
     is_loopback_ipv4 "$OP_BIND_ADDRESS" && return 0
     host="$(_public_host)"
     if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable || [[ -z "$host" ]]; then
@@ -71,10 +219,8 @@ resolve_certificate() {
     prompt_line choice "Choice [1]: " "put fullchain.pem and privkey.pem in secrets/tls"
     case "${choice:-1}" in
         2)
-            if ! { mkdir -p "$tls" && chmod 700 "${OP_DIR}/secrets" "$tls"; }; then die "could not prepare ${tls}" "$EXIT_VERIFY"; fi
-            bash "${OP_DIR}/scripts/tls/make_self_signed.sh" "$tls" "$host" || die "could not make the self-signed certificate" "$EXIT_VERIFY"
-            : >"$marker"
-            log_warn "Self-signed certificate made: browsers warn once and passkeys will not work."
+            provision_lan_tls "$OP_DIR" "$host" || die "could not make the certificate" "$EXIT_VERIFY"
+            log_warn "Self-signed certificate made: browsers warn until secrets/tls-ca/ca.pem is trusted on a device, and passkeys will not work."
             ;;
         3) log_warn "Plain http: passwords and keys cross your network in clear text." ;;
         *) log_info "Add secrets/tls/fullchain.pem and privkey.pem, then re-run ./setup-openprocessor.sh --repair." ;;

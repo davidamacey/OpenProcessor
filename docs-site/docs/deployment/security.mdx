@@ -81,6 +81,9 @@ adds them). Pass `--local-only` to keep everything on 127.0.0.1.
   no auth. `OP_GATEWAY_SUBPATHS=true` (with the `cropwright` profile) instead serves the three monitoring UIs
   under `/grafana/`, `/prometheus/` and `/mlflow/` on Cropwright's one port, so they can stay
   on loopback; it needs a non-default `GF_SECURITY_ADMIN_PASSWORD`.
+- `./openprocessor network status|lan|local` switches an existing install between this computer only and your network,
+  and the web app then serves https with a certificate for the LAN address
+  ([Use it from other computers on your network](local-network.mdx)).
 - Cropwright's nginx reaches the API over the Docker network, so LAN browsers never need the API port. The
   UI can reach every route above: use it only on a network you trust, never port-forward any OpenProcessor
   port to the public internet, and put a reverse proxy with authentication in front for anything wider.

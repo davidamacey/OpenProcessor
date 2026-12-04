@@ -46,13 +46,13 @@ case "$url" in
   \"sha\": \"${SHIM_BRANCH_SHA:-}\"
 }" ;;
     https://huggingface.co/api/models/*) code="$(cat "${state}/hf_code" 2>/dev/null || echo 200)"; body="{}" ;;
-    http://127.0.0.1:*|http://0.0.0.0:*)
+    http://127.0.0.1:*|http://0.0.0.0:*|http://192.0.2.20:*|https://127.0.0.1:*|https://192.0.2.20:*)
         if [[ -e "${state}/health_down" ]]; then
             # real curl still prints 000 for -w http_code when the connection is refused
             [[ -n "$wfmt" ]] && printf '%s' "${wfmt//%\{http_code\}/000}"
             exit 7
         fi
-        path="/${url#http://*/}"
+        path="/${url#*://*/}"
         # api_key_required: every /curation route answers 401 unless the call sends this Bearer key
         # (read from a header file, as the CLI sends it: a key in argv would show in $SHIM_LOG)
         if [[ "$path" == /curation/* && -f "${state}/api_key_required" \

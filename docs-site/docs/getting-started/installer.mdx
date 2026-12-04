@@ -161,7 +161,10 @@ The `/OpenProcessor/` route of Cropwright's nginx proxies to the docs container
 Cropwright is reachable on your LAN by default where people sign in with their own accounts; the API stays on 127.0.0.1. `--local-only` keeps everything on
 loopback, and `--bind <ip>` publishes the backend ports after a warning and a typed `expose`. Never
 port-forward any OpenProcessor port to the public internet. The full rules and the
-re-run behaviour are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer).
+re-run behaviour are in [Security](../deployment/security.mdx#lan-access-from-the-one-line-installer). To switch an
+existing install between this computer only and your network, with an https certificate made for you, run
+`./openprocessor network lan|local` or re-run the installer with `--lan` or `--local-only`
+([Use it from other computers on your network](../deployment/local-network.mdx)).
 
 ## Local VLM management
 

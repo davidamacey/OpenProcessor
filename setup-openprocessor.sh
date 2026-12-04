@@ -2460,6 +2460,11 @@ setup_cropwright() {
     OP_CROPWRIGHT_PORT="$port"
     env_set OP_CROPWRIGHT_PORT "$port"
     env_set OP_CROPWRIGHT_BIND_ADDRESS "$OP_CROPWRIGHT_BIND"
+    # A backend published beyond this computer has its own consent and prompts (resolve_public_url and
+    # resolve_certificate); the web app alone on the LAN gets its certificate and https address here.
+    if [[ "$OP_DRY_RUN" != 1 ]] && is_loopback_ipv4 "$OP_BIND_ADDRESS"; then
+        configure_lan_access "$OP_DIR" "$OP_CROPWRIGHT_BIND" "$port" || die "could not set up the web app's address and certificate" "$EXIT_VERIFY"
+    fi
 
     # Check what Compose will really do with the cropwright service: the
     # published host IP must be the chosen one, and the image the pinned one.
@@ -2494,28 +2499,6 @@ set_loopback_ports() {
 # --- 6.1 Health ---
 _health_host() {
     if [[ "$OP_BIND_ADDRESS" == 0.0.0.0 ]]; then echo 127.0.0.1; else echo "$OP_BIND_ADDRESS"; fi
-}
-
-# wait_http URL SECONDS [GREP_FIXED [CURL_FLAGS]] -- until 200 (and body contains GREP); -sS accepts any status
-wait_http() {
-    local url="$1" secs="$2" want="${3:-}" waited=0 step body curlf="${4:--fsS}" cfg="${5:-}"
-    local -a extra=()
-    [[ -n "$cfg" ]] && extra=(-K "$cfg")
-    local cap="${OP_HEALTH_TIMEOUT:-}"
-    [[ -n "$cap" ]] && (( cap < secs )) && secs=$cap
-    while :; do
-        if body="$(curl "$curlf" ${extra[@]+"${extra[@]}"} --max-time 10 "$url" 2>/dev/null)"; then
-            body="${body//[[:space:]]/}"
-            if [[ -z "$want" || "$body" == *"$want"* ]]; then
-                return 0
-            fi
-        fi
-        (( waited >= secs )) && return 1
-        # The last pause stops at the deadline, so OP_HEALTH_TIMEOUT=1 waits 1 s, not 5.
-        step=$(( secs - waited < 5 ? secs - waited : 5 ))
-        sleep "$step"
-        waited=$((waited + step))
-    done
 }
 
 # The readiness the front reports to a client on the docker network (GET /ready, a public route: docs at
@@ -2955,7 +2938,13 @@ Usage: setup-openprocessor.sh [options]
   --dry-run               print every state-changing command; run none
   --force                 accept a plan the hardware check refused
   --force-existing-dir    install into a non-empty dir this installer did not create (backed up first)
-  --local-only            Cropwright only on this computer (default: reachable from your LAN)
+  --local-only            Cropwright only on this computer (default: reachable from your LAN); also switches an
+                          existing LAN install back
+  --lan                   Cropwright on every network interface: switches an existing local-only install to the
+                          LAN (a plain re-run keeps what is installed). Later: ./openprocessor network lan|local
+  --tls-cert FILE | --tls-key FILE
+                          your own certificate and its key for the LAN address (both; copied to secrets/tls,
+                          HSTS on). Without them one is made, signed by a local authority you trust once
   --yes                   confirm destructive steps (uninstall, rollback, upgrade) without a prompt
   --cpu
   --repair | --rollback | --uninstall [--purge-volumes] [--purge-data] [--remove-images]
@@ -3008,11 +2997,12 @@ parse_args() {
     local unattended="${OP_UNATTENDED:-0}" dry="${OP_DRY_RUN:-0}" cpu="${OP_FORCE_CPU:-0}"
     local mon="${OP_WITH_MONITORING:-0}" sample="${OP_SAMPLE_DATA:-0}"
     OP_SKIP_MODELS=0; OP_NO_START=0; OP_FORCE=0; OP_PURGE_VOLUMES=0; OP_PURGE_DATA=0
-    OP_REMOVE_IMAGES=0; OP_RESET_HF_TOKEN=0; OP_FORCE_EXISTING_DIR=0; OP_LOCAL_ONLY=0
+    OP_REMOVE_IMAGES=0; OP_RESET_HF_TOKEN=0; OP_FORCE_EXISTING_DIR=0; OP_LOCAL_ONLY=0; OP_LAN=0
+    OP_TLS_CERT_FILE="${OP_TLS_CERT_FILE:-}"; OP_TLS_KEY_FILE="${OP_TLS_KEY_FILE:-}"
     local yes=0
 
     while [[ $# -gt 0 ]]; do
-        # shellcheck disable=SC2034 # OP_LOCAL_ONLY is read by choose_cropwright_bind (scripts/lib/cropwright_access.sh)
+        # shellcheck disable=SC2034 # OP_LOCAL_ONLY and OP_LAN are read by choose_cropwright_bind (scripts/lib/cropwright_access.sh)
         case "$1" in
             --dir) need_arg "$@"; OP_INSTALL_DIR="$2"; shift 2 ;;
             --project) need_arg "$@"; _OP_PROJECT_FLAG="$2"; shift 2 ;;
@@ -3056,6 +3046,9 @@ parse_args() {
             --force) OP_FORCE=1; shift ;;
             --force-existing-dir) OP_FORCE_EXISTING_DIR=1; shift ;;
             --local-only) OP_LOCAL_ONLY=1; shift ;;
+            --lan) OP_LAN=1; shift ;;
+            --tls-cert) need_arg "$@"; OP_TLS_CERT_FILE="$2"; shift 2 ;;
+            --tls-key) need_arg "$@"; OP_TLS_KEY_FILE="$2"; shift 2 ;;
             --yes|-y) yes=1; shift ;;
             --repair) OP_ACTION="repair"; shift ;;
             --rollback) OP_ACTION="rollback"; shift ;;
@@ -3085,6 +3078,9 @@ parse_args() {
     ! _truthy "${OP_CONTROL_PLANE_ONLY:-0}" || die "$RETIRED_CONTROL_PLANE_ONLY" "$EXIT_USAGE"
     if ! tty_usable; then OP_UNATTENDED=1; fi
 
+    if [[ "$OP_LOCAL_ONLY" == 1 && "$OP_LAN" == 1 ]]; then
+        die "--lan and --local-only exclude each other: Cropwright is on your LAN or on this computer only" "$EXIT_USAGE"
+    fi
     if [[ -n "$_OP_PROJECT_FLAG" ]] && ! validate_project_name "$_OP_PROJECT_FLAG"; then
         die "--project must match [a-z0-9][a-z0-9_-]* (got '${_OP_PROJECT_FLAG}')" "$EXIT_USAGE"
     fi
@@ -4044,6 +4040,8 @@ main() {
     PINNED_IMAGES=()
     OP_CROPWRIGHT_PORT=""
     OP_CROPWRIGHT_BIND=""
+    # shellcheck disable=SC2034 # OP_LAN_ADDRESS is read by scripts/lib/setup_access.sh
+    OP_LAN_ADDRESS=""
     ACTIVE_IMAGES=()
     VLM_PICK=""
     RESOLVED_MODE=""

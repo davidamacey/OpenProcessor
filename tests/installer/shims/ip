@@ -1,0 +1,22 @@
+#!/bin/bash
+# Test double for `ip -4 -o addr show scope global`: this host's IPv4 addresses, one per line as the real
+# tool prints them. $SHIM_STATE/ip_addrs (lines "<interface> <address>/<prefix>") replaces the default: one
+# LAN card and the interfaces docker and a hypervisor add (which must never be offered as a LAN address).
+printf 'ip %s\n' "$*" >> "${SHIM_LOG:?}"
+if [[ -f "${SHIM_STATE:?}/ip_addrs" ]]; then
+    src="${SHIM_STATE}/ip_addrs"
+else
+    src=""
+fi
+rows="eth0 192.0.2.20/24
+docker0 172.17.0.1/16
+br-1a2b3c4d5e6f 172.18.0.1/16
+virbr0 192.168.122.1/24
+veth12ab 172.19.0.1/16"
+[[ -n "$src" ]] && rows="$(cat "$src")"
+n=2
+while read -r iface addr; do
+    [[ -n "$iface" ]] || continue
+    printf '%s: %s    inet %s brd 0.0.0.0 scope global %s\       valid_lft forever preferred_lft forever\n' "$n" "$iface" "$addr" "$iface"
+    n=$((n + 1))
+done <<< "$rows"

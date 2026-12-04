@@ -96,3 +96,66 @@ def test_a_name_that_is_not_a_host_or_address_is_refused_and_nothing_is_written(
 def test_it_needs_a_folder_and_at_least_one_name() -> None:
     assert _run().returncode == 2
     assert _run('/nonexistent-folder-for-tls-test').returncode != 0
+
+
+# --- --ca: the certificate is signed by a local authority a device trusts once -------------
+
+
+def _ca_run(ca: Path, out: Path, *names: str) -> subprocess.CompletedProcess[str]:
+    return _run('--ca', str(ca), str(out), *names)
+
+
+def test_a_ca_signed_certificate_verifies_against_the_ca_and_names_every_address(
+    tmp_path: Path,
+) -> None:
+    ca, out = tmp_path / 'ca', tmp_path / 'tls'
+    ca.mkdir()
+    out.mkdir()
+    done = _ca_run(ca, out, '192.0.2.20', '192.0.2.7', 'photos-host')
+    assert done.returncode == 0, done.stderr
+    assert _san(out / 'fullchain.pem') == {
+        'IP Address:192.0.2.20',
+        'IP Address:192.0.2.7',
+        'DNS:photos-host',
+        'DNS:localhost',
+        'IP Address:127.0.0.1',
+    }
+    verified = subprocess.run(
+        ['openssl', 'verify', '-CAfile', str(ca / 'ca.pem'), str(out / 'fullchain.pem')],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert verified.returncode == 0, verified.stdout + verified.stderr
+    assert 'CA:FALSE' in _openssl(
+        'x509', '-noout', '-ext', 'basicConstraints', stdin=out / 'fullchain.pem'
+    )
+    assert 'CA:TRUE' in _openssl('x509', '-noout', '-ext', 'basicConstraints', stdin=ca / 'ca.pem')
+
+
+def test_the_ca_key_is_private_and_the_ca_is_reused_for_a_later_certificate(tmp_path: Path) -> None:
+    ca, first, second = tmp_path / 'ca', tmp_path / 'one', tmp_path / 'two'
+    for folder in (ca, first, second):
+        folder.mkdir()
+    assert _ca_run(ca, first, '192.0.2.20').returncode == 0
+    assert (ca / 'ca.key').stat().st_mode & 0o777 == 0o600
+    authority = (ca / 'ca.pem').read_bytes()
+    assert _ca_run(ca, second, '192.0.2.21').returncode == 0
+    assert (ca / 'ca.pem').read_bytes() == authority
+    for cert in (first, second):
+        ok = subprocess.run(
+            ['openssl', 'verify', '-CAfile', str(ca / 'ca.pem'), str(cert / 'fullchain.pem')],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+        assert ok.returncode == 0
+
+
+def test_the_ca_key_never_reaches_the_certificate_folder(tmp_path: Path) -> None:
+    ca, out = tmp_path / 'ca', tmp_path / 'tls'
+    ca.mkdir()
+    out.mkdir()
+    assert _ca_run(ca, out, '192.0.2.20').returncode == 0
+    assert sorted(p.name for p in out.iterdir()) == ['fullchain.pem', 'privkey.pem']

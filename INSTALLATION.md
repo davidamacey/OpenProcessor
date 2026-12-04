@@ -209,7 +209,9 @@ Every flag also has an environment variable (the flag wins).
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
 | `--vlm-model-id ID` | `OP_VLM_CATALOG_ID` | choose a VLM catalog entry explicitly |
 | `--bind ADDR` | `OP_BIND_ADDRESS` | publish address for the API and backend ports (default `127.0.0.1`); see [Network access](#network-access) |
-| `--local-only` | | keep Cropwright on `127.0.0.1` too |
+| `--local-only` | | keep Cropwright on `127.0.0.1` too; also switches an existing LAN install back |
+| `--lan` | | publish Cropwright on every interface; switches an existing `--local-only` install to the LAN (a plain re-run keeps what is installed) |
+| `--tls-cert FILE` / `--tls-key FILE` | `OP_TLS_CERT_FILE` / `OP_TLS_KEY_FILE` | your own certificate and its key for the LAN address, both or neither (copied to `secrets/tls`, HSTS on); without them a certificate signed by a local authority is made |
 | `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+14` |
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
@@ -297,6 +299,61 @@ the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports
 
 To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
 
+### Use it from other computers on your network
+
+The web app (Cropwright) is published on every network interface by default, the way a homelab or a small office
+wants it; the API, Triton, the database and every other service stay on `127.0.0.1` (`OP_BIND_ADDRESS`), and the
+web app's own nginx is the only way in: the API answers only to a signed-in person. See where it is published and
+switch between "this computer only" and "my network" with no file edit:
+
+```bash
+./openprocessor network status      # where it is published, each LAN address, OP_PUBLIC_URL, the certificate
+./openprocessor network lan         # every interface (or: lan --address 192.168.1.20 for one)
+./openprocessor network local       # this computer only again
+```
+
+`network lan` and `network local` write `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreate
+`cropwright`, `api` and `api-py` (a restart does not apply a changed publish address) and run the installer's health
+checks of the web app. They never change `OP_BIND_ADDRESS`. At install time `--lan` does the same for an existing
+`--local-only` install and `--local-only` switches a LAN install back; a plain re-run keeps what is installed.
+
+**Why https.** A browser keeps the sign-in cookie only over https (or on `localhost`), and the API accepts a sign-in
+only from the address in `OP_PUBLIC_URL`. So a web app on the network needs a certificate that names the address
+people type, and that address as `OP_PUBLIC_URL`. Both are made for you: the certificate in `secrets/tls`
+(`fullchain.pem`, `privkey.pem`) names every LAN address of this computer and its host name, and `OP_PUBLIC_URL`
+becomes `https://<address>:<port>` (the first LAN address; `network lan --address ADDR` or `--url https://host:port`
+choose another, for example a host name your router resolves). Cropwright's nginx serves the certificate on the one
+published port and turns a plain `http://` request to it into a redirect to `https://`; it has one certificate, so a
+browser that opens a bare IP address (it sends no server name) gets it too. Open the **https** address.
+
+**Trust the certificate once.** The certificate is signed by a local authority this install made
+(`secrets/tls-ca/ca.pem`; its key `ca.key` is mode 600 and never leaves the folder). Until a device trusts
+`ca.pem` its browser warns. Copy `ca.pem` to each device (for example `scp server:/path/to/install/secrets/tls-ca/ca.pem .`)
+and add it as a trusted certificate authority: Windows, double-click it and install it in "Trusted Root Certification
+Authorities"; macOS, add it to the System keychain and set it to Always Trust; iOS, open the file, install the
+profile and enable it under Settings, General, About, Certificate Trust Settings; Android, Settings, Security,
+Install a certificate, CA certificate; Firefox keeps its own list (Settings, Privacy and Security, Certificates, View
+Certificates, Authorities, Import). Trust it once: a later certificate (a new address, the 825 days ending) is signed by the same
+authority and needs nothing more on the device. HSTS stays off for a certificate made here, and passkeys need a
+certificate from a public authority.
+
+**Your own certificate.** Give a certificate and its key instead, from a public authority or your own:
+
+```bash
+./openprocessor network lan --tls-cert fullchain.pem --tls-key privkey.pem
+./setup-openprocessor.sh --lan --tls-cert fullchain.pem --tls-key privkey.pem   # at install time
+```
+
+Both files are copied to `secrets/tls` (mode 644 inside the mode 700 `secrets/`: nginx runs as uid 101 and reads
+them through a bind mount); `OP_TLS_CERT_FILE` and `OP_TLS_KEY_FILE` name the same two files. The installer turns
+`OP_TLS_HSTS` on for a certificate you supplied. `network local` keeps it (the port keeps speaking https); one made
+here is removed and the web app is plain `http://localhost:<port>` again.
+
+If this computer's address changes (DHCP), run `network lan` again: it makes the certificate again for the new
+address and moves `OP_PUBLIC_URL`. An address you set yourself (a host name, an https address you chose) is never
+replaced. Never port-forward the port to the internet; for remote access see
+[Remote access and share links](docs-site/docs/deployment/remote-access.mdx).
+
 ### Sign-in, HTTPS and single sign-on
 
 Everyone signs in. The installer makes the **install owner** (the first account) and, when the stack is healthy,
@@ -336,8 +393,9 @@ clear text. Pick one:
 3. **A certificate from a private authority** you already trust on your devices (for example your own small CA),
    used as in (1).
 
-The installer can also make a **self-signed** certificate (`scripts/tls/make_self_signed.sh`): browsers warn once
-and **passkeys will not work** with it, so it keeps `OP_TLS_HSTS` off. Use it only to get started.
+The installer can also make a certificate signed by a local authority (`scripts/tls/make_self_signed.sh --ca`; see
+[Use it from other computers on your network](#use-it-from-other-computers-on-your-network)): browsers warn until a
+device trusts the authority once, and **passkeys will not work** with it, so it keeps `OP_TLS_HSTS` off.
 
 **Single sign-on (OpenID Connect).** Set `OP_OIDC_ISSUER`, `OP_OIDC_CLIENT_ID` and put the client secret in the
 file `OP_OIDC_CLIENT_SECRET_FILE` names (never in `.env`). Register the redirect address
@@ -562,6 +620,7 @@ directory created. Run `./openprocessor help` for the list.
 | `health` | print the API `/health` JSON |
 | `models [status]` / `models list` | prints each engine's build stamp and its state against this release (`[CURRENT]`, `[STALE]` with what changed and `./openprocessor models repair --only GROUP`, `[MISSING]` with `models install --only GROUP`), then the Triton model repository index and each model's state. The engine states are read from `.install/precision.tsv` and `models/`, so they print when Triton is down |
 | `models install [--only GROUP]` / `models repair` | export and load model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`; the `pe` group builds the frame, crop and text encoders); skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date (every engine stamp in `.install/precision.tsv` must match the GPU architecture and the exported ONNX, when the ONNX is present) and re-runs failed ones; engines already in `models/` are loaded into Triton and adopted if it accepts them, and only a missing, stale or refused engine is rebuilt (a GPU profile change alone does not rebuild); an unreachable Triton stops the run instead of rebuilding. An engine adopted without its ONNX is stamped with hash `-`; the first run that finds the ONNX and the model READY pins the real hash (the engine is kept, later ONNX changes rebuild it). Each stamp also records the ONNX file the engine was built from (`onnx=` in its flags), so a release that pins another file (the PP-OCRv6 medium models replaced the small ones) makes the engine stale even when the new file is not downloaded yet; a stamp written before that token is judged by the hash only, except the OCR pair, which is stale once. A group whose rebuild fails while its old engines are still loaded does not fail the run: those engines keep serving, the group is recorded as `stale`, `models install` and `models repair` exit 1 and the installer's summary names the repair command Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). First it restores the `max_batch_size` of a uint8 engine config (faces, PaddleOCR) to the value in its `config.pbtxt.backup`, which an install made before the 0.7.0 fix may have raised so that Triton leaves the model UNAVAILABLE and text profiles answer 422 `ocr_model_not_ready`; the installer's upgrade does the same, with `--skip-models` too. Restart Triton afterwards (`./openprocessor restart triton-server`) if the model stays unloaded |
+| `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
 | `identity-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of text on objects of one project; `--yes` requires the library's own mode `off` and an active region profile that marks identity text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-text-on-objects)) |
 | `user list [--state STATE]` | list people: email, name, role, state and last sign-in (the install owner shows as `(install owner)` while it has no email); runs in the API image, so the stack must be up |

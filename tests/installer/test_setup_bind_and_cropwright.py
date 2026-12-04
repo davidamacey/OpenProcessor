@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from installer_harness import Shimmed
 
 
+# A published bind needs the address people open (OP_PUBLIC_URL); the tests that are about something else give one.
+PUBLIC_URL = 'https://photos.example.test:5184'
+
+
 # --- bind / external consent ---------------------------------------------------------
 
 
@@ -22,7 +26,7 @@ def test_public_bind_unattended_needs_explicit_consent(shimmed: Shimmed) -> None
     result = dry(shimmed, '--bind', '0.0.0.0')
     assert result.returncode == 9
     assert 'OP_ALLOW_PUBLIC_BIND=1' in result.stderr
-    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1')
+    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1', OP_PUBLIC_URL=PUBLIC_URL)
     assert ok.returncode == 0, ok.stderr
     assert env_file(shimmed)['OP_BIND_ADDRESS'] == '0.0.0.0'
 
@@ -159,7 +163,12 @@ def test_summary_security_line_is_plain_when_everything_is_local(shimmed: Shimme
 def test_specific_bind_address_also_applies_to_cropwright(shimmed: Shimmed) -> None:
     # Review s2: --bind 192.0.2.10 must not leave Cropwright on 0.0.0.0.
     result = configure(
-        shimmed, '--bind', '192.0.2.10', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1'
+        shimmed,
+        '--bind',
+        '192.0.2.10',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
     )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=192.0.2.10' in _cw_env(shimmed)
@@ -168,7 +177,14 @@ def test_specific_bind_address_also_applies_to_cropwright(shimmed: Shimmed) -> N
 
 
 def test_rerun_without_bind_keeps_a_specific_cropwright_bind(shimmed: Shimmed) -> None:
-    first = configure(shimmed, '--bind', '192.0.2.10', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1')
+    first = configure(
+        shimmed,
+        '--bind',
+        '192.0.2.10',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
+    )
     assert first.returncode == 0, first.stderr
     again = configure(shimmed, tiers='cropwright')
     assert again.returncode == 0, again.stderr
@@ -183,13 +199,21 @@ def test_local_only_wins_over_a_specific_bind_for_cropwright(shimmed: Shimmed) -
         '--local-only',
         tiers='cropwright',
         OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
     )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=127.0.0.1' in _cw_env(shimmed)
 
 
 def test_wildcard_bind_keeps_cropwright_on_every_interface(shimmed: Shimmed) -> None:
-    result = configure(shimmed, '--bind', '0.0.0.0', tiers='cropwright', OP_ALLOW_PUBLIC_BIND='1')
+    result = configure(
+        shimmed,
+        '--bind',
+        '0.0.0.0',
+        tiers='cropwright',
+        OP_ALLOW_PUBLIC_BIND='1',
+        OP_PUBLIC_URL=PUBLIC_URL,
+    )
     assert result.returncode == 0, result.stderr
     assert 'OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0' in _cw_env(shimmed)
 
@@ -205,7 +229,7 @@ def test_the_publish_consent_says_a_link_works_for_anyone_who_holds_it(shimmed: 
     refused = dry(shimmed, '--bind', '0.0.0.0')
     assert refused.returncode == 9
     assert LINK_SENTENCE in refused.stderr
-    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1')
+    ok = configure(shimmed, '--bind', '0.0.0.0', OP_ALLOW_PUBLIC_BIND='1', OP_PUBLIC_URL=PUBLIC_URL)
     assert ok.returncode == 0, ok.stderr
     assert LINK_SENTENCE in ok.stderr
 

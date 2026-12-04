@@ -206,6 +206,10 @@ load_cli_gpu_lib() {
     source "${SCRIPT_DIR}/lib/cli_gpu.sh"
 }
 
+load_cli_network_lib() {
+    source "${SCRIPT_DIR}/lib/cli_network.sh"
+}
+
 load_cli_backup_lib() {
     source "${SCRIPT_DIR}/lib/cli_backup.sh"
 }
@@ -449,6 +453,10 @@ main() {
         places)
             load_cli_core_lib
             cmd_places "$@"
+            ;;
+        network)
+            load_cli_network_lib
+            cmd_network "$@"
             ;;
         identity-text)
             load_cli_core_lib
