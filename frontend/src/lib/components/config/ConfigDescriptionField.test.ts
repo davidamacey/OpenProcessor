@@ -4,7 +4,7 @@ import ConfigDescriptionField from './ConfigDescriptionField.svelte';
 
 describe('ConfigDescriptionField', () => {
   it('shows a long description in full in a growing text box, not cut in a one-line input', () => {
-    const long = 'Detects every car, truck and van at 0.98 recall on the training set';
+    const long = 'Finds every object in the frame at 0.98 recall on the training set';
     const el = mountUi(ConfigDescriptionField, {
       ed: {
         viewing: null,
