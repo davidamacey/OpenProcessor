@@ -818,6 +818,8 @@ class PrintCard(LibraryResponse):
         state='draft',
         page_count=24,
         photo_count=60,
+        profile_title='Prodigi photo book',
+        page_size_title='210 x 210 mm',
         cover_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
         output_status='done',
         created_at='2026-12-04T09:58:00Z',
@@ -830,6 +832,8 @@ class PrintCard(LibraryResponse):
     state: PrintState
     page_count: int = Field(ge=0)
     photo_count: int = Field(ge=0, description='The photos the pages hold.')
+    profile_title: str = Field(description="The document's print profile, by its served name.")
+    page_size_title: str = Field(description="The document's page size, by its served name.")
     cover_url: str | None
     output_status: PrintOutputStatus | None = Field(
         description='The newest output; null before the first export. `stale` (read now, not stored) as for '

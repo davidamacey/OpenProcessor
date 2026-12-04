@@ -40,6 +40,8 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
   state: 'draft',
   page_count: 24,
   photo_count: 60,
+  profile_title: 'Prodigi photo book',
+  page_size_title: '210 x 210 mm',
   cover_url: '/c.jpg',
   output_status: null,
   created_at: '2026-06-10T10:00:00Z',
@@ -61,7 +63,9 @@ describe('PrintsList', () => {
     const link = q<HTMLAnchorElement>('print-link')!;
     expect(link.getAttribute('href')).toContain('/library/prints/p1');
     expect(link.textContent).toContain('Lisbon 2026');
-    expect(link.textContent).toContain('Photo book, 24 pages');
+    expect(link.textContent).toContain(
+      'Photo book, Prodigi photo book, 210 x 210 mm, 24 pages',
+    );
     expect(q('print-card-marks')).toBeNull();
   });
 

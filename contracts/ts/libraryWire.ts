@@ -456,6 +456,7 @@ export interface BackupSchedule {
 export interface BackupTarget {
   target_id: string;
   name: string;
+  display_name: string;
   kind: string;
   repository: string;
   place_label: string;
@@ -2268,6 +2269,7 @@ export interface Memory {
   stage: string;
   n_new_photos: number;
   recurring: boolean;
+  title_is_date: boolean;
   surfaced: ReasonItem | null;
   chapters: MemoryChapter[];
   title_source: string;
@@ -2328,6 +2330,7 @@ export interface MemoryCard {
   stage: string;
   n_new_photos: number;
   recurring: boolean;
+  title_is_date: boolean;
   surfaced: ReasonItem | null;
 }
 
@@ -3262,6 +3265,8 @@ export interface PrintCard {
   state: string;
   page_count: number;
   photo_count: number;
+  profile_title: string;
+  page_size_title: string;
   cover_url: string | null;
   output_status: string | null;
   created_at: string;

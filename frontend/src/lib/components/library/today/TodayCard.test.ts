@@ -26,6 +26,7 @@ const memory = (id: string, title: string): MemoryCard => ({
   memory_id: id,
   kind: 'trip',
   recurring: false,
+  title_is_date: false,
   title,
   subtitle: null,
   cover_url: '/c.jpg',

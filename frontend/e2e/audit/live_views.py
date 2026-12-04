@@ -8,14 +8,15 @@ in `OP_LIVE_SESSION_FILE`), and the views are the app's routes with ids read fro
 there for `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` and `OP_CROPWRIGHT_LIVE_PROJECT`).
 
 Nothing is written to the deployment. Every request under the API prefix that is not a GET or HEAD
-(or a POST the generated contract marks `x-op-read-only`, a preview or a preflight) is refused
-in the browser before it leaves, and listed in the page's `blocked_writes`. So a destructive
+(or a POST the generated contract marks `x-op-read-only`, a preview or a preflight) is answered
+with a served 403 refusal in the browser before it leaves, and listed in the page's `blocked_writes`. So a destructive
 control is pressed only as far as its dialog: the press opens it, Escape cancels it, and a button that
 would act at once has its write refused and is recorded as `writes_blocked`, not as a failure.
 """
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import functools
 import importlib
@@ -46,7 +47,6 @@ API_PREFIX = live_routes.API_PREFIX
 # What reading the deployment can raise besides a network or parse error: a half-set login, a
 # project the sweep needs and the deployment does not serve.
 RESOLVE_ERRORS = (live_auth.LiveAuthError, live_routes.LiveRoutesError)
-BLOCKED = 'BlockedByClient'  # a Fetch.failRequest reason; the page sees net::ERR_BLOCKED_BY_CLIENT
 
 
 def no_stub(_stub: Any) -> None:
@@ -171,8 +171,18 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
             elif writes:
                 log.blocked_writes.append(f'{request["method"]} {request["url"]}')
                 cdp.send(
-                    'Fetch.failRequest',
-                    {'requestId': event['requestId'], 'errorReason': BLOCKED},
+                    'Fetch.fulfillRequest',
+                    {
+                        'requestId': event['requestId'],
+                        'responseCode': read_only_posts.REFUSED_STATUS,
+                        'responseHeaders': [
+                            {'name': 'content-type', 'value': 'application/json'},
+                            {'name': read_only_posts.REFUSED_HEADER, 'value': '1'},
+                        ],
+                        'body': base64.b64encode(
+                            read_only_posts.refused_write_body().encode()
+                        ).decode(),
+                    },
                 )
             else:
                 cdp.send('Fetch.continueRequest', {'requestId': event['requestId']})
@@ -197,6 +207,6 @@ def open_live(page: Any, app_url: str, view: Any, log: Any) -> None:
     live_page.wait_for_screen(page, log.open_ms)
 
 
-def is_blocked_failure(failure: str | None) -> bool:
-    """Whether a request failure is the write guard's refusal rather than the network's."""
-    return 'ERR_BLOCKED_BY_CLIENT' in (failure or '')
+def is_refused_write(response: Any) -> bool:
+    """Whether a response is the guard's own refusal of a write rather than the server's answer."""
+    return read_only_posts.REFUSED_HEADER in response.headers

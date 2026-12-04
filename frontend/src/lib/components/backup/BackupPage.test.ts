@@ -65,7 +65,10 @@ describe('BackupPage', () => {
   it('shows a skeleton, then a card per target under the title Backup', async () => {
     vi.mocked(api.getBackupOverview).mockResolvedValue(
       testOverview({
-        targets: [testTarget(), testTarget({ target_id: 'second', name: 'Offsite' })],
+        targets: [
+          testTarget(),
+          testTarget({ target_id: 'second', name: 'Offsite', display_name: 'Offsite' }),
+        ],
       }),
     );
     const el = mountUi(BackupPage);

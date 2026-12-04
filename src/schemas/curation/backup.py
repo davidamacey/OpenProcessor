@@ -396,6 +396,7 @@ class BackupTarget(LibraryResponse):
     model_config = example(
         target_id=TARGET_ID,
         name='local',
+        display_name='This server',
         kind='local',
         repository='/backup/local/repository',
         place_label='A folder on this server',
@@ -424,7 +425,11 @@ class BackupTarget(LibraryResponse):
     )
 
     target_id: str = ''
-    name: str = ''
+    name: str = Field(default='', description='The id the command line and the runs use.')
+    display_name: str = Field(
+        default='',
+        description='Served: what the screen calls the target (the default local one reads "This server").',
+    )
     kind: BackupTargetKind = 'local'
     repository: str = Field(default='', description='The repository string, without credentials.')
     place_label: str = Field(

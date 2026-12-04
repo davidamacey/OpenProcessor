@@ -73,6 +73,7 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
   return {
     target_id: TARGET_ID,
     name: 'local',
+    display_name: 'This server',
     kind: 'local',
     repository: '/backup/local/repository',
     place_label: 'A folder on this server',

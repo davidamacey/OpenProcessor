@@ -113,7 +113,7 @@
         targets: overview.targets.map((t) => (t.target_id === targetId ? updated : t)),
       };
     }
-    toastStore.success(`Settings of ${updated.name} saved`);
+    toastStore.success(`Settings of ${updated.display_name} saved`);
   }
 
   async function copyCommand(command: string): Promise<void> {

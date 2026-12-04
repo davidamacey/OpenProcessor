@@ -51,7 +51,7 @@
 <Card data-testid="backup-target" data-state={target.state}>
   <div class="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
     <div class="min-w-0">
-      <h2 class="text-title font-semibold text-fg-1">{target.name}</h2>
+      <h2 class="text-title font-semibold text-fg-1">{target.display_name}</h2>
       <p class="truncate text-meta text-fg-3" title={target.repository}>
         {target.place_label}
       </p>

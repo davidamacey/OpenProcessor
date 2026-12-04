@@ -137,6 +137,7 @@ def target_wire(
     return BackupTarget(
         target_id=str(row.target_id),
         name=row.name,
+        display_name=words.target_title(row.name, row.kind),
         kind=cast('Any', row.kind),
         repository=row.repository,
         place_label=words.PLACE_WORDS[row.kind],

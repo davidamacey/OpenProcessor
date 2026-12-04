@@ -18,12 +18,12 @@ Two hard safety properties, both enforced here, not by test discipline:
      case, before any browser is ever launched.
   2. **Read-only, structurally.** The `guarded_page` fixture every test
      in this tier uses routes every `**/curation/**` request through a
-     handler that lets GET/HEAD through untouched and `route.abort()`s
-     anything else — a POST/PUT/PATCH/DELETE never reaches the real
-     backend. Aborting instead of silently 200-ing is deliberate: a
+     handler that lets GET/HEAD through untouched and answers anything
+     else with a served 403 refusal — a POST/PUT/PATCH/DELETE never
+     reaches the real backend. Refusing instead of silently 200-ing is deliberate: a
      write attempt should break the UI flow that tried it (so a bug that
      makes the frontend try to write during a "read-only" flow is loud),
-     not be swallowed. Every aborted attempt is recorded, and the
+     not be swallowed. Every refused attempt is recorded, and the
      fixture's teardown asserts the list is empty — a test that
      triggers a write, even one the guard blocked, fails. This is the
      property `test_write_guard_smoke.py` (see its own module docstring
@@ -51,10 +51,12 @@ from typing import Any
 import pytest
 from fixtures import live_auth, live_routes
 from fixtures.read_only_posts import (
+    REFUSED_STATUS,
     is_allowed_request,
     is_telemetry_request,
     load_read_only_post_patterns,
     load_telemetry_post_patterns,
+    refused_write_body,
 )
 
 
@@ -362,7 +364,7 @@ def guarded_page(live_url: str, page: Any) -> Any:
     """A `Page` wired with this tier's two structural guarantees:
 
       * every `**/curation/**` request is GET/HEAD-only (anything else
-        is aborted, recorded, and fails the test at teardown; a contract-marked
+        is refused, recorded, and fails the test at teardown; a contract-marked
         `x-op-telemetry` beacon is answered 204 locally instead);
       * any `pageerror` fails the test at teardown.
 
@@ -382,7 +384,11 @@ def guarded_page(live_url: str, page: Any) -> Any:
             return
         if not is_allowed_request(request.method, path, _READ_ONLY_POSTS):
             gp.write_attempts.append((request.method, request.url))
-            route.abort('failed')
+            route.fulfill(
+                status=REFUSED_STATUS,
+                content_type='application/json',
+                body=refused_write_body(),
+            )
             return
         route.continue_()
 
@@ -396,7 +402,7 @@ def guarded_page(live_url: str, page: Any) -> Any:
 
     assert gp.write_attempts == [], (
         'live tier is read-only: a non-GET/HEAD request to `**/curation/**` '
-        f'was attempted (and aborted before reaching the backend), but must '
+        f'was attempted (and refused before reaching the backend), but must '
         f'never be attempted at all: {gp.write_attempts}'
     )
     assert gp.page_errors == [], f'page error(s) during test: {gp.page_errors}'

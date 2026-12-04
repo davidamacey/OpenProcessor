@@ -628,6 +628,7 @@ class _Response:
     def __init__(self, status, method='POST', url='http://app/curation/x/freeze'):
         self.status = status
         self.url = url
+        self.headers = {}
         self.request = type('Request', (), {'method': method})()
 
 

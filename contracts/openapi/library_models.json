@@ -3574,6 +3574,7 @@
                 "bucket_versioning": null,
                 "bucket_versioning_message": null,
                 "bytes_total": 48000000000,
+                "display_name": "This server",
                 "enabled": true,
                 "includes": {
                   "install_files": false,
@@ -4042,6 +4043,7 @@
             "bucket_versioning": null,
             "bucket_versioning_message": null,
             "bytes_total": 48000000000,
+            "display_name": "This server",
             "enabled": true,
             "includes": {
               "install_files": false,
@@ -4151,6 +4153,12 @@
             "description": "Size of the last run.",
             "title": "Bytes Total"
           },
+          "display_name": {
+            "default": "",
+            "description": "Served: what the screen calls the target (the default local one reads \"This server\").",
+            "title": "Display Name",
+            "type": "string"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -4207,6 +4215,7 @@
           },
           "name": {
             "default": "",
+            "description": "The id the command line and the runs use.",
             "title": "Name",
             "type": "string"
           },
@@ -4305,6 +4314,7 @@
         "required": [
           "target_id",
           "name",
+          "display_name",
           "kind",
           "repository",
           "place_label",
@@ -20006,7 +20016,8 @@
                 "state": "suggested",
                 "subtitle": "5 days",
                 "surfaced": null,
-                "title": "Lisbon, June 2026"
+                "title": "Lisbon, June 2026",
+                "title_is_date": false
               }
             ],
             "next_cursor": null,
@@ -20303,6 +20314,7 @@
             "surfaced": null,
             "title": "Lisbon, June 2026",
             "title_draft": null,
+            "title_is_date": false,
             "title_source": "template"
           }
         ],
@@ -20510,6 +20522,12 @@
             "default": null,
             "description": "The draft a phone offered for the title; null when none is live."
           },
+          "title_is_date": {
+            "default": false,
+            "description": "The title already names the period (its year), so the screen prints the count without the dates again.",
+            "title": "Title Is Date",
+            "type": "boolean"
+          },
           "title_source": {
             "enum": [
               "calendar",
@@ -20538,6 +20556,7 @@
           "stage",
           "n_new_photos",
           "recurring",
+          "title_is_date",
           "surfaced",
           "chapters",
           "title_source",
@@ -20911,7 +20930,8 @@
             "state": "suggested",
             "subtitle": "5 days",
             "surfaced": null,
-            "title": "Lisbon, June 2026"
+            "title": "Lisbon, June 2026",
+            "title_is_date": false
           }
         ],
         "properties": {
@@ -21033,6 +21053,12 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "title_is_date": {
+            "default": false,
+            "description": "The title already names the period (its year), so the screen prints the count without the dates again.",
+            "title": "Title Is Date",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21050,6 +21076,7 @@
           "stage",
           "n_new_photos",
           "recurring",
+          "title_is_date",
           "surfaced"
         ],
         "title": "MemoryCard",
@@ -29443,8 +29470,10 @@
             "kind": "book",
             "output_status": "done",
             "page_count": 24,
+            "page_size_title": "210 x 210 mm",
             "photo_count": 60,
             "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+            "profile_title": "Prodigi photo book",
             "state": "draft",
             "title": "Summer in Lisbon",
             "updated_at": "2026-12-04T10:15:00Z"
@@ -29501,6 +29530,11 @@
             "title": "Page Count",
             "type": "integer"
           },
+          "page_size_title": {
+            "description": "The document's page size, by its served name.",
+            "title": "Page Size Title",
+            "type": "string"
+          },
           "photo_count": {
             "description": "The photos the pages hold.",
             "minimum": 0,
@@ -29509,6 +29543,11 @@
           },
           "print_id": {
             "title": "Print Id",
+            "type": "string"
+          },
+          "profile_title": {
+            "description": "The document's print profile, by its served name.",
+            "title": "Profile Title",
             "type": "string"
           },
           "state": {
@@ -29536,6 +29575,8 @@
           "state",
           "page_count",
           "photo_count",
+          "profile_title",
+          "page_size_title",
           "cover_url",
           "output_status",
           "created_at",
@@ -31630,8 +31671,10 @@
                 "kind": "book",
                 "output_status": "done",
                 "page_count": 24,
+                "page_size_title": "210 x 210 mm",
                 "photo_count": 60,
                 "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+                "profile_title": "Prodigi photo book",
                 "state": "draft",
                 "title": "Summer in Lisbon",
                 "updated_at": "2026-12-04T10:15:00Z"
@@ -43604,7 +43647,8 @@
                   "state": "suggested",
                   "subtitle": "5 days",
                   "surfaced": null,
-                  "title": "Lisbon, June 2026"
+                  "title": "Lisbon, June 2026",
+                  "title_is_date": false
                 },
                 "reason": "5 years ago this week",
                 "reason_kind": "anniversary",
@@ -43742,7 +43786,8 @@
               "state": "suggested",
               "subtitle": "5 days",
               "surfaced": null,
-              "title": "Lisbon, June 2026"
+              "title": "Lisbon, June 2026",
+              "title_is_date": false
             },
             "reason": "5 years ago this week",
             "reason_kind": "anniversary",

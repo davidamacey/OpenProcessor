@@ -57,3 +57,18 @@ def is_telemetry_request(method: str, path: str, patterns: list[re.Pattern[str]]
     """A contract-marked beacon. The live tier answers it with 204 itself: it never reaches the
     backend and is not an attempted write."""
     return method == 'POST' and any(p.fullmatch(path) for p in patterns)
+
+
+REFUSED_HEADER = 'x-op-audit-refused'
+"""Marks the answer the guard itself gave to a refused write, so a page log can tell it from the server's."""
+REFUSED_STATUS = 403
+REFUSED_CODE = 'audit_write_refused'
+REFUSED_MESSAGE = (
+    'This write was not made in an audit: the page was only looked at, nothing was saved.'
+)
+
+
+def refused_write_body() -> str:
+    """The JSON body of a refused write, in the shape the API serialises errors in
+    (``{"detail": {"code", "message"}}``), so the screen shows its own refusal path."""
+    return json.dumps({'detail': {'code': REFUSED_CODE, 'message': REFUSED_MESSAGE}})

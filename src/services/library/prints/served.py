@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.domain import print_words
+from src.domain.print_geometry import load_catalogue
 from src.schemas.curation.library_prints import (
     MAX_WARNINGS,
     PrintCard,
@@ -247,6 +248,7 @@ def served_card(
 ) -> PrintCard:
     """One document of the list; its newest output reads ``stale`` by the rule of the document's own
     ``output`` when ``output_stale``."""
+    catalogue = load_catalogue()
     return PrintCard.model_validate(
         {
             'print_id': card.print_id,
@@ -255,6 +257,8 @@ def served_card(
             'state': card.state,
             'page_count': card.page_count,
             'photo_count': card.n_photos,
+            'profile_title': catalogue.profile(card.profile_id).title,
+            'page_size_title': catalogue.page_size(card.page_size_id).title,
             'cover_url': None if cover_image_id is None else thumbnail_url(base, cover_image_id),
             'output_status': 'stale' if output_stale else card.output_status,
             'created_at': stamp(card.created_at),

@@ -40,6 +40,12 @@ WRITER = (
     "fetch('/curation/projects/lib/library/photos/trash',{method:'POST'}).catch(()=>{})"
     '">Trash</button></main>'
 )
+SHOWS_ANSWER = (
+    '<main><h1>Shows</h1><p id="out"></p><button id="go" style="width:80px;height:32px" onclick="'
+    "fetch('/curation/projects/lib/library/photos/trash',{method:'POST'})"
+    ".then(async r=>{document.getElementById('out').textContent=r.status+' '+(await r.json()).detail.message})"
+    '">Trash</button></main>'
+)
 HASHED_ASSETS = '/_app/immutable/'
 BOOTED = '<main><h1>A screen</h1><script src="/_app/immutable/app.js"></script></main>'
 
@@ -630,10 +636,24 @@ def test_a_read_only_post_the_contract_names_is_let_through(page, login_env):
     assert not live_views.read_only_posts.is_allowed_request('DELETE', path, patterns)
 
 
-def test_the_failure_of_a_refused_write_is_told_apart_from_a_network_failure():
-    assert live_views.is_blocked_failure('net::ERR_BLOCKED_BY_CLIENT')
-    assert not live_views.is_blocked_failure('net::ERR_CONNECTION_REFUSED')
-    assert not live_views.is_blocked_failure(None)
+def test_a_refused_write_is_answered_with_a_served_refusal_the_screen_shows(
+    page, tmp_path, login_env
+):
+    with Deployment({}, {'/p/lib/shows': SHOWS_ANSWER}, login_env) as site:
+        context = collect_controls.audit_context(page.context.browser, 1440)
+        live_page = context.new_page()
+        log = collect_controls.PageLog(live_page)
+        view = live_views.states.View('shows', '/p/lib/shows', ())
+        live_views.open_live(live_page, site.url, view, log)
+        live_page.click('#go')
+        live_page.wait_for_function("() => document.getElementById('out').textContent !== ''")
+        shown = live_page.inner_text('#out')
+        context.close()
+    assert shown.startswith('403 ')
+    assert 'not made in an audit' in shown
+    assert log.blocked_writes == [f'POST {site.url}/curation/projects/lib/library/photos/trash']
+    assert log.failed_requests == []
+    assert site.writes() == []
 
 
 # ---- the live axe summary
