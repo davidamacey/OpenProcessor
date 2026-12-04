@@ -136,6 +136,9 @@ STUB_ROWS = {
 SENTENCES_FLOOR = 100
 """The sample the sentence bars are written for: the 100 held-out sentences. A library that can serve fewer
 leaves the two bars not measurable; the floor is part of the bar and is never lowered."""
+KNOWN_NOT_BUILT: dict[str, str] = {'H026': 'known not built: album rule field (ch15)'}
+"""Held-out sentences the product cannot parse yet, by id. They stay in the bar's denominator; when one is wrong
+the row names it here, not in ``wrong``, so a reader can tell it from a regression."""
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
@@ -518,6 +521,8 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         back_failed += len(drop_failures(ctx.api, row['text'], got, little))
     n = len(kept)
     low, high = wilson(right, n)
+    known = {i: KNOWN_NOT_BUILT[i] for i in wrong if i in KNOWN_NOT_BUILT}
+    wrong = [i for i in wrong if i not in known]
     info = {
         'sentences_in_the_sets': len(ctx.sets.sentences),
         'servable': n,
@@ -527,6 +532,7 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         'library_names_that_are_words_of_the_texts': ctx.extra_held,
         'right_after_one_pick': picked,
         'wrong': wrong[:30],
+        'known_not_built': known,
     }
     words_back = score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested)
     if n < SENTENCES_FLOOR:
@@ -1004,6 +1010,7 @@ SENTENCES_INFO = (
     'library_names_that_are_words_of_the_texts',
     'right_after_one_pick',
     'wrong',
+    'known_not_built',
 )
 
 
