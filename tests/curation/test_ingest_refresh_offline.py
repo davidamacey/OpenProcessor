@@ -119,6 +119,10 @@ async def test_new_bytes_with_the_old_mtime_and_size_are_bit_rot_and_are_refused
     result = await svc.ingest_one(_file(photo_front, 'a.jpg', rotted, OLD_NS), '/lib/a.jpg')
 
     assert (result.status, result.error_kind) == ('failed', ERROR_KIND_CONTENT_CHANGED_IN_PLACE)
+    assert result.error is not None
+    assert 'the file changed' in result.error
+    assert 'read again' in result.error
+    assert 'version' not in result.error
     assert list(record_rows.photos) == [first.image_id]  # nothing was added, nothing changed
     assert record_rows.versions_set == []
 
@@ -154,6 +158,9 @@ async def test_two_present_photos_at_a_key_refuse_a_third_content(
     result = await svc.ingest_one(_file(photo_front, 'a.jpg', other, NOW_NS), '/lib/a.jpg')
 
     assert (result.status, result.error_kind) == ('failed', ERROR_KIND_PATH_HELD_TWICE)
+    assert result.error is not None
+    assert 'scripts/curation/repair_same_path_photos.py' in result.error
+    assert 'bytes' not in result.error
 
 
 @pytest.mark.asyncio
@@ -170,6 +177,9 @@ async def test_a_second_version_of_a_never_seen_path_waits_for_the_first_and_is_
 
     assert stale.identity is PathIdentity.NEW
     assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert late.error is not None
+    assert 'will be tried again' in late.error
+    assert 'retry' not in late.error
     assert list(record_rows.photos) == [first.image_id]  # one photo at the key
     assert ('lock_storage_keys', [first_file.key]) in record_rows.calls
     order = [name for name, _ in record_rows.calls]
@@ -269,6 +279,8 @@ async def test_a_refresh_whose_photo_changed_meanwhile_fails_transient_and_write
     assert stale.identity is PathIdentity.REFRESH
     assert refreshed.refreshed is True
     assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert late.error is not None
+    assert 'will be tried again' in late.error
     assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(newer.content.sha256)
 
 

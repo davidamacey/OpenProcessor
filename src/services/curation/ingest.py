@@ -95,11 +95,12 @@ logger = get_logger(__name__)
 
 _REFUSALS = {
     ERROR_KIND_CONTENT_CHANGED_IN_PLACE: (
-        'the file changed on disk but shows no sign of an edit (same version, or a modification time older than '
-        'the photo): the photo is kept as it is'
+        'the file changed on disk but its modification time shows no edit, so the photo is kept as it is; the '
+        'file is read again the next time it is saved'
     ),
     ERROR_KIND_PATH_HELD_TWICE: (
-        'two photos hold this file and neither holds its bytes: the same-path repair decides'
+        'two photos hold this file, so it is not read until one is left: run the repair job '
+        '(scripts/curation/repair_same_path_photos.py) and send the file again'
     ),
 }
 
