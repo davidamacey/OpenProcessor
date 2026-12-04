@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess  # nosec B404  the prune command is the operator's own flag
+import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -43,6 +44,8 @@ MEDIA_ROUTES = ('thumbnail', 'preview', 'original')
 WITHHELD = 410
 WITHHELD_CODE = 'photo_withheld'
 PERSON_PHOTO_PAGE = 200
+RETURN_WAIT_S = 60.0  # the longest the row waits for a deleted rule's photos to come back
+RETURN_POLL_S = 2.0
 DETAIL_SCAN_LIMIT = 400  # photo details read while looking for photos that hold an unassigned face
 UNKNOWN_KIND = 'photo.v99'
 PRUNE_TIMEOUT_SECONDS = 600
@@ -300,8 +303,7 @@ def row_exclusion(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     ]
     http.send('DELETE', f'/exclusions/{rule["rule"]["rule_id"]}').raise_for_status()
     back = (ruled | set(faces)) - set(hidden) - set(trashed)
-    sync_once(http, store, device)
-    after = store.photos()
+    after = read_until_back(http, store, device, back)
     others = [i for i in before if i not in targets]
     changed = sum(1 for i in others if after.get(i) != before[i])
     out += [
@@ -315,6 +317,26 @@ def row_exclusion(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         ),
     ]
     return out
+
+
+def read_until_back(
+    http: PhoneHttp,
+    store: PhoneStore,
+    device: str,
+    back: set[str],
+    *,
+    bound_s: float = RETURN_WAIT_S,
+) -> dict[str, dict[str, Any]]:
+    """Read the feed until every photo of ``back`` is held again or ``bound_s`` ran out. Deleting a rule
+    answers at once and tells the phones through the marking job (``marks_job.start_rule_marks``), which
+    the delete's answer carries no id of: the return is eventual by design, so one read is too early."""
+    deadline = time.monotonic() + bound_s
+    while True:
+        sync_once(http, store, device)
+        held = store.photos()
+        if back <= set(held) or time.monotonic() >= deadline:
+            return held
+        time.sleep(RETURN_POLL_S)
 
 
 def _differences(http: PhoneHttp, store: PhoneStore) -> tuple[int, int]:

@@ -230,6 +230,35 @@ def test_the_exclusion_row_passes_when_every_covered_photo_is_withheld_and_comes
     assert next(v for v in verdicts if v['bar'] == 'exclusion_stayed_out')['n'] == 20
 
 
+def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(sync_rows.time, 'sleep', waits.append)
+    server = library()
+    server.restore_lag = 2
+    got = by_bar(sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion')))
+    assert set(got.values()) == {'pass'}, got
+    assert len(waits) == 2
+
+
+def test_the_wait_for_the_return_is_bounded_and_a_rule_that_never_returns_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock['now'] += seconds
+
+    monkeypatch.setattr(sync_rows.time, 'sleep', sleep)
+    monkeypatch.setattr(sync_rows.time, 'monotonic', lambda: clock['now'])
+    server = library()
+    server.restore_lag = 10_000
+    got = by_bar(sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion')))
+    assert got['exclusion_not_returned'] == 'fail'
+    assert clock['now'] >= sync_rows.RETURN_WAIT_S
+
+
 def test_a_phone_media_route_that_serves_bytes_for_a_withheld_photo_fails_the_row(
     tmp_path: Path,
 ) -> None:
