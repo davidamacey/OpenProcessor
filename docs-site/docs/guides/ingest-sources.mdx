@@ -229,6 +229,11 @@ A scan lists 1000 keys per request and saves its position after every page, so i
 where it stopped; the next pass queues only what changed. Listing a very large flat bucket
 costs a request per 1000 objects each pass; use the webhook there.
 
+**Large photos.** A photo above 100 megapixels is imported: the engine decodes it once at a reduced scale
+and keeps the original file. Only a photo past 1,073 megapixels (or a JPEG side over 65,500 pixels) fails, as
+`huge`, and a file above `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (default 256) fails as `too_large`. The
+reasons, and the settings that change them, are in [The frame engine](../operations/frame-engine.mdx).
+
 ## Resume, failures and retries
 
 - **Interrupted run:** a restart leaves the run `interrupted`; the next dispatcher tick (or

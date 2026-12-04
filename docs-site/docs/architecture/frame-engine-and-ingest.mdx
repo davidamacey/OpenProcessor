@@ -25,8 +25,10 @@ encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engi
 1. **Route by header** (`jpeg_header::route`): a baseline 8-bit JPEG goes to nvJPEG on the GPU;
    any other readable image (PNG, WebP, progressive or CMYK JPEG, a JPEG under
    `OP_FRAME_ENGINE_MIN_MEGAPIXELS`) is decoded on the host inside the engine
-   (`host/`, the Rust port of the API's former host decode); an unreadable file or one over
-   `OP_FRAME_ENGINE_MAX_MEGAPIXELS` answers with a status and decodes nothing.
+   (`host/`, the Rust port of the API's former host decode); an unreadable file or one past the pixel
+   ceiling (2^30 pixels) answers with a status and decodes nothing; a photo over
+   `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is decoded once on the host at a reduced scale (`cpu_over_cap`)
+   under the host decode budget `OP_FRAME_ENGINE_HOST_DECODE_MIB`.
 2. **Reserve the frame's bytes** from the device budget (`photo/budget.rs`, bounded wait; a
    timeout is the overload answer).
 3. **Decode once**; EXIF orientation and the embedded colour profile are applied on the card
