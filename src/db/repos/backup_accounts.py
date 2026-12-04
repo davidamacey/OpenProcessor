@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
 PAGE: Final = 1000
 """Rows per read page and per write batch."""
+RESTORE_AUDIT_KIND: Final = 'session_revoked'
+"""The kind of the one audit row a restore appends (:func:`append_restore_audit`)."""
 
 _USERS: Final = cast('Table', User.__table__)
 _SESSIONS: Final = cast('Table', UserSession.__table__)
@@ -298,7 +300,7 @@ def append_restore_audit(session: Session, run_id: uuid.UUID, count: int) -> Non
     """The one ``session_revoked`` row of a restore: no person acted, so no actor and no subject."""
     session.execute(
         insert(_AUDIT).values(
-            kind='session_revoked',
+            kind=RESTORE_AUDIT_KIND,
             outcome='ok',
             user_agent='',
             detail={'reason': 'restore', 'count': count, 'restore_id': str(run_id)},

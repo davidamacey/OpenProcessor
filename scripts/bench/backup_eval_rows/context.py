@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import numpy as np
 
 from scripts.bench._eval_api import API_PREFIX, JOB_POLL_SECONDS, TERMINAL, HttpApi, wait_job
 from scripts.bench.backup_eval_rows import wire
@@ -41,6 +40,7 @@ class GlobalApi(HttpApi):
 # ``-combined`` sub-projects from it and the product's slug limit applies to those.
 WALK_PROJECT_TEMPLATE = 'acc-ch11-{target}-{n}'
 BASE36 = 36
+DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
 
 
 @dataclass
@@ -168,6 +168,15 @@ def verify_passed(run: dict[str, Any]) -> bool:
     )
 
 
+def base36(number: int) -> str:
+    digits = []
+    while True:
+        number, digit = divmod(number, BASE36)
+        digits.append(DIGITS[digit])
+        if not number:
+            return ''.join(reversed(digits))
+
+
 def walk_argv(ctx: Ctx, target: str, index: int) -> list[str]:
     """``--walk-cmd`` as an argument list for the ``index``-th target run.
 
@@ -181,7 +190,7 @@ def walk_argv(ctx: Ctx, target: str, index: int) -> list[str]:
         raise StackError(
             f'the walk stamp holds the target index in one character: target {index} is past it'
         )
-    stamp = f'{np.base_repr(ctx.run_stamp, BASE36)}{np.base_repr(index, BASE36)}'.lower()
+    stamp = f'{base36(ctx.run_stamp)}{base36(index)}'
     return shlex.split(ctx.options.walk_cmd.replace('{target}', target).replace('{n}', stamp))
 
 

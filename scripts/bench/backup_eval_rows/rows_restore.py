@@ -54,7 +54,9 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         after = snapshot.take(ctx.stack)
         extra = {'target': name}
         count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.COUNT_IGNORE)
-        account_diffs = snapshot.account_restore_differences(manifests[name], after.counts)
+        account_diffs = snapshot.account_restore_differences(
+            ctx.stack, manifests[name], after.counts
+        )
         folded_diffs = snapshot.differences(before.folded, after.folded)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.original_differences(before, after)

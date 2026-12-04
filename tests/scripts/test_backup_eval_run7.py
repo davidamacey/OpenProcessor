@@ -16,6 +16,8 @@ from scripts.bench import backup_eval as kit
 from scripts.bench.backup_eval_rows import context as cx, rows_repo, rows_restore, snapshot
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.config.projects import PROJECT_SLUG_MAX_LEN, is_valid_slug
+from src.db.repos import backup_accounts
+from src.domain import access
 from tests.scripts._backup_eval_fakes import (
     BUCKET_KEY,
     BUCKET_SHA,
@@ -59,19 +61,38 @@ def test_a_sign_in_flow_left_after_the_restore_fails_the_account_bar(tmp_path: P
     assert got['roundtrip_table_count_differences']['verdict'] == 'pass'
 
 
+def _audit(lib: dict[str, Any], grew: int, kinds: list[str]) -> None:
+    lib['counts']['audit_events'] += grew - 1  # the fake restore already added one row
+    lib['new_audit_kinds'] = kinds
+
+
 def test_an_extra_audit_row_after_the_restore_fails_the_account_bar(tmp_path: Path) -> None:
-    got = _roundtrip(
-        tmp_path, lambda lib: lib['counts'].update(audit_events=lib['counts']['audit_events'] + 1)
-    )
-    assert got['roundtrip_account_restore_writes']['verdict'] == 'fail'
+    got = _roundtrip(tmp_path, lambda lib: _audit(lib, 2, ['session_revoked', 'session_revoked']))
     assert got['roundtrip_account_restore_writes']['listed'] == ['audit_events']
 
 
-def test_no_audit_row_written_by_the_restore_fails_the_account_bar(tmp_path: Path) -> None:
-    got = _roundtrip(
-        tmp_path, lambda lib: lib['counts'].update(audit_events=lib['counts']['audit_events'] - 1)
-    )
+def test_an_audit_row_of_another_kind_fails_the_account_bar(tmp_path: Path) -> None:
+    got = _roundtrip(tmp_path, lambda lib: _audit(lib, 1, ['sign_in']))
     assert got['roundtrip_account_restore_writes']['listed'] == ['audit_events']
+
+
+def test_a_restore_that_ended_no_session_adds_no_audit_row_and_passes(tmp_path: Path) -> None:
+    got = _roundtrip(tmp_path, lambda lib: _audit(lib, 0, []))
+    assert got['roundtrip_account_restore_writes']['verdict'] == 'pass'
+
+
+def test_an_audit_log_that_shrank_fails_the_account_bar(tmp_path: Path) -> None:
+    got = _roundtrip(tmp_path, lambda lib: _audit(lib, -1, []))
+    assert got['roundtrip_account_restore_writes']['listed'] == ['audit_events']
+
+
+def test_the_documented_audit_kind_is_the_one_the_account_restore_writes() -> None:
+    assert snapshot.RESTORE_AUDIT_KINDS == (backup_accounts.RESTORE_AUDIT_KIND,)
+    assert backup_accounts.RESTORE_AUDIT_KIND in access.AUDIT_KINDS
+
+
+def test_the_walk_stamp_is_base_36_by_the_divmod_rule() -> None:
+    assert [cx.base36(n) for n in (0, 35, 36, 1_780_000_000)] == ['0', 'z', '10', 'tfrksg']
 
 
 def _bucket(

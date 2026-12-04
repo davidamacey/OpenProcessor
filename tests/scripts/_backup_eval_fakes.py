@@ -140,6 +140,7 @@ class World:
         # what the account restore writes: sign-in flows emptied, one ``session_revoked`` audit row appended
         self.live['counts']['auth_flows'] = 0
         self.live['counts']['audit_events'] += 1
+        self.live['new_audit_kinds'] = ['session_revoked']
         self.tamper(self.live)
 
     def sql(self, sql: str) -> str:
@@ -200,7 +201,14 @@ class World:
         service = next(x for x in rest[1:] if not x.startswith('-') and '=' not in x)
         command = rest[rest.index(service) + 1 :]
         if service == 'postgres':
-            return stk.Result(0, self.sql(command[command.index('-c') + 1]))
+            sql = command[command.index('-c') + 1]
+            newest = re.fullmatch(
+                r'SELECT kind FROM audit_events ORDER BY id DESC LIMIT (\d+)', sql
+            )
+            if newest:
+                kinds = self.live.get('new_audit_kinds', [])[: int(newest.group(1))]
+                return stk.Result(0, '\n'.join(kinds))
+            return stk.Result(0, self.sql(sql))
         if service == 'api':
             return stk.Result(
                 0,
