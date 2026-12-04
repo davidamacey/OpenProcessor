@@ -554,7 +554,7 @@ class Repo(Rollback):
         super().__init__()
         self.flipped = False
         self.check_when_flipped = 1
-        self.verified_after_flip: str | None = None
+        self.verify_passed = False  # the newest run is a verify run whose own result this is
         self.run_error: dict[str, str] = {}
         self.state: dict[str, str] = {}
         self.config_exists = False
@@ -630,7 +630,8 @@ class Repo(Rollback):
 
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {
-            'run_id': REPO_RUN_ID, 'verified_at': self.verified_after_flip, 'error_code': self.run_error.get(target_id),
+            'run_id': REPO_RUN_ID, 'kind': 'verify', 'verified_at': None, 'verify': {'passed': self.verify_passed},
+            'error_code': self.run_error.get(target_id),
             **self.run_extra,
         }  # fmt: skip
 
@@ -719,10 +720,16 @@ def run_bracket(
 
 
 def bucket_ctx(
-    world: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, named: bool
+    world: Repo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    named: bool,
+    first_verify_passes: bool = True,
+    verify_passes_after_delete: bool = False,
 ) -> cx.Ctx:
     ctx = repo_ctx(world, tmp_path, bucket_rm_cmd='rm-object {key}')
-    world.verified_after_flip = '2026-11-30T03:00:00Z'
+    world.verify_passed = first_verify_passes
     deleted: list[str] = []
     original_run = ctx.stack.run
 
@@ -730,6 +737,7 @@ def bucket_ctx(
         if argv[0] == 'rm-object':
             deleted.append(argv[1])
             world.run_extra['note'] = argv[1] if named else ''
+            world.verify_passed = verify_passes_after_delete
             return stk.Result(0)
         return original_run(argv, timeout)
 

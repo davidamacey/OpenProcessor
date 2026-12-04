@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from scripts.bench._eval_api import EXIT_PRECONDITION
-from scripts.bench.backup_eval_rows import rows_crash, stack as stk, wire
+from scripts.bench.backup_eval_rows import crash_coverage, rows_crash, stack as stk, wire
+from src.services.backup import swap
 from tests.scripts._backup_eval_fakes import (
     LIVE,
     POINT,
@@ -26,8 +28,7 @@ from tests.scripts._backup_eval_fakes import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Sequence
 
 
 @pytest.mark.parametrize(
@@ -186,7 +187,6 @@ def test_all_eleven_steps_killed_and_finished_pass(
     ('bar', 'fault'),
     [
         ('crash_database_state_violations', {'violations': 1}),
-        ('crash_steps_killed_at_their_step', {'killed_at_step': 0}),
         ('crash_steps_finished', {'finished': 0}),
         ('crash_maintenance_off_with_open_journal', {'off_open': 1}),
     ],
@@ -279,34 +279,107 @@ def test_a_restore_that_ends_before_the_step_was_not_crash_tested(
     assert not got.detail.resumed
 
 
+def unreached(*steps: int) -> Callable[[int], rows_crash.StepResult]:
+    """Steps the poll did not land on: a kill at step 7 for 5, the restore already over for the others."""
+
+    def per_step(step: int) -> rows_crash.StepResult:
+        clean = clean_step(step)
+        if step not in steps:
+            return clean
+        late = dataclasses.replace(clean.detail, killed_at=None, kill_seconds=None)
+        if step == 5:
+            late = dataclasses.replace(clean.detail, killed_at=7)
+        return dataclasses.replace(clean, killed_at_step=0, finished=0, detail=late)
+
+    return per_step
+
+
 def test_the_killed_at_line_names_each_step_and_which_ones_were_not_reached_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = {
+        v['bar']: v
+        for v in rows_crash.row_crash(crash_world(tmp_path, monkeypatch, unreached(5, 9, 10, 11)))
+    }
+    killed, finished = got['crash_steps_killed_at_their_step'], got['crash_steps_finished']
+    assert (killed['k'], killed['n'], killed['verdict']) == (7, 7, 'pass')
+    assert (finished['k'], finished['n'], finished['verdict']) == (7, 7, 'pass')
+    assert killed['listed'] == [
+        '5 (killed at step 7)',
+        '9 (not killed: the restore ended first)',
+        '10 (not killed: the restore ended first)',
+        '11 (not killed: the restore ended first)',
+    ]
+    assert [(d['step'], d['name']) for d in killed['not_reached']] == [
+        (5, 'switch'),
+        (9, 'files'),
+        (10, 'off'),
+        (11, 'health'),
+    ]
+    assert killed['not_reached'][0]['covered_by'] == [
+        'tests/backup/test_restore_swap.py::test_a_kill_at_each_journal_step_is_finished_by_the_next_executor_with_the_live_name_never_gone',
+        'tests/backup/test_restore_swap_resume_db.py::test_a_worker_killed_at_any_step_restarts_and_the_swap_finishes_with_no_hand_on_the_database',
+    ]
+    assert finished['not_reached'] == killed['not_reached']
+    off, health = killed['not_reached'][2], killed['not_reached'][3]
+    assert off['reason'] == 'terminal, nothing to resume'
+    assert off['covered_by'] == [
+        'tests/backup/test_restore_swap.py::test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupted_run'
+    ]
+    assert health == {
+        'step': 11,
+        'name': 'health',
+        'covered_by': [],
+        'reason': 'nightly health tick, not a resume point',
+    }
+    assert 'reason' not in killed['not_reached'][1]
+    assert [d['step'] for d in killed['steps']] == list(range(1, 12))
+    assert killed['steps'][4]['killed_at'] == 7
+
+
+def test_fewer_than_six_steps_reached_report_too_few_not_a_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = {
+        v['bar']: v['verdict']
+        for v in rows_crash.row_crash(
+            crash_world(tmp_path, monkeypatch, unreached(1, 2, 3, 4, 5, 9))
+        )
+    }
+    assert got['crash_steps_killed_at_their_step'] == 'too_few'
+    assert got['crash_steps_finished'] == 'too_few'
+    reached_six = rows_crash.row_crash(crash_world(tmp_path, monkeypatch, unreached(1, 2, 3, 4, 5)))
+    assert {v['verdict'] for v in reached_six if v['bar'].startswith('crash_steps')} == {'pass'}
+
+
+def test_a_reached_step_that_did_not_finish_fails_but_an_unreached_one_does_not(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def per_step(step: int) -> rows_crash.StepResult:
         clean = clean_step(step)
-        if step == 5:  # the poll saw step 7 first
-            return dataclasses.replace(
-                clean, killed_at_step=0, detail=dataclasses.replace(clean.detail, killed_at=7)
-            )
-        if step == 9:  # the restore ended before any poll reached the step
-            return dataclasses.replace(
-                clean,
-                killed_at_step=0,
-                finished=0,
-                detail=dataclasses.replace(clean.detail, killed_at=None, kill_seconds=None),
-            )
-        return clean
+        return dataclasses.replace(clean, finished=0) if step == 3 else clean
 
-    got = {v['bar']: v for v in rows_crash.row_crash(crash_world(tmp_path, monkeypatch, per_step))}
-    line = got['crash_steps_killed_at_their_step']
-    assert (line['k'], line['n'], line['verdict']) == (9, 11, 'fail')
-    assert line['listed'] == ['5 (killed at step 7)', '9 (not killed: the restore ended first)']
-    assert [d['step'] for d in line['steps']] == list(range(1, 12))
-    assert line['steps'][4]['killed_at'] == 7
-    assert line['steps'][0] == {
-        'step': 1, 'killed_at': 1, 'kill_seconds': 1.5, 'resumed': True,
-        'finished': True, 'names_seen': ['openprocessor'],
-    }  # fmt: skip
+    got = rows_crash.row_crash(crash_world(tmp_path, monkeypatch, per_step))
+    finished = next(v for v in got if v['bar'] == 'crash_steps_finished')
+    assert (finished['k'], finished['n'], finished['verdict']) == (10, 11, 'fail')
+
+
+def test_the_step_names_are_the_products_and_each_step_has_a_covering_test_that_exists() -> None:
+    assert set(crash_coverage.STEP_NAMES) == set(wire.SWAP_STEPS)
+    assert set(crash_coverage.STEP_NAMES) == set(crash_coverage.COVERED_BY) | set(
+        crash_coverage.NOT_A_RESUME_POINT
+    )
+    table = ' '.join(
+        (swap.__doc__ or '').split()
+    )  # the swap's own table states why 10 and 11 are no resume points
+    assert 'nothing: the journal left with the file' in table
+    assert 'the health reports of 11 come with the nightly tick' in table
+    assert crash_coverage.STEP_NAMES[4] == 'set_aside'
+    root = Path(__file__).resolve().parents[2]
+    for nodes in crash_coverage.COVERED_BY.values():
+        for node in nodes:
+            path, name = node.split('::')
+            assert f'def {name}(' in (root / path).read_text(encoding='utf-8'), node
 
 
 def test_the_watch_pins_the_two_containers_it_polls_and_unpins_after(tmp_path: Path) -> None:

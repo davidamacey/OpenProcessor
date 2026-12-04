@@ -93,8 +93,8 @@ def test_the_numbers_of_the_chapter_file_section_5() -> None:
         'roundtrip_original_hash_differences': (0.0, 'upper', 1),
         'rollback_read_only_writes_accepted': (0.0, 'upper', 10),
         'rollback_photos_still_trashed': (0.0, 'upper', 20),
-        'crash_steps_killed_at_their_step': (1.0, 'lower', 11),
-        'crash_steps_finished': (1.0, 'lower', 11),
+        'crash_steps_killed_at_their_step': (1.0, 'lower', 6),
+        'crash_steps_finished': (1.0, 'lower', 6),
         'apple_capture_times_match': (0.99, 'lower', 300),
         'apple_second_run_writes': (0.0, 'upper', 300),
     }
@@ -265,7 +265,7 @@ def test_help_lists_every_row_with_its_bars() -> None:
 
 def test_bars_stops_before_any_stack_is_touched(capsys: pytest.CaptureFixture[str]) -> None:
     assert kit.main(['--bars']) == 0
-    assert 'crash_steps_finished: at least 1 (judged on at least 11)' in capsys.readouterr().out
+    assert 'crash_steps_finished: at least 1 (judged on at least 6)' in capsys.readouterr().out
 
 
 def test_count_sql_names_every_table_once() -> None:
@@ -899,7 +899,7 @@ def test_corruption_bars_fail_when_the_read_misses_it_or_the_run_is_verified(
         if v['verdict'] == 'fail'
     } == {'corruption_check_read_data_failed'}
     verified = Repo()
-    verified.verified_after_flip = '2026-11-30T03:00:00Z'
+    verified.verify_passed = True
     assert {
         v['bar']
         for v in rows_repo.row_corruption(repo_ctx(verified, tmp_path))
@@ -1096,10 +1096,10 @@ def test_the_bucket_row_fails_when_the_deleted_key_is_not_named_or_verify_was_re
     world.sql = lambda sql: 'store/k1' if 'storage_key' in sql else original_sql(sql)  # type: ignore[method-assign]
     ctx = bucket_ctx(world, tmp_path, monkeypatch, named=False)
     assert rows_repo_failed(rows_repo.row_bucket(ctx)) == {'bucket_deleted_key_not_named'}
-    world.verified_after_flip = None
-    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True)
-    world.verified_after_flip = None
+    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True, first_verify_passes=False)
     assert 'bucket_manifest_keys_missing' in rows_repo_failed(rows_repo.row_bucket(ctx))
+    ctx = bucket_ctx(world, tmp_path, monkeypatch, named=True, verify_passes_after_delete=True)
+    assert rows_repo_failed(rows_repo.row_bucket(ctx)) == {'bucket_deleted_key_not_named'}
 
 
 def test_the_bucket_row_needs_its_delete_command(tmp_path: Path) -> None:

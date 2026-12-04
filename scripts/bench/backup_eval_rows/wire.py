@@ -56,7 +56,12 @@ MAINTENANCE_ERROR: Final = 'maintenance'  # the 503 body's "error", INTERFACE se
 TARGET_STATE: Final = 'state'  # BackupTarget.state (wire model)
 BUCKET_VERSIONING: Final = 'bucket_versioning'  # BackupTarget.bucket_versioning (wire model)
 RUN_ERROR_CODE: Final = 'error_code'  # BackupRun.error_code
-RUN_VERIFIED_AT: Final = 'verified_at'  # BackupRun.verified_at
+RUN_KIND: Final = 'kind'  # BackupRun.kind
+KIND_VERIFY: Final = (
+    'verify'  # BackupRunKind: the run a verify job writes (its own verified_at stays null)
+)
+RUN_VERIFY: Final = 'verify'  # BackupRun.verify (BackupVerifyResult)
+VERIFY_PASSED: Final = 'passed'  # BackupVerifyResult.passed
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
 STATE_FILE: Final = '/var/lib/openprocessor/maintenance/state.json'

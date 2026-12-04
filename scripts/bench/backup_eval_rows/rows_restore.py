@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shlex
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -41,7 +40,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         cx.back_up(ctx, name)
         manifests[name] = snapshot.manifest_counts(ctx.stack)
     rows: list[dict[str, Any]] = []
-    for name in ctx.selected:
+    for index, name in enumerate(ctx.selected):
         ctx.stack.down_with_volumes()
         ctx.stack.up()
         install_fresh(ctx, name)
@@ -58,7 +57,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         folded_diffs = snapshot.differences(before.folded, after.folded)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.original_differences(before, after)
-        walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
+        walk = ctx.stack.run(cx.walk_argv(ctx, name, index), ctx.options.restore_seconds)
         tree_diffs = (
             readable_tree_differences(ctx, name, set(after.originals.values()))
             if tree_kept

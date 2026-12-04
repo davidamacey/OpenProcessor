@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -146,6 +147,28 @@ def newest_run(ctx: Ctx, tid: str) -> dict[str, Any]:
     if not runs:
         raise StackError('the target has no run')
     return dict(runs[0])
+
+
+def verify_passed(run: dict[str, Any]) -> bool:
+    """A verify run's own result: ``verify.passed`` on the run row the verify job wrote.
+
+    ``verified_at`` is not read: a verify run keeps it null, the passing restore test sets it on the backup it tested.
+    """
+    verify = run.get(wire.RUN_VERIFY)
+    return run.get(wire.RUN_KIND) == wire.KIND_VERIFY and bool(
+        verify and verify.get(wire.VERIFY_PASSED)
+    )
+
+
+def walk_argv(ctx: Ctx, target: str, index: int) -> list[str]:
+    """``--walk-cmd`` as an argument list for the ``index``-th target run.
+
+    ``{target}`` is the target's name and ``{n}`` a stamp unique to this run and target (``<run_stamp>-<index>``),
+    replaced before the command is split: a deleted project's slug is retired and a walk refuses a reused work folder,
+    so each target's walk needs its own project and work folder.
+    """
+    stamp = f'{ctx.run_stamp}-{index}'
+    return shlex.split(ctx.options.walk_cmd.replace('{target}', target).replace('{n}', stamp))
 
 
 def newest_point(ctx: Ctx, tid: str) -> dict[str, Any]:
