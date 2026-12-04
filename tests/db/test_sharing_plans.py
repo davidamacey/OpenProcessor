@@ -592,6 +592,41 @@ def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(pe
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')
 
 
+def test_s17_the_persons_of_a_whole_library_are_probed_one_by_one_through_the_face_indexes(
+    people_world,
+) -> None:
+    """A partner share shows the whole library: each person of it (30,000 photos, a thousand persons here) looks for
+    one face of a shared photo through the person's face index and stops at the first, so no pass over the library's
+    faces or photos is read."""
+    owner: Library = people_world['owner']
+    statement = person_links.persons_in_library_stmt(SHARE_RULE).bindparams(
+        p=owner.project, states=['assigned', 'confirmed']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'ix_face_state_person_entity_key' in found, found
+    _no_scan(found, 'photo_state', 'faces', 'face_state')
+
+
+def test_s17_a_photo_of_the_whole_library_that_shows_a_person_is_found_by_the_persons_faces(
+    people_world,
+) -> None:
+    owner: Library = people_world['owner']
+    person = (
+        people_world['conn']
+        .execute(
+            'SELECT person_entity_key FROM face_state WHERE project_id = %s LIMIT 1',
+            (owner.project,),
+        )
+        .fetchone()[0]
+    )
+    statement = person_links.photo_of_person_in_library_stmt(SHARE_RULE).bindparams(
+        p=owner.project, person=person, states=['assigned', 'confirmed']
+    )
+    found = _scoped_plan(people_world, statement, owner.project)
+    assert 'ix_face_state_person_entity_key' in found, found
+    _no_scan(found, 'photo_state', 'faces', 'face_state', 'photos')
+
+
 # --- the share read path: S6 to S10 ---------------------------------------------------------------------------
 SHARE_RULE = ('s.trashed_at IS NULL', 'NOT s.hidden', 'NOT s.archived', "s.media_kind = 'photo'")
 LINK_PHOTOS = 500

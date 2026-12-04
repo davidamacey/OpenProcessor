@@ -21,9 +21,9 @@ import hmac
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from src.db.repos import share_directory as directory, share_links
+from src.db.repos import partner_shares, share_directory as directory, share_links
 from src.db.session import async_session_factory, deployment_tx, system_actor
-from src.domain.share_words import LINK_TOUCH_SECONDS
+from src.domain.share_words import LINK_TOUCH_SECONDS, MAX_PARTNER_LIBRARIES
 from src.services.accounts import sessions
 
 
@@ -102,6 +102,15 @@ async def shares_of_person(
     """S3: the album shares a person may open, newest first, one keyset page."""
     async with _tx('shares of a person') as session:
         return await directory.shares_of_person(session, user_key, after=after, limit=limit)
+
+
+async def partner_shares_of(user_key: int) -> list[directory.PartnerRecord]:
+    """S14: the partner shares a person holds, newest first, at most ``MAX_PARTNER_LIBRARIES``. Whether each is
+    live now is the guard's bind, not this read."""
+    async with _tx('partner shares of a person') as session:
+        return await partner_shares.partners_of_person(
+            session, user_key, after=None, limit=MAX_PARTNER_LIBRARIES
+        )
 
 
 async def own_library(user_key: int) -> uuid.UUID | None:

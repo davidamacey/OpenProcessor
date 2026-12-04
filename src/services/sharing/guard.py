@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from sqlalchemy.exc import DBAPIError
 
 from src.config.project_context import bind_project
+from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory, is_share_not_live, share_actor
 from src.domain.share_roles import PARTNER, VISITOR, ScopeRole, least_role, role_allows
 from src.domain.share_words import SHARE_ROLE_MISSING_WORDS
@@ -39,10 +40,10 @@ from src.services.sharing.refusals import expired, not_found
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from src.config.projects import ProjectRecord
-    from src.db.repos.share_directory import LinkRecord, LinkSessionRecord
+    from src.db.repos.share_directory import LinkRecord, LinkSessionRecord, PartnerRecord
 
 logger = logging.getLogger(__name__)
 
@@ -274,6 +275,34 @@ def judge_link_session(found: LinkSessionRecord | None, link_id: str) -> LinkRec
     if link.expires_at <= now:
         raise expired()
     return link
+
+
+async def each_live_partner[T](
+    user_key: int, build: Callable[[ShareScope, PartnerRecord], Awaitable[T]]
+) -> list[T]:
+    """``build`` of each partner share of the person that is live now, newest share first. Each is bound as the
+    partner share, one after the other, so a share that is not live is left out."""
+    found: list[T] = []
+    for record in await credentials.partner_shares_of(user_key):
+        try:
+            async with partner_binding(
+                str(record.partner_id), user_key=user_key, method='GET'
+            ) as scope:
+                found.append(await build(scope, record))
+        except RequestRejectedError as exc:
+            if exc.status_code != 404:
+                raise
+            logger.info('partner_share_not_live')
+    return found
+
+
+async def _record_of(_scope: ShareScope, record: PartnerRecord) -> PartnerRecord:
+    return record
+
+
+async def live_partner_shares(user_key: int) -> list[PartnerRecord]:
+    """The partner shares the person holds that are live now (the shared-people matching reads their libraries)."""
+    return await each_live_partner(user_key, _record_of)
 
 
 @asynccontextmanager
