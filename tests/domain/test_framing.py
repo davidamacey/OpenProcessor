@@ -550,3 +550,44 @@ def test_a_crop_limit_still_allows_a_drop_that_stays_within_it() -> None:
     subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, EDGE_FACE))
     unlimited = framing.frame_to_aspect(subject, 1.0, drop_cuts=True)
     assert framing.frame_to_aspect(subject, 1.0, drop_cuts=True, crop_limit=1.0) == unlimited
+
+
+def test_a_person_the_frame_cuts_with_no_face_box_is_left_out_like_a_cut_face() -> None:
+    """A masked or turned-away background person has a person box and no face box; one that runs to the photo's
+    side is a subject the frame cut (w20 vision: edge people still shown at the crop)."""
+    main = (0.4, 0.3, 0.55, 0.6)
+    edge_person = (0.9, 0.3, 1.0, 0.9)
+    subject = PhotoSubject(6000, 4000, faces=(main,), persons=(edge_person,))
+    assert _shows(framing.frame_to_aspect(subject, 1.5) or FULL_FRAME, edge_person)
+    crop = framing.frame_to_aspect(subject, 1.5, drop_cuts=True)
+    assert crop is not None
+    assert not _shows(crop, framing.person_head(edge_person))
+    assert framing.shown_share(grow_face(main), crop) == pytest.approx(1.0)
+
+
+def test_a_person_cut_only_at_the_bottom_is_not_a_cut_subject() -> None:
+    """A standing person is cut at the bottom of nearly every portrait; that is not a cut head."""
+    standing = (0.6, 0.2, 0.8, 1.0)
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE,), persons=(standing,))
+    assert framing.background_cuts(subject) == ()
+
+
+def test_a_cut_person_larger_than_the_whole_subjects_is_the_subject_not_background() -> None:
+    big_cut = (0.0, 0.1, 0.4, 1.0)
+    small_face = (0.6, 0.3, 0.64, 0.38)
+    subject = PhotoSubject(6000, 4000, faces=(small_face,), persons=(big_cut,))
+    assert framing.background_cuts(subject) == ()
+
+
+def test_a_cut_person_standing_on_a_face_is_left_to_the_face_rule() -> None:
+    person = (0.9, 0.25, 1.0, 0.9)
+    whole_face = (0.9, 0.3, 0.98, 0.36)
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, whole_face), persons=(person,))
+    assert framing.background_cuts(subject) == ()
+
+
+def test_a_cut_person_is_left_in_when_dropping_it_would_zoom_past_the_floor() -> None:
+    main = (0.4, 0.3, 0.55, 0.6)
+    wide_person = (0.7, 0.2, 1.0, 0.9)  # its head reaches in too far for any crop above the floor
+    subject = PhotoSubject(6000, 4000, faces=(main,), persons=(wide_person,))
+    assert framing.frame_to_aspect(subject, 1.5, drop_cuts=True) == (0.0, 0.0, 1.0, 1.0)
