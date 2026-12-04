@@ -1,4 +1,4 @@
-//! The two calls the upload route makes to the Python API, with `reqwest`
+//! The calls the upload route makes to the Python API, with `reqwest`
 //! (<https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html>): one connect timeout and one
 //! total timeout on the client, JSON in and out, no proxy. A call that never connected is safe to
 //! send again, so it is `Unavailable`. So is a call that timed out: the client's resend is safe
@@ -12,7 +12,8 @@ use op_ingest::upload::{SinkBatch, SinkError};
 use reqwest::Response;
 
 use super::PyCall;
-use super::wire::{ProjectKeyAnswer, UnavailableBody, UploadedRequest};
+use super::share::{ShareKind, ShareMark};
+use super::wire::{ProjectKeyAnswer, ShareTargetRequest, UnavailableBody, UploadedRequest};
 
 /// The code of a refusal made because the Python API cannot be reached.
 const UNREACHABLE_CODE: &str = "ingest_unreachable";
@@ -57,23 +58,52 @@ impl PyCall {
         forward: &HeaderMap,
     ) -> Result<ProjectKeyAnswer, ProjectLookup> {
         let url = self.url(&["internal", "ingest", "v1", "projects", slug, "upload_check"]);
-        let response = self
-            .client
-            .post(url)
-            .headers(forward.clone())
-            .send()
+        self.lookup(self.client.post(url).headers(forward.clone()))
             .await
-            .map_err(|e| {
-                if e.is_connect() || e.is_timeout() {
-                    tracing::warn!(error = %e, "the project lookup did not reach Python");
-                    ProjectLookup::Unavailable {
-                        detail: UNREACHABLE_DETAIL.to_owned(),
-                        code: UNREACHABLE_CODE.to_owned(),
-                    }
-                } else {
-                    ProjectLookup::Failed(e.to_string())
+    }
+
+    /// Ask Python whether the caller may upload to a share (`POST /internal/ingest/v1/{links|albums}/{id}/share_target`),
+    /// with the caller's credential and origin in `forward` and the length the client declared for the body,
+    /// and learn the library's key and how many bytes the share may still take.
+    ///
+    /// # Errors
+    ///
+    /// As [`PyCall::upload_check`]: an unknown, revoked or expired share is Python's 404, relayed.
+    pub async fn share_target(
+        &self,
+        kind: ShareKind,
+        id: &str,
+        declared_bytes: Option<u64>,
+        forward: &HeaderMap,
+    ) -> Result<ProjectKeyAnswer, ProjectLookup> {
+        let url = self.url(&[
+            "internal",
+            "ingest",
+            "v1",
+            kind.segment(),
+            id,
+            "share_target",
+        ]);
+        let body = ShareTargetRequest { declared_bytes };
+        self.lookup(self.client.post(url).headers(forward.clone()).json(&body))
+            .await
+    }
+
+    async fn lookup(
+        &self,
+        call: reqwest::RequestBuilder,
+    ) -> Result<ProjectKeyAnswer, ProjectLookup> {
+        let response = call.send().await.map_err(|e| {
+            if e.is_connect() || e.is_timeout() {
+                tracing::warn!(error = %e, "the project lookup did not reach Python");
+                ProjectLookup::Unavailable {
+                    detail: UNREACHABLE_DETAIL.to_owned(),
+                    code: UNREACHABLE_CODE.to_owned(),
                 }
-            })?;
+            } else {
+                ProjectLookup::Failed(e.to_string())
+            }
+        })?;
         match response.status() {
             StatusCode::OK => response.json::<ProjectKeyAnswer>().await.map_err(|e| {
                 ProjectLookup::Failed(format!("the project answer is not valid: {e}"))
@@ -113,11 +143,27 @@ impl PyCall {
         request: &UploadedRequest,
         forward: &HeaderMap,
     ) -> Result<SinkBatch, SinkError> {
-        let url = self.url(&["internal", "ingest", "v1", "uploaded"]);
+        let (url, forward) = match ShareMark::take(forward) {
+            Some((mark, rest)) => (
+                self.url(&[
+                    "internal",
+                    "ingest",
+                    "v1",
+                    mark.kind.segment(),
+                    &mark.id,
+                    "uploaded",
+                ]),
+                rest,
+            ),
+            None => (
+                self.url(&["internal", "ingest", "v1", "uploaded"]),
+                forward.clone(),
+            ),
+        };
         let response = self
             .client
             .post(url)
-            .headers(forward.clone())
+            .headers(forward)
             .json(request)
             .send()
             .await

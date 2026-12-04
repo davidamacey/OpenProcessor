@@ -17,6 +17,7 @@ from src.core.db_session import DbSessionDep
 from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
 from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_organise import LibraryOpResponse
 from src.schemas.curation.sharing import (
     AlbumShare,
     AlbumShareSettings,
@@ -24,6 +25,7 @@ from src.schemas.curation.sharing import (
     GrantEdit,
     LinkCreate,
     LinkEdit,
+    LinkUploads,
     PartnerCreate,
     PartnerEdit,
     PartnerShare,
@@ -36,7 +38,7 @@ from src.schemas.curation.sharing import (
     ShareOptout,
 )
 from src.services.library.scope import require_library
-from src.services.sharing import activity, albums, links, partners, people
+from src.services.sharing import activity, albums, links, partners, people, uploads
 
 
 router = APIRouter(prefix='/library', tags=['Sharing'], dependencies=[Depends(require_library)])
@@ -272,3 +274,19 @@ async def delete_link(link_id: str, request: Request, session: DbSessionDep) -> 
     """Stop a link: its next request answers 404."""
     await links.revoke_link(session, current_project_id(), link_id, request_context(request))
     return Response(status_code=204)
+
+
+@router.get('/shares/links/{link_id}/uploads', response_model=LinkUploads, dependencies=OWNER_ONLY)
+async def get_link_uploads(link_id: str) -> LinkUploads:
+    """What guests added through a link: its counts and, for each name a guest typed, how many photos and when
+    they last sent one."""
+    return await uploads.link_uploads(current_project_id(), link_id)
+
+
+@router.delete(
+    '/shares/links/{link_id}/uploads', response_model=LibraryOpResponse, dependencies=OWNER_ONLY
+)
+async def delete_link_uploads(link_id: str) -> LibraryOpResponse:
+    """Move every photo the link's guests added to the trash, as one operation that can be undone (`op_id`);
+    more than 200 photos run as a job (`job_id`). The photos stay in the album until the trash is emptied."""
+    return await uploads.remove_link_uploads(current_project_id(), link_id)

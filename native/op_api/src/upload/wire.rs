@@ -14,6 +14,13 @@ pub struct ProjectKeyAnswer {
     pub bytes_left: Option<u64>,
 }
 
+/// The body of the share upload routes' `share_target` call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ShareTargetRequest {
+    /// The length the client declared for the body; `null` when it declared none.
+    pub declared_bytes: Option<u64>,
+}
+
 /// One landed photo as `uploaded` lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UploadedPhoto {

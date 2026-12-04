@@ -4,6 +4,7 @@
 //! the two calls to the Python API ([`python`]). [`mount`] returns the route.
 
 pub mod python;
+pub mod share;
 pub mod sink;
 pub mod wire;
 
@@ -146,10 +147,12 @@ pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
                 checker.clone(),
                 resolve_core_project,
             ));
+    let shares = share::router(router(Arc::clone(&upload)).with_state(()), &checker);
     let router = router(upload)
         .with_state(())
         .layer(middleware::from_fn_with_state(checker, resolve_project))
-        .merge(core);
+        .merge(core)
+        .merge(shares);
     UploadMount {
         router,
         on_stop: Box::pin(async move { stopping.wait_for_cleanup().await }),

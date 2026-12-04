@@ -318,6 +318,23 @@ _LINK = {
     ),
 }
 
+# chapter 15's uploads into a shared album (lane L-GU): the front calls these twice for each upload, forwarding the
+# guest's link cookie or the person's session; the guard of the share is the authority
+_SHARE_UPLOAD = {
+    **_routes(
+        'link',
+        'POST',
+        '/internal/ingest/v1/links/{link_id}/share_target',
+        '/internal/ingest/v1/links/{link_id}/uploaded',
+    ),
+    **_routes(
+        'shared',
+        'POST',
+        '/internal/ingest/v1/albums/{share_id}/share_target',
+        '/internal/ingest/v1/albums/{share_id}/uploaded',
+    ),
+}
+
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
 
 ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
@@ -331,6 +348,7 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_SESSION,
     **_SHARED,
     **_LINK,
+    **_SHARE_UPLOAD,
     **_INFERENCE,
 }
 """(method, path template) to class, for the routes decided one by one. ``HEAD`` is read as ``GET``."""

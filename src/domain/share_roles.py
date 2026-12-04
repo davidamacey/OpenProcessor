@@ -31,6 +31,8 @@ _ALBUM: Final = '/curation/shared/albums/{share_id}'
 
 _PARTNER: Final = '/curation/shared/partners/{partner_id}'
 
+_INTERNAL: Final = '/internal/ingest/v1'
+
 _PHOTO: Final = f'{_ALBUM}/photos/{{image_id}}'
 
 ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
@@ -72,6 +74,11 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('POST', '/curation/s/{link_id}/zip'): VISITOR,
         ('GET', '/curation/s/{link_id}/zip/{export_id}'): VISITOR,
         ('GET', '/curation/s/{link_id}/zip/{export_id}/file'): VISITOR,
+        # lane L-GU: the front's two calls for an upload into a shared album
+        ('POST', f'{_INTERNAL}/links/{{link_id}}/share_target'): VISITOR,
+        ('POST', f'{_INTERNAL}/links/{{link_id}}/uploaded'): VISITOR,
+        ('POST', f'{_INTERNAL}/albums/{{share_id}}/share_target'): CONTRIBUTOR,
+        ('POST', f'{_INTERNAL}/albums/{{share_id}}/uploaded'): CONTRIBUTOR,
     }
 )
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane

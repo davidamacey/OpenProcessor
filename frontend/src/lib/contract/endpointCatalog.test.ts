@@ -658,8 +658,6 @@ const PENDING_ROUTES: Array<{
 }> = [
   { route: 'POST /library/search/ask', lane: 'L-Q2', chapter: 10 },
   { route: 'GET /library/search/ask/*', lane: 'L-Q2', chapter: 10 },
-  { route: 'GET /library/shares/links/*/uploads', lane: 'L-GU', chapter: 15 },
-  { route: 'DELETE /library/shares/links/*/uploads', lane: 'L-GU', chapter: 15 },
   { route: 'POST /account/devices/connect', lane: 'L-DC', chapter: 16, scope: 'global' },
   { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
   { route: 'POST /shared/albums/*/copy', lane: 'L-CP', chapter: 15, scope: 'global' },

@@ -5,8 +5,8 @@ Those routes are not in the Python OpenAPI contract, so the docs check
 (``scripts/docs/check_docs_vs_code.py``) and the frontend's endpoint catalog both need the list.
 The Rust sources are the definition: the public routes are the ``.route(<path>, <method>(...))``
 calls of the files in ``SOURCES`` (``routes::probes`` is ``health::routes``; the upload route is
-mounted by ``op_api::upload`` from ``op_ingest``). A path is a string literal or a ``const`` of
-the same file. A method helper this script does not know is an error, never a guess.
+mounted by ``op_api::upload`` from ``op_ingest``, and the shared album's two upload routes are
+``op_api``'s ``upload/share.rs``). A path is a string literal or a ``const`` of the same file. A method helper this script does not know is an error, never a guess.
 
 Usage:
 
@@ -27,7 +27,11 @@ from _case_file import run
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'front_routes.json'
 SCRIPT = 'scripts/codegen/front_routes_contract.py'
-SOURCES = ('native/op_api/src/health.rs', 'native/op_ingest/src/upload/mod.rs')
+SOURCES = (
+    'native/op_api/src/health.rs',
+    'native/op_ingest/src/upload/mod.rs',
+    'native/op_api/src/upload/share.rs',
+)
 
 _METHODS = {'get': 'GET', 'get_only': 'GET', 'post': 'POST', 'put': 'PUT', 'delete': 'DELETE'}
 _CONST = re.compile(r'const\s+(\w+)\s*:\s*&str\s*=\s*"([^"]+)"\s*;')

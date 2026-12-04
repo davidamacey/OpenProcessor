@@ -37074,6 +37074,88 @@
         "title": "LinkPassword",
         "type": "object"
       },
+      "LinkUploads": {
+        "additionalProperties": false,
+        "description": "``GET {L}/shares/links/{link_id}/uploads``: what guests added through a link.",
+        "examples": [
+          {
+            "guests": [
+              {
+                "guest_name": "Grandma",
+                "last_at": "2026-12-02T18:00:00Z",
+                "n_photos": 12
+              }
+            ],
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "sentence": "12 photos were added through this link.",
+            "upload_max_bytes": 2147483648,
+            "upload_max_files": 200,
+            "uploaded_bytes": 48000000,
+            "uploaded_files": 12
+          }
+        ],
+        "properties": {
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/UploadGuest"
+            },
+            "maxItems": 500,
+            "title": "Guests",
+            "type": "array"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Files"
+          },
+          "uploaded_bytes": {
+            "minimum": 0.0,
+            "title": "Uploaded Bytes",
+            "type": "integer"
+          },
+          "uploaded_files": {
+            "minimum": 0.0,
+            "title": "Uploaded Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "link_id",
+          "uploaded_files",
+          "uploaded_bytes",
+          "upload_max_files",
+          "upload_max_bytes",
+          "guests",
+          "sentence"
+        ],
+        "title": "LinkUploads",
+        "type": "object"
+      },
       "LinkView": {
         "additionalProperties": false,
         "description": "``GET {V}/{link_id}``: what the visitor's page needs to draw itself.",
@@ -79933,6 +80015,47 @@
           "sentence"
         ],
         "title": "UnsubscribeView",
+        "type": "object"
+      },
+      "UploadGuest": {
+        "additionalProperties": false,
+        "description": "The photos one guest name added through a link.",
+        "examples": [
+          {
+            "guest_name": "Grandma",
+            "last_at": "2026-12-02T18:00:00Z",
+            "n_photos": 12
+          }
+        ],
+        "properties": {
+          "guest_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for photos sent with no name.",
+            "title": "Guest Name"
+          },
+          "last_at": {
+            "title": "Last At",
+            "type": "string"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "guest_name",
+          "n_photos",
+          "last_at"
+        ],
+        "title": "UploadGuest",
         "type": "object"
       },
       "UsageView": {
@@ -125863,6 +125986,108 @@
           }
         },
         "summary": "Rotate Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/shares/links/{link_id}/uploads": {
+      "delete": {
+        "description": "Move every photo the link's guests added to the trash, as one operation that can be undone (`op_id`);\nmore than 200 photos run as a job (`job_id`). The photos stay in the album until the trash is emptied.",
+        "operationId": "delete_link_uploads_curation_projects__project__library_shares_links__link_id__uploads_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Link Uploads",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "get": {
+        "description": "What guests added through a link: its counts and, for each name a guest typed, how many photos and when\nthey last sent one.",
+        "operationId": "get_link_uploads_curation_projects__project__library_shares_links__link_id__uploads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkUploads"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Uploads",
         "tags": [
           "Sharing"
         ]

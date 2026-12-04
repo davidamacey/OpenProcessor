@@ -11,21 +11,38 @@ and chapter 13's section 8 are their contract.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request
 
 from src.config.project_context import current_project, current_project_id, current_project_key
 from src.config.projects import CORE_SLUG
+from src.core.auth import current_principal
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
+from src.domain.share_words import SHARE_UPLOAD_REFUSED_WORDS
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep
-from src.routers.curation._common_models import CurationBatchIngestResponse, batch_response
+from src.routers.curation._common_models import (
+    BatchIngestSummaryResponse,
+    CurationBatchIngestResponse,
+    IngestImageResponse,
+    batch_response,
+)
 from src.routers.curation._project_deps import bind_path_project
-from src.schemas.curation.internal_ingest import CoreBatch, ProjectKeyAnswer, UploadedRequest
+from src.routers.curation.sharing.scopes import AlbumScopeDep, LinkScopeDep
+from src.schemas.curation.internal_ingest import (
+    CoreBatch,
+    ProjectKeyAnswer,
+    ShareTargetAnswer,
+    ShareTargetRequest,
+    UploadedRequest,
+)
 from src.services import core_ingest_adapter as core
 from src.services.accounts import quota
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.projects.store import slug_for_key
+from src.services.sharing import uploads as share_uploads
 
 
 router = APIRouter(prefix='/internal/ingest/v1', include_in_schema=False)
@@ -96,4 +113,97 @@ async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnsw
     )
     return UploadedAnswer(
         **batch_response(result, []).model_dump(), core=await core.core_batch(body, result, recipe)
+    )
+
+
+# --- uploads into a shared album (chapter 15, lane L-GU) ---------------------------------------------------
+# Two pairs of calls, one pair for a link's guests (the visitor's cookie of the path's link) and one for an
+# album's contributors (a person's session): the same two calls as above, with the share guard in front of each
+# instead of the project binding. The guard answers one 404 for every share that is not live (INTERFACE section 5).
+
+
+REFUSED_KIND = 'refused'
+
+
+def share_upload_answer(body: UploadedRequest, accepted: list[bool]) -> CurationBatchIngestResponse:
+    """What a share's sender is told: each photo accepted or refused and nothing else (no stored path, id or
+    hash, and no word that tells a duplicate of the library's photo from a new one)."""
+    results = [
+        IngestImageResponse(
+            status='success',
+            image_path=photo.identifier,
+            source_identifier=photo.identifier,
+        )
+        if ok
+        else IngestImageResponse(
+            status='failed',
+            image_path=photo.identifier,
+            source_identifier=photo.identifier,
+            error=SHARE_UPLOAD_REFUSED_WORDS,
+            error_kind=REFUSED_KIND,
+        )
+        for photo, ok in zip(body.photos, accepted, strict=True)
+    ]
+    failed = accepted.count(False)
+    status: Literal['success', 'partial', 'error'] = (
+        'success' if failed == 0 else 'error' if failed == len(results) else 'partial'
+    )
+    return CurationBatchIngestResponse(
+        status=status,
+        summary=BatchIngestSummaryResponse(successful=len(results) - failed, failed=failed),
+        results=results,
+    )
+
+
+@router.post('/links/{link_id}/share_target', response_model=ShareTargetAnswer)
+async def link_share_target(scope: LinkScopeDep, body: ShareTargetRequest) -> ShareTargetAnswer:
+    """The front's call before it reads a guest's body: the library's key and the files and bytes the link may
+    still take, or the refusal."""
+    return await share_uploads.target(scope, declared_bytes=body.declared_bytes)
+
+
+@router.post('/albums/{share_id}/share_target', response_model=ShareTargetAnswer)
+async def album_share_target(scope: AlbumScopeDep, body: ShareTargetRequest) -> ShareTargetAnswer:
+    """The same call for a person with a contributor or editor grant on the album."""
+    return await share_uploads.target(scope, declared_bytes=body.declared_bytes)
+
+
+@router.post(
+    '/links/{link_id}/uploaded',
+    response_model=CurationBatchIngestResponse,
+    dependencies=[DISK_GUARD],
+)
+async def link_uploaded(
+    scope: LinkScopeDep,
+    request: Request,
+    body: UploadedRequest,
+    registry: RegistryDep,
+) -> CurationBatchIngestResponse:
+    """Keep the photos a guest sent through a link and add them to the album, with the name the guest typed."""
+    who = await share_uploads.uploader(
+        scope, share_id=None, contributor=None, guest_name=current_principal(request).guest_name
+    )
+    return share_upload_answer(
+        body, await share_uploads.commit(scope, who, body, registry=registry)
+    )
+
+
+@router.post(
+    '/albums/{share_id}/uploaded',
+    response_model=CurationBatchIngestResponse,
+    dependencies=[DISK_GUARD],
+)
+async def album_uploaded(
+    share_id: str,
+    scope: AlbumScopeDep,
+    request: Request,
+    body: UploadedRequest,
+    registry: RegistryDep,
+) -> CurationBatchIngestResponse:
+    """Keep the photos a contributor sent to a shared album and add them to it, with their name."""
+    who = await share_uploads.uploader(
+        scope, share_id=share_id, contributor=current_principal(request).user_key, guest_name=None
+    )
+    return share_upload_answer(
+        body, await share_uploads.commit(scope, who, body, registry=registry)
     )
