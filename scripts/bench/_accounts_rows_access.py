@@ -269,7 +269,17 @@ def _library_tool(ctx: Ctx, key: str, *args: str) -> None:
         env=env, capture_output=True, text=True, timeout=7200, check=False,
     )  # fmt: skip
     if done.returncode != 0:
-        raise RuntimeError(f'{args[0]} {args[-1]} exited {done.returncode}: {done.stdout[-300:]}')
+        raise RuntimeError(tool_failure(args, done, key))
+
+
+def tool_failure(args: Sequence[str], done: subprocess.CompletedProcess[str], key: str) -> str:
+    """The error text of a library tool that exited non-zero: the end of its stdout and of its stderr (where
+    a traceback goes), with the person's key and any setup token masked."""
+    text = (
+        f'{args[0]} {args[-1]} exited {done.returncode}: {done.stdout[-300:]}'
+        f' | stderr: {done.stderr[-600:]}'
+    )
+    return mask(text.replace(key, '<key>') if key else text)
 
 
 def upload_folder(

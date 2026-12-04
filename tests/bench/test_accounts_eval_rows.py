@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -1128,3 +1129,22 @@ def test_the_wait_is_bounded_and_a_missing_retry_after_is_one_second() -> None:
     wait_out_limit(always_limited, bound_s=70, sleep=sleep, clock=lambda: clock['now'])
     assert clock['now'] == 60.0
     assert len(calls) == 3
+
+
+# --- the library tool's failure ----------------------------------------------------------------------------
+
+
+def test_a_failing_library_tool_names_its_stderr_and_hides_the_key() -> None:
+    done = subprocess.CompletedProcess(
+        ['x'],
+        2,
+        stdout='loading\n',
+        stderr='Traceback ...\nValueError: op_abcd1234_SECRETSECRETSECRETSE',
+    )
+    text = access.tool_failure(
+        ['run', '--project', 'lib'], done, 'op_abcd1234_SECRETSECRETSECRETSE'
+    )
+    assert 'exited 2' in text
+    assert 'ValueError' in text
+    assert 'SECRETSECRET' not in text
+    assert '<key>' in text
