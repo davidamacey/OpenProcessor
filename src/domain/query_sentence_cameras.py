@@ -77,13 +77,25 @@ def _cued(run: tuple[str, ...], before: Sequence[str], words: Words) -> bool:
     )
 
 
+def _make_cued_after(after: Sequence[str], words: Words) -> bool:
+    """Whether a make word is followed by one of the language file's make cues (``apple photos``: the photos
+    of that maker's camera). A model word gets no such cue: ``galaxy photos`` are of the sky."""
+    return any(tuple(after[: len(cue)]) == cue for cue in words.camera_make_cue_after)
+
+
 def camera_readings(
-    run: tuple[str, ...], cams: CameraIndex, words: Words, before: Sequence[str] = ()
+    run: tuple[str, ...],
+    cams: CameraIndex,
+    words: Words,
+    before: Sequence[str] = (),
+    after: Sequence[str] = (),
 ) -> list[Reading]:
     """The cameras ``run`` can name; a word the language file lists as an everyday word
-    (``camera_needs_cue``) is a weak guess unless a cue comes before it (``before``: the words in front)."""
+    (``camera_needs_cue``) is a weak guess unless a cue comes before it (``before``: the words in front),
+    or, for a make, a make cue right after it (``after``: the words behind)."""
     weak = run[0] in words.camera_needs_cue and not _cued(run, before, words)
     if run in cams.makes:
+        weak = weak and not _make_cued_after(after, words)
         return [
             Reading(
                 'camera_make',

@@ -126,6 +126,7 @@ def _readings(
     cams: CameraIndex,
     words: Words,
     before: Sequence[str],
+    after: Sequence[str] = (),
 ) -> list[Reading]:
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
     and meanings only. A lone function word of the language file (``or``, ``at``) reads as nothing: a
@@ -137,7 +138,7 @@ def _readings(
     text = join_words(run)
     for kind in ('person', 'place'):
         out += vocab.names.get(kind, {}).get(text, [])
-    out += camera_readings(run, cams, words, before)
+    out += camera_readings(run, cams, words, before, after)
     out += vocab.names.get('album', {}).get(text, [])
     for kind in ('keyword', 'class', 'meaning'):
         for variant in singular(run, words.plural_suffixes):
@@ -236,7 +237,9 @@ def _claims(
     for s, e, reading in dated:
         spans.setdefault((s, e), []).append(reading)
     for s, e in candidates(words):
-        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words, words[max(0, s - 2) : s])
+        readings = _readings(
+            tuple(words[s:e]), vocab, cams, ctx.words, words[max(0, s - 2) : s], words[e : e + 2]
+        )
         if readings:
             spans.setdefault((s, e), []).extend(readings)
     taken = [False] * len(words)

@@ -48,6 +48,7 @@
   "camera_cue_before": [
     ["mon"], ["ma"], ["pris", "avec"], ["prise", "avec"], ["pris", "sur"], ["prise", "sur"]
   ],
+  "camera_make_cue_after": [],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["s", "x"]
 }

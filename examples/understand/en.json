@@ -45,6 +45,9 @@
     ["my"], ["shot", "on"], ["shot", "with"], ["taken", "on"], ["taken", "with"],
     ["on", "a"], ["with", "a"], ["on", "an"], ["with", "an"], ["using", "a"], ["using", "an"], ["using"]
   ],
+  "camera_make_cue_after": [
+    ["photos"], ["photo"], ["pictures"], ["picture"], ["pics"], ["pic"], ["shots"], ["images"]
+  ],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["es", "s"]
 }

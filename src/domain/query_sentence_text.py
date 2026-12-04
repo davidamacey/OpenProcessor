@@ -53,6 +53,7 @@ class Words:
     model_stop: frozenset[str]
     camera_needs_cue: frozenset[str]
     camera_cue_before: tuple[tuple[str, ...], ...]
+    camera_make_cue_after: tuple[tuple[str, ...], ...]
     plural_suffixes: tuple[str, ...]
 
     @property
@@ -87,6 +88,7 @@ def load_words(language: str) -> Words:
         model_stop=frozenset(raw['camera_model_stop']),
         camera_needs_cue=frozenset(raw['camera_needs_cue']),
         camera_cue_before=tuple(tuple(p) for p in raw['camera_cue_before']),
+        camera_make_cue_after=tuple(tuple(p) for p in raw['camera_make_cue_after']),
         plural_suffixes=tuple(raw['plural_suffixes']),
     )
 

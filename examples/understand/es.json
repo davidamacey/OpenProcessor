@@ -48,6 +48,7 @@
   "camera_cue_before": [
     ["mi"], ["tomada", "con"], ["tomada", "en"], ["hecha", "con"], ["sacada", "con"]
   ],
+  "camera_make_cue_after": [],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["es", "s"]
 }

@@ -309,6 +309,18 @@ def test_a_cue_or_a_model_word_makes_an_everyday_camera_word_a_camera():
     assert picked.chips[0].chip_id == 'camera-make:apple'  # the person chose it
 
 
+def test_photos_after_an_everyday_word_make_is_a_camera_cue():
+    # w9 H003 "apple photos taken in Venice": the sets read "<make> photos" as the camera
+    vocab = _everyday_cameras()
+    r = parsed('apple photos taken in Paris', vocab, pick=['place:locality:1'])
+    assert r.chips[0].chip_id == 'camera-make:apple'
+    assert [a.chip_id for a in r.chips[0].alternatives] == ['class:apple']
+    assert parsed('apple pictures', vocab).chips[0].chip_id == 'camera-make:apple'
+    # a model word that is an everyday word stays a word ("galaxy photos" are of the sky)
+    assert parsed('galaxy photos', vocab).chips == ()
+    assert parsed('apple picking last autumn', vocab).chips[0].chip_id == 'class:apple'
+
+
 # ------------------------------------------------------------------ or, not, without
 
 
