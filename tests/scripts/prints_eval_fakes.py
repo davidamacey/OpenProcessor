@@ -421,7 +421,8 @@ class FakePrints:
         if path.endswith('/export'):
             return httpx.Response(202, json=self._more_post(path, {}))
         if path.endswith('/output/file') and stale and not self.faults.get('file_served'):
-            return httpx.Response(410, json={'detail': {'code': 'print_output_stale'}})
+            code = 'print_output_swept' if self.faults.get('file_swept') else 'print_output_stale'
+            return httpx.Response(410, json={'detail': {'code': code}})
         if path.endswith('/output/file'):
             return httpx.Response(200, content=b'a file')
         return None
