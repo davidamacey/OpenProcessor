@@ -4,9 +4,9 @@
  "pattern": "noise",
  "w": 2200,
  "h": 1100,
- "out_w": 2048,
- "out_h": 1024,
- "picture_sha256": "86912ced41dfcd0a5d9f87a78cda71a3f4b209cf6b7604a5ee257409f2263c95",
+ "out_w": 1024,
+ "out_h": 512,
+ "picture_sha256": "b3693f01314a81d6cc2c4ace274e698866552b38835a98e19f65d42eb477d1f3",
  "order": [
   "pixels",
   "laplacian_sum",
@@ -15,10 +15,10 @@
   "bright"
  ],
  "sums": [
-  2097152,
-  4362,
-  56517439642,
-  48,
-  62
+  524288,
+  885,
+  3600194433,
+  0,
+  0
  ]
 }

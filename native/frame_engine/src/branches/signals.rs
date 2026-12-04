@@ -5,7 +5,8 @@
 //! the 4-neighbour Laplacian with the border mirrored without repeating the edge pixel, and the
 //! exposure counts of grey values at or below [`EXPOSURE_LOW`] and at or above [`EXPOSURE_HIGH`].
 //!
-//! R5 takes them at a long edge of [`LONG_EDGE`] px: a frame that fits is used as it is, a larger
+//! The picture is taken at a long edge of [`LONG_EDGE`] px (R5 did at 2048; 1024 keeps grain from
+//! scoring as sharpness): a frame that fits is used as it is, a larger
 //! one is resampled with the renditions' Lanczos path into an interleaved picture
 //! (`derivatives::render_one`), which `lap_sums` and `exposure_counts` read unchanged. The device
 //! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
@@ -31,8 +32,12 @@ use crate::wire::plan::RenditionSpec;
 pub const OUTPUT: &str = "quality_sums";
 /// The output holding the pixels of each basic colour (`wire.COLOUR_COUNTS`).
 pub const COLOUR_OUTPUT: &str = colour_names::OUTPUT;
-/// The longest side of the picture the sums are taken from (`LONG_EDGE` of R5).
-pub const LONG_EDGE: u32 = 2048;
+/// The longest side of the picture the sums are taken from (`LONG_EDGE` of R5). A coarse scale on
+/// purpose: the Lanczos downscale averages film grain and sensor noise away (white noise of
+/// deviation sigma gives the 4-neighbour Laplacian a variance of 20 sigma^2, Immerkaer 1996, so
+/// at the frame's own scale grain scores as detail) while a real edge stays one. Tested by
+/// `tests/signals_grain.rs`.
+pub const LONG_EDGE: u32 = 1024;
 /// Integers in the `quality_sums` output: pixels, Laplacian sum, Laplacian sum of squares, dark
 /// count, bright count.
 pub const SUM_COUNT: usize = 5;

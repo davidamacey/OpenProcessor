@@ -118,8 +118,8 @@ def test_a_one_pixel_side_gives_zero_sharpness_as_r5_does() -> None:
 
 
 def test_the_fitted_picture_decides_the_side_not_the_frame() -> None:
-    sums = [2048, 10, 400, 0, 0]
-    assert fitted_size(5000, 1, LONG_EDGE) == (2048, 1)
+    sums = [1024, 10, 400, 0, 0]
+    assert fitted_size(5000, 1, LONG_EDGE) == (1024, 1)
     assert photo_quality(sums, 5000, 1).sharpness == 0.0
     assert photo_quality([6291456, 0, 6291456 * 25, 0, 0], 4000, 3000).sharpness == 25.0
 
@@ -273,7 +273,7 @@ def test_the_signals_analyser_is_the_engine_protocol_with_r5s_constants() -> Non
     assert (values['kind'], values['name']) == ('signals', 'frame_engine_signals')
     assert values['version'] == str(PROTOCOL_VERSION)
     assert values['config_sha256'] == analysers.config_sha256(
-        {'long_edge': 2048, 'grey_low': 5, 'grey_high': 250, 'colours': colour_domain.identity()}
+        {'long_edge': 1024, 'grey_low': 5, 'grey_high': 250, 'colours': colour_domain.identity()}
     )
     assert (LONG_EDGE, EXPOSURE_LOW, EXPOSURE_HIGH) == (
         r5.LONG_EDGE,
