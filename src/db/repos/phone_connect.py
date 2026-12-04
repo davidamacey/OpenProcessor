@@ -5,7 +5,7 @@ Every function takes a session already inside a transaction and never commits; e
 constant so the plan test reads the very text the code sends. A code is kept as its SHA-256 and found by
 that, the primary key of ``phone_connect_codes``.
 
-* ``OWNED_SQL``: the library a person owns, by its unique slug and the primary key of ``project_members``.
+* ``OWNED_SQL``: the library a person owns, by its unique slug and the owner index of ``project_members`` (``uq_project_members_owner``).
 * ``INSERT_SQL``: one new code.
 * ``LOCK_SQL``: the live code of a hash, row-locked, so two calls that present the same code cannot both
   win: the second waits, then finds ``used_at`` set and no live row (PostgreSQL 18, "The Locking Clause",
