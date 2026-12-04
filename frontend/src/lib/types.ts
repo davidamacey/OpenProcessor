@@ -50,6 +50,8 @@ export interface Crop extends ItemProvenanceFields {
   source_image_sha256?: string;
   /** The served thumbnail of the item, with its `c` cache key; the picture is this URL plus a `size`. */
   thumbnail_url?: string;
+  /** The served preview of the item (the box with its surroundings), with its `c` cache key; the picture is this URL plus a `pad`. */
+  preview_url?: string;
   bbox_norm: BBoxNorm;
   class_id: number | null;
   class_name: string | null;

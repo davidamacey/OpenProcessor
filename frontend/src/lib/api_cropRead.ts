@@ -2,7 +2,7 @@
  * Item reads: crop pages, one crop, its history and source-image context,
  * text search, and the thumbnail URL.
  */
-import { apiBase, apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
 import { sizedPictureUrl } from '$lib/api_images';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type {
@@ -252,15 +252,23 @@ function mapSearchPage(
 export type CropPreviewMode = 'tight' | 'context';
 
 /** The preview's cut, the same for the picture and for the box drawn over it. */
+const PREVIEW_PAD: Record<CropPreviewMode, number> = { tight: 0, context: 0.6 };
+
 function previewParams(mode: CropPreviewMode): string {
-  return mode === 'tight' ? 'pad=0' : 'pad=0.6';
+  return `pad=${PREVIEW_PAD[mode]}`;
 }
 
 /** The box alone (`tight`) or with its surroundings (`context`), enlarged by the server so a small
- *  box is legible (`GET /crops/{id}/preview`). The picture is plain: `getPreviewBox` says where
- *  the box sits in it. */
-export function getPreviewUrl(cropId: string, mode: CropPreviewMode): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/preview?${previewParams(mode)}`;
+ *  box is legible, from the item's served `preview_url` (it carries the `c` cache key). The picture
+ *  is plain: `getPreviewBox` says where the box sits in it. An item the wire served no preview for
+ *  has no picture (undefined). */
+export function getPreviewUrl(
+  previewUrl: string | undefined,
+  mode: CropPreviewMode,
+): string | undefined {
+  return previewUrl === undefined
+    ? undefined
+    : sizedPictureUrl(previewUrl, { pad: PREVIEW_PAD[mode] });
 }
 
 /** The item's box inside the preview of the same `mode`: `[x1, y1, x2, y2]`, each edge a share of

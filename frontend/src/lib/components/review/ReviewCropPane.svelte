@@ -225,7 +225,7 @@
       {#if !sourceMissing}
         <div class="relative h-full w-full" style={cropDisplayStyle}>
           <img
-            src={getPreviewUrl(current.id, previewMode)}
+            src={getPreviewUrl(current.preview_url, previewMode)}
             alt="crop"
             loading="lazy"
             decoding="async"

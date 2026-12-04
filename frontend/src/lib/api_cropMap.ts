@@ -97,6 +97,7 @@ export type RawCrop = ItemProvenanceFields & {
   // in scope + disagreement + the server's own confidence threshold.
   probe_actionable?: boolean | null;
   thumbnail_url?: string;
+  preview_url?: string;
   updated_at?: string;
   class_excluded?: boolean;
   excluded_reason?: string | null;
@@ -182,6 +183,7 @@ export const RAW_CROP_KEYS = [
   'probe_model_version',
   'probe_actionable',
   'thumbnail_url',
+  'preview_url',
   'updated_at',
   'class_excluded',
   'excluded_reason',
@@ -415,6 +417,7 @@ export function mapRawCrop(c: RawCrop): Crop {
     cluster: c.cluster ?? null,
     source: c.source ?? null,
     thumbnail_url: c.thumbnail_url,
+    preview_url: c.preview_url,
     item_text_lines: asItemTextLines(c.item_text_lines),
     embedding_states: c.embedding_states ?? {},
     ...mapCropImport(c),

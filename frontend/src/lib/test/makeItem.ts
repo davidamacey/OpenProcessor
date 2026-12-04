@@ -78,6 +78,7 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   probe_actionable: true,
   probe_model_version: 'probe-v1',
   thumbnail_url: '/thumb/crop-fixture-001.jpg',
+  preview_url: '/preview/crop-fixture-001.jpg',
   updated_at: '2026-03-04T05:06:07Z',
   class_excluded: true,
   excluded_reason: 'blurry',
