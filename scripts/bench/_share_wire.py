@@ -225,6 +225,10 @@ OPEN_LIMIT_PER_MINUTE: Final = 30  # INTERFACE 7.4: ``POST {V}/open`` per addres
 PASSWORD_WRONG_PER_ADDRESS: Final = 10  # per (link, address) in 15 minutes
 PASSWORD_WRONG_PER_LINK: Final = 100  # per link an hour
 COMMENT_MAX_CHARACTERS: Final = 2000
+COMMENT_REFUSED_CODE: Final = 'share_comment_refused'
+COMMENT_BIDI_CONTROLS: Final = frozenset(
+    chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
 CRAFTED_COMMENTS: Final = 30
 DIGEST_WINDOW_MINUTES: Final = 15
 GUEST_NAME_MAX: Final = 40
