@@ -77,6 +77,7 @@ def _record(crop: str, status: str | None, boxes: tuple[BoxRecord, ...] = ()) ->
         crop_id=_crop(crop),
         photo_key=1,
         image_id=_crop('frame'),
+        cache_key='aaaaaaaaaaaa',
         photo_source=None,
         class_name=None,
         state=state,

@@ -581,6 +581,13 @@ PICTURES_BY_ID_SQL = text(
 )
 
 
+CROP_CACHE_KEYS_SQL = text(
+    'SELECT i.crop_id, p.content_sha256, p.imohash FROM items i '
+    'JOIN photos p ON p.photo_key = i.photo_key '
+    'WHERE i.project_id = :project AND i.crop_id = ANY(:ids)'
+)
+
+
 async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, PictureRef]:
     """The wire id and cache key of the photos ``photo_keys`` (one statement, the primary key): what
     a cover or neighbour url is built from."""
@@ -606,6 +613,18 @@ async def pictures_by_image_id(
         to_wire(r.image_id): PictureRef(to_wire(r.image_id), cache_key(r.content_sha256, r.imohash))
         for r in result
     }
+
+
+async def crop_cache_keys(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> dict[str, str]:
+    """``{crop id: cache key of its photo's content}`` of the items among the wire ids (one statement,
+    ``uq_items_crop_id``, then the photos' primary key): what the url of a crop is built from."""
+    wanted = sorted({to_uuid(c) for c in crop_ids})
+    if not wanted:
+        return {}
+    result = await session.execute(CROP_CACHE_KEYS_SQL, {'project': project_id, 'ids': wanted})
+    return {to_wire(r.crop_id): cache_key(r.content_sha256, r.imohash) for r in result}
 
 
 @dataclass(frozen=True)

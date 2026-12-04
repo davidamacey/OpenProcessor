@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
+from src.db.repos import photo_reads
 from src.db.repos.identity_text_groups import (
     GroupRow,
     RepresentativeRow,
@@ -26,13 +27,13 @@ from src.schemas.curation.library_identity_text import (
     RepresentativeBox,
 )
 from src.services.curation.identity_text_mode import project_mode, text_admitted
+from src.services.curation.image_facts import region_thumbnail_url
 from src.services.curation.list_cursor import (
     CursorError,
     cursor_carry,
     decode_cursor,
     encode_cursor,
 )
-from src.services.curation.wire import box_thumbnail_url
 
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def _total(cursor: str | None) -> tuple[int, bool] | None:
     return int(carry['total']), bool(carry['capped'])
 
 
-def _group(row: GroupRow, rep: RepresentativeRow, prefix: str) -> IdentityTextGroup:
+def _group(row: GroupRow, rep: RepresentativeRow, prefix: str, key: str) -> IdentityTextGroup:
     crop_id = to_wire(rep.crop_id)
     return IdentityTextGroup(
         text=row.text_fold,
@@ -72,7 +73,7 @@ def _group(row: GroupRow, rep: RepresentativeRow, prefix: str) -> IdentityTextGr
             crop_id=crop_id,
             box_id=rep.box_id,
             bbox_norm=rep.bbox,
-            thumbnail_url=box_thumbnail_url(prefix, crop_id, rep.box_id),
+            thumbnail_url=region_thumbnail_url(prefix, crop_id, rep.box_id, key),
             same_text_as=f'{crop_id}:{rep.box_id}',
         ),
     )
@@ -95,6 +96,9 @@ async def list_groups(
         page = rows[:limit]
         reps = await representatives(session, project, [r.text_fold for r in page])
         total, capped = _total(cursor) or await group_total(session, project)
+        keys = await photo_reads.crop_cache_keys(
+            session, project, [to_wire(r.crop_id) for r in reps.values()]
+        )
     prefix = project_api_base()
     more = len(rows) > limit
     carry: dict[str, Any] = {'total': total, 'capped': capped}
@@ -103,5 +107,8 @@ async def list_groups(
         total=total,
         total_capped=capped,
         effective_mode=mode,
-        groups=[_group(r, reps[r.text_fold], prefix) for r in page],
+        groups=[
+            _group(r, reps[r.text_fold], prefix, keys[to_wire(reps[r.text_fold].crop_id)])
+            for r in page
+        ],
     )

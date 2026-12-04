@@ -26,6 +26,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
 from src.db.session import project_tx
 from src.domain.content_ref import ContentRef
+from src.domain.derived_keys import cache_key_of_hex
 from src.domain.storage_keys import STORE_ROOT, parse_key
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.accounts import locked_access
@@ -258,6 +259,7 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
         storage_key=source.storage_key,
         content=content,
         media_kind=source.media_kind,
+        cache_key=cache_key_of_hex(source.content_sha256, source.imohash),
         locked=source.locked,
     )
 

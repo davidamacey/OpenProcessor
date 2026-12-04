@@ -61,6 +61,11 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> _Repo:
     monkeypatch.setattr(svc, 'project_tx', tx)
     monkeypatch.setattr(svc, 'project_mode', raw)
     monkeypatch.setattr(svc, 'project_api_base', lambda: '/curation/projects/p')
+
+    async def crop_cache_keys(_s: Any, _p: Any, crop_ids: Any) -> dict[str, str]:
+        return dict.fromkeys(crop_ids, 'aaaaaaaaaaaa')
+
+    monkeypatch.setattr(svc.photo_reads, 'crop_cache_keys', crop_cache_keys)
     for name in ('group_rows', 'group_total', 'representatives'):
         monkeypatch.setattr(svc, name, getattr(fake, name))
     return fake
@@ -79,8 +84,8 @@ async def test_a_page_lists_the_folded_texts_in_order_with_their_representative(
     assert first.n_items == 2
     rep = first.representative
     assert rep.same_text_as == f'{rep.crop_id}:{rep.box_id}'
-    assert (
-        rep.thumbnail_url == f'/curation/projects/p/crops/{rep.crop_id}/region_thumbnail?box_id=b2'
+    assert rep.thumbnail_url == (
+        f'/curation/projects/p/crops/{rep.crop_id}/region_thumbnail?box_id=b2&c=aaaaaaaaaaaa'
     )
     assert page.next_cursor is not None
 

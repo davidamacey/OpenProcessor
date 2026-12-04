@@ -220,7 +220,7 @@ def record_of(doc: dict[str, Any], n: int) -> ItemRecord:
     )  # fmt: skip
     return ItemRecord(
         item_key=n, crop_id=crop, photo_key=n, image_id=uuid.UUID(hex=doc['image_id']),
-        photo_source=None, class_name=doc.get('class_name') or None,
+        cache_key='aaaaaaaaaaaa', photo_source=None, class_name=doc.get('class_name') or None,
         state=ItemStateRecord(**state), boxes=boxes,
     )  # fmt: skip
 

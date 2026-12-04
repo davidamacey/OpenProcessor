@@ -178,6 +178,11 @@ def _serve_cards(
     monkeypatch.setattr(reads, 'serving_partitions', serving)
     monkeypatch.setattr(reads, 'region_cards', region_cards)
     monkeypatch.setattr(reads, 'region_representatives', region_representatives)
+
+    async def crop_cache_keys(_s: Any, _p: Any, crop_ids: Any) -> dict[str, str]:
+        return dict.fromkeys(crop_ids, 'aaaaaaaaaaaa')
+
+    monkeypatch.setattr(region_fp_clusters.photo_reads, 'crop_cache_keys', crop_cache_keys)
     return asked
 
 
@@ -276,7 +281,7 @@ def test_cluster_cards_serve_representative_rows_with_their_box_ids(
     assert nine['representative_crop_ids'] == [to_wire(_crop(1)), to_wire(_crop(2))]
     assert nine['representative_box_ids'] == ['b1', 'b1']
     assert nine['representative_thumb_urls'][0].endswith(
-        f'/crops/{to_wire(_crop(1))}/region_thumbnail?box_id=b1'
+        f'/crops/{to_wire(_crop(1))}/region_thumbnail?box_id=b1&c=aaaaaaaaaaaa'
     )
     # A representative whose item no longer exists yields no row, never an error.
     (row,) = nine['representatives']

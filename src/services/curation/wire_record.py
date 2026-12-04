@@ -38,6 +38,7 @@ from src.services.curation.identity_text_mode import (
     active_profile_marks_identity_text,
     text_admitted,
 )
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.wire import (
     REGION_WIRE_KEYS,
     _api_prefix,
@@ -439,7 +440,9 @@ def serialize_record(
         'geometry_source': s.geometry_source,
         'geometry_locked': editor_locked,
         'lock_label': _lock_label(record, import_geometry=import_geometry),
-        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={crop_revision(s.bbox)}',
+        'thumbnail_url': crop_thumbnail_url(
+            prefix, crop_id, record.cache_key, crop_revision(s.bbox)
+        ),
         'item_text_lines': _record_lines(record),
         'audit_sample': True if s.audit_sample else None,
         'audit_outcome': s.audit_outcome,
@@ -455,7 +458,13 @@ def serialize_record(
         label = slot_label()
     item['region_boxes'] = [
         region_box_to_wire(
-            {'bbox_norm': list(s.bbox)}, box, crop_id=crop_id, prefix=prefix, ordinal=n, label=label
+            {'bbox_norm': list(s.bbox)},
+            box,
+            crop_id=crop_id,
+            prefix=prefix,
+            cache_key=record.cache_key,
+            ordinal=n,
+            label=label,
         )
         for n, box in enumerate(boxes, start=1)
     ]

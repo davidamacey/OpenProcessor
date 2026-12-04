@@ -54,6 +54,17 @@ def preview_url(prefix: str, image_id: str, key: str) -> str:
     return f'{prefix}/library/photos/{image_id}/preview?c={key}'
 
 
+def crop_thumbnail_url(prefix: str, crop_id: str, key: str, revision: int) -> str:
+    """``GET /crops/{id}/thumbnail`` of an item, with the digest of its box (``v``) and the cache key of
+    its photo's content (``c``)."""
+    return f'{prefix}/crops/{crop_id}/thumbnail?v={revision}&c={key}'
+
+
+def region_thumbnail_url(prefix: str, crop_id: str, box_id: str, key: str) -> str:
+    """``GET /crops/{id}/region_thumbnail`` of one region box, with the cache key of its photo's content."""
+    return f'{prefix}/crops/{crop_id}/region_thumbnail?box_id={box_id}&c={key}'
+
+
 def face_thumbnail_url(prefix: str, face_id: str, key: str) -> str:
     """``GET /library/faces/{id}/thumbnail`` of a face, with the cache key of its photo's content (the
     crop is cut from that photo)."""

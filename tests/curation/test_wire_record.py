@@ -52,7 +52,7 @@ def _record(**over: Any) -> ItemRecord:
     state = over.pop('state', None) or _state()
     base: dict[str, Any] = {
         'item_key': 5, 'crop_id': state.crop_id, 'photo_key': 100, 'image_id': uuid.UUID(int=9),
-        'photo_source': 'camera', 'class_name': 'car', 'state': state,
+        'cache_key': 'aaaaaaaaaaaa', 'photo_source': 'camera', 'class_name': 'car', 'state': state,
     }  # fmt: skip
     return ItemRecord(**(base | over))
 
@@ -73,7 +73,9 @@ def test_the_wire_serves_public_ids_and_no_server_path_or_key() -> None:
     text = json.dumps(wired)
     assert 'storage_key' not in text
     token = crop_revision([0.1, 0.2, 0.3, 0.4])
-    assert wired['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/thumbnail?v={token}'
+    assert wired['thumbnail_url'] == (
+        f'/p/crops/{wired["crop_id"]}/thumbnail?v={token}&c=aaaaaaaaaaaa'
+    )
 
 
 def test_the_class_comes_from_the_registry_name_and_the_state() -> None:
@@ -179,7 +181,9 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
         'paddleocr_rec_trt_uint8',
         '1',
     )
-    assert served['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/region_thumbnail?box_id=b1'
+    assert served['thumbnail_url'] == (
+        f'/p/crops/{wired["crop_id"]}/region_thumbnail?box_id=b1&c=aaaaaaaaaaaa'
+    )
     assert wired['capture'] == {
         **dict.fromkeys(wired['capture']),
         'taken_local': NOW.isoformat(),
