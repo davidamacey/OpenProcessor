@@ -37,6 +37,9 @@ class FakeLibrary(FakePhoneServer):
         self.has_people = True
         self.prune_sets_floor = True  # stands in for the operator's prune command
         self.erased: set[str] = set()
+        self.confirms: dict[
+            str, dict[str, str]
+        ] = {}  # op_id -> {image_id: face_id} of a live confirm
 
     def set_hidden(self, image_id: str, hidden: bool) -> None:
         if not hidden:
@@ -67,10 +70,19 @@ class FakeLibrary(FakePhoneServer):
             return httpx.Response(200, json={'photos': tiles, 'next_cursor': None})
         if re.fullmatch(r'/people/(.+)/faces/confirm', path):
             by_face = {f: i for i, f in self.free_faces.items()}
+            given: dict[str, str] = {}
             for face in body['face_ids']:
                 self.person_photos.add(by_face[face])
+                given[by_face[face]] = face
                 self.free_faces.pop(by_face[face])
-            return httpx.Response(200, json={'n_faces': len(body['face_ids'])})
+            op_id = f'op-confirm-{len(self.confirms)}'
+            self.confirms[op_id] = given
+            return httpx.Response(200, json={'n_faces': len(body['face_ids']), 'op_id': op_id})
+        if (m := re.fullmatch(r'/operations/(op-confirm-\d+)/undo', path)) and method == 'POST':
+            for image_id, face in self.confirms.pop(m.group(1)).items():
+                self.person_photos.discard(image_id)
+                self.free_faces[image_id] = face
+            return httpx.Response(200, json={'n_faces': 1})
         return None
 
     def photos_route(self, path: str, method: str, body: dict[str, Any]) -> httpx.Response | None:

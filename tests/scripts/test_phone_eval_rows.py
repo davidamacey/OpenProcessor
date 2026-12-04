@@ -213,6 +213,16 @@ def test_the_exclusion_row_passes_when_every_covered_photo_is_withheld_and_comes
     assert next(v for v in verdicts if v['bar'] == 'exclusion_stayed_out')['n'] == 20
 
 
+def test_the_exclusion_row_leaves_the_librarys_people_as_it_found_them(tmp_path: Path) -> None:
+    """The row confirms free faces into the biggest person to cover more photos; left there they put strangers into a
+    real person (finding P15-8: 5 crowd faces of ``person_hide`` photos sat in the ``person_block`` person)."""
+    server = library()
+    people_before, free_before = set(server.person_photos), dict(server.free_faces)
+    sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion'))
+    assert server.person_photos == people_before
+    assert server.free_faces == free_before
+
+
 def test_a_phone_media_route_that_serves_bytes_for_a_withheld_photo_fails_the_row(
     tmp_path: Path,
 ) -> None:
