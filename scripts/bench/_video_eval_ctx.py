@@ -134,14 +134,16 @@ class Ctx:
 
 
 def library_tiles(api: Api) -> list[dict[str, Any]]:
-    """Every tile of the library, bucket by bucket (the timeline's own paging)."""
-    buckets = api.get(ROUTE_BUCKETS)
+    """Every tile of the library, bucket by bucket (the timeline's own paging), with ``collapse_stacks=false``:
+    the timeline shows a stack of near-copies once, and set V holds each motion photo and Live still twice (it
+    is a copy of a Commons still that is a photo of its own), so the default list hides about a third of them."""
+    buckets = api.get(ROUTE_BUCKETS, collapse_stacks='false')
     keys = [b['key'] for b in buckets['buckets']]
     if buckets.get('undated_count'):
         keys.append('undated')
     tiles: list[dict[str, Any]] = []
     for key in keys:
-        tiles.extend(paged(api, ROUTE_TIMELINE, 'photos', bucket=key))
+        tiles.extend(paged(api, ROUTE_TIMELINE, 'photos', bucket=key, collapse_stacks='false'))
     return tiles
 
 

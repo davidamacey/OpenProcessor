@@ -1326,3 +1326,11 @@ def test_a_container_the_product_does_not_accept_is_no_library_clip(tmp_path: Pa
     rows = ve_rows_intake.row_ingest(fx.make_ctx(api, set_v, tmp_path))
     failed = next(r for r in rows if r['bar'] == ve_bars.INGEST_FAILED_FILES.name)
     assert (failed['verdict'], failed['value'], failed['n']) == ('pass', 0, 1)
+
+
+def test_the_kit_lists_every_photo_of_a_stack_not_one_per_stack() -> None:
+    api = fx.FakeApi(fx.library([fx.tile('i1')], {'i1': 'a.mp4'}))
+    ve_ctx.library_tiles(api)
+    asked = [(path, params) for _verb, path, params in api.calls]
+    assert asked[0] == ('/library/timeline/buckets', {'collapse_stacks': 'false'})
+    assert asked[1][1]['collapse_stacks'] == 'false'
