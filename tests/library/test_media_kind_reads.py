@@ -757,6 +757,7 @@ _put(
     'H2_OPEN_SQL',
     'H2B_CLOSED_SQL',
     'H4_UPLOADED_SQL',
+    'H3_UPSERT_IF_CURRENT_SQL',
 )
 _put(
     _repo('automation_runs'),

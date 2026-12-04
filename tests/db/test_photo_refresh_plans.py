@@ -15,8 +15,10 @@ section and read no table of a library by a sequential scan:
 * ``forget_gaps``: ``pk_vector_gaps``;
 * ``faces_of_photos``: ``ix_faces_photo_key``; ``delete_faces``: ``pk_faces``; ``held_item_counts``: ``ix_items_photo``.
 
-The statements that lane H adds (the conditional health writes, the repair group page) append their plans to this
-file with their functions.
+* the two conditional health writes (``upsert_findings_if_current``, ``mark_checked_if_current``): the photo's primary
+  key, one probe per photo of the batch.
+
+The statement lane H adds for the repair (the group page) appends its plan to this file with its function.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from _research_seed import make_model_version, make_project, make_space
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.library_files import stored_at_keys_statement
+from src.db.repos.library_health import H1_MARK_CHECKED_IF_CURRENT_SQL, H3_UPSERT_IF_CURRENT_SQL
 from src.db.repos.photo_refresh import (
     CLEAR_CANDIDATES_SQL,
     CLEAR_DETECTIONS_SQL,
@@ -311,3 +314,33 @@ def test_the_items_a_run_did_not_find_are_counted_through_the_photo_index(planne
     plan = _plan(conn, project, HELD_ITEMS_SQL, {'keys': KEYS, 'found': [1, 2, 3]})
 
     _assert_indexed(plan, 'ix_items_photo')
+
+
+def test_the_conditional_check_stamp_probes_the_photo_primary_key_once_per_photo(planner) -> None:
+    conn, project, _source = planner
+    params = {'project': project, 'keys': KEYS, 'hashes': [b'\x01' * 32, None, b'\x03' * 32]}
+
+    plan = _plan(conn, project, H1_MARK_CHECKED_IF_CURRENT_SQL, params)
+
+    _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
+
+
+def test_the_conditional_finding_write_locks_the_photos_by_primary_key_before_it_inserts(
+    planner,
+) -> None:
+    conn, project, _source = planner
+    params = {
+        'project': project,
+        'job': None,
+        'exp_keys': KEYS,
+        'exp_hashes': [b'\x01' * 32, None, b'\x03' * 32],
+        'kinds': ['checksum_mismatch'] * 3,
+        'photo_keys': KEYS,
+        'paths': [f'source/lib/{k}.jpg' for k in KEYS],
+        'details': ['{}'] * 3,
+    }
+
+    plan = _plan(conn, project, H3_UPSERT_IF_CURRENT_SQL, params)
+
+    _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
+    assert 'LockRows' in plan, plan

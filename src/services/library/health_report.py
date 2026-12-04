@@ -42,7 +42,12 @@ from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_health as repo
 from src.db.repos.library_report import newest_result
-from src.db.repos.photos import keys_still_held, photo_keys_by_image_id
+from src.db.repos.photos import (
+    keys_still_held,
+    photo_keys_by_image_id,
+    photo_names,
+    photos_by_sha256,
+)
 from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
 from src.domain import health_words
@@ -334,6 +339,39 @@ async def _unmounted_prefixes(ctx: JobContext, project: uuid.UUID) -> list[str]:
     return [p for p in prefixes if p is not None]
 
 
+async def _changed_findings(
+    ctx: JobContext, project: uuid.UUID, changed: Sequence[tuple[repo.CheckPhoto, str]]
+) -> list[repo.NewFinding]:
+    """A ``checksum_mismatch`` finding for each photo whose file now hashes to ``found``. When another photo of the
+    library holds exactly those bytes the file was overwritten with that photo's picture (a conflict: nothing is
+    merged or trashed, a person decides), and the finding names that photo."""
+    if not changed:
+        return []
+    found_hash = {photo.photo_key: bytes.fromhex(found) for photo, found in changed}
+    async with ctx.session() as session:
+        holders = await photos_by_sha256(session, project, found_hash.values())
+        elsewhere = {
+            key: holders[sha][0]
+            for key, sha in found_hash.items()
+            if sha in holders and holders[sha][0] != key
+        }
+        names = await photo_names(session, project, elsewhere.values())
+    out: list[repo.NewFinding] = []
+    for photo, found in changed:
+        detail: dict[str, Any] = {
+            health_words.DETAIL_NAME: health_words.file_name(
+                photo.source_identifier or photo.storage_key
+            ),
+            health_words.DETAIL_EXPECTED: health_words.short_hash(photo.content_sha256),
+            health_words.DETAIL_FOUND: health_words.short_hash(found),
+        }
+        if (other := elsewhere.get(photo.photo_key)) is not None and other in names:
+            identifier, storage_key = names[other]
+            detail[health_words.DETAIL_SAME_AS] = health_words.file_name(identifier or storage_key)
+        out.append(repo.NewFinding('checksum_mismatch', photo.storage_key, photo.photo_key, detail))
+    return out
+
+
 async def _check_content(
     ctx: JobContext,
     client: PhotoPathClient,
@@ -362,8 +400,9 @@ async def _check_content(
             return
         answers = await client.fingerprint([p.storage_key for p in batch])
         findings: list[repo.NewFinding] = []
+        changed: list[tuple[repo.CheckPhoto, str]] = []
         sound: list[int] = []
-        done: list[int] = []
+        done: dict[int, bytes | None] = {}
         for photo, answer in zip(batch, answers, strict=True):
             if isinstance(answer, PhotoPathError):
                 if answer.kind != NOT_FOUND:
@@ -375,26 +414,19 @@ async def _check_content(
                 )
                 tally.missing += 1
             elif photo.content_sha256 is not None and answer.sha256 != photo.content_sha256.hex():
-                detail = {
-                    health_words.DETAIL_NAME: health_words.file_name(
-                        photo.source_identifier or photo.storage_key
-                    ),
-                    health_words.DETAIL_EXPECTED: health_words.short_hash(photo.content_sha256),
-                    health_words.DETAIL_FOUND: health_words.short_hash(answer.sha256),
-                }
-                findings.append(
-                    repo.NewFinding('checksum_mismatch', photo.storage_key, photo.photo_key, detail)
-                )
+                changed.append((photo, answer.sha256))
                 tally.changed += 1
             else:
                 sound.append(photo.photo_key)
-            done.append(photo.photo_key)
-        await _upsert_all(ctx, project, findings)
+            done[photo.photo_key] = photo.content_sha256
+        findings += await _changed_findings(ctx, project, changed)
+        async with ctx.session() as session:
+            await repo.upsert_findings_if_current(session, project, ctx.job_id, findings, done)
         async with ctx.session() as session:
             await repo.resolve_for_photos(
                 session, project, ['missing_original', 'checksum_mismatch'], sound
             )
-            await repo.mark_checked(session, project, done)
+            await repo.mark_checked_if_current(session, project, done)
         tally.checked += len(done)
         await ctx.progress(tally.checked, want, 'checksums', {'checked': tally.checked})
 

@@ -34,6 +34,7 @@ DETAIL_WHERE: Final = 'where'
 DETAIL_EXPECTED: Final = 'expected'
 DETAIL_FOUND: Final = 'found'
 DETAIL_AREA: Final = 'area'
+DETAIL_SAME_AS: Final = 'same_as'
 FOLDER: Final = 'folder'
 STORE: Final = 'store'
 SHORT_HASH: Final = 12
@@ -63,6 +64,11 @@ def sentence_of(kind: str, path: str | None, detail: Mapping[str, Any]) -> str:
         place = 'the library store' if detail.get(DETAIL_WHERE) == STORE else 'your folder'
         return f'The original of {name} is not in {place} any more.'
     if kind == 'checksum_mismatch':
+        if other := detail.get(DETAIL_SAME_AS):
+            return (
+                f'The file {name} now holds the same picture as {other}, which is already in your '
+                'library, so it was not imported again. Nothing was merged or deleted.'
+            )
         return f'The file {name} changed since it was added.'
     if kind == 'orphan_derived':
         area = str(detail.get(DETAIL_AREA) or 'generated files')
