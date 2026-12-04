@@ -20,6 +20,7 @@
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { backClick } from '$lib/navigation/historyBack';
   import { createPager } from '$lib/pager.svelte';
   import { untrack } from 'svelte';
 
@@ -83,6 +84,7 @@
         <a
           class="btn"
           href={resolve(libraryHref('/library/things') as '/')}
+          onclick={backClick}
           data-testid="all-things"
         >
           All things

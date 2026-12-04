@@ -37,6 +37,7 @@
   import { formatDay } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { backClick } from '$lib/navigation/historyBack';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -140,7 +141,11 @@
   {:else if status === 'failed' || !rule}
     <PageHeader title="Exclusion rule" />
     <ErrorState title="This rule did not load" {error} onretry={() => void load()} />
-    <a class="btn mt-3" href={resolve(libraryHref('/library/exclusions') as '/')}>
+    <a
+      class="btn mt-3"
+      href={resolve(libraryHref('/library/exclusions') as '/')}
+      onclick={backClick}
+    >
       All rules
     </a>
   {:else}
