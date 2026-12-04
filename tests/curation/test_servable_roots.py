@@ -106,7 +106,7 @@ def test_a_photo_is_found_by_its_key_through_the_store(
             storage_key=key,
             content_sha256=None,
             size_bytes=1,
-            imohash=None,
+            imohash='ab' * 16,
             media_kind='photo',
             locked=False,
         )

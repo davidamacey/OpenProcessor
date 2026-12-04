@@ -394,6 +394,12 @@ _put(
     'TO_REFRESH_SQL',
 )
 _put(
+    _repo('photo_refresh'),
+    'video_aware',
+    'L-VI1a: a refresh re-reads by primary key the photos it resolved and locked; the path rule refused videos before',
+    'reread_statement',
+)
+_put(
     _repo('library_files'),
     'video_aware',
     'L-VI1a: the scan registers videos through the photo writer and reads the stored files by key',
