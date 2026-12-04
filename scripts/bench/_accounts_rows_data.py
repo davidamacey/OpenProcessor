@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
@@ -32,6 +33,7 @@ TICK_POLL_SECONDS = 5.0
 IMAGE_SUFFIXES = ('.jpg', '.jpeg', '.png')
 PARALLEL_UPLOADS = 20
 MARGIN_FILES = 2
+PLACEHOLDER = re.compile(r'\{([^}]+)\}')
 
 
 def _sql_one(ctx: Ctx, template: str, **params: str | int) -> str:
@@ -208,9 +210,9 @@ def _erase_lowers(client: Client, slug: str) -> bool:
     lib = wire.LIBRARY.format(project=slug)
     items = (
         client.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 1}).json() or {}
-    ).get('items', [])
+    ).get('photos', [])
     before = _usage(client)
-    selection = {'selection': {'image_ids': [items[0]['id']]}} if items else {}
+    selection = {'selection': {'image_ids': [items[0]['image_id']]}} if items else {}
     client.send('POST', f'{lib}/photos/trash', json=selection)
     client.send('POST', f'{lib}/trash/empty', json={'confirm_count': 1})
     after = _usage(client)
@@ -230,7 +232,7 @@ def _surface_texts(ctx: Ctx, a: Client, locked: list[str]) -> dict[str, str]:
     texts: dict[str, list[str]] = {name: [] for name in judge.LOCKED_SURFACES}
     for spec in ctx.specs:
         for method, template in contract.photo_list_ops(spec):
-            if 'locked' not in template:
+            if 'locked' not in template and set(PLACEHOLDER.findall(template)) <= {'project'}:
                 texts['photo_lists'].append(
                     a.send(method, template.format(project=slug), params={'limit': 200}).text
                 )
@@ -264,14 +266,14 @@ def row_locked(ctx: Ctx) -> dict[str, Any]:
     a.send('PUT', wire.ACCOUNT_PIN, json={'pin': pin})
     a.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
     page = a.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 200}).json() or {}
-    tiles = {str(t['id']): t for t in page.get('items', [])[: judge.LOCKED_PHOTOS]}
+    tiles = {str(t['image_id']): t for t in page.get('photos', [])[: judge.LOCKED_PHOTOS]}
     ids = list(tiles)
     lib = wire.LIBRARY.format(project=slug)
     a.send(
         'POST', f'{lib}/locked/move_in', json={'image_ids': ids, 'selection': {'image_ids': ids}}
     )
     leaks = judge.locked_ids_in(_surface_texts(ctx, a, ids), ids)
-    listed = (a.send('GET', wire.LOCKED_PHOTOS.format(project=slug)).json() or {}).get('items', [])
+    listed = (a.send('GET', wire.LOCKED_PHOTOS.format(project=slug)).json() or {}).get('photos', [])
     a.send('POST', wire.ACCOUNT_LOCK)
     file_status = _file_status(ctx, a, ids[0])
     after_lock = a.send('GET', wire.LOCKED_PHOTOS.format(project=slug))
@@ -284,12 +286,16 @@ def row_locked(ctx: Ctx) -> dict[str, Any]:
     a.send('POST', f'{lib}/locked/move_out', json={'selection': {'image_ids': ids}})
     back = (
         a.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 200}).json() or {}
-    ).get('items', [])
-    intact = all(_stable(tiles[str(t['id'])]) == _stable(t) for t in back if str(t['id']) in tiles)
+    ).get('photos', [])
+    intact = all(
+        _stable(tiles[str(t['image_id'])]) == _stable(t)
+        for t in back
+        if str(t['image_id']) in tiles
+    )
     o = {
         'leaks': leaks, 'locked_count': len(ids), 'unlocked_count': len(listed),
         'after_lock': (after_lock.status, after_lock.error), 'after_expiry': (expired.status, expired.error),
-        'file_status': file_status, 'moved_out_intact': intact and len([t for t in back if str(t['id']) in tiles]) == len(ids),
+        'file_status': file_status, 'moved_out_intact': intact and len([t for t in back if str(t['image_id']) in tiles]) == len(ids),
         'expiry_by': f'a real wait of {ctx.options.expiry_wait_s:.0f} s (no test clock route)',
     }  # fmt: skip
     return judge.judge_locked(o)
@@ -306,6 +312,7 @@ def _file_status(ctx: Ctx, locked_session: Client, image_id: str) -> int | None:
             method == 'GET'
             and '{image_id}' in template
             and ('original' in template or 'thumb' in template)
+            and set(PLACEHOLDER.findall(template)) <= {'project', 'image_id'}
         ):
             path = template.format(project=ctx.slugs['a_lib'], image_id=image_id)
             return locked_session.send('GET', path).status

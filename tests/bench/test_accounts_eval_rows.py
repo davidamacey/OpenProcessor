@@ -860,3 +860,185 @@ def test_a_row_needing_a_flag_it_lacks_fails_naming_the_flag() -> None:
     )
     with pytest.raises(RuntimeError, match='--backup-cmd'):
         row_restore(ctx)
+
+
+# --- the wire as merged (lane c-ekkits) ------------------------------------------------------------------------
+
+
+def test_a_public_id_is_the_user_id_or_the_key_id_at_any_of_two_levels() -> None:
+    assert access._first_id({'user': {'user_id': 'u-1'}, 'setup_link': 'x'}) == 'u-1'
+    assert access._first_id({'key': {'key_id': 'k-1'}, 'secret': 's'}) == 'k-1'
+    with pytest.raises(RuntimeError):
+        access._first_id({'key': {'name': 'x'}})
+
+
+def test_a_key_call_carries_the_bearer_and_never_the_cookie() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, headers={'set-cookie': f'{wire.COOKIE}=tok; Path=/'}, json={})
+
+    client = front(handler)
+    client.send('GET', '/a')
+    client.send('GET', '/b', key='op_key')
+    client.send('GET', '/c')
+    assert 'cookie' not in seen[0].headers
+    assert 'cookie' not in seen[1].headers
+    assert seen[1].headers['authorization'] == 'Bearer op_key'
+    assert wire.COOKIE in seen[2].headers['cookie']
+    assert 'authorization' not in seen[2].headers
+
+
+def make_ctx(tmp_path: Path, handler: Any, **options: Any) -> Any:
+    from scripts.bench._accounts_ctx import Ctx, Options
+
+    ctx = Ctx(
+        Stack('op-ch13-gate', tmp_path, tmp_path),
+        tmp_path,
+        Options(tmp_path, 'https://app.test', 'https://app.test', **options),
+        [],
+        [],
+    )
+    ctx.new_client = lambda: front(handler)  # type: ignore[method-assign]
+    return ctx
+
+
+def test_an_owner_who_is_set_up_signs_in_and_the_setup_link_is_not_used(tmp_path: Path) -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == wire.STATUS:
+            return httpx.Response(200, json={'setup_required': False})
+        if request.url.path == wire.SESSION:
+            return httpx.Response(200, json={'user': {'user_id': 'u-owner'}})
+        return httpx.Response(200, json={})
+
+    pw = tmp_path / 'pw'
+    pw.write_text('owner-secret\n')
+    ctx = make_ctx(tmp_path, handler, owner_email='o@x.test', owner_password_file=pw)
+    owner = access.setup_owner(ctx)
+    assert (owner.email, owner.password, owner.user_id) == ('o@x.test', 'owner-secret', 'u-owner')
+    assert wire.LOGIN in paths
+    assert not any('/setup/' in p for p in paths)
+
+
+def test_an_owner_who_is_set_up_without_credentials_is_refused_by_name(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'setup_required': False})
+
+    with pytest.raises(RuntimeError, match='--owner-email'):
+        access.setup_owner(make_ctx(tmp_path, handler))
+
+
+def test_a_pending_owner_redeems_the_setup_link(tmp_path: Path) -> None:
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == wire.STATUS:
+            return httpx.Response(200, json={'setup_required': True})
+        if request.url.path == wire.SESSION:
+            return httpx.Response(200, json={'user': {'user_id': 'u-new'}})
+        return httpx.Response(200, json={})
+
+    ctx = make_ctx(tmp_path, handler, setup_link='https://app.test/setup/TOKEN_9')
+    assert access.setup_owner(ctx).user_id == 'u-new'
+    assert wire.SETUP_PASSWORD.format(token='TOKEN_9') in paths
+
+
+def test_the_library_wire_id_comes_from_the_key_page_by_display_name() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == wire.PROJECTS:
+            return httpx.Response(
+                200, json={'projects': [{'slug': 'ek13-a', 'display_name': 'EK13 A'}]}
+            )
+        return httpx.Response(
+            200, json={'library_options': [{'label': 'EK13 A', 'value': 'lib-uuid'}]}
+        )
+
+    assert access.library_wire_id(front(handler), 'ek13-a') == 'lib-uuid'
+
+
+# --- the key row searches a stream, never a whole dump in memory --------------------------------------------
+
+
+def test_a_secret_split_across_two_chunks_is_found_once() -> None:
+    from scripts.bench._accounts_stack import count_in_chunks
+
+    chunks = [b'xx op_SECRET', b'_tail yy op_SEC', b'RET_tail zz', b'nothing']
+    assert count_in_chunks(iter(chunks), ['op_SECRET_tail']) == 2
+    assert (
+        count_in_chunks(iter([b'aaa', b'aaa']), ['aa']) == 3
+    )  # overlapping tail is not counted twice
+    assert count_in_chunks(iter([b'abc']), []) == 0
+
+
+def test_the_dump_is_streamed_through_the_streamer_and_bounded_by_its_timeout(
+    tmp_path: Path,
+) -> None:
+    seen: list[Any] = []
+
+    def streamer(argv: Any, timeout: float) -> Any:
+        seen.append((list(argv), timeout))
+        yield b'COPY api_keys ... hash $argon2id$ '
+        yield b' leaked-pass'
+        yield b'word '
+
+    stack = Stack('op-ch13-gate', tmp_path, tmp_path, streamer=streamer)
+    assert stack.dump_hits(['leaked-password', 'absent']) == 1
+    argv, timeout = seen[0]
+    assert argv[:4] == ['docker', 'compose', '-p', 'op-ch13-gate']
+    assert 'pg_dump' in argv
+    assert timeout > 0
+
+
+def test_the_keys_row_holds_no_dump_in_memory() -> None:
+    import inspect
+
+    from scripts.bench import _accounts_rows_creds as creds
+
+    source = inspect.getsource(creds.row_keys)
+    assert 'pg_dump' not in source
+    assert '.stdout' not in source
+
+
+# --- the csrf row explains its verdict ---------------------------------------------------------------------------
+
+
+def test_csrf_prints_the_status_of_every_case() -> None:
+    cases = [
+        {'name': 'a', 'expect': 'refused', 'status': 403, 'error': wire.CSRF, 'set_cookie': False,
+         'acao': None, 'changed': False},
+        {'name': 'b', 'expect': 'refused', 'status': 405, 'error': None, 'set_cookie': False,
+         'acao': None, 'changed': False},
+    ]  # fmt: skip
+    out = judge.judge_csrf(cases)
+    assert out['verdict'] == 'fail'
+    assert [(c['name'], c['status'], c['error']) for c in out['measured']['statuses']] == [
+        ('a', 403, wire.CSRF),
+        ('b', 405, None),
+    ]
+
+
+# --- the locked row reads the file route that needs only a project and an image -----------------------------------
+
+
+def test_the_file_route_is_the_one_with_only_project_and_image_placeholders(tmp_path: Path) -> None:
+    from scripts.bench._accounts_rows_data import _file_status
+
+    paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(200)
+
+    ctx = make_ctx(tmp_path, handler)
+    ctx.slugs['a_lib'] = 'lib-a'
+    ctx.ops = [
+        ('GET', '/curation/projects/{project}/library/albums/{album_id}/thumb/{image_id}'),
+        ('GET', '/curation/projects/{project}/library/photos/{image_id}/original'),
+    ]
+    assert _file_status(ctx, front(handler), 'img-1') == 200
+    assert paths == ['/curation/projects/lib-a/library/photos/img-1/original']
