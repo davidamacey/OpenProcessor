@@ -341,10 +341,21 @@ class _Cells:
     left: float
     top: float
 
-    def picture(self, index: int) -> Box:
-        row, col = divmod(index, self.columns)
-        x = self.left + col * (self.cell_w + self.gap)
-        y = self.top + row * (self.picture_h + self.text_h + self.gap)
+    def picture(self, index: int, size: int) -> Box:
+        """The picture area of the ``index``-th photo of a page that holds ``size`` photos: a page that is
+        not full fills as few rows as hold it, with the photos shared evenly among them (no row of one
+        beside full rows), every row centred across the page and the rows centred down its grid."""
+        used = math.ceil(size / self.columns)
+        base, extra = divmod(size, used)
+        counts = [base + 1] * extra + [base] * (used - extra)
+        row, first = 0, 0
+        while index >= first + counts[row]:
+            first += counts[row]
+            row += 1
+        step_x = self.cell_w + self.gap
+        step_y = self.picture_h + self.text_h + self.gap
+        x = self.left + (self.columns - counts[row]) * step_x / 2 + (index - first) * step_x
+        y = self.top + (self.rows - used) * step_y / 2 + row * step_y
         return (x, y, x + self.cell_w, y + self.picture_h)
 
 
@@ -414,7 +425,7 @@ def layout_contact_sheet(
         builder.add_text(0, title)
         builder.add_text(1, page_number_words(number, total))
         for local, index in enumerate(range(first, first + size)):
-            _add_cell(builder, cells, local, photos[index], index, file_names, dates)
+            _add_cell(builder, cells, (local, size), photos[index], index, file_names, dates)
         first += size
         pages.append(builder.page())
     return PagesLayout(tuple(pages), ())
@@ -423,13 +434,14 @@ def layout_contact_sheet(
 def _add_cell(
     builder: PageBuilder,
     cells: _Cells,
-    local: int,
+    place: tuple[int, int],
     photo: BookPhoto,
     index: int,
     file_names: Sequence[str | None] | None,
     dates: Sequence[dt.date | None] | None,
 ) -> None:
-    box = round_box(cells.picture(local))
+    local, size = place
+    box = round_box(cells.picture(local, size))
     ppi, level, asked = resolution_of(photo, Placed(box, FULL_FRAME, 'whole', 0.0))
     builder.slots.append(
         Slot(

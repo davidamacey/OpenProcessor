@@ -1154,3 +1154,12 @@ def test_a_source_with_just_enough_photos_for_the_profile_is_queued(made: Made) 
     made.memory_photos = 1  # a collage has no page minimum
     _create(_body(kind='collage', options=KIND_OPTIONS['collage']))
     assert len(made.started) == 2
+
+
+def test_a_book_photo_carries_its_town_for_the_chapter_page() -> None:
+    said = PrintWords(
+        'T', None, '', (), {}, {1: PhotoWords('Alfama', 'June 14, 2019'), 2: PhotoWords(None, 'x')}
+    )
+    assert layout_job.book_photo(_pick(1, caption='The beach'), said, False).place == 'Alfama'
+    assert layout_job.book_photo(_pick(2), said, False).place is None
+    assert layout_job.book_photo(_pick(3), said, False).place is None

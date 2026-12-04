@@ -57,6 +57,10 @@ class Photo:
     """Passes ``Eligibility.where_added``."""
     vector: np.ndarray | None = None
     favourite: bool = False
+    sharpness: float | None = None
+    """The stored sharpness; ``None``: never measured."""
+    watermarked: bool = False
+    """A stored text line names a stock agency."""
 
 
 @dataclass
@@ -102,7 +106,23 @@ def world(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wo
 
     async def photo_facts(_s: Any, _p: Any, keys: Sequence[int]) -> list[Any]:
         w.hit('photo_facts')
-        return [SimpleNamespace(photo_key=k, taken_local=w.photos[k].taken) for k in keys]
+        return [
+            SimpleNamespace(
+                photo_key=k,
+                taken_local=w.photos[k].taken,
+                sharpness=w.photos[k].sharpness,
+                exposure=None,
+            )
+            for k in keys
+        ]
+
+    async def blur_limit(*_a: Any) -> float:
+        return 100.0
+
+    async def watermarked_among(_s: Any, _p: Any, keys: Sequence[int], pattern: str) -> set[int]:
+        w.hit('watermarked_among')
+        w.asked['watermark_pattern'] = pattern
+        return {k for k in keys if k in w.photos and w.photos[k].watermarked}
 
     async def load_profile(*_a: Any) -> MemoriesProfileBody:
         return MemoriesProfileBody()
@@ -157,6 +177,8 @@ def world(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wo
     patch(picks, 'project_tx', tx)
     patch(picks.reads, 'eligible_among', eligible_among)
     patch(picks.reads, 'photo_facts', photo_facts)
+    patch(picks.culling_profile, 'blur_limit', blur_limit)
+    patch(picks.print_source_reads, 'watermarked_among', watermarked_among)
     patch(picks, 'load_profile', load_profile)
     patch(picks, 'shots_of', shots_of)
     patch(picks, 'photo_keys_by_image_id', keys_by_image_id)
@@ -260,6 +282,41 @@ def test_the_choice_for_a_print_leans_to_the_sharper_of_near_equal_photos() -> N
     sharp = Shot(2, START + dt.timedelta(hours=5), 0.58, sharpness=0.9)
     chosen = picks._choose(Pool((grainy, sharp), {}), 1, MemoriesProfileBody())
     assert [p.shot.photo_key for p in chosen.picks] == [2]
+
+
+def test_a_photo_carrying_a_stock_agency_mark_is_not_in_a_book_of_a_memory(
+    world: World, served: dict[str, Any]
+) -> None:
+    served['memory'] = _memory(world, {0: [1, 2, 3], 1: [4, 5]}, cover=2, caption={})
+    world.photos[2].watermarked = True
+    got = _picks(PrintSource(memory_id='m-1'))
+    assert [p.photo_key for p in got] == [1, 3, 4, 5]
+    assert sum(p.cover for p in got) == 1  # the cover was the marked photo: the first stands in
+    assert 'shutterstock' in world.asked['watermark_pattern']
+    assert world.calls['watermarked_among'] == 1
+
+
+@pytest.mark.parametrize(('kind', 'kept'), [('book', False), ('calendar', False), ('prints', True)])
+def test_the_machines_choice_leaves_out_a_marked_photo_and_a_persons_own_choice_keeps_it(
+    world: World, kind: str, kept: bool
+) -> None:
+    source = _album(world, 12)
+    world.photos[4].watermarked = True
+    got = _picks(source, kind, 100)
+    assert (4 in [p.photo_key for p in got]) is kept
+    assert len(got) == (12 if kept else 11)
+
+
+def test_a_pick_carries_the_photos_sharpness_quality_and_neutral_when_never_measured(
+    world: World,
+) -> None:
+    source = _album(world, 3)
+    world.photos[1].sharpness = 0.0
+    world.photos[2].sharpness = 1000.0
+    by_key = {p.photo_key: p for p in _picks(source, 'book', 100)}
+    assert by_key[1].sharpness == 0.0
+    assert by_key[2].sharpness == 1.0
+    assert by_key[3].sharpness == 0.5
 
 
 # --- an album -----------------------------------------------------------------------------------

@@ -311,9 +311,7 @@ def test_a_contact_sheet_shows_every_photo_once_in_order_and_pages_by_ceil(
     assert len(out.pages) == math.ceil(n / (columns * rows))
     keys = [s.photo_key for p in out.pages for s in p.slots]
     assert keys == [p.photo_key for p in photos]
-    assert {len({round(s.box_mm[0], 2) for s in p.slots}) for p in out.pages} <= set(
-        range(1, columns + 1)
-    )
+    assert all(1 <= count <= columns for p in out.pages for count in _row_counts(p))
     assert first.role == 'sheet'
     assert {p.template_id for p in out.pages} == {'sheet_page'}
 
@@ -333,6 +331,49 @@ def test_the_last_two_sheets_share_the_photos_so_the_last_is_never_mostly_empty(
     assert abs(counts[-1] - counts[-2]) <= 1
     assert counts[-1] >= per_page / 2
     assert [s.photo_key for p in out.pages for s in p.slots] == [p.photo_key for p in photos]
+
+
+def _row_counts(page: Page) -> list[int]:
+    ys = sorted({round(s.box_mm[1], 2) for s in page.slots})
+    return [sum(1 for s in page.slots if round(s.box_mm[1], 2) == y) for y in ys]
+
+
+@pytest.mark.parametrize('columns', [3, 4, 5, 6, 8])
+@pytest.mark.parametrize('extra', [1, 2, 3, 5, 7, 11])
+def test_a_page_that_is_not_full_has_even_rows_and_never_a_lone_last_row(
+    columns: int, extra: int
+) -> None:
+    _p, _n, _d, full = _sheet(1000, columns)
+    per_page = len(full.pages[0].slots)
+    _photos, _names, _dates, out = _sheet(2 * per_page + extra, columns)
+    for page in out.pages:
+        counts = _row_counts(page)
+        assert max(counts) - min(counts) <= 1, counts
+        assert len(counts) == math.ceil(len(page.slots) / columns), counts
+        if len(page.slots) > columns:
+            assert counts[-1] > 1, counts
+
+
+@pytest.mark.parametrize('columns', [4, 6])
+def test_a_page_that_is_not_full_is_centred_across_and_down(columns: int) -> None:
+    _p, _n, _d, full = _sheet(1000, columns)
+    per_page = len(full.pages[0].slots)
+    _photos, _names, _dates, out = _sheet(2 * per_page + 5, columns)
+    safe = out.pages[0].frame.safe_box
+    for page in out.pages[:-2]:
+        assert len(page.slots) == per_page
+    for page in out.pages[-2:]:
+        for y in {round(s.box_mm[1], 2) for s in page.slots}:
+            row = [s for s in page.slots if round(s.box_mm[1], 2) == y]
+            left = min(s.box_mm[0] for s in row) - safe[0]
+            right = safe[2] - max(s.box_mm[2] for s in row)
+            assert left == pytest.approx(right, abs=0.05)
+        first_row = min(s.box_mm[1] for s in page.slots)
+        top_gap = first_row - min(s.box_mm[1] for s in full.pages[0].slots)
+        bottom_gap = max(s.box_mm[3] for s in full.pages[0].slots) - max(
+            s.box_mm[3] for s in page.slots
+        )
+        assert top_gap == pytest.approx(bottom_gap, abs=0.05)
 
 
 def test_each_photo_is_whole_in_its_cell_and_the_cells_are_equal() -> None:

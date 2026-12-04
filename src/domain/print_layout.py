@@ -31,7 +31,8 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.framing import frame_to_aspect, grow_face
+from src.domain.framing import animals_cut, frame_to_aspect, grow_face
+from src.domain.memory_scoring import UNMEASURED
 from src.domain.memory_timeline import FULL_FRAME
 from src.domain.print_geometry import (
     PPI_OK,
@@ -52,7 +53,7 @@ from src.domain.print_geometry import (
     ppi_of,
     round_box,
 )
-from src.domain.print_words import too_few_photos, too_many_photos
+from src.domain.print_words import chapter_summary, too_few_photos, too_many_photos
 
 
 if TYPE_CHECKING:
@@ -70,6 +71,18 @@ REPEAT_COST: Final = 0.15
 WHOLE_PENALTY: Final = 3.0
 """Added to the empty share of a slot that shows its photo whole: more than a page costs, so a photo that
 no slot shape can fill gets a page whose template matches it before it is left on a white matte."""
+ANIMAL_CUT_COST: Final = 1.0
+"""Added to a crop's waste for each animal box it cuts through: a page costs 0.5 and a whole-photo slot 3, so
+a slot shape that holds the pet is preferred to one that clips its head, but a photo no shape can hold
+still gets its page."""
+NEUTRAL_SHARPNESS: Final = UNMEASURED
+"""What a photo never measured has: it is neither blamed nor praised."""
+SOFT_COST: Final = 3.0
+"""Per share of the page a photo below ``NEUTRAL_SHARPNESS`` fills, times how far below it is, doubled: a
+fully blurred photo on a whole page costs this much, so the programme gives soft photos small slots."""
+RESOLUTION_COST: Final = 3.0
+"""Per share of the page a slot fills, times the share of ``PPI_OK`` it falls short of: a photo too small
+for a big slot costs this much on a whole page, so it goes to a slot it can fill."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""
@@ -157,6 +170,10 @@ class BookPhoto:
     subject: PhotoSubject
     chapter: Chapter | None = None
     caption: str | None = None
+    sharpness: float = NEUTRAL_SHARPNESS
+    """The photo's stored sharpness quality, 0 to 1 (``sharpness_quality``); a photo never measured is neutral."""
+    place: str | None = None
+    """The town it was taken in, when the library has one: a chapter page names the towns of its photos."""
 
 
 @dataclass(frozen=True)
@@ -367,13 +384,15 @@ def fitted(photo_aspect: float, box: Box) -> tuple[float, float]:
 def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Placed:
     """The crop of ``photo`` for ``slot`` (``frame_to_aspect`` on the slot's aspect, faces kept in the
     safe part), or the whole photo inside the safe part of the slot when no crop of that shape holds
-    every grown face. The waste is the share of the photo the crop throws away; a whole photo wastes the
+    every grown face. The waste is the share of the photo the crop throws away plus ``ANIMAL_CUT_COST`` for
+    each animal box the crop cuts; a whole photo wastes the
     empty share of its box plus ``WHOLE_PENALTY``."""
     box = slot_box(frame, slot)
     aspect = (box[2] - box[0]) / (box[3] - box[1])
     crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box))
     if crop is not None:
-        return Placed(box, crop, 'fill', 1.0 - _area(crop))
+        cut = ANIMAL_CUT_COST * animals_cut(photo.subject, crop)
+        return Placed(box, crop, 'fill', 1.0 - _area(crop) + cut)
     sx0, sy0, sx1, sy1 = frame.safe_box
     inner = round_box((max(box[0], sx0), max(box[1], sy0), min(box[2], sx1), min(box[3], sy1)))
     fw, fh = fitted(photo.subject.aspect, inner)
@@ -396,6 +415,17 @@ def resolution_of(photo: BookPhoto, placed: Placed) -> tuple[float, Level, int]:
     asked = ladder_side(needed, round(crop_long))
     ppi = ppi_of(min(crop_long, asked), inches(shown_mm))
     return round(ppi, 1), level_of(ppi), asked
+
+
+def quality_cost(photo: BookPhoto, placed: Placed, frame: PageFrame) -> float:
+    """What a photo's softness and small size cost in its slot, scaled by the share of the page the slot
+    covers: a blurred or low-resolution photo is cheap in a small slot and dear in a big one."""
+    share = (placed.box[2] - placed.box[0]) * (placed.box[3] - placed.box[1])
+    share /= frame.trim_w_mm * frame.trim_h_mm
+    soft = max(0.0, NEUTRAL_SHARPNESS - photo.sharpness) / NEUTRAL_SHARPNESS
+    ppi = resolution_of(photo, placed)[0]
+    short = max(0.0, 1.0 - ppi / PPI_OK)
+    return share * (SOFT_COST * soft + RESOLUTION_COST * short)
 
 
 # --- the page programme ---------------------------------------------------------------------
@@ -464,12 +494,17 @@ class BookPlanner:
         return self._placed[key]
 
     def page_cost(self, i: int, template: Template) -> float:
-        """The cost of a page of ``template`` that starts at photo ``i``: the area its crops throw away
-        plus ``PAGE_COST`` (the repeat cost is added by the programme)."""
+        """The cost of a page of ``template`` that starts at photo ``i``: the area its crops throw away,
+        what the softness and small size of its photos cost in their slots, plus ``PAGE_COST`` (the repeat cost is added by the programme)."""
         key = (i, template.template_id)
         if key not in self._cost:
-            waste = sum(self.placed(i, template, j).waste for j in range(template.n_photos))
-            self._cost[key] = waste + PAGE_COST
+            slots = range(template.n_photos)
+            waste = sum(self.placed(i, template, j).waste for j in slots)
+            quality = sum(
+                quality_cost(self.photos[i + j], self.placed(i, template, j), self.frame)
+                for j in slots
+            )
+            self._cost[key] = waste + quality + PAGE_COST
         return self._cost[key]
 
     def solve(self, target: int | None) -> tuple[float, list[tuple[int, Template]]] | None:
@@ -728,6 +763,25 @@ def _divider_at(photos: Sequence[BookPhoto], start: int, options: BookOptions) -
     return None if _plain(chapter.title) == _plain(options.title) else chapter
 
 
+MAX_SUMMARY_PLACES: Final = 3
+
+
+def _chapter_summary(photos: Sequence[BookPhoto], start: int, chapter: Chapter) -> str:
+    """The words of a chapter page whose chapter has none: its photo count and the towns of its photos, the
+    towns with most photos first (a tie goes to the town met first). A date alone made a sparse divider."""
+    members = []
+    for photo in photos[start:]:
+        if photo.chapter != chapter:
+            break
+        members.append(photo)
+    seen: dict[str, int] = {}
+    for photo in members:
+        if photo.place:
+            seen[photo.place] = seen.get(photo.place, 0) + 1
+    places = sorted(seen, key=lambda name: -seen[name])[:MAX_SUMMARY_PLACES]
+    return chapter_summary(len(members), places)
+
+
 def _specs(
     photos: Sequence[BookPhoto],
     plan: list[tuple[int, Template]],
@@ -748,7 +802,11 @@ def _specs(
         chapter = _divider_at(photos, start, options)
         if chapter is not None:
             words = without_repeats(
-                {'chapter': chapter.title, 'caption': chapter.caption}, 'chapter'
+                {
+                    'chapter': chapter.title,
+                    'caption': chapter.caption or _chapter_summary(photos, start, chapter),
+                },
+                'chapter',
             )
             specs.append(_Spec(_by_role(templates, 'chapter'), (), words))
         specs.append(_Spec(template, tuple(photos[start : start + template.n_photos])))

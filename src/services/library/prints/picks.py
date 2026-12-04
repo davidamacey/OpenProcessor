@@ -21,14 +21,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from src.db.repos import library_albums, library_memory_reads as reads
+from src.db.repos import library_albums, library_memory_reads as reads, print_source_reads
 from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import print_words
+from src.domain.memory_scoring import UNMEASURED, sharpness_quality
 from src.domain.memory_selection import Selection, Shot, select
+from src.domain.print_watermark import watermark_pattern
 from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
-from src.services.library import albums, query
+from src.services.library import albums, culling_profile, query
 from src.services.library.annotations import selection_scope
 from src.services.library.memories.builder import load_profile
 from src.services.library.memories.candidate_types import MAX_POOL
@@ -84,6 +86,9 @@ class PrintPick:
     chapter_title: str
     caption: str | None
     cover: bool
+    sharpness: float = UNMEASURED
+    """The photo's stored sharpness quality (0 to 1; neutral when never measured): the layout gives a soft
+    photo a small slot."""
 
     @property
     def width(self) -> int:
@@ -123,6 +128,13 @@ async def _eligible_keys(
         part = keys[start : start + CHUNK]
         passed |= await reads.eligible_among(session, project, part, rule, e.params)
     return [k for k in keys if k in passed]
+
+
+async def _unmarked(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> list[int]:
+    """``keys`` without the photos whose stored text names a stock agency (a watermarked preview): the
+    machine's choice never prints one. The session is inside ``project_tx``."""
+    marked = await print_source_reads.watermarked_among(session, project, keys, watermark_pattern())
+    return [k for k in keys if k not in marked]
 
 
 async def _resolved_keys(
@@ -329,11 +341,17 @@ async def picks_for(
         raise ValueError(msg)
     if source.memory_id is not None:
         rows = await _memory_rows(session, project, source.memory_id, capacity)
+        if kind in AUTOMATIC:
+            async with project_tx(session, project):
+                clean = set(await _unmarked(session, project, [r.photo_key for r in rows]))
+            rows = [r for r in rows if r.photo_key in clean]
     else:
         e = await eligibility(session, project)
         async with project_tx(session, project):
             raw, in_album_order = await source_keys(session, project, source)
             keys = await _eligible_keys(session, project, raw, e, kind)
+            if kind in AUTOMATIC:
+                keys = await _unmarked(session, project, keys)
             rows = await _arranged(
                 session, project, keys, e, kind, capacity, in_album_order=in_album_order
             )
@@ -346,10 +364,15 @@ async def _finish(session: AsyncSession, project: uuid.UUID, rows: list[_Row]) -
     async with project_tx(session, project):
         ids = await pin_image_ids(session, keys)
         subjects = await photo_subjects(session, project, keys)
+        blur = await culling_profile.blur_limit(session, project)
+        sharp = {
+            f.photo_key: sharpness_quality(f.sharpness, blur, f.exposure)
+            for f in await reads.photo_facts(session, project, keys)
+        }
     return [
         PrintPick(
             r.photo_key, ids[r.photo_key], subjects[r.photo_key], r.taken, r.chapter, r.title,
-            r.caption, r.cover,
+            r.caption, r.cover, sharp.get(r.photo_key, UNMEASURED),
         )
         for r in rows
         if r.photo_key in ids and r.photo_key in subjects
@@ -372,6 +395,7 @@ async def eligible_shots(
             raw, _own_order = await source_keys(session, project, source)
             keys = await _eligible_keys(session, project, raw, e, 'calendar')
     async with project_tx(session, project):
+        keys = await _unmarked(session, project, keys)
         profile = await load_profile(session, project)
         return (await shots_of(session, project, keys, e, profile)).shots
 
