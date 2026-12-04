@@ -105,8 +105,11 @@ class SyncStreamRequest(LibraryWire):
     )
 
     device_id: DeviceId
-    kinds: list[FeedKind] = Field(
-        min_length=1, max_length=MAX_FEED_KINDS, description='In the order the app wants them.'
+    kinds: list[str] = Field(
+        min_length=1,
+        max_length=MAX_FEED_KINDS,
+        description='In the order the app wants them. A kind the server does not serve (`PhoneConfig.feed_kinds`) '
+        'is refused 422 `sync_type_unknown`.',
     )
     reset: bool = Field(
         default=False, description='Start from the beginning: the answer is a reset line.'
@@ -421,7 +424,7 @@ class SyncResetRequest(LibraryWire):
     model_config = example(device_id=DEVICE_ID, kinds=['photo.v2'])
 
     device_id: DeviceId
-    kinds: list[FeedKind] = Field(min_length=1, max_length=MAX_FEED_KINDS)
+    kinds: list[str] = Field(min_length=1, max_length=MAX_FEED_KINDS)
 
 
 # --- configuration and connect ----------------------------------------------------------

@@ -217,7 +217,7 @@ def test_an_unknown_kind_in_an_ack_is_422_and_another_principal_s_device_is_404(
     project = helpers._library(pg)
     device_id = _device(pg, project)
     with pytest.raises(RequestRejectedError) as unknown:
-        ack(project, device_id, 'photo.v2:5:1:0')
+        ack(project, device_id, 'photo.v1:5:1:0')
     assert (unknown.value.status_code, unknown.value.detail['error']) == (422, 'sync_type_unknown')
     with pytest.raises(RequestRejectedError) as theirs:
         stream(project, device_id, credential=uuid.uuid4())

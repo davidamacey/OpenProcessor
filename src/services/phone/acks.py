@@ -157,7 +157,12 @@ async def drop_acks(
 
 
 def kind_names(kinds: Sequence[str]) -> list[FeedKind]:
-    """The requested kinds in the order asked, each once."""
+    """The requested kinds in the order asked, each once.
+
+    Raises:
+        RequestRejectedError: 422 ``sync_type_unknown`` for a kind or version not served."""
+    for kind in kinds:
+        kind_number(kind)
     return cast('list[FeedKind]', list(dict.fromkeys(kinds)))
 
 
