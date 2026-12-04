@@ -377,6 +377,12 @@ def filter_terms(understood: Mapping[str, Any]) -> dict[str, Any]:
     return terms
 
 
+def search_of(understood: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """The filter and the words the frontend searches an understood sentence with: the served ``filter`` of
+    the applied chips and the served ``query`` (not ``words``, the parse's leftover)."""
+    return filter_terms(understood), understood['query']
+
+
 def set_questions(api: Any, value: str) -> None:
     current = api.get(SETTINGS)
     if current['questions'] != value:
@@ -542,8 +548,7 @@ def row_grounding(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     outside = checked = 0
     for row in (*ctx.sets.sentences, *ctx.sets.questions):
         got = fetch_understood(ctx.api, row['text'])
-        terms = filter_terms(got)
-        words = got['words']
+        terms, words = search_of(got)
         if not terms and not words:
             continue
         page = ctx.api.get(wire.SEARCH, **_params(**terms, q=words, limit=SEARCH_PAGE))['photos']
@@ -883,13 +888,14 @@ def recall_at(api: Api, query: str, target: str, understood: bool) -> bool:
     words: str | None = query
     if understood:
         got = fetch_understood(api, query)
-        terms, words = filter_terms(got), got['words']
+        terms, words = search_of(got)
     page = api.get(wire.SEARCH, **_params(**terms, q=words, limit=RECALL_TOP))['photos']
     return any(p['image_id'] == target for p in page)
 
 
 def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    """Recall at 10 of run R3's caption queries, understand-then-search against plain search (ledger, no bar)."""
+    """Recall at 10 of run R3's caption queries, understand-then-search (the frontend's search: the served
+    ``query`` and ``filter``) against plain search (ledger, no bar)."""
     if ctx.captions is None or not ctx.captions.is_file():
         return [
             {

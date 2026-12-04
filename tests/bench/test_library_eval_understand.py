@@ -51,6 +51,8 @@ def chip(
     filt: dict[str, Any],
     chip_id: str = '',
     alternatives: Any = (),
+    *,
+    applied: bool = True,
 ) -> dict[str, Any]:
     return {
         'chip_id': chip_id or f'{kind}:{label}',
@@ -59,17 +61,22 @@ def chip(
         'typed': typed,
         'filter': filt,
         'source': 'parser',
+        'applied': applied,
         'alternatives': list(alternatives),
     }
 
 
 def answer(
-    chips: list[dict[str, Any]], words: str | None = None, filt: dict[str, Any] | None = None
+    chips: list[dict[str, Any]],
+    words: str | None = None,
+    filt: dict[str, Any] | None = None,
+    query: str | None = None,
 ) -> dict[str, Any]:
     return {
         'sentence': '',
         'chips': chips,
         'words': words,
+        'query': query,
         'filter': filt or {},
         'unsure': not chips,
         'note': None,
@@ -121,6 +128,20 @@ def test_a_chip_of_another_kind_or_value_is_wrong() -> None:
     other_value = chip('place', 'Venice', 'Venice', {'place': ['locality:3']})
     assert not same(EXPECTED, answer([ANNA, other_value, JUNE], 'pizza'))
     assert not same(EXPECTED, answer([ANNA, ITALY], 'pizza'))
+
+
+def test_an_offered_chip_still_matches_the_expected_parse() -> None:
+    # the sentences row compares the chips (kind and the chip's own terms) and the leftover `words`; the
+    # merged filter and `query` are not compared, so a keyword the person has not applied is the same chip
+    pizza = chip('keyword', 'pizza', 'pizza', {'keyword': ['pizza']}, applied=False)
+    expected = {
+        'id': 'S2',
+        'chips': [{'kind': 'keyword', 'value': 'pizza'}, {'kind': 'place', 'value': 'country:IT'}],
+        'words': [],
+    }
+    served = answer([pizza, ITALY], None, {'place': ['country:IT']}, 'pizza')
+    assert same(expected, served)
+    assert not same(expected, answer([ITALY], None, {'place': ['country:IT']}, 'pizza'))
 
 
 def test_the_leftover_words_must_equal_the_expected_ones_in_any_order() -> None:
@@ -347,6 +368,47 @@ def test_filtered_ids_lists_each_undated_photo_once() -> None:
 def test_grounding_counts_a_search_photo_outside_the_filter() -> None:
     api = timeline_api({'2019-06': ['b2']}, ['b2', 'zz'])
     assert grounding(api)['k'] == 1
+
+
+# ------------------------------------------------------------------ recall: searching like the frontend
+
+
+def recall_api(served: dict[str, Any], hit: str) -> FakeApi:
+    return FakeApi(
+        {
+            lu.UNDERSTAND: lambda **_: served,
+            lu.wire.SEARCH: lambda **_: {'photos': [{'image_id': hit}], 'next_cursor': None},
+        }
+    )
+
+
+def search_params(api: FakeApi) -> dict[str, Any]:
+    (params,) = [p for path, p in api.calls if path == lu.wire.SEARCH]
+    return params
+
+
+def test_recall_searches_with_the_served_query_and_filter_not_the_leftover_words() -> None:
+    pizza = chip('keyword', 'pizza', 'pizza', {'keyword': ['pizza']}, applied=False)
+    served = answer([pizza, ITALY], None, {'place': ['country:IT']}, 'pizza')
+    api = recall_api(served, 'photo-1')
+    assert lu.recall_at(api, 'pizza in Italy', 'photo-1', True) is True
+    params = search_params(api)
+    assert (params['q'], params['place']) == ('pizza', ['country:IT'])
+    assert 'keyword' not in params
+
+
+def test_recall_of_a_sentence_with_only_offered_chips_searches_the_whole_sentence() -> None:
+    cat = chip('class', 'cat', 'cats', {'class_name': ['cat']}, applied=False)
+    api = recall_api(answer([cat], 'beach', {}, 'cats on the beach'), 'other')
+    assert lu.recall_at(api, 'cats on the beach', 'photo-1', True) is False
+    assert search_params(api)['q'] == 'cats on the beach'
+    assert 'class_name' not in search_params(api)
+
+
+def test_recall_of_a_sentence_the_chips_took_whole_sends_no_words() -> None:
+    api = recall_api(answer([ITALY], None, {'place': ['country:IT']}, None), 'photo-1')
+    lu.recall_at(api, 'in Italy', 'photo-1', True)
+    assert 'q' not in search_params(api)
 
 
 # ------------------------------------------------------------------ the recording endpoint
