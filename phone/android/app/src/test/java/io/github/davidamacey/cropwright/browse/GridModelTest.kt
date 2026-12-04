@@ -3,7 +3,6 @@ package io.github.davidamacey.cropwright.browse
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -40,7 +39,7 @@ class GridModelTest {
       model.start()
       runCurrent()
       assertEquals(BrowseState.Content, model.state.value)
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(1, session.syncs)
       assertEquals(3, model.sequence.size)
     }
@@ -51,7 +50,7 @@ class GridModelTest {
       val model = model()
       model.start()
       assertEquals(BrowseState.Loading, model.state.value)
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Empty, model.state.value)
     }
 
@@ -61,7 +60,7 @@ class GridModelTest {
       session.onSync = { photosInStore = 2 }
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Content, model.state.value)
       assertEquals(2, model.sequence.size)
     }
@@ -72,7 +71,7 @@ class GridModelTest {
       session.syncResult = SyncResult.Failed(served("The server cannot be reached."))
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Failed(served("The server cannot be reached.")), model.state.value)
     }
 
@@ -83,7 +82,7 @@ class GridModelTest {
       session.syncResult = SyncResult.Failed(served("The server cannot be reached."))
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Content, model.state.value)
       assertEquals(served("The server cannot be reached."), model.banner.value)
     }
@@ -95,10 +94,10 @@ class GridModelTest {
       session.syncResult = SyncResult.Failed(served("offline"))
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       session.syncResult = SyncResult.Synced
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
       assertNull(model.banner.value)
     }
 
@@ -108,11 +107,11 @@ class GridModelTest {
       photosInStore = 2
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       val before = reads
       photosInStore = 1
       session.changes.value = 5uL
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(before + 1, reads)
       assertEquals(1, model.sequence.size)
     }
@@ -123,10 +122,10 @@ class GridModelTest {
       photosInStore = 2
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       photosInStore = 0
       session.changes.value = 9uL
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Empty, model.state.value)
     }
 }

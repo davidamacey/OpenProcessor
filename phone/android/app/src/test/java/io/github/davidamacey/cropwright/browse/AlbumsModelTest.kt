@@ -12,7 +12,7 @@ import io.mockk.runs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -42,7 +42,7 @@ class AlbumsModelTest {
         AlbumPage(albums = listOf(album("b", "Beach"), album("t", "Trip")), next = null)
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Content, model.state.value)
       assertEquals(listOf("Beach", "Trip"), model.albums.items.map { it.name })
     }
@@ -53,7 +53,7 @@ class AlbumsModelTest {
       every { browse.albumsPage(null, any()) } returns AlbumPage(albums = emptyList(), next = null)
       val model = model()
       model.start()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(BrowseState.Empty, model.state.value)
     }
 }

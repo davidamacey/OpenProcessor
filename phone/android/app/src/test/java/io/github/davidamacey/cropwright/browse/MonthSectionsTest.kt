@@ -11,7 +11,9 @@ class MonthSectionsTest {
   private val months = listOf(month("2026-11", 3), month("2026-09", 2), month("", 4))
 
   private fun sections() =
-    MonthSections.specs(months, Locale.ENGLISH) { throw AssertionError("a section is only read when it is shown") }
+    MonthSections.specs(months, Locale.ENGLISH) { _ ->
+      { _, _ -> throw AssertionError("a section is only read when it is shown") }
+    }
 
   @Test
   fun everyMonthBecomesASectionInTheOrderTheCoreGaveItWithItsCount() {

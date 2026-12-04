@@ -17,7 +17,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,11 +55,11 @@ class ViewerModelTest {
       stored(photo("a"))
       val model = model()
       model.show(photo("a"))
-      advanceUntilIdle()
+      runCurrent()
       assertFalse(model.state.value.closed)
       every { browse.photo("a") } returns null
       session.changes.value = 3uL
-      advanceUntilIdle()
+      runCurrent()
       assertTrue(model.state.value.closed)
     }
 
@@ -69,10 +69,10 @@ class ViewerModelTest {
       stored(photo("a"))
       val model = model()
       model.show(photo("a"))
-      advanceUntilIdle()
+      runCurrent()
       stored(photo("a", favourite = true))
       session.changes.value = 3uL
-      advanceUntilIdle()
+      runCurrent()
       assertFalse(model.state.value.closed)
       assertTrue(
         model.state.value.photo!!
@@ -88,7 +88,7 @@ class ViewerModelTest {
       val model = model()
       model.show(photo("a"))
       model.toggleFavourite()
-      advanceUntilIdle()
+      runCurrent()
       assertTrue(
         model.state.value.photo!!
           .favourite,
@@ -105,7 +105,7 @@ class ViewerModelTest {
       val model = model()
       model.show(photo("a"))
       model.toggleFavourite()
-      advanceUntilIdle()
+      runCurrent()
       assertFalse(
         model.state.value.photo!!
           .favourite,
@@ -120,7 +120,7 @@ class ViewerModelTest {
       coEvery { browse.original("a", MediaPart.ORIGINAL, any(), any()) } returns original()
       val model = model()
       model.show(photo("a", hdr = PhotoHdr.GAIN_MAP))
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(OriginalState.Ready("/o/a.jpg", 5_000uL), model.state.value.original)
       assertTrue(model.state.value.hdrWindow)
     }
@@ -132,7 +132,7 @@ class ViewerModelTest {
       stored(photo("a", hdr = PhotoHdr.PQ))
       val model = model()
       model.show(photo("a", hdr = PhotoHdr.PQ))
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(OriginalState.Idle, model.state.value.original)
       coVerify(exactly = 0) { browse.original(any(), any(), any(), any()) }
     }
@@ -144,10 +144,10 @@ class ViewerModelTest {
       coEvery { browse.original("a", MediaPart.ORIGINAL, any(), any()) } returns original()
       val model = model()
       model.show(photo("a", hdr = PhotoHdr.SDR))
-      advanceUntilIdle()
+      runCurrent()
       coVerify(exactly = 0) { browse.original(any(), any(), any(), any()) }
       model.showOriginal()
-      advanceUntilIdle()
+      runCurrent()
       assertTrue(model.state.value.original is OriginalState.Ready)
       assertFalse(model.state.value.hdrWindow)
     }
@@ -159,7 +159,7 @@ class ViewerModelTest {
       coEvery { browse.original("a", MediaPart.ORIGINAL, any(), any()) } returns original()
       val model = model(sdk = API_34 - 1)
       model.show(photo("a", hdr = PhotoHdr.GAIN_MAP))
-      advanceUntilIdle()
+      runCurrent()
       assertFalse(model.state.value.hdrWindow)
     }
 
@@ -175,7 +175,7 @@ class ViewerModelTest {
       val model = model()
       model.show(photo("a"))
       model.showOriginal()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(OriginalState.Failed(served("cut")), model.state.value.original)
     }
 
@@ -187,9 +187,9 @@ class ViewerModelTest {
       val model = model()
       model.show(photo("a"))
       model.showOriginal()
-      advanceUntilIdle()
+      runCurrent()
       model.show(photo("b"))
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(OriginalState.Idle, model.state.value.original)
       assertFalse(model.state.value.hdrWindow)
     }
@@ -203,13 +203,13 @@ class ViewerModelTest {
       val model = model()
       model.show(photo("a"))
       model.openInfo()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(InfoState.Loaded(info), model.state.value.info)
       model.closeInfo()
       assertEquals(InfoState.Hidden, model.state.value.info)
       coEvery { browse.detail("a", any()) } throws PhoneException.Gone("a")
       model.openInfo()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(InfoState.Failed(UiText.Res(R.string.error_photo_gone)), model.state.value.info)
     }
 
