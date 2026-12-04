@@ -4345,7 +4345,7 @@
         "examples": [
           {
             "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
-            "label": "Passkey",
+            "label": "Sign in with a passkey",
             "method": "passkey",
             "offered": false,
             "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
@@ -4436,17 +4436,18 @@
         "description": "``GET /auth/status``: what the sign-in page needs before anyone is known.",
         "examples": [
           {
+            "account_help": "No account yet? Ask the person who runs this server to invite you.",
             "messages": {
               "oidc_failed": "Single sign-on did not complete. Try again, or use another way to sign in."
             },
             "methods": [
               {
-                "label": "Email and password",
+                "label": "Sign in",
                 "method": "password",
                 "offered": true
               },
               {
-                "label": "Passkey",
+                "label": "Sign in with a passkey",
                 "method": "passkey",
                 "offered": true
               }
@@ -4458,6 +4459,11 @@
           }
         ],
         "properties": {
+          "account_help": {
+            "description": "One line for a person with no account: who to ask.",
+            "title": "Account Help",
+            "type": "string"
+          },
           "messages": {
             "additionalProperties": {
               "type": "string"
@@ -4508,6 +4514,7 @@
           "setup_required",
           "setup_message",
           "methods",
+          "account_help",
           "password_min_length",
           "password_max_length",
           "secure_context",
@@ -71072,7 +71079,7 @@
             "methods": [
               {
                 "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
-                "label": "Passkey",
+                "label": "Sign in with a passkey",
                 "method": "passkey",
                 "offered": false,
                 "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",

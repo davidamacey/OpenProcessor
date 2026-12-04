@@ -309,6 +309,14 @@ def test_the_status_route_is_public_and_offers_the_ways_in(
     assert body['methods'][0]['offered'] is True
     assert body['methods'][2]['reason_code'] == 'oidc_not_configured'
     assert body['password_min_length'] == 8
+    assert [m['label'] for m in body['methods']] == [
+        'Sign in',
+        'Sign in with a passkey',
+        'Sign in with single sign-on',
+    ]
+    assert (
+        body['account_help'] == 'No account yet? Ask the person who runs this server to invite you.'
+    )
 
 
 def test_secret_routes_need_https_when_the_server_is_published_beyond_this_host(

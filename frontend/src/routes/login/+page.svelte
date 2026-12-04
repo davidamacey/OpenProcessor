@@ -158,6 +158,7 @@
           </p>
         {/if}
       {/if}
+      <p class="text-meta text-fg-2" data-testid="signin-help">{status.account_help}</p>
     </div>
   {/if}
 </PublicShell>

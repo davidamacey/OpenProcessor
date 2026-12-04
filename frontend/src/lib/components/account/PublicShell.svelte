@@ -18,7 +18,9 @@
   const appBadge = (import.meta.env?.PUBLIC_APP_BADGE as string | undefined) || 'CW';
 </script>
 
-<main class="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-8">
+<main
+  class="mx-auto flex min-h-screen w-full max-w-md flex-col justify-start px-4 pt-[15vh] pb-8"
+>
   <div class="mb-6 flex items-center gap-2 text-body font-semibold text-fg-1">
     <AppLogo class="h-8 w-8" label={appBadge} />
     {appName}

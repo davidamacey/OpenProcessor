@@ -70,6 +70,19 @@ describe('filled button contrast', () => {
   });
 });
 
+describe('disabled button contrast', () => {
+  it('the one disabled look keeps its label at 4.5:1 (WCAG 1.4.3 exempts it; the sign-in page shows a reason, so it is read)', () => {
+    const rule = css.match(
+      /\.btn\[aria-disabled='true'\],\s*\.btn-sm\[aria-disabled='true'\]\s*\{([^}]*)\}/,
+    );
+    expect(rule, 'app.css must hold the disabled button rule').not.toBeNull();
+    const body = rule![1]!;
+    expect(body).toContain('background-color: var(--color-surface-2)');
+    expect(body).toContain('color: var(--color-fg-3)');
+    expect(contrast(token('fg-3'), token('surface-2'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('form field outline contrast', () => {
   it('--color-field-line reaches 3:1 on the page, a card and the field itself (WCAG 1.4.11)', () => {
     for (const s of ['surface-0', 'surface-1', 'surface-2']) {
