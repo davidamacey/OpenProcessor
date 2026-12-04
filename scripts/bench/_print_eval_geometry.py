@@ -8,6 +8,10 @@ the stored box grown for hair and chin by ``grow_face`` (one copy, imported). A 
 * touches the gutter band of the inner side of a book page (``gutter``),
 * leaves the safe area, the trim box minus the safe margin and the gutter (``safe_area``),
 * lies under a text box that holds text (``text``).
+
+A face wholly outside the slot's visible box is not printed, so it is not cut: when its stored box touches an
+edge of the original photo (a face the photo itself cut, which the layout leaves out on purpose) it is dropped
+at the original's edge and counts as info; anywhere else it is a whole person lost by the layout (``dropped``).
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ if TYPE_CHECKING:
 
 Rect = tuple[float, float, float, float]
 EPS_MM = 0.01  # a box inside another within this slack is inside
+EDGE_EPS = 0.006  # the gate's settlement tolerance: a stored box value this near 0 or 1 touches the photo's edge
 
 
 def inside(inner: Rect, outer: Rect, eps: float = EPS_MM) -> bool:
@@ -101,11 +106,32 @@ def placed_face(face_box: Sequence[float], slot: dict[str, Any], aspect: float) 
     )
 
 
+def _touches_original_edge(face_box: Sequence[float]) -> bool:
+    return any(v <= EDGE_EPS or v >= 1 - EDGE_EPS for v in face_box)
+
+
+def _cropped_out(placed: Rect, slot: dict[str, Any], page: dict[str, Any]) -> bool:
+    return not overlaps(placed, visible_box(_rect(slot['box_mm']), page))
+
+
+def dropped_at_edge(
+    face_box: Sequence[float], slot: dict[str, Any], page: dict[str, Any], aspect: float
+) -> bool:
+    """Whether the face is wholly cropped out of the slot and its stored box touches an edge of the original photo."""
+    placed = placed_face(face_box, slot, aspect)
+    return _cropped_out(placed, slot, page) and _touches_original_edge(face_box)
+
+
 def cut_reasons(
     face_box: Sequence[float], slot: dict[str, Any], page: dict[str, Any], aspect: float
 ) -> list[str]:
-    """Why the grown face is cut on this page, in a fixed order; an empty list is a face placed whole and clear."""
+    """Why the grown face is cut on this page, in a fixed order; an empty list is a face placed whole and clear.
+
+    A face wholly cropped out is not printed: ``[]`` at the original's edge (see ``dropped_at_edge``), else ``['dropped']``.
+    """
     placed = placed_face(face_box, slot, aspect)
+    if _cropped_out(placed, slot, page):
+        return [] if _touches_original_edge(face_box) else ['dropped']
     reasons: list[str] = []
     if not inside(placed, trim_rect(page)):
         reasons.append('bleed')

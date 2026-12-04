@@ -338,6 +338,26 @@ def test_a_face_outside_the_crop_is_cut_by_the_slot_edge() -> None:
     assert geo.cut_reasons(FACE, _slot(small, crop), _geo_page(), 1.0) == ['slot_edge']
 
 
+def test_a_face_partly_cropped_off_is_still_cut() -> None:
+    slot = _slot([20.0, 20.0, 100.0, 100.0], [0.0, 0.0, 0.5, 1.0])
+    assert geo.cut_reasons(FACE, slot, _geo_page(), 1.0) == ['slot_edge']
+    assert not geo.dropped_at_edge(FACE, slot, _geo_page(), 1.0)
+
+
+def test_a_face_cropped_out_at_the_originals_edge_is_not_cut_but_counted_dropped() -> None:
+    crop = [0.0, 0.05, 0.947, 1.0]
+    face = [0.963, 0.202, 1.0, 0.264]
+    assert geo.cut_reasons(face, _slot(SLOT, crop), _geo_page(), 1.0) == []
+    assert geo.dropped_at_edge(face, _slot(SLOT, crop), _geo_page(), 1.0)
+
+
+def test_a_face_cropped_out_in_the_middle_of_the_photo_is_a_dropped_cut() -> None:
+    crop = [0.0, 0.0, 0.5, 1.0]
+    face = [0.7, 0.45, 0.8, 0.6]
+    assert geo.cut_reasons(face, _slot(SLOT, crop), _geo_page(), 1.0) == ['dropped']
+    assert not geo.dropped_at_edge(face, _slot(SLOT, crop), _geo_page(), 1.0)
+
+
 def test_a_face_in_the_bleed_is_cut() -> None:
     slot = _slot([-3.0, -3.0, 213.0, 100.0])  # a full-bleed slot: its top 3 mm are trimmed away
     face = [0.45, 0.0, 0.55, 0.05]
