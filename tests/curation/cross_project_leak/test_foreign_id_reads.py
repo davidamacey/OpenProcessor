@@ -49,6 +49,7 @@ def _routes(owner: str, ids: dict[str, str]) -> dict[str, dict[str, str]]:
         f'/ingest/bulk/{bulk}': {},
         f'/ingest/bulk/{bulk}/failures': {},
         f'/ingest/sources/{ids["source_id"]}': {},
+        f'/ingest/sources/{ids["source_id"]}/errors': {},
         f'/pipeline/auto_label/status/{ids["autolabel_job_id"]}': {},
         f'/reprocess/jobs/{ids["reprocess_job_id"]}': {},
         f'/select/diverse/{ids["selection_job_id"]}/items': {},
