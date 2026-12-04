@@ -255,6 +255,13 @@ def test_a_memory_above_the_capacity_is_chosen_from_like_an_album(
     assert world.calls['shots_of'] == 1
 
 
+def test_the_choice_for_a_print_leans_to_the_sharper_of_near_equal_photos() -> None:
+    grainy = Shot(1, START, 0.60, sharpness=0.2)
+    sharp = Shot(2, START + dt.timedelta(hours=5), 0.58, sharpness=0.9)
+    chosen = picks._choose(Pool((grainy, sharp), {}), 1, MemoriesProfileBody())
+    assert [p.shot.photo_key for p in chosen.picks] == [2]
+
+
 # --- an album -----------------------------------------------------------------------------------
 
 

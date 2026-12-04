@@ -55,6 +55,9 @@ CHUNK: Final = 2_000
 AUTOMATIC: Final = frozenset({'book', 'calendar'})
 """The kinds whose photos are the machine's choice; the others print what a person chose."""
 REFUSAL_CODE: Final = 'print_source_too_large'
+SHARPNESS_WEIGHT: Final = 0.5
+"""A page shows a photo large, so grain and softness count more than they do in a slideshow: the choice adds
+this share of a photo's stored sharpness to its quality, so the sharper of near-equal photos is printed."""
 
 
 class PrintSourceTooLargeError(Exception):
@@ -185,6 +188,7 @@ def _choose(pool: Pool, capacity: int, profile: MemoriesProfileBody) -> Selectio
         diversity=n.diversity,
         max_chapters=n.max_chapters,
         important=_important(pool, profile),
+        sharpness_weight=SHARPNESS_WEIGHT,
     )
 
 

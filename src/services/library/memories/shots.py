@@ -160,8 +160,9 @@ async def shots_of(
             continue
         here = by_photo.get(key, [])
         share = max((_importance(p, profile.minimums.person_photos) for p in here), default=0.0)
+        sharp = sharpness_quality(f.sharpness, blur, f.exposure)
         quality = photo_quality(
-            sharpness_quality(f.sharpness, blur, f.exposure),
+            sharp,
             prominence(sum(p.area for p in here), share),
             favourite=f.favourite,
             picked=f.picked,
@@ -178,6 +179,7 @@ async def shots_of(
                 bool(f.width and f.height and f.width > f.height),
                 _faces(here),
                 vectors.get(key) if complete else None,
+                sharp,
             )
         )
     return Pool(tuple(shots), people)
