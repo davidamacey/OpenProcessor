@@ -58,6 +58,10 @@ protocol LibraryReader: Sendable {
   /// The identifiers of every asset of the whole library the app can see, hidden ones included (a hidden
   /// photo is not a deleted one).
   func allIdentifiers() -> [String]
+  /// The favourite flag, capture time, place and album names of these assets, for the core's descriptions.
+  func details(of identifiers: [String]) -> [AssetDetails]
+  /// The user's albums, for the album picker.
+  func albums() -> [LibraryAlbum]
 }
 
 /// A listing for the core: the resources, and which asset each reference stands for (the core keeps
@@ -204,10 +208,11 @@ struct PhotoKitLibrary: LibraryReader {
 
   func details(of identifiers: [String]) -> [AssetDetails] {
     var found: [AssetDetails] = []
-    PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil).enumerateObjects { asset, _, _ in
+    let fetched = PHAsset.fetchAssets(withLocalIdentifiers: identifiers, options: nil)
+    fetched.enumerateObjects { asset, _, _ in
       var albums: [String] = []
-      PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil).enumerateObjects {
-        album, _, _ in
+      let containing = PHAssetCollection.fetchAssetCollectionsContaining(asset, with: .album, options: nil)
+      containing.enumerateObjects { album, _, _ in
         if let title = album.localizedTitle { albums.append(title) }
       }
       let location = asset.location
@@ -222,8 +227,8 @@ struct PhotoKitLibrary: LibraryReader {
 
   func albums() -> [LibraryAlbum] {
     var found: [LibraryAlbum] = []
-    PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).enumerateObjects {
-      album, _, _ in
+    let collections = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil)
+    collections.enumerateObjects { album, _, _ in
       found.append(
         LibraryAlbum(
           id: album.localIdentifier, title: album.localizedTitle ?? "", count: max(0, album.estimatedAssetCount)))

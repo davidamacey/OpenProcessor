@@ -97,15 +97,20 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
     }
   }
 
-  /// The history no longer reaches any token taken before now.
-  func expireHistory() { state.withLock { $0.oldestReachable = $0.version + 1 } }
+  /// The history no longer reaches any token taken before now; the next token taken is a new one and reaches.
+  func expireHistory() {
+    state.withLock {
+      $0.version += 1
+      $0.oldestReachable = $0.version
+    }
+  }
 
   var scopeReads: Int { state.withLock { $0.scopeReads } }
 
   func currentToken() throws -> Data { state.withLock { Data(String($0.version).utf8) } }
 
   func changes(since token: Data) throws -> LibraryChanges {
-    guard let since = Int(String(decoding: token, as: UTF8.self)) else { throw ChangeHistoryFailure.unreadable }
+    guard let since = Int(String(bytes: token, encoding: .utf8) ?? "") else { throw ChangeHistoryFailure.unreadable }
     return try state.withLock { state in
       guard since >= state.oldestReachable else { throw ChangeHistoryFailure.expired }
       var changes = LibraryChanges(token: Data(String(state.version).utf8))
@@ -219,7 +224,8 @@ final class StubCoreFolder {
 final class BackupRig {
   let library: FakeLibrary
   let stub: StubCoreFolder
-  let defaults: UserDefaults
+  // UserDefaults is thread-safe; only the cleanup in deinit reads it off the main actor.
+  nonisolated(unsafe) let defaults: UserDefaults
   let history: ChangeHistory
   let writer = FakeWriter()
   let path = FakePath()

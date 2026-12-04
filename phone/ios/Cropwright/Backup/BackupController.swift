@@ -1,6 +1,6 @@
 import Foundation
-import Observation
 @preconcurrency import OPPhoneCore
+import Observation
 import Synchronization
 
 /// What starts a backup pass.
@@ -140,7 +140,7 @@ final class BackupController {
 
   /// The steps stop between calls too, not only inside the core's.
   private func stopIfCancelled(_ cancel: CancelToken) throws {
-    if cancel.isCancelled() { throw PhoneError.cancelled }
+    if cancel.isCancelled() { throw PhoneError.Cancelled }
   }
 
   private func advance(to share: Int64) {

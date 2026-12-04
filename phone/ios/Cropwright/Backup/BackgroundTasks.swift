@@ -1,7 +1,7 @@
 import BackgroundTasks
 import Foundation
-import Observation
 @preconcurrency import OPPhoneCore
+import Observation
 import UIKit
 
 /// The system's background time for the backup. iOS decides when these run: an app-refresh task reads

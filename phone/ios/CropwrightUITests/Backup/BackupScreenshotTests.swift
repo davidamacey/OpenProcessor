@@ -22,8 +22,10 @@ final class BackupScreenshotTests: CropwrightUITestCase {
       Shot(name: "backup-access", arguments: full + ["-stub-photos", "undetermined"]) { test, app in
         _ = test.element(app, "backup.allow").waitForExistence(timeout: 15)
       },
-      Shot(name: "backup-failed", arguments: ["-stub", "refusing", "-stub-stage", "register", "-stub-start", "tabs"]) {
-        _, app in
+      Shot(
+        name: "backup-failed",
+        arguments: ["-stub", "refusing", "-stub-stage", "register", "-stub-start", "tabs"]
+      ) { _, app in
         _ = app.staticTexts["backup.error"].waitForExistence(timeout: 30)
       },
       Shot(name: "backup-full", arguments: full) { test, app in
