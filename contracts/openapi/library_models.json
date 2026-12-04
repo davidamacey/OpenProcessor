@@ -20006,7 +20006,8 @@
                 "state": "suggested",
                 "subtitle": "5 days",
                 "surfaced": null,
-                "title": "Lisbon, June 2026"
+                "title": "Lisbon, June 2026",
+                "title_is_date": false
               }
             ],
             "next_cursor": null,
@@ -20303,6 +20304,7 @@
             "surfaced": null,
             "title": "Lisbon, June 2026",
             "title_draft": null,
+            "title_is_date": false,
             "title_source": "template"
           }
         ],
@@ -20510,6 +20512,12 @@
             "default": null,
             "description": "The draft a phone offered for the title; null when none is live."
           },
+          "title_is_date": {
+            "default": false,
+            "description": "The title already names the period (its year), so the screen prints the count without the dates again.",
+            "title": "Title Is Date",
+            "type": "boolean"
+          },
           "title_source": {
             "enum": [
               "calendar",
@@ -20538,6 +20546,7 @@
           "stage",
           "n_new_photos",
           "recurring",
+          "title_is_date",
           "surfaced",
           "chapters",
           "title_source",
@@ -20911,7 +20920,8 @@
             "state": "suggested",
             "subtitle": "5 days",
             "surfaced": null,
-            "title": "Lisbon, June 2026"
+            "title": "Lisbon, June 2026",
+            "title_is_date": false
           }
         ],
         "properties": {
@@ -21033,6 +21043,12 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "title_is_date": {
+            "default": false,
+            "description": "The title already names the period (its year), so the screen prints the count without the dates again.",
+            "title": "Title Is Date",
+            "type": "boolean"
           }
         },
         "required": [
@@ -21050,6 +21066,7 @@
           "stage",
           "n_new_photos",
           "recurring",
+          "title_is_date",
           "surfaced"
         ],
         "title": "MemoryCard",
@@ -43604,7 +43621,8 @@
                   "state": "suggested",
                   "subtitle": "5 days",
                   "surfaced": null,
-                  "title": "Lisbon, June 2026"
+                  "title": "Lisbon, June 2026",
+                  "title_is_date": false
                 },
                 "reason": "5 years ago this week",
                 "reason_kind": "anniversary",
@@ -43742,7 +43760,8 @@
               "state": "suggested",
               "subtitle": "5 days",
               "surfaced": null,
-              "title": "Lisbon, June 2026"
+              "title": "Lisbon, June 2026",
+              "title_is_date": false
             },
             "reason": "5 years ago this week",
             "reason_kind": "anniversary",

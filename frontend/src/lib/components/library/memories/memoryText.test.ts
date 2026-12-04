@@ -47,10 +47,10 @@ describe('memoryLine', () => {
       period_end: '2020-12-22',
       photo_count: 24,
     };
-    expect(memoryLine({ ...base, title: 'December 22, 2020' })).toBe('24 photos');
-    expect(memoryLine({ ...base, title: 'Salt air' })).toContain('Dec 22, 2020');
-    expect(
-      memoryLine({ ...base, title: 'Trip, December 2020', subtitle: '5 days' }),
-    ).toContain('5 days, ');
+    expect(memoryLine({ ...base, title_is_date: true })).toBe('24 photos');
+    expect(memoryLine({ ...base, title_is_date: false })).toContain('Dec 22, 2020');
+    expect(memoryLine({ ...base, title_is_date: true, subtitle: '5 days' })).toContain(
+      '5 days, ',
+    );
   });
 });

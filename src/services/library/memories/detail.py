@@ -107,6 +107,7 @@ def memory_card(
             'stage': row.stage,
             'n_new_photos': row.n_new_photos,
             'recurring': row.kind in RECURRING_KINDS,
+            'title_is_date': str(row.period_start.year) in (row.name or ''),
             'surfaced': None if surfaced is None else surfaced.model_dump(),
         }
     )

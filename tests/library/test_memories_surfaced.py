@@ -116,3 +116,15 @@ def test_a_card_is_recurring_when_its_period_is_a_week_that_comes_back_each_year
         row.kind = kind
         recurring[kind] = detail.memory_card(row, 4, 'a' * 32).recurring
     assert recurring == {'on_this_day': True, 'tradition': True, 'period': False, 'trip': False}
+
+
+def test_a_card_says_when_its_title_already_names_the_period_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')
+    flags = {}
+    for title in ('December 22, 2020', 'Trip, December 2020', 'Salt air'):
+        row = _row(1)
+        row.name = title
+        flags[title] = detail.memory_card(row, 4, 'a' * 32).title_is_date
+    assert flags == {'December 22, 2020': True, 'Trip, December 2020': True, 'Salt air': False}

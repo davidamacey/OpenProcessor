@@ -417,6 +417,7 @@ class MemoryCard(LibraryResponse):
         stage='ready',
         n_new_photos=0,
         recurring=False,
+        title_is_date=False,
         surfaced=None,
     )
 
@@ -440,6 +441,10 @@ class MemoryCard(LibraryResponse):
     recurring: bool = Field(
         default=False,
         description='The period is a week or day that recurs across years (on this day, traditions): show it without a year.',
+    )
+    title_is_date: bool = Field(
+        default=False,
+        description='The title already names the period (its year), so the screen prints the count without the dates again.',
     )
     surfaced: ReasonItem | None = Field(
         default=None, description='Why it is shown today; null when it is not.'

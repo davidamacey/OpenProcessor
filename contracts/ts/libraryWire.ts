@@ -2268,6 +2268,7 @@ export interface Memory {
   stage: string;
   n_new_photos: number;
   recurring: boolean;
+  title_is_date: boolean;
   surfaced: ReasonItem | null;
   chapters: MemoryChapter[];
   title_source: string;
@@ -2328,6 +2329,7 @@ export interface MemoryCard {
   stage: string;
   n_new_photos: number;
   recurring: boolean;
+  title_is_date: boolean;
   surfaced: ReasonItem | null;
 }
 
