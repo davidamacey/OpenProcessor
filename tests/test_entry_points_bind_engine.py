@@ -2,7 +2,7 @@
 
 Only the API sets ``WEB_CONCURRENCY``, so ``async_session_factory`` fails closed in any other
 process unless the entry point bound its own engine (``run_with_engine``, src/db/engine.py).
-A new ``asyncio.run`` in these folders must wrap its coroutine in it, or be listed below with
+A new ``asyncio.run`` in these folders and files must wrap its coroutine in it, or be listed below with
 the reason it never opens an async database session.
 """
 
@@ -30,6 +30,8 @@ def _loop_starts() -> list[tuple[str, int, ast.Call]]:
         ROOT / 'scripts/purge_face_data.py',
         ROOT / 'scripts/purge_identity_text.py',
         ROOT / 'scripts/purge_text_data.py',
+        ROOT / 'src/services/library/places_load.py',
+        ROOT / 'src/services/library/points_load.py',
     ]
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)

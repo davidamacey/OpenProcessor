@@ -52,6 +52,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.db.engine import run_with_engine
 from src.db.repos import library_places as repo, library_points as points_repo
 from src.db.repos.analysers import geocoder_analyser
 from src.db.session import async_session_factory, deployment_tx
@@ -456,7 +457,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('directory', type=Path, help='the output directory of fetch_geonames.py')
     args = parser.parse_args(argv)
     bind_script_actor('places load')
-    print(json.dumps(asyncio.run(load(args.directory)), sort_keys=True))
+    done = asyncio.run(run_with_engine(load(args.directory), 'op-places-load', one_shot=True))
+    print(json.dumps(done, sort_keys=True))
     return 0
 
 
