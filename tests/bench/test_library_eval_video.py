@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from scripts.bench import (
@@ -1228,3 +1229,19 @@ def test_every_row_parses_without_the_engine_options() -> None:
     ns = ev.build_parser().parse_args(['--row', 'ingest', '--compose-project', 'op-x'])
     assert ns.compose_project == 'op-x'
     assert ev.build_parser().parse_args(['--row', 'ingest']).compose_project is None
+
+
+def test_motion_row_counts_a_photo_without_a_clip_as_not_playing(tmp_path: Path) -> None:
+    """The route answers 404 for a motion photo the product read no clip from: a red row, not a crash."""
+    ctx = _motion_ctx(tmp_path, {'i1': {'motion': {'code': 'outside_file'}}}, {})
+    request = httpx.Request('GET', 'http://x/library/photos/i2/motion/playback')
+
+    def gone(_params: dict[str, Any]) -> Any:
+        raise httpx.HTTPStatusError(
+            '404', request=request, response=httpx.Response(404, request=request)
+        )
+
+    ctx.api.gets['/library/photos/i2/motion/playback'] = gone
+    rows = {r['bar']: r for r in ve_rows_play.row_motion(ctx)}
+    assert rows[ve_bars.MOTION_GOOD_NOT_PLAYING.name]['verdict'] == 'fail'
+    assert rows[ve_bars.MOTION_GOOD_NOT_PLAYING.name]['value'] == 1
