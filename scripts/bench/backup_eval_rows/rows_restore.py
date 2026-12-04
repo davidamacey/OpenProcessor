@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.bench._eval_api import paged, refuse
+from scripts.bench._eval_api import JOB_POLL_SECONDS, TERMINAL, paged, refuse
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_wire_ch9 import first_filtered
 from scripts.bench.backup_eval_rows import context as cx, probe as probing, snapshot, wire
@@ -56,7 +56,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         extra = {'target': name}
         count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.RESTORE_WRITES)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
-        original_diffs = snapshot.differences(before.originals, after.originals)
+        original_diffs = snapshot.original_differences(before, after)
         walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
         tree_diffs = (
             readable_tree_differences(ctx, name, set(after.originals.values()))
@@ -66,7 +66,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         rows += [
             score(bars, 'roundtrip_table_count_differences', len(count_diffs), len(manifests[name]), listed=count_diffs, **extra),
             score(bars, 'roundtrip_person_table_hash_differences', len(hash_diffs), len(before.person_hashes), listed=hash_diffs, **extra),
-            score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.originals), **extra),
+            score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.named), orphans_before=len(before.orphans), orphans_after=len(after.orphans), **extra),
             score(bars, 'roundtrip_walk_failures', int(walk.returncode != 0), 1, **extra),
             score(bars, 'roundtrip_readable_tree_differences', len(tree_diffs), max(len(after.originals), 1), **extra),
         ]  # fmt: skip
@@ -138,11 +138,20 @@ def restore_and_wait(ctx: Ctx, tid: str, point: dict[str, Any]) -> None:
 
 
 def settle(ctx: Ctx) -> None:
-    """Wait until maintenance is off again and the overview serves the kept database."""
+    """Wait until maintenance is off again and the overview serves the kept database.
+
+    While the swap runs the overview answers the documented maintenance ``503``: that is "not yet", like the job
+    route in ``cx.finish_job``; any other failure raises.
+    """
 
     def settled() -> bool | None:
-        kept = cx.overview(ctx).get(wire.KEPT_DATABASE)
-        return True if kept and maintenance_level(ctx) == wire.LEVEL_OFF else None
+        try:
+            kept = cx.overview(ctx).get(wire.KEPT_DATABASE)
+            return True if kept and maintenance_level(ctx) == wire.LEVEL_OFF else None
+        except httpx.HTTPStatusError as exc:
+            if cx.is_maintenance_503(exc):
+                return None
+            raise
 
     poll(
         ctx.stack.clock,
@@ -161,6 +170,19 @@ def album_titles(ctx: Ctx) -> set[str]:
     return {a['title'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
 
 
+def ensure_export(ctx: Ctx) -> None:
+    """Make the workspace's dataset export when it has none: a training run reads one, and ``down -v`` wipes them."""
+    if int(ctx.wapi.get(wire.EXPORT_DATASETS)['count']) > 0:
+        return
+    try:
+        ctx.wapi.post(wire.EXPORT_YOLO, {})  # synchronous: the response is the finished export
+    except httpx.HTTPStatusError as exc:
+        refuse(
+            f'the rollback row trains from a dataset export and the workspace has none; '
+            f'POST {wire.EXPORT_YOLO} answered {exc.response.status_code}: {exc.response.text[:200]}'
+        )
+
+
 def start_training(ctx: Ctx) -> str:
     """The acceptance walk's smallest training request, in the workspace project (a library refuses training)."""
     spec = {
@@ -171,8 +193,34 @@ def start_training(ctx: Ctx) -> str:
     return str(body['job_id'])
 
 
+def training_status(ctx: Ctx, job_id: str) -> str:
+    return str(ctx.api.get(cx.path(wire.JOB, job_id=job_id))['status'])
+
+
+def wait_training_running(ctx: Ctx, job_id: str) -> None:
+    """Wait (bounded) until the run is ``running``; a run that ended first is no measure of the restore."""
+
+    def running() -> bool | None:
+        status = training_status(ctx, job_id)
+        if status in TERMINAL:
+            raise StackError(f'the training run ended {status} before the backup point was taken')
+        return True if status == 'running' else None
+
+    poll(
+        ctx.stack.clock,
+        running,
+        ctx.options.job_seconds,
+        'the training run to start',
+        JOB_POLL_SECONDS,
+    )
+
+
 def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
-    """After a backup: trash 20 photos, add an album, start a training run; restore from the point under a probe."""
+    """A training run is running when the backup point is taken; then trash 20 photos, add an album, restore.
+
+    The restore stops a run that was ``running`` at the point (``src/services/backup/post_restore.py``); a run
+    started after the point has no row in the restored database, so the run starts first.
+    """
     if not ctx.selected:
         refuse('the rollback row needs --target')
     if ctx.wapi is None:
@@ -182,18 +230,22 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         )
     bars = bars_for('rollback')
     name = ctx.selected[0]
-    cx.back_up(ctx, name)
-    manifest = snapshot.manifest_counts(ctx.stack)
-    tid = cx.target_id(ctx, name)
-    point = cx.newest_point(ctx, tid)
     photos = first_filtered(ctx.papi, {}, RESTORE_TRASHED)
     if len(photos) < RESTORE_TRASHED:
         refuse(
             f'the rollback row needs {RESTORE_TRASHED} photos to trash, the library lists {len(photos)}'
         )
+    ensure_export(ctx)
+    train_job = start_training(ctx)
+    wait_training_running(ctx, train_job)
+    cx.back_up(ctx, name)
+    if training_status(ctx, train_job) in TERMINAL:
+        raise StackError('the training run ended before the backup point was taken')
+    manifest = snapshot.manifest_counts(ctx.stack)
+    tid = cx.target_id(ctx, name)
+    point = cx.newest_point(ctx, tid)
     ctx.papi.post(wire.TRASH, {'selection': {'image_ids': photos}})
     ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})
-    train_job = start_training(ctx)
     ctx.shared['rollback'] = {
         'name': name,
         'tid': tid,
@@ -211,7 +263,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     diffs = snapshot.differences(manifest, after, snapshot.RESTORE_WRITES)
     still_trashed = len(set(photos) & trashed_ids(ctx))
     album_left = int(ALBUM_TITLE in album_titles(ctx))
-    interrupted = ctx.api.get(cx.path(wire.JOB, job_id=train_job))['status'] == 'interrupted'
+    interrupted = training_status(ctx, train_job) == 'interrupted'
     return [
         score(bars, 'rollback_read_only_writes_accepted', verdict['writes_accepted'], verdict['checked_write']),
         score(bars, 'rollback_offline_requests_served', verdict['served'], verdict['checked_offline']),

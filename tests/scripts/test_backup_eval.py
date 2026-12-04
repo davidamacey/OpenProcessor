@@ -37,9 +37,11 @@ from scripts.bench.backup_eval_rows import (
     wire,
 )
 from tests.scripts._backup_eval_fakes import (
+    BRACKET_TOTAL,
     GROUPS,
     LIVE,
     MAINT,
+    ORIGINAL_NAMES,
     PHOTOS_COPY,
     POINT,
     TRUTH,
@@ -72,6 +74,7 @@ from tests.scripts._backup_eval_fakes import (
     watch_ctx,
     xid_papi,
 )
+from tests.scripts._completeness_fakes import FakeApi
 
 
 if TYPE_CHECKING:
@@ -392,6 +395,35 @@ def test_a_planted_difference_fails_exactly_its_own_bar(
     assert [v['bar'] for v in planted(change, bar)(tmp_path) if v['verdict'] == 'fail'] == [bar]
 
 
+def test_orphan_files_no_row_names_are_information_not_original_differences(
+    tmp_path: Path,
+) -> None:
+    world = World()
+    world.live['originals']['orphan1'] = (
+        'e' * 64
+    )  # on disk, named by no row (a rolled-back run's leftover)
+    world.live['named'] = list(ORIGINAL_NAMES)
+    world.tamper = lambda lib: lib['originals'].pop(
+        'orphan1'
+    )  # the restore brings back only what a row names
+    got = {
+        v['bar']: v
+        for v in rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
+    }
+    row = got['roundtrip_original_hash_differences']
+    assert (row['verdict'], row['k'], row['n']) == ('pass', 0, 3)
+    assert (row['orphans_before'], row['orphans_after']) == (1, 0)
+
+
+def test_a_named_original_missing_after_the_restore_is_a_difference(tmp_path: Path) -> None:
+    got = planted(lambda lib: lib['originals'].pop('bb22'), 'roundtrip_original_hash_differences')(
+        tmp_path
+    )
+    assert [(v['bar'], v['k']) for v in got if v['verdict'] == 'fail'] == [
+        ('roundtrip_original_hash_differences', 1)
+    ]
+
+
 def test_what_the_restore_itself_writes_is_not_a_difference(tmp_path: Path) -> None:
     def restore_writes(lib: dict[str, Any]) -> None:
         lib['counts'].update(backup_runs=50, events=0, jobs=70)
@@ -552,6 +584,78 @@ def test_each_planted_fault_fails_only_its_own_rollback_bar(
     assert [b for b, v in got.items() if v == 'fail'] == [bar]
 
 
+def test_the_training_run_is_running_when_the_restore_point_is_taken(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    # a run started after the point has no row in the restored database: only one running at the point is
+    # `interrupted` by the restore (src/services/backup/post_restore.py)
+    world = Rollback()
+    rows_restore.row_rollback(world.ctx(tmp_path))
+    assert world.events.index('train_start') < world.events.index('train_running')
+    assert world.events.index('train_running') < world.events.index('backup')
+
+
+def test_a_training_run_that_ended_before_the_point_was_taken_is_not_a_measure(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_ends_at_backup = True
+    with pytest.raises(stk.StackError, match='ended before the backup point'):
+        rows_restore.row_rollback(world.ctx(tmp_path))
+
+
+def test_a_training_run_that_never_starts_ends_at_the_bound(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_phase = 'queued'
+    with pytest.raises(stk.StackError, match='training run to start'):
+        rows_restore.row_rollback(world.ctx(tmp_path, job_seconds=30))
+    assert 'backup' not in world.events
+
+
+def test_a_training_run_that_failed_to_start_is_not_a_measure(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_phase = 'failed'
+    with pytest.raises(stk.StackError, match='ended failed'):
+        rows_restore.row_rollback(world.ctx(tmp_path))
+
+
+def export_posts(ctx: Any) -> list[Any]:
+    return [b for m, p, b in ctx.papi.calls if m == 'POST' and p == wire.EXPORT_YOLO]
+
+
+def test_rollback_makes_the_workspace_export_when_the_install_has_none(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.exports = []  # `down -v` wiped the derived exports
+    ctx = world.ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    assert export_posts(ctx) == [{}]
+    paths = [p for m, p, _ in ctx.papi.calls if m == 'POST']
+    assert paths.index(wire.EXPORT_YOLO) < paths.index(wire.TRAIN_START)
+
+
+def test_rollback_keeps_an_export_that_exists(stub_probe: type[StubProbe], tmp_path: Path) -> None:
+    ctx = Rollback().ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    assert export_posts(ctx) == []
+
+
+def test_an_export_the_workspace_cannot_make_is_a_precondition_naming_it(
+    stub_probe: type[StubProbe], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = Rollback()
+    world.exports, world.export_refused = [], True
+    with pytest.raises(SystemExit) as exc:
+        rows_restore.row_rollback(world.ctx(tmp_path))
+    assert exc.value.code == EXIT_PRECONDITION
+    assert 'export' in capsys.readouterr().err
+
+
 def test_a_library_too_small_to_trash_twenty_is_a_precondition(
     stub_probe: type[StubProbe], tmp_path: Path
 ) -> None:
@@ -588,6 +692,59 @@ def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
         'undo_count_differences': 'fail',
         'undo_kept_databases_left_after_discard': 'fail',
     }
+
+
+def maintenance_answer(status: int, error: str) -> httpx.HTTPStatusError:
+    request = httpx.Request('GET', 'http://front/curation/backup')
+    return httpx.HTTPStatusError(
+        'answer',
+        request=request,
+        response=httpx.Response(status, json={'error': error}, request=request),
+    )
+
+
+def settle_api(world: Rollback, failures: list[httpx.HTTPStatusError]) -> Any:
+    """An api whose overview fails with ``failures`` in turn, then serves the kept database."""
+    api = FakeApi()
+    pending = list(failures)
+
+    def overview(_params: Any) -> dict[str, Any]:
+        if pending:
+            raise pending.pop(0)
+        return world.overview()
+
+    api.on('GET', wire.BACKUP, overview)
+    api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
+    return api
+
+
+def test_settle_waits_through_the_maintenance_503_of_the_overview(tmp_path: Path) -> None:
+    world = Rollback()
+    world.kept = True
+    ctx = world.ctx(tmp_path)
+    ctx.api = settle_api(world, [maintenance_answer(503, wire.MAINTENANCE_ERROR)] * 3)
+    rows_restore.settle(ctx)
+    assert len(ctx.api.paths('GET')) >= 4  # three refused overviews, then the served one
+
+
+@pytest.mark.parametrize(('status', 'error'), [(503, 'busy'), (500, wire.MAINTENANCE_ERROR)])
+def test_settle_still_raises_on_any_other_failure_of_the_overview(
+    status: int, error: str, tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.kept = True
+    ctx = world.ctx(tmp_path)
+    ctx.api = settle_api(world, [maintenance_answer(status, error)])
+    with pytest.raises(httpx.HTTPStatusError):
+        rows_restore.settle(ctx)
+
+
+def test_settle_through_maintenance_ends_at_its_bound(tmp_path: Path) -> None:
+    world = Rollback()
+    ctx = world.ctx(tmp_path, restore_seconds=10)
+    ctx.api = settle_api(world, [maintenance_answer(503, wire.MAINTENANCE_ERROR)] * 100)
+    with pytest.raises(stk.StackError, match='the swap to settle'):
+        rows_restore.settle(ctx)
 
 
 def test_undo_without_a_rollback_in_the_same_run_is_refused(tmp_path: Path) -> None:
@@ -929,11 +1086,43 @@ def test_every_uploaded_key_in_the_dump_is_in_a_file_pass(
     assert set(world.confirmed) == {3}
 
 
+def test_writes_begin_before_the_backup_is_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    run_bracket(world, ctx, tmp_path, drop=set(), unreported=False)
+    assert world.events[: rows_repo.BRACKET_LEAD] == ['upload'] * rows_repo.BRACKET_LEAD
+    assert world.events[rows_repo.BRACKET_LEAD] == 'backup'
+
+
+def test_a_backup_that_ends_at_once_is_still_judged_on_the_writes_made_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    world.running_polls = 0  # the job is done at its first look: nothing is uploaded while it runs
+    got = run_bracket(
+        world, ctx, tmp_path, drop=set(), unreported=False, total=rows_repo.BRACKET_LEAD
+    )
+    assert got['bracket_dump_keys_missing_from_files'] == 'pass'  # judged, not "too few"
+
+
+def test_the_writes_go_on_until_the_job_says_the_dump_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    world.running_polls = 10  # the job still reads `running` at the tenth look ...
+    world.finishing_after = 10  # ... where its progress already says the dump is done
+    run_bracket(
+        world, ctx, tmp_path, drop=set(), unreported=False, total=rows_repo.BRACKET_LEAD + 9
+    )
+    assert world.events.count('upload') == rows_repo.BRACKET_LEAD + 9
+
+
 def test_a_key_missing_from_both_passes_fails_unless_it_was_erased_and_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world, ctx = bracket_world(tmp_path, monkeypatch)
-    shas = expected_shas(tmp_path, 24)
+    shas = expected_shas(tmp_path, BRACKET_TOTAL)
     got = run_bracket(
         world, ctx, tmp_path, drop={shas[0]}, unreported=False
     )  # an ordinary key lost
@@ -944,7 +1133,9 @@ def test_an_erased_key_missing_from_the_files_must_be_named_by_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world, ctx = bracket_world(tmp_path, monkeypatch)
-    erased = expected_shas(tmp_path, 24)[rows_repo.ERASE_EVERY - 1]
+    erased = expected_shas(tmp_path, BRACKET_TOTAL)[
+        rows_repo.BRACKET_LEAD + rows_repo.ERASE_EVERY - 1
+    ]
     named = run_bracket(world, ctx, tmp_path, drop={erased}, unreported=False)
     assert (
         named['bracket_dump_keys_missing_from_files'],

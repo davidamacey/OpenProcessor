@@ -6,6 +6,8 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from scripts.bench import _eval_wire_ch9 as wire_ch9
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench.backup_eval_rows import (
@@ -118,6 +120,7 @@ class World:
         self.tree_links = 1
         self.calls: list[list[str]] = []
         self.on_run: Callable[[str], None] | None = None
+        self.events: list[str] = []
         self.db_snapshot = 'dbsnap'
         self.files_snapshots = ['f1', 'f2']
 
@@ -139,6 +142,9 @@ class World:
             )
         if 'FROM information_schema.columns' in sql:
             return 'created_at'
+        if sql.startswith('SELECT storage_key FROM photos'):
+            named = lib.get('named', list(lib['originals']))
+            return '\n'.join(f'store/projects/1/originals/{n[:2]}/{n}' for n in named)
         if sql.startswith('SELECT coalesce(md5'):
             table = re.search(r'FROM "(\w+)" t', sql).group(1)  # type: ignore[union-attr]
             kind = re.search(r"kind = '(\w+)'", sql)
@@ -201,7 +207,14 @@ class World:
         api = FakeApi()
         api.on('GET', wire.BACKUP, lambda _p: self.overview())
         api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
-        api.on('GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)})
+        api.on(
+            'GET',
+            JOB,
+            lambda _p, job_id: {
+                'status': self.job_status(job_id),
+                'progress': {'stage': self.job_stage(job_id)},
+            },
+        )
         api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [self.run_row(target_id)]})
         api.on('POST', wire.TARGET_RUN, self.run_target)
         return api
@@ -212,10 +225,14 @@ class World:
     def job_status(self, job_id: str) -> str:
         return 'completed'
 
+    def job_stage(self, job_id: str) -> str | None:
+        return None
+
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {'run_id': 'r1'}
 
     def run_target(self, _body: Any, target_id: str) -> dict[str, Any]:
+        self.events.append('backup')
         if self.on_run:
             self.on_run(target_id)
         else:
@@ -285,11 +302,15 @@ class Rollback(World):
         self.before: dict[str, Any] = {}
         self.trash_after: list[str] = []
         self.albums_after: list[str] = []
-        self.train_status = 'interrupted'
+        self.train_status = 'interrupted'  # what the restored row reads
+        self.train_phase = 'running'  # what the live run reads until the restore
+        self.train_ends_at_backup = False
         self.kept_dbs: list[str] = []
         self.restores = 0
         self.restore_points = 1
         self.photo_count = 25
+        self.exports: list[str] = ['20261204T000000Z']
+        self.export_refused = False
 
     def api(self) -> FakeApi:
         api = super().api()
@@ -303,7 +324,14 @@ class Rollback(World):
         return {**super().overview(), 'kept_database': {'name': 'x'} if self.kept else None}
 
     def job_status(self, job_id: str) -> str:
-        return self.train_status if job_id == 'train1' else 'completed'
+        if job_id != 'train1':
+            return 'completed'
+        if self.restores:
+            return self.train_status
+        if self.train_ends_at_backup and 'backup' in self.events:
+            return 'completed'
+        self.events.append(f'train_{self.train_phase}')
+        return self.train_phase
 
     def points(self) -> list[dict[str, Any]]:
         first = {'run_id': 'r1', 'confirm_phrase': 'RESTORE 2026-11-30'}
@@ -329,6 +357,18 @@ class Rollback(World):
         self.kept = False
         return {wire.JOB_ID: 'job1'}
 
+    def train_start(self, _body: Any) -> dict[str, Any]:
+        self.events.append('train_start')
+        return {'job_id': 'train1'}
+
+    def export_yolo(self, _body: Any) -> dict[str, Any]:
+        if self.export_refused:
+            request = httpx.Request('POST', 'http://front/export/yolo')
+            response = httpx.Response(422, json={'detail': 'nothing to export: x'}, request=request)
+            raise httpx.HTTPStatusError('refused', request=request, response=response)
+        self.exports.append('20261204T000001Z')
+        return {'status': 'success', 'export_name': self.exports[-1]}
+
     def papi(self) -> FakeApi:
         api = FakeApi()
         api.on(
@@ -346,7 +386,16 @@ class Rollback(World):
         )
         api.on('POST', wire.TRASH, lambda _b: {})
         api.on('POST', wire.ALBUMS, lambda _b: {})
-        api.on('POST', wire.TRAIN_START, lambda _b: {'job_id': 'train1'})
+        api.on('POST', wire.TRAIN_START, self.train_start)
+        api.on(
+            'GET',
+            wire.EXPORT_DATASETS,
+            lambda _p: {
+                'datasets': [{'export_name': n} for n in self.exports],
+                'count': len(self.exports),
+            },
+        )
+        api.on('POST', wire.EXPORT_YOLO, self.export_yolo)
         api.on(
             'GET',
             wire.TRASH_LIST,
@@ -459,6 +508,10 @@ class Repo(Rollback):
         self.listing = ''
         self.run_extra: dict[str, Any] = {}
         self.running_polls = 0
+        self.job_polls = 0
+        self.finishing_after: int | None = (
+            None  # polls of job1 before its progress says `finishing`
+        )
         self.confirmed: list[int] = []
 
     def exec(self, rest: list[str]) -> stk.Result:
@@ -509,10 +562,17 @@ class Repo(Rollback):
         return {}
 
     def job_status(self, job_id: str) -> str:
+        if job_id == 'job1':
+            self.job_polls += 1
         if job_id == 'job1' and self.running_polls:
             self.running_polls -= 1
             return 'running'
         return super().job_status(job_id)
+
+    def job_stage(self, job_id: str) -> str | None:
+        if job_id == 'job1' and self.finishing_after is not None:
+            return 'finishing' if self.job_polls >= self.finishing_after else 'database'
+        return None
 
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {
@@ -551,6 +611,7 @@ def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo
         api: Any, files: list[tuple[str, Path]], source: str
     ) -> dict[str, tuple[str | None, str | None]]:
         seen.append(files[0][0])
+        world.events.append('upload')
         return {files[0][0]: (f'img-{len(seen)}', None)}
 
     monkeypatch.setattr(rows_repo, 'ingest_files', upload)
@@ -564,11 +625,25 @@ def expected_shas(tmp_path: Path, count: int) -> list[str]:
     return [rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', i) for i in range(1, count + 1)]
 
 
+BRACKET_RUN_UPLOADS = 24  # one per poll of the job while it reads `running` (see ``bracket_world``)
+BRACKET_TOTAL = rows_repo.BRACKET_LEAD + BRACKET_RUN_UPLOADS
+
+
 def run_bracket(
-    world: Repo, ctx: cx.Ctx, tmp_path: Path, *, drop: set[str], unreported: bool
+    world: Repo,
+    ctx: cx.Ctx,
+    tmp_path: Path,
+    *,
+    drop: set[str],
+    unreported: bool,
+    total: int = BRACKET_TOTAL,
 ) -> dict[str, str]:
-    shas = expected_shas(tmp_path, 24)
-    erased = {shas[i - 1] for i in range(1, 25) if i % rows_repo.ERASE_EVERY == 0}
+    shas = expected_shas(tmp_path, total)
+    erased = {
+        shas[i - 1]
+        for i in range(rows_repo.BRACKET_LEAD + 1, total + 1)
+        if i % rows_repo.ERASE_EVERY == 0
+    }
     world.dump_text = (
         'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
         + ''.join(f'{i}\t{s}\tk{i}\n' for i, s in enumerate(shas))
