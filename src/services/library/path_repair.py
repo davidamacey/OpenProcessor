@@ -13,7 +13,7 @@ file whose key two present photos hold (``path_held_twice``) until this job has 
   photo from the file: the file's time is later than the photo's ``created_at`` or its version differs, which is
   the edit evidence the rule asks for.
 
-:func:`survey` is the read both the dry run (the repair script) and the job use, so
+:func:`survey_pages` is the read both the dry run (``scripts/curation/repair_same_path_photos.py``) and the job use, so
 the dry run lists exactly what the job would do. If the job stops after the erase and before the send of a
 group, the health check lists the kept photo as changed; running the source again with ``fresh`` sends the path.
 """
