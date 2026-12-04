@@ -52,7 +52,7 @@ def test_the_revision_follows_the_phone_marks_and_is_the_head() -> None:
     assert module.revision == '0047_colour_strengths'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0046_phone_marks_photo_content'
-    assert code_head() == '0049_library_scan_queue'
+    assert code_head() == '0050_ingest_source_errors_index'
 
 
 def test_it_creates_the_one_planned_table_with_its_policy() -> None:

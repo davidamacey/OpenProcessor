@@ -150,6 +150,14 @@ class IngestSourceFile(Base):
             'enqueued_at',
             postgresql_where=text("status = 'pending'"),
         ),
+        # ``errors_statement``: a source's failed files, newest first, keyset on (updated_at, file_key)
+        Index(
+            'ix_ingest_source_files_failed',
+            'source_id',
+            text('updated_at DESC'),
+            'file_key',
+            postgresql_where=text("status = 'failed'"),
+        ),
         # the erasure runner's delete of a chunk's source files: the project's sources, then image_id
         Index('ix_ingest_source_files_image', 'source_id', 'image_id'),
     )

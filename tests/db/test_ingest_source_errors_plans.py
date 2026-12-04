@@ -5,7 +5,8 @@ last row served (``errors_statement``: keyset on ``(updated_at, file_key)``, nev
 application role under row-level security (``_app_plan``), against a source of 100,000 files, 10,000 of them
 failed, beside a neighbour source of 100,000: the plan must read the source by an index of
 ``ingest_source_files`` (the primary key leads with ``source_id``), hold no sequential scan of the table, no
-OFFSET and no JIT section. Its row count is bounded by the limit (the top-N sort keeps 21 rows).
+OFFSET and no JIT section. With 0050 the partial index ``ix_ingest_source_files_failed`` serves it, with no
+separate sort node. Its row count is bounded by the limit.
 """
 
 from __future__ import annotations
@@ -81,6 +82,7 @@ def test_a_page_of_failures_reads_the_source_by_index(seeded, after) -> None:
     assert scans, plan
     for node in scans:
         assert node['Node Type'] != 'Seq Scan', plan
-        assert node.get('Index Name'), plan
+        assert node.get('Index Name') == 'ix_ingest_source_files_failed', plan
+    assert not any(n['Node Type'] == 'Sort' for n in nodes), plan
     assert 'JIT' not in plan[0], plan
     assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > 21 for n in nodes), plan
