@@ -268,7 +268,7 @@ impl ExifToolPool {
             MAX_OUTPUT,
             1,
             !writes_structure(assignments),
-            parse_created,
+            parse_copy_made,
         )
         .await
     }
@@ -552,6 +552,22 @@ fn parse_created(answer: &[u8]) -> Result<(), ExifToolError> {
     }
 }
 
+/// ExifTool prints `    1 image files copied` and not `created` when `-o` made a copy of a source in
+/// which no tag needed a change, for example a delete of a group the file does not hold
+/// (observed with ExifTool 12.76); the file at `out` exists all the same, so a copy is made on
+/// either summary.
+fn parse_copy_made(answer: &[u8]) -> Result<(), ExifToolError> {
+    let text = String::from_utf8_lossy(answer);
+    if text
+        .lines()
+        .any(|l| matches!(l.trim(), "1 image files created" | "1 image files copied"))
+    {
+        Ok(())
+    } else {
+        Err(ExifToolError::NotCreated)
+    }
+}
+
 /// The first object of ExifTool's JSON list.
 fn parse_answer(answer: &[u8]) -> Result<Tags, ExifToolError> {
     if answer.iter().all(u8::is_ascii_whitespace) {
@@ -728,6 +744,21 @@ mod tests {
         ]));
         assert!(!writes_structure(&["-XMP-dc:Title=Sunset {x}".to_owned()]));
         assert!(!writes_structure(&["-XMP-dc:Subject=a".to_owned()]));
+    }
+
+    #[test]
+    fn a_copy_with_nothing_to_change_is_still_a_made_copy() {
+        // `exiftool -o out` prints "copied" and not "created" when no tag of the source needed a
+        // change (a clip that holds no place, asked to drop its place): the file at `out` exists.
+        assert_eq!(parse_copy_made(b"    1 image files copied\n"), Ok(()));
+        assert_eq!(parse_copy_made(b"    1 image files created\n"), Ok(()));
+        for other in [&b""[..], b"    0 image files copied\n", b"Error: no\n"] {
+            assert_eq!(parse_copy_made(other), Err(ExifToolError::NotCreated));
+        }
+        assert_eq!(
+            parse_created(b"    1 image files copied\n"),
+            Err(ExifToolError::NotCreated)
+        );
     }
 
     #[test]
