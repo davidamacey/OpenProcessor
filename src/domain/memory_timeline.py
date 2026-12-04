@@ -243,6 +243,8 @@ class ShotSeed:
     image_id: str
     chapter_title: str | None = None
     caption: str | None = None
+    clip: ShotClip | None = None
+    """Set for a video: the shot plays this span of it, and holds exactly as long as the span runs."""
 
 
 @dataclass(frozen=True)
@@ -338,7 +340,8 @@ def build_timeline(
     music: MusicSeed | None = None,
     fps: int = FPS,
 ) -> Timeline:
-    """The timeline of ``seeds`` in order, every shot a still whole-photo frame (``FULL_FRAME``)."""
+    """The timeline of ``seeds`` in order, every shot the whole frame (``FULL_FRAME``): a still photo held
+    to the beat, or a video's clip held for its span."""
     grid = _Grid(music) if music is not None else None
     title_end = 0.0
     if title is not None:
@@ -351,7 +354,11 @@ def build_timeline(
     start, previous_s = title_end, title_end
     for i, seed in enumerate(seeds):
         closing = i + 1 == len(seeds) or seeds[i + 1].chapter_title is not None
-        end = max(snap_frame(_end_of(grid, start, on_downbeat=closing), fps), start + 1 / fps)
+        if seed.clip is None:
+            wanted = _end_of(grid, start, on_downbeat=closing)
+        else:  # a clip plays its span to the end: no beat or downbeat cut shortens or stretches it
+            wanted = start + seed.clip.end_s - seed.clip.start_s
+        end = max(snap_frame(wanted, fps), start + 1 / fps)
         dissolves = (seed.chapter_title is not None and i > 0) or (i == 0 and title is not None)
         items.append(
             Shot(
@@ -363,6 +370,7 @@ def build_timeline(
                 motion=Motion(FULL_FRAME, FULL_FRAME),
                 chapter_title=seed.chapter_title,
                 caption=seed.caption,
+                clip=seed.clip,
             )
         )
         previous_s, start = end - start, end
