@@ -48,7 +48,7 @@ const settle = async () => {
   flushSync();
 };
 
-function mountList(narrow: boolean) {
+function mountList(narrow: boolean, noun?: string) {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -67,6 +67,7 @@ function mountList(narrow: boolean) {
     help: HELP,
     filter: NO_FILTER,
     failedTitle: 'Recently added did not load',
+    noun,
     empty: snip('<p>Nothing</p>'),
   });
 }
@@ -93,6 +94,17 @@ describe('LibraryPhotoList help line', () => {
     await settle();
     expect(el.querySelector('header p')!.textContent).toContain(HELP);
     expect(el.querySelector('[data-testid="list-help-open"]')).toBeNull();
+  });
+});
+
+describe('LibraryPhotoList count', () => {
+  it("counts photos by default and the list's own noun when it has one", async () => {
+    const photos = mountList(false);
+    await settle();
+    expect(photos.querySelector('header p')!.textContent).toContain('3 photos');
+    const videos = mountList(false, 'video');
+    await settle();
+    expect(videos.querySelector('header p')!.textContent).toContain('3 videos');
   });
 });
 

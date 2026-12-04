@@ -12,6 +12,7 @@
   help="Grouped by the month each video was taken. Press a video to play it."
   filter={VIDEOS_ONLY}
   failedTitle="Your videos did not load"
+  noun="video"
 >
   {#snippet empty()}
     <EmptyState
