@@ -18,6 +18,25 @@ const page = (id: string): PrintPage =>
     gutter_mm: 0,
     side: 'single',
   }) as PrintPage;
+const withText = (id: string, words: string): PrintPage =>
+  ({
+    ...page(id),
+    texts: [
+      {
+        text_id: `${id}-t`,
+        role: 'caption',
+        text: words,
+        box_mm: [20, 160, 196, 175],
+        size_pt: 10,
+        min_size_pt: 8,
+        font: 'serif',
+        align: 'centre',
+        colour: '#1f2328',
+        editable: true,
+        max_chars: 80,
+      },
+    ],
+  }) as PrintPage;
 const pages = [page('a'), page('b'), page('c')];
 const items = (root: HTMLElement) => [
   ...root.querySelectorAll<HTMLButtonElement>('[data-testid="strip-page"]'),
@@ -97,5 +116,23 @@ describe('PageStrip', () => {
     );
     flushSync();
     expect(onreorder).not.toHaveBeenCalled();
+  });
+
+  // WCAG 2.2 SC 2.5.3 Label in Name; axe rule label-content-name-mismatch (which needs a real layout: the live
+  // route sweep runs it)
+  it('names each page button so that the words it shows are in the name', () => {
+    const root = mountUi(PageStrip, {
+      pages: [withText('a', 'Alfama at dusk'), page('b'), withText('c', 'Summer 2019')],
+      currentId: 'c',
+      warned: new Set(['c']),
+    });
+    const buttons = items(root);
+    const shown = buttons.map((b) =>
+      b.textContent!.replace(/\s+/g, ' ').trim().toLowerCase(),
+    );
+    expect(shown).toEqual(['1', '2', '3']);
+    for (const [i, b] of buttons.entries()) {
+      expect(b.getAttribute('aria-label')!.toLowerCase()).toContain(shown[i]);
+    }
   });
 });

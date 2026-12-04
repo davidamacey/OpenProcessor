@@ -25,7 +25,7 @@ from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import FAILED
 from src.domain.tallies import Membership
 from src.services.clustering.assign import place_new
-from src.services.curation.ingest_refresh import redo_kept
+from src.services.curation.ingest_refresh import clear_held_box_vectors, redo_kept
 from src.services.curation.ingest_rerun import redo_moved
 from src.services.rejections import rejection
 
@@ -110,7 +110,8 @@ async def write_vectors(
     box) gets the run's vector against the new token, or loses its old one and gets a gap: a vector
     that stood for another box must never be served. A kept item whose box a person set keeps its
     token, so its vector stays. Every item a refreshed photo kept (found again, or held by a person's claim and not
-    found) stood for the old pixels: it gets the run's vector or none and a gap (``redo_kept``)."""
+    found) stood for the old pixels: it gets the run's vector or none and a gap (``redo_kept``), and the box vectors of
+    the held ones go (``clear_held_box_vectors``)."""
     created = set(attached.created)
     embedded: list[tuple[int, list[float]]] = []
     gaps: list[tuple[int, str]] = []
@@ -122,6 +123,7 @@ async def write_vectors(
         )
         if key not in set(attached.item_keys.values())
     }
+    held = sorted(kept_refreshed)
     for i in sorted(group.photo_keys):
         p = group.prepared[i]
         for cid, item in zip(p.cids, p.items, strict=True):
@@ -149,6 +151,7 @@ async def write_vectors(
     gaps += await redo_moved(session, project, lock_key, spaces.item, kept, before, now)
     await record_gaps(session, project, spaces.item.id, gaps)
     await redo_kept(session, project, lock_key, spaces.item, kept_refreshed, now)
+    await clear_held_box_vectors(session, project, lock_key, held)
     if spaces.frame is None:
         return
     frames: list[VectorRow] = []

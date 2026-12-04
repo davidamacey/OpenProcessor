@@ -119,6 +119,10 @@ async def test_new_bytes_with_the_old_mtime_and_size_are_bit_rot_and_are_refused
     result = await svc.ingest_one(_file(photo_front, 'a.jpg', rotted, OLD_NS), '/lib/a.jpg')
 
     assert (result.status, result.error_kind) == ('failed', ERROR_KIND_CONTENT_CHANGED_IN_PLACE)
+    assert result.error is not None
+    assert 'the file changed' in result.error
+    assert 'read again' in result.error
+    assert 'version' not in result.error
     assert list(record_rows.photos) == [first.image_id]  # nothing was added, nothing changed
     assert record_rows.versions_set == []
 
@@ -154,6 +158,9 @@ async def test_two_present_photos_at_a_key_refuse_a_third_content(
     result = await svc.ingest_one(_file(photo_front, 'a.jpg', other, NOW_NS), '/lib/a.jpg')
 
     assert (result.status, result.error_kind) == ('failed', ERROR_KIND_PATH_HELD_TWICE)
+    assert result.error is not None
+    assert 'scripts/curation/repair_same_path_photos.py' in result.error
+    assert 'bytes' not in result.error
 
 
 @pytest.mark.asyncio
@@ -170,6 +177,9 @@ async def test_a_second_version_of_a_never_seen_path_waits_for_the_first_and_is_
 
     assert stale.identity is PathIdentity.NEW
     assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert late.error is not None
+    assert 'will be tried again' in late.error
+    assert 'retry' not in late.error
     assert list(record_rows.photos) == [first.image_id]  # one photo at the key
     assert ('lock_storage_keys', [first_file.key]) in record_rows.calls
     order = [name for name, _ in record_rows.calls]
@@ -269,6 +279,8 @@ async def test_a_refresh_whose_photo_changed_meanwhile_fails_transient_and_write
     assert stale.identity is PathIdentity.REFRESH
     assert refreshed.refreshed is True
     assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert late.error is not None
+    assert 'will be tried again' in late.error
     assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(newer.content.sha256)
 
 
@@ -564,3 +576,44 @@ async def test_the_items_an_edited_photo_keeps_go_back_to_the_region_stage_with_
     assert seeded[1] == [item_key], (
         'the edit: the item attach kept is read again by the region stage'
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('cropped', [False, True], ids=['colour_edit', 'crop'])
+async def test_a_refresh_deletes_the_box_vectors_of_the_items_a_claim_holds_that_the_run_did_not_find(
+    tmp_path: Path,
+    photo_front: PhotoFront,
+    record_rows: Record,
+    monkeypatch: pytest.MonkeyPatch,
+    cropped: bool,
+) -> None:
+    from src.services.curation import ingest_refresh
+
+    box_space = SimpleNamespace(
+        id=uuid.uuid5(uuid.NAMESPACE_OID, 'box_space'),
+        space_key='box_space',
+        target=Target.BOX,
+        role=Role.OPTIONAL,
+    )
+    record_rows.spaces.append(box_space)
+    deleted: list[tuple[list[str], list[int]]] = []
+
+    async def drop(_session: Any, _lock: int, spaces: Any, item_keys: Any) -> int:
+        deleted.append(([s.space_key for s in spaces], sorted(item_keys)))
+        return 0
+
+    monkeypatch.setattr(ingest_refresh, 'delete_box_vectors_of_items', drop)
+    svc, _engine = _service(tmp_path, A, B, sized={B: (32, 48)} if cropped else None)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    photo_key = record_rows.photo_keys[first.image_id]
+    found = [key for key, photo in record_rows.items.values() if photo == photo_key]
+    held = max(found) + 100  # an item only a person's claim keeps: the run finds no object for it
+    record_rows.items['held'] = (held, photo_key)
+
+    await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+
+    [(spaces, item_keys)] = deleted
+    assert spaces == ['box_space']
+    assert held in item_keys
+    if not cropped:
+        assert item_keys == [held], 'the items the run found are read again by the region stage'

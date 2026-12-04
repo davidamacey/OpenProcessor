@@ -21,6 +21,10 @@ REAPER_DEFAULT_S = 30
 REAPER_INTERVAL_S = env_int('OP_REAPER_INTERVAL_S', REAPER_DEFAULT_S, minimum=1)
 INGEST_DISPATCH_DEFAULT_S = 5.0
 OPEN_VOCAB_SWEEP_DEFAULT_S = 120
+EMBEDDING_BACKFILL_ENV = 'OP_EMBEDDING_BACKFILL_S'
+EMBEDDING_BACKFILL_DEFAULT_S = 10 * 60
+"""As the keyword import and the render sweep: a hole in a second space only delays that space's search, and the read
+that finds none is one key-ordered walk, so ten minutes keeps the cost low and the lag short."""
 JOB_STATS_INTERVAL_S = 30
 VLM_STAGING_SWEEP_INTERVAL_S = 15 * 60
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
@@ -106,6 +110,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     sweep = env_int('OP_OPEN_VOCAB_SWEEP_S', OPEN_VOCAB_SWEEP_DEFAULT_S, minimum=0)
     if sweep > 0:
         schedule['open_vocab_sweep'] = _every('op.periodic.open_vocab_sweep', sweep)
+    backfill = env_int(EMBEDDING_BACKFILL_ENV, EMBEDDING_BACKFILL_DEFAULT_S, minimum=0)
+    if backfill > 0:
+        schedule['embedding_backfill'] = _every('op.periodic.embedding_backfill', backfill)
     schedule['job_stats'] = _every('op.periodic.job_stats', JOB_STATS_INTERVAL_S)
     schedule['vlm_batch_staging_sweep'] = _every(
         'op.periodic.vlm_batch_staging_sweep', VLM_STAGING_SWEEP_INTERVAL_S

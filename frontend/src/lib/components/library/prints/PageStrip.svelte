@@ -72,7 +72,7 @@
           data-testid="strip-page"
           data-page-id={page.page_id}
         >
-          <PageView {page} width={THUMB_WIDTH} />
+          <PageView {page} width={THUMB_WIDTH} decorative />
           <span class="text-caption text-fg-2 tabular-nums">{i + 1}</span>
           {#if warned.has(page.page_id)}
             <span

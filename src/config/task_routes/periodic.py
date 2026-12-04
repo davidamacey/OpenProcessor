@@ -9,6 +9,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.reaper': TaskQueues.PERIODIC,
     'op.periodic.ingest_dispatch': TaskQueues.PERIODIC,
     'op.periodic.open_vocab_sweep': TaskQueues.PERIODIC,
+    'op.periodic.embedding_backfill': TaskQueues.PERIODIC,
     'op.periodic.upload_sweep': TaskQueues.PERIODIC,
     'op.periodic.direct_upload_sweep': TaskQueues.PERIODIC,
     'op.periodic.phone_upload_sweep': TaskQueues.PERIODIC,

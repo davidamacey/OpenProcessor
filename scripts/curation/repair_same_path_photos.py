@@ -65,11 +65,13 @@ def describe(plan: path_repair.GroupPlan) -> list[str]:
     """The lines of one group: its key, each photo with its time and decisions, and what ``--apply`` does."""
     lines = [plan.group.storage_key]
     lines += [
-        f'    photo {m.photo_key}  stored {m.created_at:%Y-%m-%d %H:%M}  decisions {m.human_claims}'
+        f'    photo {m.image_id}  stored {m.created_at:%Y-%m-%d %H:%M}  decisions {m.human_claims}'
         for m in plan.group.members
     ]
-    drop = ', '.join(str(k) for k in plan.drop)
-    lines.append(f'    -> {WHAT_APPLY_DOES[plan.action].format(keep=plan.keep, drop=drop)}')
+    named = {m.photo_key: m.image_id for m in plan.group.members}
+    drop = ', '.join(named[k] for k in plan.drop)
+    what = WHAT_APPLY_DOES[plan.action].format(keep=named[plan.keep], drop=drop)
+    lines.append(f'    -> {what}')
     return lines
 
 

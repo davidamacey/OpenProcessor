@@ -249,9 +249,9 @@ reasons, and the settings that change them, are in [The frame engine](../operati
   | over `OP_S3_MAX_OBJECT_MB` | `too_large` | `dead` |
   | not an accepted extension, empty or undecodable | decode `error_kind` | `dead` |
   | engine or database busy, photo awaiting its repair, a batch that got no answer | `engine_unavailable`, `database_busy`, `incomplete_write`, `busy` | `failed`, **no attempt used**: sent again after 10 to 300 s while the run lasts, by a resume after that; never `dead` |
-  | another run stored or refreshed the same file at the same moment | `changed_meanwhile` | `failed`, **no attempt used**: sent again after 5 s |
-  | folder file whose bytes changed with no sign of an edit (bit rot) or that is a video | `content_changed_in_place` | `dead`; the photo is kept and the health report lists the file |
-  | two photos hold the file's path (made before an edit kept the same photo) | `path_held_twice` | `dead` until `repair_same_path_photos` has left one photo, then `retry-dead` |
+  | another run stored or refreshed the same file at the same moment ("the file changed while it was being read; it will be tried again") | `changed_meanwhile` | `failed`, **no attempt used**: sent again after 5 s |
+  | folder file that changed on disk but whose modification time shows no edit (bit rot), or that is a video ("the file changed on disk but its modification time shows no edit, so the photo is kept as it is; the file is read again the next time it is saved") | `content_changed_in_place` | `dead`; the photo is kept and the health report lists the file |
+  | two photos hold the file's path (made before an edit kept the same photo; "two photos hold this file, so it is not read until one is left: run the repair job (scripts/curation/repair_same_path_photos.py) and send the file again") | `path_held_twice` | `dead` until `repair_same_path_photos` has left one photo, then `retry-dead` |
 
   `retry-dead` puts dead rows back to `pending`; a source with no trigger then needs **Run now**.
 - **Where to read failures:** `GET .../ingest/bulk/{run_id}/failures` and the source's `errors`.

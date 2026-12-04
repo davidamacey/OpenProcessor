@@ -71,6 +71,7 @@ The Cropwright dashboard starts an auto-label run and shows its progress as a jo
 
 `jobs-beat` (one replica) queues the periodic work: the reaper every 30 s, the
 ingest dispatcher (`OP_INGEST_DISPATCH_S`), the open-vocabulary sweep, the
+embedding backfill of the spaces that are not primary (`OP_EMBEDDING_BACKFILL_S`, default 600, `0` removes it), the
 cluster refresh (`OP_CLUSTER_REFRESH_INTERVAL_S`, default 120, `0` removes it),
 the near-duplicate rescore and the optional database backup.
 

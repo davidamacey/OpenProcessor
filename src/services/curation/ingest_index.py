@@ -307,6 +307,13 @@ def _failed(ctx: ImageContext, message: str, kind: str) -> IndexOutcome:
     return IndexOutcome(result=_result(ctx, 'failed', error=message, error_kind=kind))
 
 
+def _changed_meanwhile(ctx: ImageContext) -> IndexOutcome:
+    """The file changed, or another run stored it, while this one worked: nothing is written and the queue sends it
+    again."""
+    msg = 'the file changed while it was being read; it will be tried again'
+    return _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
+
+
 async def prepare_image(
     service: CurationIngestService,
     ctx: ImageContext,
@@ -597,8 +604,7 @@ def _map_refreshed(group: _Group, refreshing: Mapping[int, Refresh], answer: Pho
             if plan is not None:
                 group.faces[i] = plan
         else:
-            msg = f'{ctx.image_path} changed meanwhile; retry'
-            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
+            group.outcomes[i] = _changed_meanwhile(ctx)
 
 
 async def _insert_new(
@@ -648,8 +654,7 @@ async def _insert_new(
             msg = 'the engine answered no frame, decode route or key for this photo'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
         elif row.image_id in answer.changed:
-            msg = f'{ctx.image_path} was stored or changed meanwhile; retry'
-            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
+            group.outcomes[i] = _changed_meanwhile(ctx)
         elif row.image_id in answer.raced:
             msg = f'image {row.image_id} was stored meanwhile; retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)

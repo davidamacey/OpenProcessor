@@ -5,7 +5,9 @@
    * its box (the whole photo placed inside an `overflow: hidden` box: `object-view-box` is not in
    * every browser the app supports), or the whole photo inside it when the server fitted it
    * whole. Boxes that grow into the bleed are clipped at the page edge. With `onselect` each
-   * slot is a button.
+   * slot is a button. A `decorative` view is a small picture of the page inside a control: its texts are drawn
+   * from an attribute, so they are a picture of words and not words the control shows (WCAG 2.2 SC 2.5.3
+   * Label in Name: the name of the control has to contain the text it shows).
    */
   import Icon from '$components/ui/Icon.svelte';
   import type { PrintPage, PrintSlot } from '$contracts/ts/libraryWire';
@@ -18,8 +20,15 @@
     width: number;
     selectedSlotId?: string | null;
     onselect?: (slotId: string) => void;
+    decorative?: boolean;
   }
-  let { page, width, selectedSlotId = null, onselect }: Props = $props();
+  let {
+    page,
+    width,
+    selectedSlotId = null,
+    onselect,
+    decorative = false,
+  }: Props = $props();
 
   const scale = $derived(scaleOf(width, page.trim_mm));
   const height = $derived(page.trim_mm[1]! * scale);
@@ -121,13 +130,16 @@
     <div
       class="absolute overflow-hidden whitespace-pre-wrap leading-tight {FONT_CLASS[
         text.font
-      ] ?? 'font-sans'} {ALIGN_CLASS[text.align] ?? 'text-left'}"
+      ] ?? 'font-sans'} {ALIGN_CLASS[text.align] ?? 'text-left'} {decorative
+        ? 'after:content-[attr(data-picture-text)]'
+        : ''}"
       style="{boxStyle(text.box_mm)};color:{text.colour};font-size:{px(
         fontPx(text.size_pt, scale),
       )}"
+      data-picture-text={decorative ? text.text : undefined}
       data-testid="page-text"
     >
-      {text.text}
+      {#if !decorative}{text.text}{/if}
     </div>
   {/each}
 </div>

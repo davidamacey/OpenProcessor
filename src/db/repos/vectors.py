@@ -137,6 +137,16 @@ def delete_by_keys_sql(table: str) -> str:
     )
 
 
+def delete_box_vectors_of_items_sql(table: str) -> str:
+    """Delete the box vectors of the boxes of the items in ``:items``: the boxes by ``uq_region_boxes_item_box``
+    (``item_key`` leads it), the vectors by the table's primary key."""
+    return (
+        f'DELETE FROM {table} AS v '  # nosec B608  the name comes from qualified_of()/checked_table()
+        'USING region_boxes AS b WHERE v.subject_key = b.box_key '
+        'AND b.item_key = ANY(CAST(:items AS bigint[]))'
+    )
+
+
 def move_staging_sql(table: str) -> str:
     """Insert the staged rows (the row-security policy checks ``project_id``)."""
     return (
@@ -299,12 +309,7 @@ async def delete_box_vectors_of_items(
     deleted = 0
     for table in sorted({qualified_of(lock_key, s) for s in spaces}):
         result = await session.execute(
-            text(
-                f'DELETE FROM {table} AS v '  # nosec B608  validated name
-                'USING region_boxes AS b WHERE v.subject_key = b.box_key '
-                'AND b.item_key = ANY(CAST(:items AS bigint[]))'
-            ),
-            {'items': items},
+            text(delete_box_vectors_of_items_sql(table)), {'items': items}
         )
         deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
     return deleted
