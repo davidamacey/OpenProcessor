@@ -186,17 +186,24 @@ def make_text(
 
 
 def live_detections(
-    base_url: str, candidates: Sequence[Mapping[str, Any]], timeout: float = 60.0
+    base_url: str,
+    candidates: Sequence[Mapping[str, Any]],
+    headers: Mapping[str, str],
+    timeout: float = 60.0,
+    transport: Any = None,
 ) -> dict[str, list[list[float]]]:
-    """The boxes the product's face route (``POST /faces/detect``) answers for each candidate photo."""
+    """The boxes the product's face route (``POST /faces/detect``, form field ``image``, API key header)
+    answers for each candidate photo."""
     import httpx
 
     out: dict[str, list[list[float]]] = {}
-    with httpx.Client(base_url=base_url, timeout=timeout) as client:
+    with httpx.Client(
+        base_url=base_url, timeout=timeout, headers=dict(headers), transport=transport
+    ) as client:
         for c in candidates:
             with Path(c['path']).open('rb') as handle:
                 reply = client.post(
-                    '/faces/detect', files={'file': (c['file'], handle, 'image/jpeg')}
+                    '/faces/detect', files={'image': (c['file'], handle, 'image/jpeg')}
                 )
             reply.raise_for_status()
             out[c['file']] = [f['box'] for f in reply.json()['faces']]

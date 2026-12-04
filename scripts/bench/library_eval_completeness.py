@@ -318,7 +318,9 @@ def make_from_inputs(
     if name == 'faces':
         rows = spec['candidates']
         if args.detect_live:
-            found = people_sets.live_detections(args.detect_live, rows)
+            found = people_sets.live_detections(
+                args.detect_live, rows, api_auth.headers_for(args.detect_live, args)
+            )
         elif args.detections:
             found = json.loads(args.detections.read_text())
         else:
