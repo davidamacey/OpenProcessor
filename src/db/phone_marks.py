@@ -22,6 +22,15 @@ The functions are ``SECURITY DEFINER``, owned by the migration role, with ``sear
 SECURITY DEFINER Functions Safely"): the application role writes the subject tables, the function writes
 the marks past their forced row-level security. A trigger function cannot be called on its own.
 
+Cost of the ``photos`` UPDATE trigger (0046): ``photos`` is updated often (``checked_at``, ``source_state``), and
+the trigger fires once per UPDATE statement, never per row, with the transition tables of that statement.
+PostgreSQL 18 CREATE TRIGGER allows neither a ``WHEN`` condition nor a column list (``UPDATE OF``) on a trigger
+that uses transition tables, so the trigger cannot be restricted to a content change; the function compares
+``content_sha256`` and ``imohash`` of the paired old and new rows by primary key and returns when none differ,
+a join of the statement's own rows and no write. That is acceptable: one set-based pass per statement, no
+per-row call, and the batch writers update many rows in one statement; a mark is written only for a photo whose
+content changed, which is rare.
+
 Lock order (15a section 7): a mark row is the last lock a statement takes (after ``faces``, rank 7), in
 key order within the statement.
 
