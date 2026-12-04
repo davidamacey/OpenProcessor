@@ -546,18 +546,22 @@ def name_persons(api: Any, manifest: dict[str, Any]) -> dict[str, Any]:
     crowd photo: the manifest must carry the references stamp, and an identity the references refused (no verified
     reference, or none of its photos shows it) is listed in ``not_in_library`` and never named. The person of an
     identity is the one its reference faces vote for (``main_face_person`` of the exclusion kit), not the person in
-    the most photos: that would name a co-subject. An identity with no person is listed in ``not_grouped``; two
-    identities that land on one person are listed in ``clashes`` and the later name is not written. A person that
-    already has the name is left alone.
+    the most photos: that would name a co-subject. An identity whose reference face is mapped in fewer than
+    ``MIN_PERSON_FACES`` photos cannot get a person by the product's rule (a person is three faces or more), so it
+    is listed in ``too_few_faces`` with that count, not as a grouping failure; an identity with enough faces and
+    no person is listed in ``not_grouped``; two identities that land on one person are listed in ``clashes`` and
+    the later name is not written. A person that already has the name is left alone.
     """
     from scripts.bench import identity_references as refs
     from scripts.bench.library_eval_exclusion import main_face_person
+    from src.domain.person_identity import MIN_PERSON_FACES
 
     refused = refs.require_stamp(manifest)
     named: dict[str, str] = {}
     report: dict[str, Any] = {
         'named': 0,
         'not_in_library': refused,
+        'too_few_faces': {},
         'not_grouped': [],
         'clashes': [],
     }
@@ -567,6 +571,10 @@ def name_persons(api: Any, manifest: dict[str, Any]) -> dict[str, Any]:
         faces = [
             p for p in manifest['photos'] if p.get('identity') == identity and p.get('image_id')
         ]
+        boxed = sum(1 for p in faces if p.get('main_box'))
+        if boxed < MIN_PERSON_FACES:
+            report['too_few_faces'][identity] = boxed
+            continue
         person, _ = main_face_person(api, faces)
         if person is None:
             report['not_grouped'].append(identity)

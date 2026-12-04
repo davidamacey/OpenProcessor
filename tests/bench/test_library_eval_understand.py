@@ -937,6 +937,20 @@ def test_an_identity_the_references_refused_is_listed_and_never_named() -> None:
     assert not any('pBob' in path or 'Bob' in path for path, _ in api.calls)
 
 
+def test_an_identity_shown_in_too_few_photos_is_not_counted_as_a_grouping_failure() -> None:
+    manifest = reference_manifest({})
+    bob = [p for p in manifest['photos'] if p['identity'] == 'Bob']
+    bob[0]['main_box'] = None
+    routes = photo_routes() | {
+        f'/library/photos/Anna{n}': {'faces': [{'box': [0.1, 0.1, 0.3, 0.3], 'person_id': None}]}
+        for n in range(3)
+    }
+    report = data.name_persons(FakeApi(routes), manifest)
+    assert report['too_few_faces'] == {'Bob': 2}
+    assert report['not_grouped'] == ['Anna']
+    assert report['named'] == 0
+
+
 def test_prepare_needs_the_curated_references() -> None:
     with pytest.raises(SystemExit) as exc:
         lu.main(
