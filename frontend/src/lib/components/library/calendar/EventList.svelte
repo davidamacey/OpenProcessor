@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Events and trips: the kind switch (kept in the address), the grid of cards in the server's
-   * order paged by cursor, and Update events and Rebuild all events, which queue a job and follow
+   * order paged by cursor, and Update events (the new photos) and Search all photos again, which queue a job and follow
    * it. The total, the order and what each card says are the server's.
    */
   import { goto } from '$app/navigation';
@@ -121,31 +121,33 @@
             })),
           ]}
         />
-        <div class="flex flex-wrap gap-2 max-sm:[&>button]:grow">
-          <Button
-            icon="list-restart"
-            class="touch:min-h-11"
-            loading={rebuilding === 'full'}
-            disabled={rebuilding !== null}
-            title="Look at every photo again, not only the new ones. This takes longer."
-            data-testid="rebuild-events"
-            onclick={() => void rebuild('full')}
-          >
-            Rebuild all events
-          </Button>
-          <Button
-            variant={empty && !kind ? 'secondary' : 'primary'}
-            icon="refresh-cw"
-            class="touch:min-h-11"
-            loading={rebuilding === 'incremental'}
-            disabled={rebuilding !== null}
-            title="Look for events in the photos added since the last time"
-            data-testid="update-events"
-            onclick={() => void rebuild('incremental')}
-          >
-            Update events
-          </Button>
-        </div>
+        {#if !(empty && !kind)}
+          <div class="flex flex-wrap gap-2 max-sm:[&>button]:grow">
+            <Button
+              icon="list-restart"
+              class="touch:min-h-11"
+              loading={rebuilding === 'full'}
+              disabled={rebuilding !== null}
+              title="Look at every photo again, not only the new ones. This takes longer."
+              data-testid="rebuild-events"
+              onclick={() => void rebuild('full')}
+            >
+              Search all photos again
+            </Button>
+            <Button
+              variant={empty && !kind ? 'secondary' : 'primary'}
+              icon="refresh-cw"
+              class="touch:min-h-11"
+              loading={rebuilding === 'incremental'}
+              disabled={rebuilding !== null}
+              title="Look for events in the photos added since the last time"
+              data-testid="update-events"
+              onclick={() => void rebuild('incremental')}
+            >
+              Update events
+            </Button>
+          </div>
+        {/if}
       </div>
     {/snippet}
   </PageHeader>
