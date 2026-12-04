@@ -241,7 +241,7 @@ def empty_trash(owner: Caller, library: str) -> None:
     dry = need(
         owner.send('POST', f'{library}/trash/empty', json={'dry_run': True}), 'trash dry run'
     ).json()
-    count = int(dry.get('confirm_count', dry.get('count', 0)))
+    count = int(dry['n_photos']) + int(dry['n_videos'])  # what the real call must confirm
     done = need(
         owner.send(
             'POST', f'{library}/trash/empty', json={'dry_run': False, 'confirm_count': count}
