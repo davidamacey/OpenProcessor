@@ -166,7 +166,6 @@ private fun AlbumRows(
   LazyColumn(Modifier.testTag("albums.list")) {
     item(key = "favourites") {
       ListItem(
-        headlineContent = { Text(stringResource(R.string.favourites_title)) },
         leadingContent = {
           Icon(
             painter = painterResource(R.drawable.ic_favorite),
@@ -175,7 +174,7 @@ private fun AlbumRows(
           )
         },
         modifier = Modifier.clickable(onClick = onFavourites).testTag("albums.favourites"),
-      )
+      ) { Text(stringResource(R.string.favourites_title)) }
     }
     if (empty) {
       item(key = "empty") {
@@ -201,7 +200,6 @@ private fun AlbumRow(
 ) {
   val photos = album.count.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
   ListItem(
-    headlineContent = { Text(album.name) },
     supportingContent = {
       Text(pluralStringResource(R.plurals.album_photo_count, photos, photos))
     },
@@ -216,5 +214,5 @@ private fun AlbumRow(
       }
     },
     modifier = Modifier.clickable(onClick = onClick).testTag("albums.row"),
-  )
+  ) { Text(album.name) }
 }

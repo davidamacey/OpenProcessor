@@ -62,9 +62,7 @@ fun PictureLayers(
         if (showFailure) OfflineBanner(loaded.sentence, Modifier.align(Alignment.BottomCenter))
       }
 
-      Picture.Withdrawn, null -> {
-        Unit
-      }
+      Picture.Withdrawn, null -> {}
     }
   }
 }

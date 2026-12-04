@@ -58,9 +58,7 @@ fun InfoBody(
       modifier = Modifier.semantics { heading() },
     )
     when (state) {
-      InfoState.Hidden -> {
-        Unit
-      }
+      InfoState.Hidden -> {}
 
       InfoState.Loading -> {
         Row(

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The app's own words (chromes, labels, hints), English. Statuses, counts and refusals come from the core
      and the server, never from here (chapter 17 INTERFACE section 13, rule 4). -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Cropwright</string>
 
     <string name="tab_photos">Photos</string>
@@ -57,7 +57,8 @@
     <string name="info_label_size">Size</string>
     <string name="info_label_format">Format</string>
     <string name="info_label_dimensions">Dimensions</string>
-    <string name="info_dimensions">%1$d \u00d7 %2$d pixels</string>
+    <!-- A size in pixels is read as a pair of numbers, not as a count of things: no plural forms. -->
+    <string name="info_dimensions" tools:ignore="PluralsCandidate">%1$d \u00d7 %2$d pixels</string>
     <string name="info_label_range">Dynamic range</string>
     <string name="info_label_panorama">Panorama</string>
     <string name="info_label_motion">Motion</string>
