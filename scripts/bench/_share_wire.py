@@ -181,6 +181,7 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('PUT', _AL + '/order', 'shared', 'editor', 'album'),
     _r('DELETE', _AL + '/photos', 'shared', 'contributor', 'album'),
     _r('POST', _AL + '/copy', 'shared', 'contributor', 'album'),
+    _r('GET', _AL + '/copy/{job_id}', 'shared', 'contributor', 'album'),
     _r('DELETE', _AL + '/membership', 'shared', 'viewer', 'album', destructive=True),
     _r('GET', _AL + '/activity', 'shared', 'viewer', 'album'),
     _r('POST', _AL + '/activity', 'shared', 'viewer', 'album', 'comments'),

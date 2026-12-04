@@ -188,7 +188,14 @@ _OWNER_LINKS = f'{LIBRARY_SEGMENT}/shares/links'
 _PARTNERS = f'{LIBRARY_SEGMENT}/partners'
 _PERSON = f'{LIBRARY_SEGMENT}/people/{{person_id}}'
 _SHARE_OWNER_MORE = {
-    **_routes('member', 'GET', _OWNER_LINKS, _PARTNERS, f'{_PERSON}/links'),
+    **_routes(
+        'member',
+        'GET',
+        _OWNER_LINKS,
+        f'{_OWNER_LINKS}/{{link_id}}/uploads',
+        _PARTNERS,
+        f'{_PERSON}/links',
+    ),
     **_routes(
         'member',
         'POST',
@@ -204,6 +211,7 @@ _SHARE_OWNER_MORE = {
         'member',
         'DELETE',
         f'{_OWNER_LINKS}/{{link_id}}',
+        f'{_OWNER_LINKS}/{{link_id}}/uploads',
         f'{_PARTNERS}/{{partner_id}}',
         f'{_PERSON}/links/{{link_id}}',
     ),

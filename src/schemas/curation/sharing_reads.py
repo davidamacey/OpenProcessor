@@ -367,6 +367,8 @@ class SharedCopyResult(LibraryResponse):
     """What a finished copy did: the photos added, the ones not added (whatever the reason) and the ones the
     contributor's own library rules kept out."""
 
+    model_config = example(added=3, not_added=1, left_out_by_rules=0, cancelled=False)
+
     added: int
     not_added: int
     left_out_by_rules: int

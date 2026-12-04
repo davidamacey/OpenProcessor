@@ -813,7 +813,7 @@ def test_authz_row_passes_a_server_that_follows_the_tables(tmp_path: Path) -> No
     assert res.detail['cells'] > 1500
     assert res.detail['callers_not_run'] == ['key_job', 'key_service']
     assert [c.name for c in res.checks if not c.ok] == []
-    assert set(res.detail['not_built']) <= {'L-GU', 'L-CP'}
+    assert set(res.detail.get('not_built', {})) <= {'L-GU', 'L-CP'}  # none once both lanes merged
 
 
 def test_authz_row_fails_a_403_where_a_404_is_due(tmp_path: Path) -> None:

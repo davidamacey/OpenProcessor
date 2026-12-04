@@ -72628,6 +72628,14 @@
       "SharedCopyResult": {
         "additionalProperties": false,
         "description": "What a finished copy did: the photos added, the ones not added (whatever the reason) and the ones the\ncontributor's own library rules kept out.",
+        "examples": [
+          {
+            "added": 3,
+            "cancelled": false,
+            "left_out_by_rules": 0,
+            "not_added": 1
+          }
+        ],
         "properties": {
           "added": {
             "title": "Added",

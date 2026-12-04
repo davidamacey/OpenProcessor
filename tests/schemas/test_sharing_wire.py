@@ -46,7 +46,7 @@ INTERFACE_MODELS = {
 }  # fmt: skip
 ADDED = {
     'RoleChoice', 'ShareLimits', 'NotSharedReason', 'UploadGuest', 'PartnerMonth',
-    'NotificationChange', 'NotificationPrefsPut',
+    'NotificationChange', 'NotificationPrefsPut', 'SharedCopyResult', 'SharedCopyStatus',
 }  # fmt: skip
 
 

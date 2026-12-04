@@ -219,7 +219,7 @@ def mounted_shapes() -> set[tuple[str, str]] | None:
     here (the kit then checks its whole catalogue)."""
     try:
         from fastapi import FastAPI
-        from fastapi.routing import APIRoute
+        from fastapi.routing import APIRoute, iter_route_contexts
 
         mount = importlib.import_module('src.routers.curation._mounting').mount_all_curation_routers
     except (ImportError, AttributeError):
@@ -227,9 +227,9 @@ def mounted_shapes() -> set[tuple[str, str]] | None:
     app = FastAPI()
     mount(app)
     return {
-        w.route_shape(method, r.path)
-        for r in app.routes
-        if isinstance(r, APIRoute)
+        w.route_shape(method, r.path if r.path is not None else r.original_route.path)
+        for r in iter_route_contexts(app.routes)
+        if isinstance(r.original_route, APIRoute)
         for method in r.methods or ()
     }
 
