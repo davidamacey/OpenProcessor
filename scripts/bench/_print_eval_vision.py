@@ -8,8 +8,13 @@ the cut the served document asked for, that is the slot's ``crop`` rectangle of 
 through the API, turned by its Exif orientation), by the structural similarity index of Wang, Bovik, Sheikh and
 Simoncelli, "Image quality assessment: from error visibility to structural similarity", IEEE Transactions on Image
 Processing 13(4), 2004 (an 11 x 11 Gaussian window of sigma 1.5, K1 0.01, K2 0.03, on grey values 0 to 255; scikit-image
-is not pinned). Both images are brought to the placed picture's pixels, at most ``SSIM_SIDE`` on the long side, so the
-engine's resampler is not what is measured. Pages are rendered with pypdfium2
+is not pinned). The engine cuts the crop on whole pixels of the original, which can differ from the kit's rounding by a
+pixel in place or in size; for a photo placed at its own pixels that one pixel drops SSIM on fine texture from 0.99 to
+0.4 though the photo is right. So the cut is registered first: its box in the original is moved by up to
+``REGISTER_SHIFT_PX`` pixels each way and, when the picture holds the crop's own pixels (within that many), takes the
+picture's exact pixel size; the best box counts. Both are then brought to at most ``SSIM_SIDE`` on the long side, so the
+engine's resampler is not what is measured. A wrong photo, a turned one or a cut moved by more than the search still
+fails. Pages are rendered with pypdfium2
 (https://pypdfium2.readthedocs.io/en/stable/, ``PdfPage.render``).
 """
 
@@ -36,7 +41,12 @@ if TYPE_CHECKING:
 
 DPI = 100
 SSIM_MIN = 0.95
-SSIM_SIDE = 400  # the long side both images are brought to when the placed picture is larger
+SSIM_SIDE = (
+    256  # the long side both images are brought to: on the gate set (97 slots) the engine-resampled
+)
+# picture of a bare tree reads 0.913 at 400 against Lanczos and 0.964 at 256, while a wrong photo reads at most 0.49 and
+# a turned one 0.55 at 256: the scale where the resampler stops being measured and a wrong cut still fails
+REGISTER_SHIFT_PX = 2  # the largest move of the cut's box each way, in pixels of the original
 SSIM_SIGMA = 1.5
 SSIM_K1, SSIM_K2 = 0.01, 0.03
 RATINGS = ('good', 'fair', 'poor')
@@ -108,26 +118,45 @@ def ssim(a: np.ndarray, b: np.ndarray) -> float:
     return float(score.mean())
 
 
-def reference_cut(original: bytes, crop: Sequence[float], size: tuple[int, int]) -> Image.Image:
-    """The ``crop`` rectangle (fractions) of the original turned by its Exif orientation, grey, at ``size`` pixels."""
+def oriented_grey(original: bytes) -> Image.Image:
+    """The stored original turned by its Exif orientation, in grey (the cut is taken from this)."""
     with Image.open(io.BytesIO(original)) as stored:
-        oriented = ImageOps.exif_transpose(stored)
-        width, height = oriented.size
-        box = (
-            round(crop[0] * width),
-            round(crop[1] * height),
-            round(crop[2] * width),
-            round(crop[3] * height),
-        )
-        return oriented.convert('L').crop(box).resize(size, Image.Resampling.LANCZOS)
+        return ImageOps.exif_transpose(stored).convert('L')
+
+
+def bounded(picture: Image.Image, side: int) -> tuple[int, int]:
+    """``picture``'s pixel size scaled down to at most ``side`` on the long side (never up)."""
+    scale = min(1.0, side / max(picture.size))
+    return max(1, round(picture.width * scale)), max(1, round(picture.height * scale))
+
+
+def cut_boxes(
+    width: int, height: int, crop: Sequence[float], picture: tuple[int, int]
+) -> list[tuple[int, int, int, int]]:
+    """The boxes of the original (``width`` x ``height``) the engine may have cut for ``crop``: the kit's rounding moved
+    by up to ``REGISTER_SHIFT_PX`` each way, at the picture's own size when it holds the crop's own pixels."""
+    m = REGISTER_SHIFT_PX
+    crop_w, crop_h = (crop[2] - crop[0]) * width, (crop[3] - crop[1]) * height
+    own = abs(picture[0] - crop_w) <= m and abs(picture[1] - crop_h) <= m
+    box_w, box_h = picture if own else (round(crop_w), round(crop_h))
+    x, y = round(crop[0] * width), round(crop[1] * height)
+    return [
+        (x + dx, y + dy, x + dx + box_w, y + dy + box_h)
+        for dy in range(-m, m + 1)
+        for dx in range(-m, m + 1)
+        if x + dx >= 0 and y + dy >= 0 and x + dx + box_w <= width and y + dy + box_h <= height
+    ] or [(x, y, x + box_w, y + box_h)]
 
 
 def picture_similarity(picture: Image.Image, original: bytes, crop: Sequence[float]) -> float:
-    """SSIM of the picture a slot draws against the cut of the original the layout asked for."""
-    scale = min(1.0, SSIM_SIDE / max(picture.size))
-    size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
-    drawn = picture.convert('L').resize(size, Image.Resampling.LANCZOS)
-    return ssim(np.asarray(drawn), np.asarray(reference_cut(original, crop, size)))
+    """SSIM of the picture a slot draws against the cut of the original the layout asked for, at the registered box."""
+    size = bounded(picture, SSIM_SIDE)
+    drawn = np.asarray(picture.convert('L').resize(size, Image.Resampling.LANCZOS))
+    grey = oriented_grey(original)
+    return max(
+        ssim(drawn, np.asarray(grey.crop(box).resize(size, Image.Resampling.LANCZOS)))
+        for box in cut_boxes(grey.width, grey.height, crop, picture.size)
+    )
 
 
 def case_similarities(
