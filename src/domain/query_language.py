@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Final
 
-from src.domain.query_sentence_text import IDEOGRAPH, shipped_languages, split
+from src.domain.query_sentence_text import IDEOGRAPH, load_words, shipped_languages, split
 
 
 if TYPE_CHECKING:
@@ -83,6 +83,19 @@ def _by_confidence(detector: LanguageDetector, text: str) -> str | None:
     return code if code != ENGLISH and english < FOREIGN_ENGLISH_BELOW else None
 
 
+def _function_words_say_english(text: str, code: str) -> bool:
+    """Whether ``text`` holds a function word of English (``on``, ``the``, ``with``) that ``code``'s words file
+    does not list, and none of ``code``'s own. Function words are the most reliable sign of a short text's
+    language (the stop-word profiles of language identification); a proper noun the library does not hold (a
+    street, ``Brandtow Strasse``) is not, yet it can carry Lingua's vote. A word both files list (German
+    ``in``) counts for neither. No caption of XM3600 in the five languages (16,488) meets this rule."""
+    english, own = load_words(ENGLISH).function_words, load_words(code).function_words
+    words = [t.word for t in split(text)]
+    return any(w in english and w not in own for w in words) and not any(
+        w in own and w not in english for w in words
+    )
+
+
 def _unsure() -> Detected:
     return Detected(ENGLISH, chosen=True)
 
@@ -105,7 +118,7 @@ def query_language(text: str, chosen: Iterable[str]) -> Detected:
     code = None if found is None else found.iso_code_639_1.name.lower()
     if code is None and band <= SHORT_WORDS:
         code = _by_confidence(detector, text)
-    if code is None or code == ENGLISH:
+    if code is None or code == ENGLISH or _function_words_say_english(text, code):
         return _unsure()
     return Detected(code, chosen=code in allowed)
 

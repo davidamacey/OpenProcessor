@@ -215,3 +215,19 @@ def test_phrases_of_three_to_six_words_are_found(lingua: None) -> None:
     found = [p for c, p in latin if query_language(p, FIVE) == Detected(c, chosen=True)]
     assert len(found) >= 0.9 * len(latin)
     assert all(query_language(p, FIVE).code == 'zh' for p in CASES['phrases']['zh'])
+
+
+def test_an_english_function_word_and_none_of_the_detected_language_is_english(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # w9 H016 "bench on Brandtow Strasse": a street name carried the vote to German, while "on" is English
+    # and no German function word is in the text
+    _stand_in(monkeypatch, 'de')
+    assert query_language('bench on Brandtow Strasse', FIVE) == Detected('en', chosen=True)
+    assert query_language('Bank an der Brandtow Strasse', FIVE) == Detected('de', chosen=True)
+    # a word that is a function word of both (German "in") says nothing either way
+    assert query_language('Bank in Brandtow Strasse', FIVE) == Detected('de', chosen=True)
+
+
+def test_a_street_name_does_not_make_an_english_sentence_german(lingua: None) -> None:
+    assert query_language('bench on Brandtow Strasse', FIVE) == Detected('en', chosen=True)
