@@ -8,6 +8,7 @@ use bytes::Bytes;
 use super::budget;
 use crate::host;
 use crate::jpeg_header::{Decoder, Route, oriented_size};
+use crate::scale::Scale;
 
 /// How the decode lane makes the frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +19,11 @@ pub enum Origin {
         /// The header's EXIF orientation.
         orientation: u32,
     },
-    /// Decoded upright on the host (`host::decode_checked`), then copied to the card.
-    Host,
+    /// Decoded upright on the host (`host::decode_checked`) at `scale`, then copied to the card.
+    Host {
+        /// The decode scale: one for a photo at or under the cap.
+        scale: Scale,
+    },
 }
 
 /// One photo's decode, as decided from its header.
@@ -100,7 +104,9 @@ pub fn decide(
             let need = budget::host_need_bytes(admitted.stored, sides);
             Ok(Source {
                 image: image.clone(),
-                origin: Origin::Host,
+                origin: Origin::Host {
+                    scale: admitted.scale,
+                },
                 size: admitted.size,
                 frame: admitted.frame,
                 need,

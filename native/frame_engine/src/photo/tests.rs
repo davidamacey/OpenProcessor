@@ -726,7 +726,7 @@ async fn photos_no_decoder_takes_answer_without_a_decode() {
     for (image, status) in [
         (Bytes::from_static(b"\x89PNG\r\n\x1a\n...."), "decoder"),
         (Bytes::from_static(b"\xff\xd8\xff\xd9"), "corrupt"),
-        (jpeg(12000, 9000, 1), "huge"),
+        (jpeg(65_000, 20_000, 1), "huge"),
     ] {
         let answer = b
             .flow

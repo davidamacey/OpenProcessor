@@ -3,13 +3,13 @@
 //! same branches. A port of `frame_engine/host_decode.py` over `src/utils/image_decode.py`:
 //!
 //! 1. [`admit`], before any budget is reserved (`FrameEngine._source`): the size from the header
-//!    alone (`host_decode.probe`); past twice Pillow's `MAX_IMAGE_PIXELS` it is `huge` (Pillow's
-//!    `DecompressionBombError`), a file no decoder here opens is `decoder`, and past
-//!    `OP_FRAME_ENGINE_MAX_MEGAPIXELS` it is `huge`. The frame's need is
-//!    `photo::budget::host_need_bytes`: the frame arrives upright, so no oriented copy is held
-//!    next to it.
-//! 2. [`decode_checked`], on the decode lane (`FrameEngine._decode_host`): the upright frame;
-//!    a failed decode, or a pixel count other than the header's, is `decoder`.
+//!    alone (`host_decode.probe`). A file no decoder here opens is `decoder`; one past the ceiling
+//!    of [`crate::scale`] is `huge`. A photo larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is not
+//!    refused: it is decoded once, reduced by the [`crate::scale::reduced`] fraction, so the frame
+//!    never exceeds the cap. The frame's need is `photo::budget::host_need_bytes`: the frame
+//!    arrives upright, so no oriented copy is held next to it on the card.
+//! 2. [`decode_checked`], on the decode lane (`FrameEngine._decode_host`): the upright frame at
+//!    the admitted scale; a failed decode, or a size other than the admitted one, is `decoder`.
 //!
 //! JPEG goes through libjpeg-turbo (`jpeg`), HEIF and AVIF through libheif (`heic`), JPEG XL
 //! (`jxl`), JPEG 2000 (`jp2`), Photoshop (`psd`) and SVG (`svg`) through their own decoders, and the
@@ -26,16 +26,16 @@ mod jp2;
 mod jpeg;
 mod jxl;
 pub mod modes;
+pub mod need;
 pub mod orientation;
 mod png;
 mod psd;
 mod svg;
 
+use crate::branches::area::resize_area;
 use crate::jpeg_header::{Kind, header_segments, jpeg_end, jpeg_header};
 use crate::kernels::{orient_host, oriented_dims, reorients};
-
-/// Pillow's `Image.MAX_IMAGE_PIXELS`; `Image.open` raises past twice this.
-pub const MAX_IMAGE_PIXELS: u64 = 89_478_485;
+use crate::scale::{self, Scale};
 
 const EXIF_TAG: &[u8] = b"Exif\0\0";
 const XMP_TAG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -61,15 +61,24 @@ pub struct HostFrame {
     pub frame: u32,
 }
 
-/// A photo the host route admitted: its pixel count by the header and the bytes it reserves.
+/// A photo the host route admitted: the frame it decodes to, the scale that makes it, the photo's
+/// own size, and the bytes the decode needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Admitted {
-    /// `(width, height)` of the upright frame.
+    /// `(width, height)` of the upright frame (the photo's upright size at `scale`).
     pub size: (u32, u32),
     /// The EXIF orientation 1 to 8 the decode will apply (1: stored order).
     pub frame: u32,
-    /// `(width, height)` as stored, what `prep_budget.host_need_bytes` measures.
+    /// `(width, height)` of the frame as stored (at `scale`, before the orientation), what
+    /// `prep_budget.host_need_bytes` measures.
     pub stored: (u32, u32),
+    /// `(width, height)` of the photo upright, what the answer reports.
+    pub photo_size: (u32, u32),
+    /// The decode scale: [`Scale::ONE`] for a photo at or under the cap.
+    pub scale: Scale,
+    /// Bytes the decode needs: the file, the decoder's peak, the frame and the oriented copy
+    /// (`need`). The decoder's own memory limit is this number.
+    pub need: u64,
     /// The embedded profile of an `RGB` or `RGBA` image, for the colour step.
     pub icc: Option<Vec<u8>>,
 }
@@ -212,61 +221,109 @@ fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// Step 1: the upright size, need and profile of an admitted photo (the profile after the size
-/// gates, so a photo past them is `huge` whatever its profile).
+/// The bytes a decode of `data` needs at `frame`, the stored size after the reduction.
+fn need_of(
+    data: &[u8],
+    container: Container,
+    source: (u32, u32),
+    frame: (u32, u32),
+    tag: u32,
+) -> u64 {
+    let shape = need::Shape {
+        file_len: data.len() as u64,
+        frame,
+        reorients: reorients(tag),
+    };
+    match container {
+        Container::Jpeg => need::jpeg(&jpeg_header(data), shape),
+        _ => need::other(source, shape),
+    }
+}
+
+/// `OP_FRAME_ENGINE_MAX_MEGAPIXELS` as the pixel count a frame may have.
+fn cap_pixels(max_megapixels: f64) -> u64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative cap in pixels, cut to whole pixels"
+    )]
+    let pixels = (max_megapixels * 1e6).max(0.0) as u64;
+    pixels
+}
+
+/// Step 1: the upright size, scale, need and profile of an admitted photo (the profile after the
+/// size gates, so a photo past them is `huge` whatever its profile).
 ///
 /// # Errors
 ///
-/// The photo's status: `decoder` when no decoder here opens it, `huge` past the gates.
+/// The photo's status: `decoder` when no decoder here opens it, `huge` past the ceiling or when no
+/// scale brings it under the cap.
 pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str> {
     let failed = |e: String| {
         tracing::debug!("host probe failed: {e}");
         "decoder"
     };
     let (w, h, tag) = probe(data).map_err(failed)?;
-    let pixels = u64::from(w) * u64::from(h);
-    if pixels > 2 * MAX_IMAGE_PIXELS {
+    let kind = container(data);
+    if !scale::within_pixel_ceiling(w, h)
+        || (kind == Container::Jpeg && !scale::jpeg_sides_allowed(w, h))
+    {
         return Err("huge");
     }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "the Python gate divides a float"
-    )]
-    if pixels as f64 / 1e6 > max_megapixels {
-        return Err("huge");
-    }
+    let scale = scale::reduced(w, h, cap_pixels(max_megapixels)).ok_or("huge")?;
+    let stored = scale.size(w, h);
     Ok(Admitted {
-        size: oriented_dims(w, h, tag),
+        size: oriented_dims(stored.0, stored.1, tag),
         frame: orientation::frame(tag),
-        stored: (w, h),
+        stored,
+        photo_size: oriented_dims(w, h, tag),
+        scale,
+        need: need_of(data, kind, (w, h), stored, tag),
         icc: profile(data).map_err(failed)?,
     })
 }
 
-/// `host_decode.decode`: the upright frame.
+/// The frame shrunk to `scale` with the host area filter, when a decoder cannot reduce while it
+/// decodes: the target is `TJSCALED` of the decoded size, as for JPEG.
+fn shrunk(p: Pixels, scale: Scale) -> Result<Pixels, String> {
+    if scale.is_one() {
+        return Ok(p);
+    }
+    let (width, height) = scale.size(p.width, p.height);
+    let rgb = resize_area(
+        &p.rgb,
+        (p.width as usize, p.height as usize),
+        (width as usize, height as usize),
+    )?;
+    Ok(Pixels { rgb, width, height })
+}
+
+/// `host_decode.decode`: the upright frame at `scale`. The decoder is bounded by the photo's own
+/// need ([`Admitted::need`], the same estimate computed from the same header), so an allocation
+/// past what was reserved fails the decode instead of growing.
 ///
 /// # Errors
 ///
 /// Why there is none: the decoder's message (a damaged file, an unsupported format or mode).
-pub fn decode(data: &[u8]) -> Result<HostFrame, String> {
-    let (_, _, tag) = probe(data)?;
-    let p = match container(data) {
+pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
+    let (w, h, tag) = probe(data)?;
+    let kind = container(data);
+    let memory = need_of(data, kind, (w, h), scale.size(w, h), tag);
+    let p = match kind {
         Container::Jpeg => {
             let h = jpeg_header(data);
-            let d = jpeg::decode(data, h.components, jpeg_end(data).is_some())?;
+            let bounds = jpeg::Bounds {
+                scale,
+                memory: Some(memory),
+            };
+            let d = jpeg::decode(data, h.components, jpeg_end(data).is_some(), bounds)?;
             Pixels {
                 rgb: d.pixels,
                 width: d.width,
                 height: d.height,
             }
         }
-        Container::Heif => heic::decode(data)?,
-        Container::Png => png::decode(data)?,
-        Container::Jxl => jxl::decode(data)?,
-        Container::Jp2 => jp2::decode(data)?,
-        Container::Psd => psd::decode(data)?,
-        Container::Svg => svg::decode(data)?,
-        Container::Image => formats::decode(data)?,
+        other => shrunk(decoded(other, data)?, scale)?,
     };
     let (rgb, width, height) = if reorients(tag) {
         orient_host(&p.rgb, p.width, p.height, tag)
@@ -281,13 +338,31 @@ pub fn decode(data: &[u8]) -> Result<HostFrame, String> {
     })
 }
 
+/// The full-size pixels of a container other than JPEG.
+fn decoded(container: Container, data: &[u8]) -> Result<Pixels, String> {
+    match container {
+        Container::Jpeg => Err("a JPEG is decoded by the JPEG decoder".into()),
+        Container::Heif => heic::decode(data),
+        Container::Png => png::decode(data),
+        Container::Jxl => jxl::decode(data),
+        Container::Jp2 => jp2::decode(data),
+        Container::Psd => psd::decode(data),
+        Container::Svg => svg::decode(data),
+        Container::Image => formats::decode(data),
+    }
+}
+
 /// Step 2: the frame decoded on the lane.
 ///
 /// # Errors
 ///
 /// `decoder` when it does not decode or its size disagrees with the probe's.
-pub fn decode_checked(data: &[u8], size: (u32, u32)) -> Result<HostFrame, &'static str> {
-    let frame = decode(data).map_err(|e| {
+pub fn decode_checked(
+    data: &[u8],
+    size: (u32, u32),
+    scale: Scale,
+) -> Result<HostFrame, &'static str> {
+    let frame = decode(data, scale).map_err(|e| {
         tracing::debug!("host decode failed: {e}");
         "decoder"
     })?;

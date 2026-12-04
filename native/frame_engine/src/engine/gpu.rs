@@ -38,6 +38,7 @@ use crate::photo::device::{
     Write,
 };
 use crate::photo::source::Origin;
+use crate::scale::Scale;
 
 /// A decoded, oriented frame: interleaved RGB on the card, and the budget it holds.
 pub struct Frame {
@@ -414,8 +415,9 @@ fn host_frame(
     stream: &Arc<Stream>,
     image: &[u8],
     size: (u32, u32),
+    scale: Scale,
 ) -> Result<LaneFrame, GpuFault> {
-    let host = match crate::host::decode_checked(image, size) {
+    let host = match crate::host::decode_checked(image, size, scale) {
         Ok(f) => f,
         Err(status) => return Ok(Err(status)),
     };
@@ -457,12 +459,13 @@ fn decode_on_lane(
                     // has the last word, and is as strict as it always is.
                     Err("decoder") => {
                         tracing::warn!("nvJPEG refused a photo: decoding it on the host");
-                        host_frame(shared, &stream, &image, size)?
+                        // unadmitted by the host budget and under the cap, so never reduced
+                        host_frame(shared, &stream, &image, size, Scale::ONE)?
                     }
                     other => other,
                 }
             }
-            Origin::Host => host_frame(shared, &stream, &image, size)?,
+            Origin::Host { scale } => host_frame(shared, &stream, &image, size, scale)?,
         };
         // the upright frame of either route, as `image_decode` converts after the orientation
         if let (Ok((buf, w, h)), Some(table)) = (&decoded, &colour) {

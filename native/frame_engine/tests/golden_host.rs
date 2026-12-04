@@ -51,7 +51,7 @@ fn answer(data: &[u8], lo: f64, hi: f64) -> (String, Option<String>, Option<Fram
         Ok(a) => a,
         Err(s) => return refused(s),
     };
-    match decode_checked(data, admitted.size) {
+    match decode_checked(data, admitted.size, admitted.scale) {
         Ok(f) => (
             format!("cpu_{reason}"),
             Some("ok".into()),

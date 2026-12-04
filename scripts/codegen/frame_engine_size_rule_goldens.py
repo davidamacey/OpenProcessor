@@ -1,14 +1,17 @@
 """The size rule of the frame engine, as an independent oracle, and the goldens it rewrites.
 
-``native/frame_engine/tests/golden/jpeg_header.json`` was written by the Python engine's functions
-(deleted with it) and is otherwise frozen. What changed since is the size rule of
+``native/frame_engine/tests/golden/jpeg_header.json`` and ``host/cases.json`` were written by the
+Python engine's functions (deleted with it) and are otherwise frozen. What changed since is the size rule of
 ``docs/design/large_photo_decode_plan.md`` section 5, and only that: a baseline JPEG above the
 frame cap is routed ``cpu_over_cap`` (it is decoded reduced on the host, no longer refused), and the
 ceiling past which any JPEG is ``huge`` is 2^30 pixels or a side over 65,500.
 
-This script re-derives the route of each case from the header fields the case already holds,
-rewrites only ``route.kind`` and ``route.reason``, and adds the two ceiling cases. It reads the Rust
-code nowhere: the Rust ``jpeg_header::route`` is held to it by ``golden_jpeg_header.rs``.
+This script re-derives the route of each ``jpeg_header.json`` case from the header fields the case
+already holds, rewrites only ``route.kind`` and ``route.reason``, and adds the two ceiling cases.
+For ``host/cases.json`` it rewrites only the ``status`` of the cases that say ``huge``: from the PNG
+header's size, ``huge`` past the ceiling, and ``decoder`` under it (such a file holds a header and
+no pixels, so the decoder refuses it once the size gates let it through). It reads the Rust code
+nowhere: ``golden_jpeg_header.rs`` and ``golden_host.rs`` hold the engine to it.
 
   python scripts/codegen/frame_engine_size_rule_goldens.py          # rewrite the goldens
   python scripts/codegen/frame_engine_size_rule_goldens.py --check  # fail on any difference
@@ -27,6 +30,8 @@ from pathlib import Path
 
 GOLDEN_DIR = Path(__file__).resolve().parents[2] / 'native' / 'frame_engine' / 'tests' / 'golden'
 JPEG_HEADER = GOLDEN_DIR / 'jpeg_header.json'
+HOST_DIR = GOLDEN_DIR / 'host'
+HOST_CASES = HOST_DIR / 'cases.json'
 
 #: libheif's default ``max_image_size_pixels`` (32768 squared); the ceiling for every container.
 MAX_SOURCE_PIXELS = 1 << 30
@@ -94,6 +99,26 @@ def regenerated(document: dict) -> dict:
     return document
 
 
+def png_pixels(path: Path) -> int:
+    """Width times height from the IHDR chunk of a PNG file (bytes 16 to 24)."""
+    ihdr = path.read_bytes()[16:24]
+    return int.from_bytes(ihdr[:4], 'big') * int.from_bytes(ihdr[4:], 'big')
+
+
+def regenerated_host(cases: list[dict]) -> list[dict]:
+    """The host cases with the status of every ``huge`` case re-derived from its PNG header."""
+    for case in cases:
+        if case['status'] == 'huge':
+            past = png_pixels(HOST_DIR / case['file']) > MAX_SOURCE_PIXELS
+            case['status'] = 'huge' if past else 'decoder'
+    return cases
+
+
+def render_host(cases: list[dict]) -> str:
+    """The host file's text: one-space indent, one trailing newline."""
+    return json.dumps(cases, indent=1) + '\n'
+
+
 def render(document: dict) -> str:
     """The file's text: compact, keys sorted, one trailing newline (how the file has always been written)."""
     return json.dumps(document, separators=(',', ':'), sort_keys=True) + '\n'
@@ -105,13 +130,17 @@ def main(argv: list[str] | None = None) -> int:
         '--check', action='store_true', help='fail on any difference, write nothing'
     )
     args = parser.parse_args(argv)
-    want = render(regenerated(json.loads(JPEG_HEADER.read_text())))
+    wanted = {
+        JPEG_HEADER: render(regenerated(json.loads(JPEG_HEADER.read_text()))),
+        HOST_CASES: render_host(regenerated_host(json.loads(HOST_CASES.read_text()))),
+    }
+    stale = [path for path, text in wanted.items() if path.read_text() != text]
     if args.check:
-        if JPEG_HEADER.read_text() != want:
-            print(f'{JPEG_HEADER} differs from the size rule; run this script without --check')
-            return 1
-        return 0
-    JPEG_HEADER.write_text(want)
+        for path in stale:
+            print(f'{path} differs from the size rule; run this script without --check')
+        return 1 if stale else 0
+    for path in stale:
+        path.write_text(wanted[path])
     return 0
 
 

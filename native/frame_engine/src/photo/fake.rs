@@ -351,8 +351,8 @@ impl Device for Fake {
                 return Ok(Decoded::Refused { status, stages });
             }
             // the host route's decode is CPU work: run it, as the lane does
-            if job.origin == Origin::Host
-                && let Err(status) = crate::host::decode_checked(&job.image, job.size)
+            if let Origin::Host { scale } = job.origin
+                && let Err(status) = crate::host::decode_checked(&job.image, job.size, scale)
             {
                 return Ok(Decoded::Refused { status, stages });
             }

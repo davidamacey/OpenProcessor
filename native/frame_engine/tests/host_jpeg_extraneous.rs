@@ -19,7 +19,7 @@ fn fixture(name: &str) -> Vec<u8> {
 
 fn decoded(data: &[u8]) -> Result<(u32, u32, Vec<u8>), &'static str> {
     let admitted = admit(data, 100.0)?;
-    let frame = decode_checked(data, admitted.size)?;
+    let frame = decode_checked(data, admitted.size, admitted.scale)?;
     Ok((frame.width, frame.height, frame.rgb))
 }
 

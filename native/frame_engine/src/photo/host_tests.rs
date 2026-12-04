@@ -120,7 +120,9 @@ async fn host_refusals_come_before_the_budget_and_decode_failures_after_it() {
     for (file, status) in [
         ("damaged_text.bin", "decoder"),
         ("damaged_empty.bin", "decoder"),
-        ("huge_png_header.png", "huge"),
+        // 400 MP by its header is under the ceiling; the file has no pixels, which the profile
+        // read at admission finds
+        ("huge_png_header.png", "decoder"),
         ("huge_png_bomb.png", "huge"),
         ("damaged_soi_only.jpg", "corrupt"),
     ] {
@@ -191,7 +193,7 @@ async fn scenario(status: &str) -> PhotoAnswer {
     let (b, image) = match status {
         "ok" => (bed(), corpus("png_rgb.png")),
         "corrupt" => (bed(), corpus("damaged_soi_garbage.jpg")),
-        "huge" => (bed(), jpeg(12000, 9000, 1)),
+        "huge" => (bed(), jpeg(65_000, 20_000, 1)),
         "over_budget" => (
             bed_with(64 * MIB, 4 * MIB, MIB as u64, 4),
             jpeg(1000, 750, 1),

@@ -37,7 +37,7 @@ type Decoded = (u32, u32, Vec<u8>, Option<Vec<u8>>);
 
 fn decoded(data: &[u8]) -> Result<Decoded, &'static str> {
     let admitted = admit(data, MAX_MEGAPIXELS)?;
-    let frame = decode_checked(data, admitted.size)?;
+    let frame = decode_checked(data, admitted.size, admitted.scale)?;
     Ok((frame.width, frame.height, frame.rgb, admitted.icc))
 }
 
@@ -265,10 +265,9 @@ fn avif_claiming(side: u32) -> Vec<u8> {
 fn a_header_that_claims_too_many_pixels_is_huge_before_any_decoder_allocates() {
     let mut failures = Vec::new();
     for (name, file) in [
-        ("jp2 SIZ", j2k_header_only(20_000)),
-        ("psd", psd_header_only(20_000)),
+        ("jp2 SIZ", j2k_header_only(40_000)),
+        ("psd", psd_header_only(40_000)),
         ("jxl", jxl_header_only(262_144)),
-        ("avif ispe", avif_claiming(20_000)),
     ] {
         match admitted(&file) {
             Err("huge") => {}
@@ -276,6 +275,13 @@ fn a_header_that_claims_too_many_pixels_is_huge_before_any_decoder_allocates() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn an_avif_claiming_more_than_the_ceiling_is_refused_by_libheifs_own_limit_first() {
+    // libheif's default `max_image_size_pixels` is the engine's ceiling (2^30): it refuses the
+    // file when the container is read, before the size gates of `admit` are reached
+    assert_eq!(admitted(&avif_claiming(40_000)).err(), Some("decoder"));
 }
 
 #[test]

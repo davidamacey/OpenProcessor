@@ -66,3 +66,11 @@ def test_the_size_rule_oracle_sends_an_over_cap_baseline_to_the_host_and_a_bomb_
     assert size_rule.route_of(cases['exactly_the_limit']) == ('gpu', '')
     assert size_rule.route_of(cases['frame_past_the_pixel_ceiling']) == ('refused', 'huge')
     assert size_rule.route_of(cases['frame_side_past_the_jpeg_ceiling']) == ('refused', 'huge')
+
+
+def test_the_host_cases_keep_a_bomb_huge_and_a_header_only_file_under_the_ceiling_is_a_decoder_failure() -> (
+    None
+):
+    cases = {c['name']: c for c in json.loads(size_rule.HOST_CASES.read_text())}
+    assert cases['huge_png_bomb']['status'] == 'huge'
+    assert cases['huge_png_header']['status'] == 'decoder'
