@@ -411,12 +411,19 @@ async def group(
     )
 
 
+def _picture(level: str, member_id: str, keys: Mapping[str, str]) -> str | None:
+    """A member's picture url, ``None`` once the member is gone: the verdict stays in the person's
+    history (an undo reads it) without a picture."""
+    key = keys.get(member_id)
+    return None if key is None else member_views.thumbnail_url(level, member_id, key)
+
+
 def _decision_view(row: verdicts.VerdictRow, keys: Mapping[str, str]) -> wire.NearDupDecisionView:
     return wire.NearDupDecisionView(
         id=str(row.verdict_id), level=row.level, a_id=row.first, b_id=row.second,
         decision=row.decision, decided_by=row.actor, decided_at=row.at.isoformat(),
-        a_thumbnail_url=member_views.thumbnail_url(row.level, row.first, keys[row.first]),
-        b_thumbnail_url=member_views.thumbnail_url(row.level, row.second, keys[row.second]),
+        a_thumbnail_url=_picture(row.level, row.first, keys),
+        b_thumbnail_url=_picture(row.level, row.second, keys),
     )  # fmt: skip
 
 
@@ -476,8 +483,6 @@ async def decisions(
             )
             for level in LEVELS
         }
-        # a pair with a member that is gone has no picture to show: its verdict names nothing
-        shown = [r for r in shown if r.first in keys[r.level] and r.second in keys[r.level]]
     last = scanned[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
         items=[_decision_view(r, keys[r.level]) for r in shown],

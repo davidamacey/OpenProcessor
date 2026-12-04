@@ -89,3 +89,30 @@ def test_a_pinned_pair_with_a_hidden_member_is_not_served(monkeypatch: pytest.Mo
 def test_every_pinned_pair_is_served_while_no_rule_hides(monkeypatch: pytest.MonkeyPatch) -> None:
     _stub(monkeypatch, ViewFilter())
     assert _served() == [(A, B), (B, C), (A, C)]
+
+
+def test_a_pair_with_a_member_that_is_gone_is_kept_with_no_picture_for_that_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub(monkeypatch, ViewFilter())
+
+    async def cache_keys_without_c(_s: object, _p: object, _l: str, ids: Any) -> dict[str, str]:
+        return {i: 'aaaaaaaaaaaa' for i in ids if i != C}
+
+    monkeypatch.setattr(service.member_views, 'cache_keys', cache_keys_without_c)
+    page = asyncio.run(
+        service.decisions(
+            None,  # type: ignore[arg-type]
+            uuid.UUID(int=9),
+            level=None,
+            member_id=None,
+            cursor=None,
+            limit=10,
+        )
+    )
+    pictures = {(d.a_id, d.b_id): (d.a_thumbnail_url, d.b_thumbnail_url) for d in page.items}
+    assert list(pictures) == [(A, B), (B, C), (A, C)]  # the person's history is not shortened
+    assert all(url is not None for url in pictures[(A, B)])
+    assert pictures[(B, C)][0] is not None
+    assert pictures[(B, C)][1] is None
+    assert pictures[(A, C)][1] is None
