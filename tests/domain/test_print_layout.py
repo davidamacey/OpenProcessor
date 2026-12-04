@@ -710,6 +710,80 @@ def test_a_slot_that_would_cut_deep_into_a_pet_shows_the_photo_whole() -> None:
     assert placed.waste >= pl.WHOLE_PENALTY
 
 
+W14_ELEPHANT = (0.0, 0.001822917, 1.0, 1.0)
+"""The animal box of the w14 elephant close-up (34a65c8e page 3): the detector's box runs to the frame on
+every side, and the slot's crop (y 0.0018 to 0.9433) left out a 5.7% bottom strip with a tusk tip."""
+
+
+def test_a_close_up_whose_box_runs_to_the_frame_is_not_trimmed_again_in_any_slot() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    elephant = PhotoSubject(4000, 3000, animals=(W14_ELEPHANT,))
+    for template in pl.load_templates():
+        for slot in template.slots:
+            placed = pl.place_photo(pl.BookPhoto(1, elephant), frame, slot)
+            assert (
+                placed.fit == 'whole'
+                or max(animal_losses(elephant, placed.crop), default=0.0) <= pl.FRAME_CUT_LOST_MAX
+            ), (template.template_id, slot.box, placed.crop)
+
+
+def test_the_w14_elephant_page_shows_the_close_up_whole_in_a_slot_of_its_shape() -> None:
+    elephant = PhotoSubject(4000, 3000, animals=(W14_ELEPHANT,))
+    zebra = PhotoSubject(4000, 3000, animals=((0.3, 0.55, 0.75, 0.95),))
+    book = pl.layout_book(
+        [pl.BookPhoto(1, elephant), pl.BookPhoto(2, zebra)],
+        dataclasses.replace(CAT.profile('office'), min_pages=1),
+        A4,
+        _opts(),
+        templates=_only('book_2_stacked', 'book_title'),
+    )
+    slot = next(s for p in book.pages for s in p.slots if s.photo_key == 1)
+    assert slot.fit == 'whole'
+    fw, fh = pl.fitted(elephant.aspect, slot.box_mm)
+    assert fw * fh / ((slot.box_mm[2] - slot.box_mm[0]) * (slot.box_mm[3] - slot.box_mm[1])) > 0.9
+
+
+def test_an_animal_box_inside_the_frame_keeps_its_tenth_of_slack() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    wide_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
+    inside = PhotoSubject(4000, 6000, animals=((0.1, 0.1, 0.9, 0.6),))
+    assert pl.place_photo(pl.BookPhoto(1, inside), frame, wide_slot).fit == 'fill'
+
+
+def _cat_page_photos() -> list[pl.BookPhoto]:
+    """The w14 mc page of 82d9af74 page 5: three portrait photos and a square one of three cats."""
+    portrait = PhotoSubject(3000, 4000, objects=((0.2, 0.2, 0.8, 0.8),))
+    cats = ((0.05, 0.55, 0.55, 0.98), (0.35, 0.05, 0.7, 0.5), (0.6, 0.1, 0.98, 0.45))
+    square = PhotoSubject(3000, 3000, animals=cats)
+    return [
+        pl.BookPhoto(1, portrait),
+        pl.BookPhoto(2, portrait),
+        pl.BookPhoto(3, square),
+        pl.BookPhoto(4, portrait),
+    ]
+
+
+def test_a_photo_that_must_be_whole_gets_a_slot_of_its_shape_not_a_white_gap_in_a_grid() -> None:
+    photos = _cat_page_photos()
+    book = pl.layout_book(
+        photos, dataclasses.replace(CAT.profile('office'), min_pages=1), A4, _opts()
+    )
+    slot = next(s for p in book.pages for s in p.slots if s.photo_key == 3)
+    assert slot.fit == 'whole'
+    fw, fh = pl.fitted(photos[2].subject.aspect, slot.box_mm)
+    share = fw * fh / ((slot.box_mm[2] - slot.box_mm[0]) * (slot.box_mm[3] - slot.box_mm[1]))
+    assert share >= 0.8, share  # in the 2 by 2 grid it filled 0.7 of its slot
+
+
+def test_a_photo_no_crop_holds_the_faces_of_keeps_the_full_whole_charge() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    apart = PhotoSubject(6000, 4000, faces=((0.02, 0.4, 0.1, 0.55), (0.9, 0.4, 0.98, 0.55)))
+    tall_slot = pl.TemplateSlot((0.0, 0.0, 0.49, 1.0))
+    placed = pl.place_photo(pl.BookPhoto(1, apart), frame, tall_slot)
+    assert placed.fit == 'whole'
+    assert placed.waste >= pl.WHOLE_PENALTY
+
+
 def _page_keys(book: pl.BookLayout) -> list[list[int]]:
     return [[s.photo_key for s in p.slots] for p in book.pages if p.role == 'photos']
 

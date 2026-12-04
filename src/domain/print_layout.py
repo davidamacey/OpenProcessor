@@ -31,7 +31,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.framing import animal_losses, frame_cut, frame_to_aspect, grow_face
+from src.domain.framing import animals_clipped, frame_cut, frame_to_aspect, grow_face
 from src.domain.memory_scoring import UNMEASURED
 from src.domain.memory_timeline import FULL_FRAME
 from src.domain.print_geometry import (
@@ -71,6 +71,13 @@ REPEAT_COST: Final = 0.15
 WHOLE_PENALTY: Final = 3.0
 """Added to the empty share of a slot that shows its photo whole: more than a page costs, so a photo that
 no slot shape can fill gets a page whose template matches it before it is left on a white matte."""
+WHOLE_EMPTY_FULL: Final = 0.25
+"""A photo shown whole only because its animal would be clipped (a crop of the slot's shape exists) is charged
+``WHOLE_PENALTY`` in proportion to the empty share of its slot up to this share, and all of it beyond: a slot
+shaped like the photo (a thin matte) is cheap and a slot of another shape is dear, so the programme matches
+such a photo to a slot that suits it instead of leaving it a white gap in a grid (a guess; the chapter 12
+gate counts the pages the judges call a white gap). A photo shown whole because a face does not fit any
+crop keeps the full charge."""
 ANIMAL_CUT_COST: Final = 1.0
 """Added to a crop's waste for each animal box it clips by no more than ``ANIMAL_LOST_MAX`` (a tail, an
 ear): a page costs 0.5, so a slot shape that holds the pet whole is preferred to one that clips it."""
@@ -79,6 +86,11 @@ ANIMAL_LOST_MAX: Final = 0.1
 head can be anywhere in its box; a crop that leaves out more than this tenth (a guess: a head is a larger
 share of a close-up's box than a tail or a hoof is) is not used, and the photo is shown whole in that slot.
 The chapter 12 gate checks it: no animal page rated cut, and few pages shown whole."""
+FRAME_CUT_LOST_MAX: Final = 0.02
+"""The same limit for an animal box the photo's own frame already cuts (it runs to the photo's edge, so the
+animal goes on past it: a close-up's trunk or tusk, its detector box a clipped one): a crop that trims that
+box again shows more of the cut, so it may leave out only this sliver. The w14 elephant close-up lost a 5.7%
+strip with a tusk tip to a slot a little wider than the photo."""
 NEUTRAL_SHARPNESS: Final = UNMEASURED
 """What a photo never measured has: it is neither blamed nor praised."""
 SOFT_COST: Final = 6.0
@@ -391,30 +403,33 @@ def fitted(photo_aspect: float, box: Box) -> tuple[float, float]:
     return (w, w / photo_aspect) if photo_aspect >= w / h else (h * photo_aspect, h)
 
 
-def _whole(photo: BookPhoto, frame: PageFrame, box: Box) -> Placed:
+def _whole(photo: BookPhoto, frame: PageFrame, box: Box, *, by_fit: bool) -> Placed:
     """The whole photo inside the safe part of ``box``; it wastes the empty share of that part plus
-    ``WHOLE_PENALTY``."""
+    ``WHOLE_PENALTY`` (``by_fit``: scaled by how far that share goes toward ``WHOLE_EMPTY_FULL``)."""
     sx0, sy0, sx1, sy1 = frame.safe_box
     inner = round_box((max(box[0], sx0), max(box[1], sy0), min(box[2], sx1), min(box[3], sy1)))
     fw, fh = fitted(photo.subject.aspect, inner)
     empty = 1.0 - fw * fh / ((inner[2] - inner[0]) * (inner[3] - inner[1]))
-    return Placed(inner, FULL_FRAME, 'whole', empty + WHOLE_PENALTY)
+    penalty = WHOLE_PENALTY * min(1.0, empty / WHOLE_EMPTY_FULL) if by_fit else WHOLE_PENALTY
+    return Placed(inner, FULL_FRAME, 'whole', empty + penalty)
 
 
 def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Placed:
     """The crop of ``photo`` for ``slot`` (``frame_to_aspect`` on the slot's aspect, faces kept in the
     safe part), or the whole photo inside the safe part of the slot when no crop of that shape holds
-    every grown face or when the crop leaves out more than ``ANIMAL_LOST_MAX`` of an animal box. The waste
-    is the share of the photo the crop throws away plus ``ANIMAL_CUT_COST`` for each animal box the crop
-    clips; a whole photo wastes the empty share of its box plus ``WHOLE_PENALTY``."""
+    every grown face or when the crop leaves out more than ``ANIMAL_LOST_MAX`` of an animal box
+    (``FRAME_CUT_LOST_MAX`` of one the photo's own frame cuts). The waste is the share of the photo the crop
+    throws away plus ``ANIMAL_CUT_COST`` for each animal box the crop clips; a whole photo wastes the empty
+    share of its box plus ``WHOLE_PENALTY`` (by fit, see ``WHOLE_EMPTY_FULL``, when only an animal ruled the
+    crop out)."""
     box = slot_box(frame, slot)
     aspect = (box[2] - box[0]) / (box[3] - box[1])
     crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box))
     if crop is not None:
-        lost = animal_losses(photo.subject, crop)
-        if max(lost, default=0.0) <= ANIMAL_LOST_MAX:
-            return Placed(box, crop, 'fill', 1.0 - _area(crop) + ANIMAL_CUT_COST * len(lost))
-    return _whole(photo, frame, box)
+        clipped = animals_clipped(photo.subject, crop, ANIMAL_LOST_MAX, FRAME_CUT_LOST_MAX)
+        if clipped is not None:
+            return Placed(box, crop, 'fill', 1.0 - _area(crop) + ANIMAL_CUT_COST * clipped)
+    return _whole(photo, frame, box, by_fit=crop is not None)
 
 
 def resolution_of(photo: BookPhoto, placed: Placed) -> tuple[float, Level, int]:
