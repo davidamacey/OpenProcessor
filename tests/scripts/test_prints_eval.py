@@ -849,9 +849,9 @@ def test_the_reference_is_the_photos_crop_cut_from_its_oriented_original() -> No
     )
     out = io.BytesIO()
     left_red.save(out, 'JPEG', quality=100, exif=exif)
-    top = vision.reference_cut(out.getvalue(), [0.0, 0.0, 1.0, 0.5], (40, 20))
-    bottom = vision.reference_cut(out.getvalue(), [0.0, 0.5, 1.0, 1.0], (40, 20))
-    assert top.size == (40, 20)
+    grey = vision.oriented_grey(out.getvalue())
+    assert grey.size == (40, 80)
+    top, bottom = grey.crop((0, 0, 40, 40)), grey.crop((0, 40, 40, 80))
     assert np.asarray(top).mean() == pytest.approx(76, abs=12)  # grey of red
     assert np.asarray(bottom).mean() == pytest.approx(29, abs=12)  # grey of blue
 
@@ -863,6 +863,57 @@ def test_the_picture_a_slot_draws_is_compared_at_a_bounded_size_with_its_cut() -
     assert vision.picture_similarity(_cut('img4', crop), _original('img3'), crop) < vision.SSIM_MIN
     huge = faithful.resize((3000, 1500))
     assert vision.picture_similarity(huge, _original('img3'), crop) >= vision.SSIM_MIN
+
+
+def _fine_original() -> bytes:
+    """A photo of fine texture at its own pixels (grain, leaves): one pixel of offset matters here."""
+    noise = np.random.default_rng(7).integers(0, 256, (240, 320), dtype=np.uint8)
+    out = io.BytesIO()
+    Image.fromarray(noise).save(out, 'JPEG', quality=95)
+    return out.getvalue()
+
+
+def _placed_at_own_pixels(original: bytes, crop: list[float], dx: int, dy: int) -> Image.Image:
+    """The cut placed at the photo's own pixels, moved ``dx``, ``dy`` pixels (the engine rounds the crop on whole pixels)."""
+    with Image.open(io.BytesIO(original)) as photo:
+        w, h = photo.size
+        box = (
+            round(crop[0] * w) + dx,
+            round(crop[1] * h) + dy,
+            round(crop[2] * w) + dx,
+            round(crop[3] * h) + dy,
+        )
+        return photo.convert('RGB').crop(box)
+
+
+def test_a_right_photo_placed_a_pixel_off_at_its_own_resolution_passes_the_ssim_bar() -> None:
+    original, crop = _fine_original(), [0.1, 0.1, 0.8, 0.9]
+    for dx, dy in ((1, 0), (0, -1), (-1, 1), (2, 2)):
+        picture = _placed_at_own_pixels(original, crop, dx, dy)
+        assert vision.picture_similarity(picture, original, crop) >= vision.SSIM_MIN, (dx, dy)
+
+
+def test_a_right_photo_cut_a_pixel_wider_at_its_own_resolution_passes_the_ssim_bar() -> None:
+    """The engine may round the crop's far edge the other way: 297 px held where the kit's rounding cuts 296."""
+    original, crop = _fine_original(), [0.1, 0.1, 0.8, 0.9]
+    with Image.open(io.BytesIO(original)) as photo:
+        w, h = photo.size
+        box = (round(crop[0] * w), round(crop[1] * h), round(crop[2] * w) + 1, round(crop[3] * h))
+        wider = photo.convert('RGB').crop(box)
+    assert vision.picture_similarity(wider, original, crop) >= vision.SSIM_MIN
+
+
+def test_a_cut_moved_beyond_the_search_or_another_photo_still_fails_the_ssim_bar() -> None:
+    original, crop = _fine_original(), [0.1, 0.1, 0.8, 0.9]
+    assert (
+        vision.picture_similarity(_placed_at_own_pixels(original, crop, 6, 0), original, crop)
+        < vision.SSIM_MIN
+    )
+    other = np.random.default_rng(8).integers(0, 256, (240, 320), dtype=np.uint8)
+    out = io.BytesIO()
+    Image.fromarray(other).save(out, 'JPEG', quality=95)
+    wrong = _placed_at_own_pixels(out.getvalue(), crop, 0, 0)
+    assert vision.picture_similarity(wrong, original, crop) < vision.SSIM_MIN
 
 
 def _judged(path: Path, **change: Any) -> None:
