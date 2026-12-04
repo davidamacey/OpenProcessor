@@ -150,6 +150,7 @@ def buckets(lib: Library) -> dict[str, Any]:
             {
                 'key': m.key,
                 'label': m.label,
+                'short_label': m.label.split()[0][:3] if m.key != UNDATED else m.label,
                 'count': m.count,
                 'first_taken_local': f'{m.key}-01T08:00:00' if m.key != UNDATED else None,
                 'last_taken_local': f'{m.key}-28T20:00:00' if m.key != UNDATED else None,

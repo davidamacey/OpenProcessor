@@ -248,6 +248,7 @@ def _years(lib: Library) -> list[dict[str, Any]]:
         {
             'key': y,
             'label': y,
+            'short_label': y,
             'count': n,
             'first_taken_local': f'{y}-01-01T08:00:00',
             'last_taken_local': f'{y}-12-28T20:00:00',
@@ -265,6 +266,7 @@ def _days(lib: Library) -> list[dict[str, Any]]:
                 {
                     'key': key,
                     'label': f'{m.label.split()[0]} {day}, {m.key[:4]}',
+                    'short_label': f'{m.label.split()[0][:3]} {day}',
                     'count': PHOTOS_PER_DAY,
                     'first_taken_local': f'{key}T08:00:00',
                     'last_taken_local': f'{key}T20:00:00',
