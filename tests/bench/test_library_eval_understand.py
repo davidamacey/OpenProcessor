@@ -307,6 +307,24 @@ def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
     assert rows['sentences_silent_drops']['silent_drops'] == 1
 
 
+def test_a_known_unbuilt_sentence_is_labelled_not_listed_as_wrong() -> None:
+    texts = {'S1': 'Anna in Italy june 2019 pizza', 'S3': 'rainy Anna', 'H026': 'market or garden'}
+    sets = data.Sets(VOCAB, [{**EXPECTED, 'id': i, 'text': t} for i, t in texts.items()], [], [])
+    api = FakeApi(
+        {
+            lu.UNDERSTAND: lambda q, **_: (
+                answer([ANNA, ITALY, JUNE], 'pizza') if q == texts['S1'] else answer([])
+            )
+        }
+    )
+    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    row = lu.row_sentences(ctx, lu.bars_by_name('sentences'))[0]
+    assert row['wrong'] == ['S3']
+    assert row['known_not_built'] == {'H026': 'known not built: album rule field (ch15)'}
+    assert row['servable'] == 3
+    assert row['servable_subset_rate'] == pytest.approx(1 / 3)
+
+
 def fold_typed(chips: list[dict[str, Any]]) -> list[str]:
     return [c['typed'] for c in chips]
 
@@ -391,7 +409,7 @@ def test_recall_searches_with_the_served_query_and_filter_not_the_leftover_words
     pizza = chip('keyword', 'pizza', 'pizza', {'keyword': ['pizza']}, applied=False)
     served = answer([pizza, ITALY], None, {'place': ['country:IT']}, 'pizza')
     api = recall_api(served, 'photo-1')
-    assert lu.recall_at(api, 'pizza in Italy', 'photo-1', True) is True
+    assert lu.recall_top(api, 'pizza in Italy', True) == ['photo-1']
     params = search_params(api)
     assert (params['q'], params['place']) == ('pizza', ['country:IT'])
     assert 'keyword' not in params
@@ -400,14 +418,40 @@ def test_recall_searches_with_the_served_query_and_filter_not_the_leftover_words
 def test_recall_of_a_sentence_with_only_offered_chips_searches_the_whole_sentence() -> None:
     cat = chip('class', 'cat', 'cats', {'class_name': ['cat']}, applied=False)
     api = recall_api(answer([cat], 'beach', {}, 'cats on the beach'), 'other')
-    assert lu.recall_at(api, 'cats on the beach', 'photo-1', True) is False
+    assert lu.recall_top(api, 'cats on the beach', True) == ['other']
     assert search_params(api)['q'] == 'cats on the beach'
     assert 'class_name' not in search_params(api)
 
 
+def test_the_recall_row_writes_the_top_ids_of_every_query_to_a_file(tmp_path: Path) -> None:
+    captions = tmp_path / 'captions.jsonl'
+    captions.write_text(
+        '\n'.join(
+            json.dumps({'file': f, 'query': q}) for f, q in (('a.jpg', 'cats'), ('b.jpg', 'dogs'))
+        )
+    )
+    manifest = {
+        'photos': [
+            {'source_path': 'a.jpg', 'image_id': 'photo-a'},
+            {'source_path': 'b.jpg', 'image_id': 'photo-b'},
+        ]
+    }
+    api = recall_api(answer([ITALY], None, {'place': ['country:IT']}, 'x'), 'photo-a')
+    ctx = lu.Ctx(api, 'p', tmp_path, data.Sets(VOCAB, [], [], []), manifest, captions=captions)
+    (row,) = lu.row_recall(ctx, {})
+    lines = data.read_jsonl(tmp_path / lu.RECALL_HITS_FILE)
+    assert row['hits_file'] == str(tmp_path / lu.RECALL_HITS_FILE)
+    assert sorted((r['query'], r['mode'], r['top'], r['hit']) for r in lines) == [
+        ('a.jpg', 'plain', ['photo-a'], True),
+        ('a.jpg', 'understood', ['photo-a'], True),
+        ('b.jpg', 'plain', ['photo-a'], False),
+        ('b.jpg', 'understood', ['photo-a'], False),
+    ]
+
+
 def test_recall_of_a_sentence_the_chips_took_whole_sends_no_words() -> None:
     api = recall_api(answer([ITALY], None, {'place': ['country:IT']}, None), 'photo-1')
-    lu.recall_at(api, 'in Italy', 'photo-1', True)
+    lu.recall_top(api, 'in Italy', True)
     assert 'q' not in search_params(api)
 
 
@@ -821,6 +865,24 @@ def test_a_meaning_is_held_only_when_the_library_serves_it() -> None:
     assert data.live_held(api, snapshot).meanings == {'beach_day'}
 
 
+def test_an_event_meaning_is_held_when_the_list_serves_it_by_kind() -> None:
+    # w12: GET /library/meanings serves theme, setting and utility unless `kind` is asked, while the
+    # understander makes a chip for every event_kind meaning too: 12 sentences were left out as not servable
+    snapshot = {**VOCAB, 'places': [], 'cameras': []}
+    api = live_api({}, set())
+    by_kind = {
+        'theme': [{'name': 'sunset', 'label': 'Sunsets'}],
+        'event_kind': [{'name': 'beach_day', 'label': 'Beach day'}],
+    }
+
+    def meanings(kind: list[str] | None = None, **_: Any) -> dict[str, Any]:
+        asked = kind or ['theme', 'setting', 'utility']
+        return {'items': [i for k in asked for i in by_kind.get(k, [])], 'next_cursor': None}
+
+    api.routes['/library/meanings'] = meanings
+    assert data.live_held(api, snapshot).meanings == {'sunset', 'beach_day'}
+
+
 def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any) -> None:
     manifest: dict[str, Any] = {'photos': []}
     (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))
@@ -843,6 +905,46 @@ def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any
     assert waited == [lu.MEANINGS_BUILD]
 
 
+def test_the_build_writes_the_utility_truth_the_keep_out_row_reads(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    manifest = {
+        'photos': [
+            {'file': 'u00000.jpg', 'kind': 'utility', 'source_path': 'a/1.jpg'},
+            {'file': '000001.jpg', 'kind': 'face', 'source_path': None},
+        ]
+    }
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))
+    utility = tmp_path / 'utility_photos'
+    utility.mkdir()
+    (utility / 'labels.csv').write_text(
+        'path,source,class,confidence,licence\na/1.jpg,x,Receipt,1,l\n'
+    )
+
+    def stamp_ids(_api: Any, photos: list[dict[str, Any]], *_a: Any) -> list[Any]:
+        for n, photo in enumerate(photos):
+            photo['image_id'] = f'id{n}'
+        return []
+
+    monkeypatch.setattr(lu.refs, 'require_stamp', lambda _m: None)
+    monkeypatch.setattr(lu, 'ingest', stamp_ids)
+    monkeypatch.setattr(lu, 'group_people', lambda *_a: None)
+    monkeypatch.setattr(lu.data, 'name_persons', lambda *_a: {})
+    monkeypatch.setattr(lu.data, 'make_albums', lambda *_a: 0)
+    monkeypatch.setattr(lu.data, 'make_keywords', lambda *_a: 0)
+    monkeypatch.setattr(lu, 'post_when_free', lambda _api, path, _b, _t: {'id': path})
+    monkeypatch.setattr(lu, 'wait_job', lambda *_a: 'succeeded')
+    args = lu.build_parser().parse_args(
+        ['--project', 'p', '--work', str(tmp_path), '--utility', str(utility), '--build']
+    )
+    assert lu.build_library(args, FakeApi({})) == 0
+    truth = json.loads((tmp_path / lu.keep_out.TRUTH_FILE).read_text())
+    assert truth['photos'] == [
+        {'image_id': 'id0', 'file': 'a/1.jpg', 'set': 'utility', 'classes': ['receipt']},
+        {'image_id': 'id1', 'file': '000001.jpg', 'set': 'face', 'classes': []},
+    ]
+
+
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
     snapshot = {**VOCAB, 'places': []}
     api = live_api({}, {'iPhone 14 Pro', 'X-T3 II'})
@@ -850,7 +952,7 @@ def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
     assert held.cameras == {('Apple', 'iPhone 14 Pro')}
 
 
-def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None:
+def test_a_served_region_chip_compares_by_its_key() -> None:
     region = chip(
         'place',
         'California, United States',
@@ -858,7 +960,47 @@ def test_a_served_region_chip_compares_by_its_name_without_the_country() -> None
         {'place': ['admin1:US.CA']},
         'place:admin1:US.CA',
     )
-    assert lu.served_keys(answer([region]), names()) == [('place', 'california')]
+    assert lu.served_keys(answer([region]), names()) == [('place', 'admin1:US.CA')]
+
+
+def test_a_place_the_product_resolves_through_an_alias_is_the_expected_chip() -> None:
+    # "Algarve" is typed; the product resolves it to Faro (admin1:PT.09) and serves the label of that key
+    vocab = {
+        **VOCAB,
+        'places': [*VOCAB['places'], {'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'}],
+    }
+    faro = chip(
+        'place', 'Faro, Portugal', 'Algarve', {'place': ['admin1:PT.09']}, 'place:admin1:PT.09'
+    )
+    expected = {'id': 'H', 'chips': [{'kind': 'place', 'value': 'admin1:PT.09'}], 'words': []}
+    assert lu.same_parse(expected, answer([faro]), vocab, names())
+    other = chip('place', 'Lisboa, Portugal', 'Algarve', {'place': ['admin1:PT.14']})
+    assert not lu.same_parse(expected, answer([other]), vocab, names())
+
+
+def test_a_place_inside_a_rule_compares_by_its_key_on_both_sides() -> None:
+    vocab = {
+        **VOCAB,
+        'places': [*VOCAB['places'], {'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'}],
+    }
+    rule = json.dumps(
+        {
+            'match': 'any',
+            'rules': [{'field': 'place', 'op': 'contains_any', 'value': ['admin1:PT.09']}],
+        }
+    )
+    served = chip('rule', 'Advanced rule', 'Algarve or x', {'rule': rule}, 'rule:abc')
+    want = {
+        'id': 'R',
+        'chips': [
+            {
+                'kind': 'rule',
+                'value': {'match': 'any', 'parts': [['place', 'admin1:PT.09']]},
+            }
+        ],
+        'words': [],
+    }
+    assert lu.same_parse(want, answer([served]), vocab, names())
 
 
 # ------------------------------------------------------------------ the stack's day
@@ -1020,12 +1162,26 @@ def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_
             'servable': 67, 'servable_subset_rate': 0.64, 'fully_right_if_those_count_as_wrong': 0.43,
             'not_in_library': {'S2': {'people': ['Tina Fey']}},
             'library_names_that_are_words_of_the_texts': {}, 'right_after_one_pick': 0, 'wrong': [],
+            'known_not_built': {'H026': 'known not built: album rule field (ch15)'},
         }
     )  # fmt: skip
     out = capsys.readouterr().out
     assert 'not measurable: 67 of 100 servable' in out
     assert '"servable_subset_rate": 0.64' in out
     assert '"S2": {"people": ["Tina Fey"]}' in out
+    assert '"H026": "known not built: album rule field (ch15)"' in out
+
+
+def test_a_printed_scored_row_names_the_per_query_hits_file(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lu.print_row(
+        {
+            'bar': 'languages_r10_pe_es', 'verdict': 'pass', 'k': 9, 'n': 10, 'rate': 0.9,
+            'lower95': 0.6, 'upper95': 0.98, 'hits_file': '/w/languages_hits.jsonl',
+        }
+    )  # fmt: skip
+    assert 'hits /w/languages_hits.jsonl' in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ naming people from curated references

@@ -621,15 +621,6 @@ def make_keywords(api: Any, manifest: dict[str, Any]) -> int:
     return len(manifest['keywords'])
 
 
-def place_name(label: str, place_key: str | None) -> str:
-    """The name a served place label gives. A first-level region is served as ``<name>, <country>``
-    (``understand._places`` and the suggestions), so its name is the label without the country; a town or a
-    country is served by its name."""
-    if place_key and place_key.startswith('admin1:') and ', ' in label:
-        return label.rsplit(', ', 1)[0]
-    return label
-
-
 def served_place_key(item: Mapping[str, Any]) -> str | None:
     """The ``place`` filter value of a suggestion or a chip (the place's key), when it has one."""
     places = (item.get('filter') or {}).get('place') or []
@@ -637,6 +628,9 @@ def served_place_key(item: Mapping[str, Any]) -> str | None:
 
 
 PLACE_LEVELS = ('country', 'admin1', 'locality')
+# ``GET /library/meanings`` leaves ``event_kind`` out unless asked (``browse.DEFAULT_KINDS``); the understander makes
+# a chip for every kind, so a meaning is held when the list serves it under any of them.
+MEANING_KINDS = ('theme', 'setting', 'utility', 'event_kind')
 UNDERSTAND_ROUTE = '/library/search/understand'
 
 
@@ -663,7 +657,9 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         },
         albums={a['title'] for a in paged(api, '/library/albums', 'albums')},
         keywords={k['name'] for k in paged(api, '/library/keywords', 'keywords')},
-        meanings={m['name'] for m in paged(api, '/library/meanings', 'items')},
+        meanings={
+            m['name'] for m in paged(api, '/library/meanings', 'items', kind=list(MEANING_KINDS))
+        },
     )
     # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
     rows = [

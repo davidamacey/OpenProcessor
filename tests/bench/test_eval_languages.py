@@ -137,6 +137,19 @@ def test_english_is_run_with_and_without_the_languages_and_the_lists_compared(
     assert all('p95_seconds' in r for r in langs.values())
 
 
+def test_the_hit_list_of_every_query_is_written_when_a_file_is_given(tmp_path: Path) -> None:
+    captions, manifest, answers = _corpus(tmp_path)
+    answers['es p001'] = ['other']
+    hits = tmp_path / 'out' / 'languages_hits.jsonl'
+    rows = el.row_languages(FakeApi(answers), BARS, manifest, captions, sample=4, hits_path=hits)
+    lines = [json.loads(line) for line in hits.read_text().splitlines()]
+    assert len(lines) == 4 * (2 + len(el.LANGUAGES))
+    assert {r['language'] for r in lines} == {'en_plain', 'en', *el.LANGUAGES}
+    miss = [r for r in lines if not r['hit']]
+    assert miss == [{'query': 'p001', 'language': 'es', 'top': ['other'], 'hit': False}]
+    assert all(r['hits_file'] == str(hits) for r in rows)
+
+
 def test_a_library_whose_english_recall_is_far_under_rq4s_is_a_precondition(tmp_path: Path) -> None:
     captions, manifest, answers = _corpus(tmp_path)
     api = FakeApi({q: [] for q in answers})
@@ -229,3 +242,23 @@ def test_the_user_texts_of_a_recording_are_read_from_its_messages() -> None:
         {'messages': [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'playa'}]}
     ]
     assert el.recorded_user_texts(bodies) == ['playa']
+
+
+def test_the_manifest_dir_exists_before_the_slow_ingest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    images = tmp_path / 'images'
+    images.mkdir()
+    (images / 'p000.jpg').write_bytes(b'x')
+    manifest = tmp_path / 'not' / 'yet' / 'languages_manifest.json'
+    seen: list[bool] = []
+
+    def fake_ingest(_api: Any, photos: list[dict[str, Any]], _root: str, _source: str) -> list[Any]:
+        seen.append(manifest.parent.is_dir())
+        photos[0]['image_id'] = 'img-0'
+        return []
+
+    monkeypatch.setattr(el, 'ingest', fake_ingest)
+    assert el.build_languages(None, _pin(1), images, str(images), manifest) == []
+    assert seen == [True], 'the work dir must exist before the ingest, not after it'
+    assert json.loads(manifest.read_text()) == {'p000.jpg': 'img-0'}

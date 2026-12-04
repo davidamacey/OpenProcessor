@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -14,7 +15,7 @@ from scripts.bench._eval_stats import rate
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
 
@@ -146,6 +147,12 @@ def exit_code(rows: list[dict[str, Any]]) -> int:
     if 'fail' in verdicts:
         return EXIT_BARS_MISSED
     return EXIT_TOO_FEW if 'too_few' in verdicts else 0
+
+
+def write_jsonl(path: Path, rows: Iterable[dict[str, Any]]) -> None:
+    """One JSON object a line; the folder is made when it is missing."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
 
 
 def write_exif_time(path: Path, taken: str) -> None:

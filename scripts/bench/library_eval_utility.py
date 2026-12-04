@@ -18,6 +18,10 @@ Two steps. First a truth file (photo id, class labels, set) for the library proj
     # truth from the meanings bench's library.json (COCO val2017 + utility photos, ``library_eval_meanings.py --ingest``)
     python -I scripts/bench/library_eval_utility.py truth --utility <utility_photos dir> \
         --library <work>/library.json --out truth.json
+    # truth from the understand kit's understand_manifest.json, once ingested (``library_eval_understand.py --build``
+    # writes the same file as <work>/utility_truth.json when it is given --utility)
+    python -I scripts/bench/library_eval_utility.py truth --utility <utility_photos dir> \
+        --understand-manifest <work>/understand_manifest.json --out <work>/utility_truth.json
     # truth from the memories library's manifest.json (portraits + utility photos)
     python -I scripts/bench/library_eval_utility.py truth --utility <utility_photos dir> \
         --memories-manifest <work>/manifest.json --out truth.json
@@ -153,6 +157,24 @@ def truth_from_memories(
                 f'series {k} has {count} utility photos, the label list gives it {len(utility[k::series])}: '
                 'the manifest is not from this utility folder'
             )
+    return photos
+
+
+def truth_from_understand(
+    manifest: dict[str, Any], classes: dict[str, frozenset[str]]
+) -> list[ur.Photo]:
+    """Photos of an understand kit's ``understand_manifest.json`` once ingested: a ``utility`` photo is labelled
+    by the ``source_path`` it was copied from (the ``labels.csv`` path), every other kind is negative."""
+    photos = []
+    for entry in manifest['photos']:
+        image_id = _require_id(entry)
+        if entry['kind'] != 'utility':
+            photos.append(ur.Photo(image_id, str(entry['file']), str(entry['kind']), frozenset()))
+            continue
+        path = str(entry['source_path'])
+        if path not in classes:
+            raise EvalInputError(f'{path}: utility photo with no row in labels.csv')
+        photos.append(ur.Photo(image_id, path, 'utility', classes[path]))
     return photos
 
 
@@ -557,6 +579,11 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument(
         '--memories-manifest', type=Path, help='manifest.json of library_eval_memories.py'
     )
+    source.add_argument(
+        '--understand-manifest',
+        type=Path,
+        help='understand_manifest.json of library_eval_understand.py, after --build',
+    )
     truth.add_argument('--out', type=Path, required=True)
     score = sub.add_parser('score', help='measure phrase variants against a truth file')
     score.add_argument('--api', default='http://localhost:4603')
@@ -637,6 +664,10 @@ def main(argv: list[str] | None = None, api: Reader | None = None) -> int:
             classes = utility_classes(args.utility)
             if args.library:
                 photos = truth_from_library(json.loads(args.library.read_text()), classes)
+            elif args.understand_manifest:
+                photos = truth_from_understand(
+                    json.loads(args.understand_manifest.read_text()), classes
+                )
             else:
                 photos = truth_from_memories(
                     json.loads(args.memories_manifest.read_text()),

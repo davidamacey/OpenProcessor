@@ -12,7 +12,7 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # once per project: ingest, group, name the people, make the albums and keywords (the routes)
     .venv/bin/python scripts/bench/library_eval_understand.py --build --project <slug> --work <dir> \\
-        --ingest-root <path of --work seen by the API> [--api http://localhost:4603]
+        --ingest-root <path of --work seen by the API> [--api http://localhost:4603] [--utility <utility_photos dir>]
 
     # the rows of the gate (section 5 of the chapter file)
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
@@ -29,7 +29,7 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # row keep_out_union (the extra ordinary photos the meanings keep out of created outputs, over one baseline):
     # reads the database as the application role, so run it where OP_DB_* and its secrets resolve. The judged
-    # utility truth (library_eval_utility.py truth) is <work>/utility_truth.json or --keep-out-truth; write
+    # utility truth is <work>/utility_truth.json (--build writes it when given --utility) or --keep-out-truth; write
     # the baseline ONCE per lane, before the first step that adds or lowers a keep-out, then score every step
     .venv/bin/python scripts/bench/library_eval_understand.py --keep-out-write-baseline --project <slug> --work <dir>
     .venv/bin/python scripts/bench/library_eval_understand.py --row keep_out_union --project <slug> --work <dir>
@@ -42,7 +42,8 @@ the vocabulary RQ1's sets were written against (exit 3 on a mismatch) and reads 
 the day the stack serves (the product has no way to pin "now"; ``_eval_understand_day``). Exit codes: 0 pass, 1 below a bar, 3 precondition missing or sets and library disagree, 8 truth missing
 or a recorder that cannot be trusted.
 
-Chips are compared by kind and value, by name (RQ1's ids are not the library's): a person, place, album or meaning
+Chips are compared by kind and value (RQ1's ids are not the library's): a place by its key (the product may
+resolve a typed name through an alias, so the label differs from the typed name), a person, album or meaning
 by its served label, a date by its span, a camera make by the make, a camera model by the brief's prefix rule, a
 keyword and a class by name; a ``rule`` chip is one unit (its match and its leaves). Order is ignored. The
 fully-right bar counts the chip the product serves first; a sentence that is right only after one ``pick`` of an
@@ -79,6 +80,7 @@ from scripts.bench import (
     _eval_understand_lookup as lookups,
     _eval_wire_ch9 as wire,
     identity_references as refs,
+    library_eval_utility as utility_eval,
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
@@ -92,6 +94,7 @@ from scripts.bench._eval_api import (
     post_when_free,
     report_ingest_failures,
     wait_job,
+    write_jsonl,
 )
 from scripts.bench._eval_fake_endpoint import fold
 from scripts.bench._eval_run_ch9 import UnregisteredBarError, not_measured, score
@@ -134,6 +137,9 @@ STUB_ROWS = {
 SENTENCES_FLOOR = 100
 """The sample the sentence bars are written for: the 100 held-out sentences. A library that can serve fewer
 leaves the two bars not measurable; the floor is part of the bar and is never lowered."""
+KNOWN_NOT_BUILT: dict[str, str] = {'H026': 'known not built: album rule field (ch15)'}
+"""Held-out sentences the product cannot parse yet, by id. They stay in the bar's denominator; when one is wrong
+the row names it here, not in ``wrong``, so a reader can tell it from a regression."""
 DEFAULT_API = 'http://localhost:4603'
 JOB_TIMEOUT_SECONDS = 3600.0
 ASK_TIMEOUT_SECONDS = 120.0
@@ -145,6 +151,7 @@ PRIVACY_LOOKUPS = 10
 PRIVACY_NOTES = 3
 SEARCH_PAGE = 100
 RECALL_TOP = 10
+RECALL_HITS_FILE = 'recall_hits.jsonl'
 WALK_LINES = 20
 WALK_COLUMNS = ('line', 'my_sentence', 'chips_shown', 'found_what_i_meant_yes_or_no', 'note')
 CONTROL_QUESTION = 'xyzzy plugh quux'
@@ -184,7 +191,6 @@ class Matcher:
 
     person: dict[str, str] = field(default_factory=dict)
     album: dict[str, str] = field(default_factory=dict)
-    place: dict[str, str] = field(default_factory=dict)
     make_of: dict[str, str] = field(default_factory=dict)  # folded model -> folded make
 
 
@@ -198,7 +204,7 @@ def _leaf_key(field_name: str, value: Any, names: Matcher) -> Key:
     if field_name == 'album':
         return ('album', fold(names.album.get(value, value)))
     if field_name == 'place':
-        return ('place', fold(names.place.get(value, value)))
+        return ('place', value)
     return (field_name, json.dumps(value, sort_keys=True))
 
 
@@ -234,7 +240,7 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
             # one chip holds every person of the "or" (its label joins their names): read them by id
             members.extend(fold(names.person.get(v, v)) for v in f['person_any'])
         elif kind == 'place':
-            keys.append((kind, fold(data.place_name(chip['label'], data.served_place_key(chip)))))
+            keys.append((kind, data.served_place_key(chip)))
         elif kind in ('person', 'album', 'meaning'):
             keys.append((kind, fold(chip['label'])))
         elif kind == 'keyword':
@@ -262,7 +268,7 @@ def expected_key(kind: str, value: Any, vocab: Mapping[str, Any]) -> Key:
     if kind == 'person_any':
         return ('person_any', frozenset(fold(people[v]) for v in value))
     if kind == 'place':
-        return ('place', fold(next(p['name'] for p in vocab['places'] if p['key'] == value)))
+        return ('place', value)
     if kind == 'album':
         return ('album', fold(next(a['title'] for a in vocab['albums'] if a['id'] == value)))
     if kind == 'meaning':
@@ -517,6 +523,8 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         back_failed += len(drop_failures(ctx.api, row['text'], got, little))
     n = len(kept)
     low, high = wilson(right, n)
+    known = {i: KNOWN_NOT_BUILT[i] for i in wrong if i in KNOWN_NOT_BUILT}
+    wrong = [i for i in wrong if i not in known]
     info = {
         'sentences_in_the_sets': len(ctx.sets.sentences),
         'servable': n,
@@ -526,6 +534,7 @@ def row_sentences(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         'library_names_that_are_words_of_the_texts': ctx.extra_held,
         'right_after_one_pick': picked,
         'wrong': wrong[:30],
+        'known_not_built': known,
     }
     words_back = score(bars, 'sentences_drop_gives_words_back', back_failed, chips_tested)
     if n < SENTENCES_FLOOR:
@@ -883,14 +892,15 @@ def _lookup_timing(ctx: Ctx) -> list[float]:
     return seconds
 
 
-def recall_at(api: Api, query: str, target: str, understood: bool) -> bool:
+def recall_top(api: Api, query: str, understood: bool) -> list[str]:
+    """The ranked ids of the search for ``query``: as typed, or as the frontend sends it after understanding."""
     terms: dict[str, Any] = {}
     words: str | None = query
     if understood:
         got = fetch_understood(api, query)
         terms, words = search_of(got)
     page = api.get(wire.SEARCH, **_params(**terms, q=words, limit=RECALL_TOP))['photos']
-    return any(p['image_id'] == target for p in page)
+    return [p['image_id'] for p in page]
 
 
 def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
@@ -910,17 +920,28 @@ def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         if p.get('source_path') and p.get('image_id')
     }
     rows = [r for r in data.read_jsonl(ctx.captions) if r['file'] in by_source]
-    both = {
-        mode: sum(recall_at(ctx.api, r['query'], by_source[r['file']], mode) for r in rows)
-        for mode in (True, False)
-    }
+    records: list[dict[str, Any]] = []
+    for r in rows:
+        for understood in (True, False):
+            top = recall_top(ctx.api, r['query'], understood)
+            records.append(
+                {
+                    'query': r['file'],
+                    'mode': 'understood' if understood else 'plain',
+                    'top': top,
+                    'hit': by_source[r['file']] in top,
+                }
+            )
+    hits_file = ctx.work / RECALL_HITS_FILE
+    write_jsonl(hits_file, records)
     return [
         {
             'bar': 'recall_at_10',
             'verdict': 'ledger',
             'n': len(rows),
-            'understood_then_search': both[True],
-            'plain_search': both[False],
+            'understood_then_search': sum(r['hit'] for r in records if r['mode'] == 'understood'),
+            'plain_search': sum(r['hit'] for r in records if r['mode'] == 'plain'),
+            'hits_file': str(hits_file),
         }
     ]
 
@@ -931,7 +952,12 @@ def row_languages(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     if not path.is_file():
         return [not_measured(bars, 'languages_english_unchanged', 'run --build-languages first')]
     return languages.row_languages(
-        ctx.api, bars, json.loads(path.read_text()), ctx.languages_captions, ctx.languages_sample
+        ctx.api,
+        bars,
+        json.loads(path.read_text()),
+        ctx.languages_captions,
+        ctx.languages_sample,
+        ctx.work / languages.HITS_FILE,
     )
 
 
@@ -1003,6 +1029,7 @@ SENTENCES_INFO = (
     'library_names_that_are_words_of_the_texts',
     'right_after_one_pick',
     'wrong',
+    'known_not_built',
 )
 
 
@@ -1015,8 +1042,9 @@ def print_row(row: dict[str, Any]) -> None:
         )
     else:
         rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
+        hits = f', hits {row["hits_file"]}' if 'hits_file' in row else ''
         print(
-            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f})'
+            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f}{hits})'
         )
     if 'not_in_library' in row:
         info = {k: row[k] for k in SENTENCES_INFO}
@@ -1186,6 +1214,15 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     path.write_text(json.dumps(manifest))
     if failed:
         return report_ingest_failures(failed, len(manifest['photos']))
+    if (
+        args.utility
+    ):  # only now has every photo its image id, which the keep_out_union row's truth names
+        utility_eval.write_truth(
+            args.work / keep_out.TRUTH_FILE,
+            utility_eval.truth_from_understand(
+                manifest, utility_eval.utility_classes(args.utility)
+            ),
+        )
     group_people(client, JOB_TIMEOUT_SECONDS)
     report = data.name_persons(client, manifest)
     report |= {
@@ -1293,7 +1330,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='--prepare: the curated identity_references.json (identity_references_review.py)',
     )
-    ap.add_argument('--utility', type=Path, help='the utility_photos folder')
+    ap.add_argument(
+        '--utility',
+        type=Path,
+        help='the utility_photos folder; --build with it also writes <work>/utility_truth.json',
+    )
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
     ap.add_argument(

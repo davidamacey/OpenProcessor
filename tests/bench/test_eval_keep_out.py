@@ -171,6 +171,7 @@ def test_without_a_truth_or_a_baseline_the_row_is_not_measured(tmp_path: Path) -
     )
     assert (row['bar'], row['verdict']) == (ko.EXTRA, 'not_measured')
     assert 'truth missing' in row['reason']
+    assert '--understand-manifest' in row['reason'], 'the refusal names the command that makes it'
     truth = _truth_file(tmp_path / 'truth.json')
     (row,) = ko.row_keep_out_union(_reader(set()), BARS, 'p', truth, tmp_path / ko.BASELINE_FILE)
     assert 'baseline missing' in row['reason']
