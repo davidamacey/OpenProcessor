@@ -63,7 +63,7 @@ class MediaScanner(
         val generation = library.generation(volume)
         val last = generations.mark(volume)
         val full = last == null || last.version != version || last.scope != scope.fingerprint()
-        val from = if (full) null else last?.generation
+        val from = if (full) null else last.generation
         report = report.copy(full = report.full || full)
         for (kind in MediaKind.entries) {
           library.items(volume, kind, from).use { rows ->

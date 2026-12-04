@@ -308,6 +308,7 @@ class BackupController(
       is PhoneException.Failed -> error.detail
       is PhoneException.Server -> "the server failed (${error.status})"
       is PhoneException.Cancelled -> "cancelled"
+      is PhoneException.Gone -> "the photo is not in this phone's library"
     }
 
   private companion object {

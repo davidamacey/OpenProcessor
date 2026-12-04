@@ -18,6 +18,7 @@
     <string name="error_no_sign_in">This server does not offer sign-in yet.</string>
     <string name="error_server_failed">The server failed (%1$d). Try again.</string>
     <string name="cancelled">Cancelled.</string>
+    <string name="error_photo_gone">This photo is no longer in your library.</string>
 
     <string name="connect_title">Connect</string>
     <string name="connect_section_server">Your server</string>
@@ -128,7 +129,7 @@
     <string name="backup_folders_clear">Back up every folder</string>
 
     <string name="backup_failed_title">Did not back up</string>
-    <string name="backup_failed_more">And more. The first %1$d are shown.</string>
+    <string name="backup_failed_more">And more. Shown: the first %1$d.</string>
     <string name="backup_kind_photo">Photo</string>
     <string name="backup_kind_video">Video</string>
     <string name="backup_kind_other">File</string>

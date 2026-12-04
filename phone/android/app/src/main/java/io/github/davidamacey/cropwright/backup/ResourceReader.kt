@@ -1,5 +1,6 @@
 package io.github.davidamacey.cropwright.backup
 
+import android.annotation.SuppressLint
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
@@ -59,7 +60,11 @@ class ResourceReader(
       found
     }
 
-  /** The copy of `item`, made now or kept from an earlier run. Throws [ExportFailed]. */
+  /**
+   * The copy of `item`, made now or kept from an earlier run. Throws [ExportFailed]. The free-space check is on the
+   * app's own export folder; the clearable cache of other apps is not space this app may count on.
+   */
+  @SuppressLint("UsableSpace")
   suspend fun export(item: MediaItem): File =
     withContext(io) {
       val target = fileOf(item)

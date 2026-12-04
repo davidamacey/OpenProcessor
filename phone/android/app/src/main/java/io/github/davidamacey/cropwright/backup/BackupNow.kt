@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -29,6 +30,7 @@ object BackupNow {
   const val JOB_ID = 1701
   private const val WORK_NAME = "backup-now"
   private const val POLL_MS = 3000L
+  private const val UNKNOWN_BYTES = JobInfo.NETWORK_BYTES_UNKNOWN.toLong()
 
   /** Whether the system took the request. False when the app is not in a state that lets the job start. */
   fun start(
@@ -62,6 +64,7 @@ object BackupNow {
         .map { infos -> infos.any { !it.state.isFinished } }
     }
 
+  @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
   private fun schedule(
     context: Context,
     network: UploadNetwork,
@@ -78,7 +81,7 @@ object BackupNow {
         .setUserInitiated(true)
         .setRequiredNetwork(request)
         // The size is not known before the core's plan is: the system is told it is unknown.
-        .setEstimatedNetworkBytes(JobInfo.NETWORK_BYTES_UNKNOWN, JobInfo.NETWORK_BYTES_UNKNOWN)
+        .setEstimatedNetworkBytes(UNKNOWN_BYTES, UNKNOWN_BYTES)
         .build()
     val scheduler = context.getSystemService(JobScheduler::class.java)
     return scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS

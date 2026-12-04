@@ -1,6 +1,7 @@
 package io.github.davidamacey.cropwright.backup
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.os.Build
 
 /**
@@ -33,6 +34,7 @@ object MediaPermissions {
    * permission from Android 14 and the place-tag permission together, so the person sees one system dialog
    * ("Request permissions in a single operation").
    */
+  @SuppressLint("InlinedApi") // each constant is read only under its own `sdk` check, which a test drives
   fun toRequest(sdk: Int): Array<String> =
     when {
       sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
@@ -58,6 +60,7 @@ object MediaPermissions {
     }
 
   /** The state, from what the system says is granted. `granted` is `checkSelfPermission(...) == GRANTED`. */
+  @SuppressLint("InlinedApi") // each constant is read only under its own `sdk` check, which a test drives
   fun access(
     sdk: Int,
     granted: (String) -> Boolean,

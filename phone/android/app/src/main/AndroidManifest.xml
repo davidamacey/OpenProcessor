@@ -39,7 +39,19 @@
         <service
             android:name=".backup.BackupNowJob"
             android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+        <!-- WorkManager starts on demand with the app's own configuration (CropwrightApp). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
         <!-- WorkManager's foreground service, for expedited work on Android 11. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
