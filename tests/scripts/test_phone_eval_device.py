@@ -225,6 +225,8 @@ class FakeAccounts:
         self.codes: dict[str, dict[str, Any]] = {}
         self.keys: dict[str, dict[str, Any]] = {}
         self.single_use = True
+        self.session_token = 'tok'
+        self.stepped_token = 'tok-stepped'
         self.expire = False
         self.media_ignores_revocation = False
         self.differing_refusal_bodies = False
@@ -247,7 +249,8 @@ class FakeAccounts:
                 headers={'set-cookie': '__Host-op_session=tok; Secure; HttpOnly'},
             )
         if path.startswith(('/curation/auth/reauth', '/curation/account/')):
-            if 'tok' not in request.headers.get('cookie', ''):
+            expected = self.session_token if path.endswith('/reauth') else self.stepped_token
+            if request.headers.get('cookie', '') != f'__Host-op_session={expected}':
                 return httpx.Response(401)
             return self.account(request, path, body)
         if path == '/curation/auth/device/token':
@@ -257,8 +260,11 @@ class FakeAccounts:
         return self.library(request)
 
     def account(self, request: httpx.Request, path: str, body: dict[str, Any]) -> httpx.Response:
-        if path.endswith('/reauth'):
-            return httpx.Response(204)
+        if path.endswith('/reauth'):  # the product issues a new session token at step-up
+            return httpx.Response(
+                204,
+                headers={'set-cookie': f'__Host-op_session={self.stepped_token}; Secure; HttpOnly'},
+            )
         if path.endswith('/devices/connect'):
             code = f'code-{len(self.codes)}'
             self.codes[code] = {'challenge': body['challenge'], 'used': False}

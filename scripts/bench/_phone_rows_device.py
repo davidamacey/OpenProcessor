@@ -336,9 +336,13 @@ class Browser:
             SESSION_COOKIE: self.client.cookies.get(SESSION_COOKIE) or _set_cookie(signed)
         }
         self.client.cookies.clear()  # the kit sends the cookie itself: a Secure cookie is not resent over plain http
-        self.client.post(
+        stepped = self.client.post(
             f'{AUTH}/reauth', json={'password': password}, headers=self._cookie()
-        ).raise_for_status()
+        )
+        stepped.raise_for_status()
+        self.cookie[SESSION_COOKIE] = _set_cookie(
+            stepped
+        )  # step-up issues a new token; the old one is dead
 
     def _cookie(self) -> dict[str, str]:
         return {'Cookie': '; '.join(f'{k}={v}' for k, v in self.cookie.items())}
