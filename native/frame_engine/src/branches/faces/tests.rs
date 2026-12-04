@@ -18,6 +18,7 @@ fn spec(coarse: u32, tile_side: u32, overlap: u32) -> FaceSpec {
         coarse,
         tile_side,
         overlap,
+        regions: Vec::new(),
     }
 }
 
@@ -320,4 +321,59 @@ fn the_warp_launch_is_warp_intos_grid_and_argument_order() {
             KernelArg::I64(3 * 112 * 112),
         ]
     );
+}
+
+#[test]
+fn a_region_pass_fits_the_region_with_its_margin_into_the_detector_input() {
+    // 32 x 24 pixels at (320, 240) of 640 x 480, grown by 0.4 a side: 57.6 x 43.2 into 64
+    let p = region::region_pass(640, 480, 64, &[0.5, 0.5, 0.55, 0.55]).expect("a pass");
+    assert_eq!(p.scaled, [711, 533]);
+    assert_eq!(
+        p.window,
+        [341, 255, 64, 64],
+        "230.4 x 64 / 57.6 floors below 256 in f64"
+    );
+    assert_eq!(p.inner, [true; 4]);
+    let edge = region::region_pass(640, 480, 64, &[0.0, 0.0, 0.05, 0.05]).expect("a pass");
+    assert_eq!(edge.window[..2], [0, 0], "the margin stops at the frame");
+    assert_eq!(edge.inner[..2], [false, false]);
+}
+
+#[test]
+fn each_region_adds_its_pass_after_the_whole_frame() {
+    let mut with = spec(0, 0, 0);
+    with.regions = vec![[0.5, 0.5, 0.55, 0.55], [0.1, 0.1, 0.2, 0.3]];
+    let calls = detector_calls(&with, 640, 480).expect("calls");
+    let passes: Vec<DetPass> = calls.iter().flat_map(|c| c.passes.clone()).collect();
+    assert_eq!(passes.len(), 3);
+    assert_eq!(passes[0].scaled, [64, 48], "the whole frame first");
+    assert_eq!(
+        passes[1],
+        region::region_pass(640, 480, 64, &with.regions[0]).expect("a pass")
+    );
+}
+
+#[test]
+fn every_region_ends_the_faces_with_its_template_face_at_score_zero() {
+    let mut with = spec(0, 0, 0);
+    with.regions = vec![[0.5, 0.25, 0.75, 0.75]];
+    let calls = detector_calls(&with, 128, 64).expect("calls");
+    let fire = Some((0, 2, 0.9, [1.0, 0.0, 1.0, 1.0]));
+    let faces = settle(&with, 128, 64, &calls, &[answer(2, fire)]).expect("settle");
+    assert_eq!(
+        faces.dets.scores,
+        [0.9, 0.0],
+        "the detection, then the region's face"
+    );
+    assert_eq!(faces.dets.boxes[1], [64.0, 16.0, 96.0, 48.0]);
+    let points = faces.dets.landmarks[1];
+    let [tx, ty] = region::TEMPLATE[2];
+    assert_eq!((points[4], points[5]), (64.0 + tx * 32.0, 16.0 + ty * 32.0));
+    let none = settle(&with, 128, 64, &calls, &[answer(2, None)]).expect("settle");
+    assert_eq!(
+        none.dets.len(),
+        1,
+        "a region the detector finds nothing in keeps its face"
+    );
+    assert_eq!(none.overflow, 0);
 }

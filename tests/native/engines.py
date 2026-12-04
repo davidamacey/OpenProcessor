@@ -175,15 +175,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.CROP_EMBEDDINGS: _vectors(n, ENCODER_DIM),
         wire.CROP_EMBEDDED: np.ones(n, np.bool_),
         wire.CROP_JPEGS: [b'\xff\xd8' + str(r).encode() for r in range(n)],
-        wire.FACE_BOXES: np.array(_FACE_BOXES, np.float32),
-        wire.FACE_SCORES: np.full(d, 0.9, np.float32),
-        wire.FACE_LANDMARKS: np.array([_landmarks(*b) for b in _FACE_BOXES], np.float32),
-        wire.FACE_BLUR_SUMS: np.array(
-            [_sums_row(int((x2 - x1) * (y2 - y1))) for x1, y1, x2, y2 in _FACE_BOXES], np.int64
-        ),
         wire.FACE_OVERFLOW: np.zeros(1, np.int32),
-        wire.FACE_EMBEDDINGS: _vectors(d, FACE_DIM),
-        wire.FACE_EMBEDDED: np.ones(d, np.bool_),
         wire.OCR_QUADS: np.tile(_ocr_quad(), (d, 1)),
         wire.OCR_TEXTS: [b'STOP', 'caf\u00e9'.encode()],
         wire.OCR_SCORES: np.full(d, 0.9, np.float32),
@@ -195,12 +187,49 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.COLOUR_COUNTS: np.array([_colour_row()], np.int64),
     }
     every.update(detect)
+    every.update(_face_tensors(plan))
     out: dict[str, Any] = {
         wire.SIZE: np.array(STUB_SIZE, np.int32),
         wire.FRAME: np.array([STUB_FRAME], np.int32),
     }
     out.update({name: every[name] for name in wire.expected_outputs(plan)})
     return out
+
+
+#: SCRFD's landmarks inside its box (``TEMPLATE`` in ``native/frame_engine/src/branches/faces/region.rs``).
+_FACE_TEMPLATE = [(0.264, 0.387), (0.708, 0.382), (0.483, 0.577), (0.323, 0.753), (0.671, 0.749)]
+
+
+def _area_f32(b: tuple[float, float, float, float]) -> np.float32:
+    """A box's area as ``stub.rs`` computes it, in float32."""
+    x1, y1, x2, y2 = (np.float32(v) for v in b)
+    return np.float32((x2 - x1) * (y2 - y1))
+
+
+def _face_tensors(plan: wire.EnginePlan) -> dict[str, Any]:
+    """The stub's two faces at 0.9, then one template face per ``faces.regions`` box at 0 (``stub_faces``
+    in ``stub.rs``): the box in frame pixels, the template's five points in it."""
+    w, h = STUB_SIZE
+    faces = [(0.9, b, _landmarks(*b)) for b in _FACE_BOXES]
+    for x1, y1, x2, y2 in plan.faces.regions if plan.faces is not None else ():
+        f32 = np.float32
+        bx1, by1, bx2, by2 = f32(x1 * w), f32(y1 * h), f32(x2 * w), f32(y2 * h)
+        bw, bh = bx2 - bx1, by2 - by1
+        points = [
+            float(v) for tx, ty in _FACE_TEMPLATE for v in (bx1 + f32(tx) * bw, by1 + f32(ty) * bh)
+        ]
+        faces.append((0.0, (float(bx1), float(by1), float(bx2), float(by2)), points))
+    n = len(faces)
+    return {
+        wire.FACE_BOXES: np.array([f[1] for f in faces], np.float32),
+        wire.FACE_SCORES: np.array([f[0] for f in faces], np.float32),
+        wire.FACE_LANDMARKS: np.array([f[2] for f in faces], np.float32),
+        wire.FACE_BLUR_SUMS: np.array(
+            [_sums_row(int(_area_f32(b))) for _, b, _ in faces], np.int64
+        ),
+        wire.FACE_EMBEDDINGS: _vectors(n, FACE_DIM),
+        wire.FACE_EMBEDDED: np.ones(n, np.bool_),
+    }
 
 
 def raw_of(name: str, value: Any) -> bytes:

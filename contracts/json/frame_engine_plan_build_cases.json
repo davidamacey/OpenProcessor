@@ -4577,6 +4577,13 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "faces_with_drawn_regions",
+      "input": "{\"version\": 1, \"branches\": [\"faces\", \"face_embed\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.5, 0.25, 0.75, 0.75], [0, 0, 1, 1]]}}",
+      "text": "{\"branches\": [\"faces\", \"face_embed\"], \"crops\": \"none\", \"faces\": {\"batch\": 32, \"coarse\": 0, \"detector\": \"scrfd\", \"input_size\": 640, \"max_faces\": 128, \"nms\": 0.4, \"overlap\": 0, \"recogniser\": \"arcface\", \"regions\": [[0.5, 0.25, 0.75, 0.75], [0.0, 0.0, 1.0, 1.0]], \"score_min\": 0.5, \"tile_side\": 0}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "ocr_lean",
       "input": "{\"version\": 1, \"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"detector\": \"ocr_det\", \"recogniser\": \"ocr_rec\", \"batch\": 16, \"max_lines\": 128, \"det_side\": 960}}",
       "text": "{\"branches\": [\"ocr\"], \"crops\": \"none\", \"ocr\": {\"batch\": 16, \"box_thresh\": 0.45, \"det_antialias\": false, \"det_limit\": \"max\", \"det_max_side\": 1920, \"det_side\": 960, \"detector\": \"ocr_det\", \"max_lines\": 128, \"recogniser\": \"ocr_rec\", \"taps\": 1, \"thresh\": 0.2, \"unclip_ratio\": 1.4}, \"version\": 1}"

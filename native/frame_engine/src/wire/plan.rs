@@ -181,7 +181,15 @@ pub struct FaceSpec {
     pub tile_side: u32,
     /// Input pixels shared by neighbouring tiles; 0 for none.
     pub overlap: u32,
+    /// Boxes a person drew (`x1, y1, x2, y2`, fractions of the oriented frame), at most
+    /// [`MAX_FACE_REGIONS`]: each adds a detector pass over itself and ends the faces with its
+    /// template face (`branches/faces/region.rs`). Not written when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<[f64; 4]>,
 }
+
+/// The most `faces.regions` a plan names.
+pub const MAX_FACE_REGIONS: usize = 8;
 
 /// The `ocr` branch: a text detector and a recogniser, or with `line_reader` one reader of the
 /// whole picture (the detector and the recogniser are then not called).
@@ -541,7 +549,7 @@ fn crop_embed(raw: &Json) -> Parsed<CropEmbedSpec> {
     })
 }
 
-const FACE_FIELDS: [&str; 10] = [
+const FACE_FIELDS: [&str; 11] = [
     "detector",
     "input_size",
     "recogniser",
@@ -552,7 +560,41 @@ const FACE_FIELDS: [&str; 10] = [
     "coarse",
     "tile_side",
     "overlap",
+    "regions",
 ];
+
+/// `faces.regions`: a list of at most [`MAX_FACE_REGIONS`] boxes, each four fractions with
+/// `x1 < x2` and `y1 < y2`.
+fn face_regions(raw: &Json) -> Parsed<Vec<[f64; 4]>> {
+    let name = "faces.regions";
+    let Json::List(items) = raw else {
+        return Err(bad(name));
+    };
+    if items.len() > MAX_FACE_REGIONS {
+        return Err(bad(name));
+    }
+    items
+        .iter()
+        .map(|item| {
+            let Json::List(values) = item else {
+                return Err(bad(name));
+            };
+            let [a, b, c, d] = values.as_slice() else {
+                return Err(bad(name));
+            };
+            let r = [
+                float(a, name, 0.0, 1.0)?,
+                float(b, name, 0.0, 1.0)?,
+                float(c, name, 0.0, 1.0)?,
+                float(d, name, 0.0, 1.0)?,
+            ];
+            if r[2] <= r[0] || r[3] <= r[1] {
+                return Err(bad(name));
+            }
+            Ok(r)
+        })
+        .collect()
+}
 
 fn faces(raw: &Json) -> Parsed<FaceSpec> {
     let f = as_object(raw, "faces", &FACE_FIELDS)?;
@@ -604,6 +646,10 @@ fn faces(raw: &Json) -> Parsed<FaceSpec> {
             0,
             i64::from(net) - 1,
         )?,
+        regions: get(f, "regions")
+            .map(face_regions)
+            .transpose()?
+            .unwrap_or_default(),
     })
 }
 

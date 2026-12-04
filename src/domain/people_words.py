@@ -36,7 +36,7 @@ def face_exists(name: str | None) -> str:
 
 
 def no_vector(name: str | None) -> str:
-    """Said after a drawn face the detector found no landmarks in: it is kept and named, but has no
+    """Said after a drawn face the engine made no vector for: it is kept and named, but has no
     match data to find more of the person by."""
     who = 'this person' if name is None else name
     return f'Saved. This face has no match data, so it is not used to find more of {who}.'

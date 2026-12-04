@@ -4,13 +4,16 @@ A photo is the edit of another when the two were taken within :data:`WINDOW_SECO
 same camera, the edit carries the tag of an editing program (``photo_capture.software``, the EXIF
 ``Software`` tag or XMP ``CreatorTool``), the other carries none or the camera's own, and the two
 image vectors have a cosine at or above the cut of the library's encoder. A burst (same time, same camera,
-same software) is never a pair: only the edit looks for an original, and it joins the one candidate it
-matches best, so the edit of burst frame k never stacks with frame k + 1.
+same software) is never a pair: only the edit looks for an original, and it joins one candidate: the one
+taken closest to its own capture time, then the one it matches best. An editing program keeps the capture
+time to the subsecond (EXIF ``SubSecTimeOriginal``) while burst frames differ in it, and the whole-frame
+cosine alone prefers a neighbour frame for 11 of the kit's 30 burst edits, so time decides first and the
+edit of burst frame k never stacks with frame k + 1.
 
-The cut is measured per encoder (``scripts/bench/library_eval_completeness.py --row edited``, then
-``--cosines <file>`` on one encoder's pair, own-frame and unrelated cosines gives the cut and refuses when
-no cut keeps 0.95 of the pairs above every unrelated pair). A library whose encoder has no entry in
-:data:`EDITED_COPY_CUT_BY_ENCODER` is not scanned: the pass refuses instead of guessing a cut.
+The cut is measured per encoder on the kit's ``edited`` set (``scripts/bench/_eval_sets_edited.py``): the
+measurement, its method and its curve against distinct public photos are ``docs/benchmarks/edited_copy_cut.json``,
+and ``tests/domain/test_edited_copy_rule.py`` keeps this table equal to it. A library whose encoder has no entry
+in :data:`EDITED_COPY_CUT_BY_ENCODER` is not scanned: the pass refuses instead of guessing a cut.
 Nothing here reads the database.
 """
 
@@ -28,10 +31,10 @@ NEAR_COPY: Final = 'near_copy'
 EDITED_COPY: Final = 'edited_copy'
 WINDOW_SECONDS: Final = 2
 
-EDITED_COPY_CUT_BY_ENCODER: Final[Mapping[str, float]] = MappingProxyType({})
+EDITED_COPY_CUT_BY_ENCODER: Final[Mapping[str, float]] = MappingProxyType({'pe': 0.85})
 """The image-vector cosine at or above which an edit and its original are one stack, per encoder name
-(``pe``, ``mobileclip``; ``src/services/core_encoder.py``). Filled from the measurement of the
-``edited`` row on each encoder; empty until then, so every pass refuses."""
+(``pe``, ``mobileclip``; ``src/services/core_encoder.py``), from ``docs/benchmarks/edited_copy_cut.json``.
+MobileCLIP has no entry until it is measured on a stack that serves it, so its libraries refuse the pass."""
 
 _VERSION_ONLY: Final = re.compile(r'^\d+(\.\d+)*$')
 _VERSION_WORD: Final = re.compile(r'^(ver(sion)?\.?\s*|v)\s*\d', re.IGNORECASE)
@@ -78,10 +81,14 @@ def is_edit_of(edit_software: str | None, original_software: str | None, model: 
     return not is_unedited(edit_software, model) and is_unedited(original_software, model)
 
 
-def best_original(candidates: Iterable[tuple[int, float]], cut: float) -> tuple[int, float] | None:
-    """The candidate ``(photo_key, cosine)`` with the highest cosine at or above ``cut``, the lowest key
-    on a tie; ``None`` when none reaches the cut."""
+def best_original(
+    candidates: Iterable[tuple[int, float, float]], cut: float
+) -> tuple[int, float] | None:
+    """Of the candidates ``(photo_key, cosine, seconds between the capture times)`` at or above ``cut``,
+    ``(photo_key, cosine)`` of the one taken closest in time, then the highest cosine, then the lowest
+    key; ``None`` when none reaches the cut."""
     reaching = [c for c in candidates if c[1] >= cut]
     if not reaching:
         return None
-    return min(reaching, key=lambda c: (-c[1], c[0]))
+    key, cosine, _gap = min(reaching, key=lambda c: (c[2], -c[1], c[0]))
+    return key, cosine

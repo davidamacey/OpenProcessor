@@ -1,0 +1,1 @@
+tests/library/test_draw_face.py::test_a_photo_with_no_detection_near_the_box_finds_nothing	gone: a box no detection overlaps now gets its template face (faces.regions); the cases are test_with_no_detection_near_the_box_the_box_s_template_face_gives_the_vector and test_a_photo_the_engine_embedded_nothing_for_finds_nothing in the same file

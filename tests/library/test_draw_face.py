@@ -51,12 +51,22 @@ BOX = [0.40, 0.40, 0.60, 0.60]
 LANDMARKS = [0.45, 0.45, 0.55, 0.45, 0.50, 0.50, 0.46, 0.56, 0.54, 0.56]
 
 
-def _faces(*boxes: list[float]) -> dict[str, Any]:
+def _faces(*boxes: list[float], template: list[float] | None = None) -> dict[str, Any]:
+    """The engine's answer: detections at ``boxes``, then (as the engine ends its faces) the drawn
+    box's template face at ``template``, score 0."""
+    faces: list[dict[str, Any]] = [
+        {'box': b, 'landmarks': LANDMARKS, 'score': 0.31, 'quality': 0.8, 'region': None}
+        for b in boxes
+    ]
+    if template is not None:
+        faces.append(
+            {'box': template, 'landmarks': LANDMARKS, 'score': 0.0, 'quality': 0.5, 'region': 0}
+        )
     return {
         'status': 'success',
-        'num_faces': len(boxes),
-        'faces': [{'box': b, 'landmarks': LANDMARKS, 'score': 0.31, 'quality': 0.8} for b in boxes],
-        'embeddings': [[float(i)] * 4 for i, _ in enumerate(boxes)],
+        'num_faces': len(faces),
+        'faces': faces,
+        'embeddings': [[float(i)] * 4 for i, _ in enumerate(faces)],
         'orig_shape': (3000, 4000),
     }
 
@@ -64,9 +74,10 @@ def _faces(*boxes: list[float]) -> dict[str, Any]:
 def _engine(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[float]:
     asked: list[float] = []
 
-    async def detect(data: Any, confidence: float, **_k: Any) -> dict[str, Any]:
+    async def detect(data: Any, confidence: float, **kw: Any) -> dict[str, Any]:
         asked.append(confidence)
         assert isinstance(data, PhotoFile)
+        assert kw.get('regions') == [BOX], 'the engine also looks inside the drawn box'
         return answer
 
     monkeypatch.setattr(engine_inference, 'detect_faces', detect)
@@ -119,7 +130,24 @@ def test_the_detection_that_overlaps_the_box_is_the_face_and_the_floor_is_low(
     assert (found.box, found.vector) == ([0.42, 0.40, 0.62, 0.60], [1.0] * 4)
 
 
-def test_a_photo_with_no_detection_near_the_box_finds_nothing(
+def test_with_no_detection_near_the_box_the_box_s_template_face_gives_the_vector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1], template=BOX))
+    found = asyncio.run(service._look_for_face(PHOTO, BOX))  # type: ignore[arg-type]
+    assert found is not None
+    assert (found.box, found.landmarks, found.score, found.quality) == (BOX, None, None, None)
+    assert found.vector == [1.0] * 4, 'the template face, not the far detection'
+
+
+def test_a_detection_beats_the_template_face_of_the_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    _engine(monkeypatch, _faces([0.42, 0.40, 0.62, 0.60], template=BOX))
+    found = asyncio.run(service._look_for_face(PHOTO, BOX))  # type: ignore[arg-type]
+    assert found is not None
+    assert (found.box, found.score, found.vector) == ([0.42, 0.40, 0.62, 0.60], 0.31, [0.0] * 4)
+
+
+def test_a_photo_the_engine_embedded_nothing_for_finds_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1]))
@@ -214,6 +242,13 @@ def test_a_face_no_detection_found_is_the_drawn_box_with_no_detection_numbers() 
     assert (list(row.bbox), row.side_px) == (BOX, 800)  # 0.2 of 4000 px: the longer side
 
 
+def test_a_template_face_is_the_drawn_box_with_no_detection_numbers() -> None:
+    found = service._Detection(BOX, None, None, None, [0.0])
+    row = service._row(uuid.UUID(int=1), PHOTO, BOX, found)  # type: ignore[arg-type]
+    assert (row.landmarks, row.det_score, row.quality, row.yaw_deg) == (None, None, None, None)
+    assert (list(row.bbox), row.side_px) == (BOX, 800)
+
+
 def test_a_found_face_keeps_the_detections_box_landmarks_and_score() -> None:
     found = service._Detection([0.42, 0.40, 0.62, 0.60], LANDMARKS, 0.31, 0.8, [0.0])
     row = service._row(uuid.UUID(int=1), PHOTO, BOX, found)  # type: ignore[arg-type]
@@ -286,14 +321,21 @@ def world(pg, bound_async_engine) -> Any:
 
 
 def _draw(
-    world: Any, monkeypatch: pytest.MonkeyPatch, *, n: int, found: bool, **who: str
+    world: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    n: int,
+    found: bool,
+    template: bool = False,
+    **who: str,
 ) -> PhotoFaceDrawn:
-    """Draw ``BOX`` on photo ``n``: the engine finds the face (a 512-wide vector) or does not."""
+    """Draw ``BOX`` on photo ``n``: the engine finds the face (a 512-wide vector), gives only the
+    box's template face (``template``), or embeds nothing."""
     photo = world.photo(n)
     image_id = world.sql('SELECT image_id FROM photos WHERE photo_key = %s', photo)[0][0].hex
     vector = np.eye(512, dtype=np.float32)[n].tolist()
-    answer = _faces(BOX) if found else _faces()
-    answer['embeddings'] = [vector] if found else []
+    answer = _faces(BOX) if found else _faces(template=BOX if template else None)
+    answer['embeddings'] = [vector] if found or template else []
 
     async def detect(*_a: Any, **_k: Any) -> dict[str, Any]:
         return answer
@@ -343,6 +385,10 @@ def test_a_found_face_and_a_not_found_face_are_both_kept_and_named(
     assert second.sentence == words.no_vector('Grandma')
     assert (_vectors(world, key1), _vectors(world, key2)) == (1, 0)
     assert second.person.person_id == first.person.person_id
+    third = _draw(world, monkeypatch, n=3, found=False, template=True, name='Grandpa')
+    key3, marks3, score3, _kind3 = _face_row(world, third)
+    assert (third.has_vector, marks3, score3) == (True, None, None)
+    assert _vectors(world, key3) == 1
     assert second.person.name == 'Grandma'
     state = world.sql('SELECT person_state FROM face_state WHERE face_key = ANY(%s)', [key1, key2])
     assert sorted(s[0] for s in state) == ['confirmed', 'confirmed']

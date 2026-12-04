@@ -113,6 +113,7 @@ async fn faces_text_and_renditions_come_back_typed() {
             coarse: 0,
             tile_side: 0,
             overlap: 0,
+            regions: Vec::new(),
         }),
         ocr: Some(serde_json::from_str::<OcrSpec>(
             r#"{"detector": "d", "recogniser": "r", "batch": 16, "max_lines": 128, "det_side": 960,

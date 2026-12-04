@@ -1,10 +1,15 @@
 """A face a person drew because the detector missed it, and the undo of that act.
 
-``draw_face`` looks for the face in the drawn box (one pass of the face branch over the whole photo at
-a low score floor; the detection that overlaps the box most, at least :data:`~src.domain.face_draw.MIN_IOU`),
-then in one transaction writes the face row (analyser ``face_drawn``; the detection's box, landmarks and
-vector, or the drawn box with none), the person (made by name when new) and a ``face_confirmed`` claim
-under one operation of kind ``face_draw``. A confirmed face is a person's own: no grouping run moves it,
+``draw_face`` looks for the face in the drawn box: one call of the face branch at a low score floor
+over the whole photo and over the box itself (the box grown by 0.4 of its side a side and enlarged to
+the detector's input, the plan's ``faces.regions``); the detection that overlaps the box most, at least
+:data:`~src.domain.face_draw.MIN_IOU`, is the face. When none does, the engine's template face of the
+box (five points placed in the box at the detector's median proportions, aligned and embedded like any
+face) still gives it a vector: the box-based alignment ArcFace pipelines fall back to when landmark
+detection fails. Such a face keeps the drawn box and has no landmarks and no score, which is how its
+vector is known to come from the box. Then in one transaction it writes the face row (analyser
+``face_drawn``), its vector, the person (made by name when new) and a ``face_confirmed`` claim under
+one operation of kind ``face_draw``. A confirmed face is a person's own: no grouping run moves it,
 whether or not it has a vector. The engine runs with no session open.
 
 Undo (:func:`undo_draw`) withdraws the operation's claims, refolds what they named, and deletes the face
@@ -70,13 +75,13 @@ NEW_PERSON_SLOT = 'drawn'
 
 @dataclass(frozen=True)
 class _Detection:
-    """What the engine found in the drawn box: the detection's box and landmarks, its score and
-    quality, and the face's vector."""
+    """What the engine gave for the drawn box: the detection's box, landmarks, score and quality
+    (``None`` for the box's template face, whose box is the drawn one), and the face's vector."""
 
     box: list[float]
-    landmarks: list[float]
-    score: float
-    quality: float
+    landmarks: list[float] | None
+    score: float | None
+    quality: float | None
     vector: list[float]
 
 
@@ -95,24 +100,31 @@ async def _photo_file(source: PhotoSource) -> PhotoFile:
 
 
 async def _look_for_face(source: PhotoSource, box: list[float]) -> _Detection | None:
-    """The detection of the face branch over the whole photo that the drawn box is, or ``None``."""
+    """The detection the drawn box is, else the box's template face; ``None`` only when the engine
+    embedded neither."""
     result = await engine_inference.detect_faces(
-        await _photo_file(source), face_draw.DRAWN_FACE_CONFIDENCE
+        await _photo_file(source), face_draw.DRAWN_FACE_CONFIDENCE, regions=[box]
     )
-    index = face_draw.best_match(box, [f['box'] for f in result['faces']])
-    if index is None:
+    faces, vectors = result['faces'], result['embeddings']
+    detected = [i for i, f in enumerate(faces) if f['region'] is None]
+    index = face_draw.best_match(box, [faces[i]['box'] for i in detected])
+    if index is not None:
+        i = detected[index]
+        face = faces[i]
+        return _Detection(
+            face['box'], face['landmarks'], face['score'], face['quality'], vectors[i]
+        )
+    template = next((i for i, f in enumerate(faces) if f['region'] == 0), None)
+    if template is None:
         return None
-    face = result['faces'][index]
-    return _Detection(
-        face['box'], face['landmarks'], face['score'], face['quality'], result['embeddings'][index]
-    )
+    return _Detection(list(box), None, None, None, vectors[template])
 
 
 def _row(
     face_id: uuid.UUID, source: PhotoSource, box: list[float], found: _Detection | None
 ) -> repo.DrawnFace:
     """The face row: the detection's own numbers, or the drawn box and nothing the detector did not say."""
-    if found is None:
+    if found is None or found.landmarks is None:
         return repo.DrawnFace(
             face_id, source.photo_key, box, None, None, None, None,
             side_px(box, source.width, source.height),

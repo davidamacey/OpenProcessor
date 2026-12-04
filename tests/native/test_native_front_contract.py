@@ -29,6 +29,7 @@ from src.clients import frame_engine as client
 from src.domain import frame_engine_wire as wire
 
 from .engines import (
+    FACES,
     FRAME,
     INGEST,
     PHOTO,
@@ -114,6 +115,7 @@ async def test_bytes_round_trip_in_both_directions(start: StartEngine, triton: A
         (['ocr'], {}),
         (['faces'], {}),
         (['faces', 'face_embed'], {}),
+        (['faces', 'face_embed'], {'faces': {**FACES, 'regions': [[0.25, 0.25, 0.5, 0.75]]}}),
         (['detect', 'embed_crops'], {'crops': 'inline'}),
         (['detect', 'embed_frame', 'embed_crops'], {'crops': 'inline'}),
         (['detect'], {'crops': 'inline'}),

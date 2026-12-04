@@ -125,9 +125,9 @@ def test_a_stack_holding_an_edit_and_its_original_is_skipped_whatever_its_reason
     group = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (1, 2, 3))
     other = merge.repo.MergeGroup(uuid.uuid4(), uuid.uuid4(), 'near_copy', False, (4, 5))
     pairs = [
-        CandidatePair(2, 1, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
-        CandidatePair(4, 9, 'Adobe Lightroom Classic 13.0', None, 'X100V'),
-        CandidatePair(5, 4, 'Adobe Photoshop 25.0', 'Adobe Lightroom Classic 13.0', 'X100V'),
+        CandidatePair(2, 1, 'Adobe Lightroom Classic 13.0', None, 'X100V', 0.0),
+        CandidatePair(4, 9, 'Adobe Lightroom Classic 13.0', None, 'X100V', 0.0),
+        CandidatePair(5, 4, 'Adobe Photoshop 25.0', 'Adobe Lightroom Classic 13.0', 'X100V', 0.0),
     ]
     assert merge._groups_with_edits([group, other], pairs) == {group.group_id}
 

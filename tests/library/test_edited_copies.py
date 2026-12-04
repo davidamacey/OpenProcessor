@@ -39,9 +39,13 @@ G1, G2 = uuid.UUID(int=1), uuid.UUID(int=2)
 
 
 def pair(
-    edit: int, other: int, software: str | None = 'Snapseed 2.0', other_sw: str | None = None
+    edit: int,
+    other: int,
+    software: str | None = 'Snapseed 2.0',
+    other_sw: str | None = None,
+    gap_s: float = 0.0,
 ) -> CandidatePair:
-    return CandidatePair(edit, other, software, other_sw, CAMERA[1])
+    return CandidatePair(edit, other, software, other_sw, CAMERA[1], gap_s)
 
 
 def test_an_edit_matches_its_original() -> None:
@@ -58,6 +62,12 @@ def test_the_edit_of_burst_frame_k_matches_frame_k_not_the_next() -> None:
     pairs = [pair(100, 10), pair(100, 11), pair(100, 12)]
     cosines = {(100, 10): 0.96, (100, 11): 0.93, (100, 12): 0.91}
     assert service.matches(pairs, cosines, CUT) == {100: (10, 0.96)}
+
+
+def test_the_edit_of_burst_frame_k_matches_the_frame_taken_at_its_own_time() -> None:
+    pairs = [pair(100, 10), pair(100, 11, gap_s=0.4)]
+    cosines = {(100, 10): 0.959, (100, 11): 0.971}
+    assert service.matches(pairs, cosines, CUT - 0.05) == {100: (10, 0.959)}
 
 
 def test_the_unedited_side_never_looks_for_an_original() -> None:

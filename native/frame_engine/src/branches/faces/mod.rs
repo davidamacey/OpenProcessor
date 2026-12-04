@@ -14,11 +14,15 @@
 //! L2-normalised. A face whose landmarks give no transform is not embedded (`face_embedded`); a
 //! photo with no face makes no call.
 //!
+//! With `faces.regions` ([`region`]), each region adds a pass over itself after the others, and
+//! the settle ends with one template face per region, so a drawn box always has a face to embed.
+//!
 //! Both models are the uint8-input builds (input `images`, the normalisation in the graph).
 
 pub mod align;
 pub mod embed;
 pub mod passes;
+pub mod region;
 pub mod scrfd;
 pub mod warp;
 
@@ -58,7 +62,8 @@ pub struct DetCall {
 /// The frame size or the overlap gives no pass (the plan parser refuses such an overlap first).
 pub fn detector_calls(spec: &FaceSpec, w: u32, h: u32) -> Result<Vec<DetCall>, String> {
     let net = i64::from(spec.input_size);
-    let all = passes::plan_passes(
+    let no_pass = || format!("no face passes for a {w}x{h} frame");
+    let mut all = passes::plan_passes(
         i64::from(w),
         i64::from(h),
         net,
@@ -66,7 +71,10 @@ pub fn detector_calls(spec: &FaceSpec, w: u32, h: u32) -> Result<Vec<DetCall>, S
         i64::from(spec.tile_side),
         i64::from(spec.overlap),
     )
-    .ok_or_else(|| format!("no face passes for a {w}x{h} frame"))?;
+    .ok_or_else(no_pass)?;
+    for r in &spec.regions {
+        all.push(region::region_pass(i64::from(w), i64::from(h), net, r).ok_or_else(no_pass)?);
+    }
     let square = usize::try_from(3 * net * net).map_err(|_| "a face input past usize")?;
     Ok(all
         .chunks(PASSES_PER_CALL)
@@ -118,7 +126,7 @@ fn call_outputs(outputs: &[OutputTensor]) -> Result<Vec<Fp32Output>, String> {
 }
 
 /// `Faces.settle`: every pass of every call decoded at `score_min`, mapped to source pixels,
-/// merged by one NMS at `nms` and capped at `max_faces`. `answers` holds one answer per call of
+/// merged by one NMS at `nms` and capped at `max_faces`, then one template face per region. `answers` holds one answer per call of
 /// `calls`, in order. Runs on the finish pool.
 ///
 /// # Errors
@@ -167,11 +175,12 @@ pub fn settle(
             parts.push(scrfd::to_source(p, i64::from(w), i64::from(h), &found));
         }
     }
-    Ok(scrfd::merge(
-        &parts,
-        spec.nms as f32,
-        spec.max_faces as usize,
-    ))
+    let mut found = scrfd::merge(&parts, spec.nms as f32, spec.max_faces as usize);
+    for r in &spec.regions {
+        let (b, points) = region::template_face(r, i64::from(w), i64::from(h));
+        found.dets.push(0.0, b, points);
+    }
+    Ok(found)
 }
 
 /// The settle's tensors: `face_boxes [n, 4]`, `face_scores [n]`, `face_landmarks [n, 10]` in

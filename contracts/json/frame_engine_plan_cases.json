@@ -446,6 +446,46 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "faces_with_drawn_regions",
+      "parsed": {
+        "branches": [
+          "faces",
+          "face_embed"
+        ],
+        "crops": "none",
+        "faces": {
+          "batch": 32,
+          "coarse": 0,
+          "detector": "scrfd",
+          "input_size": 640,
+          "max_faces": 128,
+          "nms": 0.4,
+          "overlap": 0,
+          "recogniser": "arcface",
+          "regions": [
+            [
+              0.5,
+              0.25,
+              0.75,
+              0.75
+            ],
+            [
+              0.0,
+              0.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "score_min": 0.5,
+          "tile_side": 0
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"faces\", \"face_embed\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.5, 0.25, 0.75, 0.75], [0, 0, 1, 1]]}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "ocr_lean",
       "parsed": {
         "branches": [
@@ -1471,6 +1511,46 @@
       "id": "faces_score_out_of_range",
       "message": "bad_field: faces.score_min",
       "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 1.5, \"nms\": 0.4, \"max_faces\": 128}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "faces_region_short",
+      "message": "bad_field: faces.regions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.1, 0.1, 0.2]]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "faces_region_inverted",
+      "message": "bad_field: faces.regions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.2, 0.1, 0.1, 0.3]]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "faces_region_out_of_range",
+      "message": "bad_field: faces.regions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.1, 0.1, 1.2, 0.3]]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "faces_regions_too_many",
+      "message": "bad_field: faces.regions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": [[0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3], [0.1, 0.1, 0.2, 0.3]]}}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "faces_regions_not_a_list",
+      "message": "bad_field: faces.regions",
+      "plan": "{\"version\": 1, \"branches\": [\"faces\"], \"crops\": \"none\", \"faces\": {\"detector\": \"scrfd\", \"input_size\": 640, \"recogniser\": \"arcface\", \"batch\": 32, \"score_min\": 0.5, \"nms\": 0.4, \"max_faces\": 128, \"regions\": \"all\"}}"
     },
     {
       "derived_work": false,

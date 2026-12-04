@@ -143,6 +143,9 @@ pub struct FaceSpec {
     /// Input pixels the tiles share.
     #[serde(default)]
     pub overlap: u32,
+    /// Boxes a person drew, `x1, y1, x2, y2` as fractions of the oriented frame (none: absent).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<[f64; 4]>,
 }
 
 /// A one-line reader of the `ocr` branch (`OcrSpec::line_reader`): the whole picture is one line,

@@ -43,7 +43,8 @@ impl Dets {
         self.scores.is_empty()
     }
 
-    fn push(&mut self, score: f32, b: [f32; 4], k: [f32; 10]) {
+    /// Add one detection at the end.
+    pub fn push(&mut self, score: f32, b: [f32; 4], k: [f32; 10]) {
         self.scores.push(score);
         self.boxes.push(b);
         self.landmarks.push(k);
