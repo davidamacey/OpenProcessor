@@ -1,8 +1,8 @@
 """The served words of the clean-up page and its merge: category titles, the free-space sentences,
 the skip reasons and the merge sentence (UX rule 3.9: the screen renders these, it decides none).
 
-Sizes are decimal (SI, 1 kB = 1,000 bytes), the one convention of chapter 9 (``INTERFACE.md`` section
-12, the note after lane F9b).
+Sizes are decimal (1 KB = 1,000 B) and written as the screens' one formatter writes them
+(``frontend/src/lib/format/bytes.ts``): ``950 B``, ``1.2 GB``.
 """
 
 from __future__ import annotations
@@ -38,13 +38,13 @@ DUPLICATE_FILES_SENTENCE = (
     'The product never removes them; delete them yourself if you do not need them.'
 )
 
-_UNITS = ('bytes', 'kB', 'MB', 'GB', 'TB', 'PB')
+_UNITS = ('B', 'KB', 'MB', 'GB', 'TB', 'PB')
 
 
 def size_words(n: int) -> str:
-    """A size in decimal units: ``950 bytes``, ``1.2 GB``."""
+    """A size in decimal units: ``950 B``, ``1.2 GB``."""
     if n < 1000:
-        return f'{n} byte' if n == 1 else f'{n} bytes'
+        return f'{n} B'
     value = float(n)
     unit = 0
     while value >= 1000 and unit < len(_UNITS) - 1:
