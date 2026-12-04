@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReviewTheseButton from './ReviewTheseButton.svelte';
   /**
    * Table: detections or images as rows with the served columns and cells. The server
    * sorts, pages and formats; this view sends the choice and shows what comes back.
@@ -200,15 +201,11 @@
     </p>
     <DuplicatesControl value={ws.url.nearDup} onchange={(v) => ws.setNearDup(v)} />
     <div class="ml-auto flex items-center gap-2">
-      <button
-        type="button"
-        class="btn btn-primary"
-        data-testid="table-review"
-        title="Review these items one by one"
-        onclick={() => ws.setView('review')}
-      >
-        Review these
-      </button>
+      <ReviewTheseButton
+        total={ctl.total}
+        testid="table-review"
+        onreview={() => ws.setView('review')}
+      />
       <ViewMoreMenu {ws} />
       {#if ctl.vocabulary}
         <ColumnPicker

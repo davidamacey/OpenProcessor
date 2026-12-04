@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReviewTheseButton from './ReviewTheseButton.svelte';
   /**
    * Detections: every item the filter, queue and scope match, as a flat grid
    * of crops. The list, its total and what it hides are the server's.
@@ -120,15 +121,11 @@
       </span>
     {/if}
     <span class="grow"></span>
-    <button
-      type="button"
-      class="btn btn-primary"
-      data-testid="detections-review"
-      title="Review these items one by one"
-      onclick={() => ws.setView('review')}
-    >
-      Review these
-    </button>
+    <ReviewTheseButton
+      total={pager.total}
+      testid="detections-review"
+      onreview={() => ws.setView('review')}
+    />
     <ViewMoreMenu {ws} />
   </div>
   <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">

@@ -25,10 +25,16 @@
 <section class="rounded-md border border-line bg-surface-1 p-4">
   <div class="flex items-center justify-between gap-3">
     <h2 class="text-meta text-fg-2 font-semibold">Dataset</h2>
-    <div class="flex gap-1 text-meta" role="radiogroup" aria-label="Dataset kind">
+    <div
+      class="flex items-center gap-1 text-meta"
+      role="radiogroup"
+      aria-label="Dataset kind"
+    >
+      <span class="mr-1 text-fg-3" aria-hidden="true">Kind</span>
       <button
         type="button"
         role="radio"
+        title="One model that tells all your classes apart"
         aria-checked={dataset.datasetKind === MULTI_CLASS}
         class="min-h-6 touch:min-h-11 rounded border px-2 py-0.5 {dataset.datasetKind ===
         MULTI_CLASS

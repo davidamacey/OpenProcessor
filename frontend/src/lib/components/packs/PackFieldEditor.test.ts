@@ -57,8 +57,8 @@ describe('PackFieldEditor', () => {
     expect(
       chips.map((c) => [c.textContent?.trim(), c.getAttribute('data-required')]),
     ).toEqual([
-      ['{class_block} required', 'true'],
-      ['{region_block} required', 'true'],
+      ['{class_block}', 'true'],
+      ['{region_block}', 'true'],
     ]);
     const keys = [...target.querySelectorAll('[data-testid="reply-key-chip"]')].map((c) =>
       c.textContent?.trim(),
@@ -77,6 +77,13 @@ describe('PackFieldEditor', () => {
     expect(
       target.querySelector('button[title="Show the steps that use this field"]'),
     ).toBeNull();
+  });
+
+  it('says in words which placeholders the text must include, not a bare "required" in code style', () => {
+    render({ field: field('combined_user_template'), value: '{class_block}' });
+    expect(
+      target.querySelector('[data-testid="placeholder-required-label"]')?.textContent,
+    ).toBe('Must include:');
   });
 
   it('marks an allowed-but-not-required placeholder as optional', () => {
