@@ -21,6 +21,7 @@ from test_print_rules import Plan, _real_font, build
 
 from scripts.bench import (
     _print_eval_kit as kit_mod,
+    _print_eval_rows_book as rows_book,
     _print_eval_rows_files as rows_files,
     library_eval_prints as kit,
 )
@@ -698,3 +699,10 @@ def _calendar_kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrint
 
 def _by(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {r['bar']: r for r in rows}
+
+
+def _made(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
+    """A kit that has made the three source books (the documents the rows below read)."""
+    k, api = _kit(tmp_path, **faults)
+    rows_book.row_book_sources(k)
+    return k, api

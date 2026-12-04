@@ -15,7 +15,7 @@ from scripts.bench import (
     _print_eval_rows_layout as rows_layout,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION
-from tests.scripts.prints_eval_fakes import _by, _calendar_kit, _kit, needs_font
+from tests.scripts.prints_eval_fakes import _by, _calendar_kit, _kit, _made, needs_font
 
 
 if TYPE_CHECKING:
@@ -147,3 +147,47 @@ def test_a_clean_contact_sheet_reports_no_contact_problem(
     k, _api = _kit(tmp_path)
     rows_files.row_sheets(k)
     assert 'sheets contact: 0 contact problems' in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ a case whose file is older than its document
+
+
+def relaid(api: FakePrints, print_id: str) -> None:
+    """The document is relaid after its file was exported (a new revision; the file is the old one)."""
+    api.post(f'/library/prints/{print_id}/relayout', {'keep_edited': False})
+
+
+@needs_font
+def test_resolution_skips_a_case_older_than_its_document_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, api = _made(tmp_path)
+    relaid(api, 'doc0')
+    rows = _by(rows_layout.row_resolution(k))
+    assert (rows['resolution_mismatch']['k'], rows['resolution_mismatch']['n']) == (0, 12)
+    assert 'stale case skipped: book_sources/album (doc0)' in capsys.readouterr().out
+
+
+@needs_font
+def test_faces_skips_a_case_older_than_its_document_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, api = _made(tmp_path, faces=True)
+    relaid(api, 'doc1')
+    [row] = rows_layout.row_faces(k)
+    assert row['n'] == 12
+    assert 'stale case skipped: book_sources/range (doc1)' in capsys.readouterr().out
+
+
+@needs_font
+@pytest.mark.parametrize('row', [rows_layout.row_faces, rows_layout.row_resolution])
+def test_a_row_with_only_stale_cases_stops_instead_of_scoring_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: Callable[[Kit], Any]
+) -> None:
+    k, api = _made(tmp_path)
+    for print_id in list(api.documents):
+        relaid(api, print_id)
+    with pytest.raises(SystemExit) as stop:
+        row(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert 'every recorded output is older than its document' in capsys.readouterr().err

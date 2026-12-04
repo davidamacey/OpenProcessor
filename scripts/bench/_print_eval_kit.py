@@ -354,6 +354,7 @@ class Kit:
             'export_s': exported - laid_out,
             'pages': len(document['pages']),
             'bytes': path.stat().st_size,
+            'layout_revision': output['layout_revision'],
         }
         self.cases.add(
             Case(

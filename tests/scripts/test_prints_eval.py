@@ -39,6 +39,7 @@ from tests.scripts.prints_eval_fakes import (
     _calendar_kit,
     _cut,
     _kit,
+    _made,
     _original,
     needs_font,
 )
@@ -386,13 +387,6 @@ def test_a_photo_set_whole_places_its_face_by_the_photo_not_the_crop() -> None:
 
 
 # ------------------------------------------------------------------ the rows faces, resolution and profiles
-
-
-def _made(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
-    """A kit that has made the three source books (the documents the rows below read)."""
-    k, api = _kit(tmp_path, **faults)
-    rows_book.row_book_sources(k)
-    return k, api
 
 
 @needs_font
