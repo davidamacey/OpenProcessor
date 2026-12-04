@@ -136,7 +136,7 @@ def build_world(
     front = Front(store)
     world = SimpleNamespace(store=store, files=files, front=front, policy='store', measured=None)
 
-    async def photo_files(_session: Any, keys: Any) -> dict[int, zip_repo.PhotoFile]:
+    async def photo_files(_session: Any, _project: Any, keys: Any) -> dict[int, zip_repo.PhotoFile]:
         return {k: files[k] for k in keys if k in files}
 
     @asynccontextmanager

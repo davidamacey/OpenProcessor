@@ -201,7 +201,7 @@ def links(monkeypatch: pytest.MonkeyPatch) -> _Links:
         k.seen.append((source, rule_))
         return k.chosen
 
-    async def order(_s: Any, keys: Any) -> list[Any]:
+    async def order(_s: Any, _p: Any, keys: Any) -> list[Any]:
         return [zip_repo.OrderedPhoto(key, 10) for key in reversed(keys)]
 
     @asynccontextmanager

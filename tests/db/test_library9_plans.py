@@ -511,6 +511,31 @@ def _count_and_name_people(conn: Any) -> None:
         "WHERE kind = 'person' AND entity_key %% %s = 0",
         (NAMED_EVERY,),
     )
+
+
+NEIGHBOUR_ENTITY_ROWS = 200_000
+"""Rows of the neighbour's in ``entity_state``: a library is a small part of the table, as it is in a deployment."""
+
+
+def _settle_entity_state(conn: Any, project: uuid.UUID) -> None:
+    """Make ``entity_state`` the table a deployment reads: the library's 2,000 people are about one row in a
+    hundred of it, stored in the people list's order, and the statistics describe that.
+
+    The seed's two updates rewrite every person's row, so the library's rows end up scattered through a table
+    of 6,000 rows, where a sequential scan costs about what the index does and the plan the test asserts
+    depends on the statistics of the run (it flipped under ``-n 3``). The neighbour's padding makes the index
+    the cheaper plan by cost, ``CLUSTER`` puts the rows in index order, and ``VACUUM ANALYZE`` writes the
+    statistics and the visibility map the planner reads."""
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO entity_state (entity_key, project_id, kind, state, revision, updated_at) '
+        "SELECT 1000000000 + g, n.project_id, 'person', 'active', 1, now() "
+        'FROM generate_series(1, %s) g CROSS JOIN '
+        '(SELECT DISTINCT project_id FROM entity_state WHERE project_id <> %s LIMIT 1) n',
+        (NEIGHBOUR_ENTITY_ROWS, project),
+    )
+    conn.execute('RESET session_replication_role')
+    conn.execute('CLUSTER entity_state USING ix_entity_state_list')
     conn.execute('VACUUM ANALYZE entity_state')
 
 
@@ -529,6 +554,7 @@ def people_planner(pg):
         )
         conn.execute('ANALYZE person_details')
         _count_and_name_people(conn)
+        _settle_entity_state(conn, people.project)
         yield (
             conn,
             {
@@ -669,9 +695,24 @@ def test_ec1_the_candidates_of_a_page_probe_the_taken_index_of_the_window(planne
     assert 'Seq Scan on photo_capture' not in found, found
 
 
+def _photos_index_cond(plan: str) -> str:
+    """The ``Index Cond`` line of the scan of ``photos`` (the line after the scan node, the node's own)."""
+    lines = plan.splitlines()
+    for number, line in enumerate(lines):
+        if re.search(r'Index (Only )?Scan using \w+ on photos p\b', line) or re.search(
+            r'Bitmap Index Scan on (ix_photos_project_photo|pk_photos)\b', line
+        ):
+            conds = [x for x in lines[number + 1 : number + 4] if 'Index Cond:' in x]
+            if conds:
+                return conds[0]
+    raise AssertionError(f'no index condition on photos:\n{plan}')
+
+
 def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
     """Statements of lane L-ZX: the totals, the capture order and the file facts of a zip's photos, each a
-    set read on ``photo_key = ANY(:keys)`` (``photos`` and ``photo_state`` primary keys)."""
+    set read on ``photo_key = ANY(:keys)`` (the photos' key probe). Row-level security's own filter is an ``OR`` the planner cannot
+    turn into an index condition, so each statement names its project: the probe holds ``project_id`` and
+    ``photo_key`` in its index condition (``ix_photos_project_photo``), not the key alone."""
     from src.db.repos import library_zip
 
     conn, params = planner
@@ -683,10 +724,17 @@ def test_zx_the_zip_reads_take_their_photos_by_primary_key(planner) -> None:
         ).fetchall()
     ]
     for statement in (library_zip._TOTALS, library_zip._ORDER, library_zip._FILES):
-        found = explain(conn, _named(statement), {**params, 'keys': keys}, project=params['p'])
+        found = explain(
+            conn,
+            _named(statement),
+            {**params, 'project': params['p'], 'keys': keys},
+            project=params['p'],
+        )
         assert 'Seq Scan on photos' not in found, found
         assert 'Seq Scan on photo_state' not in found, found
-        assert 'photos_pkey' in found or 'pk_photos' in found, found
+        cond = _photos_index_cond(found)
+        assert 'project_id' in cond, f'the probe does not hold the project:\n{cond}\n{found}'
+        assert 'photo_key' in cond, f'the probe does not hold the key:\n{cond}\n{found}'
 
 
 KEYWORDS = 2_000

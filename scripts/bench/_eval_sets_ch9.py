@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import tempfile
 from dataclasses import asdict, dataclass
@@ -358,20 +359,39 @@ def flip_byte(data: bytes, offset: int) -> bytes:
     return data[:offset] + bytes([data[offset] ^ 0x01]) + data[offset + 1 :]
 
 
+def plant_decoy(set_dir: Path, plan: Mapping[str, Any]) -> None:
+    """Put the byte-for-byte repeat of a stored photo into the watched folder. The row runs the folder's ingest
+    after this, so the ingest records the repeat as a duplicate (which makes it a known file, not an unknown one)."""
+    item = plan['decoy']
+    (set_dir / 'photos' / item['file']).write_bytes(
+        (set_dir / 'faults' / item['file']).read_bytes()
+    )
+
+
 def apply_faults(set_dir: Path, plan: Mapping[str, Any]) -> None:
-    """Plant the faults of ``plan`` in ``<set_dir>/photos`` (the folder the library's source reads)."""
+    """Plant the three faults of ``plan`` in ``<set_dir>/photos`` (the folder the library's source reads).
+
+    The flipped byte keeps the file's modified time: real bit rot does not touch it, and the folder source's
+    file version is ``mtime_ns:size``, so a rewrite with a new time would be read as an edit and ingested as a
+    second photo at the same path."""
     photos, faults = set_dir / 'photos', set_dir / 'faults'
     (photos / plan['removed']['file']).unlink()
     target = photos / plan['flipped']['file']
-    target.write_bytes(flip_byte(target.read_bytes(), plan['flipped']['offset']))
-    for item in (plan['unknown'], plan['decoy']):
-        (photos / item['file']).write_bytes((faults / item['file']).read_bytes())
+    write_keeping_mtime(target, flip_byte(target.read_bytes(), plan['flipped']['offset']))
+    (photos / plan['unknown']['file']).write_bytes((faults / plan['unknown']['file']).read_bytes())
+
+
+def write_keeping_mtime(path: Path, data: bytes) -> None:
+    """Write ``data`` over ``path`` and put its modified time back (bit rot and its repair leave the time alone)."""
+    stat = path.stat()
+    path.write_bytes(data)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
 
 def repair_faults(set_dir: Path, plan: Mapping[str, Any], originals: Mapping[str, bytes]) -> None:
     """Undo :func:`apply_faults` for the three real faults (the repeat is left): the row's "repaired" step."""
     photos = set_dir / 'photos'
     (photos / plan['unknown']['file']).unlink()
-    for key in ('removed', 'flipped'):
-        name = plan[key]['file']
-        (photos / name).write_bytes(originals[name])
+    (photos / plan['removed']['file']).write_bytes(originals[plan['removed']['file']])
+    flipped = photos / plan['flipped']['file']
+    write_keeping_mtime(flipped, originals[flipped.name])

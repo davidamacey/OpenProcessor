@@ -21,7 +21,7 @@ from scripts.bench._eval_api import (
     wait_job,
 )
 from scripts.bench._eval_run_ch9 import score
-from scripts.bench._eval_sets_ch9 import apply_faults, read_manifest, repair_faults
+from scripts.bench._eval_sets_ch9 import apply_faults, plant_decoy, read_manifest, repair_faults
 
 
 if TYPE_CHECKING:
@@ -267,9 +267,8 @@ def health_findings(api: Api) -> list[dict[str, Any]]:
 
 
 def run_health(run: Run) -> list[dict[str, Any]]:
-    """The product's re-run: read the watched folder again (the source scan records unknown and missing files and
-    resolves the ones that are fixed), then start a health run (checksums), wait for it and read the report."""
-    scan_set_photos(run, HEALTH_SET, HEALTH_PHOTOS, HEALTH_SOURCE)
+    """The product's check now: start a health run (it reads the watched folder first, so the unknown and missing
+    files are findings and the fixed ones resolve, then it checks the checksums), wait for it and read the report."""
     ref = run.api.post(wire.HEALTH_RUN, {})
     status = wait_job(run.api, ref['id'], run.timeout)
     if status != 'completed':
@@ -285,13 +284,20 @@ def about(finding: dict[str, Any], name: str, image_id: str | None) -> bool:
 
 def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """Three planted faults are each reported once; a repeat of a stored photo is not; a second run adds nothing;
-    a repaired fault is marked resolved."""
+    a repaired fault is marked resolved.
+
+    The repeat goes in first and the folder is ingested, so the ingest records it as a duplicate. The faults
+    go in after that and the folder is not ingested again: an unknown file is one the library has no record of."""
     set_dir = run.work.under('health')
     plan = read_manifest(run.work, 'health')['truth']['plan']
     set_library_setting(run.api, 'health_check_share', HEALTH_SHARE)
     register_folder_source(run.api, HEALTH_SOURCE, f'{run.root}/{HEALTH_SET}/{HEALTH_PHOTOS}')
     ids = ingested_ids(run, 'health')
     originals = {p.name: p.read_bytes() for p in (set_dir / 'photos').iterdir()}
+    plant_decoy(set_dir, plan)
+    scan_set_photos(
+        run, HEALTH_SET, HEALTH_PHOTOS, HEALTH_SOURCE
+    )  # the repeat becomes a recorded duplicate
     apply_faults(set_dir, plan)
     after_first = run_health(run)
     first = [f for f in after_first if f['state'] == 'open']
