@@ -10,7 +10,8 @@ Four things are reported (``library_health_findings``, the kinds of :mod:`src.do
 
 The first two come from the source scan: :func:`record_scan_findings` runs at the end of the scan and only reads
 what the scan already holds in memory (its listing and the photos it found gone), so no folder is walked twice.
-The job ``library_health`` (:func:`run_health_job`, one at a time per library by its exclusive group) adds the rest,
+The job ``library_health`` (:mod:`health_run`: the scan step first, then :func:`check_project`; one at a time per
+library by its exclusive group) adds the rest,
 inside the library's ``health_check_minutes``: the kept originals still in the store, the stored thumbnails
 and crops with no photo, and the SHA-256 of the next ``health_check_share`` of the photos by ``checked_at``
 (never-checked first), hashed by the Rust front. A run that reaches its limit stops, says so, and the next night
@@ -52,7 +53,6 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import settings
 from src.services.rejections import rejection
@@ -437,25 +437,24 @@ async def check_library(
     )
 
 
-async def run_health_job(ctx: JobContext) -> JobResult:
-    """``library_health``: the nightly check of one library."""
-    async with bound_job_project(ctx) as project:
-        async with ctx.session() as session:
-            values = await settings.read_values(session, project)
-            record = await get_by_id(session, project)
-        if record is None:
-            msg = f'project {project} is gone'
-            raise LookupError(msg)
-        return await check_library(
-            ctx,
-            get_photo_path_client(),
-            build_rooted_store(storage_root_paths()),
-            project,
-            project_key=record.lock_key,
-            minutes=values.health_check_minutes,
-            share=values.health_check_share,
-            unmounted=await _unmounted_prefixes(ctx, project),
-        )
+async def check_project(ctx: JobContext, project: uuid.UUID) -> JobResult:
+    """The checks of ``library_health`` for the bound ``project`` (after the scan step, see :mod:`health_run`)."""
+    async with ctx.session() as session:
+        values = await settings.read_values(session, project)
+        record = await get_by_id(session, project)
+    if record is None:
+        msg = f'project {project} is gone'
+        raise LookupError(msg)
+    return await check_library(
+        ctx,
+        get_photo_path_client(),
+        build_rooted_store(storage_root_paths()),
+        project,
+        project_key=record.lock_key,
+        minutes=values.health_check_minutes,
+        share=values.health_check_share,
+        unmounted=await _unmounted_prefixes(ctx, project),
+    )
 
 
 # --- what a request reads -------------------------------------------------------------------------------

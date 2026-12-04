@@ -885,7 +885,7 @@
     {
       "api_scopes": [],
       "auto_resume": true,
-      "exclusive_group": "library_health",
+      "exclusive_group": "library_source_scan",
       "exclusive_scope": "",
       "gpu_affinity": "none",
       "hard_limit_s": 40500,
