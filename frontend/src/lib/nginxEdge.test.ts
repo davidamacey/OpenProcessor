@@ -343,3 +343,70 @@ describe('the gateway admin check', () => {
     expect(off).not.toContain('proxy_pass');
   });
 });
+
+describe('API namespaces never serve the single-page-app shell', () => {
+  // https://nginx.org/en/docs/http/ngx_http_core_module.html#location (regex locations match in
+  // declaration order) and #try_files: only `location /` falls back to index.html.
+  const strict = [
+    'v1',
+    'metrics',
+    'health',
+    'clusters',
+    'analyze',
+    'detect',
+    'embed',
+    'faces',
+    'search',
+    'ocr',
+    'query',
+    'connection_pool_info',
+  ];
+  const guards = () =>
+    [...locations(nginxConf)].filter(([, body]) =>
+      body.includes('"code":"not_served_here"'),
+    );
+  const at = (text: string) => nginxConf.indexOf(text);
+
+  it('answers a JSON 404 for the core inference namespaces and the API prefix itself', () => {
+    const found = guards().find(([name]) => name.includes('metrics'));
+    expect(found, 'a location answering not_served_here').toBeDefined();
+    const [name, body] = found!;
+    expect(name.startsWith('~ ')).toBe(true);
+    for (const ns of strict) expect(name, ns).toContain(ns);
+    expect(name).toContain('__API_PREFIX__$');
+    expect(body).toContain('default_type application/json;');
+    expect(body).toContain('return 404 ');
+    expect(body).not.toContain('proxy_pass');
+    expect(body).not.toContain('index.html');
+    expect(body).toContain('include /etc/nginx/snippets/security-headers.conf;');
+  });
+
+  it('gives /ingest and /models (legacy bookmarks) the shell only for a browser navigation', () => {
+    // `locations()` reads one brace level, and this one holds an `if` block: match the text
+    const start = nginxConf.indexOf('location ~ ^/(ingest|models)(/|$) {');
+    expect(start, 'a location for the two bookmark names').toBeGreaterThan(0);
+    const body = nginxConf.slice(start, nginxConf.indexOf('\n    }\n', start));
+    expect(body).toContain('if ($http_sec_fetch_mode = navigate)');
+    expect(body).toContain('rewrite ^ /index.html last;');
+    expect(body).toContain('"code":"not_served_here"');
+    expect(body).toContain('return 404 ');
+    expect(body).not.toContain('proxy_pass');
+  });
+
+  it('are declared before the static-asset regex location and the SPA fallback', () => {
+    for (const [name] of guards()) {
+      const head = nginxConf.indexOf(`location ${name}`);
+      expect(head, name).toBeGreaterThan(0);
+      expect(head, name).toBeLessThan(at('location / {'));
+      expect(head, name).toBeLessThan(at('location ~* \\.(js|css'));
+    }
+  });
+
+  it('proxies the metrics endpoint nowhere', () => {
+    expect(nginxConf).not.toMatch(/proxy_pass[^;]*metrics/);
+  });
+
+  it('keeps the SPA fallback for client routes', () => {
+    expect(locations(nginxConf).get('/')).toContain('try_files $uri $uri/ /index.html;');
+  });
+});

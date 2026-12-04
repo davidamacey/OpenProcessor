@@ -63,10 +63,9 @@ describe('the share page locations', () => {
   it('are the exact /s and the prefix /s/, never the bare prefix /s', () => {
     expect(locations.filter(isPage).map((l) => l.selector)).toEqual(['= /s', '^~ /s/']);
     for (const l of locations) {
-      expect(
-        l.selector,
-        'a bare /s prefix also matches /settings, /search and /shared',
-      ).not.toBe('/s');
+      expect(l.selector, 'a bare /s prefix also matches /settings and /shared').not.toBe(
+        '/s',
+      );
       expect(l.selector).not.toBe('^~ /s');
     }
   });
@@ -75,7 +74,13 @@ describe('the share page locations', () => {
     expect(pick('/s')?.selector).toBe('= /s');
     expect(pick('/s/abc')?.selector).toBe('^~ /s/');
     expect(pick('/s/abc/photos/def')?.selector).toBe('^~ /s/');
-    for (const page of ['/settings', '/search', '/shared', '/shared/albums/x', '/sync']) {
+    for (const page of [
+      '/settings',
+      '/library',
+      '/shared',
+      '/shared/albums/x',
+      '/sync',
+    ]) {
       expect(pick(page)?.selector, page).toBe('/');
     }
     for (const l of locations.filter(isPage))
