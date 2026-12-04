@@ -57,13 +57,16 @@ describe('StatisticsPage', () => {
         n_photos: 0,
         days: [],
         photos_by_year: {},
-        sentence: 'Not computed yet.',
+        sentence: 'Count your library to see its figures.',
       }),
     );
     const el = mountUi(StatisticsPage);
     await settle();
     expect(el.querySelector('[data-testid="empty-state"]')).not.toBeNull();
-    expect(el.textContent).toContain('Not computed yet.');
+    // Said once, in the empty state: the page header does not say it again.
+    expect(el.textContent!.split('Count your library to see its figures.')).toHaveLength(
+      2,
+    );
   });
 
   it('refreshes once while the refresh is on its way', async () => {

@@ -83,7 +83,7 @@
 <PageShell width="full" data-testid="statistics-page">
   <PageHeader
     title="Statistics"
-    description={stats?.sentence}
+    description={stats?.computed_at ? stats.sentence : undefined}
     describing={status === 'loading'}
   >
     {#snippet meta()}
