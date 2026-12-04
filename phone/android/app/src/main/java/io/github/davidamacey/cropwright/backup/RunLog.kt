@@ -29,7 +29,12 @@ data class RunLogValues(
 class RunLog(
   private val file: File,
 ) {
-  private val json = Json { ignoreUnknownKeys = true }
+  // The gate and the evaluation kit read every name, so a count of zero is written too.
+  private val json =
+    Json {
+      ignoreUnknownKeys = true
+      encodeDefaults = true
+    }
 
   fun read(): RunLogValues =
     if (!file.isFile) {
