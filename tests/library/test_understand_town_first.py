@@ -83,3 +83,24 @@ async def test_an_alias_with_no_town_of_that_name_is_unchanged(
     _patch(monkeypatch, [], [FARO_REGION])
     chip = await _chip('Algarve')
     assert chip.readings[0].label == 'Algarve (Faro, Portugal)'
+
+
+def test_the_shipped_alias_file_names_provence_for_the_provence_alpes_cote_d_azur_region() -> None:
+    from src.services.library import places_load
+
+    rows = places_load.curated_aliases(
+        places_load.CURATED_ALIASES, {2268337: ('PT', '09'), 2985244: ('FR', '93')}
+    )
+    assert ('FR', '93', 'Provence') in {(r.country, r.admin1, r.name) for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_provence_is_the_region_labelled_with_the_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    region = reads.Region(
+        'FR', '93', "Provence-Alpes-Côte d'Azur", 90, ('provence',), (('provence', 'Provence'),)
+    )
+    _patch(monkeypatch, [], [region])
+    chip = await _chip('Provence')
+    assert chip.readings[0].label == "Provence (Provence-Alpes-Côte d'Azur, France)"
