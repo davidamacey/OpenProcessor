@@ -139,17 +139,20 @@
                   <p class="text-danger-text" role="alert">{ctl.membersError}</p>
                 {/if}
                 <ul class="flex flex-wrap gap-1" aria-label="Members of {n.path}">
-                  {#each ctl.members.slice(0, THUMBS_SHOWN) as id (id)}
-                    <li>
-                      <img
-                        src={getThumbUrl(id, 96)}
-                        alt="Crop {id}"
-                        loading="lazy"
-                        width="64"
-                        height="64"
-                        class="h-16 w-16 rounded bg-surface-2 object-cover"
-                      />
-                    </li>
+                  {#each ctl.members.slice(0, THUMBS_SHOWN) as id, i (id)}
+                    {@const url = ctl.memberThumbnails[i]}
+                    {#if url}
+                      <li>
+                        <img
+                          src={getThumbUrl(url, 96)}
+                          alt="Crop {id}"
+                          loading="lazy"
+                          width="64"
+                          height="64"
+                          class="h-16 w-16 rounded bg-surface-2 object-cover"
+                        />
+                      </li>
+                    {/if}
                   {/each}
                 </ul>
                 <p class="mt-1 text-fg-3" data-testid="loop-members-count">

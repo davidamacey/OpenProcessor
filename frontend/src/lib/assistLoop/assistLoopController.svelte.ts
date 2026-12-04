@@ -103,6 +103,8 @@ export class AssistLoopController {
 
   openNode = $state<string | null>(null);
   members = $state<string[]>([]);
+  /** The served thumbnail of each member, in the same order. */
+  memberThumbnails = $state<(string | null)[]>([]);
   membersNext = $state<string | null>(null);
   membersError = $state<string | null>(null);
 
@@ -339,6 +341,7 @@ export class AssistLoopController {
     }
     this.openNode = path;
     this.members = [];
+    this.memberThumbnails = [];
     this.membersNext = null;
     this.membersError = null;
     await this.moreMembers();
@@ -355,6 +358,7 @@ export class AssistLoopController {
       });
       if (this.openNode !== path) return;
       this.members = [...this.members, ...page.crop_ids];
+      this.memberThumbnails = [...this.memberThumbnails, ...page.thumbnail_urls];
       this.membersNext = page.next_after;
     } catch (e) {
       this.membersError = vlmRunErrorText(e);

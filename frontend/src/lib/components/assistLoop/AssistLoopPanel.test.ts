@@ -274,9 +274,17 @@ describe('AssistLoopPanel', () => {
     });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(q('loop-node-detail')?.textContent).toContain('widget_a 30, widget_b 3');
-    expect(target.querySelectorAll('[data-testid="loop-node-detail"] img')).toHaveLength(
-      2,
-    );
+    const imgs = [
+      ...target.querySelectorAll<HTMLImageElement>(
+        '[data-testid="loop-node-detail"] img',
+      ),
+    ];
+    expect(imgs).toHaveLength(2);
+    // the served urls, with their cache key: no picture url is built from a crop id here
+    expect(imgs.map((i) => new URL(i.src, 'http://x').searchParams.get('c'))).toEqual([
+      'aaaaaaaaaaaa',
+      'aaaaaaaaaaaa',
+    ]);
   });
 
   it('rolls back in two steps: the served dry run, then a confirmation', async () => {
