@@ -301,6 +301,19 @@ BURST_EDITS = [
 ]
 
 
+def named(name: str) -> str:
+    """A manifest names a photo by its file name; the library's ids are keyed by the stem."""
+    return f'{name}.jpg'
+
+
+def edited_truth() -> dict[str, Any]:
+    return {
+        'pairs': [{k: named(v) for k, v in p.items()} for p in PAIRS],
+        'bursts': [{'frames': [{'file': named(f['file'])} for f in b['frames']]} for b in BURSTS],
+        'burst_edits': [{k: named(v) for k, v in e.items()} for e in BURST_EDITS],
+    }
+
+
 def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> Any:
     files = [
         *(x for p in PAIRS for x in (p['original'], p['edit'])),
@@ -311,7 +324,7 @@ def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> An
         json.dumps(
             {
                 'files': [{'path': f'photos/{f}.jpg'} for f in files],
-                'truth': {'pairs': PAIRS, 'bursts': BURSTS, 'burst_edits': BURST_EDITS},
+                'truth': edited_truth(),
             }
         ).encode(),
         'edited',
@@ -323,14 +336,28 @@ def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> An
         '/ingest/image',
         lambda b: {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1][:-4]},
     )
-    api.on(
-        'GET',
-        wire.STACKS,
-        lambda _p: {
+    built: list[bool] = []
+    api.built = built  # type: ignore[attr-defined]  # the near-copy run has ended once this is set
+
+    def start_run(body: dict[str, Any]) -> dict[str, Any]:
+        assert body == wire.NEAR_DUP_BODY
+        return {'job_id': 'nd-1', 'kind': 'near_dup_score'}
+
+    def job(_p: dict[str, Any], key: str) -> dict[str, Any]:
+        assert key == 'nd-1'
+        built.append(True)
+        return {'status': 'completed'}
+
+    def listed(_p: dict[str, Any]) -> dict[str, Any]:
+        assert built, 'stacks were read before the near-copy run ended'
+        return {
             'stacks': [{'group_id': g, 'reason': r} for g, (r, _m) in stacks.items()],
             'next_cursor': None,
-        },
-    )
+        }
+
+    api.on('POST', '/near_duplicates/runs', start_run)
+    api.on('GET', '/jobs/{key}', job)
+    api.on('GET', wire.STACKS, listed)
     api.on(
         'GET',
         wire.STACK,

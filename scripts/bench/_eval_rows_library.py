@@ -10,7 +10,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _eval_wire_ch9 as wire
-from scripts.bench._eval_api import ingest, paged, refuse, scan_folder_source, wait_job
+from scripts.bench._eval_api import (
+    ingest,
+    paged,
+    post_when_free,
+    refuse,
+    scan_folder_source,
+    wait_job,
+)
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import apply_faults, read_manifest, repair_faults
 
@@ -143,6 +150,21 @@ def ingested_ids(
     return {p['file'].rsplit('/', 1)[-1].rsplit('.', 1)[0]: p['image_id'] for p in photos}
 
 
+def stem(name: str) -> str:
+    return name.rsplit('/', 1)[-1].rsplit('.', 1)[0]
+
+
+def build_near_copies(run: Run) -> None:
+    """Start the product's near-copy and edited-copy run and wait for it (``POST /near_duplicates/runs``).
+
+    A photo ingested one at a time starts no build, so the stacks the row reads do not exist until this
+    run ends; a run that did not complete stops the row (``refuse``)."""
+    ref = post_when_free(run.api, wire.NEAR_DUP_RUNS, wire.NEAR_DUP_BODY, run.timeout)
+    status = wait_job(run.api, ref['job_id'], run.timeout)
+    if status != 'completed':
+        refuse(f'the near-copy run ended {status}: no stack can be read')
+
+
 def row_edited(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """Pairs stacked; burst frames stacked as an edited copy; an edit of burst frame k with frame k, never k + 1.
 
@@ -151,8 +173,16 @@ def row_edited(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     not an edit. A near-copy stack that holds frame k passes.
     """
     truth = read_manifest(run.work, 'edited')['truth']
-    ids = ingested_ids(run, 'edited')
+    by_stem = ingested_ids(run, 'edited')
+    build_near_copies(run)
     index = stack_index(run.api)
+
+    names = {
+        *(n for p in truth['pairs'] for n in (p['original'], p['edit'])),
+        *(f['file'] for b in truth['bursts'] for f in b['frames']),
+        *(e['edit'] for e in truth['burst_edits']),
+    }
+    ids = {n: by_stem[stem(n)] for n in names}
     edit_ids = {ids[p['edit']] for p in truth['pairs']} | {
         ids[e['edit']] for e in truth['burst_edits']
     }

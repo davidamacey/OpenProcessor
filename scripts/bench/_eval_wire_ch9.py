@@ -34,6 +34,10 @@ ALBUM_PHOTOS = '/library/albums/{key}/photos'
 ANNOTATIONS = '/library/photos/annotations'
 MEDIA_TEXT = '/library/media/text'
 MEDIA_LOCATION = '/library/media/location'
+NEAR_DUP_RUNS = (
+    '/near_duplicates/runs'  # NearDupRunRequest (level, mode) -> NearDupRunStarted (job_id)
+)
+NEAR_DUP_BODY = {'level': 'image', 'mode': 'full'}
 UNDO = '/library/operations/{key}/undo'
 
 # Routes of the chapter 9 lanes not merged at the time of writing (the chapter's route table); each comment names
