@@ -60,6 +60,7 @@ def _serve_summary_from(
     documents: the queue members, their proposed names and the queue's summary total."""
     from contextlib import asynccontextmanager
 
+    from src.db.repos import photo_reads
     from src.db.repos.raw_labels import ProposedName
     from src.routers.curation import review_proposals
     from src.services.curation import new_class_terms
@@ -89,6 +90,11 @@ def _serve_summary_from(
     async def tx(*_a: Any, **_k: Any) -> Any:
         yield
 
+    async def pictures(_s: Any, _p: Any, crop_ids: Any) -> dict[str, Any]:
+        return {c: photo_reads.CropPicture('aaaaaaaaaaaa', 9) for c in crop_ids}
+
+    monkeypatch.setattr(new_class_terms.photo_reads, 'crop_pictures', pictures)
+    monkeypatch.setattr(new_class_terms, 'project_api_base', lambda: '/p')
     monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_groups', groups)
     monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_named_count', named)
     monkeypatch.setattr(new_class_terms, 'tab_totals', totals)
@@ -161,6 +167,18 @@ def test_summary_counts_the_queue_selection(
     assert summary['without_term'] == 1
     counted = sum(t['count'] for t in summary['top_terms'] + summary['flagged_terms'])
     assert counted + summary['without_term'] == summary['total_pending']
+
+
+def test_every_sample_serves_its_thumbnail_with_the_content_cache_key(
+    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _client(_docs(), registry, monkeypatch)
+    summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
+    for term in summary['top_terms'] + summary['flagged_terms']:
+        assert term['sample_thumbnail_urls'] == [
+            f'/p/crops/{c}/thumbnail?v=9&c=aaaaaaaaaaaa' for c in term['sample_crop_ids']
+        ]
+        assert term['sample_crop_ids']
 
 
 def test_term_count_equals_resolve_match(

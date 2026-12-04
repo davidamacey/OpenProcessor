@@ -56510,12 +56510,28 @@
             },
             "title": "Sample Crop Ids",
             "type": "array"
+          },
+          "sample_thumbnail_urls": {
+            "description": "The served thumbnail of each `sample_crop_ids` entry, in order, with its `c` cache key; null for an item that is gone.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sample Thumbnail Urls",
+            "type": "array"
           }
         },
         "required": [
           "label",
           "count",
           "sample_crop_ids",
+          "sample_thumbnail_urls",
           "flag",
           "class_id"
         ],

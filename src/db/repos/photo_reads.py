@@ -581,11 +581,20 @@ PICTURES_BY_ID_SQL = text(
 )
 
 
-CROP_CACHE_KEYS_SQL = text(
-    'SELECT i.crop_id, p.content_sha256, p.imohash FROM items i '
+CROP_PICTURES_SQL = text(
+    'SELECT i.crop_id, s.bbox, p.content_sha256, p.imohash FROM items i '
+    'JOIN item_state s ON s.item_key = i.item_key '
     'JOIN photos p ON p.photo_key = i.photo_key '
     'WHERE i.project_id = :project AND i.crop_id = ANY(:ids)'
 )
+
+
+class CropPicture(NamedTuple):
+    """An item as its crop urls need it: the content cache key of its photo (``c=``) and the digest of
+    its box (``v=``)."""
+
+    cache_key: str
+    revision: int
 
 
 async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, PictureRef]:
@@ -615,16 +624,30 @@ async def pictures_by_image_id(
     }
 
 
-async def crop_cache_keys(
+async def crop_pictures(
     session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
-) -> dict[str, str]:
-    """``{crop id: cache key of its photo's content}`` of the items among the wire ids (one statement,
-    ``uq_items_crop_id``, then the photos' primary key): what the url of a crop is built from."""
+) -> dict[str, CropPicture]:
+    """``{crop id: CropPicture}`` of the items among the wire ids (one statement, ``uq_items_crop_id``,
+    then the item's and the photo's primary keys): what the url of a crop is built from."""
     wanted = sorted({to_uuid(c) for c in crop_ids})
     if not wanted:
         return {}
-    result = await session.execute(CROP_CACHE_KEYS_SQL, {'project': project_id, 'ids': wanted})
-    return {to_wire(r.crop_id): cache_key(r.content_sha256, r.imohash) for r in result}
+    result = await session.execute(CROP_PICTURES_SQL, {'project': project_id, 'ids': wanted})
+    return {
+        to_wire(r.crop_id): CropPicture(
+            cache_key(r.content_sha256, r.imohash), crop_revision(r.bbox)
+        )
+        for r in result
+    }
+
+
+async def crop_cache_keys(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> dict[str, str]:
+    """``{crop id: cache key of its photo's content}``: :func:`crop_pictures` for a url that carries no
+    box digest (a region close-up, a near-duplicate member)."""
+    pictures = await crop_pictures(session, project_id, crop_ids)
+    return {crop: p.cache_key for crop, p in pictures.items()}
 
 
 @dataclass(frozen=True)

@@ -30,12 +30,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_str
+from src.config.project_context import project_api_base
 from src.db.queries.item_filter import item_filter_sql, visibility_clauses
-from src.db.repos import raw_labels
+from src.db.repos import photo_reads, raw_labels
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.review_counts import tab_totals
 from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.registry_access import current_registry
 
 
@@ -166,6 +168,10 @@ async def proposal_summary(
         groups = await raw_labels.proposal_groups(
             session, project_id, where, size=size, samples=samples
         )
+        pictures = await photo_reads.crop_pictures(
+            session, project_id, [c for g in groups for c in g.sample_crop_ids]
+        )
+    prefix = project_api_base()
     top_terms: list[dict[str, Any]] = []
     flagged_terms: list[dict[str, Any]] = []
     for group in groups:
@@ -174,6 +180,12 @@ async def proposal_summary(
             'label': group.label,
             'count': group.n,
             'sample_crop_ids': group.sample_crop_ids,
+            'sample_thumbnail_urls': [
+                crop_thumbnail_url(prefix, c, pictures[c].cache_key, pictures[c].revision)
+                if c in pictures
+                else None
+                for c in group.sample_crop_ids
+            ],
             'flag': flag,
             'class_id': class_id,
         }

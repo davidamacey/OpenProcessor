@@ -257,7 +257,7 @@ def test_the_pictures_of_wire_ids_read_the_unique_image_index(world) -> None:
 def test_the_cache_keys_of_crops_read_the_unique_crop_index(world) -> None:
     conn, project = world
     plan = _plan(
-        conn, str(photo_reads.CROP_CACHE_KEYS_SQL), {'project': project, 'ids': [uuid.uuid4()]}
+        conn, str(photo_reads.CROP_PICTURES_SQL), {'project': project, 'ids': [uuid.uuid4()]}
     )
     assert 'uq_items_crop_id' in plan, plan
     assert 'Seq Scan on items' not in plan, plan
