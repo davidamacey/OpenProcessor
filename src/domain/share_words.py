@@ -295,3 +295,19 @@ ALBUM_FALLBACK: Final = 'an album'
 EMAIL_NOT_SET_UP: Final = (
     'Email needs a mail account and a public address on this server. Copy the link instead.'
 )
+
+# --- comments, likes and the activity list (lane L-AC) ----------------------------------------------------------
+
+ACTIVITY_PAGE: Final = 50
+"""Lines of activity one page of an album's list holds."""
+COMMENT_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'comments_off': COMMENTS_OFF_WORDS,
+    'control': 'A comment may hold letters, marks, emoji and line breaks, nothing else that does not show.',
+    'direction': 'A comment may not hold characters that turn the direction of the text around.',
+    'length': 'A comment is 1 to {limit} characters.',
+}
+"""The sentence of each way a comment is refused (``share_comment_refused``); ``{limit}`` is ``MAX_COMMENT``."""
+BIDI_CONTROLS: Final = frozenset(chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+"""Embeddings, overrides and isolates: text that can make a line read as something else (CVE-2021-42574)."""
+LINE_BREAKS: Final = frozenset('\n\r')
+"""The only control characters a comment may hold."""

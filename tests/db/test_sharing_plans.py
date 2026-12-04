@@ -25,6 +25,7 @@ from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _sharing_rows import (
     Library,
+    album_share,
     bulk_photos,
     entity,
     grant,
@@ -44,6 +45,7 @@ from src.db.repos import (
     notifications,
     people_directory,
     person_links,
+    share_activity,
     share_directory as directory,
     share_forget,
     share_reads,
@@ -857,3 +859,51 @@ def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world
     found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
+
+
+# --- S15: a share's activity ------------------------------------------------------------------------------------
+ACTIVITY_ROWS = 400
+
+
+def test_s15_a_shares_activity_reads_its_index_and_its_photos_by_key(read_world) -> None:
+    """A page of comments and likes (``ix_share_activity_share``, the photos tested by one ``EXISTS`` over the
+    album's members and the primary key of ``photo_state``) and a page of added-photos lines (the primary key of
+    ``share_contributions``), first page and a later one."""
+    conn, owner = read_world['conn'], read_world['owner']
+    conn.execute(
+        'INSERT INTO share_activity (project_id, share_key, photo_key, kind, body) '
+        'SELECT %s, %s, CASE WHEN mod(n, 2) = 0 THEN (SELECT min(photo_key) + mod(n, 900) FROM photos '
+        "WHERE project_id = %s) END, 'comment', 'c' FROM generate_series(1, %s) n",
+        (owner.project, owner.share, owner.project, ACTIVITY_ROWS),
+    )
+    other = album_share(conn, owner.project, entity(conn, owner.project))
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id, guest_name) '
+        "SELECT %s, photo_key, project_id, 'g' FROM photos WHERE project_id = %s "
+        'ORDER BY photo_key LIMIT %s',
+        (other, owner.project, ACTIVITY_ROWS * 5),
+    )
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id, guest_name) '
+        "SELECT %s, photo_key, project_id, 'g' FROM photos WHERE project_id = %s "
+        'ORDER BY photo_key DESC LIMIT %s ON CONFLICT DO NOTHING',
+        (owner.share, owner.project, ACTIVITY_ROWS),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'share_activity', 'share_contributions')
+    later = [__import__('datetime').datetime.now(__import__('datetime').UTC), 1, 10**9]
+    for after in (None, later):
+        for build in (share_activity.activity_stmt, share_activity.added_stmt):
+            statement, params = build(SHARE_RULE, after)
+            bound = statement.bindparams(
+                p=owner.project, share=owner.share, album=read_world['album'], limit=51, **params
+            )
+            found = _scoped_plan(read_world, bound, owner.project)
+            if build is share_activity.activity_stmt:
+                assert 'ix_share_activity_share' in found, found
+                _no_scan(found, 'share_activity', 'photo_state', 'membership_state', 'photos')
+            else:
+                assert 'pk_share_contributions' in found, found
+                _no_scan(found, 'share_contributions', 'photo_state', 'membership_state', 'photos')
+            assert 'JIT' not in found, found

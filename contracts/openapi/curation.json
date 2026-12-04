@@ -734,6 +734,39 @@
         "title": "ActiveRegionProfileSummary",
         "type": "object"
       },
+      "AddedBy": {
+        "additionalProperties": false,
+        "description": "Who added a photo to a shared album.",
+        "examples": [
+          {
+            "kind": "guest",
+            "name": "Grandma"
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "owner",
+              "person",
+              "guest",
+              "left"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "A display name, a guest name, or \"a person who left\".",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "AddedBy",
+        "type": "object"
+      },
       "AdminUserCreate": {
         "additionalProperties": false,
         "description": "``POST /admin/users`` (step-up): the person is `pending` until they use the setup link.",
@@ -14210,6 +14243,41 @@
           "display_name"
         ],
         "title": "CombineTarget",
+        "type": "object"
+      },
+      "CommentCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a comment on the album, or on one photo of it.",
+        "examples": [
+          {
+            "body": "What a day!",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null comments on the album.",
+            "title": "Image Id"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentCreate",
         "type": "object"
       },
       "CommonMetricBlock": {
@@ -35938,6 +36006,26 @@
           "places_data_set"
         ],
         "title": "LibrarySummary",
+        "type": "object"
+      },
+      "LikeCreate": {
+        "additionalProperties": false,
+        "description": "``POST {R}/albums/{share_id}/activity``: a like on one photo; a second answers the first.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id"
+        ],
+        "title": "LikeCreate",
         "type": "object"
       },
       "LocationPolicyResponse": {
@@ -68823,6 +68911,205 @@
           "password"
         ],
         "title": "SetupPasswordRequest",
+        "type": "object"
+      },
+      "ShareActivity": {
+        "additionalProperties": false,
+        "description": "``GET {R}/albums/{share_id}/activity``: a keyset page, newest first.",
+        "examples": [
+          {
+            "comment_max_length": 2000,
+            "comments_enabled": true,
+            "items": [
+              {
+                "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+                "author": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "body": "What a day!",
+                "can_delete": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "comment",
+                "sentence": "Grandma commented",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "comment_max_length": {
+            "description": "The longest comment the album takes.",
+            "minimum": 1.0,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
+          "comments_enabled": {
+            "description": "False: new comments are refused, old ones stay visible.",
+            "title": "Comments Enabled",
+            "type": "boolean"
+          },
+          "comments_off_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `comments_enabled` is false.",
+            "title": "Comments Off Sentence"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShareActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null at the end.",
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "items",
+          "next_after",
+          "comments_enabled",
+          "comments_off_sentence",
+          "comment_max_length"
+        ],
+        "title": "ShareActivity",
+        "type": "object"
+      },
+      "ShareActivityItem": {
+        "additionalProperties": false,
+        "description": "One line of an album's activity. ``photos_added`` lines are made at read time from who added\nwhat, grouped by author and day, and have no ``activity_id``.",
+        "examples": [
+          {
+            "activity_id": "a1d5c8f3-6e29-4b74-8c30-7f2b9d1e4a63",
+            "author": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "body": "What a day!",
+            "can_delete": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "comment",
+            "sentence": "Grandma commented",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "author": {
+            "$ref": "#/components/schemas/AddedBy"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A comment, as the plain text it was written in.",
+            "title": "Body"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Id"
+          },
+          "kind": {
+            "enum": [
+              "comment",
+              "like",
+              "photos_added"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "n_photos": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `photos_added`.",
+            "title": "N Photos"
+          },
+          "sentence": {
+            "description": "The line to show: who did what, in served words.",
+            "title": "Sentence",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The photo's tile under the share's prefix.",
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "activity_id",
+          "kind",
+          "author",
+          "body",
+          "image_id",
+          "thumbnail_url",
+          "n_photos",
+          "sentence",
+          "created_at",
+          "can_delete"
+        ],
+        "title": "ShareActivityItem",
         "type": "object"
       },
       "ShareOptout": {
@@ -146494,6 +146781,177 @@
         "tags": [
           "Projects",
           "Serving"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/activity": {
+      "get": {
+        "description": "Newest first, one keyset page. A line about a photo that is not shared now is left out.",
+        "operationId": "get_activity_curation_shared_albums__share_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_after` of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_after` of the previous page.",
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The comments, likes and added photos of an album",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
+        ]
+      },
+      "post": {
+        "description": "A comment (`body`, and `image_id` for one photo) or a like (`image_id`). 403 `share_comment_refused`\nwhile comments are off, 422 for text that is not allowed; a photo that is not shared now is the one 404.",
+        "operationId": "post_activity_curation_shared_albums__share_id__activity_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LikeCreate"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The photo was already liked by you: the existing like."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareActivityItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Comment on an album or a photo, or like a photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
+        ]
+      }
+    },
+    "/curation/shared/albums/{share_id}/activity/{activity_id}": {
+      "delete": {
+        "description": "The author's own line, or any line when you own the library. Anyone else gets the one 404.",
+        "operationId": "delete_activity_curation_shared_albums__share_id__activity__activity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activity_id",
+            "required": true,
+            "schema": {
+              "title": "Activity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a comment or a like",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: activity"
         ]
       }
     },

@@ -439,6 +439,14 @@ Four kinds are sent: an album shared with you, photos added to an album (one ema
 
 Sending runs in the periodic worker, never in a request. A failed send is tried again after 1, 5, 30 and 120 minutes; after six attempts it is dropped. An administrator can email a person's setup or reset link instead of copying it (`POST /curation/admin/users/{user_id}/setup_link?channel=email`); the answer says it was queued and does not hold the link.
 
+## Comments and likes in a shared album
+
+People an album is shared with talk about it: `POST /curation/shared/albums/{share_id}/activity` adds a comment (`body`, and `image_id` for one photo; 201) or a like (`image_id` only; 201, and 200 with the existing like when the person already liked that photo). Any role may do both, a viewer too. A comment is 1 to 2,000 characters in Unicode NFC. Control characters other than line breaks and the characters that turn the direction of text (embeddings, overrides, isolates) are refused with 422 `share_comment_refused` and a sentence; everything else, markup included, is kept as plain text and served as a plain string, so no markup is ever produced by the server. While the owner has comments off the same code answers 403 and the old comments stay. A comment or like on a photo that is not in the album or is not shared now (hidden, archived, trashed, kept out, not processed, a video) is the one 404 of every share. The album's owner gets one `comment_added` email row for each comment (never for their own); it holds ids, not the text.
+
+`GET /curation/shared/albums/{share_id}/activity?after=` lists what happened, newest first, 50 lines a page (`next_after` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
+
+`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. A photo that is erased takes its comments and likes with it.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM
