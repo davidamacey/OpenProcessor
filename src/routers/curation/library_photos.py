@@ -26,6 +26,7 @@ from src.core.untrusted_file import UNTRUSTED_FILE_HEADERS
 from src.db.session import async_session_factory, project_tx
 from src.domain.stored_file import StoredFile
 from src.routers.curation._common import router
+from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._derived_send import protected, send_derived, source_missing
 from src.schemas.curation.library_organise import (
     ByContentResponse,
@@ -122,10 +123,14 @@ async def get_photo_text_lines(image_id: str, session: DbSessionDep) -> PhotoTex
     dependencies=_LIBRARY,
     tags=['Library'],
 )
-async def get_photo_preview(image_id: str) -> Response:
+async def get_photo_preview(
+    image_id: str,
+    c: CacheKeyQ = None,
+) -> Response:
     """The photo as a JPEG at most 1600 px long, written once on its first view and kept. No
     database session is open while the image engine works; a busy engine answers 503 with
     `Retry-After`, a photo whose original is gone the typed `source_missing` 404."""
+    del c  # a cache key for the client: the picture is named by the photo
     async with async_session_factory()() as session:
         found = await find_photo(session, current_project_id(), image_id)
     photo = derived_photo(found)
@@ -150,9 +155,11 @@ async def get_member_file(
     n: Annotated[
         int, Query(ge=0, le=999, description='Which file of the role, in storage-key order.')
     ] = 0,
+    c: CacheKeyQ = None,
 ) -> Response:
     """One other file of the photo's bundle (motion clip, edited copy, recipe, raw file or sidecar),
     as stored. 404 when the photo has no such file, `source_missing` when the file is gone."""
+    del c  # a cache key for the client: the picture is named by the photo
     project = current_project_id()
     async with async_session_factory()() as session:
         found = await find_photo(session, project, image_id)

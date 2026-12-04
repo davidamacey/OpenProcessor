@@ -16,6 +16,7 @@ import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _motion_plan as motion
 import _phone_plan as phone
+import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
 import _prints_plan as prints
 import _video_plan as video14
@@ -385,6 +386,9 @@ ADDED_COLUMNS_0036 = {
 }
 FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COLUMNS.items()}
 
+# revision 0045: the version of the file a photo's content came from
+ADDED_COLUMNS_0045 = photo_source_version.ADDED_COLUMNS
+
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
     """``columns`` after revision 0037 appends its columns (0037b drops two again, 0041 re-keys the prepared
@@ -395,6 +399,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0037.get(table, ()),
         *motion.ADDED_COLUMNS.get(table, ()),
         *place_parents.ADDED_COLUMNS.get(table, ()),  # 0043
+        *ADDED_COLUMNS_0045.get(table, ()),  # 0045
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),

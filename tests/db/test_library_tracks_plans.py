@@ -174,7 +174,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 (
                     'photo by storage key',
                     'ix_photos_storage_key',
-                    library_files.photos_by_storage_key(session, project, [storage_key]),
+                    library_files.stored_at_keys(session, project, [storage_key]),
                 ),
                 (
                     'embedded tracks of a video',

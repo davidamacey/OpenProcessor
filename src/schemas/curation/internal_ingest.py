@@ -116,6 +116,10 @@ class CorePhoto(BaseModel):
     ocr_text: str = ''
     candidates: list[CoreCandidate] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    refreshed: bool = False
+    """The file was edited in place: the photo kept its id and user state and was read again."""
+    human_geometry_kept: int = 0
+    """With a refresh whose geometry changed: the human boxes and faces kept where they were."""
 
 
 class CoreBatch(BaseModel):

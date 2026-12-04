@@ -132,6 +132,26 @@ def test_a_slideshow_size_is_not_a_rung_of_the_ladder() -> None:
     assert len(kit_mod.ladder_variants()) == len(kit_mod.PRINT_LADDER)
 
 
+def test_a_chapter_titled_as_the_book_is_shown_by_the_title_page_alone() -> None:
+    """A one-day memory: its only chapter carries the book's title, and the layout shows it once, on the title page."""
+
+    def page(role: str, *texts: str) -> dict[str, Any]:
+        return {'role': role, 'texts': [{'text': t} for t in texts]}
+
+    one_day = {'pages': [page('title', 'April 27, 2021'), page('photos')]}
+    assert rows_book.titles_present(one_day, 'April 27, 2021', ['April 27, 2021'])
+    assert not rows_book.titles_present(one_day, 'April 27, 2021', ['April 27, 2021', 'Evening'])
+    two_days = {
+        'pages': [
+            page('title', 'A weekend'),
+            page('chapter', 'Saturday'),
+            page('chapter', 'Sunday'),
+        ]
+    }
+    assert rows_book.titles_present(two_days, 'A weekend', ['Saturday', 'Sunday'])
+    assert not rows_book.titles_present(two_days, 'A weekend', ['Saturday', 'Monday'])
+
+
 def test_ordered_photos_are_a_subsequence_of_the_source() -> None:
     assert rows_book.in_order(['b', 'd'], ['a', 'b', 'c', 'd'])
     assert not rows_book.in_order(['d', 'b'], ['a', 'b', 'c', 'd'])

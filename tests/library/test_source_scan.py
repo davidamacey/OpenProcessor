@@ -51,6 +51,7 @@ class _Row:
     storage_key: str
     source_state: str = 'present'
     size_bytes: int = 10
+    content_sha256: bytes | None = None
 
 
 def _gone(photo_key: int, key: str, size: int = 10, state: str = 'present') -> Gone:
@@ -73,6 +74,88 @@ def test_a_photo_in_another_state_whose_file_is_back_is_listed_to_return() -> No
 
     assert reading.back == {1: PREFIX + 'a.jpg'}
     assert not reading.holds_present
+
+
+class _Shas:
+    """A front that answers the SHA-256 of what each key holds now; a key it lacks is an error."""
+
+    def __init__(self, held: dict[str, bytes]) -> None:
+        self.held = held
+        self.asked: list[str] = []
+
+    async def fingerprint(self, keys: list[str]) -> list[Any]:
+        self.asked.extend(keys)
+        return [
+            ContentRef(1, '0' * 32, self.held[k].hex())
+            if k in self.held
+            else PhotoPathError(key=k, kind='not_found', detail='')
+            for k in keys
+        ]
+
+
+def _missing_reading(sha: bytes | None) -> Reading:
+    reading = Reading(frozenset({PREFIX + 'a.jpg'}))
+    reading.take(cast('Any', [_Row(1, PREFIX + 'a.jpg', 'missing', content_sha256=sha)]))
+    return reading
+
+
+@pytest.mark.asyncio
+async def test_a_missing_photo_whose_key_holds_other_bytes_is_not_back() -> None:
+    own, other = hashlib.sha256(b'own').digest(), hashlib.sha256(b'other').digest()
+    reading = _missing_reading(own)
+    tally = source_scan.Tally()
+
+    await source_scan.verify_back(cast('Any', _Shas({PREFIX + 'a.jpg': other})), reading, tally)
+
+    assert reading.back == {}
+    assert reading.unknown == {PREFIX + 'a.jpg'}, 'the other file is a file no photo holds'
+    assert tally.failed == 0
+
+
+@pytest.mark.asyncio
+async def test_a_missing_photo_whose_own_bytes_return_is_back() -> None:
+    own = hashlib.sha256(b'own').digest()
+    reading = _missing_reading(own)
+
+    await source_scan.verify_back(
+        cast('Any', _Shas({PREFIX + 'a.jpg': own})), reading, source_scan.Tally()
+    )
+
+    assert reading.back == {1: PREFIX + 'a.jpg'}
+    assert reading.unknown == set()
+
+
+@pytest.mark.asyncio
+async def test_a_missing_photo_with_no_stored_hash_cannot_be_checked_and_stays_missing() -> None:
+    reading = _missing_reading(None)
+    front = _Shas({PREFIX + 'a.jpg': hashlib.sha256(b'x').digest()})
+
+    await source_scan.verify_back(cast('Any', front), reading, source_scan.Tally())
+
+    assert reading.back == {}
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_cannot_be_fingerprinted_changes_nothing_and_counts_as_failed() -> None:
+    reading = _missing_reading(hashlib.sha256(b'own').digest())
+    tally = source_scan.Tally()
+
+    await source_scan.verify_back(cast('Any', _Shas({})), reading, tally)
+
+    assert reading.back == {}
+    assert reading.unknown == set(), 'unread is not unknown: the next scan reads it again'
+    assert tally.failed == 1
+
+
+@pytest.mark.asyncio
+async def test_a_present_photo_is_never_fingerprinted_by_the_back_check() -> None:
+    reading = Reading(frozenset({PREFIX + 'a.jpg'}))
+    reading.take(cast('Any', [_Row(1, PREFIX + 'a.jpg')]))
+    front = _Shas({})
+
+    await source_scan.verify_back(cast('Any', front), reading, source_scan.Tally())
+
+    assert front.asked == []
 
 
 def test_two_photos_of_one_file_both_count_as_found() -> None:
@@ -390,6 +473,29 @@ async def test_a_deleted_file_is_missing_and_keeps_its_rows_and_a_returned_one_i
 
     assert (second['present_again'], second['missing']) == (1, 0)
     assert world.row(gone)[1] == 'present'
+
+
+@pytest.mark.db
+async def test_a_missing_photo_whose_key_gets_other_bytes_stays_missing_until_its_own_return(
+    pg: PgDatabase, folder: Path
+) -> None:
+    key = _write(folder, 'a.jpg', b'a' * 9)
+    world = await _world(pg, [(key, b'a' * 9, None)])
+    (folder / 'a.jpg').unlink()
+    front = _Front(folder)
+    assert (await _scan(world, front, folder))['missing'] == 1
+
+    _write(folder, 'a.jpg', b'z' * 12)
+    other = await _scan(world, front, folder)
+
+    assert (other['present_again'], other['missing']) == (0, 0)
+    assert world.row(key)[1] == 'missing'
+
+    _write(folder, 'a.jpg', b'a' * 9)
+    own = await _scan(world, front, folder)
+
+    assert own['present_again'] == 1
+    assert world.row(key)[1] == 'present'
 
 
 @pytest.mark.db

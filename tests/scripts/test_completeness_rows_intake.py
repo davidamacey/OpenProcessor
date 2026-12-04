@@ -195,26 +195,25 @@ def test_regions_stops_when_the_photo_run_stored_nothing(tmp_path: Path) -> None
 
 
 def test_places_counts_the_photos_with_a_point_within_100_m(tmp_path: Path) -> None:
-    labels = {
-        'g0': 'near Café Nata, Lisbon',
-        'g1': 'Lisbon, Portugal',
-        'g2': 'near Museum, Porto',
-        'g3': None,
+    # the structured `point` decides, whatever the display text says: g1 has a point and a plain label,
+    # g2 has a "Near ..." label and no point
+    places = {
+        'g0': {'point': {'key': 'point:a', 'name': 'Café Nata'}, 'label': 'Near Café Nata, Lisbon'},
+        'g1': {'point': {'key': 'point:b', 'name': 'Museum'}, 'label': 'Museum, Porto'},
+        'g2': {'point': None, 'label': 'Near Osakor, Kyiv, Ukraine'},
+        'g3': {'point': None, 'label': 'Lisbon, Portugal'},
+        'g4': None,
     }
     api = FakeApi()
     api.on('GET', wire.BUCKETS, lambda _p: {'buckets': [{'key': '2020'}], 'undated_count': 0})
     api.on(
         'GET',
         wire.TIMELINE_PHOTOS,
-        lambda _p: {'photos': [{'image_id': i} for i in labels], 'next_cursor': None},
+        lambda _p: {'photos': [{'image_id': i} for i in places], 'next_cursor': None},
     )
-    api.on(
-        'GET',
-        wire.PHOTO,
-        lambda _p, key: {'place': {'label': labels[key]} if labels[key] else None},
-    )
+    api.on('GET', wire.PHOTO, lambda _p, key: {'place': places[key]})
     out = intake.row_places(make_run(api, tmp_path), relaxed('places'))
-    assert (out[0]['k'], out[0]['n']) == (2, 4)
+    assert (out[0]['k'], out[0]['n']) == (2, 5)
 
 
 # ---- the text lines

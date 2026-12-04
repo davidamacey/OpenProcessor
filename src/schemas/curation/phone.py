@@ -134,6 +134,7 @@ class PhotoRow(LibraryResponse):
         badges=['location', 'raw'],
         alt='Photo of June 14, 2019 at 6:22:05 PM in Lisbon',
         hdr_kind='gain_map',
+        content_etag='3f9a1c04d2b7',
         updated='2026-11-30T09:14:02Z',
     )
 
@@ -156,6 +157,11 @@ class PhotoRow(LibraryResponse):
     alt: str = Field(description='Served alt text: date and place.')
     hdr_kind: phone_words.HdrKind | None = Field(
         description='`none`, or how the file carries HDR; null until the file has been read.'
+    )
+    content_etag: str | None = Field(
+        default=None,
+        description='An opaque entity tag of the photo content: when it differs from the one the app '
+        'holds, the pictures are new and the app downloads the files again.',
     )
     updated: str = Field(description='When the row last changed on the server (UTC).')
 

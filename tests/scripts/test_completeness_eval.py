@@ -9,6 +9,7 @@ import hashlib
 import json
 import random
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,6 +20,7 @@ from scripts.bench import (
     _eval_sets_edited as edited_sets,
     library_eval_completeness as kit,
 )
+from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 
 
 if TYPE_CHECKING:
@@ -451,6 +453,15 @@ def test_the_planted_faults_are_what_the_manifest_says(tmp_path: Path) -> None:
     assert after[sets.DECOY_FILE] == before[plan['decoy']['of']]
     assert after[sets.UNKNOWN_FAULT] not in set(before.values())
     assert len({removed, flipped, plan['decoy']['of']}) == 3
+
+
+def test_the_planted_repeat_is_old_enough_for_the_folder_scan_to_queue(tmp_path: Path) -> None:
+    # the folder scan leaves a file written in the last SETTLE_S seconds for the next pass; the row scans
+    # right after planting, so a fresh decoy would get no ingest row and the health run would call it unknown
+    set_dir, m = health_set(tmp_path)
+    sets.plant_decoy(set_dir, m['truth']['plan'])
+    age_s = time.time() - (set_dir / 'photos' / sets.DECOY_FILE).stat().st_mtime
+    assert age_s > 10 * SETTLE_S
 
 
 def test_repairing_the_faults_restores_the_original_bytes(tmp_path: Path) -> None:

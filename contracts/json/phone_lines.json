@@ -447,6 +447,7 @@
               "location",
               "raw"
             ],
+            "content_etag": "3f9a1c04d2b7",
             "duration_s": null,
             "favourite": false,
             "hdr_kind": "gain_map",
@@ -499,6 +500,7 @@
             "location",
             "raw"
           ],
+          "content_etag": "3f9a1c04d2b7",
           "duration_s": null,
           "favourite": false,
           "hdr_kind": "gain_map",
@@ -540,6 +542,19 @@
           },
           "title": "Badges",
           "type": "array"
+        },
+        "content_etag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An opaque entity tag of the photo content: when it differs from the one the app holds, the pictures are new and the app downloads the files again.",
+          "title": "Content Etag"
         },
         "duration_s": {
           "anyOf": [
@@ -671,6 +686,7 @@
         "badges",
         "alt",
         "hdr_kind",
+        "content_etag",
         "updated"
       ],
       "title": "PhotoRow",
@@ -725,6 +741,7 @@
               "location",
               "raw"
             ],
+            "content_etag": "3f9a1c04d2b7",
             "duration_s": null,
             "favourite": false,
             "hdr_kind": "gain_map",
