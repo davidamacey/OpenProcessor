@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.services.config_store import research_kinds
+from src.services.library import event_standout
 from src.services.library.meanings import document
 from src.services.library.memories import kinds_more, periods, rediscover, themes, traditions
 from src.services.library.memories.candidate_types import (
     MAX_POOL,
-    PAGE,
     BuildContext,
     Candidate,
     Producer,
@@ -75,17 +75,6 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
     ]
 
 
-async def _event_pages(session: AsyncSession, ctx: BuildContext, kind: str) -> list[reads.EventRow]:
-    rows: list[reads.EventRow] = []
-    after = None
-    while True:
-        page = await reads.event_rows(session, ctx.project, kind, after, PAGE)
-        rows.extend(page)
-        if len(page) < PAGE:
-            return rows
-        after = (page[-1].start_local, page[-1].entity_key)
-
-
 async def _from_entities(
     session: AsyncSession, ctx: BuildContext, kind: str, rows: list[reads.EventRow], minimum: int
 ) -> list[Candidate]:
@@ -122,18 +111,22 @@ async def _from_entities(
 
 async def trips(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
     """Every trip with enough eligible photos; one near an anniversary or its end scores higher."""
-    rows = await _event_pages(session, ctx, 'trip')
+    rows = await event_standout.event_rows(session, ctx.project, 'trip')
     return await _from_entities(session, ctx, 'trip', rows, ctx.profile.minimums.trip)
 
 
 async def events(session: AsyncSession, ctx: BuildContext) -> list[Candidate]:
-    """Events of at least ``event_photos`` photos and ``event_median_factor`` times the median event."""
+    """Events that stand out (:mod:`src.domain.event_standout`: an ordinary day is no memory) and have at
+    least ``event_photos`` photos and ``event_median_factor`` times the median event."""
     m = ctx.profile.minimums
     median = await reads.median_event_size(session, ctx.project)
+    every, found = await event_standout.standouts_of(session, ctx.project, ctx.profile.standout)
     rows = [
         r
-        for r in await _event_pages(session, ctx, 'event')
-        if r.photo_count >= max(m.event_photos, m.event_median_factor * median)
+        for r in every
+        if r.kind == 'event'
+        and r.photo_count >= max(m.event_photos, m.event_median_factor * median)
+        and found[r.entity_key].notable
     ]
     return await _from_entities(session, ctx, 'event', rows, m.event)
 

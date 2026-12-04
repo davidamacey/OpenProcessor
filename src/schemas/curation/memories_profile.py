@@ -149,6 +149,49 @@ class Rediscover(_Strict):
     per_year: int = Field(default=60, ge=1, description='The most photos taken from one year.')
 
 
+class StandoutBar(_Strict):
+    """When an event stands out: an ordinary day is no memory and no entry of the notable Events list
+    (``src/domain/event_standout.py``). Each signal is a term from 0 to 1; the weighted sum must reach
+    ``threshold``."""
+
+    threshold: float = Field(
+        default=0.8,
+        ge=0,
+        description='The score an event needs to stand out (the sum of weight x term).',
+    )
+    weight_away: float = Field(
+        default=1.0,
+        ge=0,
+        description='An outing away from home: a trip, or an event far from home.',
+    )
+    weight_span: float = Field(
+        default=0.6, ge=0, description='An event that spans several calendar days.'
+    )
+    weight_volume: float = Field(
+        default=0.8, ge=0, description="Many more photos than the library's usual day."
+    )
+    weight_place: float = Field(
+        default=0.5, ge=0, description='A place seen rarely, or for the first time.'
+    )
+    weight_people: float = Field(
+        default=0.5, ge=0, description='People the person has named are in the photos.'
+    )
+    span_days_full: int = Field(
+        default=3, ge=2, description='The span term is full at this many calendar days.'
+    )
+    volume_factor: float = Field(
+        default=4.0,
+        gt=1,
+        description="The volume term is full at this many times the library's usual day.",
+    )
+    rare_place_events: int = Field(
+        default=2, ge=1, description='A place label with at most this many events is rare.'
+    )
+    people_full: int = Field(
+        default=2, ge=1, description='The people term is full at this many named people.'
+    )
+
+
 class MemoriesProfileBody(_Strict):
     period_min_photos_month: int = Field(
         default=80, ge=1, description='Eligible photos a full calendar month needs to be offered.'
@@ -165,3 +208,4 @@ class MemoriesProfileBody(_Strict):
     surfacing: Surfacing = Field(default_factory=Surfacing)
     lifecycle: Lifecycle = Field(default_factory=Lifecycle)
     rediscover: Rediscover = Field(default_factory=Rediscover)
+    standout: StandoutBar = Field(default_factory=StandoutBar)

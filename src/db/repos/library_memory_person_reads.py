@@ -6,7 +6,9 @@ photos, and how many events a set of photos spans. Every function takes a sessio
 Statements and the index each uses: ``important_people`` the ``entity_state`` kind index (a person's
 row by ``member_count``); ``person_photos`` ``ix_face_state_person_entity_key`` (the person's faces), the
 primary keys of ``faces`` and ``photo_state``; ``events_spanned`` ``ix_membership_state_subject`` (the
-photos' memberships) then the primary key of ``entities``.
+photos' memberships) then the primary key of ``entities``; ``named_people_of_events`` the members of the
+events by ``entity_key`` (the primary key of ``membership_state``), ``ix_faces_photo_key`` and the primary
+keys of ``face_state`` and ``entity_state``.
 """
 
 from __future__ import annotations
@@ -96,3 +98,27 @@ async def events_spanned(
         )
     ).scalar_one()
     return int(value)
+
+
+async def named_people_of_events(
+    session: AsyncSession, project: uuid.UUID, event_keys: Sequence[int]
+) -> dict[int, int]:
+    """How many distinct named, live, visible people have an ``assigned`` or ``confirmed`` face in the
+    photos of each event or trip, in one grouped statement (an event with none is absent)."""
+    if not event_keys:
+        return {}
+    rows = await session.execute(
+        text(
+            'SELECT m.entity_key, count(DISTINCT fs.person_entity_key) AS n '
+            'FROM membership_state m '
+            'JOIN faces f ON f.photo_key = m.subject_key AND f.project_id = :project '
+            'JOIN face_state fs ON fs.face_key = f.face_key AND fs.person_state = ANY(:owning) '
+            'JOIN entity_state es ON es.entity_key = fs.person_entity_key '
+            'WHERE m.entity_key = ANY(CAST(:events AS bigint[])) '
+            "AND m.subject_kind = 'photo' AND m.project_id = :project "
+            'AND es.name IS NOT NULL AND es.merged_into IS NULL AND NOT es.hidden '
+            'GROUP BY m.entity_key'
+        ),
+        {'project': project, 'events': sorted(set(event_keys)), 'owning': list(OWNING)},
+    )
+    return {int(r.entity_key): int(r.n) for r in rows}
