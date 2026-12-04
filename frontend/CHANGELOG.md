@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Playing a starter track on the Music page did nothing the first time: a starter track the server has not downloaded yet answers 409 `playable_not_ready`, and the preview button only gave up with a tooltip. The button now shows "Fetching ..." with a spinner, asks again every 3 seconds for up to 5 minutes, and plays the track once it is served.
+
 ### Changed
 
 - The info panel's note on a motion photo whose clip was refused reads `photo.motion.note` (the detail's `motion_note` is gone; `motion` carries the refusal `code` as well).
