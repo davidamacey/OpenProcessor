@@ -67,6 +67,7 @@ async def test_a_name_no_region_is_called_gives_no_chip_until_the_alias_is_held(
     assert [(c.kind, c.chip_id, c.filter.place) for c in answer.chips] == [
         ('place', 'place:admin1:PT.09', ['admin1:PT.09'])
     ]
+    assert [c.label for c in answer.chips] == ['Algarve (Region PT 09, Portugal)']
 
 
 @pytest.mark.db

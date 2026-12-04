@@ -17,6 +17,7 @@ WORDS: dict[str, dict[str, object]] = {
         'rule_any': 'Advanced rule: {parts}',
         'rule_none': 'Advanced rule: without {parts}',
         'alternative': '{label} ({kind})',
+        'place_alias': '{alias} ({region})',
         'kinds': {
             'person': 'person',
             'place': 'place',

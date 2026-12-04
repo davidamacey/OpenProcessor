@@ -79,6 +79,8 @@ class Region(NamedTuple):
     name: str
     photos: int
     keys: tuple[str, ...]
+    aliases: tuple[tuple[str, str], ...] = ()
+    """(key, display name) of each alias the sentence hit, for a key the region's own name did not answer."""
 
 
 _PEOPLE = (
@@ -175,10 +177,10 @@ _PLACES = (
     f'{_folded("admin1_name")} AS key_region FROM named WHERE admin1 IS NOT NULL '
     'ORDER BY country_code, admin1, geonames_id), '
     'matched_regions AS (SELECT * FROM ('
-    'SELECT country_code, admin1, admin1_name, key_region AS key FROM regions '
+    'SELECT country_code, admin1, admin1_name, key_region AS key, CAST(NULL AS text) AS alias FROM regions '
     'WHERE key_region = ANY(CAST(:names AS text[])) '
     'UNION '
-    'SELECT r.country_code, r.admin1, r.admin1_name, a.key_name FROM geo_place_aliases a '
+    'SELECT r.country_code, r.admin1, r.admin1_name, a.key_name, a.name FROM geo_place_aliases a '
     'JOIN regions r ON r.country_code = a.country_code AND r.admin1 = a.admin1_code '
     'WHERE a.key_name = ANY(CAST(:names AS text[]))) m LIMIT :n) '
     "SELECT 'town' AS kind, t.geonames_id, t.name, t.ascii_name, t.country_code, t.admin1_code, "
@@ -186,7 +188,7 @@ _PLACES = (
     'FROM matched_towns t, LATERAL (SELECT ' + _TOWN_COUNT + 'AS n) c WHERE c.n > 0 '
     'UNION ALL '
     "SELECT 'region', CAST(NULL AS integer), CAST(NULL AS text), CAST(NULL AS text), r.country_code, "
-    'r.admin1, r.admin1_name, c.n, r.key, CAST(NULL AS text) '
+    'r.admin1, r.admin1_name, c.n, r.key, r.alias '
     'FROM matched_regions r, LATERAL (SELECT ('
     + _COUNT.format(place='r', admin1='pp.admin1 = r.admin1', tail='TRUE')
     + ') AS n) c WHERE c.n > 0'
@@ -318,15 +320,33 @@ async def classes(
 
 def _regions_by_name(rows: Sequence[Any]) -> list[Region]:
     """One :class:`Region` for each region of ``rows`` (a row for each name it answers to: its own and its
-    aliases), holding every key the sentence hit."""
-    keys: dict[tuple[str, str], list[str]] = {}
+    aliases), holding every key the sentence hit and the alias display name of each key its own name did not
+    answer (the first in name order when two aliases fold alike)."""
+    keys: dict[tuple[str, str], set[str]] = {}
+    own: dict[tuple[str, str], set[str]] = {}
+    aliased: dict[tuple[str, str], dict[str, str]] = {}
     first: dict[tuple[str, str], Any] = {}
-    for r in rows:
+    for r in sorted(rows, key=lambda row: (str(row[8]), str(row[9] or ''))):
         region = (str(r[4]), str(r[5]))
         first.setdefault(region, r)
-        keys.setdefault(region, []).append(str(r[8]))
+        keys.setdefault(region, set()).add(str(r[8]))
+        if r[9] is None:
+            own.setdefault(region, set()).add(str(r[8]))
+        else:
+            aliased.setdefault(region, {}).setdefault(str(r[8]), str(r[9]))
     return [
-        Region(c, a, str(first[c, a][6]), int(first[c, a][7]), tuple(sorted(found)))
+        Region(
+            c,
+            a,
+            str(first[c, a][6]),
+            int(first[c, a][7]),
+            tuple(sorted(found)),
+            tuple(
+                (key, name)
+                for key, name in sorted(aliased.get((c, a), {}).items())
+                if key not in own.get((c, a), set())
+            ),
+        )
         for (c, a), found in keys.items()
     ]
 
