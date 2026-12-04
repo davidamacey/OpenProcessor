@@ -31,7 +31,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.framing import frame_to_aspect, grow_face
+from src.domain.framing import animals_cut, frame_to_aspect, grow_face
 from src.domain.memory_timeline import FULL_FRAME
 from src.domain.print_geometry import (
     PPI_OK,
@@ -70,6 +70,10 @@ REPEAT_COST: Final = 0.15
 WHOLE_PENALTY: Final = 3.0
 """Added to the empty share of a slot that shows its photo whole: more than a page costs, so a photo that
 no slot shape can fill gets a page whose template matches it before it is left on a white matte."""
+ANIMAL_CUT_COST: Final = 1.0
+"""Added to a crop's waste for each animal box it cuts through: a page costs 0.5 and a whole-photo slot 3, so
+a slot shape that holds the pet is preferred to one that clips its head, but a photo no shape can hold
+still gets its page."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""
@@ -367,13 +371,15 @@ def fitted(photo_aspect: float, box: Box) -> tuple[float, float]:
 def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Placed:
     """The crop of ``photo`` for ``slot`` (``frame_to_aspect`` on the slot's aspect, faces kept in the
     safe part), or the whole photo inside the safe part of the slot when no crop of that shape holds
-    every grown face. The waste is the share of the photo the crop throws away; a whole photo wastes the
+    every grown face. The waste is the share of the photo the crop throws away plus ``ANIMAL_CUT_COST`` for
+    each animal box the crop cuts; a whole photo wastes the
     empty share of its box plus ``WHOLE_PENALTY``."""
     box = slot_box(frame, slot)
     aspect = (box[2] - box[0]) / (box[3] - box[1])
     crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box))
     if crop is not None:
-        return Placed(box, crop, 'fill', 1.0 - _area(crop))
+        cut = ANIMAL_CUT_COST * animals_cut(photo.subject, crop)
+        return Placed(box, crop, 'fill', 1.0 - _area(crop) + cut)
     sx0, sy0, sx1, sy1 = frame.safe_box
     inner = round_box((max(box[0], sx0), max(box[1], sy0), min(box[2], sx1), min(box[3], sy1)))
     fw, fh = fitted(photo.subject.aspect, inner)

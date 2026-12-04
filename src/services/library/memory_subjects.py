@@ -2,7 +2,8 @@
 
 The statements are the repository's (:mod:`src.db.repos.memory_subject_reads`); this module turns
 their rows into :class:`~src.domain.framing.PhotoSubject` values. A box named ``person`` is a person
-box (class identity is the name, never the index). No picture is opened.
+box, a box named like one of the detector's animal classes is an animal box (class identity is the name,
+never the index). No picture is opened.
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ if TYPE_CHECKING:
     from src.domain.memory_timeline import Rect
 
 PERSON_CLASS: Final = 'person'
+ANIMAL_CLASSES: Final = frozenset(
+    {'bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe'}
+)
+"""The animal classes of the stock detectors' vocabulary (``labels.txt``), by name."""
 
 
 def _rect(box: Sequence[float]) -> Rect:
@@ -41,9 +46,15 @@ def subjects_from_rows(
     for key, bbox in faces:
         face_of[key].append(_rect(bbox))
     person_of: dict[int, list[Rect]] = defaultdict(list)
+    animal_of: dict[int, list[Rect]] = defaultdict(list)
     object_of: dict[int, list[Rect]] = defaultdict(list)
     for key, bbox, name in boxes:
-        (person_of if name == PERSON_CLASS else object_of)[key].append(_rect(bbox))
+        if name == PERSON_CLASS:
+            person_of[key].append(_rect(bbox))
+        elif name in ANIMAL_CLASSES:
+            animal_of[key].append(_rect(bbox))
+        else:
+            object_of[key].append(_rect(bbox))
     return {
         key: PhotoSubject(
             width=width,
@@ -51,6 +62,7 @@ def subjects_from_rows(
             faces=tuple(face_of[key]),
             persons=tuple(person_of[key]),
             objects=tuple(object_of[key]),
+            animals=tuple(animal_of[key]),
         )
         for key, width, height in sizes
     }

@@ -639,3 +639,20 @@ def test_fitted_is_the_largest_size_of_the_photos_shape_inside_a_box() -> None:
     assert pl.fitted(2.0, (0.0, 0.0, 100.0, 100.0)) == (100.0, 50.0)
     assert pl.fitted(0.5, (10.0, 10.0, 110.0, 60.0)) == (25.0, 50.0)
     assert pl.fitted(1.0, (0.0, 0.0, 40.0, 40.0)) == (40.0, 40.0)
+
+
+def test_a_slot_that_clips_a_pet_costs_more_than_one_that_holds_it() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    wide_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
+    tall_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 1.0))
+    cat = (0.1, 0.1, 0.9, 0.9)
+    pet = PhotoSubject(4000, 6000, animals=(cat,))
+    bare = PhotoSubject(4000, 6000)
+    clipped = pl.place_photo(pl.BookPhoto(1, pet), frame, wide_slot)
+    plain = pl.place_photo(pl.BookPhoto(1, bare), frame, wide_slot)
+    assert clipped.crop == plain.crop
+    assert clipped.waste == pytest.approx(plain.waste + pl.ANIMAL_CUT_COST)
+    held = pl.place_photo(pl.BookPhoto(1, pet), frame, tall_slot)
+    assert held.waste == pytest.approx(
+        pl.place_photo(pl.BookPhoto(1, bare), frame, tall_slot).waste
+    )

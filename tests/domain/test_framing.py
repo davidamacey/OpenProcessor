@@ -391,3 +391,41 @@ def test_a_person_the_crop_cannot_hold_is_not_cut_through_the_head_when_the_crop
     head = (behind[0] + 0.25 * 0.16, behind[1], behind[2] - 0.25 * 0.16, behind[1] + 0.2)
     assert not _cuts(crop, grow_face(face))
     assert not _cuts(crop, head)
+
+
+def test_an_animal_box_is_kept_whole_when_the_crop_can_hold_it_with_the_faces() -> None:
+    # a person's face on the left and a cat on the right of a 3:2 photo: a square crop aimed at the
+    # face alone would end inside the cat's head
+    face = (0.34, 0.2, 0.41, 0.34)
+    cat = (0.62, 0.4, 0.9, 0.95)
+    subject = PhotoSubject(6000, 4000, faces=(face,), animals=(cat,))
+    crop = framing.frame_to_aspect(subject, 1.0)
+    assert crop is not None
+    assert not _cuts(crop, cat)
+    assert not _cuts(crop, grow_face(face))
+    bare = framing.frame_to_aspect(PhotoSubject(6000, 4000, faces=(face,)), 1.0)
+    assert bare is not None
+    assert _cuts(bare, cat)
+
+
+def test_an_animal_the_crop_cannot_hold_with_the_faces_never_costs_a_face() -> None:
+    face = (0.05, 0.2, 0.12, 0.34)
+    cat = (0.6, 0.1, 0.97, 0.9)
+    crop = framing.frame_to_aspect(PhotoSubject(6000, 4000, faces=(face,), animals=(cat,)), 1.0)
+    assert crop is not None
+    assert not _cuts(crop, grow_face(face))
+
+
+def test_a_far_off_animal_does_not_steer_the_crop() -> None:
+    face = (0.34, 0.2, 0.41, 0.34)
+    speck = (0.62, 0.4, 0.66, 0.5)
+    with_speck = framing.frame_to_aspect(
+        PhotoSubject(6000, 4000, faces=(face,), animals=(speck,)), 1.0
+    )
+    without = framing.frame_to_aspect(PhotoSubject(6000, 4000, faces=(face,)), 1.0)
+    assert with_speck == without
+
+
+def test_a_photo_of_an_animal_alone_is_aimed_at_the_animal() -> None:
+    cat = (0.1, 0.3, 0.3, 0.8)
+    assert subject_box(PhotoSubject(100, 100, animals=(cat,))) == cat

@@ -24,7 +24,7 @@ def test_each_photo_gets_its_own_faces_persons_and_objects() -> None:
         4000,
         faces=((0.1, 0.1, 0.2, 0.2), (0.5, 0.1, 0.6, 0.2)),
         persons=((0.0, 0.0, 1.0, 1.0),),
-        objects=((0.2, 0.2, 0.4, 0.4),),
+        animals=((0.2, 0.2, 0.4, 0.4),),
     )
     assert subjects[2].faces == ((0.3, 0.3, 0.4, 0.4),)
     assert subjects[2].objects == ((0.2, 0.2, 0.4, 0.4),)
@@ -50,3 +50,15 @@ def test_the_service_holds_no_sql_the_repository_does() -> None:
     assert not {n for n in dir(ms) if n.endswith('_SQL')}
     assert 'text(' not in Path(ms.__file__).read_text()
     assert {n for n in dir(reads) if n.endswith('_SQL')} == {'SIZES_SQL', 'FACES_SQL', 'BOXES_SQL'}
+
+
+def test_every_animal_class_of_the_detector_is_an_animal_box_by_name() -> None:
+    names = ['cat', 'dog', 'bird', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']
+    subjects = ms.subjects_from_rows(
+        sizes=[(1, 100, 100)],
+        faces=[],
+        boxes=[(1, [0.0, 0.0, 0.1 * (i + 1), 0.5], n) for i, n in enumerate(names)]
+        + [(1, [0.5, 0.5, 0.9, 0.9], 'chair')],
+    )
+    assert len(subjects[1].animals) == len(names)
+    assert subjects[1].objects == ((0.5, 0.5, 0.9, 0.9),)
