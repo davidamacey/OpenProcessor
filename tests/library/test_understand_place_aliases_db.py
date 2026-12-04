@@ -14,6 +14,7 @@ import pytest
 from _exclusion_worlds import _analyser, _sql
 
 from src.db.session import async_session_factory
+from src.domain.place_rows import AliasRow
 from src.schemas.curation.library_understand import UnderstandQuery
 from src.services.library import understand
 
@@ -101,12 +102,15 @@ async def test_the_loader_replaces_the_table_whole_and_builds_the_key_by_the_par
 ) -> None:
     from src.db.repos import library_places as repo
 
-    async def load(rows: list[tuple[str, str, str, str]]) -> None:
+    async def load(rows: list[AliasRow]) -> None:
         async with async_session_factory()() as session, session.begin():
             await repo.replace_aliases(session, rows)
 
     await load(
-        [('PT', '09', 'Distrito de Faro', 'geonames'), ('FR', '75', 'Île-de-France', 'geonames')]
+        [
+            AliasRow('PT', '09', 'Distrito de Faro', 'geonames'),
+            AliasRow('FR', '75', 'Île-de-France', 'geonames'),
+        ]
     )
     rows = _sql(
         world['pg'],
@@ -118,9 +122,9 @@ async def test_the_loader_replaces_the_table_whole_and_builds_the_key_by_the_par
     ]
     await load(
         [
-            ('PT', '09', 'Algarve', 'curated'),
-            ('PT', '09', 'ALGARVE', 'geonames'),
-            ('PT', '09', '--', 'geonames'),
+            AliasRow('PT', '09', 'Algarve', 'curated'),
+            AliasRow('PT', '09', 'ALGARVE', 'geonames'),
+            AliasRow('PT', '09', '--', 'geonames'),
         ]
     )
     rows = _sql(world['pg'], 'SELECT key_name, source FROM geo_place_aliases ORDER BY 1')

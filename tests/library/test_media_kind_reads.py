@@ -268,7 +268,6 @@ _put(
     "s.media_kind = 'photo': a share serves no video, whatever the list, the count or the month says",
     '_LINK_PAGE',
     '_LINK_COUNT',
-    '_MONTHS',
     '_NOT_SHARED',
     '_PHOTO_IN_SHARE',
 )
@@ -279,6 +278,53 @@ _put(
     "last conjunct is PHOTO_ONLY, s.media_kind = 'photo'",
     '_IN_ALBUMS',
     '_PHOTO_OF',
+)
+_put(
+    _repo('person_links'),
+    'video_aware',
+    'ch15: the persons and the cover photo of a partner share (the whole library) read under the share rule '
+    "(shared_where), whose last conjunct is PHOTO_ONLY, s.media_kind = 'photo'",
+    '_IN_LIBRARY',
+    '_PHOTO_OF_IN_LIBRARY',
+)
+_put(
+    _repo('album_shares'),
+    'video_aware',
+    'ch15: the album members a person may take out are those that pass the share rule (shared_where, PHOTO_ONLY '
+    'included): a video is never shown in a share, so it is never removed through one',
+    '_REMOVABLE',
+)
+_put(
+    _repo('share_activity'),
+    'video_aware',
+    'ch15: a comment, a like or an added-photos line about a photo reads only while the photo passes the share '
+    "rule (shared_where, PHOTO_ONLY included): a share's activity names no video",
+    '_ACTIVITY',
+    '_ADDED',
+)
+_put(
+    _repo('share_links'),
+    'video_aware',
+    'ch15: the counts of a link or an album share, and how many photos are still shared, are counted under the '
+    "share rule (shared_where), whose last conjunct is PHOTO_ONLY, s.media_kind = 'photo'",
+    '_ALBUM_COUNTS',
+    '_PHOTO_COUNTS',
+    '_STILL_SHARED',
+)
+_put(
+    _repo('share_links'),
+    'photo_only',
+    "the photos among a link's picks: a link carries stills only, so a video key is dropped (the statement "
+    "keeps s.media_kind = 'photo' itself)",
+    'media_photos',
+)
+_put(
+    _query('library_filter/exclusions'),
+    'video_aware',
+    'ch15: the candidates of the months a partner share leaves out are the rule-covered photos, the open face '
+    'work and every video, on purpose: the caller keeps the ones the share rule (PHOTO_ONLY) fails, so a video '
+    'is counted as left out',
+    'shared_left_out_keys_sql',
 )
 _put(
     _repo('notifications'),

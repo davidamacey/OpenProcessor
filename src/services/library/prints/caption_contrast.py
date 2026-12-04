@@ -6,21 +6,24 @@ themselves (their extent is estimated from the text, its size and its alignment:
 strip and the words fill a small part of it), cell by cell, and set in a colour that reads on all but the
 worst tenth of the cells, or on an opaque backing of just that extent when none does
 (:func:`src.domain.print_contrast.treat_caption`). Text on no picture (the page's own paper) is left alone.
+
+Python opens no photo (``tests/library/test_no_python_pixels.py``): the cells of every caption are asked of the
+print program in one call (``op-print ground``, :func:`src.clients.print_engine.ground_cells`), which answers each
+cell's relative luminance. What this module decides is where the words stand and what colour reads on the answer.
 """
 
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any, Final
+from collections.abc import Callable, Sequence
+from typing import Any, Final
 
-from PIL import Image
+from src.clients.print_engine import GroundAsk
+from src.domain.print_contrast import treat_caption
 
-from src.domain.print_contrast import linear, treat_caption
 
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-    from pathlib import Path
+Ground = Callable[[Sequence[GroundAsk]], list[list[float]]]
+"""Answers each ask with the relative luminance of its cells, row by row (``print_engine.ground_cells``)."""
 
 PT_MM: Final = 25.4 / 72
 ADVANCE_EM: Final = 0.6
@@ -32,8 +35,6 @@ PAD_MM: Final = 1.5
 CELL_MM: Final = 0.7
 """One cell of the ground is about a stroke of a caption's letters."""
 MAX_CELLS: Final = (160, 40)
-_LINEAR: Final = tuple(linear(c) for c in range(256))
-_RED, _GREEN, _BLUE = 0.2126, 0.7152, 0.0722
 
 
 def _inside(box: Sequence[float], picture: Sequence[float]) -> bool:
@@ -64,52 +65,62 @@ def words_box(text: dict[str, Any], picture: Sequence[float]) -> list[float]:
     ]
 
 
-def _cells(file: Path, box: Sequence[float], picture: Sequence[float]) -> list[float]:
-    """The relative luminance of each cell of the part of the crop file ``file`` (shown in ``picture``) that
-    lies under ``box``."""
-    with Image.open(file) as image:
-        width, height = image.size
-        pw, ph = picture[2] - picture[0], picture[3] - picture[1]
-        left = round((box[0] - picture[0]) / pw * width)
-        top = round((box[1] - picture[1]) / ph * height)
-        region = (
-            left,
-            top,
-            max(round((box[2] - picture[0]) / pw * width), left + 1),
-            max(round((box[3] - picture[1]) / ph * height), top + 1),
+def _ask(file: str, box: Sequence[float], picture: Sequence[float]) -> GroundAsk:
+    """The part of the crop file ``file`` (shown in ``picture``) that lies under ``box``, as fractions of the
+    file, with a grid of about one cell per stroke."""
+    pw, ph = picture[2] - picture[0], picture[3] - picture[1]
+    return GroundAsk(
+        file=file,
+        left=(box[0] - picture[0]) / pw,
+        top=(box[1] - picture[1]) / ph,
+        right=(box[2] - picture[0]) / pw,
+        bottom=(box[3] - picture[1]) / ph,
+        cols=min(MAX_CELLS[0], max(1, math.ceil((box[2] - box[0]) / CELL_MM))),
+        rows=min(MAX_CELLS[1], max(1, math.ceil((box[3] - box[1]) / CELL_MM))),
+    )
+
+
+def _plan(page: dict[str, Any]) -> list[tuple[list[float], GroundAsk] | None]:
+    """For each item of ``page``: the words' box and the ask of the ground under it when it is a text on a
+    picture, else ``None``."""
+    items: list[dict[str, Any]] = page['items']
+    pictures = [i['image'] for i in items if 'image' in i]
+    plan: list[tuple[list[float], GroundAsk] | None] = []
+    for item in items:
+        text = item.get('text')
+        picture = (
+            None
+            if text is None
+            else next((p for p in pictures if _inside(text['box_mm'], p['box_mm'])), None)
         )
-        cols = min(MAX_CELLS[0], max(1, math.ceil((box[2] - box[0]) / CELL_MM)))
-        rows = min(MAX_CELLS[1], max(1, math.ceil((box[3] - box[1]) / CELL_MM)))
-        small = image.convert('RGB').crop(region).resize((cols, rows), Image.Resampling.BOX)
-        raw = small.tobytes()
-    return [
-        _RED * _LINEAR[raw[i]] + _GREEN * _LINEAR[raw[i + 1]] + _BLUE * _LINEAR[raw[i + 2]]
-        for i in range(0, len(raw), 3)
-    ]
+        if text is None or picture is None:
+            plan.append(None)
+            continue
+        under = words_box(text, picture['box_mm'])
+        plan.append((under, _ask(picture['file'], under, picture['box_mm'])))
+    return plan
 
 
-def apply(document: dict[str, Any], inputs: Path) -> int:
+def apply(document: dict[str, Any], ground: Ground) -> int:
     """Correct the captions of ``document`` (the ``print_render/1`` dict) in place; the number set differently.
 
-    ``inputs`` holds the crop files the pictures name."""
+    ``ground`` measures the crop files the pictures name, one call for the whole document."""
+    plans = [_plan(page) for page in document['pages']]
+    asks = [step[1] for plan in plans for step in plan if step is not None]
+    grids = ground(asks) if asks else []
+    if len(grids) != len(asks):
+        msg = f'the ground of {len(asks)} captions was asked, {len(grids)} answered'
+        raise ValueError(msg)
+    answers = iter(grids)
     changed = 0
-    for page in document['pages']:
-        items: list[dict[str, Any]] = page['items']
-        pictures = [i['image'] for i in items if 'image' in i]
+    for page, plan in zip(document['pages'], plans, strict=True):
         out: list[dict[str, Any]] = []
-        for item in items:
-            text = item.get('text')
-            picture = (
-                None
-                if text is None
-                else next((p for p in pictures if _inside(text['box_mm'], p['box_mm'])), None)
-            )
-            if text is None or picture is None:
+        for item, step in zip(page['items'], plan, strict=True):
+            if step is None:
                 out.append(item)
                 continue
-            under = words_box(text, picture['box_mm'])
-            ground = _cells(inputs / picture['file'], under, picture['box_mm'])
-            treatment = treat_caption(text['colour'], ground)
+            text = item['text']
+            treatment = treat_caption(text['colour'], next(answers))
             if treatment.colour != text['colour'] or treatment.backing is not None:
                 changed += 1
                 text['colour'] = treatment.colour
@@ -117,7 +128,7 @@ def apply(document: dict[str, Any], inputs: Path) -> int:
                 out.append(
                     {
                         'shape': {
-                            'box_mm': under,
+                            'box_mm': step[0],
                             'fill': treatment.backing,
                             'stroke': None,
                             'stroke_pt': 0.0,

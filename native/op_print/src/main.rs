@@ -1,6 +1,7 @@
-//! `op-print`: writes a print PDF and tags print JPEGs (`INTERFACE.md` section 7).
+//! `op-print`: writes a print PDF, tags print JPEGs and measures the ground under a caption (`INTERFACE.md`
+//! section 7).
 //!
-//! `op-print pdf` and `op-print tag-jpeg` each print one JSON report on stdout and exit 0, or print one JSON error
+//! `op-print pdf`, `op-print tag-jpeg` and `op-print ground` each print one JSON report on stdout and exit 0, or print one JSON error
 //! (`{"error": {"code": ..., "message": ...}}`) on stdout and exit non-zero: 2 for a command line that clap
 //! refuses, 1 for everything else. The program reads only the files it is given and writes only its output path;
 //! it opens no network connection and reads no environment variable.
@@ -14,6 +15,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 use op_print::document::RenderDocument;
+use op_print::ground::{GroundRequest, measure};
 use op_print::jpeg_tag::{TagList, tag_files};
 use op_print::pdf::{Inputs, write_file};
 use op_print::report::{ErrorCode, PrintError};
@@ -22,6 +24,8 @@ use op_print::report::{ErrorCode, PrintError};
 const MAX_DOCUMENT_BYTES: u64 = 64 << 20;
 /// The list of files to tag is at most this many bytes.
 const MAX_LIST_BYTES: u64 = 1 << 20;
+/// The request of `ground` is at most this many bytes (4,000 regions at about 150 bytes each).
+const MAX_REQUEST_BYTES: u64 = 1 << 20;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -69,6 +73,15 @@ enum Command {
         /// The existing folder the tagged files are written to.
         #[arg(long)]
         output: PathBuf,
+    },
+    /// Print the relative luminance of the cells of parts of crop JPEGs (the ground under captions).
+    Ground {
+        /// The request (JSON).
+        #[arg(long)]
+        request: PathBuf,
+        /// The folder of crop JPEGs the request names.
+        #[arg(long)]
+        input: PathBuf,
     },
 }
 
@@ -126,6 +139,10 @@ fn run(command: Command) -> Result<String, PrintError> {
         } => {
             let list = TagList::from_json(&read_bounded(&list, MAX_LIST_BYTES)?)?;
             json(tag_files(&list, &input, &profiles, &output)?.to_json())
+        }
+        Command::Ground { request, input } => {
+            let request = GroundRequest::from_json(&read_bounded(&request, MAX_REQUEST_BYTES)?)?;
+            json(measure(&request, &input)?.to_json())
         }
     }
 }

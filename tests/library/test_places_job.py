@@ -278,6 +278,9 @@ _SPAIN_GEOJSON = json.dumps(
 SHAPE_LINES = ('geoNameId\tgeoJSON', f'{SPAIN}\t{_SPAIN_GEOJSON}')
 
 
+CURATED_FILE = 'curated_aliases.json'
+
+
 def _country_info(*pairs: tuple[str, int]) -> str:
     """``countryInfo.txt``: ISO code in column 0, the country's geonameid in column 16."""
     rows = []
@@ -301,6 +304,18 @@ def _data_set(directory: Path, rows: list[str], shapes: tuple[str, ...] = SHAPE_
         archive.writestr('shapes_all_low.txt', '\n'.join(shapes) + '\n')
     (directory / 'shapes_all_low.zip').write_bytes(buffer.getvalue())
     (directory / 'manifest.json').write_text(json.dumps({'dataset_version': 'test-2'}), 'utf-8')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr('alternateNamesV2.txt', '')
+    (directory / 'alternateNamesV2.zip').write_bytes(buffer.getvalue())
+    entry = {'country': 'ES', 'admin1': '07', 'name': 'Comunidad de Madrid', 'note': 'a test name'}
+    (directory / CURATED_FILE).write_text(json.dumps({'aliases': [entry]}), 'utf-8')
+
+
+def _load(directory: Path) -> dict[str, int | str]:
+    """Load the data set ``_data_set`` wrote, with its own curated names: the shipped file is checked against
+    real GeoNames in ``test_place_aliases_load``, not against these small fixtures."""
+    return asyncio.run(places_load.load(directory, curated=directory / CURATED_FILE))
 
 
 def _city(gid: int, name: str, lat: str, lon: str, cc: str = 'ES') -> str:
@@ -315,13 +330,14 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     _run_batch(w, [key], 'store')
     assert _ledger(w, key) == 'done'
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
-    done = asyncio.run(places_load.load(tmp_path))
+    done = _load(tmp_path)
     assert (done['version'], done['loaded'], done['removed']) == (
         'test-2+sections-of-no-town-out+districts-up',
         1,
         len(TOWNS),
     )
     assert done['rings'] == 3
+    assert done['aliases'] == 1
     assert int(done['opened']) >= 1
     assert w.sql(
         'SELECT country_geonames_id, country_code, part, ring, dataset_version '
@@ -346,7 +362,7 @@ def test_a_malformed_shape_file_is_refused_before_anything_is_written(
 ) -> None:
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')], ('geoNameId\tgeoJSON', '1\tx'))
     with pytest.raises(places_load.PlaceDataError, match='shapes_all_low'):
-        asyncio.run(places_load.load(tmp_path))
+        _load(tmp_path)
     assert w.sql('SELECT count(*) FROM geo_places') == [(len(TOWNS),)]
     assert w.sql('SELECT count(*) FROM geo_country_shapes') == [(len(SHAPES),)]
 
@@ -356,7 +372,7 @@ def test_a_malformed_data_file_is_refused_before_anything_is_written(
 ) -> None:
     _data_set(tmp_path, ['1\ttoo\tshort'])
     with pytest.raises(places_load.PlaceDataError, match='19'):
-        asyncio.run(places_load.load(tmp_path))
+        _load(tmp_path)
     assert w.sql('SELECT count(*) FROM geo_places') == [(len(TOWNS),)]
 
 
@@ -395,7 +411,7 @@ def test_a_photo_in_a_district_is_held_by_its_city_and_the_city_is_listed(
     """GeoNames files Paris's arrondissements as ``PPL`` and Marseille's as ``PPLA5``: the nearest row of a photo in a
     city is a district, which held the photo and left the city out of every level of the place list."""
     _data_set(tmp_path, [_real_city(r) for r in REAL_FR])
-    asyncio.run(places_load.load(tmp_path))
+    _load(tmp_path)
     assert w.sql(
         'SELECT geonames_id, parent_geonames_id FROM geo_places ORDER BY geonames_id'
     ) == [

@@ -267,6 +267,18 @@ def _engine_failure(exc: print_engine.PrintEngineError, job_id: uuid.UUID) -> Jo
     return JobFailedError(exc.code, exc.sentence)
 
 
+def _ground_of(run: _Run, request: Path, inputs: Path) -> caption_contrast.Ground:
+    """What the caption correction asks the ground under the captions with: the print program, under the job's
+    remaining time and its cancel."""
+
+    def ground(asks: Sequence[print_engine.GroundAsk]) -> list[list[float]]:
+        return print_engine.ground_cells(
+            request, asks, inputs, timeout_s=run.remaining_s(), cancelled=run.ctx.cancelled
+        )
+
+    return ground
+
+
 async def _pdf(
     run: _Run,
     sizes: dict[int, tuple[int, int]],
@@ -284,10 +296,12 @@ async def _pdf(
         created=dt.datetime.now(dt.UTC),
         sizes=sizes,
     )
-    await asyncio.to_thread(caption_contrast.apply, document, inputs)
     listing = folder / 'document.json'
-    await asyncio.to_thread(listing.write_text, json.dumps(document), 'utf-8')
     try:
+        await asyncio.to_thread(
+            caption_contrast.apply, document, _ground_of(run, folder / 'ground.json', inputs)
+        )
+        await asyncio.to_thread(listing.write_text, json.dumps(document), 'utf-8')
         report = await asyncio.to_thread(
             print_engine.render_pdf,
             listing,
