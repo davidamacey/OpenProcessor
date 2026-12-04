@@ -18,9 +18,9 @@ from fixtures.job_rows import make_project
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from backup.test_post_restore import RUN_ID, RecordingSession
-from src.db.repos import backup_accounts as repo
-from src.services.backup import restore_accounts as accounts
+from backup.test_post_restore import KEPT, RUN_ID, RecordingSession
+from src.db.repos import backup_accounts as repo, backup_runs as runs_repo
+from src.services.backup import post_restore, restore_accounts as accounts
 
 
 if TYPE_CHECKING:
@@ -207,6 +207,16 @@ class _Counting(RecordingSession):
         if statement is repo.REVOKE_SESSIONS_SQL:
             result.rowcount = self.sessions
         return result
+
+
+def test_the_sessions_end_after_the_events_are_emptied_and_before_the_restore_row_closes() -> None:
+    fake = _Counting(sessions=3)
+    post_restore.settle(fake, RUN_ID, KEPT)
+    ended = fake.position(repo.REVOKE_SESSIONS_SQL)
+    assert fake.index(runs_repo.TRUNCATE_EVENTS_SQL) < ended
+    assert (
+        ended < fake.position(repo.REVOKE_JOB_KEYS_SQL) < fake.index(runs_repo.FINISH_RESTORE_SQL)
+    )
 
 
 def test_one_audit_row_records_the_sessions_a_restore_ended_and_none_when_none_were_left() -> None:
