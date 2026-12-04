@@ -52,7 +52,10 @@ describe('nginx.conf X-Accel-Redirect', () => {
 
   it('every other API location clears a header the client sent', () => {
     const api = locations().filter(
-      (l) => l.head.includes('__API_PREFIX__') && l.head !== VIDEO,
+      (l) =>
+        l.head.includes('__API_PREFIX__') &&
+        l.head !== VIDEO &&
+        l.body.includes('proxy_pass'),
     );
     // the ingest, label operations, dataset upload and general locations, and the three share ones
     expect(api.length).toBe(7);
