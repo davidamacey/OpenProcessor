@@ -36,6 +36,9 @@ pub struct Source {
     pub origin: Origin,
     /// `(width, height)` of the upright frame; a decode of another size is refused.
     pub size: (u32, u32),
+    /// `(width, height)` of the photo upright, what the answer reports: the frame's size, but for a
+    /// photo larger than the cap, which is held reduced.
+    pub photo_size: (u32, u32),
     /// The EXIF orientation 1 to 8 the frame's pixels were made in, answered as `frame`: the
     /// header's on the GPU route, the one the host decode applies on the host route.
     pub frame: u32,
@@ -94,6 +97,7 @@ pub fn decide(
                     orientation: h.orientation,
                 },
                 size,
+                photo_size: size,
                 frame: h.orientation,
                 need: budget::need_bytes(&h, sides),
                 reserve: budget::reserve_bytes(&h, sides, &written(size)),
@@ -112,6 +116,7 @@ pub fn decide(
                     scale: admitted.scale,
                 },
                 size: admitted.size,
+                photo_size: admitted.photo_size,
                 frame: admitted.frame,
                 need,
                 reserve: budget::host_reserve_bytes(need, admitted.size, &written(admitted.size)),

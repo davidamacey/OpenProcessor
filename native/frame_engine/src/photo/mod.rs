@@ -48,6 +48,7 @@ pub mod device;
 mod faces;
 pub mod late;
 mod phases;
+pub mod photo_pixels;
 mod quality;
 pub mod read;
 mod region;
@@ -565,7 +566,12 @@ where
             .after_round1(&photo, &runs, round1, sent, &late, frame)
             .await?;
         later.finish(&mut work, &runs, &self.dictionary).await?;
-        let mut outputs = ordered(plan, size, source.frame, work.answers.out);
+        let mut outputs = ordered(
+            plan,
+            (source.photo_size, size),
+            source.frame,
+            work.answers.out,
+        );
         outputs.extend(work.derived.into_iter().flat_map(DerivedWork::into_outputs));
         Ok(PhotoAnswer {
             status: "ok".into(),
@@ -609,14 +615,17 @@ fn settle_job_time(clock: &mut StageClock, waited: f64, stages: Vec<(&'static st
     clock.merge(stages);
 }
 
-/// `size` and `frame` (the orientation the pixels were made in), then the plan's outputs in the
-/// wire module's order, those the photo has.
+/// `size` (the photo's, upright) and `frame` (the orientation the pixels were made in), then the
+/// plan's outputs in the wire module's order, those the photo has, with the pixel-unit ones mapped
+/// from the frame's pixels to the photo's (`photo_pixels`).
 fn ordered(
     plan: &EnginePlan,
-    (w, h): (u32, u32),
+    (photo, frame_size): ((u32, u32), (u32, u32)),
     frame: u32,
     mut out: Vec<(&'static str, Tensor)>,
 ) -> Vec<(String, Tensor)> {
+    photo_pixels::to_photo(&mut out, photo, frame_size);
+    let (w, h) = photo;
     let size = Tensor::Int32 {
         shape: vec![2],
         data: vec![

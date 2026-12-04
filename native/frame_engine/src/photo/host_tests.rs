@@ -466,3 +466,80 @@ async fn the_host_permit_is_taken_before_the_frame_permit_under_one_deadline() {
     );
     assert_released(&b).await;
 }
+
+/// The detections of an answer as boxes normalised by the answer's own `size`, through the
+/// letterbox as Python undoes it: `(l - pad) / scale / size`.
+fn normalised_boxes(a: &PhotoAnswer) -> Vec<[f64; 4]> {
+    let Some(Tensor::Fp32 { data, .. }) = output(a, "det_boxes") else {
+        panic!("no det_boxes");
+    };
+    let Some(Tensor::Fp64 { data: lb, .. }) = output(a, "letterbox") else {
+        panic!("no letterbox");
+    };
+    let size = size_of(a).expect("size");
+    let (w, h) = (f64::from(size[0]), f64::from(size[1]));
+    data.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| {
+            let at = |v: f32, pad: f64, side: f64| (f64::from(v) - pad) / lb[0] / side;
+            [
+                at(b[0], lb[1], w),
+                at(b[1], lb[2], h),
+                at(b[2], lb[1], w),
+                at(b[3], lb[2], h),
+            ]
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_photo_over_the_cap_answers_its_own_size_and_boxes_at_the_same_normalised_place() {
+    let whole = bed();
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        // 100 pixels: the 23 x 15 photo is reduced to 12 x 8
+        settings: PhotoSettings {
+            max_megapixels: 0.0001,
+            ..flow.settings.clone()
+        },
+        ..flow
+    };
+    let reduced = Bed { fake, flow };
+    let image = corpus("jpeg_baseline_gpu.jpg");
+    let full = whole
+        .flow
+        .process(photo_of(image.clone(), FRAME))
+        .await
+        .expect("answer");
+    let small = reduced
+        .flow
+        .process(photo_of(image, FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (full.status.as_str(), full.decode_route.as_str()),
+        ("ok", "gpu")
+    );
+    assert_eq!(
+        (small.status.as_str(), small.decode_route.as_str()),
+        ("ok", "cpu_over_cap")
+    );
+    assert_eq!(size_of(&full), Some(vec![23, 15]));
+    assert_eq!(
+        size_of(&small),
+        Some(vec![23, 15]),
+        "the photo's size, not the frame's"
+    );
+    let (a, b) = (normalised_boxes(&full), normalised_boxes(&small));
+    assert_eq!(a.len(), b.len());
+    assert!(!a.is_empty());
+    for (x, y) in a.iter().zip(&b) {
+        for (k, (p, q)) in x.iter().zip(y).enumerate() {
+            // one pixel of the 12 x 8 frame, along either axis
+            assert!((p - q).abs() <= 1.0 / 8.0, "box {x:?} against {y:?} at {k}");
+        }
+    }
+    assert_released(&whole).await;
+    assert_released(&reduced).await;
+}
