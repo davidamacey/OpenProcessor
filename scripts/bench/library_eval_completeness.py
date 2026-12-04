@@ -123,12 +123,16 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         Bar('import_person_change_kept', 1.0, 0.0, 'lower', 10),
     ),
     # a planted unknown file, a removed original and a flipped byte are each reported once; a repeat of a
-    # stored photo is not; a second run adds nothing; a repaired fault is marked resolved
+    # stored photo is not; a second run adds nothing; a repaired fault is marked resolved; a photo saved over in place
+    # is the same photo refreshed (same image id, library no larger) and has no finding
     'health': (
         Bar('health_faults_reported_once', 1.0, 0.0, 'lower', 3),
         Bar('health_repeat_reported', 0.0, 1.0, 'upper', 1),
         Bar('health_second_run_new_findings', 0.0, 1.0, 'upper', 1),
         Bar('health_faults_resolved', 1.0, 0.0, 'lower', 3),
+        Bar('health_edit_refreshed', 1.0, 0.0, 'lower', 1),
+        Bar('health_edit_second_photo', 0.0, 1.0, 'upper', 1),
+        Bar('health_edit_finding', 0.0, 1.0, 'upper', 1),
     ),
 }
 

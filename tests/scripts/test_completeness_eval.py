@@ -452,7 +452,42 @@ def test_the_planted_faults_are_what_the_manifest_says(tmp_path: Path) -> None:
     ]
     assert after[sets.DECOY_FILE] == before[plan['decoy']['of']]
     assert after[sets.UNKNOWN_FAULT] not in set(before.values())
-    assert len({removed, flipped, plan['decoy']['of']}) == 3
+    assert len({removed, flipped, plan['decoy']['of'], plan['edited']['file']}) == 4
+
+
+def test_the_edit_is_another_picture_of_the_same_photo_saved_over_its_file_with_a_new_time(
+    tmp_path: Path,
+) -> None:
+    set_dir, m = health_set(tmp_path)
+    plan = m['truth']['plan']
+    name = plan['edited']['file']
+    original = (set_dir / 'photos' / name).read_bytes()
+    replacement = (set_dir / 'faults' / sets.EDITED_FILE).read_bytes()
+    assert hashlib.sha256(replacement).hexdigest() == plan['edited']['sha256_after']
+    assert replacement != original
+    assert Image.open(set_dir / 'faults' / sets.EDITED_FILE).size[0] > 0, 'the edit is a picture'
+    before = tree_files(set_dir / 'photos')
+    stamp = (set_dir / 'photos' / name).stat().st_mtime_ns
+
+    sets.plant_edit(set_dir, plan)
+    sets.apply_faults(set_dir, plan)
+
+    after = tree_files(set_dir / 'photos')
+    assert after[name] == plan['edited']['sha256_after']
+    assert (set_dir / 'photos' / name).stat().st_mtime_ns > stamp, (
+        'an edit has a new time; bit rot has not'
+    )
+    changed = {k for k in after if k in before and after[k] != before[k]}
+    assert changed == {name, plan['flipped']['file']}
+    older = {plan['removed']['file'], plan['flipped']['file'], plan['decoy']['of']}
+    assert len(older | {name}) == 4, 'the edit is a fourth, different photo'
+
+
+def test_the_older_picks_of_a_seed_do_not_move_when_the_edit_was_added() -> None:
+    names = [f'p{i:04d}.jpg' for i in range(300)]
+    plan = sets.plan_health(random.Random(0), names, dict.fromkeys(names, 1000))
+    old = random.Random(0).sample(sorted(names), 3)
+    assert [plan['removed']['file'], plan['flipped']['file'], plan['decoy']['of']] == old
 
 
 def test_the_planted_repeat_is_old_enough_for_the_folder_scan_to_queue(tmp_path: Path) -> None:

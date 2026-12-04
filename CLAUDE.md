@@ -208,8 +208,15 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 - **Lock rule.** Automated writers never overwrite a human- or
   import-validated class or box, or an item in the frozen test holdout: a
   person's decision is a claim and a machine write is a machine result, so the
-  fold keeps the claim. Write through the record's repositories, not a blind
+  fold keeps the claim (`src/domain/fold_locks.py`; the SQL twin for re-runs is
+  `src/db/queries/rerun_locks.py`). Write through the record's repositories, not a blind
   update.
+- **A folder file edited in place is the same photo.** Ingest refreshes the present
+  photo at the file's key (same `photo_key` and `image_id`, derived data computed
+  again) when the file shows an edit; bit rot, a video and two photos on one key are
+  refused. Rules in `src/domain/photo_refresh.py`, plan in
+  `docs/design/changed_file_same_photo_plan.md`; `scripts/curation/repair_same_path_photos.py`
+  repairs legacy duplicates.
 - **Jobs and Celery.** A job is a row in the `jobs` table (`src/db/repos/jobs.py`)
   run by a Celery worker; the cross-process claim is the fenced claim of that row
   or a Postgres advisory lock (`src/config/advisory_locks.py`), never a file lock:

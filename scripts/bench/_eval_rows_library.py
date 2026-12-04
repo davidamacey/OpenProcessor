@@ -21,7 +21,13 @@ from scripts.bench._eval_api import (
     wait_job,
 )
 from scripts.bench._eval_run_ch9 import score
-from scripts.bench._eval_sets_ch9 import apply_faults, plant_decoy, read_manifest, repair_faults
+from scripts.bench._eval_sets_ch9 import (
+    apply_faults,
+    plant_decoy,
+    plant_edit,
+    read_manifest,
+    repair_faults,
+)
 
 
 if TYPE_CHECKING:
@@ -282,12 +288,30 @@ def about(finding: dict[str, Any], name: str, image_id: str | None) -> bool:
     )
 
 
+def edit_in_place(run: Run, plan: Mapping[str, Any], ids: Mapping[str, str]) -> dict[str, int]:
+    """Save the planned edit over its photo's file and ingest that path once more: ``refreshed`` is 1 when the product
+    answers success, ``refreshed`` and the photo's own image id; ``new_photos`` is 1 when the library grew."""
+    file = plan['edited']['file']
+    before = run.api.get('/library')['photos_total']
+    plant_edit(run.work.under(HEALTH_SET), plan)
+    answer = run.api.post(
+        '/ingest/image',
+        {'path': f'{run.root}/{HEALTH_SET}/{HEALTH_PHOTOS}/{file}', 'source': HEALTH_SOURCE},
+    )
+    same = answer.get('image_id') == ids.get(stem(file))
+    refreshed = answer.get('status') == 'success' and bool(answer.get('refreshed'))
+    grew = run.api.get('/library')['photos_total'] > before
+    return {'refreshed': int(refreshed and same), 'new_photos': int(grew)}
+
+
 def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """Three planted faults are each reported once; a repeat of a stored photo is not; a second run adds nothing;
-    a repaired fault is marked resolved.
+    a repaired fault is marked resolved; a photo edited in place is the same photo, refreshed.
 
-    The repeat goes in first and the folder is ingested, so the ingest records it as a duplicate. The faults
-    go in after that and the folder is not ingested again: an unknown file is one the library has no record of."""
+    The repeat goes in first and the folder is ingested, so the ingest records it as a duplicate. The edit follows:
+    one stored photo is saved over with the edited picture and its path is ingested once more, which must answer the
+    same image id as a refresh and leave the library the same size. The faults go in after that and the folder is
+    not ingested again: an unknown file is one the library has no record of."""
     set_dir = run.work.under('health')
     plan = read_manifest(run.work, 'health')['truth']['plan']
     set_library_setting(run.api, 'health_check_share', HEALTH_SHARE)
@@ -298,6 +322,7 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     scan_set_photos(
         run, HEALTH_SET, HEALTH_PHOTOS, HEALTH_SOURCE
     )  # the repeat becomes a recorded duplicate
+    edit = edit_in_place(run, plan, ids)
     apply_faults(set_dir, plan)
     after_first = run_health(run)
     first = [f for f in after_first if f['state'] == 'open']
@@ -311,6 +336,8 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         for x in faults
     )
     repeat = sum(about(f, plan['decoy']['file'], None) for f in first)
+    edited = plan['edited']['file']
+    edit_findings = int(any(about(f, edited, ids.get(stem(edited))) for f in first))
     second = run_health(run)
     new = len(second) - len(after_first)
     repair_faults(set_dir, plan, originals)
@@ -332,4 +359,7 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         score(bars, 'health_repeat_reported', repeat, 1, **extra),
         score(bars, 'health_second_run_new_findings', new, max(len(first), 1), **extra),
         score(bars, 'health_faults_resolved', resolved, len(faults), **extra),
+        score(bars, 'health_edit_refreshed', edit['refreshed'], 1, **extra),
+        score(bars, 'health_edit_second_photo', edit['new_photos'], 1, **extra),
+        score(bars, 'health_edit_finding', edit_findings, 1, **extra),
     ]

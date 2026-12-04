@@ -12,6 +12,9 @@ is a module constant so the plan test reads the very text the code sends; the in
   asks for all of them, so it is two ordered reads merged.
 * ``H3_UPSERT_SQL``, the resolve statements and ``H3_OPEN_PATHS_SQL`` (the open findings of one kind):
   ``uq_library_health_findings_target`` (project, kind, ...).
+* ``H3_UPSERT_IF_CURRENT_SQL`` and ``H1_MARK_CHECKED_IF_CURRENT_SQL``: the same two writes for the photos whose
+  ``content_sha256`` still equals the hash the batch read, so a refresh that committed in between is not undone
+  by a stale finding: ``pk_photos`` for each photo (the batch's keys), then ``uq_library_health_findings_target``.
 * ``H4_UPLOADED_SQL``: the photos whose original the product kept, by ``photo_key``: ``ix_photos_project_photo``.
 * ``H5_INGEST_KNOWN_SQL``: the folder files an ingest source has a row for: ``pk_ingest_source_files``.
 
@@ -32,7 +35,7 @@ from sqlalchemy import text
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,6 +51,12 @@ H1_NEXT_TO_CHECK_SQL = text(
     'AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:away AS text[])) a(prefix) '
     'WHERE starts_with(storage_key, a.prefix)) '
     'ORDER BY checked_at ASC NULLS FIRST, photo_key LIMIT :n'
+)
+H1_MARK_CHECKED_IF_CURRENT_SQL = text(
+    'UPDATE photos p SET checked_at = now() '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:hashes AS bytea[])) AS e(photo_key, sha) '
+    'WHERE p.project_id = :project AND p.photo_key = e.photo_key '
+    'AND p.content_sha256 IS NOT DISTINCT FROM e.sha'
 )
 H1_COUNT_SQL = text('SELECT count(*)::bigint FROM photos WHERE project_id = :project')
 H1_MARK_CHECKED_SQL = text(
@@ -100,6 +109,29 @@ H3_UPSERT_SQL = text(
     'SELECT CAST(:project AS uuid), CAST(:job AS uuid), u.kind, u.photo_key, u.path, CAST(u.detail AS jsonb) '
     'FROM unnest(CAST(:kinds AS text[]), CAST(:photo_keys AS bigint[]), CAST(:paths AS text[]), '
     'CAST(:details AS text[])) AS u(kind, photo_key, path, detail) '
+    "ON CONFLICT (project_id, kind, (coalesce(photo_key, 0)), (coalesce(path, ''))) DO UPDATE SET "
+    'job_id = EXCLUDED.job_id, detail = EXCLUDED.detail, '
+    'found_at = CASE WHEN f.resolved_at IS NULL THEN f.found_at ELSE now() END, '
+    'dismissed_at = CASE WHEN f.resolved_at IS NULL THEN f.dismissed_at END, '
+    'resolved_at = NULL'
+)
+# The photos are locked inside the WITH query (a locking clause does not reach a WITH query from outside,
+# https://www.postgresql.org/docs/18/sql-select.html, "The Locking Clause"): a refresh that is changing a photo
+# is waited for, and one that committed after this statement's snapshot makes the row fail the hash test again
+# (READ COMMITTED re-checks a locked row), so the finding of the old bytes is never written over the refresh.
+# A photo stored without a hash (NULL) is compared with ``IS NOT DISTINCT FROM``; the rows are locked in key order,
+# the order a refresh locks them in.
+H3_UPSERT_IF_CURRENT_SQL = text(
+    'WITH held AS (SELECT p.photo_key FROM photos p '
+    'JOIN unnest(CAST(:exp_keys AS bigint[]), CAST(:exp_hashes AS bytea[])) AS e(photo_key, sha) '
+    'ON e.photo_key = p.photo_key '
+    'WHERE p.project_id = :project AND p.content_sha256 IS NOT DISTINCT FROM e.sha '
+    'ORDER BY p.photo_key FOR SHARE OF p) '
+    'INSERT INTO library_health_findings AS f (project_id, job_id, kind, photo_key, path, detail) '
+    'SELECT CAST(:project AS uuid), CAST(:job AS uuid), u.kind, u.photo_key, u.path, CAST(u.detail AS jsonb) '
+    'FROM unnest(CAST(:kinds AS text[]), CAST(:photo_keys AS bigint[]), CAST(:paths AS text[]), '
+    'CAST(:details AS text[])) AS u(kind, photo_key, path, detail) '
+    'JOIN held c ON c.photo_key = u.photo_key '
     "ON CONFLICT (project_id, kind, (coalesce(photo_key, 0)), (coalesce(path, ''))) DO UPDATE SET "
     'job_id = EXCLUDED.job_id, detail = EXCLUDED.detail, '
     'found_at = CASE WHEN f.resolved_at IS NULL THEN f.found_at ELSE now() END, '
@@ -178,6 +210,20 @@ class UploadedPhoto:
     source_identifier: str | None
 
 
+def _unique(findings: Sequence[NewFinding]) -> list[NewFinding]:
+    """One finding per (kind, photo, path), the last one given."""
+    return list({(f.kind, f.photo_key or 0, f.path or ''): f for f in findings}.values())
+
+
+def _columns(rows: Sequence[NewFinding]) -> dict[str, Any]:
+    return {
+        'kinds': [f.kind for f in rows],
+        'photo_keys': [f.photo_key for f in rows],
+        'paths': [f.path for f in rows],
+        'details': [json.dumps(f.detail, sort_keys=True) for f in rows],
+    }
+
+
 async def upsert_findings(
     session: AsyncSession,
     project: uuid.UUID,
@@ -187,19 +233,38 @@ async def upsert_findings(
     """Record the findings. A finding the table already holds (same kind, photo and path) is kept, stamped with
     this job so :func:`resolve_unseen` can tell it was seen again; one a later run had marked resolved is
     opened again as new. The number of rows written."""
-    unique = {(f.kind, f.photo_key or 0, f.path or ''): f for f in findings}
-    if not unique:
+    rows = _unique(findings)
+    if not rows:
         return 0
-    rows = list(unique.values())
     result = await session.execute(
-        H3_UPSERT_SQL,
+        H3_UPSERT_SQL, {'project': project, 'job': job_id, **_columns(rows)}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def upsert_findings_if_current(
+    session: AsyncSession,
+    project: uuid.UUID,
+    job_id: uuid.UUID | None,
+    findings: Sequence[NewFinding],
+    expected: Mapping[int, bytes | None],
+) -> int:
+    """:func:`upsert_findings` for the findings of photos whose ``content_sha256`` still equals the hash in
+    ``expected`` (``{photo_key: hash the batch read}``). A finding about a photo that is not in ``expected`` (or none
+    at all) is not written, and neither is one about a photo a refresh changed since the read: the next run looks at
+    it again. One statement; the number of rows written."""
+    rows = [f for f in _unique(findings) if f.photo_key in expected]
+    if not rows:
+        return 0
+    keys = sorted({f.photo_key for f in rows if f.photo_key is not None})
+    result = await session.execute(
+        H3_UPSERT_IF_CURRENT_SQL,
         {
             'project': project,
             'job': job_id,
-            'kinds': [f.kind for f in rows],
-            'photo_keys': [f.photo_key for f in rows],
-            'paths': [f.path for f in rows],
-            'details': [json.dumps(f.detail, sort_keys=True) for f in rows],
+            'exp_keys': keys,
+            'exp_hashes': [expected[k] for k in keys],
+            **_columns(rows),
         },
     )
     return int(result.rowcount)  # type: ignore[attr-defined]
@@ -322,6 +387,22 @@ async def mark_checked(
 ) -> None:
     if photo_keys:
         await session.execute(H1_MARK_CHECKED_SQL, {'project': project, 'keys': sorted(photo_keys)})
+
+
+async def mark_checked_if_current(
+    session: AsyncSession, project: uuid.UUID, expected: Mapping[int, bytes | None]
+) -> int:
+    """:func:`mark_checked` for the photos whose ``content_sha256`` still equals the hash in ``expected``: a photo a
+    refresh changed since the batch read it keeps its never-checked place and is checked in the next run. One
+    statement; the number of photos stamped."""
+    if not expected:
+        return 0
+    keys = sorted(expected)
+    result = await session.execute(
+        H1_MARK_CHECKED_IF_CURRENT_SQL,
+        {'project': project, 'keys': keys, 'hashes': [expected[k] for k in keys]},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
 
 
 async def uploaded_page(

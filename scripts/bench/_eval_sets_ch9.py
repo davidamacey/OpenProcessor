@@ -48,6 +48,7 @@ OTHER_FOLDER_NAMES = ('b', 'trip', '2019', 'café', 'x', 'Z', 'raw')
 HEALTH_PHOTOS = 300
 UNKNOWN_FAULT = 'unknown_fault.jpg'
 DECOY_FILE = 'repeat_of_stored.jpg'
+EDITED_FILE = 'edited_in_place.jpg'
 DECOY_AGE_S = 3600  # well past the folder scan's settle delay
 NS_PER_S = 1_000_000_000
 EXIFTOOL_PARAMS = ('-overwrite_original', '-n')
@@ -306,8 +307,12 @@ def make_folders(
 def plan_health(
     rng: random.Random, names: Sequence[str], sizes: Mapping[str, int]
 ) -> dict[str, Any]:
-    """Which photo is removed, which gets a flipped byte (and where), and the planted unknown file and decoy."""
-    removed, flipped, repeated = rng.sample(sorted(names), 3)
+    """Which photo is removed, which gets a flipped byte (and where), which is edited in place, and the planted
+    unknown file and decoy.
+
+    ``sample`` takes the three older picks first, so a seed gives the same removed, flipped and repeated photo as it
+    did before the edit was added."""
+    removed, flipped, repeated, edited = rng.sample(sorted(names), 4)
     return {
         'unknown': {'file': UNKNOWN_FAULT, 'kind': 'unknown_file'},
         'removed': {'file': removed, 'kind': 'missing_original'},
@@ -317,6 +322,7 @@ def plan_health(
             'offset': rng.randrange(sizes[flipped] // 4, sizes[flipped] - 1),
         },
         'decoy': {'file': DECOY_FILE, 'of': repeated, 'kind': None},
+        'edited': {'file': edited, 'replacement': EDITED_FILE, 'kind': None},
     }
 
 
@@ -329,8 +335,9 @@ def make_health(
 ) -> dict[str, Any]:
     """A copy of ``HEALTH_PHOTOS`` photos and the plan of the faults the row applies after the ingest.
 
-    ``faults/`` holds the two files the plan adds
-    (an unknown file and a byte-for-byte repeat of a stored photo, which is not a fault).
+    ``faults/`` holds the three files the plan adds: an unknown file, a byte-for-byte repeat of a stored photo (which is
+    not a fault) and the other app's edit of one stored photo (``edit_image``), which :func:`plant_edit` saves over
+    that photo's file.
     """
     if len(photos) < HEALTH_PHOTOS:
         raise SystemExit(f'the health set needs {HEALTH_PHOTOS} photos, got {len(photos)}')
@@ -341,6 +348,12 @@ def make_health(
     plan = plan_health(rng, [p.name for p in chosen], {p.name: p.stat().st_size for p in chosen})
     tree.copy(unknown_photo, 'health', 'faults', UNKNOWN_FAULT)
     tree.copy(tree.under('health', 'photos', plan['decoy']['of']), 'health', 'faults', DECOY_FILE)
+    # imported here: the edited set's module imports this one
+    from scripts.bench._eval_sets_edited import edit_image
+
+    replacement = tree.under('health', 'faults', EDITED_FILE)
+    edit_image(tree.under('health', 'photos', plan['edited']['file']), replacement, seed)
+    plan['edited']['sha256_after'] = sha256_of(replacement)
     plan['flipped']['sha256_after'] = hashlib.sha256(
         flip_byte(
             tree.under('health', 'photos', plan['flipped']['file']).read_bytes(),
@@ -374,12 +387,22 @@ def plant_decoy(set_dir: Path, plan: Mapping[str, Any]) -> None:
     os.utime(target, ns=(settled, settled))
 
 
+def plant_edit(set_dir: Path, plan: Mapping[str, Any]) -> None:
+    """Save the edited picture over the stored photo's file, as an editor does: new bytes at the same path and a
+    modified time of now, later than the photo's first ingest. The row ingests that path once more and expects the
+    same photo back, refreshed, and no second photo."""
+    item = plan['edited']
+    (set_dir / 'photos' / item['file']).write_bytes(
+        (set_dir / 'faults' / item['replacement']).read_bytes()
+    )
+
+
 def apply_faults(set_dir: Path, plan: Mapping[str, Any]) -> None:
     """Plant the three faults of ``plan`` in ``<set_dir>/photos`` (the folder the library's source reads).
 
-    The flipped byte keeps the file's modified time: real bit rot does not touch it, and the folder source's
-    file version is ``mtime_ns:size``, so a rewrite with a new time would be read as an edit and ingested as a
-    second photo at the same path."""
+    The flipped byte keeps the file's modified time: real bit rot does not touch it, and a rewrite with a new
+    time is an edit (:func:`plant_edit`), which the library keeps as the same photo; a byte flip with the old
+    time is refused and stays a finding."""
     photos, faults = set_dir / 'photos', set_dir / 'faults'
     (photos / plan['removed']['file']).unlink()
     target = photos / plan['flipped']['file']

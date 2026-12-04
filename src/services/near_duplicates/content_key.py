@@ -23,6 +23,7 @@ IMOHASH_COLLISIONS = Counter(
 
 
 def content_image_id(key: str) -> str:
-    """``sha256(key)[:32]``: the image id every ingest path derives. It names the content, not the
-    path, so a second ``create`` under the same id is a duplicate when copies race (#358)."""
+    """``sha256(key)[:32]``: the image id every ingest path derives. It names the content at first ingest, not the
+    path, so a second ``create`` under the same id is a duplicate when copies race (#358). The id stays the photo's
+    when a folder file is edited in place; the content is ``content_sha256``."""
     return hashlib.sha256(key.encode()).hexdigest()[:32]

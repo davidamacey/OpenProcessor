@@ -526,7 +526,9 @@ score and a margin from the calibration (`cluster_calibrations`) of that partiti
 
 Exact and near duplicates are two levels of one service. **Exact**: ingest keys an image on its
 sampled `imohash` and confirms by SHA-256 only when a hash is already stored (`image_contents`),
-so the same bytes are one image. **Near**: a run (`near_dup_runs`, mode `full` or `incremental`,
+so the same bytes are one image. `image_id` is derived from the content at first ingest and stays the photo's id when
+a folder file is edited in place (the content is `content_sha256`): the photo at that file's key is refreshed, with its
+albums, favourite and names kept and everything derived from the pixels computed again. **Near**: a run (`near_dup_runs`, mode `full` or `incremental`,
 level `image` or `item` per project, including `core`) finds candidate edges
 between vectors by k-NN above a cosine cut, groups them (connected components over the edges,
 human decisions applied first, a group over the size guard split by complete linkage), picks the

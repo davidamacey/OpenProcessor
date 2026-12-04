@@ -749,6 +749,33 @@ watcher, a cron schedule or an S3 event webhook. Covers the allow-list
 `/curation/projects/{project}/ingest/sources`, resume and troubleshooting:
 [Ingest from S3 and watched sources](../docs-site/docs/guides/ingest-sources.mdx).
 
+#### A file edited in place
+
+A watched-folder file is known by its path. When you save over one (a crop, an exposure change) the library keeps
+**one** photo for it: the photo keeps its `image_id`, albums, favourite, titles and the names of its people, and
+everything derived from the pixels (thumbnails, previews, embeddings, faces, colours, text, place, near-copy
+stacks) is computed again from the new bytes. Machine faces the engine finds in the same place (overlap of at least
+0.5) are the same faces and keep their person; machine faces with no counterpart are replaced; faces you drew or
+imported stay as they are and, when a crop or rotation moved the pixels under them, the run counts them in
+`human_geometry_kept` and never moves them. The ingest answer for such a file has `refreshed: true`.
+
+A change counts as an edit only with evidence: the file's version (`<mtime_ns>:<size>`) differs from the one the photo
+was made from, or, for a photo that has no stored version, the file's time is later than the photo's first ingest.
+The same bytes with a new time change nothing but the stored version. New bytes with the old time, which is how bit
+rot looks, are refused as `content_changed_in_place` and stay a health finding; so is a video. Two present photos at one
+path (made before this rule) are refused as `path_held_twice` until the repair has left one; bytes that another
+photo already holds are a conflict: nothing is merged or deleted and the health finding names the other photo. A
+file another run changed at the same moment fails as `changed_meanwhile` and is tried again.
+
+The residual: **an edit that keeps both the modification time and the size is not detected**, because that is what
+the library compares (Immich compares the time alone and has the same limit).
+
+`python -m scripts.curation.repair_same_path_photos --project SLUG` lists the photos that share one watched file;
+with `--apply` it keeps the oldest of each, removes the newer ones (rows and generated files, never your file) and
+sends the file through ingest so the kept photo is refreshed. A group with a combine copy is left alone, and a group
+whose newer photos hold your decisions is refused unless `--include-claimed` (their decisions are removed with them).
+It is the job `library_path_repair`, one at a time and never beside a source run.
+
 ## Dataset import
 
 Bring a labeled YOLO, COCO, Pascal VOC, Open Images, CVAT, Label Studio, KITTI,
@@ -2220,7 +2247,10 @@ folder, never one per file). Each finding carries its `kind_label` (the section 
 when there is one, and a `state`: `open`, `dismissed` (a person hid it) or `resolved` (a later run saw it fixed). Open
 findings are the default; `closed=true` lists every finding, newest first by `cursor`. The report also carries the last run's
 time, whether it stopped at its time limit and the share of the library checked in the last 30 days. A request reads stored
-findings and never scans or hashes.
+findings and never scans or hashes. A file still being copied in (modified within the folder scan's settle window, 5
+seconds) is worded as waiting to be imported until the next pass queues it. A `checksum_mismatch` whose bytes another
+photo holds names that photo; the nightly job writes a finding or a check stamp only for a photo whose content is still
+the one it read, so a refresh that commits meanwhile is never undone by a stale finding.
 
 The check only reports: it never repairs, moves or deletes a file. The unknown, missing-in-folder and unmounted findings come
 from the source scan, which already holds the listing; the job `library_health` adds the kept originals the store lost, the

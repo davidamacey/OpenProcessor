@@ -2,7 +2,8 @@
 
 Four things are reported (``library_health_findings``, the kinds of :mod:`src.domain.health_words`):
 
-* ``unknown_file``: a file in a watched folder that no photo and no ingest record holds;
+* ``unknown_file``: a file in a watched folder that no photo and no ingest record holds (one still being copied in,
+  modified within the folder scan's settle window, is worded as waiting to be imported);
 * ``missing_original`` and ``root_unmounted``: an original the record names that is gone, or a whole folder that
   is not connected (one finding for the folder, never one per file);
 * ``checksum_mismatch``: an original whose bytes no longer match the SHA-256 it was stored with;
@@ -42,7 +43,12 @@ from src.config.storage import storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_health as repo
 from src.db.repos.library_report import newest_result
-from src.db.repos.photos import keys_still_held, photo_keys_by_image_id
+from src.db.repos.photos import (
+    keys_still_held,
+    photo_keys_by_image_id,
+    photo_names,
+    photos_by_sha256,
+)
 from src.db.repos.projects import get_by_id
 from src.db.session import project_tx
 from src.domain import health_words
@@ -51,6 +57,7 @@ from src.domain.storage_keys import STORE_ROOT, make_key
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import HealthFinding, HealthReport
+from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
@@ -121,15 +128,16 @@ def _abs_path(root: RootReading, key: str) -> str:
     return str(root.path / key[len(root.prefix) :])
 
 
-def _stat_versions(paths: Sequence[str]) -> dict[str, str]:
-    """``<path>\\x1f<mtime_ns>:<size>`` of each file that can be read now (blocking); a file that cannot is left out."""
-    found: dict[str, str] = {}
+def _stat_versions(paths: Sequence[str]) -> dict[str, tuple[str, float]]:
+    """``(<path>\\x1f<mtime_ns>:<size>, mtime)`` of each file that can be read now (blocking); a file that cannot is
+    left out."""
+    found: dict[str, tuple[str, float]] = {}
     for path in paths:
         try:
             st = Path(path).stat()
         except OSError:
             continue
-        found[path] = f'{path}{VERSION_SEP}{st.st_mtime_ns}:{st.st_size}'
+        found[path] = (f'{path}{VERSION_SEP}{st.st_mtime_ns}:{st.st_size}', st.st_mtime)
     return found
 
 
@@ -137,12 +145,25 @@ def _in_quarantine(key: str) -> bool:
     return f'/{QUARANTINE_DIR}/' in f'/{key}'
 
 
-async def _unknown_files(ctx: JobContext, project: uuid.UUID, root: RootReading) -> list[str]:
+@dataclass(frozen=True)
+class UnknownFile:
+    """A file no photo and no ingest record holds; ``settling``: it was modified within the folder scan's settle
+    window, so the scan leaves it for the next pass and it is about to be imported, not unknown."""
+
+    key: str
+    settling: bool
+
+
+async def _unknown_files(
+    ctx: JobContext, project: uuid.UUID, root: RootReading
+) -> list[UnknownFile]:
     """The listed files of ``root`` that no photo holds (after the scan's repoints) and the ingest source has no
     record of: a file that repeats a stored photo, one ingest failed or skipped, or one waiting in the queue
-    has a record and is not unknown; neither is anything in the quarantine folder."""
+    has a record and is not unknown; neither is anything in the quarantine folder. A file still being copied in
+    (modified less than :data:`folder_scan.SETTLE_S` seconds ago, the scan's own test) is ``settling``."""
     candidates = sorted(k for k in root.unknown if not _in_quarantine(k))
-    out: list[str] = []
+    out: list[UnknownFile] = []
+    now = time.time()
     for start in range(0, len(candidates), BATCH):
         chunk = candidates[start : start + BATCH]
         async with ctx.session() as session:
@@ -150,13 +171,26 @@ async def _unknown_files(ctx: JobContext, project: uuid.UUID, root: RootReading)
         chunk = [k for k in chunk if k not in held]
         versions = await asyncio.to_thread(_stat_versions, [_abs_path(root, k) for k in chunk])
         async with ctx.session() as session:
-            known = await repo.ingest_known(session, root.source_id, list(versions.values()))
-        out += [k for k in chunk if (v := versions.get(_abs_path(root, k))) and v not in known]
+            known = await repo.ingest_known(
+                session, root.source_id, [v for v, _ in versions.values()]
+            )
+        out.extend(
+            UnknownFile(k, found[1] > now - SETTLE_S)
+            for k in chunk
+            if (found := versions.get(_abs_path(root, k))) and found[0] not in known
+        )
     return out
 
 
 def _name_of(key: str) -> dict[str, Any]:
     return {health_words.DETAIL_NAME: health_words.file_name(key)}
+
+
+def _unknown_finding(file: UnknownFile) -> repo.NewFinding:
+    detail = _name_of(file.key)
+    if file.settling:
+        detail[health_words.DETAIL_WAITING] = True
+    return repo.NewFinding('unknown_file', file.key, None, detail)
 
 
 async def _upsert_all(
@@ -187,7 +221,7 @@ async def record_scan_findings(
         await _upsert_all(
             ctx,
             project,
-            [repo.NewFinding('unknown_file', k, None, _name_of(k)) for k in unknown]
+            [_unknown_finding(f) for f in unknown]
             + [
                 repo.NewFinding(
                     'missing_original',
@@ -334,6 +368,39 @@ async def _unmounted_prefixes(ctx: JobContext, project: uuid.UUID) -> list[str]:
     return [p for p in prefixes if p is not None]
 
 
+async def _changed_findings(
+    ctx: JobContext, project: uuid.UUID, changed: Sequence[tuple[repo.CheckPhoto, str]]
+) -> list[repo.NewFinding]:
+    """A ``checksum_mismatch`` finding for each photo whose file now hashes to ``found``. When another photo of the
+    library holds exactly those bytes the file was overwritten with that photo's picture (a conflict: nothing is
+    merged or trashed, a person decides), and the finding names that photo."""
+    if not changed:
+        return []
+    found_hash = {photo.photo_key: bytes.fromhex(found) for photo, found in changed}
+    async with ctx.session() as session:
+        holders = await photos_by_sha256(session, project, found_hash.values())
+        elsewhere = {
+            key: holders[sha][0]
+            for key, sha in found_hash.items()
+            if sha in holders and holders[sha][0] != key
+        }
+        names = await photo_names(session, project, elsewhere.values())
+    out: list[repo.NewFinding] = []
+    for photo, found in changed:
+        detail: dict[str, Any] = {
+            health_words.DETAIL_NAME: health_words.file_name(
+                photo.source_identifier or photo.storage_key
+            ),
+            health_words.DETAIL_EXPECTED: health_words.short_hash(photo.content_sha256),
+            health_words.DETAIL_FOUND: health_words.short_hash(found),
+        }
+        if (other := elsewhere.get(photo.photo_key)) is not None and other in names:
+            identifier, storage_key = names[other]
+            detail[health_words.DETAIL_SAME_AS] = health_words.file_name(identifier or storage_key)
+        out.append(repo.NewFinding('checksum_mismatch', photo.storage_key, photo.photo_key, detail))
+    return out
+
+
 async def _check_content(
     ctx: JobContext,
     client: PhotoPathClient,
@@ -362,8 +429,9 @@ async def _check_content(
             return
         answers = await client.fingerprint([p.storage_key for p in batch])
         findings: list[repo.NewFinding] = []
+        changed: list[tuple[repo.CheckPhoto, str]] = []
         sound: list[int] = []
-        done: list[int] = []
+        done: dict[int, bytes | None] = {}
         for photo, answer in zip(batch, answers, strict=True):
             if isinstance(answer, PhotoPathError):
                 if answer.kind != NOT_FOUND:
@@ -375,26 +443,19 @@ async def _check_content(
                 )
                 tally.missing += 1
             elif photo.content_sha256 is not None and answer.sha256 != photo.content_sha256.hex():
-                detail = {
-                    health_words.DETAIL_NAME: health_words.file_name(
-                        photo.source_identifier or photo.storage_key
-                    ),
-                    health_words.DETAIL_EXPECTED: health_words.short_hash(photo.content_sha256),
-                    health_words.DETAIL_FOUND: health_words.short_hash(answer.sha256),
-                }
-                findings.append(
-                    repo.NewFinding('checksum_mismatch', photo.storage_key, photo.photo_key, detail)
-                )
+                changed.append((photo, answer.sha256))
                 tally.changed += 1
             else:
                 sound.append(photo.photo_key)
-            done.append(photo.photo_key)
-        await _upsert_all(ctx, project, findings)
+            done[photo.photo_key] = photo.content_sha256
+        findings += await _changed_findings(ctx, project, changed)
+        async with ctx.session() as session:
+            await repo.upsert_findings_if_current(session, project, ctx.job_id, findings, done)
         async with ctx.session() as session:
             await repo.resolve_for_photos(
                 session, project, ['missing_original', 'checksum_mismatch'], sound
             )
-            await repo.mark_checked(session, project, done)
+            await repo.mark_checked_if_current(session, project, done)
         tally.checked += len(done)
         await ctx.progress(tally.checked, want, 'checksums', {'checked': tally.checked})
 

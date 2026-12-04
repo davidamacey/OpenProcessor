@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -24,6 +26,7 @@ from src.db.repos import library_health as repo
 from src.domain import health_words
 from src.domain.content_ref import ContentRef
 from src.schemas.curation.library_running import HealthFinding
+from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.library import health_report as hr
 
 
@@ -118,6 +121,9 @@ class Recorder:
         self.paths: list[tuple[str, list[str]]] = []
         self.known: set[str] = set()
         self.held: set[str] = set()
+        self.expected: list[dict[int, bytes | None]] = []
+        self.by_sha: dict[bytes, tuple[int, str]] = {}
+        self.names: dict[int, tuple[str | None, str]] = {}
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         async def count(*_: Any) -> int:
@@ -135,12 +141,24 @@ class Recorder:
             ]
             return rest[:limit]
 
-        async def mark(_s: Any, _p: Any, keys: Any) -> None:
-            self.checked += list(keys)
-
         async def upsert(_s: Any, _p: Any, _job: Any, findings: Any) -> int:
             self.upserts += list(findings)
             return len(findings)
+
+        async def upsert_current(_s: Any, _p: Any, _job: Any, findings: Any, expected: Any) -> int:
+            self.expected.append(dict(expected))
+            self.upserts += [f for f in findings if f.photo_key in expected]
+            return len(findings)
+
+        async def mark_current(_s: Any, _p: Any, expected: Any) -> int:
+            self.checked += list(expected)
+            return len(expected)
+
+        async def sha_holders(_s: Any, _p: Any, shas: Any) -> dict[bytes, tuple[int, str]]:
+            return {s: self.by_sha[s] for s in shas if s in self.by_sha}
+
+        async def photo_names(_s: Any, _p: Any, keys: Any) -> dict[int, tuple[str | None, str]]:
+            return {k: self.names[k] for k in keys if k in self.names}
 
         async def resolve_for(_s: Any, _p: Any, kinds: Any, keys: Any) -> int:
             self.resolved_for.append((tuple(kinds), list(keys)))
@@ -172,13 +190,16 @@ class Recorder:
             return {}
 
         for name, fn in {
-            'photo_count': count, 'next_to_check': next_to_check, 'mark_checked': mark,
-            'upsert_findings': upsert, 'resolve_for_photos': resolve_for, 'resolve_unseen': unseen,
+            'photo_count': count, 'next_to_check': next_to_check,
+            'upsert_findings': upsert, 'upsert_findings_if_current': upsert_current,
+            'mark_checked_if_current': mark_current, 'resolve_for_photos': resolve_for, 'resolve_unseen': unseen,
             'resolve_paths': resolve_paths, 'uploaded_page': uploaded_page, 'checked_since': since,
             'ingest_known': ingest_known,
         }.items():  # fmt: skip
             monkeypatch.setattr(repo, name, fn)
         monkeypatch.setattr(hr, 'keys_still_held', still_held)
+        monkeypatch.setattr(hr, 'photos_by_sha256', sha_holders)
+        monkeypatch.setattr(hr, 'photo_names', photo_names)
         monkeypatch.setattr(hr, 'photo_keys_by_image_id', no_orphans)
 
 
@@ -268,12 +289,68 @@ async def test_a_flipped_byte_a_missing_file_and_a_sound_file_are_told_apart(
 
     kinds = {f.photo_key: f.kind for f in rec.upserts}
     assert kinds == {1: 'checksum_mismatch', 3: 'missing_original'}
-    assert rec.upserts[0].detail['expected'] == hashlib.sha256(b'one').hexdigest()[:12]
+    changed = next(f for f in rec.upserts if f.kind == 'checksum_mismatch')
+    assert changed.detail['expected'] == hashlib.sha256(b'one').hexdigest()[:12]
     assert rec.resolved_for == [(('missing_original', 'checksum_mismatch'), [2])]
     assert sorted(rec.checked) == [1, 2, 3]
     assert result.result['checked'] == 3
     assert (result.result['changed'], result.result['missing']) == (1, 1)
     assert result.result['stopped_at_limit'] is False
+
+
+@pytest.mark.asyncio
+async def test_the_findings_and_the_check_stamp_are_conditional_on_the_hash_the_batch_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refresh that commits between the read and the write must not be undone by a stale finding: the batch
+    hands the conditional statements the hash each photo had when it was read, a photo with none included."""
+    rec = Recorder([_photo(1, b'one'), _photo(2, None)])
+    rec.install(monkeypatch)
+
+    await _run(Front({'source/photos/1.jpg': b'ONE', 'source/photos/2.jpg': b'two'}), Store())
+
+    assert rec.expected == [{1: hashlib.sha256(b'one').digest(), 2: None}]
+    assert [f.photo_key for f in rec.upserts] == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_now_holds_another_photos_bytes_names_that_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A conflict (plan section 7): nothing is merged or trashed, the finding says which photo has the picture."""
+    rec = Recorder([_photo(1, b'one'), _photo(2, b'two')])
+    other = hashlib.sha256(b'two').digest()
+    rec.by_sha = {other: (2, 'b' * 32)}
+    rec.names = {2: ('IMG_2.JPG', 'source/photos/2.jpg')}
+    rec.install(monkeypatch)
+
+    await _run(Front({'source/photos/1.jpg': b'two', 'source/photos/2.jpg': b'two'}), Store())
+
+    (finding,) = rec.upserts
+    assert (finding.kind, finding.photo_key) == ('checksum_mismatch', 1)
+    assert finding.detail[health_words.DETAIL_SAME_AS] == 'IMG_2.JPG'
+    sentence = health_words.sentence_of(finding.kind, finding.path, finding.detail)
+    assert 'IMG_2.JPG' in sentence
+    assert 'Nothing was merged or deleted' in sentence
+
+
+@pytest.mark.asyncio
+async def test_bytes_no_other_photo_holds_are_an_ordinary_changed_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder([_photo(1, b'one')])
+    rec.by_sha = {
+        hashlib.sha256(b'one').digest(): (1, 'a' * 32)
+    }  # its own old bytes: not "elsewhere"
+    rec.install(monkeypatch)
+
+    await _run(Front({'source/photos/1.jpg': b'ONE'}), Store())
+
+    (finding,) = rec.upserts
+    assert health_words.DETAIL_SAME_AS not in finding.detail
+    assert health_words.sentence_of(finding.kind, finding.path, finding.detail).endswith(
+        'changed since it was added.'
+    )
 
 
 @pytest.mark.asyncio
@@ -461,6 +538,37 @@ async def test_unknown_files_leave_out_what_a_photo_or_the_ingest_or_the_quarant
     assert ('unknown_file', 'source/photos/') in rec.unseen
     assert ('missing_original', 'source/photos/') in rec.unseen
     assert ('root_unmounted', ['photos']) in rec.paths
+
+
+@pytest.mark.asyncio
+async def test_a_file_still_being_copied_in_is_waiting_to_be_imported_not_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder scan leaves a file modified in the last ``SETTLE_S`` seconds for its next pass, so until then
+    no ingest record holds it. The report uses the scan's own window and words it as waiting, never as stray."""
+    rec = Recorder([])
+    rec.install(monkeypatch)
+    fresh, settled = tmp_path / 'copying.jpg', tmp_path / 'settled.jpg'
+    for path in (fresh, settled):
+        path.write_bytes(b'x')
+    old = time.time() - SETTLE_S - 60
+    os.utime(settled, (old, old))
+
+    await hr.record_scan_findings(
+        Ctx(),  # type: ignore[arg-type]
+        PROJECT,
+        [_root(tmp_path, ['copying.jpg', 'settled.jpg'])],
+        [],
+    )
+
+    by_name = {f.detail['name']: f for f in rec.upserts}
+    assert by_name['copying.jpg'].detail[health_words.DETAIL_WAITING] is True
+    assert health_words.DETAIL_WAITING not in by_name['settled.jpg'].detail
+    waiting = health_words.sentence_of('unknown_file', None, by_name['copying.jpg'].detail)
+    assert 'waiting to be imported' in waiting
+    assert 'not in your library' in health_words.sentence_of(
+        'unknown_file', None, by_name['settled.jpg'].detail
+    )
 
 
 @pytest.mark.asyncio

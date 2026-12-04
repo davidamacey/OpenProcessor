@@ -66,6 +66,7 @@ TASK_MODULES = (
     'src.tasks.library_zip',
     'src.tasks.library_storage_tree',
     'src.tasks.library_health',
+    'src.tasks.library_path_repair',
     'src.tasks.library_understand',
     'src.tasks.backup',
     'src.tasks.library_print_export',

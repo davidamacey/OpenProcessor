@@ -45,6 +45,7 @@ TASK_FAMILIES = (
     'share_zip',
     'library_storage_tree',
     'library_health',
+    'library_path_repair',
     'library_automation',
     'library_understand',
     'backup',

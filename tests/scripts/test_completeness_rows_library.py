@@ -405,7 +405,7 @@ def test_the_cut_is_the_lowest_value_with_no_unrelated_pair_above() -> None:
 # ------------------------------------------------------------------ health
 
 
-def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
+def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any], dict[str, Any]]:
     """A library of the health set (5 tiny photos) whose report is derived from the folder on disk."""
     folder = tmp_path / 'work' / 'health'
     photos = folder / 'photos'
@@ -416,11 +416,13 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         (photos / f'h{i}.jpg').write_bytes(bytes([i]) * 4096)
     (faults / sets.UNKNOWN_FAULT).write_bytes(b'unknown-bytes' * 300)
     (faults / sets.DECOY_FILE).write_bytes((photos / 'h4.jpg').read_bytes())
+    (faults / sets.EDITED_FILE).write_bytes(b'edited-picture' * 300)
     plan = {
         'unknown': {'file': sets.UNKNOWN_FAULT, 'kind': 'unknown_file'},
         'removed': {'file': 'h1.jpg', 'kind': 'missing_original'},
         'flipped': {'file': 'h2.jpg', 'kind': 'checksum_mismatch', 'offset': 100},
         'decoy': {'file': sets.DECOY_FILE, 'of': 'h4.jpg', 'kind': None},
+        'edited': {'file': 'h3.jpg', 'replacement': sets.EDITED_FILE, 'kind': None},
     }
     (folder / sets.MANIFEST_NAME).write_text(
         json.dumps(
@@ -453,11 +455,29 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         return {'id': 'job-1'}
 
     api = FakeApi()
-    state: dict[str, Any] = {'share': 0.05, 'revision': 1, 'sources': [], 'scanned': 0}
+    state: dict[str, Any] = {
+        'share': 0.05,
+        'revision': 1,
+        'sources': [],
+        'scanned': 0,
+        'refreshes': True,
+        'second_photos': 0,
+    }
 
     def ingest_one(b: dict[str, Any]) -> dict[str, Any]:
         assert state['sources'], 'the folder source must be registered before the ingest'
-        return {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1]}
+        name = b['path'].split('/')[-1]
+        answer = {'status': 'success', 'image_id': 'I-' + name}
+        digest = (
+            hashlib.sha256((photos / name).read_bytes()).hexdigest() if name in stored else None
+        )
+        if digest is not None and digest != stored[name]:
+            if state['refreshes']:
+                stored[name] = digest  # the product keeps the photo and takes the new content
+                answer['refreshed'] = True
+            else:
+                state['second_photos'] += 1  # the old behaviour: a second photo at the same path
+        return answer
 
     def patch(b: dict[str, Any]) -> dict[str, Any]:
         assert b['expected_revision'] == state['revision']
@@ -479,6 +499,7 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         return {'id': 'job-1'}
 
     api.on('POST', '/ingest/image', ingest_one)
+    api.on('GET', '/library', lambda _p: {'photos_total': len(stored) + state['second_photos']})
     api.on('GET', '/library/settings', lambda _p: {'revision': state['revision']})
     api.on('PATCH', '/library/settings', patch)
     api.on('GET', '/ingest/sources', lambda _p: {'items': state['sources']})
@@ -504,11 +525,11 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
             'next_cursor': None,
         },
     )
-    return api, make_run(api, tmp_path), plan
+    return api, make_run(api, tmp_path), plan, state
 
 
 def test_the_health_row_reports_each_planted_fault_once_and_not_the_repeat(tmp_path: Path) -> None:
-    _api, run, _plan = health_world(tmp_path)
+    _api, run, _plan, _state = health_world(tmp_path)
     out = rows.row_health(run, relaxed('health'))
     by = {r['bar']: r for r in out}
     assert (by['health_faults_reported_once']['k'], by['health_faults_reported_once']['n']) == (
@@ -520,8 +541,38 @@ def test_the_health_row_reports_each_planted_fault_once_and_not_the_repeat(tmp_p
     assert (by['health_faults_resolved']['k'], by['health_faults_resolved']['n']) == (3, 3)
 
 
+def test_the_health_row_scores_a_photo_edited_in_place_as_the_same_refreshed_photo(
+    tmp_path: Path,
+) -> None:
+    _api, run, plan, _state = health_world(tmp_path)
+
+    by = {r['bar']: r for r in rows.row_health(run, relaxed('health'))}
+
+    assert (by['health_edit_refreshed']['k'], by['health_edit_refreshed']['n']) == (1, 1)
+    assert by['health_edit_second_photo']['k'] == 0
+    assert by['health_edit_finding']['k'] == 0
+    assert plan['edited']['file'] == 'h3.jpg'
+
+
+def test_the_health_row_fails_when_the_edit_makes_a_second_photo_and_a_finding(
+    tmp_path: Path,
+) -> None:
+    """The product before this change: new bytes at the same path are a second photo, and the old photo's file no
+    longer matches its stored hash."""
+    _api, run, _plan, state = health_world(tmp_path)
+    state['refreshes'] = False
+
+    by = {r['bar']: r for r in rows.row_health(run, relaxed('health'))}
+
+    assert by['health_edit_refreshed']['k'] == 0
+    assert by['health_edit_refreshed']['verdict'] == 'fail'
+    assert by['health_edit_second_photo']['k'] == 1
+    assert by['health_edit_second_photo']['verdict'] == 'fail'
+    assert by['health_edit_finding']['k'] == 1
+
+
 def test_the_health_row_sets_the_share_and_watches_the_planted_folder(tmp_path: Path) -> None:
-    api, run, _plan = health_world(tmp_path)
+    api, run, _plan, _state = health_world(tmp_path)
     rows.row_health(run, relaxed('health'))
     patched = [c for c in api.calls if c[0] == 'PATCH']
     assert [c[2]['health_check_share'] for c in patched] == [1.0]
@@ -534,7 +585,7 @@ def test_the_health_row_sets_the_share_and_watches_the_planted_folder(tmp_path: 
 
 
 def test_the_health_row_fails_when_the_repeat_is_reported_unknown(tmp_path: Path) -> None:
-    api, run, _plan = health_world(tmp_path)
+    api, run, _plan, _state = health_world(tmp_path)
     at = next(i for i, r in enumerate(api._routes) if r[1].pattern.endswith('health_report'))
     report = api._routes[at][2]
     api._routes[at] = (
