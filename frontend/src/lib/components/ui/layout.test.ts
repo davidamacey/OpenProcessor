@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mountUi, snip } from '$lib/test/mountUi';
 import Card from './Card.svelte';
 import PageHeader from './PageHeader.svelte';
@@ -32,6 +32,23 @@ describe('PageHeader', () => {
     expect(el.querySelector('p')!.className).toContain('max-w-prose');
     expect(el.querySelector('p')!.className).toContain('text-pretty');
     expect(el.querySelector('button')!.textContent).toBe('Run');
+  });
+
+  it('a back link is named for where it goes and steps back in history after an in-app visit', async () => {
+    const { noteNavigation } = await import('$lib/navigation/historyBack');
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    const el = mountUi(PageHeader, {
+      title: 'Region profiles',
+      back: { label: 'Settings', href: '/p/default/settings' },
+    });
+    const link = el.querySelector<HTMLAnchorElement>('[data-testid="page-back"]')!;
+    expect(link.getAttribute('aria-label')).toBe('Back to Settings');
+    link.click();
+    expect(back).not.toHaveBeenCalled();
+    noteNavigation({ url: new URL('http://x/p/default/library') });
+    link.click();
+    expect(back).toHaveBeenCalledOnce();
+    back.mockRestore();
   });
 
   it('a back link names its destination and sits above the title', () => {

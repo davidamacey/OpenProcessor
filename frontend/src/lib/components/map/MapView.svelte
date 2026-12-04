@@ -18,6 +18,7 @@
   // not emit it; handing Vite the file makes the build copy it and gives its served URL.
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import 'maplibre-gl/dist/maplibre-gl.css';
+  import type { MapPosition } from '$lib/map/viewUrl';
   import { viewQuery } from '$lib/map/viewport';
   import type { AreaTools, LngLat } from '$lib/map/areaTools.svelte';
   import type { GeoBox, MapCellCollection, MapMeta, MapViewQuery } from '$lib/types_map';
@@ -31,13 +32,27 @@
     oncell: (cell: { tile: string; count: number; bounds: GeoBox }) => void;
     /** A single-photo pin was clicked. */
     onpin?: (imageId: string) => void;
+    /** Where the map opens, when the address names a place; else it fits the located photos. */
+    initial?: MapPosition | null;
+    /** The map stopped moving: its centre and zoom, for the address. */
+    onmoved?: (position: MapPosition) => void;
     /** The focused cell's tile, drawn with a highlight ring. */
     selectedTile?: string | null;
     /** Shift+drag draws a rectangle and the lasso button a polygon; both end in the filter. */
     area?: AreaTools;
   }
 
-  let { meta, cells, onview, oncell, onpin, selectedTile = null, area }: Props = $props();
+  let {
+    meta,
+    cells,
+    onview,
+    oncell,
+    onpin,
+    initial = null,
+    onmoved,
+    selectedTile = null,
+    area,
+  }: Props = $props();
 
   /** What a GeoJSON source takes; the served cells are already a FeatureCollection. */
   type GeoData = Parameters<GeoJSONSource['setData']>[0];
@@ -73,6 +88,8 @@
 
   function emitView(): void {
     if (!map) return;
+    const c = map.getCenter();
+    onmoved?.({ center: [c.lng, c.lat], zoom: map.getZoom() });
     const b = map.getBounds();
     onview(
       viewQuery(
@@ -156,7 +173,7 @@
 
   onMount(() => {
     setWorkerUrl(workerUrl);
-    const bounds = meta.bounds;
+    const bounds = initial ? undefined : meta.bounds;
     try {
       map = new MapLibreMap({
         container,
@@ -179,8 +196,8 @@
             ]
           : undefined,
         fitBoundsOptions: { padding: 48, maxZoom: Math.max(1, meta.max_zoom - 2) },
-        center: bounds ? undefined : [0, 20],
-        zoom: bounds ? undefined : 1,
+        center: initial?.center ?? (bounds ? undefined : [0, 20]),
+        zoom: initial?.zoom ?? (bounds ? undefined : 1),
         maxZoom: meta.max_zoom + 3,
       });
     } catch (err) {

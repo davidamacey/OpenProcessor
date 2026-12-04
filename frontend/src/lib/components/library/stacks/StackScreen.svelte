@@ -23,6 +23,7 @@
   import { plural } from '$lib/format/plural';
   import { runAct } from '$lib/library/libraryActs';
   import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
+  import { backClick } from '$lib/navigation/historyBack';
 
   let { groupId }: { groupId: string } = $props();
 
@@ -125,6 +126,7 @@
     <a
       class="btn-sm"
       href={resolve(libraryHref('/library/stacks') as '/')}
+      onclick={backClick}
       data-testid="back-to-stacks"
     >
       All stacks

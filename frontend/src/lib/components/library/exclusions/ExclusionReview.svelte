@@ -23,6 +23,7 @@
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import { formatTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { backClick } from '$lib/navigation/historyBack';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
 
@@ -91,6 +92,7 @@
       <a
         class="btn btn-ghost touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
+        onclick={backClick}
         data-testid="review-back"
       >
         Back to the rule

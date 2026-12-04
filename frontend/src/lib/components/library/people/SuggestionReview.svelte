@@ -36,6 +36,7 @@
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { backClick } from '$lib/navigation/historyBack';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
 
@@ -163,6 +164,7 @@
       <a
         class="btn touch:min-h-11"
         href={resolve(libraryHref(backPath) as '/')}
+        onclick={backClick}
         data-testid="review-back"
       >
         <Icon name="arrow-left" size={16} />Back to {who}
