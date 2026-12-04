@@ -4,6 +4,10 @@ against the target's, and the report keys of all three."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from src.services.detection.geometry import crop_id as derived_crop_id
+from src.services.near_duplicates.content_key import content_image_id
 from src.services.projects.combine.dedup import MergeDecision
 from src.services.projects.combine.page_plan import (
     Action,
@@ -12,9 +16,14 @@ from src.services.projects.combine.page_plan import (
     merge_plan,
     probe_of,
     split_page,
+    taken_content_id,
 )
 
 from .source_fakes import crop, item, mapping, photo
+
+
+def replace_crop(source_item, crop_id):
+    return replace(source_item, keys=replace(source_item.keys, crop_id=crop_id))
 
 
 def _split(photos, **kw):
@@ -35,11 +44,49 @@ def test_a_photo_whose_bytes_the_target_holds_is_a_duplicate_of_that_photo() -> 
     assert [p.photo_key for p in plan.new] == [2]
 
 
+def test_a_photo_whose_id_names_other_bytes_gets_the_sha256_id_and_is_new() -> None:
+    one = photo(1, item(1, cls='car'))
+    plan = _split([one, photo(2)], taken_ids={one.image_id})
+    assert plan.failed == ()
+    renamed, other = plan.new
+    assert renamed.image_id == content_image_id(one.content_sha256.hex())
+    assert renamed.image_id != one.image_id
+    assert renamed.photo_key == 1
+    assert other.image_id == photo(2).image_id
+    assert plan.origins == {renamed.image_id: one.image_id}
+
+
+def test_a_taken_id_photo_has_every_crop_id_derived_again_from_the_new_id() -> None:
+    bbox = (0.1, 0.1, 0.5, 0.5)
+    one = photo(1, item(1, cls='car', bbox=bbox), item(2, cls='car', bbox=(0.2, 0.2, 0.6, 0.6)))
+    on_box = replace_crop(one.items[0], derived_crop_id(one.image_id, bbox))
+    one = replace(one, items=(on_box, one.items[1]))
+    plan = _split([one], taken_ids={one.image_id})
+    (renamed,) = plan.new
+    first, second = renamed.items
+    assert first.keys.crop_id == derived_crop_id(renamed.image_id, bbox)
+    assert second.keys.crop_id not in {crop(2), one.items[1].keys.crop_id}
+    assert len({first.keys.crop_id, second.keys.crop_id}) == 2
+    again = _split([one], taken_ids={one.image_id}).new[0]
+    assert [i.keys.crop_id for i in again.items] == [i.keys.crop_id for i in renamed.items]
+    assert first.keys.item_key == 1  # only the crop id changes
+
+
 def test_a_photo_whose_id_names_other_bytes_fails_and_is_not_copied() -> None:
     one = photo(1)
-    plan = _split([one, photo(2)], taken_ids={one.image_id})
+    both = {one.image_id, taken_content_id(one)}
+    plan = _split([one, photo(2)], taken_ids=both)
     assert [p.photo_key for p in plan.failed] == [1]
     assert [p.photo_key for p in plan.new] == [2]
+    assert plan.origins == {}
+
+
+def test_a_replayed_taken_id_photo_is_found_by_its_source_id() -> None:
+    one = photo(1)
+    held = {one.content_sha256: (70, taken_content_id(one))}
+    plan = _split([one], held=held, combined={(70, 'b', one.image_id)}, taken_ids={one.image_id})
+    assert [m.target_key for m in plan.replayed] == [70]
+    assert plan.new == ()
 
 
 def test_a_photo_this_source_already_wrote_is_replayed_not_merged_again() -> None:
@@ -151,7 +198,11 @@ def test_the_report_keys_of_a_page() -> None:
     }
     page = [new, dup, bad, replayed_copy, replayed_dup]
     plan = _split(
-        page, held=held, combined=combined, taken_ids={bad.image_id}, earlier_sources={'a'}
+        page,
+        held=held,
+        combined=combined,
+        taken_ids={bad.image_id, taken_content_id(bad)},
+        earlier_sources={'a'},
     )
     actions = item_actions(page, mapping('b', car='car', bus=None, wheel='@wheel'), 'b')
     merges = {

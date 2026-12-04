@@ -11,9 +11,12 @@ checkpoint is counted by the same functions).
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
+from src.services.detection.geometry import crop_id as derived_crop_id
+from src.services.near_duplicates.content_key import content_image_id
 from src.services.projects.combine.dedup import MergeDecision, Probe, decide_merges, trust_rank
 
 
@@ -54,7 +57,33 @@ class PagePlan:
     replayed: tuple[Matched, ...]
     """Photos this source already wrote on a page whose checkpoint was lost: nothing is written."""
     failed: tuple[SourcePhoto, ...]
-    """Photos whose image id names other bytes in the target (an imohash collision)."""
+    """Photos whose image id and whose SHA-256 id both name other bytes in the target."""
+    origins: Mapping[str, str] = field(default_factory=dict)
+    """For a photo of ``new`` that took the SHA-256 id: its id now, to the id the source gave it."""
+
+
+def taken_content_id(photo: SourcePhoto) -> str:
+    """The id a photo takes in the target when its own ``image_id`` names other bytes there."""
+    return content_image_id(photo.content_sha256.hex())
+
+
+def _rederived_crop_id(item: SourceItem, old_id: str, new_id: str) -> str:
+    """The crop id of ``item`` under ``new_id``: ingest's id of the same box when the source's id is
+    that, else a hash of the new id and the source's crop id (detector and drawn items keep their
+    own text out of reach of the id)."""
+    crop = item.keys.crop_id
+    if is_box(item.state.bbox) and crop == derived_crop_id(old_id, item.state.bbox):
+        return derived_crop_id(new_id, item.state.bbox)
+    return sha256(f'{new_id}|{crop}'.encode()).hexdigest()[:32]
+
+
+def _with_content_id(photo: SourcePhoto) -> SourcePhoto:
+    new_id = taken_content_id(photo)
+    items = tuple(
+        replace(i, keys=replace(i.keys, crop_id=_rederived_crop_id(i, photo.image_id, new_id)))
+        for i in photo.items
+    )
+    return replace(photo, image_id=new_id, items=items)
 
 
 def split_page(
@@ -68,17 +97,28 @@ def split_page(
 ) -> PagePlan:
     """Sort a page's photos. ``held``: the target's photos by SHA-256 (``photos_by_sha256``);
     ``combined``: the ``(target photo key, origin slug, origin image id)`` rows of the held
-    photos (``combined_origins``); ``taken_ids``: the image ids the target holds for other bytes;
+    photos (``combined_origins``); ``taken_ids``: the image ids the target holds for other bytes (the SHA-256 ids of the photos
+    whose own id is taken too: :func:`taken_content_id`). A new photo whose id is taken gets the
+    SHA-256 id and crop ids derived from it (``origins`` keeps the source's id); it fails only
+    when that id is taken too;
     ``earlier_sources``: the slugs listed before this source (the creator of a held photo is the
     earliest source that has a row for it)."""
     new: list[SourcePhoto] = []
     duplicate: list[Matched] = []
     replayed: list[Matched] = []
     failed: list[SourcePhoto] = []
+    origins: dict[str, str] = {}
     for photo in photos:
         found = held.get(photo.content_sha256)
         if found is None:
-            (failed if photo.image_id in taken_ids else new).append(photo)
+            if photo.image_id not in taken_ids:
+                new.append(photo)
+            elif taken_content_id(photo) in taken_ids:
+                failed.append(photo)
+            else:
+                renamed = _with_content_id(photo)
+                origins[renamed.image_id] = photo.image_id
+                new.append(renamed)
             continue
         key = found[0]
         if (key, source_slug, photo.image_id) in combined:
@@ -86,7 +126,7 @@ def split_page(
             replayed.append(Matched(photo, key, copied_here=not by_earlier))
         else:
             duplicate.append(Matched(photo, key))
-    return PagePlan(tuple(new), tuple(duplicate), tuple(replayed), tuple(failed))
+    return PagePlan(tuple(new), tuple(duplicate), tuple(replayed), tuple(failed), origins)
 
 
 def is_box(value: object) -> bool:
@@ -200,4 +240,5 @@ __all__ = [
     'merge_plan',
     'probe_of',
     'split_page',
+    'taken_content_id',
 ]
