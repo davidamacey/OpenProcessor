@@ -817,6 +817,7 @@ class PrintCard(LibraryResponse):
         title='Summer in Lisbon',
         state='draft',
         page_count=24,
+        photo_count=60,
         cover_url=f'/curation/projects/holiday/images/{IMAGE_ID}/thumbnail',
         output_status='done',
         created_at='2026-12-04T09:58:00Z',
@@ -828,6 +829,7 @@ class PrintCard(LibraryResponse):
     title: str
     state: PrintState
     page_count: int = Field(ge=0)
+    photo_count: int = Field(ge=0, description='The photos the pages hold.')
     cover_url: str | None
     output_status: PrintOutputStatus | None = Field(
         description='The newest output; null before the first export. `stale` (read now, not stored) as for '

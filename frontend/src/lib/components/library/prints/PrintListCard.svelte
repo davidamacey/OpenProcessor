@@ -1,12 +1,13 @@
 <script lang="ts">
   /**
-   * One document in the list: its cover, title and a line of facts (the served kind label and the
-   * page count), as a link to its editor. A document still being laid out, one whose layout
+   * One document in the list: its cover, title and a line of facts (the served kind label, the
+   * page and photo counts and when it was made, so documents with one title tell apart), as a link to its editor. A document still being laid out, one whose layout
    * failed and the state of its newest export are marked on the cover.
    */
   import CollectionCard from '$components/library/collections/CollectionCard.svelte';
   import Badge from '$components/ui/Badge.svelte';
   import type { PrintCard } from '$contracts/ts/libraryWire';
+  import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { OUTPUT_MARKS, STATE_MARKS, kindIcon } from './printWords';
@@ -30,7 +31,10 @@
   <CollectionCard
     href={libraryHref(`/library/prints/${encodeURIComponent(print.print_id)}`)}
     title={print.title}
-    detail="{kindLabel}, {plural(print.page_count, 'page')}"
+    detail="{kindLabel}, {plural(print.page_count, 'page')}, {plural(
+      print.photo_count,
+      'photo',
+    )}, made {formatInstant(print.created_at)}"
     coverUrl={print.cover_url}
     icon={kindIcon(print.kind)}
     testid="print-link"
