@@ -10,6 +10,7 @@ were placed.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -276,7 +277,9 @@ def test_a_person_in_a_video_shows_the_face_of_their_best_track_from_that_video(
     (ana,) = answer.people
     face_id = v.w.sql('SELECT face_id FROM faces WHERE face_key = %s', best)[0][0]
     assert ana.cover_url is not None
-    assert ana.cover_url.endswith(f'/library/faces/{to_wire(face_id)}/thumbnail')
+    assert re.search(
+        rf'/library/faces/{to_wire(face_id)}/thumbnail\?c=[0-9a-f]{{12}}$', ana.cover_url
+    )
 
 
 def test_a_video_not_yet_tracked_answers_no_one_and_says_where_its_analysis_stands(

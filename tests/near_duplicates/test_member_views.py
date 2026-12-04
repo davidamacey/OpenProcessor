@@ -7,9 +7,11 @@ import uuid
 
 import pytest
 import pytest_asyncio
+from fixtures.job_rows import sql
 
 from src.db.repos import near_dup as near_dup_repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.derived_keys import cache_key
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import member_views, status as service
 from src.services.near_duplicates.build import full_build
@@ -160,8 +162,14 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
             cursor=None, limit=10,
         )  # fmt: skip
     group = page.items[0]
+    ((sha, imohash),) = sql(
+        pg,
+        'SELECT content_sha256, imohash FROM photos WHERE project_id = %s AND image_id = %s::uuid',
+        project,
+        group.representative_id,
+    )
     assert group.representative_thumbnail_url == (
-        f'{api_base}/images/{group.representative_id}/thumbnail'
+        f'{api_base}/images/{group.representative_id}/thumbnail?c={cache_key(sha, imohash)}'
     )
     gid = uuid.UUID(group.group_id)
     async with async_session_factory()() as session:

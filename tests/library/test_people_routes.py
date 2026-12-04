@@ -6,6 +6,7 @@ people facet, the person suggestions, a person's photos and the grouping routes.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -173,7 +174,9 @@ def test_faces_the_review_band_and_the_cover(world: PeopleWorld) -> None:
     with w.bound():
         card = w.run(lambda s: listing.list_people(s, w.project, PeopleQuery())).people[0]
     assert card.cover_url is not None
-    assert card.cover_url.endswith(f'/library/faces/{shown.faces[0].face_id}/thumbnail')
+    assert re.search(
+        rf'/library/faces/{shown.faces[0].face_id}/thumbnail\?c=[0-9a-f]{{12}}$', card.cover_url
+    )
 
 
 @pytest.mark.db

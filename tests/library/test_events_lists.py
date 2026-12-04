@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 import uuid
 from typing import Any
 
@@ -63,7 +64,9 @@ def test_the_list_is_newest_first_with_counts_covers_and_served_titles(w: People
     ]
     assert (page.total, page.total_capped) == (3, False)
     assert {c.photo_count for c in page.events} == {12}
-    assert all(c.cover_url and c.cover_url.endswith('/thumbnail') for c in page.events)
+    assert all(
+        c.cover_url and re.search(r'/thumbnail\?c=[0-9a-f]{12}$', c.cover_url) for c in page.events
+    )
     assert [c.title for c in page.events] == [
         'Saturday, June 27, 2026',
         'Saturday, June 20, 2026',

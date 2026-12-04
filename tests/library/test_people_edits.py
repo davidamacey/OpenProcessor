@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import re
 import uuid
 from typing import Any
 
@@ -142,7 +143,7 @@ def test_a_person_is_named_hidden_and_given_a_cover_and_every_edit_checks_the_re
         edits.edit_person(w.project, person, PersonPatch(cover_face_id=cover, expected_revision=2)),
     )
     assert covered.cover_url is not None
-    assert covered.cover_url.endswith(f'/library/faces/{cover}/thumbnail')
+    assert re.search(rf'/library/faces/{cover}/thumbnail\?c=[0-9a-f]{{12}}$', covered.cover_url)
     stranger = _face_wire(w, of_bea[0])
     refused = _refused(
         w,
