@@ -141,7 +141,7 @@ def test_the_upgrade_drops_the_old_colours_and_reads_every_photo_as_not_read(
             'SELECT pg_get_expr(indpred, indrelid) FROM pg_index '
             "WHERE indexrelid = 'public.ix_photo_signals_no_colours'::regclass",
         )
-        assert predicate == 'NOT colours_read'
+        assert predicate == '(NOT colours_read)'  # pg_get_expr parenthesises a negation
     after = catalogue(pg_own)
     for kind in CATALOGUE:
         assert sorted(set(fresh[kind]) ^ set(after[kind]), key=repr) == [], kind
