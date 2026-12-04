@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 LINE_COVER = 0.5
 SAME_LINE_OVERLAP = 0.5  # of the shorter word's height, to share a line
 SAME_LINE_GAP = 1.0  # a gap up to this many word heights still joins the line
-NEAR_WORD = 'near '  # the place line a point within 100 m adds (the point's display rule)
 IMPORT_BATCH_MAX = 500
 SOURCE_CHANGES = 10
 TAKEOUT_SET = 'takeout'
@@ -103,12 +102,13 @@ def row_regions(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 
 
 def row_places(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    """Share of the library's located photos whose place line names a point within 100 m ("near <name>")."""
+    """Share of the library's located photos whose place carries a point (a landmark within 100 m, the wire's
+    ``place.point``; the display label is not read)."""
     ids = wire.list_ids(run.api, {'has_location': True})
     near = 0
     for image_id in ids:
         place = wire.photo_detail(run.api, image_id).get('place') or {}
-        near += (place.get('label') or '').startswith(NEAR_WORD)
+        near += place.get('point') is not None
     return [score(bars, 'places_with_a_point_within_100_m', near, len(ids), project=run.project)]
 
 
