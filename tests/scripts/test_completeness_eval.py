@@ -433,7 +433,10 @@ def test_the_planted_faults_are_what_the_manifest_says(tmp_path: Path) -> None:
     plan = m['truth']['plan']
     before = tree_files(set_dir / 'photos')
     assert len(before) == sets.HEALTH_PHOTOS
+    stamp = (set_dir / 'photos' / plan['flipped']['file']).stat().st_mtime_ns
+    sets.plant_decoy(set_dir, plan)
     sets.apply_faults(set_dir, plan)
+    assert (set_dir / 'photos' / plan['flipped']['file']).stat().st_mtime_ns == stamp
     after = tree_files(set_dir / 'photos')
     removed, flipped = plan['removed']['file'], plan['flipped']['file']
     assert set(before) - set(after) == {removed}
@@ -455,8 +458,11 @@ def test_repairing_the_faults_restores_the_original_bytes(tmp_path: Path) -> Non
     plan = m['truth']['plan']
     before = tree_files(set_dir / 'photos')
     originals = {n: (set_dir / 'photos' / n).read_bytes() for n in before}
+    stamp = (set_dir / 'photos' / plan['flipped']['file']).stat().st_mtime_ns
+    sets.plant_decoy(set_dir, plan)
     sets.apply_faults(set_dir, plan)
     sets.repair_faults(set_dir, plan, originals)
+    assert (set_dir / 'photos' / plan['flipped']['file']).stat().st_mtime_ns == stamp
     after = tree_files(set_dir / 'photos')
     assert {k: v for k, v in after.items() if k != sets.DECOY_FILE} == before
 

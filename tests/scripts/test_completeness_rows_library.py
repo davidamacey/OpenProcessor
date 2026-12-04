@@ -470,12 +470,12 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         return state['sources'][0]
 
     def run_scan(_b: dict[str, Any], sid: str) -> dict[str, Any]:
-        state['scanned'] += 1
-        scan({})  # unknown and missing files are the source scan's findings
+        state['scanned'] += 1  # the folder's ingest: it records files, it makes no health finding
         return {'run_id': 'r1'}
 
     def health_job(_b: dict[str, Any]) -> dict[str, Any]:
         assert state['share'] == 1.0, 'the nightly share of 0.05 would leave photos unchecked'
+        scan({})  # the job reads the folder first: unknown and missing files are its findings
         return {'id': 'job-1'}
 
     api.on('POST', '/ingest/image', ingest_one)
@@ -529,8 +529,8 @@ def test_the_health_row_sets_the_share_and_watches_the_planted_folder(tmp_path: 
         api.paths('POST').count('/ingest/sources') == 1
     )  # one source, over the set's photos folder
     assert (
-        api.paths('POST').count('/ingest/sources/s1/run') == 3
-    )  # after the faults, again, after the repair
+        api.paths('POST').count('/ingest/sources/s1/run') == 1
+    )  # once, with the repeat in the folder; the faults are found by the health runs, not ingested
 
 
 def test_the_health_row_fails_when_the_repeat_is_reported_unknown(tmp_path: Path) -> None:
