@@ -13,9 +13,11 @@ from typing import Any
 
 import pytest
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import memory_timeline_reads as reads, music_tracks as tracks
 from src.db.repos.photo_reads import PictureRef
 from src.services.library import timelines
+from src.services.library.memories import clips
 from src.services.library.render import music
 
 
@@ -54,6 +56,8 @@ class World:
         self.rows: list[tracks.TrackRow] = []
         self.stored: reads.StoredTimeline | None = None
         self.grid_reads: list[str] = []
+        self.spans: dict[int, clips.ClipSpan] = {}
+        self.ineligible: set[int] = set()
 
 
 @pytest.fixture
@@ -74,7 +78,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         return members
 
     async def eligible(_s: Any, _p: Any, _e: Any, keys: Any, _memory: Any = None) -> set[int]:
-        return set(keys)
+        return set(keys) - state.ineligible
+
+    async def video_spans(
+        _s: Any, _p: Any, keys: Any
+    ) -> tuple[frozenset[int], dict[int, clips.ClipSpan]]:
+        spans = {k: v for k, v in state.spans.items() if k in set(keys)}
+        return frozenset(spans), spans
 
     async def subjects(*_a: Any) -> dict[str, Any]:
         return {}
@@ -110,6 +120,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(reads, 'stored_timeline', stored)
     monkeypatch.setattr(timelines, 'eligible_photo_keys', eligible)
     monkeypatch.setattr(timelines, '_subjects', subjects)
+    monkeypatch.setattr(clips, 'video_spans', video_spans)
     monkeypatch.setattr(timelines, '_memory', memory)
     monkeypatch.setattr(timelines, 'eligibility', rules)
     monkeypatch.setattr(timelines, 'project_tx', lambda *_a: contextlib.nullcontext())
@@ -219,3 +230,58 @@ def test_a_chosen_track_is_not_cut_again_for_a_render(world: World) -> None:
     assert timeline.music is not None
     assert timeline.music.track_id == str(world.rows[1].track_id)
     assert SimpleNamespace(**stored['items'][0]).start_s == timeline.items[0].start_s
+
+
+# --- a video member of the memory plays as a clip --------------------------------------------
+
+
+def test_a_video_member_with_a_span_is_served_as_a_clip_held_for_the_span(world: World) -> None:
+    world.spans = {
+        102: clips.ClipSpan(71.0, 76.0, True)
+    }  # the third photo of the memory is a video
+    served = _served()
+    clip_shots = [s for s in served.timeline.items if s.clip is not None]
+    assert len(clip_shots) == 1
+    shot = clip_shots[0]
+    assert shot.clip.image_id == shot.image_id
+    assert (shot.clip.start_s, shot.clip.end_s, shot.clip.with_sound) == (71.0, 76.0, True)
+    assert shot.duration_s == pytest.approx(5.0, abs=0.04)
+    assert shot.motion.from_ == [0.0, 0.0, 1.0, 1.0]  # a clip is not framed or moved
+
+
+def test_a_video_the_rules_no_longer_allow_is_not_served_as_a_clip(world: World) -> None:
+    world.spans = {102: clips.ClipSpan(71.0, 76.0, True)}
+    world.ineligible = {102}  # an excluded person is in it, it was locked or trashed
+    served = _served()
+    assert len(served.timeline.items) == N_PHOTOS - 1
+    assert all(s.clip is None for s in served.timeline.items)
+
+
+def test_a_timeline_that_puts_a_clip_on_another_video_than_its_shot_is_refused() -> None:
+    from src.schemas.curation.library_timeline import TimelineDocument
+
+    shot = {
+        'image_id': 'a',
+        'start_s': 0.0,
+        'duration_s': 2.0,
+        'transition': 'cut',
+        'transition_s': 0.0,
+        'motion': {'from': [0, 0, 1, 1], 'to': [0, 0, 1, 1]},
+        'chapter_title': None,
+        'caption': None,
+        'clip': {'image_id': 'b', 'start_s': 1.0, 'end_s': 3.0, 'with_sound': True},
+    }
+    document = TimelineDocument.model_validate(
+        {
+            'version': 1,
+            'preset': 'landscape_1080p',
+            'fps': 30,
+            'music': None,
+            'title_card': None,
+            'items': [shot],
+            'end_card': None,
+        }
+    )
+    with pytest.raises(RequestRejectedError) as caught:
+        asyncio.run(timelines._require_eligible(None, PROJECT, None, document, 7))  # type: ignore[arg-type]
+    assert caught.value.status_code == 422

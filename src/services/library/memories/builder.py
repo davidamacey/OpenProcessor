@@ -47,7 +47,7 @@ from src.domain.memory_titles import (
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.meanings import document
-from src.services.library.memories import periods, shots
+from src.services.library.memories import clips, periods, shots
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
 from src.services.library.memories.candidates import INPUTS_READABLE, BuildContext, Candidate
 from src.services.library.memories.captions import chapter_captions, read_meanings
@@ -290,14 +290,18 @@ async def _pool(
     e: Eligibility,
     profile: MemoriesProfileBody,
     existing: writes.StoredMemory | None,
-) -> shots.Pool:
+) -> tuple[shots.Pool, Mapping[int, clips.ClipSpan]]:
+    """The candidate's shots and the span each of its videos plays: a video with no span (no trim and no
+    highlight chosen) is no clip, so it is left out of the pool rather than shown as a poster still."""
     keys = await pool_keys_of(
         session, project, c, e, None if existing is None else existing.entity_key
     )
     if existing is not None and keys:
         gone = await shots.removed_by_person(session, existing.entity_key, keys)
         keys = [k for k in keys if k not in gone]
-    return await shots.shots_of(session, project, keys, e, profile)
+    videos, spans = await clips.video_spans(session, project, keys)
+    keys = [k for k in keys if k not in videos or k in spans]
+    return await shots.shots_of(session, project, keys, e, profile), spans
 
 
 @dataclass(frozen=True)
@@ -332,7 +336,7 @@ async def _plan(
     :data:`EMPTY` when no eligible photo is left for it, :data:`TWIN` when one of ``earlier`` (the stored
     memories of the earlier kinds) already holds its photos. :func:`finish` titles it with no session open."""
     profile = ctx.profile
-    pool = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
+    pool, spans = await _pool(session, ctx.project, c, ctx.eligibility, profile, existing)
     if not pool.shots:
         return EMPTY
     if _twin(c, pool, earlier, profile.surfacing.max_overlap):
@@ -340,12 +344,15 @@ async def _plan(
     floor = profile.minimums.person_photos
     important = frozenset(k for k, p in pool.people.items() if p.name and p.photo_count >= floor)
     n = profile.selection
-    chosen = select(
-        pool.shots,
-        total=n.photos,
-        diversity=n.diversity,
-        max_chapters=n.max_chapters,
-        important=important,
+    chosen = clips.limit_clips(
+        select(
+            pool.shots,
+            total=n.photos,
+            diversity=n.diversity,
+            max_chapters=n.max_chapters,
+            important=important,
+        ),
+        spans,
     )
     view = await _meaning_view(session, loaded, c, language)
     meanings = await read_meanings(session, ctx.project, chosen, loaded)
