@@ -19,6 +19,7 @@ from scripts.bench import (
     _accounts_wire as wire,
 )
 from scripts.bench._accounts_ctx import KEY_PATTERN, Person, environment_with, sign_in
+from scripts.bench._accounts_direct import direct
 from scripts.bench._accounts_judge import verdict
 from scripts.bench._test_password import generic_password
 
@@ -46,7 +47,13 @@ def mask(text: str) -> str:
 
 
 def _observation(method: str, path: str, reply: Any) -> dict[str, Any]:
-    return {'method': method, 'path': path, 'status': reply.status, 'error': reply.error}
+    return {
+        'method': method,
+        'path': path,
+        'status': reply.status,
+        'error': reply.error,
+        'code': reply.code,
+    }
 
 
 def collect_anonymous(
@@ -349,6 +356,34 @@ def harvest(ctx: Ctx) -> tuple[dict[str, str], list[str]]:
     return values, ids
 
 
+API_PORT_SAMPLE = 24  # operations asked of the API process; one container exec each
+
+
+def _api_port_rows(ctx: Ctx, values: Mapping[str, str]) -> list[dict[str, Any]]:
+    """An evenly spaced sample of the guarded operations the app origin does not proxy, asked inside the API
+    container (its own port, no credential), where they must be 401."""
+    not_served = sorted(
+        op for op in ctx.ops if wire.not_proxied(op[1]) and (op[0], op[1]) not in wire.PUBLIC_OPS
+    )
+    step = max(len(not_served) // API_PORT_SAMPLE, 1)
+    rows: list[dict[str, Any]] = []
+    for method, template in not_served[::step]:
+        path, _ = contract.fill_path(template, values, lambda: str(uuid.uuid4()))
+        body: dict[str, Any] | None = {} if method in contract.UNSAFE else None
+        reply, _ = direct(
+            ctx.stack,
+            ctx.options.py_service,
+            1,
+            ctx.options.py_port,
+            method,
+            path,
+            {'content-type': 'application/json'},
+            body,
+        )
+        rows.append(_observation(method, template, reply))
+    return rows
+
+
 def row_anonymous(ctx: Ctx) -> dict[str, Any]:
     """Every operation of the served contract with no credential, and the probes."""
     values, _ = harvest(ctx)
@@ -358,7 +393,10 @@ def row_anonymous(ctx: Ctx) -> dict[str, Any]:
     answers = {p: probe.send('GET', p).status for p in (*wire.PROBES, wire.METRICS)}
     probes = judge.judge_probes(answers)
     out['measured']['probes'] = probes['measured']
-    out['verdict'] = 'pass' if out['verdict'] == probes['verdict'] == 'pass' else 'fail'
+    api_port = judge.judge_api_port(_api_port_rows(ctx, values))
+    out['measured']['api_port'] = api_port['measured']
+    verdicts = {out['verdict'], probes['verdict'], api_port['verdict']}
+    out['verdict'] = 'pass' if verdicts == {'pass'} else 'fail'
     return out
 
 

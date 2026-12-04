@@ -32,8 +32,10 @@ from scripts.bench._accounts_stack import Stack, StackError
 REPO = Path(__file__).resolve().parents[2]
 
 
-def obs(method: str, path: str, status: int, error: str | None = None) -> dict[str, Any]:
-    return {'method': method, 'path': path, 'status': status, 'error': error}
+def obs(
+    method: str, path: str, status: int, error: str | None = None, code: str | None = None
+) -> dict[str, Any]:
+    return {'method': method, 'path': path, 'status': status, 'error': error, 'code': code}
 
 
 # --- the contract helpers ------------------------------------------------------------------------------------
@@ -127,14 +129,14 @@ def test_anonymous_passes_when_every_route_but_the_public_list_answers_401() -> 
     ]
     out = judge.judge_anonymous(rows, placeholders=3)
     assert out['verdict'] == 'pass'
-    assert out['measured']['not_401'] == []
+    assert out['measured']['unexpected'] == []
 
 
 def test_anonymous_fails_on_a_route_that_answers_without_a_credential() -> None:
     rows = [obs('GET', '/curation/projects', 200), obs('GET', '/curation/projects/x/stats', 404)]
     out = judge.judge_anonymous(rows, placeholders=0)
     assert out['verdict'] == 'fail'
-    assert len(out['measured']['not_401']) == 2
+    assert len(out['measured']['unexpected']) == 2
 
 
 def test_anonymous_fails_when_a_401_carries_another_code() -> None:
@@ -147,6 +149,45 @@ def test_anonymous_fails_on_a_public_route_that_errors() -> None:
     assert out['verdict'] == 'fail'
 
 
+def test_a_core_route_the_front_does_not_proxy_is_404_not_served_here_at_the_origin() -> None:
+    rows = [
+        obs('POST', '/detect', 404, code='not_served_here'),
+        obs('GET', '/v1/search/face', 404, code='not_served_here'),
+        obs('GET', '/curation/projects', 401, 'not_signed_in'),
+    ]
+    assert judge.judge_anonymous(rows, placeholders=0)['verdict'] == 'pass'
+    for wrong in (obs('POST', '/detect', 401, 'not_signed_in'), obs('POST', '/detect', 404)):
+        assert judge.judge_anonymous([wrong], placeholders=0)['verdict'] == 'fail'
+
+
+def test_a_curation_route_answering_not_served_here_is_a_failure() -> None:
+    rows = [obs('GET', '/curation/projects', 404, code='not_served_here')]
+    assert judge.judge_anonymous(rows, placeholders=0)['verdict'] == 'fail'
+
+
+def test_the_not_proxied_set_is_the_namespaces_of_the_nginx_edge() -> None:
+    conf = (Path(__file__).resolve().parents[2] / 'frontend' / 'nginx.conf').read_text('utf-8')
+    found = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\)\|\^__API_PREFIX__\$', conf)
+    assert found
+    core = set(found.group(1).split('|'))
+    ingest = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\) \{\s*if \(\$http_sec_fetch_mode', conf)
+    assert ingest
+    assert core | set(ingest.group(1).split('|')) == wire.NOT_PROXIED
+    assert wire.not_proxied('/detect')
+    assert wire.not_proxied('/v1/analyze')
+    assert not wire.not_proxied('/curation/projects')
+    assert not wire.not_proxied('/live')
+
+
+def test_the_api_port_answers_401_to_the_not_proxied_operations() -> None:
+    rows = [obs('POST', '/detect', 401, 'not_signed_in'), obs('GET', '/search', 200)]
+    out = judge.judge_api_port(rows)
+    assert out['verdict'] == 'fail'
+    assert out['measured']['wrong'] == ['GET /search -> 200']
+    assert judge.judge_api_port(rows[:1])['verdict'] == 'pass'
+    assert judge.judge_api_port([])['verdict'] == 'not_measured'
+
+
 def test_the_public_list_is_the_interface_list() -> None:
     assert ('GET', '/curation/auth/oidc/callback') in wire.PUBLIC_OPS
     assert ('POST', '/curation/auth/setup/{token}/password') in wire.PUBLIC_OPS
@@ -154,10 +195,11 @@ def test_the_public_list_is_the_interface_list() -> None:
 
 
 def test_probes_answer_without_a_credential_and_metrics_is_404_on_the_public_port() -> None:
-    good = {'/live': 200, '/ready': 200, '/health': 200, '/metrics': 404}
+    good = {'/live': 200, '/ready': 200, '/health': 404, '/metrics': 404}
     assert judge.judge_probes(good)['verdict'] == 'pass'
     assert judge.judge_probes({**good, '/metrics': 200})['verdict'] == 'fail'
     assert judge.judge_probes({**good, '/ready': 401})['verdict'] == 'fail'
+    assert judge.judge_probes({**good, '/health': 200})['verdict'] == 'fail'
 
 
 # --- isolation ----------------------------------------------------------------------------------------------

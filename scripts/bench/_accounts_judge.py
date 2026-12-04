@@ -16,6 +16,7 @@ from scripts.bench._accounts_bars import BARS
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+LOCAL_PROBES = ('/live', '/ready')  # the probes the app origin serves itself
 SHOWN = 20  # entries of a failing list kept in the report
 
 
@@ -31,14 +32,28 @@ def _public(method: str, path: str) -> bool:
 # --- anonymous, probes ---------------------------------------------------------------------------------------
 
 
+def _expected_refusal(path: str) -> tuple[int, str | None, str | None]:
+    """``(status, detail.error, top-level code)`` of a guarded operation with no credential at the app origin:
+    the front answers a core route it does not proxy with its own 404, every other route is the app's 401."""
+    if wire.not_proxied(path):
+        return 404, None, wire.NOT_SERVED_HERE
+    return 401, wire.NOT_SIGNED_IN, None
+
+
+def _as_expected(row: Mapping[str, Any]) -> bool:
+    status, error, code = _expected_refusal(row['path'])
+    return (row['status'], row['error'], row.get('code')) == (status, error, code)
+
+
 def judge_anonymous(rows: Sequence[Mapping[str, Any]], placeholders: int) -> dict[str, Any]:
-    """Every operation outside the public list answers 401 ``not_signed_in``; a public one answers below 500."""
+    """Every operation outside the public list answers 401 ``not_signed_in`` (404 ``not_served_here`` for a core
+    route the app origin does not proxy); a public one answers below 500."""
     guarded = [r for r in rows if not _public(r['method'], r['path'])]
     public = [r for r in rows if _public(r['method'], r['path'])]
-    not_401 = [
-        f'{r["method"]} {r["path"]} -> {r["status"]} {r["error"] or ""}'.strip()
+    unexpected = [
+        f'{r["method"]} {r["path"]} -> {r["status"]} {r["error"] or r.get("code") or ""}'.strip()
         for r in guarded
-        if r['status'] != 401 or r['error'] != wire.NOT_SIGNED_IN
+        if not _as_expected(r)
     ]
     broken = [f'{r["method"]} {r["path"]} -> {r["status"]}' for r in public if r['status'] >= 500]
     measured = {
@@ -46,23 +61,35 @@ def judge_anonymous(rows: Sequence[Mapping[str, Any]], placeholders: int) -> dic
         'guarded': len(guarded),
         'public': len(public),
         'path_placeholders': placeholders,
-        'not_401': not_401[:SHOWN],
-        'not_401_total': len(not_401),
+        'unexpected': unexpected[:SHOWN],
+        'unexpected_total': len(unexpected),
         'public_errors': broken[:SHOWN],
     }
     return verdict(
         BARS['anonymous'],
         measured,
-        not not_401 and not broken,
+        not unexpected and not broken,
         judged=bool(guarded) or bool(broken),
     )
 
 
+def judge_api_port(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The operations the app origin does not proxy, asked of the API process itself with no credential: 401
+    ``not_signed_in`` (they are guarded there, not absent)."""
+    wrong = [
+        f'{r["method"]} {r["path"]} -> {r["status"]}'
+        for r in rows
+        if (r['status'], r['error']) != (401, wire.NOT_SIGNED_IN)
+    ]
+    measured = {'asked': len(rows), 'wrong': wrong[:SHOWN], 'wrong_total': len(wrong)}
+    return verdict(BARS['anonymous'], measured, not wrong, judged=bool(rows))
+
+
 def judge_probes(answers: Mapping[str, int]) -> dict[str, Any]:
-    """``/live``, ``/ready`` and ``/health`` answer 200 with no credential; ``/metrics`` is 404 on the public port."""
-    wrong = {p: answers.get(p) for p in wire.PROBES if answers.get(p) != 200}
-    if answers.get(wire.METRICS) != 404:
-        wrong[wire.METRICS] = answers.get(wire.METRICS)
+    """At the app origin ``/live`` and ``/ready`` answer 200 with no credential; ``/health`` and ``/metrics``
+    are the API port's and answer 404 here."""
+    expected = {p: 200 if p in LOCAL_PROBES else 404 for p in (*wire.PROBES, wire.METRICS)}
+    wrong = {p: answers.get(p) for p, want in expected.items() if answers.get(p) != want}
     return verdict(
         BARS['anonymous'],
         {'answers': dict(answers), 'wrong': wrong},

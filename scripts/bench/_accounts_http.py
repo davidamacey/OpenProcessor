@@ -36,6 +36,13 @@ class Reply:
         return detail.get('error') if isinstance(detail, dict) else None
 
     @property
+    def code(self) -> str | None:
+        """The top-level ``code`` of a JSON answer that is not a refusal of the app (the front's own 404)."""
+        body = self.json()
+        code = body.get('code') if isinstance(body, dict) else None
+        return code if isinstance(code, str) else None
+
+    @property
     def set_cookies(self) -> list[str]:
         return self.headers.get_list('set-cookie')
 
