@@ -19,6 +19,7 @@
   import { toastStore } from '$stores/toast.svelte';
   import { moodWord } from './memoryWords';
   import MusicUploadDialog from './MusicUploadDialog.svelte';
+  import TrackPreview from './TrackPreview.svelte';
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
@@ -146,6 +147,7 @@
         {:else if col.id === 'beats'}
           {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analysed yet'}
         {:else}
+          <TrackPreview trackId={t.track_id} title={t.title} />
           <Button
             size="sm"
             variant="ghost"

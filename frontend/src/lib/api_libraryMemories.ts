@@ -4,7 +4,7 @@
  * Wire models are the generated `contracts/ts/libraryWire.ts`. The picture, audio and video
  * bytes are never fetched here: a page requests the served `url`.
  */
-import { apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
 import type {
   Featured,
   JobRefWire,
@@ -102,6 +102,12 @@ export function getFeatured(signal?: AbortSignal): Promise<Featured> {
 /** `GET {L}/music`: every track of the library, the starter set included. */
 export function listMusic(signal?: AbortSignal): Promise<MusicTracks> {
   return apiFetch<MusicTracks>(`${scoped()}/library/music`, {}, signal);
+}
+
+/** `GET {L}/music/{track_id}/audio`: the url an `<audio>` element plays (the server answers byte
+ *  ranges, so it can seek). */
+export function musicAudioUrl(trackId: string): string {
+  return resolveApiUrl(`${scoped()}/library/music/${id(trackId)}/audio`);
 }
 
 /** `POST {L}/music`: the audio file and the licence fields as one multipart form. */

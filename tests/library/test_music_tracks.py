@@ -17,6 +17,7 @@ from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.testclient import TestClient
 
 from src.core.disk_space import DISK_GUARD
+from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import music_tracks as tracks
 from src.main import app
@@ -51,6 +52,9 @@ class Store:
         path = self.folder / key
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
+
+    def local_path_for(self, key: str) -> Path:
+        return self.folder / key
 
     def commit(self, part: str, final: str) -> None:
         (self.folder / part).replace(self.folder / final)
@@ -331,6 +335,108 @@ def test_a_track_the_library_does_not_hold_is_404(world: World, track_id: str) -
     assert refused.status_code == 404
 
 
+# --- the audio -----------------------------------------------------------------------------------
+
+AUDIO = bytes(range(256)) * 4
+
+
+def _audio_client(world: World, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The handler of ``GET {L}/music/{track_id}/audio`` on a bare app, over the faked store."""
+    from src.routers.curation import library_create
+
+    monkeypatch.setattr(library_create, 'current_project_id', lambda: PROJECT)
+    probe = FastAPI()
+    probe.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+
+    @probe.get('/audio/{track_id}')
+    async def audio(track_id: str) -> Any:
+        return await library_create.get_music_audio(None, track_id)  # type: ignore[arg-type]
+
+    return TestClient(probe)
+
+
+def _stored(world: World, key: int, **fields: Any) -> uuid.UUID:
+    row = world.row(key, **fields)
+    world.rows.append(row)
+    path = world.store.folder / row.storage_key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(AUDIO)
+    return row.track_id
+
+
+def test_the_audio_is_served_whole_with_its_type_and_says_it_takes_ranges(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = _stored(world, 7)
+    got = _audio_client(world, monkeypatch).get(f'/audio/{track}')
+    assert got.status_code == 200
+    assert got.content == AUDIO
+    assert got.headers['content-type'] == 'audio/mpeg'
+    assert got.headers['accept-ranges'] == 'bytes'
+
+
+def test_a_range_request_is_206_with_the_right_content_range(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = _stored(world, 7)
+    got = _audio_client(world, monkeypatch).get(f'/audio/{track}', headers={'Range': 'bytes=10-19'})
+    assert got.status_code == 206
+    assert got.content == AUDIO[10:20]
+    assert got.headers['content-range'] == f'bytes 10-19/{len(AUDIO)}'
+
+
+def test_a_range_past_the_end_is_416(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    track = _stored(world, 7)
+    got = _audio_client(world, monkeypatch).get(
+        f'/audio/{track}', headers={'Range': f'bytes={len(AUDIO) + 5}-'}
+    )
+    assert got.status_code == 416
+
+
+def test_a_track_the_library_does_not_hold_has_no_audio(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _audio_client(world, monkeypatch)
+    assert client.get(f'/audio/{uuid.UUID(int=99)}').status_code == 404
+    assert client.get('/audio/nope').status_code == 404
+
+
+def test_a_track_of_another_library_has_no_audio(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row lookup is by the bound library, so another library's track id finds nothing."""
+    track = _stored(world, 7)
+    world.rows = []
+    assert _audio_client(world, monkeypatch).get(f'/audio/{track}').status_code == 404
+
+
+def test_a_starter_track_is_served_once_fetched_and_queues_its_fetch_before(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    starter = music.starter_tracks()[0]
+    key = music.music_key('home', starter.file_name)
+    row = world.row(8, storage_key=key, analysed_at=None, beats_key=None)
+    world.rows = [row]
+    client = _audio_client(world, monkeypatch)
+    waiting = client.get(f'/audio/{row.track_id}')
+    assert waiting.status_code == 409
+    assert waiting.json()['detail']['error'] == 'playable_not_ready'
+    assert {(j['kind'], j['track_id']) for j in world.jobs} >= {
+        (service.ANALYSE_KIND, str(row.track_id))
+    }
+    (world.store.folder / key).parent.mkdir(parents=True, exist_ok=True)
+    (world.store.folder / key).write_bytes(AUDIO)
+    assert client.get(f'/audio/{row.track_id}').status_code == 200
+
+
+def test_a_missing_file_of_an_uploaded_track_is_404(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = world.row(9)
+    world.rows = [row]
+    assert _audio_client(world, monkeypatch).get(f'/audio/{row.track_id}').status_code == 404
+
+
 # --- the routes -----------------------------------------------------------------------------------
 
 
@@ -349,6 +455,7 @@ def _route(path: str, method: str) -> Any:
     [
         ('/music', 'GET', MusicTracks, 200),
         ('/music', 'POST', MusicTrack, 201),
+        ('/music/{track_id}/audio', 'GET', None, 200),
         ('/music/{track_id}', 'DELETE', None, 204),
         ('/memories/{memory_id}/music/suggested', 'GET', MusicSuggested, 200),
     ],

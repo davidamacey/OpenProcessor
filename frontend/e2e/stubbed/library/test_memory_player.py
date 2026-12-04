@@ -115,12 +115,16 @@ def test_play_runs_the_clock_and_pause_holds_it(stub, page, app_url):
     assert page.get_by_test_id('player-time').inner_text() == held
 
 
-def test_the_preview_says_it_has_no_sound_and_names_the_track(stub, page, app_url):
+def test_the_preview_names_the_track_and_plays_it_from_the_audio_route(stub, page, app_url):
+    # pending wave run: the memories stub serves no audio bytes; the element is only checked for its source
     serve_memories(stub)
     _open(page, app_url)
     note = page.get_by_test_id('player-music')
     expect(note).to_contain_text('Music: Dawn, A. Artist.')
-    expect(note).to_contain_text('The preview has no sound')
+    expect(note).not_to_contain_text('no sound')
+    expect(page.get_by_test_id('player-audio')).to_have_attribute(
+        'src', re.compile(r'/library/music/[^/]+/audio$')
+    )
 
 
 def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_puts_it_back(

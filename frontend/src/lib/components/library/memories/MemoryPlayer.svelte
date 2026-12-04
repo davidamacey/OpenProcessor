@@ -1,15 +1,24 @@
 <script lang="ts">
   /**
    * Plays the served slideshow timeline in the browser: the picture, a play and pause button, a
-   * position slider and the time. It plays the served times as they are; the music is not played
-   * here (the server serves no audio for the preview) and a line says so.
+   * position slider and the time. It plays the served times as they are. The chosen track plays
+   * with it from the served audio route: it starts, pauses and seeks with the slideshow (the track
+   * begins at the timeline's `music.start_s`, at the timeline's gain). The stage is the clock; the
+   * audio is set to it on each start, pause and seek, so it can drift a little over a long edit.
+   * A clip shot plays its video span on the stage (muted unless the shot keeps its sound); while a
+   * clip with sound plays the music is ducked under it (`musicDuck`). A clip with no plain file
+   * to play yet shows its still.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { TimelineDocument } from '$contracts/ts/libraryWire';
+  import { musicAudioUrl } from '$lib/api_libraryMemories';
   import { formatDuration } from '$lib/format/duration';
+  import { clipAt, clipVideoIds } from './clipPlayback';
+  import { clipSources } from './clipSources';
   import MemoryStage from './MemoryStage.svelte';
+  import { MusicDuck } from './musicDuck';
   import { frameAt, totalDuration } from './timelineFrames';
   import { TimelinePlayer } from './timelinePlayer.svelte';
 
@@ -30,16 +39,124 @@
     typeof matchMedia === 'function' &&
     matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const music = $derived(timeline.music);
+  let audio: HTMLAudioElement | undefined = $state();
+  let audioFailed = $state(false);
+
+  const moment = $derived(clipAt(timeline, player.time));
+  let clipUrls = $state.raw<Record<string, string>>({});
+  let video: HTMLVideoElement | undefined = $state();
+  const clipSrc = $derived(moment ? (clipUrls[moment.imageId] ?? null) : null);
+  const duck = new MusicDuck((volume) => {
+    if (audio) audio.volume = volume;
+  });
+  const musicVolume = $derived(music ? Math.min(1, 10 ** (music.gain_db / 20)) : 1);
+
+  // The files of the clip shots, found once per set of videos.
+  const clipIds = $derived(clipVideoIds(timeline).join(','));
+  $effect(() => {
+    const ids = clipIds === '' ? [] : clipIds.split(',');
+    const ctrl = new AbortController();
+    clipUrls = {};
+    if (ids.length > 0) {
+      clipSources(ids, ctrl.signal).then(
+        (found) => (clipUrls = found),
+        () => undefined,
+      );
+    }
+    return () => ctrl.abort();
+  });
+
+  /** Sets the clip on the stage to the playhead: its own time is the span's start plus the time
+   *  into the shot; it plays with the playhead and holds still when the playhead does. */
+  function syncVideo(): void {
+    if (!video || !moment || !clipSrc) return;
+    video.muted = !moment.withSound;
+    video.currentTime = moment.mediaTime;
+    if (player.playing) {
+      void video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }
+
+  /** Sets the track to the playhead: its own time is the playhead less where it starts, and it
+   *  is silent before that. */
+  function syncAudio(): void {
+    if (!audio || !music) return;
+    const at = player.time - music.start_s;
+    if (!player.playing || at < 0) {
+      audio.pause();
+      if (at >= 0) audio.currentTime = at;
+      return;
+    }
+    audio.currentTime = at;
+    audio.play().then(
+      () => (audioFailed = false),
+      () => (audioFailed = true),
+    );
+  }
+
+  function seek(seconds: number): void {
+    player.seek(seconds);
+    syncAudio();
+    syncVideo();
+  }
+
+  // The playhead starting or stopping (a press, or the end of the edit) starts or stops the track.
+  $effect(() => {
+    void player.playing;
+    void music?.track_id;
+    untrack(syncAudio);
+  });
+
+  // A shot change or a press of play or pause sets the clip; the clock then keeps both in step.
+  $effect(() => {
+    void moment?.index;
+    void clipSrc;
+    void player.playing;
+    untrack(syncVideo);
+  });
+
+  // The music is ducked while a clip with sound plays, and back at its own volume otherwise.
+  $effect(() => {
+    if (!audio) return;
+    const ducked = !!moment?.withSound && clipSrc !== null && player.playing;
+    const base = musicVolume;
+    untrack(() => duck.set(ducked, base));
+  });
+
   // A shorter edit pulls the playhead back inside it.
   $effect(() => {
     if (player.time > length) player.seek(length);
   });
-  onDestroy(() => player.dispose());
+  onDestroy(() => {
+    player.dispose();
+    duck.dispose();
+  });
 </script>
 
 <div class="flex flex-col gap-3" data-testid="memory-player">
+  {#if music}
+    <audio
+      bind:this={audio}
+      src={musicAudioUrl(music.track_id)}
+      preload="auto"
+      data-testid="player-audio"
+    ></audio>
+  {/if}
   <div class="relative">
-    <MemoryStage {timeline} {frame} {previewUrls} {aspects} {alts} {reduced} />
+    <MemoryStage
+      {timeline}
+      {frame}
+      {previewUrls}
+      {aspects}
+      {alts}
+      {reduced}
+      {clipSrc}
+      bind:video
+      onclipready={syncVideo}
+    />
     {#if !player.playing && player.time === 0 && length > 0}
       <!-- The first frame is the title card, so a person sees a slideshow that has not started:
            the button says what pressing the stage does. -->
@@ -75,7 +192,7 @@
       value={player.time}
       aria-label="Position in the slideshow"
       aria-valuetext="{formatDuration(player.time)} of {formatDuration(length)}"
-      oninput={(e) => player.seek(Number(e.currentTarget.value))}
+      oninput={(e) => seek(Number(e.currentTarget.value))}
       data-testid="player-position"
     />
     <span class="shrink-0 text-meta text-fg-2 tabular-nums" data-testid="player-time">
@@ -83,7 +200,7 @@
     </span>
   </div>
   <p class="text-meta text-fg-3" data-testid="player-music">
-    {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'} The preview has no sound; the
-    music is added when you make the video.
+    {musicLabel ? `Music: ${musicLabel}.` : 'No music chosen.'}
+    {#if audioFailed}The music did not play; the preview goes on without it.{/if}
   </p>
 </div>

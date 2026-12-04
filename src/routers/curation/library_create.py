@@ -248,6 +248,29 @@ async def upload_music(
     )
 
 
+@router.get(
+    '/library/music/{track_id}/audio',
+    response_class=Response,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+    responses={
+        206: {'description': 'the bytes of the `Range` asked for'},
+        409: {'description': 'a starter track is still being fetched (`playable_not_ready`)'},
+    },
+)
+async def get_music_audio(session: DbSessionDep, track_id: str) -> Response:
+    """The track's audio file with byte ranges (`206` for a `Range` request, `416` past the end), so a
+    browser can seek and Safari can play it. No database session is open while the file streams. 404 for a
+    track the library does not hold."""
+    path, media_type = await music_tracks.file_of(session, current_project_id(), track_id)
+    return SingleRangeFileResponse(
+        path,
+        media_type=media_type,
+        content_disposition_type='inline',
+        headers={'Cache-Control': 'private, max-age=3600'},
+    )
+
+
 @router.delete(
     '/library/music/{track_id}',
     status_code=204,

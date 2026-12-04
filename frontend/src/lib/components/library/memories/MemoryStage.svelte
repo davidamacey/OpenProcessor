@@ -21,8 +21,22 @@
     aspects: ReadonlyMap<string, number>;
     alts: ReadonlyMap<string, string>;
     reduced?: boolean;
+    /** The file a clip shot plays now, or null (the still shows). The player drives the element. */
+    clipSrc?: string | null;
+    video?: HTMLVideoElement | undefined;
+    onclipready?: () => void;
   }
-  let { timeline, frame, previewUrls, aspects, alts, reduced = false }: Props = $props();
+  let {
+    timeline,
+    frame,
+    previewUrls,
+    aspects,
+    alts,
+    reduced = false,
+    clipSrc = null,
+    video = $bindable(),
+    onclipready,
+  }: Props = $props();
 
   // One failure state for the stage: a picture that did not load says why, Retry reloads them.
   const picture = new PictureLoad();
@@ -124,6 +138,20 @@
       </div>
     {/each}
   {/key}
+  {#if clipSrc}
+    <!-- The element is the player's: it sets the time, the sound and play and pause. -->
+    <video
+      bind:this={video}
+      src={clipSrc}
+      class="absolute inset-0 size-full bg-black object-contain"
+      playsinline
+      preload="auto"
+      muted
+      aria-hidden="true"
+      onloadedmetadata={onclipready}
+      data-testid="stage-clip"
+    ></video>
+  {/if}
   {#if picture.failure}
     <div
       class="absolute inset-0 z-10 flex items-center justify-center overflow-auto bg-surface-1/80 p-4"

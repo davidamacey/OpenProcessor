@@ -117436,6 +117436,58 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/music/{track_id}/audio": {
+      "get": {
+        "description": "The track's audio file with byte ranges (`206` for a `Range` request, `416` past the end), so a\nbrowser can seek and Safari can play it. No database session is open while the file streams. 404 for a\ntrack the library does not hold.",
+        "operationId": "get_music_audio_curation_projects__project__library_music__track_id__audio_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "206": {
+            "description": "the bytes of the `Range` asked for"
+          },
+          "409": {
+            "description": "a starter track is still being fetched (`playable_not_ready`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Music Audio",
+        "tags": [
+          "Curation",
+          "Library music and renders"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/operations": {
       "get": {
         "description": "The library's operations, newest first, each with its served sentence.",
