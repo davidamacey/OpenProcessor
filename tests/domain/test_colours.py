@@ -226,3 +226,27 @@ def test_an_unknown_name_is_refused_with_the_served_list() -> None:
     assert colours.index_of('red') == 3
     with pytest.raises(ValueError, match='black, white, grey, red'):
         colours.index_of('teal')
+
+
+# -- the blue/purple border ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('rgb', 'name'),
+    [
+        ((0, 0, 255), 'blue'),  # sRGB blue and its dark steps sit at LCh hue 301, the border's edge
+        ((0, 0, 205), 'blue'),  # mediumblue
+        ((0, 0, 128), 'blue'),  # navy
+        ((0, 0, 139), 'blue'),  # darkblue
+        ((138, 43, 226), 'purple'),  # blueviolet
+        ((75, 0, 130), 'purple'),  # indigo
+        ((128, 0, 128), 'purple'),  # purple
+        ((102, 51, 153), 'purple'),  # rebeccapurple
+        ((147, 112, 219), 'purple'),  # mediumpurple, a light violet at the same hue as pure blue
+    ],
+)
+def test_the_border_keeps_saturated_blues_blue_and_violets_purple(
+    rgb: tuple[int, int, int], name: str
+) -> None:
+    table = twin.class_table()
+    assert table[_cell(*rgb)] == colours.index_of(name), rgb

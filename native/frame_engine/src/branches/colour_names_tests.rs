@@ -46,6 +46,10 @@ fn solid_patches_count_all_their_pixels_into_one_colour() {
         ([139, 69, 19], "brown"),
         ([240, 240, 245], "white"),
         ([0, 0, 128], "blue"),
+        ([0, 0, 255], "blue"),
+        ([0, 0, 205], "blue"),
+        ([138, 43, 226], "purple"),
+        ([75, 0, 130], "purple"),
         ([128, 128, 0], "green"),
     ] {
         solid_counts(rgb, 10, 10, index(name));

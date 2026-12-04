@@ -207,6 +207,9 @@ SOLIDS = [
     (0x00, 0x00, 0x80),  # navy
     (0x80, 0x80, 0x00),  # olive
     (0xF0, 0xF0, 0xF5),  # snow
+    (0, 0, 205),  # mediumblue: blue, with pure blue (0, 0, 255) above
+    (138, 43, 226),  # blueviolet: purple
+    (75, 0, 130),  # indigo: purple
 ]
 
 

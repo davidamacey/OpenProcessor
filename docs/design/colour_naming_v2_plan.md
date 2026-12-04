@@ -76,8 +76,8 @@ today's table). Cells are tested in the order below, and a later rule overwrites
 | orange | `41 <= h < 62`, and (`C >= 50` and `L >= 55`) or (`C >= 60` and `L >= 38.4`) |
 | yellow | `62 <= h < 100`, `C >= 45`, `L >= 65` |
 | green | (`100 <= h < 195`, `C >= 15`) or olive (yellow sector, `h >= 90`, `L < 65`, `C >= 28`) |
-| blue | `195 <= h < 300`, `C >= 15`; also dark violet: `300 <= h < 315`, `C >= 35`, `L < 25` |
-| purple | `300 <= h < 338`, `C >= 35`, and `L >= 25` or `h >= 315` |
+| blue | `195 <= h < 300`, `C >= 15`; also dark violet: `300 <= h < 306`, `C >= 35`, `L < 32` (section 2.8) |
+| purple | `300 <= h < 338`, `C >= 35`, and `L >= 32` or `h >= 306` |
 | grey | `C < 8` (the achromatic centre) |
 | black | (`C < 8` and `L < 18`) or (`L < 12` and `C < 25`) |
 | white | `C < 8` and `L > 75` (snow is white: owner decision, round 2) |
@@ -251,6 +251,69 @@ Remake a folder with
 `.venv/bin/python scripts/research/colour_names/judge_folder.py STATS.npz SRC OUT --rule e_lch2 --order strength`,
 run from `scripts/research/colour_names/`.
 
+### 2.8 The blue/purple border (follow-up, 2026-12-04)
+
+Why: a person who asks for "blue" expects saturated blue things (a car, a sign, a shirt). In CIELAB D50 the sRGB
+blue axis sits at LCh hue 301.3, so pure blue (0,0,255), `mediumblue` and `darkblue` were cells of the purple
+sector (starts at 300) that the dark-violet rule (L below 25) caught only for the very darkest steps: pure blue
+(L 29.6) and `mediumblue` were named purple.
+
+Evidence, by `scripts/research/colour_names/border_evidence.py` (run it with the survey file):
+
+- the CSS Color 4 named colours, a blue family (14: blue, mediumblue, darkblue, navy, midnightblue, royalblue,
+  dodgerblue, cornflowerblue, steelblue, deepskyblue, skyblue, lightskyblue, lightblue, powderblue) and a purple
+  family (7: purple, rebeccapurple, indigo, blueviolet, darkviolet, mediumpurple, darkorchid);
+- the xkcd colour survey (Randall Munroe, 2010, CC0, https://xkcd.com/color/rgb.txt, 949 colours named by about
+  140,000 participants): the clear terms only, a name made of lightness or intensity modifiers and exactly one of
+  "blue" or "purple" (55 blue terms, 32 purple terms; not "blue/purple", "greyish blue", "purple pink").
+
+Each is named as the engine names a pixel (its cell of the 64-level table). Where they sit in LCh: every pure
+blue term has hue 300.4 to 301.5 and L 10 to 30 (blue 29.6, strong blue 29, royal blue 18, deep blue 10); the
+first purple terms have hue 305.1 (pastel purple, L 73), then 308.3 and up; `rebeccapurple` is 308.9 and `indigo`
+310.5; `mediumpurple` (a light violet) shares hue 301.3 with pure blue but has L 54.8.
+
+A hue border alone cannot separate them (blue 301.5 against mediumpurple 301.3). The data asks for a lightness
+split in the first few degrees of the purple sector, which is what the dark-violet rule is:
+
+Start of the purple sector, the dark-violet rule as judged (L below 25 and hue below 315):
+
+| purple_from | xkcd blue named purple | xkcd purple named blue | CSS blue named purple | CSS purple named blue |
+|---|---|---|---|---|
+| 300 (judged) | 4 | 1 | 1 (blue) | 1 (indigo) |
+| 302 | 0 | 1 | 0 | 2 (indigo, mediumpurple) |
+| 305 | 0 | 1 | 0 | 2 (indigo, mediumpurple) |
+| 308 | 0 | 2 | 0 | 2 (indigo, mediumpurple) |
+| 310 | 0 | 5 | 0 | 4 (rebeccapurple, indigo, blueviolet, mediumpurple) |
+
+Moving the start fixes blue and loses `mediumpurple` and, further up, the real violets. The dark-violet rule, sector
+start kept at 300:
+
+| purple_min_l / violet_split | xkcd blue named purple | xkcd purple named blue | CSS blue named purple | CSS purple named blue |
+|---|---|---|---|---|
+| 0 / 315 (no rule) | 9 | 0 | 4 (blue, mediumblue, darkblue, navy) | 0 |
+| 25 / 315 (judged) | 4 | 1 | 1 (blue) | 1 (indigo) |
+| 25 / 310 | 4 | 0 | 1 (blue) | 0 |
+| 30 / 306 | 0 | 0 | 0 | 0 |
+| **32 / 306 (shipped)** | **0** | **0** | **0** | **0** |
+| 35 / 306 | 0 | 0 | 0 | 0 |
+| 40 / 306 | 0 | 0 | 0 | 0 |
+| 55 / 306 | 0 | 0 | 0 | 1 (mediumpurple) |
+
+Choice: `purple_min_l` 32 and `violet_split` 306, the sector start stays 300. L 32 is 2.4 above the lightest blue
+(29.6) and 23 below `mediumpurple`; hue 306 is 4.5 above the blue axis and below the first dark purple (308.9).
+Larger L floors also pass the lists but turn light violets in photos blue (the sweep over the judge folders: at
+L 40, hue 308, 4 of the 944 photos lose purple), so the lowest floor with a margin is taken. Tests:
+`tests/domain/test_colours.py::test_the_border_keeps_saturated_blues_blue_and_violets_purple`, and solid patches in
+the goldens and the engine's unit test.
+
+Effect on the photos judged blind (the fresh set of section 2.3 and the first pass of w10, 944 distinct photos):
+8 change the colours they keep, 3 of them only in order. No photo loses purple; two gain it (a deep violet clematis
+that read "white, green, blue", a purple shirt in a purple-tinted portrait), and three lose blue they only had from
+violet pixels. Of the photos of the fresh blind set, three change (two re-order blue and purple, one drops
+blue), and none leaves or enters the list of its own folder. The shipped rule was not judged again: the
+numbers of section 2.2 stand as they were for every colour but blue and purple, whose lists are unchanged in the
+blind set. Ask for a new blind pass on blue and purple if the follow-up on yellow and brown also runs one.
+
 ## 3. Engine (Rust, one decode, the same signals picture)
 
 Read first:
@@ -300,10 +363,10 @@ and no new output name: `colour_counts` changes shape only, and no compatibility
    - neutral chroma 8; black L 18; white L 75; dark L 12 with dark C 25;
    - sector starts: pink 338, red 3, orange 41, yellow 62, green 100, blue 195, purple 300;
    - minimum chroma: red 40, pink 25, orange 50, yellow 45, green 15, blue 15, purple 35;
-   - minimum L: pink 45, orange 55, yellow 65, purple 25; red above L 65 only with chroma 60 (vivid);
+   - minimum L: pink 45, orange 55, yellow 65, purple 32; red above L 65 only with chroma 60 (vivid);
    - brown: hue 25 to 72, L below 48, chroma 28 to 60; a vivid dark orange (chroma 60, L 38.4 and up) stays
      orange; a dark red below hue 25 stays red;
-   - olive from hue 90; the dark-violet split at hue 315.
+   - olive from hue 90; the dark-violet split at hue 306.
 
    The weight fields of `Lch3Params` (`margin`, `ramp`, `focal_*`) are research only and are not moved.
 

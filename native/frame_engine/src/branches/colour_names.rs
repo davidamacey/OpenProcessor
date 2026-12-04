@@ -163,9 +163,9 @@ const PARAMS: Params = Params {
     green_c: 15.0,
     blue_c: 15.0,
     purple_c: 35.0,
-    purple_min_l: 25.0,
+    purple_min_l: 32.0,
     olive_h: 90.0,
-    violet_split: 315.0,
+    violet_split: 306.0,
 };
 
 /// sRGB's D65 matrix to XYZ (CSS Color 4 `lin_sRGB_to_XYZ`).

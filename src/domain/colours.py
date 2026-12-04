@@ -130,11 +130,16 @@ class Lch3Params:
     green_c: float = 15.0
     blue_c: float = 15.0
     purple_c: float = 35.0
-    purple_min_l: float = 25.0
+    purple_min_l: float = 32.0
     olive_h: float = 90.0
     """Dark yellow from this hue is olive: green."""
-    violet_split: float = 315.0
-    """A dark violet (purple sector, L below ``purple_min_l``) is blue below this hue, purple from it."""
+    violet_split: float = 306.0
+    """A dark violet (purple sector, L below ``purple_min_l``) is blue below this hue, purple from it.
+
+    The sRGB blue axis sits at hue 301 and every dark step of it (blue, mediumblue, darkblue, navy) is darker than
+    L 30, so a saturated blue is a dark cell just inside the purple sector; the lightest of them has L 29.6, the
+    lightest purple of the same hue (mediumpurple) L 55. The first dark purple hue is 308.9 (rebeccapurple, indigo
+    310.5). Measured in ``scripts/research/colour_names/border_evidence.py``; results in the plan, section 2.8."""
 
 
 #: The parameters the product ships.
