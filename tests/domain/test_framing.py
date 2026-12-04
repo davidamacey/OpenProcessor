@@ -355,3 +355,17 @@ def test_every_stored_face_box_is_protected_whatever_its_size_or_place() -> None
     subject = PhotoSubject(6000, 4000, faces=(main, tiny_at_the_edge))
     crop = framing.frame_to_aspect(subject, 0.75)
     assert crop is None or not _cuts(crop, grow_face(tiny_at_the_edge))
+
+
+@pytest.mark.parametrize(('face_x', 'person_x'), [(0.62, 0.30), (0.70, 0.36), (0.55, 0.20)])
+def test_a_person_the_crop_cannot_hold_is_not_cut_through_the_head_when_the_crop_can_avoid_it(
+    face_x: float, person_x: float
+) -> None:
+    face = (face_x, 0.2, face_x + 0.08, 0.35)
+    behind = (person_x - 0.04, 0.1, person_x + 0.12, 0.9)  # no face box: turned away or too soft
+    subject = PhotoSubject(6000, 4000, faces=(face,), persons=(behind,))
+    crop = framing.frame_to_aspect(subject, 0.75)
+    assert crop is not None
+    head = (behind[0] + 0.25 * 0.16, behind[1], behind[2] - 0.25 * 0.16, behind[1] + 0.2)
+    assert not _cuts(crop, grow_face(face))
+    assert not _cuts(crop, head)
