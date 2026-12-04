@@ -4,15 +4,15 @@
 //! Pillow identifies a file by its content, not its name, and so does
 //! `ImageReader::with_guessed_format` (<https://docs.rs/image/0.25.10/image/struct.ImageReader.html>).
 //! Only the formats in [`ACCEPTED`] are decoded: each one equals Pillow 13.0.0's pixels on the
-//! corpus (`tests/golden_host.rs`). The size gate is the engine's own (`OP_FRAME_ENGINE_MAX_MEGAPIXELS`
-//! and Pillow's bomb limit), so the crate's allocation limits are lifted.
+//! corpus (`tests/golden_host.rs`). The decode is allowed the photo's reserve (`image::Limits`
+//! `max_alloc`, `tiff::decoder::Limits` buffer sizes); the header reads keep the crates' defaults.
 
 use std::io::Cursor;
 
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageFormat, ImageReader, Limits};
 
 use super::orientation::{BadExif, orientation};
-use super::{Pixels, modes};
+use super::{Pixels, modes, need};
 
 /// The formats decoded here (others answer `decoder`; the corpus test lists which and why).
 pub const ACCEPTED: [ImageFormat; 4] = [
@@ -25,10 +25,9 @@ pub const ACCEPTED: [ImageFormat; 4] = [
 type Reader<'a> = ImageReader<Cursor<&'a [u8]>>;
 
 fn reader(data: &[u8]) -> Result<(Reader<'_>, ImageFormat), String> {
-    let mut reader = ImageReader::new(Cursor::new(data))
+    let reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
-    reader.no_limits();
     match reader.format() {
         Some(f) if ACCEPTED.contains(&f) => Ok((reader, f)),
         _ => Err("cannot identify image file".into()),
@@ -81,15 +80,35 @@ pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// The frame.
-pub fn decode(data: &[u8]) -> Result<Pixels, String> {
-    let (reader, _) = reader(data)?;
+/// The decode path's peak beyond the RGB frame: the decoder's samples (`total_bytes`), none for a
+/// 24-bit BMP, which is read into the frame's own buffer; a WebP decodes through RGBA whatever its
+/// header says; a CMYK TIFF also holds the 8-bit inks mapped from its samples.
+pub fn peak(data: &[u8], source: (u32, u32)) -> Result<u64, String> {
+    let (reader, format) = reader(data)?;
     let decoder = reader.into_decoder().map_err(err)?;
-    if matches!(
-        decoder.original_color_type(),
-        ExtendedColorType::Cmyk8 | ExtendedColorType::Cmyk16
-    ) {
-        return tiff_cmyk(data);
+    let colour = decoder.original_color_type();
+    let samples = decoder.total_bytes();
+    Ok(match format {
+        ImageFormat::Bmp if colour == ExtendedColorType::Rgb8 => 0,
+        ImageFormat::WebP => samples.max(need::pixels(source, 4)),
+        _ if is_cmyk(colour) => samples + need::pixels(source, 4),
+        _ => samples,
+    })
+}
+
+fn is_cmyk(colour: ExtendedColorType) -> bool {
+    matches!(colour, ExtendedColorType::Cmyk8 | ExtendedColorType::Cmyk16)
+}
+
+/// The frame, the decoders allowed `memory` bytes.
+pub fn decode(data: &[u8], memory: u64) -> Result<Pixels, String> {
+    let (mut reader, _) = reader(data)?;
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(memory);
+    reader.limits(limits);
+    let decoder = reader.into_decoder().map_err(err)?;
+    if is_cmyk(decoder.original_color_type()) {
+        return tiff_cmyk(data, memory);
     }
     let image = DynamicImage::from_decoder(decoder).map_err(err)?;
     let (width, height) = (image.width(), image.height());
@@ -103,11 +122,16 @@ pub fn decode(data: &[u8]) -> Result<Pixels, String> {
 /// A CMYK TIFF: the `image` crate converts CMYK by its own rounding, so the ink samples are read
 /// through the `tiff` crate it wraps (<https://docs.rs/tiff/0.11.3>) and converted as Pillow does
 /// (16-bit samples by their high byte, raw mode `CMYK;16B`).
-fn tiff_cmyk(data: &[u8]) -> Result<Pixels, String> {
-    use tiff::decoder::{Decoder, DecodingResult, Limits};
+fn tiff_cmyk(data: &[u8], memory: u64) -> Result<Pixels, String> {
+    use tiff::decoder::{Decoder, DecodingResult};
+    let bytes = usize::try_from(memory).unwrap_or(usize::MAX);
+    // the struct is non-exhaustive: the defaults keep the 1 MiB cap on an IFD value
+    let mut limits = tiff::decoder::Limits::default();
+    limits.decoding_buffer_size = bytes;
+    limits.intermediate_buffer_size = bytes;
     let mut decoder = Decoder::new(Cursor::new(data))
         .map_err(err)?
-        .with_limits(Limits::unlimited());
+        .with_limits(limits);
     let (width, height) = decoder.dimensions().map_err(err)?;
     let cmyk: Vec<u8> = match decoder.read_image().map_err(err)? {
         DecodingResult::U8(v) => v,

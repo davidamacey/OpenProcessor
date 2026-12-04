@@ -4,6 +4,8 @@
 //! 5/8, 3/8, 1/4 and 1/8 of the library's table. Each case goes through the same route, source and
 //! host decode the lane runs, and the bright square must land at its normalised place.
 
+#[path = "large_jpeg_support/mod.rs"]
+#[expect(dead_code, reason = "the CMYK encoder is the host need test's")]
 mod large_jpeg_support;
 
 use bytes::Bytes;

@@ -17,7 +17,7 @@
 //! guard the decoder, so every call runs under `catch_unwind` and a panic is a `decoder` fault of
 //! that photo, never of the engine (`panic = "unwind"` in the release profile). The pixel gate runs
 //! first in [`super::admit`], from the header alone, and the decoder's own allocation tracker is
-//! capped as a second bound.
+//! capped at the photo's reserve as a second bound.
 //!
 //! The format is found by content: the bare codestream's `FF 0A` or the container's signature box.
 
@@ -25,7 +25,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use jxl_oxide::{AllocTracker, InitializeResult, JxlImage, PixelFormat};
 
-use super::Pixels;
+use super::{Pixels, need};
 
 /// A bare codestream starts with this marker.
 const CODESTREAM: [u8; 2] = [0xFF, 0x0A];
@@ -33,9 +33,8 @@ const CODESTREAM: [u8; 2] = [0xFF, 0x0A];
 const CONTAINER: [u8; 12] = [
     0, 0, 0, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A,
 ];
-/// The most the decoder may allocate for one photo (its own tracker), on top of the engine's
-/// pixel gate: 4 GiB, above the 25 GB-class sizes of a legitimate 100 MP photo's buffers.
-const ALLOC_LIMIT: usize = 4 << 30;
+/// The tracker limit of a header read: the profile and size come from the header alone.
+const HEADER_LIMIT: u64 = 64 << 20;
 /// CICP of sRGB: primaries 1, transfer 13, matrix 0, full range.
 const SRGB_CICP: [u8; 4] = [1, 13, 0, 1];
 
@@ -53,10 +52,11 @@ fn guarded<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err("the JPEG XL decoder panicked".into()))
 }
 
-/// The image with its header read (no frame decoded).
-fn open(data: &[u8]) -> Result<JxlImage, String> {
+/// The image with its header read (no frame decoded), the decoder allowed `limit` bytes.
+fn open(data: &[u8], limit: u64) -> Result<JxlImage, String> {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let mut uninit = JxlImage::builder()
-        .alloc_tracker(AllocTracker::with_limit(ALLOC_LIMIT))
+        .alloc_tracker(AllocTracker::with_limit(limit))
         .build_uninit();
     uninit.feed_bytes(data).map_err(err)?;
     match uninit.try_init().map_err(err)? {
@@ -68,7 +68,7 @@ fn open(data: &[u8]) -> Result<JxlImage, String> {
 /// The upright size from the header alone, and orientation 1.
 pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
     guarded(|| {
-        let image = open(data)?;
+        let image = open(data, HEADER_LIMIT)?;
         Ok((image.width(), image.height(), 1))
     })
 }
@@ -76,7 +76,7 @@ pub fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
 /// The colour description of the rendered image, for an RGB image that is not sRGB.
 pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     guarded(|| {
-        let image = open(data)?;
+        let image = open(data, HEADER_LIMIT)?;
         let rgb = matches!(image.pixel_format(), PixelFormat::Rgb | PixelFormat::Rgba);
         if !rgb || image.rendered_cicp() == Some(SRGB_CICP) {
             return Ok(None);
@@ -85,12 +85,33 @@ pub fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     })
 }
 
-/// The first frame as 8-bit RGB, upright.
-pub fn decode(data: &[u8]) -> Result<Pixels, String> {
+/// The samples per pixel the renderer writes: three colour channels or one grey, and an alpha
+/// channel it renders too.
+fn samples(format: PixelFormat) -> Result<u64, String> {
+    match format {
+        PixelFormat::Rgb => Ok(3),
+        PixelFormat::Rgba => Ok(4),
+        PixelFormat::Gray => Ok(1),
+        PixelFormat::Graya => Ok(2),
+        other => Err(format!("unsupported JPEG XL pixel format {other:?}")),
+    }
+}
+
+/// The decode path's peak beyond the RGB frame: the renderer's `f32` samples and the 8-bit
+/// samples written from them.
+pub fn peak(data: &[u8], source: (u32, u32)) -> Result<u64, String> {
+    guarded(|| {
+        let samples = samples(open(data, HEADER_LIMIT)?.pixel_format())?;
+        Ok(need::pixels(source, samples * (4 + 1)))
+    })
+}
+
+/// The first frame as 8-bit RGB, upright, the decoder allowed `memory` bytes.
+pub fn decode(data: &[u8], memory: u64) -> Result<Pixels, String> {
     guarded(|| {
         // `open` fed every byte already; feeding them again would make a cut file read its own
         // start as the missing end and decode as a picture
-        let mut image = open(data)?;
+        let mut image = open(data, memory)?;
         image.finalize().map_err(err)?;
         // the crate renders a frame it has only partly read; `is_loading_done` is its word for
         // "no missing animation keyframe and no partly loaded frame"
@@ -136,6 +157,6 @@ mod tests {
     #[test]
     fn a_truncated_header_is_a_fault_not_a_panic() {
         assert!(probe(&[0xFF, 0x0A]).is_err());
-        assert!(decode(&[0xFF, 0x0A, 0x00]).is_err());
+        assert!(decode(&[0xFF, 0x0A, 0x00], 1 << 20).is_err());
     }
 }

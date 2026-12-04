@@ -11,7 +11,8 @@
 //! 2. [`decode_checked`], on the decode lane (`FrameEngine._decode_host`): the upright frame at
 //!    the admitted scale; a failed decode, or a size other than the admitted one, is `decoder`.
 //!
-//! JPEG goes through libjpeg-turbo (`jpeg`), HEIF and AVIF through libheif (`heic`), JPEG XL
+//! Every decoder but libheif is allowed the photo's need (`need`) as its own memory limit, so the
+//! estimate and the allocation cannot drift apart. JPEG goes through libjpeg-turbo (`jpeg`), HEIF and AVIF through libheif (`heic`), JPEG XL
 //! (`jxl`), JPEG 2000 (`jp2`), Photoshop (`psd`) and SVG (`svg`) through their own decoders, and the
 //! rest through the `image` crate (`formats`); all apply Pillow's mode conversions (`modes`) and its orientation rule
 //! (`orientation`), the pixels moved by [`orient_host`], the host twin of `orient.cu`. The
@@ -221,23 +222,37 @@ fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-/// The bytes a decode of `data` needs at `frame`, the stored size after the reduction.
+/// The bytes a decode of `data` needs at `scale`: the file, the decoder's peak, the frame (the
+/// stored size after the reduction) and the oriented copy.
 fn need_of(
     data: &[u8],
     container: Container,
     source: (u32, u32),
-    frame: (u32, u32),
+    scale: Scale,
     tag: u32,
-) -> u64 {
+) -> Result<u64, String> {
     let shape = need::Shape {
         file_len: data.len() as u64,
-        frame,
+        frame: scale.size(source.0, source.1),
         reorients: reorients(tag),
     };
-    match container {
-        Container::Jpeg => need::jpeg(&jpeg_header(data), shape),
-        _ => need::other(source, shape),
-    }
+    // a frame made by shrinking has the full RGB beside it while it is made
+    let full_rgb = if shape.frame == source {
+        0
+    } else {
+        need::pixels(source, 3)
+    };
+    let peak = match container {
+        Container::Jpeg => return Ok(need::jpeg(&jpeg_header(data), shape)),
+        Container::Heif => heic::peak(source) + full_rgb,
+        Container::Png => png::peak(data, source)? + full_rgb,
+        Container::Jxl => jxl::peak(data, source)? + full_rgb,
+        Container::Jp2 => jp2::peak(data, source, scale)?,
+        Container::Psd => psd::peak(data, source)? + full_rgb,
+        Container::Svg => svg::peak(source) + full_rgb,
+        Container::Image => formats::peak(data, source)? + full_rgb,
+    };
+    Ok(need::with_peak(peak, shape))
 }
 
 /// `OP_FRAME_ENGINE_MAX_MEGAPIXELS` as the pixel count a frame may have.
@@ -278,18 +293,18 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
         stored,
         photo_size: oriented_dims(w, h, tag),
         scale,
-        need: need_of(data, kind, (w, h), stored, tag),
+        need: need_of(data, kind, (w, h), scale, tag).map_err(failed)?,
         icc: profile(data).map_err(failed)?,
     })
 }
 
-/// The frame shrunk to `scale` with the host area filter, when a decoder cannot reduce while it
-/// decodes: the target is `TJSCALED` of the decoded size, as for JPEG.
-fn shrunk(p: Pixels, scale: Scale) -> Result<Pixels, String> {
-    if scale.is_one() {
+/// The frame shrunk to `(width, height)` with the host area filter, when a decoder cannot reduce
+/// while it decodes (JPEG 2000 only gets part of the way): the target is `TJSCALED` of the
+/// photo's size, as for JPEG.
+fn shrunk(p: Pixels, (width, height): (u32, u32)) -> Result<Pixels, String> {
+    if (p.width, p.height) == (width, height) {
         return Ok(p);
     }
-    let (width, height) = scale.size(p.width, p.height);
     let rgb = resize_area(
         &p.rgb,
         (p.width as usize, p.height as usize),
@@ -308,7 +323,7 @@ fn shrunk(p: Pixels, scale: Scale) -> Result<Pixels, String> {
 pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
     let (w, h, tag) = probe(data)?;
     let kind = container(data);
-    let memory = need_of(data, kind, (w, h), scale.size(w, h), tag);
+    let memory = need_of(data, kind, (w, h), scale, tag)?;
     let p = match kind {
         Container::Jpeg => {
             let h = jpeg_header(data);
@@ -323,7 +338,7 @@ pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
                 height: d.height,
             }
         }
-        other => shrunk(decoded(other, data)?, scale)?,
+        other => shrunk(decoded(other, data, scale, memory)?, scale.size(w, h))?,
     };
     let (rgb, width, height) = if reorients(tag) {
         orient_host(&p.rgb, p.width, p.height, tag)
@@ -338,17 +353,18 @@ pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
     })
 }
 
-/// The full-size pixels of a container other than JPEG.
-fn decoded(container: Container, data: &[u8]) -> Result<Pixels, String> {
+/// The pixels of a container other than JPEG, the decoder allowed `memory` bytes. Full size, but
+/// for JPEG 2000, which the decoder reduces by whole powers of two toward `scale`.
+fn decoded(container: Container, data: &[u8], scale: Scale, memory: u64) -> Result<Pixels, String> {
     match container {
         Container::Jpeg => Err("a JPEG is decoded by the JPEG decoder".into()),
         Container::Heif => heic::decode(data),
-        Container::Png => png::decode(data),
-        Container::Jxl => jxl::decode(data),
-        Container::Jp2 => jp2::decode(data),
+        Container::Png => png::decode(data, memory),
+        Container::Jxl => jxl::decode(data, memory),
+        Container::Jp2 => jp2::decode(data, scale, memory),
         Container::Psd => psd::decode(data),
         Container::Svg => svg::decode(data),
-        Container::Image => formats::decode(data),
+        Container::Image => formats::decode(data, memory),
     }
 }
 

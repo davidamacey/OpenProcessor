@@ -10,12 +10,14 @@ use crate::jpeg_header::JpegHeader;
 /// One MiB.
 pub const MIB: u64 = 1 << 20;
 
+/// What a decoder holds beyond its pixels and buffers: libjpeg's row buffers (a few MB, inside its
+/// pool), the decoders' tables and the stack of the thread it runs on. Measured at 1 to 1.2 MB
+/// over the sum of the other terms on 4000 x 3000 JPEGs (`tests/host_need.rs`); three MiB keeps
+/// the estimate above the measured peak under the noise of a shared host.
+const SLACK: u64 = 3 * MIB;
+
 /// `JBLOCK`: 64 coefficients of 2 bytes (`jdcoefct.c`).
 const BLOCK_BYTES: u64 = 128;
-/// Bytes per source pixel of the heaviest non-JPEG path of the table, a 16-bit RGBA PNG (the
-/// decoder's samples twice, 8 B/px each, plus 3 B/px of RGB).
-const OTHER_PEAK_BYTES_PER_PIXEL: u64 = 19;
-
 /// What every container's need shares: the file, the frame and the oriented copy.
 #[derive(Debug, Clone, Copy)]
 pub struct Shape {
@@ -33,7 +35,7 @@ fn frame_bytes((w, h): (u32, u32)) -> u64 {
 
 fn base(shape: Shape) -> u64 {
     let copies = if shape.reorients { 2 } else { 1 };
-    shape.file_len + copies * frame_bytes(shape.frame)
+    SLACK + shape.file_len + copies * frame_bytes(shape.frame)
 }
 
 fn blocks_up(blocks: u64, factor: u64) -> u64 {
@@ -83,10 +85,17 @@ pub fn jpeg(h: &JpegHeader, shape: Shape) -> u64 {
     base(shape) + coefficients + cmyk
 }
 
-/// The need of every other container, from the stored size of the source.
+/// The need of a container whose decoder peaks at `peak` bytes beyond the frame (the path peaks
+/// of the plan's table, each from its own decoder module).
 #[must_use]
-pub fn other((width, height): (u32, u32), shape: Shape) -> u64 {
-    base(shape) + u64::from(width) * u64::from(height) * OTHER_PEAK_BYTES_PER_PIXEL
+pub fn with_peak(peak: u64, shape: Shape) -> u64 {
+    base(shape) + peak
+}
+
+/// Bytes of `width x height` pixels at `bytes_per_pixel`.
+#[must_use]
+pub fn pixels((width, height): (u32, u32), bytes_per_pixel: u64) -> u64 {
+    u64::from(width) * u64::from(height) * bytes_per_pixel
 }
 
 /// `MAXMEMORY` of TurboJPEG for a reserve: whole MiB, rounded up, at least 1 (the parameter is an
@@ -162,8 +171,8 @@ mod tests {
             reorients: true,
             ..plain
         };
-        assert_eq!(jpeg(&h, plain), 1000 + 1000 * 750 * 3);
-        assert_eq!(jpeg(&h, turned), 1000 + 2 * 1000 * 750 * 3);
+        assert_eq!(jpeg(&h, plain), SLACK + 1000 + 1000 * 750 * 3);
+        assert_eq!(jpeg(&h, turned), SLACK + 1000 + 2 * 1000 * 750 * 3);
     }
 
     #[test]

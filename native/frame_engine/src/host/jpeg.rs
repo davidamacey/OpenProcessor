@@ -60,6 +60,11 @@ impl Handle {
     /// A decompressor bounded by the engine's ceilings and, when `memory` is given, by that many
     /// bytes of libjpeg pool (whole MiB, at least one).
     fn new(memory: Option<u64>) -> Result<Self, String> {
+        Self::with_limits(memory, SCAN_LIMIT)
+    }
+
+    /// [`Handle::new`] with the progressive scan limit given.
+    fn with_limits(memory: Option<u64>, scans: i32) -> Result<Self, String> {
         // SAFETY: `tj3Init` takes the init type by value and returns a new handle or null.
         let raw = unsafe { tj::tj3Init(tj::TJINIT_TJINIT_DECOMPRESS as i32) };
         let mut handle = NonNull::new(raw)
@@ -67,7 +72,7 @@ impl Handle {
             .ok_or_else(|| "tj3Init failed".to_owned())?;
         let pixels = i32::try_from(MAX_SOURCE_PIXELS).map_err(|e| e.to_string())?;
         handle.set(tj::TJPARAM_TJPARAM_MAXPIXELS, pixels)?;
-        handle.set(tj::TJPARAM_TJPARAM_SCANLIMIT, SCAN_LIMIT)?;
+        handle.set(tj::TJPARAM_TJPARAM_SCANLIMIT, scans)?;
         if let Some(bytes) = memory {
             handle.set(tj::TJPARAM_TJPARAM_MAXMEMORY, need::limit_mib(bytes))?;
         }
@@ -257,4 +262,87 @@ fn lenient(data: &[u8], has_end: bool, bounds: Bounds) -> Result<Rgb, String> {
     let mut out = vec![0u8; w * ht * 3];
     h.decompress(data, &mut out, w, tj::TJPF_TJPF_RGB, 3, true)?;
     rgb(out, w, ht)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jpeg_header::jpeg_header;
+
+    fn set(handle: tj::tjhandle, param: tj::TJPARAM, value: i32) {
+        // SAFETY: `handle` is a live compressor of the caller; parameters are plain integers.
+        let rc = unsafe { tj::tj3Set(handle, param as i32, value) };
+        assert_eq!(rc, 0, "tj3Set {param}");
+    }
+
+    /// A 4:2:0 progressive JPEG of `width x height` made with TurboJPEG.
+    fn progressive(width: usize, height: usize) -> Vec<u8> {
+        let rgb: Vec<u8> = (0..width * height * 3).map(|i| (i % 251) as u8).collect();
+        // SAFETY: `tj3Init` takes the init type by value and returns a handle or null.
+        let handle = unsafe { tj::tj3Init(tj::TJINIT_TJINIT_COMPRESS as i32) };
+        assert!(!handle.is_null());
+        set(handle, tj::TJPARAM_TJPARAM_QUALITY, 80);
+        set(handle, tj::TJPARAM_TJPARAM_PROGRESSIVE, 1);
+        set(handle, tj::TJPARAM_TJPARAM_SUBSAMP, tj::TJSAMP_TJSAMP_420);
+        let mut out: *mut u8 = std::ptr::null_mut();
+        let mut size: tj::size_t = 0;
+        // SAFETY: `rgb` holds `width * height * 3` bytes read with a pitch of 0; `out` and `size`
+        // are live locals the call fills with a library-owned buffer.
+        let rc = unsafe {
+            tj::tj3Compress8(
+                handle,
+                rgb.as_ptr(),
+                i32::try_from(width).expect("a width"),
+                0,
+                i32::try_from(height).expect("a height"),
+                tj::TJPF_TJPF_RGB,
+                &mut out,
+                &mut size,
+            )
+        };
+        assert_eq!(rc, 0, "tj3Compress8");
+        // SAFETY: on success `out` points to `size` bytes owned by the library; they are copied
+        // before the buffer and the handle are freed, each once.
+        let jpeg = unsafe { std::slice::from_raw_parts(out, size as usize) }.to_vec();
+        // SAFETY: `out` came from `tj3Compress8`; `handle` from `tj3Init`.
+        unsafe {
+            tj::tj3Free(out.cast());
+            tj::tj3Destroy(handle);
+        }
+        jpeg
+    }
+
+    #[test]
+    fn the_memory_limit_is_the_reserve_and_a_decode_that_needs_more_fails_closed() {
+        let file = progressive(2048, 1536);
+        let coefficients = need::coefficient_bytes(&jpeg_header(&file));
+        assert!(coefficients > 8 << 20, "{coefficients}");
+        let bounds = |memory| Bounds {
+            scale: Scale::ONE,
+            memory: Some(memory),
+        };
+        let ok =
+            decode(&file, 3, true, bounds(coefficients + (2 << 20))).expect("within the limit");
+        assert_eq!((ok.width, ok.height), (2048, 1536));
+        let refused = decode(&file, 3, true, bounds(coefficients / 2));
+        assert!(refused.is_err(), "decoded past its memory limit");
+    }
+
+    #[test]
+    fn a_progressive_file_with_more_scans_than_the_limit_is_refused() {
+        let file = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/golden/host/jpeg_progressive.jpg"
+        ))
+        .expect("the corpus file");
+        let scans = file.windows(2).filter(|w| *w == [0xFF, 0xDA]).count();
+        assert!(scans > 2, "{scans} scans");
+        let mut out = vec![0u8; 23 * 15 * 3];
+        for (limit, decodes) in [(i32::try_from(scans).expect("few"), true), (2, false)] {
+            let mut h = Handle::with_limits(None, limit).expect("a handle");
+            h.header(&file, false).expect("header");
+            let rc = h.decompress(&file, &mut out, 23, tj::TJPF_TJPF_RGB, 3, false);
+            assert_eq!(rc.is_ok(), decodes, "a limit of {limit} scans: {rc:?}");
+        }
+    }
 }

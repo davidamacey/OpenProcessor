@@ -123,3 +123,59 @@ pub fn bright_centre(rgb: &[u8], width: u32, height: u32) -> (f64, f64) {
     assert!(n > 0.0, "the square is not in the frame");
     (sx / n / f64::from(width), sy / n / f64::from(height))
 }
+
+/// `rgb` as a CMYK JPEG at quality 80 (4:4:4), the four ink samples being `255 - rgb` and a zero
+/// key, progressive or baseline.
+pub fn encode_cmyk(rgb: &[u8], width: usize, height: usize, progressive: bool) -> Vec<u8> {
+    let cmyk: Vec<u8> = rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], 0])
+        .collect();
+    let (w, h) = (
+        i32::try_from(width).expect("a width"),
+        i32::try_from(height).expect("a height"),
+    );
+    // SAFETY: `tj3Init` takes the init type by value and returns a handle or null.
+    let handle = unsafe { tj::tj3Init(tj::TJINIT_TJINIT_COMPRESS as i32) };
+    assert!(!handle.is_null(), "tj3Init");
+    set(handle, tj::TJPARAM_TJPARAM_QUALITY, 80);
+    set(handle, tj::TJPARAM_TJPARAM_SUBSAMP, tj::TJSAMP_TJSAMP_444);
+    set(
+        handle,
+        tj::TJPARAM_TJPARAM_COLORSPACE,
+        tj::TJCS_TJCS_CMYK as i32,
+    );
+    set(
+        handle,
+        tj::TJPARAM_TJPARAM_PROGRESSIVE,
+        i32::from(progressive),
+    );
+    let mut out: *mut u8 = std::ptr::null_mut();
+    let mut size: tj::size_t = 0;
+    // SAFETY: `cmyk` holds `width * height * 4` bytes read with a pitch of 0 (tight rows); `out`
+    // and `size` are live locals the call fills with a library-owned buffer.
+    let rc = unsafe {
+        tj::tj3Compress8(
+            handle,
+            cmyk.as_ptr(),
+            w,
+            0,
+            h,
+            tj::TJPF_TJPF_CMYK,
+            &mut out,
+            &mut size,
+        )
+    };
+    assert_eq!(rc, 0, "tj3Compress8 CMYK");
+    // SAFETY: on success `out` points to `size` bytes owned by the library; they are copied
+    // before the buffer and the handle are freed, each once.
+    let jpeg = unsafe { std::slice::from_raw_parts(out, size as usize) }.to_vec();
+    // SAFETY: `out` came from `tj3Compress8`; `handle` from `tj3Init`.
+    unsafe {
+        tj::tj3Free(out.cast());
+        tj::tj3Destroy(handle);
+    }
+    jpeg
+}
