@@ -223,6 +223,42 @@ def test_ts_type(mod: ModuleType, schema: dict[str, Any], expected: str) -> None
     assert mod.ts_type(schema) == expected
 
 
+@pytest.mark.parametrize(
+    ('schema', 'expected'),
+    [
+        ({'type': 'string', 'enum': ['image', 'item']}, "'image' | 'item'"),
+        ({'type': 'string', 'const': 'photo'}, "'photo'"),
+        (
+            {'anyOf': [{'type': 'string', 'enum': ['a', 'b']}, {'type': 'null'}]},
+            "'a' | 'b' | null",
+        ),
+        ({'type': 'array', 'items': {'type': 'string', 'enum': ['a', 'b']}}, "('a' | 'b')[]"),
+        ({'type': 'integer', 'enum': [1, 2]}, '1 | 2'),
+    ],
+)
+def test_a_literal_field_is_its_union_when_asked(
+    mod: ModuleType, schema: dict[str, Any], expected: str
+) -> None:
+    assert mod.ts_type(schema, literals=True) == expected
+
+
+def test_a_literal_field_is_the_plain_type_by_default(mod: ModuleType) -> None:
+    assert mod.ts_type({'type': 'string', 'enum': ['image', 'item']}) == 'string'
+
+
+def test_ts_interfaces_carry_the_literals_to_every_field(mod: ModuleType) -> None:
+    schema = {
+        '$defs': {
+            'Run': {'properties': {'level': {'type': 'string', 'enum': ['image', 'item']}}},
+        }
+    }
+    assert mod.ts_interfaces(schema, {'Run'}, literals=True)[:2] == [
+        'export interface Run {',
+        "  level: 'image' | 'item';",
+    ]
+    assert mod.ts_interfaces(schema, {'Run'})[1] == '  level: string;'
+
+
 def test_ts_type_rejects_refs(mod: ModuleType) -> None:
     with pytest.raises(ValueError, match='unsupported'):
         mod.ts_type({'$ref': '#/$defs/Thing'})

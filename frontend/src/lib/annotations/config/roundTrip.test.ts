@@ -38,7 +38,6 @@ describe('round-trip: JSON aircraftTailNumber profile === hand-written TypeScrip
         ...s.capabilities,
         subBox: s.capabilities.subBox && {
           ...s.capabilities.subBox,
-          thumbnail: undefined, // function — compared below
         },
         text: s.capabilities.text && {
           ...s.capabilities.text,
@@ -54,9 +53,6 @@ describe('round-trip: JSON aircraftTailNumber profile === hand-written TypeScrip
     const id = 'a/b?c';
     expect(parsed.endpoints.patchMeta!(id)).toBe(
       aircraftTailNumberSlot.endpoints.patchMeta!(id),
-    );
-    expect(parsed.capabilities.subBox!.thumbnail!.path(id, 'b1', 192)).toBe(
-      aircraftTailNumberSlot.capabilities.subBox!.thumbnail!.path(id, 'b1', 192),
     );
     expect(parsed.endpoints.patchMeta!(id)).toBe('/crops/a%2Fb%3Fc/tail_meta');
   });

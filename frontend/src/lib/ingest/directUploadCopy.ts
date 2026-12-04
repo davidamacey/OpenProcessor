@@ -1,4 +1,4 @@
-import type { DirectUploadRejected } from '$lib/types_ingest';
+import type { DirectUploadRejected } from '$contracts/ts/curationWire';
 
 /**
  * One sentence for each reason the finish route refuses a file (`DirectUploadRejected.error`), so

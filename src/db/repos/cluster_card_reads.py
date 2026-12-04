@@ -22,6 +22,8 @@ from sqlalchemy import text
 
 from src.db.repos.sum_cluster_sql import CLUSTER_TABS
 from src.domain import review_tabs
+from src.domain.derived_keys import cache_key
+from src.domain.item_geometry import crop_revision
 
 
 if TYPE_CHECKING:
@@ -122,11 +124,12 @@ def _filtered_dups_sql(where: str) -> str:
 
 
 _REPRESENTATIVES = text(
-    """SELECT u.cluster_uid, r.crop_id, r.score, r.class_name
+    """SELECT u.cluster_uid, r.crop_id, r.score, r.class_name, r.bbox, r.content_sha256, r.imohash
 FROM unnest(CAST(:uids AS uuid[])) WITH ORDINALITY AS u(cluster_uid, ord)
 CROSS JOIN LATERAL (
-  SELECT s.crop_id, m.score, pc.name AS class_name, m.subject_key
+  SELECT s.crop_id, m.score, pc.name AS class_name, m.subject_key, s.bbox, ph.content_sha256, ph.imohash
   FROM cluster_memberships m JOIN item_state s ON s.item_key = m.subject_key AND s.project_id = :p
+    JOIN photos ph ON ph.photo_key = s.photo_key
     LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id
   WHERE m.partition_id = :part AND m.cluster_uid = u.cluster_uid AND NOT s.excluded AND NOT s.holdout
   ORDER BY m.score DESC NULLS LAST, m.subject_key DESC LIMIT :per) r
@@ -181,6 +184,8 @@ class Representative:
     crop_id: uuid.UUID
     score: float | None
     class_name: str | None
+    cache_key: str
+    revision: int
 
 
 async def serving(session: AsyncSession, project_id: uuid.UUID) -> Serving | None:
@@ -338,8 +343,12 @@ async def representatives(
         {'p': project_id, 'part': part, 'uids': [str(u) for u in cluster_uids], 'per': per_cluster},
     )
     found: dict[uuid.UUID, list[Representative]] = {}
-    for uid, crop_id, score, class_name in rows:
-        found.setdefault(uid, []).append(Representative(uid, crop_id, score, class_name))
+    for uid, crop_id, score, class_name, bbox, sha256, imohash in rows:
+        found.setdefault(uid, []).append(
+            Representative(
+                uid, crop_id, score, class_name, cache_key(sha256, imohash), crop_revision(bbox)
+            )
+        )
     return found
 
 

@@ -38,7 +38,7 @@ from src.services.curation.identity_text_mode import (
     active_profile_marks_identity_text,
     text_admitted,
 )
-from src.services.curation.image_facts import crop_thumbnail_url
+from src.services.curation.image_facts import crop_preview_url, crop_thumbnail_url
 from src.services.curation.wire import (
     REGION_WIRE_KEYS,
     _api_prefix,
@@ -443,6 +443,7 @@ def serialize_record(
         'thumbnail_url': crop_thumbnail_url(
             prefix, crop_id, record.cache_key, crop_revision(s.bbox)
         ),
+        'preview_url': crop_preview_url(prefix, crop_id, record.cache_key, crop_revision(s.bbox)),
         'item_text_lines': _record_lines(record),
         'audit_sample': True if s.audit_sample else None,
         'audit_outcome': s.audit_outcome,

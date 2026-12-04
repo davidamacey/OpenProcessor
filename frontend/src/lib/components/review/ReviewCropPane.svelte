@@ -185,7 +185,7 @@
            in scan). -->
       <MultiBoxCanvas
         bind:this={edit.slotCanvas}
-        cropId={current.id}
+        thumbnailUrl={current.thumbnail_url}
         boxes={toCanvasBoxes(multiBox.boxes, activeSlot!.label.title, lockedBoxIds)}
         selectedIndex={multiBox.selectedIndex}
         busy={multiBox.busy}
@@ -225,7 +225,7 @@
       {#if !sourceMissing}
         <div class="relative h-full w-full" style={cropDisplayStyle}>
           <img
-            src={getPreviewUrl(current.id, previewMode)}
+            src={getPreviewUrl(current.preview_url, previewMode)}
             alt="crop"
             loading="lazy"
             decoding="async"

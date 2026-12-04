@@ -8,7 +8,7 @@ import { startNearDupRun } from '$lib/api_nearDup';
 import { followJob } from '$lib/jobs/followJob';
 import { runModeFor } from '$lib/nearDup/staleRefusal';
 import type { JobView } from '$lib/types_jobs';
-import type { NearDupStaleLevel } from '$lib/types_nearDup';
+import type { NearDupStaleLevel } from '$lib/nearDup/wireTypes';
 
 export function createNearDupRefreshController() {
   let stale = $state<NearDupStaleLevel[]>([]);

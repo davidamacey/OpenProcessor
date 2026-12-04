@@ -10,17 +10,18 @@
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
 
   interface Props {
-    cropId: string;
+    /** The crop's served thumbnail, with its `c` cache key. */
+    thumbnailUrl: string;
     shapes: OverlayShape[];
   }
 
-  let { cropId, shapes }: Props = $props();
+  let { thumbnailUrl, shapes }: Props = $props();
 </script>
 
 <div class="relative inline-block" data-testid="crop-frame-shapes">
   <img
-    src={getThumbUrl(cropId, 256)}
-    alt="crop {cropId}"
+    src={getThumbUrl(thumbnailUrl, 256)}
+    alt="The tested crop"
     class="block max-h-64 max-w-full"
   />
   <OverlayShapesLayer

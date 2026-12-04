@@ -184,7 +184,7 @@
         style={aspectRatio ? `aspect-ratio: ${aspectRatio};` : ''}
       >
         <img
-          src={getImageFileUrl(imageId, maxDim)}
+          src={context ? getImageFileUrl(context.image.file_url, maxDim) : undefined}
           alt="source"
           loading="eager"
           decoding="async"

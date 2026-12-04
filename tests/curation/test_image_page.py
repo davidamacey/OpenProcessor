@@ -99,9 +99,6 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
     async def locate(*_a: Any, **_k: Any) -> PhotoLocation:
         return r.located
 
-    async def wire_id(_s: Any, keys: Any) -> dict[int, str]:
-        return {k: f'{k:032x}' for k in keys}
-
     for name, value in {
         'project_tx': tx, 'resolve_scope': scope, 'load_item_records': records,
         'current_project_id': lambda: PROJECT, 'project_api_base': lambda: '/p',
@@ -111,7 +108,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
     monkeypatch.setattr(image_view.near_dup_repo, 'photo_groups', r.photo_groups)
     for name, value in {
         'page_rows': r.page_rows, 'count_photos': count, 'photo_totals': totals,
-        'analyser_names': names, 'locate_photo': locate, 'pin_image_ids': wire_id,
+        'analyser_names': names, 'locate_photo': locate,
     }.items():  # fmt: skip
         monkeypatch.setattr(photo_reads, name, value)
     return r
@@ -285,6 +282,7 @@ async def test_locate_serves_position_cursors_and_the_previous_image(reads: Read
     )
     assert (got.in_view, got.index, got.total, got.reason) == (True, 3, 9, None)
     assert got.previous_image_id == f'{6:032x}'
+    assert got.previous_thumbnail_url == f'/p/images/{6:032x}/thumbnail?c={"00" * 6}'
     assert got.cursor_before
     assert got.cursor_after
 

@@ -2,7 +2,7 @@
  * Upload a chunk of photos straight to the store's bucket (the served `upload.direct`): the
  * backend signs, the browser sends, the backend finishes and ingests. It has the signature of
  * `ingestUpload`, so the run controller (chunks, concurrency, pause, cancel) is unchanged, and
- * it answers with the same `BatchIngestResponse` shape.
+ * it answers with the same `CurationBatchIngestResponse` shape.
  *
  * Sources: the S3 presigned POST form (fields first, the `file` field last):
  * https://docs.aws.amazon.com/AmazonS3/latest/API/sigv4-HTTPPOSTForms.html and
@@ -17,16 +17,16 @@ import { postToBucket, putPartToBucket } from '$lib/api_bucket';
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { DIRECT_REJECTION_TEXT } from '$lib/ingest/directUploadCopy';
 import type {
-  BatchIngestResponse,
-  BatchIngestSummary,
+  BatchIngestSummaryResponse,
+  CurationBatchIngestResponse,
   DirectUploadFinishFile,
   DirectUploadMultipartFile,
   DirectUploadPostFile,
   DirectUploadRejected,
   DirectUploadSignResponse,
-  IngestImageResult,
-  IngestUploadRequest,
-} from '$lib/types_ingest';
+  IngestImageResponse,
+} from '$contracts/ts/curationWire';
+import type { IngestUploadRequest } from '$lib/ingest/clientTypes';
 
 /** Waits before the second and third attempt of one request to the bucket. */
 export const RETRY_WAIT_MS = [500, 1_500] as const;
@@ -176,7 +176,7 @@ function sendFile(
     : sendParts(file, identifier, target, run);
 }
 
-const EMPTY_SUMMARY: BatchIngestSummary = {
+const EMPTY_SUMMARY: BatchIngestSummaryResponse = {
   successful: 0,
   duplicates: 0,
   failed: 0,
@@ -199,7 +199,7 @@ function failedResult(
   identifier: string,
   error: string,
   kind: string,
-): IngestImageResult {
+): IngestImageResponse {
   return {
     status: 'failed',
     image_id: '',
@@ -210,6 +210,8 @@ function failedResult(
     error,
     error_kind: kind,
     source_identifier: identifier,
+    refreshed: false,
+    human_geometry_kept: 0,
     n_embedded: 0,
     n_not_embedded: 0,
     n_embed_failed: 0,
@@ -225,10 +227,10 @@ function failedResult(
  */
 function combine(
   req: IngestUploadRequest,
-  ingest: BatchIngestResponse | null,
+  ingest: CurationBatchIngestResponse | null,
   rejected: DirectUploadRejected[],
   unsent: Map<number, string>,
-): BatchIngestResponse {
+): CurationBatchIngestResponse {
   const results = [...(ingest?.results ?? [])];
   for (const r of rejected) {
     results.push(
@@ -261,7 +263,7 @@ function combine(
 export async function directUpload(
   req: IngestUploadRequest,
   signal: AbortSignal = new AbortController().signal,
-): Promise<BatchIngestResponse> {
+): Promise<CurationBatchIngestResponse> {
   const sign = await signDirectUpload(
     {
       files: req.files.map((f) => ({

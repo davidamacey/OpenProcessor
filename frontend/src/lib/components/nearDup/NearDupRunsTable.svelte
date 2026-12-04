@@ -3,7 +3,7 @@
 -->
 <script lang="ts">
   import { formatInstant } from '$lib/format/date';
-  import type { NearDupRunView } from '$lib/types_nearDup';
+  import type { NearDupRunView } from '$contracts/ts/curationWire';
 
   let { runs }: { runs: NearDupRunView[] } = $props();
 </script>

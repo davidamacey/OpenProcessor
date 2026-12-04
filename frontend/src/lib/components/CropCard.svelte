@@ -84,11 +84,10 @@
   // A thumbnail that fails is asked for once more (a worker may have been busy); a second
   // failure leaves a neutral "No preview" tile instead of a black square.
   let thumbTries = $state(0);
-  const thumbSrc = $derived(
-    thumbTries === 0
-      ? getThumbUrl(crop.id)
-      : `${getThumbUrl(crop.id)}&retry=${thumbTries}`,
-  );
+  const thumbSrc = $derived.by(() => {
+    const url = getThumbUrl(crop.thumbnail_url);
+    return url === undefined || thumbTries === 0 ? url : `${url}&retry=${thumbTries}`;
+  });
   function onThumbError(e: Event): void {
     if (thumbTries === 0) {
       thumbTries = 1;

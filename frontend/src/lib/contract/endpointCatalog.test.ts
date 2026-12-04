@@ -61,7 +61,6 @@ const SCANNED_FILES = [
   'lib/api_train.ts',
   'lib/api_viz.ts',
   'lib/sse.ts',
-  'lib/components/SlotCard.svelte',
   'lib/api_vlm.ts',
   'lib/api_configTest.ts',
   'lib/api_openVocab.ts',
@@ -275,16 +274,6 @@ const MANUAL_OVERRIDES: Array<{
     path: '/clusters/runs',
     method: 'POST',
     queryParams: [],
-  },
-  {
-    file: 'lib/components/SlotCard.svelte',
-    marker: 'const thumbUrl = $derived.by(',
-    // thumbCap.path(id, boxId, size) — a region slot declares
-    // '/crops/{id}/region_thumbnail?box_id={boxId}&size={size}'
-    // (capabilities.subBox.thumbnail.path).
-    path: '/crops/*/region_thumbnail',
-    method: 'GET',
-    queryParams: ['box_id', 'size'],
   },
   {
     file: 'lib/api_combine.ts',

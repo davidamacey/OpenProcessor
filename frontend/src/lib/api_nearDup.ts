@@ -1,24 +1,26 @@
 /**
  * Near-duplicates (`{prefix}/near_duplicates`, `{prefix}/near_dup_profiles`):
  * status, runs, groups, decisions and the threshold profile. A run start is
- * a 202 with a job id, followed through `$lib/jobs/followJob`. Types in
- * `$lib/types_nearDup`.
+ * a 202 with a job id, followed through `$lib/jobs/followJob`. Wire types in
+ * `$contracts/ts/curationWire`, the shared unions and queries in `$lib/nearDup/wireTypes`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   NearDupDecisionIn,
   NearDupDecisionPage,
-  NearDupDecisionQuery,
   NearDupDecisionView,
   NearDupGroupDetail,
   NearDupGroupPage,
-  NearDupGroupQuery,
-  NearDupLevel,
   NearDupRunPage,
   NearDupRunRequest,
   NearDupRunStarted,
   NearDupStatus,
-} from '$lib/types_nearDup';
+} from '$contracts/ts/curationWire';
+import type {
+  NearDupDecisionQuery,
+  NearDupGroupQuery,
+  NearDupLevel,
+} from '$lib/nearDup/wireTypes';
 
 /** `POST /near_duplicates/runs`: a full build or the incremental pass of one level. */
 export function startNearDupRun(

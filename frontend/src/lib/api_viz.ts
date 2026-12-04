@@ -38,6 +38,8 @@ export interface VizPoint {
   class_source: string | null;
   matched: boolean;
   colour_index: number;
+  /** The item's served thumbnail, with its `c` cache key; the picture is this URL plus a `size`. */
+  thumbnail_url: string;
 }
 
 /** One class of the scatter: `class_name` is null for the points with no class. */
@@ -77,7 +79,9 @@ const EMPTY_VIZ_PROJECTION: VizProjectionResponse = {
 function parseVizPoint(raw: unknown): VizPoint | null {
   if (!isPlainObject(raw)) return null;
   const { crop_id, x, y } = raw;
+  const { thumbnail_url } = raw;
   if (typeof crop_id !== 'string' || !crop_id) return null;
+  if (typeof thumbnail_url !== 'string' || !thumbnail_url) return null;
   if (typeof x !== 'number' || !Number.isFinite(x)) return null;
   if (typeof y !== 'number' || !Number.isFinite(y)) return null;
   const cluster_uid = typeof raw.cluster_uid === 'string' ? raw.cluster_uid : null;
@@ -89,6 +93,7 @@ function parseVizPoint(raw: unknown): VizPoint | null {
     class_name: typeof raw.class_name === 'string' ? raw.class_name : null,
     class_source: typeof raw.class_source === 'string' ? raw.class_source : null,
     matched: raw.matched !== false,
+    thumbnail_url,
     colour_index:
       typeof raw.colour_index === 'number' && Number.isInteger(raw.colour_index)
         ? raw.colour_index

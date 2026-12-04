@@ -60,6 +60,12 @@ def crop_thumbnail_url(prefix: str, crop_id: str, key: str, revision: int) -> st
     return f'{prefix}/crops/{crop_id}/thumbnail?v={revision}&c={key}'
 
 
+def crop_preview_url(prefix: str, crop_id: str, key: str, revision: int) -> str:
+    """``GET /crops/{id}/preview`` of an item (the caller adds ``pad``), with the digest of its box (``v``) and
+    the cache key of its photo's content (``c``)."""
+    return f'{prefix}/crops/{crop_id}/preview?v={revision}&c={key}'
+
+
 def region_thumbnail_url(prefix: str, crop_id: str, box_id: str, key: str) -> str:
     """``GET /crops/{id}/region_thumbnail`` of one region box, with the cache key of its photo's content."""
     return f'{prefix}/crops/{crop_id}/region_thumbnail?box_id={box_id}&c={key}'

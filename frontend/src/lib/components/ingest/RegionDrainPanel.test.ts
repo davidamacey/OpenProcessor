@@ -34,6 +34,8 @@ describe('RegionDrainPanel', () => {
       drained: false,
       stable_for_s: 0,
       observed_at: '2026-09-25T00:00:00Z',
+      region_dependencies: [],
+      stall_reason: null,
     });
     instance = mount(RegionDrainPanel, { target, props: {} });
     await vi.waitFor(() => {
@@ -109,6 +111,8 @@ describe('RegionDrainPanel', () => {
       drained: true,
       stable_for_s: 42,
       observed_at: '2026-09-25T00:00:00Z',
+      region_dependencies: [],
+      stall_reason: null,
     });
     instance = mount(RegionDrainPanel, { target, props: {} });
     await vi.waitFor(() => {
@@ -128,6 +132,8 @@ describe('RegionDrainPanel', () => {
       drained: false,
       stable_for_s: 2,
       observed_at: '2026-09-25T00:00:00Z',
+      region_dependencies: [],
+      stall_reason: null,
     });
     instance = mount(RegionDrainPanel, { target, props: {} });
     await vi.waitFor(() => {
@@ -158,6 +164,8 @@ describe('RegionDrainPanel', () => {
       drained: true,
       stable_for_s: 30,
       observed_at: '2026-09-25T00:00:00Z',
+      region_dependencies: [],
+      stall_reason: null,
     };
     vi.mocked(getRegionDrain).mockResolvedValue(drain);
     const onUpdate = vi.fn();

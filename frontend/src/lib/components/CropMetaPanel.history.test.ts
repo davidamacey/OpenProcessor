@@ -27,7 +27,7 @@ vi.mock('$lib/api_cropRead', () => ({
       },
     ],
   })),
-  getThumbUrl: (id: string) => `/thumb/${id}`,
+  getThumbUrl: (url?: string) => url,
 }));
 vi.mock('$lib/api_images', () => ({
   getImage: vi.fn(async () => ({ image: null, items: [] })),

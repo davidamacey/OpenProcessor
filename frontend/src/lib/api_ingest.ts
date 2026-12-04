@@ -4,29 +4,35 @@
  */
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
 import type {
-  BatchIngestResponse,
+  CurationBatchIngestResponse,
   DirectUploadFinishRequest,
   DirectUploadFinishResponse,
   DirectUploadSignRequest,
   DirectUploadSignResponse,
   IngestBatchRequest,
-  IngestConfig,
+  IngestConfigResponse,
+  IngestRegionDrainResponse,
+  IngestStatusResponse,
+} from '$contracts/ts/curationWire';
+import type {
   IngestPathLookupResponse,
-  IngestStatus,
   IngestUploadRequest,
-  RegionDrain,
-} from '$lib/types_ingest';
+} from '$lib/ingest/clientTypes';
 
 // ===========================================================================
 // Ingest ({API_PREFIX}/ingest/*) — bring images into the pool.
 // Ingest UI plan §B.2.
 
-export function getIngestStatus(signal?: AbortSignal): Promise<IngestStatus> {
-  return apiFetch<IngestStatus>(`${scoped()}/ingest/status`, {}, signal);
+export function getIngestStatus(signal?: AbortSignal): Promise<IngestStatusResponse> {
+  return apiFetch<IngestStatusResponse>(`${scoped()}/ingest/status`, {}, signal);
 }
 
-export function getRegionDrain(signal?: AbortSignal): Promise<RegionDrain> {
-  return apiFetch<RegionDrain>(`${scoped()}/ingest/region_drain`, {}, signal);
+export function getRegionDrain(signal?: AbortSignal): Promise<IngestRegionDrainResponse> {
+  return apiFetch<IngestRegionDrainResponse>(
+    `${scoped()}/ingest/region_drain`,
+    {},
+    signal,
+  );
 }
 
 export function ingestPathLookup(
@@ -47,12 +53,12 @@ export function ingestPathLookup(
 export function ingestUpload(
   req: IngestUploadRequest,
   signal?: AbortSignal,
-): Promise<BatchIngestResponse> {
+): Promise<CurationBatchIngestResponse> {
   const fd = new FormData();
   for (const f of req.files) fd.append('images', f, f.name);
   fd.append('image_paths', JSON.stringify(req.identifiers));
   fd.append('source', req.source);
-  return apiFetch<BatchIngestResponse>(
+  return apiFetch<CurationBatchIngestResponse>(
     `${scoped()}/ingest/upload`,
     { method: 'POST', body: fd },
     signal,
@@ -85,11 +91,11 @@ export function finishDirectUpload(
 }
 
 export async function ingestBatch(
-  req: IngestBatchRequest,
+  req: Pick<IngestBatchRequest, 'items'> & Partial<IngestBatchRequest>,
   signal?: AbortSignal,
-): Promise<BatchIngestResponse> {
+): Promise<CurationBatchIngestResponse> {
   assertNonEmptyBatch('ingest', req.items);
-  return apiFetch<BatchIngestResponse>(
+  return apiFetch<CurationBatchIngestResponse>(
     `${scoped()}/ingest/batch`,
     { method: 'POST', body: JSON.stringify(req) },
     signal,
@@ -100,6 +106,6 @@ export async function ingestBatch(
  * Typed ingest capability + limits, actually enforced by
  * `/ingest/upload`/`/ingest/batch`/`/ingest/region_drain`.
  */
-export function getIngestConfig(signal?: AbortSignal): Promise<IngestConfig> {
-  return apiFetch<IngestConfig>(`${scoped()}/ingest/config`, {}, signal);
+export function getIngestConfig(signal?: AbortSignal): Promise<IngestConfigResponse> {
+  return apiFetch<IngestConfigResponse>(`${scoped()}/ingest/config`, {}, signal);
 }

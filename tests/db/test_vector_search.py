@@ -219,6 +219,7 @@ def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
     (subject, stored), plans = _plan_run(pg, run)
     assert stored is not None
     assert subject.box_key is not None
+    assert len(subject.cache_key) == 12  # the photo's content key rides on the same read
     for plan in plans[1:]:
         assert 'Seq Scan' not in plan, plan
         assert 'Index' in plan, plan

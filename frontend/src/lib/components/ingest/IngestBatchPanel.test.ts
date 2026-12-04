@@ -12,7 +12,7 @@ import { ingestBatch } from '$lib/api_ingest';
 import { toastStore } from '$stores/toast.svelte';
 import { resolveIngestConfig } from '$lib/ingest/ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
-import type { BatchIngestResponse } from '$lib/types_ingest';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_ingest', async () => {
   const actual =
@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 function servedResponse(
-  overrides: Partial<BatchIngestResponse> = {},
-): BatchIngestResponse {
+  overrides: Partial<CurationBatchIngestResponse> = {},
+): CurationBatchIngestResponse {
   return {
     status: 'partial',
     summary: {
@@ -73,6 +73,8 @@ function servedResponse(
         error: null,
         error_kind: null,
         source_identifier: null,
+        refreshed: false,
+        human_geometry_kept: 0,
       },
       {
         status: 'failed',
@@ -89,6 +91,8 @@ function servedResponse(
         error: 'not a servable path',
         error_kind: 'unservable_path',
         source_identifier: null,
+        refreshed: false,
+        human_geometry_kept: 0,
       },
     ],
     ...overrides,

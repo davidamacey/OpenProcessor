@@ -77,7 +77,7 @@
           data-testid="photo-tile"
         >
           <img
-            src={getThumbUrl(crop.id)}
+            src={getThumbUrl(crop.thumbnail_url)}
             alt=""
             loading="lazy"
             class="aspect-square w-full bg-surface-1 object-contain"

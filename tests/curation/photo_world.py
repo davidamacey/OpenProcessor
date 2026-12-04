@@ -63,6 +63,7 @@ def located(n: int, **over: Any) -> ImageLocate:
         'cursor_before': 'b',
         'cursor_after': 'a',
         'previous_image_id': None,
+        'previous_thumbnail_url': None,
         'reason': None,
         'reason_message': None,
     }

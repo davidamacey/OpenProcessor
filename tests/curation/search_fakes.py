@@ -44,7 +44,7 @@ class SearchCalls:
     missing_counted: list[bool] = field(default_factory=list)
     transactions: int = 0
     stored: dict[int, str] = field(default_factory=dict)
-    subject: Subject | None = field(default_factory=lambda: Subject(1, None))
+    subject: Subject | None = field(default_factory=lambda: Subject(1, None, 'abcdefabcdef', 5))
     asked_subject: list[tuple[Any, str | None]] = field(default_factory=list)
 
     def answer(self, space_key: str, *hits: Hit) -> None:

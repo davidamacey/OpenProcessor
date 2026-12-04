@@ -10,7 +10,8 @@
   import Modal from '$components/Modal.svelte';
   import NearDupThumb from '$lib/components/nearDup/NearDupThumb.svelte';
   import { createNearDupGroupController } from '$lib/nearDup/nearDupGroupController.svelte';
-  import type { NearDupGroupSummary, NearDupLevel } from '$lib/types_nearDup';
+  import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
+  import type { NearDupLevel } from '$lib/nearDup/wireTypes';
 
   let {
     level,

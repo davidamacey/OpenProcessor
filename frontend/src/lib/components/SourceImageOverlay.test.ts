@@ -17,7 +17,7 @@ import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 vi.mock('$lib/api', () => ({ activeProjectKey: vi.fn(() => 'default') }));
 vi.mock('$lib/api_images', () => ({
   getImage: vi.fn(),
-  getImageFileUrl: (id: string) => `/image/${id}`,
+  getImageFileUrl: (url: string) => url,
 }));
 
 const { getImage } = await import('$lib/api_images');

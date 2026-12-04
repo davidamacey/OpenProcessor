@@ -76,6 +76,7 @@ def test_the_wire_serves_public_ids_and_no_server_path_or_key() -> None:
     assert wired['thumbnail_url'] == (
         f'/p/crops/{wired["crop_id"]}/thumbnail?v={token}&c=aaaaaaaaaaaa'
     )
+    assert wired['preview_url'] == f'/p/crops/{wired["crop_id"]}/preview?v={token}&c=aaaaaaaaaaaa'
 
 
 def test_the_class_comes_from_the_registry_name_and_the_state() -> None:

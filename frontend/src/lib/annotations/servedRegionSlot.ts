@@ -38,8 +38,6 @@ const REGION_SUB_BOX: SubBoxCapability = {
   setCompleteField: 'region_set_complete',
   revisionField: 'region_revision',
   thumbnail: {
-    path: (id, boxId, size) =>
-      `/crops/${encode(id)}/region_thumbnail?box_id=${encode(boxId)}&size=${size}`,
     aspect: '2 / 1',
     defaultSize: 160,
   },

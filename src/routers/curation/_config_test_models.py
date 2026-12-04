@@ -78,6 +78,8 @@ class PackTestPrompt(BaseModel):
 
 class PackTestCropResult(BaseModel):
     crop_id: str
+    #: The item's served thumbnail, with its ``c`` cache key.
+    thumbnail_url: str
     #: ``region_verify``: the stored box this verdict is about.
     box_id: str | None = None
     #: The production parser's reading of this crop's answer; ``None`` = no
@@ -208,6 +210,8 @@ class RegionTestVerify(BaseModel):
 
 class RegionTestResponse(BaseModel):
     crop_id: str
+    #: The tested item's served thumbnail, with its ``c`` cache key.
+    thumbnail_url: str
     profile: RegionTestProfileRef
     #: Whether the item's class is one the profile applies to (its
     #: ``parent_classes``); the worker would skip it otherwise.

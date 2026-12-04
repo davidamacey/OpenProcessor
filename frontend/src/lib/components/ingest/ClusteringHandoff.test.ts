@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import ClusteringHandoff from './ClusteringHandoff.svelte';
-import type { RegionDrain } from '$lib/types_ingest';
+import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_autoLabel', async () => {
   const actual =
@@ -39,7 +39,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function drain(overrides: Partial<RegionDrain> = {}): RegionDrain {
+function drain(
+  overrides: Partial<IngestRegionDrainResponse> = {},
+): IngestRegionDrainResponse {
   return {
     pending_detection: 0,
     pending_verification: 0,
@@ -47,6 +49,8 @@ function drain(overrides: Partial<RegionDrain> = {}): RegionDrain {
     drained: true,
     stable_for_s: 40,
     observed_at: '2026-09-25T00:00:00Z',
+    region_dependencies: [],
+    stall_reason: null,
     ...overrides,
   };
 }

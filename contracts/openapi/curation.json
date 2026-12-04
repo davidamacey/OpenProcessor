@@ -13399,12 +13399,18 @@
           "crop_id": {
             "title": "Crop Id",
             "type": "string"
+          },
+          "thumbnail_url": {
+            "description": "The item's served thumbnail, with its `c` cache key.",
+            "title": "Thumbnail Url",
+            "type": "string"
           }
         },
         "required": [
           "crop_id",
           "cluster_score",
-          "class_name"
+          "class_name",
+          "thumbnail_url"
         ],
         "title": "ClusterRepresentative",
         "type": "object"
@@ -27666,6 +27672,18 @@
             "description": "The image right before this one in the list, for walking back; null for the first row and when not in the list.",
             "title": "Previous Image Id"
           },
+          "previous_thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The previous image's served thumbnail, with its `c` cache key; null when `previous_image_id` is.",
+            "title": "Previous Thumbnail Url"
+          },
           "reason": {
             "anyOf": [
               {
@@ -27720,6 +27738,7 @@
           "cursor_before",
           "cursor_after",
           "previous_image_id",
+          "previous_thumbnail_url",
           "reason",
           "reason_message"
         ],
@@ -28599,6 +28618,30 @@
           "region_drain"
         ],
         "title": "IngestConfigResponse",
+        "type": "object"
+      },
+      "IngestDayBucket": {
+        "description": "Photos added on one day: ``key`` is the day's start in epoch milliseconds.",
+        "properties": {
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "integer"
+          },
+          "key_as_string": {
+            "title": "Key As String",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "key_as_string",
+          "doc_count"
+        ],
+        "title": "IngestDayBucket",
         "type": "object"
       },
       "IngestDetectorInfo": {
@@ -30349,16 +30392,14 @@
         "properties": {
           "by_day": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/IngestDayBucket"
             },
             "title": "By Day",
             "type": "array"
           },
           "by_source": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/SourceBucket"
             },
             "title": "By Source",
             "type": "array"
@@ -31495,6 +31536,11 @@
               }
             ],
             "title": "Origin Split"
+          },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
           },
           "probe_actionable": {
             "anyOf": [
@@ -37843,10 +37889,26 @@
               }
             ],
             "title": "Next After"
+          },
+          "thumbnail_urls": {
+            "description": "The served thumbnail of each `crop_ids` entry, in order, with its `c` cache key; null for an item that is gone.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Thumbnail Urls",
+            "type": "array"
           }
         },
         "required": [
-          "crop_ids"
+          "crop_ids",
+          "thumbnail_urls"
         ],
         "title": "LoopMembersPage",
         "type": "object"
@@ -45999,10 +46061,15 @@
               }
             ],
             "title": "Skipped"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
           }
         },
         "required": [
-          "crop_id"
+          "crop_id",
+          "thumbnail_url"
         ],
         "title": "PackTestCropResult",
         "type": "object"
@@ -55027,6 +55094,11 @@
             "title": "Matched",
             "type": "boolean"
           },
+          "thumbnail_url": {
+            "description": "The item's served thumbnail, with its `c` cache key.",
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
           "x": {
             "anyOf": [
               {
@@ -55050,6 +55122,9 @@
             "title": "Y"
           }
         },
+        "required": [
+          "thumbnail_url"
+        ],
         "title": "ProjectionPoint",
         "type": "object"
       },
@@ -56573,12 +56648,28 @@
             },
             "title": "Sample Crop Ids",
             "type": "array"
+          },
+          "sample_thumbnail_urls": {
+            "description": "The served thumbnail of each `sample_crop_ids` entry, in order, with its `c` cache key; null for an item that is gone.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sample Thumbnail Urls",
+            "type": "array"
           }
         },
         "required": [
           "label",
           "count",
           "sample_crop_ids",
+          "sample_thumbnail_urls",
           "flag",
           "class_id"
         ],
@@ -60077,6 +60168,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -61749,6 +61845,10 @@
             "title": "Testable",
             "type": "boolean"
           },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
           "validation": {
             "$ref": "#/components/schemas/ValidationReport"
           },
@@ -61765,6 +61865,7 @@
         },
         "required": [
           "crop_id",
+          "thumbnail_url",
           "profile",
           "item_eligible",
           "testable",
@@ -65537,6 +65638,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -68180,6 +68286,11 @@
             ],
             "title": "Origin Split"
           },
+          "preview_url": {
+            "default": "",
+            "title": "Preview Url",
+            "type": "string"
+          },
           "probe_actionable": {
             "anyOf": [
               {
@@ -68825,6 +68936,11 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "source_thumbnail_url": {
+            "description": "The source crop's served thumbnail, with its `c` cache key.",
+            "title": "Source Thumbnail Url",
+            "type": "string"
+          },
           "space": {
             "description": "The space key searched (the target primary unless named).",
             "title": "Space",
@@ -68846,7 +68962,8 @@
           "page",
           "page_size",
           "space",
-          "unembedded_in_scope"
+          "unembedded_in_scope",
+          "source_thumbnail_url"
         ],
         "title": "SearchSimilarResponse",
         "type": "object"
@@ -97938,6 +98055,24 @@
               "minimum": 64,
               "title": "Max Side",
               "type": "integer"
+            }
+          },
+          {
+            "description": "A digest of the item box: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A digest of the item box: a cache key only, the server ignores it.",
+              "title": "V"
             }
           },
           {

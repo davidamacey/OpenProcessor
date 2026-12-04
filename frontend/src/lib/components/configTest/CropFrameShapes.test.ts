@@ -21,7 +21,13 @@ afterEach(() => {
 function render(shapes = candidateShapes(legsFixture(), 'parent')) {
   target = document.createElement('div');
   document.body.appendChild(target);
-  instance = mount(CropFrameShapes, { target, props: { cropId: 'c_123', shapes } });
+  instance = mount(CropFrameShapes, {
+    target,
+    props: {
+      thumbnailUrl: '/curation/projects/p/crops/c_123/thumbnail?v=1&c=aaaaaaaaaaaa',
+      shapes,
+    },
+  });
   flushSync();
   return target;
 }
@@ -29,9 +35,10 @@ function render(shapes = candidateShapes(legsFixture(), 'parent')) {
 describe('CropFrameShapes', () => {
   it('draws the crop thumbnail with a unit-box SVG layer', () => {
     const el = render();
-    expect(el.querySelector('img')?.getAttribute('src')).toContain(
-      '/crops/c_123/thumbnail',
-    );
+    const src = new URL(el.querySelector('img')!.getAttribute('src')!, 'http://x');
+    expect(src.pathname).toContain('/crops/c_123/thumbnail');
+    expect(src.searchParams.get('c')).toBe('aaaaaaaaaaaa');
+    expect(src.searchParams.get('size')).toBe('256');
     const svg = el.querySelector('svg')!;
     expect(svg.getAttribute('viewBox')).toBe('0 0 1 1');
     expect(svg.getAttribute('preserveAspectRatio')).toBe('none');

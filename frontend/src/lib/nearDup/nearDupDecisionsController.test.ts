@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { listNearDupDecisions, undecideNearDup } from '$lib/api_nearDup';
 import { createNearDupDecisionsController } from './nearDupDecisionsController.svelte';
-import type { NearDupDecisionView } from '$lib/types_nearDup';
+import type { NearDupDecisionView } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_nearDup', () => ({
   listNearDupDecisions: vi.fn(),

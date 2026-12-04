@@ -8,7 +8,7 @@
   import { formatInstant } from '$lib/format/date';
   import { staleReasonText } from '$lib/nearDup/staleRefusal';
   import type { NearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
-  import type { NearDupLevel } from '$lib/types_nearDup';
+  import type { NearDupLevel } from '$lib/nearDup/wireTypes';
 
   let { ctl }: { ctl: NearDupPageController } = $props();
 

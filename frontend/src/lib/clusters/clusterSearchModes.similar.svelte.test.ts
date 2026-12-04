@@ -47,6 +47,7 @@ describe('runSimilar', () => {
       items: [hit],
       total: 1,
       unembedded_in_scope: 2,
+      source_thumbnail_url: '/p/crops/crop-0/thumbnail?v=1&c=aaaaaaaaaaaa',
     });
     const m = modes();
     await m.runSimilar('crop-0');
@@ -58,6 +59,9 @@ describe('runSimilar', () => {
     expect(m.searchResults).toEqual([hit]);
     expect(m.searchScores.get('n1')).toBe(0.8);
     expect(m.searchUnembedded).toBe(2);
+    expect(m.similarThumbnailUrl).toBe('/p/crops/crop-0/thumbnail?v=1&c=aaaaaaaaaaaa');
+    m.exitSearchMode();
+    expect(m.similarThumbnailUrl).toBeNull();
   });
 
   it('keeps the served refusal as inline text', async () => {

@@ -190,7 +190,11 @@ describe('AssistLoopController', () => {
       .fn()
       .mockResolvedValueOnce({ nodes: [loopNode()], next_after: 'r10001' })
       .mockResolvedValueOnce({ nodes: [loopNode({ path: 'r10002' })], next_after: null });
-    const members = vi.fn(async () => ({ crop_ids: ['a', 'b'], next_after: null }));
+    const members = vi.fn(async () => ({
+      crop_ids: ['a', 'b'],
+      thumbnail_urls: ['/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa', null],
+      next_after: null,
+    }));
     ctl = new AssistLoopController(loopDeps({ nodes, members }));
     await ctl.load();
     expect(ctl.nodesNext).toBe('r10001');
@@ -199,6 +203,10 @@ describe('AssistLoopController', () => {
     expect(nodes.mock.calls[1][1]).toMatchObject({ after: 'r10001' });
     await ctl.toggleNode('r10002');
     expect(ctl.members).toEqual(['a', 'b']);
+    expect(ctl.memberThumbnails).toEqual([
+      '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
+      null,
+    ]);
     await ctl.toggleNode('r10002');
     expect(ctl.openNode).toBeNull();
   });

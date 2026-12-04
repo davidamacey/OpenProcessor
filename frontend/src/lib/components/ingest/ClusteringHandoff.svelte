@@ -7,7 +7,7 @@
    *
    * BA-3 (landed, OpenProcessor c5c606f): the gate reads the server's own
    * `drained` verdict (`total_unfinished` read 0 for
-   * `IngestConfig.region_drain.stable_polls` consecutive polls) instead
+   * `IngestConfigResponse.region_drain.stable_polls` consecutive polls) instead
    * of a raw `total_unfinished === 0` reading — no client-side stability
    * window either way, the server now computes the same one every client
    * used to have to invent independently.
@@ -16,11 +16,11 @@
   import AutoLabelPanel from '$components/AutoLabelPanel.svelte';
   import { formatTime } from '$lib/format/time';
   import type { IngestRunState } from '$lib/ingest/ingestRunController.svelte';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     runState: IngestRunState;
-    drain: RegionDrain | null;
+    drain: IngestRegionDrainResponse | null;
     drainError: boolean;
     drainObservedAt: number | null;
   }

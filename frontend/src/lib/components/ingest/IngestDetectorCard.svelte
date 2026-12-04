@@ -8,27 +8,24 @@
   import { resolve } from '$app/paths';
   import { RESOLUTION_SHORT } from '$lib/detector/classResolution';
   import { projectHref } from '$lib/projectPaths';
-  import type { IngestConfig } from '$lib/types_ingest';
+  import type { IngestConfigResponse } from '$contracts/ts/curationWire';
 
-  let { config }: { config: IngestConfig } = $props();
+  let { config }: { config: IngestConfigResponse } = $props();
 
-  const detector = $derived(config.detector ?? null);
-  const policy = $derived(config.policy ?? null);
+  const detector = $derived(config.detector);
+  const policy = $derived(config.policy);
   // The class a detection gets is the ingest policy's `detect.class_resolution`, not the
   // detector's own `assigns_class` (a classifier head).
-  const classPolicy = $derived(
-    RESOLUTION_SHORT[policy?.detect?.class_resolution ?? 'by_name'],
-  );
+  const classPolicy = $derived(RESOLUTION_SHORT[policy.detect.class_resolution]);
 
   const detectFacts = $derived.by(() => {
-    const d = policy?.detect;
-    if (!d) return [] as string[];
+    const d = policy.detect;
     const out: string[] = [];
     if (d.min_confidence != null) out.push(`min confidence ${d.min_confidence}`);
     if (d.min_box_area_frac != null) out.push(`min box area ${d.min_box_area_frac}`);
     if (d.max_per_image != null) out.push(`max ${d.max_per_image} per image`);
     if (d.classes != null) out.push(`only ${d.classes.length} classes`);
-    if (d.exclude_classes?.length) out.push(`excluding ${d.exclude_classes.length}`);
+    if (d.exclude_classes.length) out.push(`excluding ${d.exclude_classes.length}`);
     return out;
   });
 </script>
@@ -77,16 +74,15 @@
       </table>
     </Disclosure>
   {/if}
-  {#if policy}
-    <p class="text-meta text-fg-2" data-testid="detector-policy-summary">
-      Embedding: {policy.embedding?.mode ?? 'all'}{#if detectFacts.length > 0}; detect
-        filter: {detectFacts.join(', ')}{/if}.
-      <a
-        class="text-accent-text hover:underline"
-        href={resolve(projectHref('/settings/ingest-policy'))}
-      >
-        Edit the ingest policy
-      </a>
-    </p>
-  {/if}
+  <p class="text-meta text-fg-2" data-testid="detector-policy-summary">
+    Embedding: {policy.embedding.mode}{#if detectFacts.length > 0}; detect filter: {detectFacts.join(
+        ', ',
+      )}{/if}.
+    <a
+      class="text-accent-text hover:underline"
+      href={resolve(projectHref('/settings/ingest-policy'))}
+    >
+      Edit the ingest policy
+    </a>
+  </p>
 </section>

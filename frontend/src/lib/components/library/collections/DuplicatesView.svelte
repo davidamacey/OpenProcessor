@@ -16,7 +16,7 @@
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
   import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
-  import type { NearDupGroupSummary } from '$lib/types_nearDup';
+  import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
 
   const ctl = createNearDupPageController();
   let open = $state<NearDupGroupSummary | null>(null);

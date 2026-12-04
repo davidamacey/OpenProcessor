@@ -29,7 +29,7 @@ beforeEach(() => {
       urls.push(u);
       const body = u.endsWith('/images/img-1')
         ? {
-            image: { width: 800, height: 600, source: 'src' },
+            image: { width: 800, height: 600, source: 'src', file_url: '/f/x/file?c=k' },
             items: [],
             boxes: [],
             detectors: [],

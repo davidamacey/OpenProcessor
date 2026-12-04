@@ -13,12 +13,14 @@ import {
 import { followJob } from '$lib/jobs/followJob';
 import type {
   NearDupGroupSummary,
+  NearDupRunView,
+  NearDupStatus,
+} from '$contracts/ts/curationWire';
+import type {
   NearDupLevel,
   NearDupPurpose,
   NearDupRunMode,
-  NearDupRunView,
-  NearDupStatus,
-} from '$lib/types_nearDup';
+} from '$lib/nearDup/wireTypes';
 
 const RUN_HISTORY = 10;
 const GROUP_PAGE = 24;

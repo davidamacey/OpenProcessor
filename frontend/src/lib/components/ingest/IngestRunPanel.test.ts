@@ -6,7 +6,7 @@ import { resolveIngestConfig } from '$lib/ingest/ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
 import { directUpload } from '$lib/ingest/directUpload';
 import type { IngestFile } from '$lib/ingest/fileSource';
-import type { BatchIngestResponse } from '$lib/types_ingest';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_ingest', async () => {
   const actual =
@@ -73,6 +73,8 @@ describe('IngestRunPanel', () => {
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -131,6 +133,8 @@ describe('IngestRunPanel', () => {
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -232,6 +236,8 @@ describe('IngestRunPanel', () => {
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
           detector_errors: [
             { detector: 1, model: 'coarse_model', error: 'DEADLINE_EXCEEDED after 30s' },
           ],
@@ -298,6 +304,8 @@ describe('IngestRunPanel', () => {
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     });
@@ -332,7 +340,7 @@ describe('IngestRunPanel', () => {
   });
 
   describe('the upload function follows the served upload.direct', () => {
-    const answer: BatchIngestResponse = {
+    const answer: CurationBatchIngestResponse = {
       status: 'partial',
       summary: {
         successful: 0,
@@ -367,6 +375,8 @@ describe('IngestRunPanel', () => {
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     };

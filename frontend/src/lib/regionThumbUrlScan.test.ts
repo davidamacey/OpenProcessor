@@ -20,8 +20,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { regionSlotFromServedProfile } from './annotations/servedRegionSlot';
-import { WIDGET_TAG_PROFILE } from './test/fixtures/regionSlot';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const libRoot = here;
@@ -103,28 +101,12 @@ describe('SlotCard.svelte uses the shared helpers, not a bare fallback string', 
     expect(src).toMatch(/resolveApiUrl\(box\.thumbnailUrl\)/);
   });
 
-  it("builds an unserved box's URL from the slot's own thumbnail path, never a bare template string", () => {
-    expect(src).toMatch(/thumbCap\.path\(crop\.crop_id, box\.boxId,/);
+  it('builds no region URL from an id: no slot thumbnail path is called', () => {
+    expect(src).not.toMatch(/thumbCap\.path/);
     expect(src).not.toMatch(RAW_REGION_THUMB_PATTERN);
   });
 
-  it('falls back to the item thumbnail helper for an item with no box', () => {
-    expect(src).toMatch(/getThumbUrl\(crop\.crop_id\)/);
-  });
-});
-
-/**
- * `isExcluded()` skips the slot declarations — they declare
- * prefix-relative path templates by design, so the scan above cannot
- * distinguish a sanctioned declaration from a rogue one. Pin the served
- * region slot's rendered thumbnail path to the segment the backend
- * actually registers instead.
- */
-describe('the served region slot declares the registered region-thumbnail segment', () => {
-  it('renders /crops/{id}/region_thumbnail', () => {
-    const slot = regionSlotFromServedProfile(WIDGET_TAG_PROFILE);
-    expect(slot.capabilities.subBox?.thumbnail?.path('x', 'b1', 160)).toBe(
-      '/crops/x/region_thumbnail?box_id=b1&size=160',
-    );
+  it("falls back to the item's served thumbnail_url for a box with none", () => {
+    expect(src).toMatch(/getThumbUrl\(crop\.thumbnail_url\)/);
   });
 });

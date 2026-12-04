@@ -22,4 +22,11 @@ describe('the library layout', () => {
     expect(pane![0]).toContain('tabindex="0"');
     expect(pane![0]).toContain('aria-label="Library screen"');
   });
+
+  it('positions the scrolling pane so hidden labels clip inside it', () => {
+    const pane = layout.match(
+      /<div[^>]*overflow-y-auto[^>]*data-testid="library-pane"[^>]*>/s,
+    );
+    expect(pane![0]).toMatch(/\brelative\b/);
+  });
 });

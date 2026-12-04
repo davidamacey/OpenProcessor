@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import type {
-  BatchIngestResponse,
   IngestPathLookupResponse,
   IngestUploadRequest,
-} from '$lib/types_ingest';
+} from '$lib/ingest/clientTypes';
 import type { IngestFile } from './fileSource';
 import { resolveIngestConfig } from './ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
@@ -19,7 +19,7 @@ function mkFile(id: string, size = 10): IngestFile {
   };
 }
 
-function successResponse(identifiers: string[]): BatchIngestResponse {
+function successResponse(identifiers: string[]): CurationBatchIngestResponse {
   return {
     status: 'success',
     summary: {
@@ -54,6 +54,8 @@ function successResponse(identifiers: string[]): BatchIngestResponse {
       error: null,
       error_kind: null,
       source_identifier: image_path,
+      refreshed: false,
+      human_geometry_kept: 0,
     })),
   };
 }
@@ -249,7 +251,7 @@ describe('createIngestRun — pause/resume/cancel', () => {
 
 describe('createIngestRun — response handling', () => {
   it('maps success/duplicate/failed results back to their files', async () => {
-    const upload = vi.fn(async (): Promise<BatchIngestResponse> => ({
+    const upload = vi.fn(async (): Promise<CurationBatchIngestResponse> => ({
       status: 'partial',
       summary: {
         successful: 1,
@@ -284,6 +286,8 @@ describe('createIngestRun — response handling', () => {
           error: null,
           error_kind: null,
           source_identifier: 'src/a.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
         {
           status: 'duplicate',
@@ -300,6 +304,8 @@ describe('createIngestRun — response handling', () => {
           error: null,
           error_kind: null,
           source_identifier: 'src/b.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
         {
           status: 'failed',
@@ -316,6 +322,8 @@ describe('createIngestRun — response handling', () => {
           error: 'decode error',
           error_kind: 'decode_failed',
           source_identifier: 'src/c.jpg',
+          refreshed: false,
+          human_geometry_kept: 0,
         },
       ],
     }));
@@ -348,7 +356,7 @@ describe('createIngestRun — response handling', () => {
 
   it('maps a byte-upload result by source_identifier, not the server-persisted image_path (BA-1)', async () => {
     const upload = vi.fn(
-      async (req: IngestUploadRequest): Promise<BatchIngestResponse> => ({
+      async (req: IngestUploadRequest): Promise<CurationBatchIngestResponse> => ({
         status: 'success',
         summary: {
           successful: req.identifiers.length,
@@ -384,6 +392,8 @@ describe('createIngestRun — response handling', () => {
           error: null,
           error_kind: null,
           source_identifier: identifier,
+          refreshed: false,
+          human_geometry_kept: 0,
         })),
       }),
     );
@@ -413,7 +423,7 @@ describe('createIngestRun — response handling', () => {
     // fallback this row can't be matched to either file by identifier and
     // both would misreport as "no result returned" for the second file.
     const upload = vi.fn(
-      async (req: IngestUploadRequest): Promise<BatchIngestResponse> => ({
+      async (req: IngestUploadRequest): Promise<CurationBatchIngestResponse> => ({
         status: 'partial',
         summary: {
           successful: 1,
@@ -448,6 +458,8 @@ describe('createIngestRun — response handling', () => {
             error: null,
             error_kind: null,
             source_identifier: req.identifiers[0]!,
+            refreshed: false,
+            human_geometry_kept: 0,
           },
           {
             status: 'duplicate',
@@ -465,6 +477,8 @@ describe('createIngestRun — response handling', () => {
             error_kind: null,
             // The live-backend bug this fallback defends against.
             source_identifier: null,
+            refreshed: false,
+            human_geometry_kept: 0,
           },
         ],
       }),
@@ -676,6 +690,8 @@ describe('createIngestRun — retry failed', () => {
               error: null,
               error_kind: null,
               source_identifier: 'src/a.jpg',
+              refreshed: false,
+              human_geometry_kept: 0,
             },
             {
               status: 'failed' as const,
@@ -692,6 +708,8 @@ describe('createIngestRun — retry failed', () => {
               error: 'transient',
               error_kind: 'detector_infer',
               source_identifier: 'src/b.jpg',
+              refreshed: false,
+              human_geometry_kept: 0,
             },
           ],
         };

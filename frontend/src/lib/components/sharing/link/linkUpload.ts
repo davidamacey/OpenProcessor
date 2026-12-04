@@ -6,7 +6,7 @@
  * server's sentence.
  */
 import { apiFetch, globalApi } from '$lib/api';
-import type { BatchIngestResponse } from '$lib/types_ingest';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 
 const id = encodeURIComponent;
 
@@ -23,7 +23,7 @@ export async function uploadToLink(
 ): Promise<UploadOutcome> {
   const body = new FormData();
   body.append('images', file, file.name);
-  const answer = await apiFetch<BatchIngestResponse>(
+  const answer = await apiFetch<CurationBatchIngestResponse>(
     `${globalApi()}/s/${id(linkId)}/upload`,
     { method: 'POST', body },
     signal,

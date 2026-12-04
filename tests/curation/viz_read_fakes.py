@@ -65,6 +65,8 @@ def point(crop_id: str, **over: Any) -> score_reads.ProjectionPoint:
             'class_name': None,
             'class_source': 'vlm_unmatched',
             'matched': True,
+            'cache_key': 'aaaaaaaaaaaa',
+            'revision': 7,
             **over,
         }
     )

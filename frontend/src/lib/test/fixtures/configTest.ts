@@ -32,6 +32,7 @@ export function packTestResponseFixture(): PackTestResponse {
     results: [
       {
         crop_id: 'c_123',
+        thumbnail_url: '/curation/projects/p/crops/c_123/thumbnail?v=1&c=aaaaaaaaaaaa',
         box_id: null,
         parsed: { class_name: 'widget', confidence: 0.91 },
         skipped: null,
@@ -148,6 +149,7 @@ export function regionTestResponseFixture(
 ): Omit<RegionTestResponse, 'preview'> {
   return {
     crop_id: 'c_123',
+    thumbnail_url: '/curation/projects/p/crops/c_123/thumbnail?v=1&c=aaaaaaaaaaaa',
     item_eligible: true,
     testable: true,
     legs: legsFixture(),

@@ -47,19 +47,29 @@ export function kindHeld(id: string, windows: Iterable<Held>): string | null {
 function ordered(
   id: string,
   kind: string,
+  thumbnailUrl: string,
   n: PhotoNeighbours,
-): { ids: string[]; kinds: string[]; at: number } {
+): { ids: string[]; kinds: string[]; urls: string[]; at: number } {
   return {
     ids: [...n.before].reverse().concat(id, n.after),
     kinds: [...n.before_kinds].reverse().concat(kind, n.after_kinds),
+    urls: [...n.before_thumbnail_urls]
+      .reverse()
+      .concat(thumbnailUrl, n.after_thumbnail_urls),
     at: n.before.length,
   };
 }
 
 /** Every other photo of the window as if it had been read: its own before and after are the slices
- *  of the same list, its place shifts by how far it is from the photo read. */
-export function around(id: string, kind: string, held: Held): Map<string, Held> {
-  const { ids, kinds, at } = ordered(id, kind, held.n);
+ *  of the same list, its place shifts by how far it is from the photo read. `thumbnailUrl` is the
+ *  served thumbnail of the photo read (the route serves none for it), '' when none is known. */
+export function around(
+  id: string,
+  kind: string,
+  thumbnailUrl: string,
+  held: Held,
+): Map<string, Held> {
+  const { ids, kinds, urls, at } = ordered(id, kind, thumbnailUrl, held.n);
   const out = new Map<string, Held>();
   ids.forEach((other, j) => {
     if (j === at) return;
@@ -67,6 +77,8 @@ export function around(id: string, kind: string, held: Held): Map<string, Held> 
     const after = ids.slice(j + 1);
     const beforeKinds = kinds.slice(0, j).reverse();
     const afterKinds = kinds.slice(j + 1);
+    const beforeUrls = urls.slice(0, j).reverse();
+    const afterUrls = urls.slice(j + 1);
     out.set(other, {
       n: {
         ...held.n,
@@ -74,6 +86,8 @@ export function around(id: string, kind: string, held: Held): Map<string, Held> 
         after,
         before_kinds: beforeKinds,
         after_kinds: afterKinds,
+        before_thumbnail_urls: beforeUrls,
+        after_thumbnail_urls: afterUrls,
         position: held.n.position === null ? null : held.n.position + (j - at),
       },
       before: held.before === Infinity ? Infinity : before.length,

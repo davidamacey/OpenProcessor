@@ -339,7 +339,12 @@ async def test_response_validates_and_serves_vocabularies(monkeypatch: pytest.Mo
     assert resp['filling'] is False
     assert 'join_truncated' not in resp
     assert {o['id'] for o in resp['sort_options']} == {o[0] for o in cc.SORT_OPTIONS}
-    assert resp['items'][0]['representatives'][0]['crop_id'] == uuid.UUID(int=1).hex
+    [rep] = resp['items'][0]['representatives']
+    assert rep['crop_id'] == uuid.UUID(int=1).hex
+    assert (
+        rep['thumbnail_url']
+        == f'/curation/projects/default/crops/{rep["crop_id"]}/thumbnail?v=11&c=aaaaaaaaaaaa'
+    )
 
 
 @pytest.mark.asyncio

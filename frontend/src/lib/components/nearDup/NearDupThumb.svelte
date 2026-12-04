@@ -1,6 +1,7 @@
 <!--
   One group member's picture: the served `thumbnail_url` (an image thumbnail
-  at the image level, a crop thumbnail at the item level).
+  at the image level, a crop thumbnail at the item level). The wire serves none (`null`) for a
+  member no longer in the library: the tile then says so and no url is built from its id.
 -->
 <script lang="ts">
   import { resolveApiUrl } from '$lib/api';
@@ -10,7 +11,7 @@
     label,
     size = 'md',
   }: {
-    url: string;
+    url: string | null;
     label: string;
     size?: 'sm' | 'md';
   } = $props();
@@ -19,7 +20,7 @@
   const box = $derived(size === 'sm' ? 'h-16 w-16' : 'h-28 w-28');
 </script>
 
-{#if !failed}
+{#if url !== null && !failed}
   <img
     src={resolveApiUrl(url)}
     alt={label}

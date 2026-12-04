@@ -24,7 +24,7 @@
    */
   import ProvenanceChip from './ProvenanceChip.svelte';
   import ReprocessControl from './datasets/ReprocessControl.svelte';
-  import { resolveApiUrl, scoped } from '$lib/api';
+  import { resolveApiUrl } from '$lib/api';
   import { getThumbUrl } from '$lib/api_cropRead';
   import type { RegionBrowseItem } from '$lib/api_regions';
   import { readSlot } from '$lib/annotations/readSlot';
@@ -94,23 +94,14 @@
   const isRejectedBox = $derived(box?.state === 'rejected');
 
   const thumbCap = $derived(slot.capabilities.subBox?.thumbnail);
-  // The served per-box thumbnail wins; otherwise build the slot's own
-  // thumbnail path for the box id. An item with no box has nothing to
-  // crop, so it shows the item thumbnail. The item's served
-  // `region_revision` rides along as `v=` so an edited box is re-cropped
+  // The served per-box thumbnail wins; an item with no served box thumbnail shows the item's
+  // served one. Neither URL is built here: each carries the `c` cache key of the photo's pixels.
+  // The item's served `region_revision` rides along as `v=` so an edited box is re-cropped
   // rather than served from the browser's image cache.
   const revision = $derived(data.boxSet?.revision ?? null);
   const thumbUrl = $derived.by(() => {
-    let url: string;
-    if (box?.thumbnailUrl) {
-      url = resolveApiUrl(box.thumbnailUrl);
-    } else if (box?.boxId && thumbCap) {
-      url = resolveApiUrl(
-        `${scoped()}${thumbCap.path(crop.crop_id, box.boxId, thumbCap.defaultSize)}`,
-      );
-    } else {
-      return getThumbUrl(crop.crop_id);
-    }
+    if (!box?.thumbnailUrl) return getThumbUrl(crop.thumbnail_url);
+    const url = resolveApiUrl(box.thumbnailUrl);
     return revision == null ? url : `${url}${url.includes('?') ? '&' : '?'}v=${revision}`;
   });
   const thumbAspect = $derived(thumbCap?.aspect ?? '2 / 1');

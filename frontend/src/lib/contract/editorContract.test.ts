@@ -58,6 +58,7 @@ const CASES: [string, string[]][] = [
       cursor_before: true,
       cursor_after: true,
       previous_image_id: true,
+      previous_thumbnail_url: true,
       reason: true,
       reason_message: true,
     }),

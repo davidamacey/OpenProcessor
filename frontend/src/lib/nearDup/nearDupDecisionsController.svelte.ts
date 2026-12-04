@@ -5,7 +5,7 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { listNearDupDecisions, undecideNearDup } from '$lib/api_nearDup';
-import type { NearDupDecisionView } from '$lib/types_nearDup';
+import type { NearDupDecisionView } from '$contracts/ts/curationWire';
 
 const PAGE = 20;
 

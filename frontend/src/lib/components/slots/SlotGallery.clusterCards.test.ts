@@ -29,6 +29,7 @@ function baseCluster(overrides: Partial<Cluster>): Cluster {
     dominant_pct: null,
     is_unlabeled: true,
     representative_crop_ids: [],
+    representative_thumb_urls: [],
     updated_at: null,
     ...overrides,
   };

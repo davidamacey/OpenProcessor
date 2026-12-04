@@ -16,17 +16,17 @@
   import { onDestroy, onMount } from 'svelte';
   import { getRegionDrain } from '$lib/api_ingest';
   import RegionDrainDetails from '$lib/components/ingest/RegionDrainDetails.svelte';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     pollIntervalS?: number;
     /** The rail's one-line view; the full worklog is `RegionDrainDetails` on the Activity tab. */
     compact?: boolean;
-    onUpdate?: (drain: RegionDrain | null, observedAt: number) => void;
+    onUpdate?: (drain: IngestRegionDrainResponse | null, observedAt: number) => void;
   }
   let { pollIntervalS = 10, compact = false, onUpdate }: Props = $props();
 
-  let drain = $state<RegionDrain | null>(null);
+  let drain = $state<IngestRegionDrainResponse | null>(null);
   let error = $state<string | null>(null);
   let lastChecked = $state<number | null>(null);
   let intervalId: ReturnType<typeof setInterval> | undefined;

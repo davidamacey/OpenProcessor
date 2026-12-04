@@ -142,6 +142,7 @@ export interface ItemWire {
   near_dup_is_representative: boolean | null;
   updated_at: string;
   thumbnail_url: string;
+  preview_url: string;
   geometry_revision: number;
   geometry_source: string;
   geometry_locked: boolean;
@@ -271,6 +272,7 @@ export const ITEM_WIRE_KEYS = [
   'near_dup_is_representative',
   'updated_at',
   'thumbnail_url',
+  'preview_url',
   'geometry_revision',
   'geometry_source',
   'geometry_locked',

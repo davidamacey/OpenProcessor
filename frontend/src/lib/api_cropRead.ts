@@ -2,7 +2,8 @@
  * Item reads: crop pages, one crop, its history and source-image context,
  * text search, and the thumbnail URL.
  */
-import { apiBase, apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, qs, scoped } from '$lib/api';
+import { sizedPictureUrl } from '$lib/api_images';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type {
   Crop,
@@ -205,6 +206,7 @@ type RawSearchPage = {
   page_size: number;
   items: RawSearchItem[];
   unembedded_in_scope?: number | null;
+  source_thumbnail_url?: string;
   space?: string;
   fuse?: string[];
 };
@@ -241,6 +243,7 @@ function mapSearchPage(
     page: raw.page ?? page,
     page_size: raw.page_size ?? pageSize,
     unembedded_in_scope: raw.unembedded_in_scope ?? null,
+    source_thumbnail_url: raw.source_thumbnail_url,
     space: raw.space,
     fuse: raw.fuse ?? [],
   };
@@ -251,15 +254,23 @@ function mapSearchPage(
 export type CropPreviewMode = 'tight' | 'context';
 
 /** The preview's cut, the same for the picture and for the box drawn over it. */
+const PREVIEW_PAD: Record<CropPreviewMode, number> = { tight: 0, context: 0.6 };
+
 function previewParams(mode: CropPreviewMode): string {
-  return mode === 'tight' ? 'pad=0' : 'pad=0.6';
+  return `pad=${PREVIEW_PAD[mode]}`;
 }
 
 /** The box alone (`tight`) or with its surroundings (`context`), enlarged by the server so a small
- *  box is legible (`GET /crops/{id}/preview`). The picture is plain: `getPreviewBox` says where
- *  the box sits in it. */
-export function getPreviewUrl(cropId: string, mode: CropPreviewMode): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/preview?${previewParams(mode)}`;
+ *  box is legible, from the item's served `preview_url` (it carries the `c` cache key). The picture
+ *  is plain: `getPreviewBox` says where the box sits in it. An item the wire served no preview for
+ *  has no picture (undefined). */
+export function getPreviewUrl(
+  previewUrl: string | undefined,
+  mode: CropPreviewMode,
+): string | undefined {
+  return previewUrl === undefined
+    ? undefined
+    : sizedPictureUrl(previewUrl, { pad: PREVIEW_PAD[mode] });
 }
 
 /** The item's box inside the preview of the same `mode`: `[x1, y1, x2, y2]`, each edge a share of
@@ -278,14 +289,15 @@ export async function getPreviewBox(
 }
 
 /**
- * URL for a crop thumbnail. Defaults to 160px — small enough to load
- * fast for fast grid scanning of thousands of crops, large enough that
- * subject details (color, shape, fine texture) remain readable.
- * Server-side aspect-correct rendering preserves the bbox proportions.
- *
- * Pass a larger ``size`` (256-512) for click-to-inspect / focused review
- * where rendering quality matters more than transfer speed.
+ * The crop thumbnail at `size`, from the served `thumbnail_url` (it carries the `c` cache key,
+ * so an edited photo is fetched again). Defaults to 160px: small enough for fast grid scanning
+ * of thousands of crops, large enough that colour, shape and texture stay readable. Pass 256-512
+ * for click-to-inspect and focused review. The server renders aspect-correct, keeping the box's
+ * proportions. An item the wire served no thumbnail for has no picture (undefined).
  */
-export function getThumbUrl(cropId: string, size: number = 160): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/thumbnail?size=${size}`;
+export function getThumbUrl(
+  thumbnailUrl: string | undefined,
+  size: number = 160,
+): string | undefined {
+  return thumbnailUrl === undefined ? undefined : sizedPictureUrl(thumbnailUrl, { size });
 }

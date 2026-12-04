@@ -82,7 +82,6 @@ function declaredPaths(slot: SlotSpec): string[] {
   const e = slot.endpoints;
   const paths: Array<string | undefined> = [
     slot.capabilities.queue?.browsePath,
-    slot.capabilities.subBox?.thumbnail?.path(id, 'b', 1),
     e.patchMeta?.(id),
     e.batchStatus?.(),
   ];

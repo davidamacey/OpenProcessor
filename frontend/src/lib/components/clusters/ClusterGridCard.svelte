@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { resolveApiUrl } from '$lib/api';
   import { getThumbUrl } from '$lib/api_cropRead';
   import {
     cardHoverText,
@@ -51,11 +50,9 @@
     onclick={() => open(c)}
   >
     <div class="grid grid-cols-2 gap-px overflow-hidden rounded-t bg-surface-0">
-      {#each c.representative_crop_ids?.slice(0, 4) ?? [] as cropId, i (i)}
+      {#each c.representative_thumb_urls.slice(0, 4) as url, i (i)}
         <img
-          src={c.representative_thumb_urls?.[i]
-            ? resolveApiUrl(c.representative_thumb_urls[i])
-            : getThumbUrl(cropId)}
+          src={getThumbUrl(url)}
           alt=""
           loading="lazy"
           onerror={(e) => {
@@ -64,7 +61,7 @@
           class="aspect-square w-full bg-surface-0 object-contain"
         />
       {/each}
-      {#each Array(Math.max(0, 4 - (c.representative_crop_ids?.length ?? 0))) as _, i (i)}
+      {#each Array(Math.max(0, 4 - c.representative_thumb_urls.length)) as _, i (i)}
         <div class="aspect-square w-full bg-surface-1"></div>
       {/each}
     </div>

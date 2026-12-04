@@ -86,6 +86,7 @@ const CASES: [string, string[]][] = [
     // `preview` is the client-added mapped preview_item.
     keys({
       crop_id: true,
+      thumbnail_url: true,
       box_id: true,
       parsed: true,
       preview_item: true,
@@ -192,6 +193,7 @@ const CASES: [string, string[]][] = [
     // `preview` is the client-added mapped preview_item.
     keys({
       crop_id: true,
+      thumbnail_url: true,
       item_eligible: true,
       legs: true,
       preview_basis: true,

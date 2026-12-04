@@ -125,6 +125,10 @@ class SearchSimilarResponse(SearchTextResponse):
     """``GET /search/similar``: the ``/search/text`` page; ``semantic_score`` is the
     kNN similarity to the source crop's stored vector."""
 
+    source_thumbnail_url: str = Field(
+        description="The source crop's served thumbnail, with its `c` cache key."
+    )
+
 
 class SearchImageResponse(SearchTextResponse):
     """``POST /search/image``: the ``/search/text`` page; ``semantic_score`` is the kNN

@@ -235,6 +235,7 @@ def test_get_projection_serves_cached_points(
             'class_source': 'item_model',
             'matched': True,
             'colour_index': 0,
+            'thumbnail_url': '/curation/projects/default/crops/crop-a/thumbnail?v=7&c=aaaaaaaaaaaa',
         }
     ]
     assert body['legend'] == [{'class_name': 'sedan', 'colour_index': 0, 'count': 1}]

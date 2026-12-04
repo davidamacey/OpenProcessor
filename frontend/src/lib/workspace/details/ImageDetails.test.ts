@@ -7,7 +7,7 @@ vi.mock('$app/state', async () => await import('$lib/test/pageState.svelte'));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/api_images', () => ({
   getImage: vi.fn(),
-  getImageFileUrl: (id: string) => `/img/${id}`,
+  getImageFileUrl: (url: string) => url,
 }));
 
 import { getImage } from '$lib/api_images';

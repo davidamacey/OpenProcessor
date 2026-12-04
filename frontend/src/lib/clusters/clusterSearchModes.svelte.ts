@@ -59,6 +59,8 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
   const searchSel = createSelection({ plainClick: 'replace' });
   // "More like this": the source crop of the results on show, and the served refusal.
   let similarTo = $state<string | null>(null);
+  // The served thumbnail of that source crop (`GET /search/similar`).
+  let similarThumbnailUrl = $state<string | null>(null);
   let similarError = $state<string | null>(null);
   let searchUnembedded = $state<number | null>(null);
   // What the results rank: the crop vectors, or the per-box vectors (each result then names the
@@ -128,8 +130,11 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     similarError = null;
     searchQuery = '';
     searchResults = [];
+    similarThumbnailUrl = null;
     try {
-      await showResults(await searchSimilarCrops(cropId, 1, 200, searchFilter()));
+      const res = await searchSimilarCrops(cropId, 1, 200, searchFilter());
+      similarThumbnailUrl = res.source_thumbnail_url ?? null;
+      await showResults(res);
     } catch (e) {
       refusal(e, 'Similar search');
     }
@@ -139,6 +144,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     searchModeActive = true;
     imageQuery = query;
     similarTo = null;
+    similarThumbnailUrl = null;
     similarError = null;
     searchQuery = '';
     searchResults = [];
@@ -320,6 +326,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     imageQuery = null;
     searchSel.clear();
     similarTo = null;
+    similarThumbnailUrl = null;
     similarError = null;
     searchUnembedded = null;
     syncSearchUrl(null);
@@ -450,6 +457,9 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
     },
     get similarTo() {
       return similarTo;
+    },
+    get similarThumbnailUrl() {
+      return similarThumbnailUrl;
     },
     get searchTarget() {
       return searchTarget;

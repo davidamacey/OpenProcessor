@@ -176,15 +176,16 @@ export function createClusterListController(deps: ClusterListDeps) {
     try {
       const res = await getClusters(clusterQuery(windowStart));
       if (myGeneration !== generation) return;
-      const repsById: Record<string, string[]> = {};
+      const repsById: Record<string, Cluster> = {};
       for (const c of res.items) {
-        if (c.representative_crop_ids.length > 0)
-          repsById[c.uid] = c.representative_crop_ids;
+        if (c.representative_crop_ids.length > 0) repsById[c.uid] = c;
       }
       // Merged in place by id so selection, drag and scroll state survive.
       for (const item of clusterPager.items) {
         const reps = repsById[item.uid];
-        if (reps) item.representative_crop_ids = reps;
+        if (!reps) continue;
+        item.representative_crop_ids = reps.representative_crop_ids;
+        item.representative_thumb_urls = reps.representative_thumb_urls;
       }
     } catch {
       toastStore.warn('Could not load the next cluster thumbnails.');

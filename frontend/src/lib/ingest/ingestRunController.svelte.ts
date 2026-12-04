@@ -26,11 +26,11 @@
  */
 
 import { ApiError } from '$lib/api_errors';
+import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import type {
-  BatchIngestResponse,
   IngestPathLookupResponse,
   IngestUploadRequest,
-} from '$lib/types_ingest';
+} from '$lib/ingest/clientTypes';
 import type { IngestFile } from './fileSource';
 import {
   chunkForLookup,
@@ -73,7 +73,7 @@ export interface IngestRunDeps {
   upload: (
     req: IngestUploadRequest,
     signal?: AbortSignal,
-  ) => Promise<BatchIngestResponse>;
+  ) => Promise<CurationBatchIngestResponse>;
   config: ResolvedIngestConfig;
   /** Default 2 — see §A.4: the browser allows 6 connections/origin and
    *  the page still has to poll status/drain/health. */
@@ -208,7 +208,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     return chunks;
   }
 
-  function applyResponse(chunk: Chunk, res: BatchIngestResponse): void {
+  function applyResponse(chunk: Chunk, res: CurationBatchIngestResponse): void {
     // For an upload result `image_path` is the server-persisted path, not
     // the client identifier — the identifier this controller sent
     // (`image_paths` form field) comes back as `source_identifier`.
@@ -243,7 +243,9 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     }
   }
 
-  function addSummaryTotals(summary: BatchIngestResponse['summary'] | undefined): void {
+  function addSummaryTotals(
+    summary: CurationBatchIngestResponse['summary'] | undefined,
+  ): void {
     totals.detector_failures += summary?.detector_failures ?? 0;
     totals.n_embedded += summary?.n_embedded ?? 0;
     totals.n_not_embedded += summary?.n_not_embedded ?? 0;
@@ -255,7 +257,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   function recordResult(
     fileId: string,
     id: string,
-    r: BatchIngestResponse['results'][number] | undefined,
+    r: CurationBatchIngestResponse['results'][number] | undefined,
   ): void {
     if (!r) {
       results.set(fileId, {

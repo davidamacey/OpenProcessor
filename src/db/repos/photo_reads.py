@@ -270,7 +270,8 @@ async def locate_photo(
     cap: int,
 ) -> PhotoLocation:
     """P5 over photos: the photo (``uq_photos_image_id``, then the filter), the matching photos
-    before it counted to ``cap`` and the one right before it."""
+    before it counted to ``cap`` and the one right before it (with the id and content key its
+    picture url is built from)."""
     base = {**flt.params, 'project': project_id}
     present = await session.execute(
         text('SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'),
@@ -279,7 +280,10 @@ async def locate_photo(
     if present.first() is None:
         return PhotoLocation(exists=False)
     conds = _conditions(flt)
-    head = f'SELECT p.photo_key, {sort.select_list()} {_LOCATE_FROM} WHERE '
+    head = (
+        'SELECT p.photo_key, p.image_id, p.content_sha256, p.imohash, '
+        f'{sort.select_list()} {_LOCATE_FROM} WHERE '
+    )
     own = (
         await session.execute(
             text(head + ' AND '.join([*conds, 'p.image_id = :image_id'])),  # nosec B608
@@ -572,6 +576,11 @@ class PictureRef(NamedTuple):
     cache_key: str
 
 
+def picture_of(row: Mapping[Any, Any]) -> PictureRef:
+    """The :class:`PictureRef` of a photo row that carries ``image_id``, ``content_sha256`` and ``imohash``."""
+    return PictureRef(to_wire(row['image_id']), cache_key(row['content_sha256'], row['imohash']))
+
+
 PIN_PICTURES_SQL = text(
     'SELECT photo_key, image_id, content_sha256, imohash FROM photos WHERE photo_key = ANY(:keys)'
 )
@@ -581,11 +590,20 @@ PICTURES_BY_ID_SQL = text(
 )
 
 
-CROP_CACHE_KEYS_SQL = text(
-    'SELECT i.crop_id, p.content_sha256, p.imohash FROM items i '
+CROP_PICTURES_SQL = text(
+    'SELECT i.crop_id, s.bbox, p.content_sha256, p.imohash FROM items i '
+    'JOIN item_state s ON s.item_key = i.item_key '
     'JOIN photos p ON p.photo_key = i.photo_key '
     'WHERE i.project_id = :project AND i.crop_id = ANY(:ids)'
 )
+
+
+class CropPicture(NamedTuple):
+    """An item as its crop urls need it: the content cache key of its photo (``c=``) and the digest of
+    its box (``v=``)."""
+
+    cache_key: str
+    revision: int
 
 
 async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, PictureRef]:
@@ -594,10 +612,7 @@ async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict
     if not photo_keys:
         return {}
     result = await session.execute(PIN_PICTURES_SQL, {'keys': sorted(set(photo_keys))})
-    return {
-        r.photo_key: PictureRef(to_wire(r.image_id), cache_key(r.content_sha256, r.imohash))
-        for r in result
-    }
+    return {r.photo_key: picture_of(r._mapping) for r in result}
 
 
 async def pictures_by_image_id(
@@ -615,16 +630,30 @@ async def pictures_by_image_id(
     }
 
 
-async def crop_cache_keys(
+async def crop_pictures(
     session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
-) -> dict[str, str]:
-    """``{crop id: cache key of its photo's content}`` of the items among the wire ids (one statement,
-    ``uq_items_crop_id``, then the photos' primary key): what the url of a crop is built from."""
+) -> dict[str, CropPicture]:
+    """``{crop id: CropPicture}`` of the items among the wire ids (one statement, ``uq_items_crop_id``,
+    then the item's and the photo's primary keys): what the url of a crop is built from."""
     wanted = sorted({to_uuid(c) for c in crop_ids})
     if not wanted:
         return {}
-    result = await session.execute(CROP_CACHE_KEYS_SQL, {'project': project_id, 'ids': wanted})
-    return {to_wire(r.crop_id): cache_key(r.content_sha256, r.imohash) for r in result}
+    result = await session.execute(CROP_PICTURES_SQL, {'project': project_id, 'ids': wanted})
+    return {
+        to_wire(r.crop_id): CropPicture(
+            cache_key(r.content_sha256, r.imohash), crop_revision(r.bbox)
+        )
+        for r in result
+    }
+
+
+async def crop_cache_keys(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> dict[str, str]:
+    """``{crop id: cache key of its photo's content}``: :func:`crop_pictures` for a url that carries no
+    box digest (a region close-up, a near-duplicate member)."""
+    pictures = await crop_pictures(session, project_id, crop_ids)
+    return {crop: p.cache_key for crop, p in pictures.items()}
 
 
 @dataclass(frozen=True)

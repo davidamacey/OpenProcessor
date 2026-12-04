@@ -68,3 +68,15 @@ def test_ingest_status_run_id_scopes_the_summary(monkeypatch: pytest.MonkeyPatch
 def test_ingest_status_answers_503_when_the_database_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     r = _client(monkeypatch, [], fail=True).get('/curation/projects/default/ingest/status')
     assert r.status_code == 503
+
+
+def test_the_status_buckets_are_typed_in_the_contract() -> None:
+    """The frontend types come from the generated contract, so a bucket is a model, never a free dict."""
+    from src.routers.curation._ingest_config_models import IngestStatusResponse
+
+    schema = IngestStatusResponse.model_json_schema()
+    defs = schema['$defs']
+    assert schema['properties']['by_source']['items'] == {'$ref': '#/$defs/SourceBucket'}
+    assert schema['properties']['by_day']['items'] == {'$ref': '#/$defs/IngestDayBucket'}
+    assert set(defs['IngestDayBucket']['required']) == {'key', 'key_as_string', 'doc_count'}
+    assert defs['IngestDayBucket']['properties']['key']['type'] == 'integer'

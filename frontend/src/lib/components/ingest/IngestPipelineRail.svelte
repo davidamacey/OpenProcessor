@@ -9,14 +9,14 @@
   import IngestStatusTable from '$lib/components/ingest/IngestStatusTable.svelte';
   import RegionDrainPanel from '$lib/components/ingest/RegionDrainPanel.svelte';
   import { panelFor } from '$lib/projects/projectPanels';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
   import { projectsStore } from '$stores/projects.svelte';
 
   interface Props {
     refreshToken: number;
     regionConfigured: boolean;
     drainPollIntervalS: number;
-    onDrainUpdate: (next: RegionDrain | null, observedAt: number) => void;
+    onDrainUpdate: (next: IngestRegionDrainResponse | null, observedAt: number) => void;
   }
   let { refreshToken, regionConfigured, drainPollIntervalS, onDrainUpdate }: Props =
     $props();

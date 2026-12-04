@@ -71,7 +71,7 @@
         {#each siblings as sib (sib.id)}
           {#snippet thumb()}
             <img
-              src={getThumbUrl(sib.id, 64)}
+              src={getThumbUrl(sib.thumbnail_url, 64)}
               alt="sibling crop"
               class="h-12 w-12 rounded border border-line bg-surface-1 object-contain"
             />

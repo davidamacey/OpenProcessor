@@ -2,14 +2,14 @@
  * Pure config resolution for `/ingest`
  * (Ingest UI plan §A.2).
  *
- * Every backend limit comes from the served `IngestConfig`
+ * Every backend limit comes from the served `IngestConfigResponse`
  * (`GET {API_PREFIX}/ingest/config`). `resolveIngestConfig` is the single
  * seam that turns it into the resolved values the rest of `$lib/ingest`
  * uses, combining it with the one deployment-owned limit (the nginx body
  * cap).
  */
 
-import type { IngestConfig } from '$lib/types_ingest';
+import type { IngestConfigResponse } from '$contracts/ts/curationWire';
 
 /**
  * `_PathLookupRequest.image_paths.maxItems` — this one IS already
@@ -73,8 +73,8 @@ export function serverPathIngestAvailable(config: ResolvedIngestConfig): boolean
   return config.batchEnabled && config.batchSourceRoots.length > 0;
 }
 
-/** Resolve the served `IngestConfig` into the values every ingest module uses. */
-export function resolveIngestConfig(served: IngestConfig): ResolvedIngestConfig {
+/** Resolve the served `IngestConfigResponse` into the values every ingest module uses. */
+export function resolveIngestConfig(served: IngestConfigResponse): ResolvedIngestConfig {
   const maxRequestMb = readRuntimeMaxRequestMb();
   // Leave headroom under the nginx proxy cap for multipart overhead
   // (boundaries, field names, per-part headers).

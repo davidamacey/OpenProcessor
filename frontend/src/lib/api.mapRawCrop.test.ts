@@ -85,14 +85,11 @@ describe('mapRawCrop full field mapping', () => {
     expect(crop.item_text_lines).toEqual(raw.item_text_lines);
 
     // image_id is carried (it targets an image Reprocess); an empty
-    // served one (a legacy item) reads undefined. thumbnail_url is declared
-    // on RawCrop but intentionally not carried onto Crop by mapRawCrop
-    // today — documented here so a future intentional wiring doesn't get
-    // flagged as a regression, and an accidental one shows up as a diff
-    // in this test instead of nowhere.
+    // served one (a legacy item) reads undefined. thumbnail_url is carried: the
+    // picture is that served URL (with its `c` cache key) plus a size.
     expect(crop.image_id).toBe(raw.image_id);
     expect(mapRawCrop({ ...raw, image_id: '' }).image_id).toBeUndefined();
-    expect((crop as unknown as Record<string, unknown>).thumbnail_url).toBeUndefined();
+    expect(crop.thumbnail_url).toBe(raw.thumbnail_url);
   });
 
   it('maps falsy-but-meaningful booleans/numbers correctly (regression guard for ?? vs || bugs)', async () => {

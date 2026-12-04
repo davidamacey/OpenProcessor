@@ -6,7 +6,7 @@ import type {
   NearDupDecisionView,
   NearDupGroupDetail,
   NearDupMemberView,
-} from '$lib/types_nearDup';
+} from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_nearDup', () => ({
   decideNearDup: vi.fn(),

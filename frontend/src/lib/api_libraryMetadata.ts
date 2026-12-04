@@ -124,8 +124,3 @@ export function postGeotag(
     { method: 'POST', ...json(body) },
   );
 }
-
-/** The 360 px thumbnail of a photo from its id (the neighbours are served as ids only). */
-export function photoThumbnailUrl(imageId: string): string {
-  return `${scoped()}/images/${encodeURIComponent(imageId)}/thumbnail`;
-}

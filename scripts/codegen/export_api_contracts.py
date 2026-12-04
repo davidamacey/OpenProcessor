@@ -22,6 +22,8 @@ Writes, under ``contracts/`` (or ``--out-dir``):
 * ``openapi/library_models.json`` — the gallery's wire models (``src/schemas/curation/library_*.py``)
   as an OpenAPI document with no paths.
 * ``ts/libraryWire.ts`` — the same models as TypeScript interfaces (``ts_interfaces``).
+* ``ts/curationWire.ts`` — TypeScript interfaces for the near-duplicate and ingest schemas of the curation
+  API, with ``Literal`` fields as unions (``render_curation_wire_ts``).
 * ``json/job_kinds.json`` — the job kind table, the job state machine and the lease timing the
   Rust job runner reads (``job_kinds_contract.py``).
 * ``json/phone_lines.json`` — the phone feed's line union (``SyncLine``, tagged on ``type``), which no
@@ -73,6 +75,23 @@ CLASS_NAMES_TS = Path('ts/classNames.ts')
 OPENAPI_JSON = Path('openapi/curation.json')
 LIBRARY_MODELS_JSON = Path('openapi/library_models.json')
 LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
+CURATION_WIRE_TS = Path('ts/curationWire.ts')
+# The curation routes whose answers and bodies the frontend types come from, by schema-name prefix.
+CURATION_WIRE_PREFIXES = (
+    'NearDup',
+    'IngestImage',
+    'IngestBatch',
+    'IngestConfig',
+    'IngestStatus',
+    'IngestRegionDrain',
+    'IngestDetector',
+    'IngestPolicy',
+    'IngestObjects',
+    'IngestUpload',
+    'BatchIngest',
+    'CurationBatchIngest',
+    'DirectUpload',
+)
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
@@ -180,26 +199,32 @@ _DEF_REF_PREFIX = '#/$defs/'
 _TS_IDENT = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*$')
 
 
-def _ts_map(schema: dict[str, Any], refs: set[str] | None) -> str:
+def _ts_map(schema: dict[str, Any], refs: set[str] | None, literals: bool = False) -> str:
     """An ``object`` node: a map typed by its ``additionalProperties`` schema (``Partial`` over the
     key enum when ``propertyNames`` closes the keys), else ``Record<string, unknown>``."""
     values = schema.get('additionalProperties')
     if not isinstance(values, dict) or not values:
         return 'Record<string, unknown>'
-    value = ts_type(values, refs)
+    value = ts_type(values, refs, literals)
     keys = schema.get('propertyNames', {}).get('enum')
     if keys:
         return f'Partial<Record<{" | ".join(json.dumps(k) for k in keys)}, {value}>>'
     return f'Record<string, {value}>'
 
 
-def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
+def ts_type(schema: dict[str, Any], refs: set[str] | None = None, literals: bool = False) -> str:
     """TypeScript type for one JSON-schema node (the subset pydantic emits
     for ``ItemDoc``). Unknown shapes raise rather than guess.
 
     A ``#/$defs/<Name>`` reference renders as ``Name`` and, when ``refs``
     is given, records ``Name`` so the caller emits its interface.
+
+    With ``literals`` a ``Literal`` field (``enum`` / ``const``) is its union of literal values; without,
+    it is the plain type, as the committed item and library files have always had it.
     """
+    if literals and ('enum' in schema or 'const' in schema):
+        values = schema['enum'] if 'enum' in schema else [schema['const']]
+        return ' | '.join(json.dumps(v).replace('"', "'") for v in values)
     if '$ref' in schema:
         ref = schema['$ref']
         name = ref[len(_DEF_REF_PREFIX) :] if ref.startswith(_DEF_REF_PREFIX) else ''
@@ -208,34 +233,32 @@ def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
         refs.add(name)
         return name
     if 'allOf' in schema and len(schema['allOf']) == 1:
-        return ts_type(schema['allOf'][0], refs)
+        return ts_type(schema['allOf'][0], refs, literals)
     if 'anyOf' in schema or 'oneOf' in schema:
         parts: list[str] = []
         for sub in schema.get('anyOf') or schema['oneOf']:
-            t = ts_type(sub, refs)
+            t = ts_type(sub, refs, literals)
             if t not in parts:
                 parts.append(t)
         return ' | '.join(parts)
     if 'prefixItems' in schema:
-        return '[' + ', '.join(ts_type(s, refs) for s in schema['prefixItems']) + ']'
+        return '[' + ', '.join(ts_type(s, refs, literals) for s in schema['prefixItems']) + ']'
     kind = schema.get('type')
-    if kind is None:
-        if 'allOf' in schema:
-            raise ValueError(f'unsupported schema node for TS export: {schema}')
-        return 'unknown'
-    simple = {'string': 'string', 'integer': 'number', 'number': 'number'}
+    if kind is None and 'allOf' in schema:
+        raise ValueError(f'unsupported schema node for TS export: {schema}')
+    simple = {'string': 'string', 'integer': 'number', 'number': 'number', None: 'unknown'}
     simple.update({'boolean': 'boolean', 'null': 'null'})
     if kind in simple:
         return simple[kind]
     if kind == 'array':
-        inner = ts_type(schema.get('items', {}), refs)
+        inner = ts_type(schema.get('items', {}), refs, literals)
         return f'({inner})[]' if ' | ' in inner else f'{inner}[]'
     if kind == 'object':
-        return _ts_map(schema, refs)
+        return _ts_map(schema, refs, literals)
     raise ValueError(f'unsupported JSON schema type for TS export: {kind!r}')
 
 
-def ts_interfaces(schema: dict[str, Any], roots: set[str]) -> list[str]:
+def ts_interfaces(schema: dict[str, Any], roots: set[str], literals: bool = False) -> list[str]:
     """``export interface`` blocks for every ``$defs`` entry reachable from
     ``roots`` (transitively), sorted by name. Keys follow the model's field
     order and are always present, matching what the serializers emit."""
@@ -251,7 +274,7 @@ def ts_interfaces(schema: dict[str, Any], roots: set[str]) -> list[str]:
         found: set[str] = set()
         body = [f'export interface {name} {{']
         for key, prop in defs[name].get('properties', {}).items():
-            body.append(f'  {key}: {ts_type(prop, found)};')
+            body.append(f'  {key}: {ts_type(prop, found, literals)};')
         body.append('}')
         rendered[name] = body
         pending |= found - set(rendered)
@@ -514,6 +537,27 @@ def render_library_wire_ts() -> str:
     return '\n'.join(lines).rstrip('\n') + '\n'
 
 
+def render_curation_wire_ts() -> str:
+    """One TypeScript interface per near-duplicate and ingest schema of the curation API (and what they
+    reference), from the same ``app.openapi()`` that ``openapi/curation.json`` is cut from. A ``Literal``
+    field is its union of values. Every key is present, as in the library file."""
+    from src.config import get_curation_config
+    from src.main import app
+
+    schemas = filter_openapi(app.openapi(), get_curation_config().api_prefix)['components'][
+        'schemas'
+    ]
+    roots = {n for n in schemas if n.startswith(CURATION_WIRE_PREFIXES)}
+    as_defs = json.loads(
+        json.dumps({'$defs': schemas}).replace('#/components/schemas/', _DEF_REF_PREFIX)
+    )
+    lines = [
+        _ts_header('contracts/openapi/curation.json (the NearDup* and ingest schemas)'),
+        *ts_interfaces(as_defs, roots, literals=True),
+    ]
+    return '\n'.join(lines).rstrip('\n') + '\n'
+
+
 def render_phone_lines_json() -> str:
     """The schema of one line of the phone feed: the tagged union, with its discriminator mapping."""
     from pydantic import TypeAdapter
@@ -555,6 +599,7 @@ GENERATORS: dict[str, Callable[[], dict[Path, str]]] = {
         LIBRARY_MODELS_JSON: render_library_models_json(),
         LIBRARY_WIRE_TS: render_library_wire_ts(),
     },
+    'curation-wire': lambda: {CURATION_WIRE_TS: render_curation_wire_ts()},
     'keymap-actions': lambda: {KEYMAP_ACTIONS_JSON: render_keymap_actions_json()},
     'frame-engine': lambda: {
         FRAME_ENGINE_JSON: frame_engine_contract.render_protocol_json(),

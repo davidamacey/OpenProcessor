@@ -17,6 +17,7 @@ not edit by hand: change the Python source and regenerate.
 | `json/retired_env.json` | The environment variables a process refuses to start with, each with the words of the refusal (`renamed to <new name>` or `removed: <what to use instead>`); every role of the Rust server reads it | `RETIRED_ENV` in `src/config/retired_env.py` (rendered by `scripts/codegen/retired_env_contract.py`) |
 | `json/capture_cases.json` | Tag sets of one ExifTool read (hand-written and recorded from the committed test images, `native/op_media/tests/fixtures/exiftool/recorded.json`) with what `parse_capture` answers, and what `apply_location_policy` answers under each policy; the Rust capture mapping (`native/op_media`) must give the same on each case | `parse_capture` in `src/domain/capture_metadata.py`, `apply_location_policy` in `src/domain/location_policy.py` |
 | `json/job_kinds.json` | The job kind table (every field of `JobKind` and which runtime registers the handler), the job state machine (statuses, terminal and active sets, allowed transitions), the lease timing, the pause reasons and attempt outcomes, the advisory-lock classes and the wrapper constants, read by the Rust job runner (`native/op_jobs`) | `src/config/job_kinds/`, `src/domain/job_states.py`, `src/domain/job_timing.py`, `src/config/advisory_locks.py`, `src/db/models/jobs.py`, `src/db/repos/jobs.py` (rendered by `scripts/codegen/job_kinds_contract.py`) |
+| `ts/curationWire.ts` | TypeScript interfaces for the near-duplicate and ingest schemas of the curation API (every key present, a `Literal` field as its union), cut from the same `app.openapi()` as `openapi/curation.json` | `src/schemas/curation/near_duplicates.py`, `src/routers/curation/_common_models.py`, `src/routers/curation/_ingest_config_models.py` (rendered by `scripts/codegen/export_api_contracts.py`, `CURATION_WIRE_PREFIXES`) |
 | `openapi/curation.json` | `app.openapi()` filtered to paths under the curation API prefix (default `/curation`) plus only the components those paths reference. Keys are sorted, and the app version is left out, so diffs show real contract changes only | the FastAPI app (`src/main.py`) |
 | `openapi/core.json` | The rest of `app.openapi()`: every operation outside the curation API prefix (`/detect`, `/faces`, `/embed`, `/search`, `/models`, `/health`, ... and their `/v1` twins) plus only the components those paths reference. Same sorting and version rule as `curation.json`; the native core routes are held to it | the FastAPI app (`src/main.py`) |
 
@@ -35,7 +36,7 @@ Individual generators (each supports `--check`):
 
 ```bash
 python3 scripts/codegen/export_region_status_to_ts.py [--check]
-python3 scripts/codegen/export_api_contracts.py [--check] [--only item-wire|class-sources|keymap-actions|openapi|core-openapi|frame-engine|job-kinds]
+python3 scripts/codegen/export_api_contracts.py [--check] [--only item-wire|class-sources|keymap-actions|openapi|core-openapi|curation-wire|frame-engine|job-kinds]
 .venv/bin/python scripts/codegen/capture_cases.py [--check] [--record]   # --record needs exiftool
 python3 scripts/codegen/retired_env_contract.py [--check]
 ```

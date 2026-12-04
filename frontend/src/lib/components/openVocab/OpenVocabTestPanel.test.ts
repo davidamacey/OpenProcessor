@@ -37,7 +37,7 @@ let instance: Record<string, unknown> | undefined;
 beforeEach(() => {
   mocks.getCrop.mockResolvedValue({ id: 'c1', image_id: 'img-9' });
   mocks.getImage.mockResolvedValue({
-    image: { width: 800, height: 600 },
+    image: { width: 800, height: 600, file_url: '/f/x/file?c=k' },
     items: [],
     boxes: [],
     detectors: [],

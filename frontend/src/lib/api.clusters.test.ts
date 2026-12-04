@@ -31,7 +31,14 @@ function card(over: Record<string, unknown> = {}) {
     labelled_share: 1.0,
     is_unlabeled: false,
     updated_at: null,
-    representatives: [{ crop_id: 'c1', cluster_score: 0.9, class_name: 'widget_b' }],
+    representatives: [
+      {
+        crop_id: 'c1',
+        cluster_score: 0.9,
+        class_name: 'widget_b',
+        thumbnail_url: '/p/crops/c1/thumbnail?v=1&c=aaaaaaaaaaaa',
+      },
+    ],
     needs_review_count: 0,
     ...over,
   };
@@ -70,6 +77,7 @@ describe('getClusters card mapping', () => {
       size: 37,
       dominant_class_name: 'widget_b',
       representative_crop_ids: ['c1'],
+      representative_thumb_urls: ['/p/crops/c1/thumbnail?v=1&c=aaaaaaaaaaaa'],
     });
     expect(res.items[1]).toMatchObject({ uid: UID_B, is_unlabeled: true });
     // None of the retired fields is invented client-side.

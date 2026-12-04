@@ -48,6 +48,10 @@ export interface Crop extends ItemProvenanceFields {
    *  that serves none. Targets an image Reprocess. */
   image_id?: string;
   source_image_sha256?: string;
+  /** The served thumbnail of the item, with its `c` cache key; the picture is this URL plus a `size`. */
+  thumbnail_url?: string;
+  /** The served preview of the item (the box with its surroundings), with its `c` cache key; the picture is this URL plus a `pad`. */
+  preview_url?: string;
   bbox_norm: BBoxNorm;
   class_id: number | null;
   class_name: string | null;
@@ -283,12 +287,9 @@ export interface Cluster {
   /** True when no member has a class_name — pure candidate. */
   is_unlabeled: boolean;
   representative_crop_ids: string[]; // up to 4
-  // Optional explicit thumbnail URLs (one per representative_crop_ids
-  // entry, same order). Used by the synthetic region card so its
-  // tiles show region close-ups (API_PREFIX-relative /crops/{id}/region_thumbnail) rather
-  // than the default item-crop thumbnail. Regular clusters leave
-  // this undefined; the grid then falls back to getThumbUrl().
-  representative_thumb_urls?: string[];
+  /** The served thumbnail of each representative (same order, with its `c` cache key): the
+   *  item crop of a cluster card, the region close-up of the synthetic region card. */
+  representative_thumb_urls: string[];
   updated_at: string | null;
 }
 
@@ -311,6 +312,8 @@ export interface PaginatedResponse<T> {
   fuse?: string[];
   /** Items in the search scope a semantic search cannot reach because they have no vector. */
   unembedded_in_scope?: number | null;
+  /** `GET /search/similar` only: the source crop's served thumbnail, with its `c` cache key. */
+  source_thumbnail_url?: string;
 }
 
 /** `GET {API_PREFIX}/crops` query: the shared item filter

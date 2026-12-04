@@ -6,7 +6,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows
+from src.config.project_context import current_project_id, project_api_base
+from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows, photo_reads
+from src.db.session import project_tx
 from src.domain.assist_loop_control import control_flags
 from src.domain.loop_tree import parse_path, path_level
 from src.schemas.curation.assist_loop import (
@@ -29,6 +31,7 @@ from src.schemas.curation.assist_loop import (
     LoopVote,
 )
 from src.services.curation.assist_loop.snapshots import SnapshotStore
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.jobs.blockers import VLM_UNAVAILABLE, project_is_paused
 from src.services.rejections import rejection
 
@@ -36,6 +39,7 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
     from src.domain.assist_loop_control import ResumeBlocker
@@ -224,6 +228,7 @@ def node_page(
 
 
 async def member_page(
+    session: AsyncSession,
     node: rows.NodeRow | None,
     run_id: uuid.UUID,
     slug: str,
@@ -232,7 +237,8 @@ async def member_page(
     after: str | None,
     limit: int,
 ) -> LoopMembersPage:
-    """The crop ids pinned in ``node`` (read by the caller), from its blob."""
+    """The crop ids pinned in ``node`` (read by the caller), from its blob, each with its served
+    thumbnail (one read of the page's photos; null for an item that is gone)."""
     if node is None:
         raise rejection(404, 'not_found', f'loop {run_id} has no node {path}')
     store = SnapshotStore(slug, run_id)
@@ -245,7 +251,16 @@ async def member_page(
     except ValueError as exc:
         raise rejection(404, 'not_found', str(exc)) from exc
     page, last = _page(sorted(ids), lambda i: i, after, limit)
-    return LoopMembersPage(crop_ids=page, next_after=last)
+    async with project_tx(session, current_project_id()):
+        pictures = await photo_reads.crop_pictures(session, current_project_id(), page)
+    prefix = project_api_base()
+    urls = [
+        crop_thumbnail_url(prefix, i, pictures[i].cache_key, pictures[i].revision)
+        if i in pictures
+        else None
+        for i in page
+    ]
+    return LoopMembersPage(crop_ids=page, thumbnail_urls=urls, next_after=last)
 
 
 __all__ = ['loop_state', 'member_page', 'node_page', 'parse_loop_id']

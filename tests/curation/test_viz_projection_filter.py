@@ -39,6 +39,20 @@ async def test_unmatched_points_are_served_dimmed_not_dropped(
 
 
 @pytest.mark.asyncio
+async def test_every_point_serves_its_thumbnail_with_the_content_cache_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(embedding_viz_read, 'project_api_base', lambda: '/p')
+    got = await _served(
+        monkeypatch, viz_read_fakes.point('a', cache_key='bbbbbbbbbbbb', revision=-5)
+    )
+    [served] = got['points']
+    assert served['thumbnail_url'] == '/p/crops/a/thumbnail?v=-5&c=bbbbbbbbbbbb'
+    assert 'cache_key' not in served
+    assert 'revision' not in served
+
+
+@pytest.mark.asyncio
 async def test_legend_is_served(monkeypatch: pytest.MonkeyPatch) -> None:
     got = await _served(
         monkeypatch,

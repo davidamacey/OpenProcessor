@@ -30,7 +30,12 @@ function render(boxes: CanvasBox[]) {
   document.body.appendChild(target);
   instance = mount(MultiBoxCanvas, {
     target,
-    props: { cropId: 'c_1', boxes, selectedIndex: null, readonly: true },
+    props: {
+      thumbnailUrl: '/curation/projects/p/crops/c_1/thumbnail?v=1&c=abc123def456',
+      boxes,
+      selectedIndex: null,
+      readonly: true,
+    },
   });
   flushSync();
   return target;
