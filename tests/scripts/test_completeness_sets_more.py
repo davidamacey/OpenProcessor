@@ -62,7 +62,8 @@ class Recorder:
         self.tags.append((path.name, dict(tags)))
 
     def write_xmp(self, path: Path, packet: bytes) -> None:
-        path.write_bytes(path.read_bytes() + b'\xff\xe1' + packet)  # stands in for ExifTool
+        data = path.read_bytes()  # stands in for ExifTool, which writes the packet in the header
+        path.write_bytes(data[:2] + b'\xff\xe1' + packet + data[2:])
 
 
 def test_make_regions_writes_one_region_per_photo_and_lists_the_names(tmp_path: Path) -> None:
@@ -243,6 +244,21 @@ def test_the_good_motion_photos_end_with_the_clip_their_xmp_names(tmp_path: Path
         assert claim(body, 1) == str(len(data)) == str(g['video_length'])
         assert body[-len(data) :] == data
         assert body.count(b'Camera:MotionPhoto="1"') == 1
+
+
+def test_a_motion_photo_whose_still_ends_with_a_stray_byte_has_the_clip_right_after_the_image_end(
+    tmp_path: Path,
+) -> None:
+    still = tmp_path / 'still.jpg'
+    still.write_bytes(b'\xff\xd8' + b'scan' * 10 + b'\xff\xd9\n')  # a Commons still: FF D9 0A
+    clip = tiny_clip(tmp_path)
+    out = media.write_motion_photo(
+        sets.WorkTree(tmp_path / 'w'), Recorder(), still, clip.read_bytes(), 'x.jpg', None
+    )
+    body = out.read_bytes()
+    clip_bytes = clip.read_bytes()
+    assert body[-len(clip_bytes) :] == clip_bytes
+    assert body[: -len(clip_bytes)][-2:] == b'\xff\xd9'
 
 
 def test_the_crafted_motion_photos_have_the_bad_claims_they_name(tmp_path: Path) -> None:
