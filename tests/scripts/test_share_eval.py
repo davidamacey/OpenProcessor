@@ -592,6 +592,17 @@ def test_comments_are_plain_text_and_refused_over_2000() -> None:
     assert judge.comment_problems('a' * 2000, 'a' * 2000, 201) == []
 
 
+def test_a_bidi_override_or_isolate_comment_is_refused_with_its_code_and_never_stored() -> None:
+    refused = 'share_comment_refused'
+    for char in ('\u202a', '\u202e', '\u2066', '\u2069'):
+        text = f'abc{char}def'
+        assert judge.comment_problems(text, None, 422, refused) == []
+        assert judge.comment_problems(text, None, 422, 'validation_error')
+        assert judge.comment_problems(text, None, 422, None)
+        assert judge.comment_problems(text, text, 201)
+    assert judge.comment_problems('\u200f\u200e mix', '\u200f\u200e mix', 201) == []
+
+
 def test_there_are_thirty_crafted_comments_and_each_is_different() -> None:
     from scripts.bench import _share_rows_roles as roles
 

@@ -14256,8 +14256,8 @@
         ],
         "properties": {
           "body": {
-            "maxLength": 2000,
-            "minLength": 1,
+            "description": "The comment; the service refuses what is not 1 to 2000 characters after NFC.",
+            "maxLength": 8000,
             "title": "Body",
             "type": "string"
           },
