@@ -205,12 +205,8 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     ) as conn:
         project = library_seed.seed_library_query(conn)
         conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
-        # H5: the capture rows whose hdr_kind the feed reads
-        conn.execute(
-            'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, hdr_kind) '
-            "SELECT photo_key, project_id, %s, 'ok', 'none' FROM photos WHERE project_id = %s",
-            (library_seed.analyser(conn), project),
-        )
+        # H5: the seed already wrote a capture row for every photo; the feed reads its hdr_kind
+        conn.execute("UPDATE photo_capture SET hdr_kind = 'none' WHERE project_id = %s", (project,))
         # the triggers of revision 0039 marked every photo and member the seed wrote; the planned marks
         # (their transaction ids and tombstones) replace them
         conn.execute('DELETE FROM phone_sync_marks WHERE project_id = %s', (project,))
