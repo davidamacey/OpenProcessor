@@ -343,6 +343,9 @@ PURGE_BATCH_ROWS = 10_000
 _DELETE_FLAG = text("SELECT set_config('op.project_delete', :pid, true)")
 _ON_DELETE_OWNED = frozenset('acr')  # NO ACTION, CASCADE, RESTRICT: the row dies with its owner
 _ON_DELETE_KEPT = frozenset('nd')  # SET NULL / SET DEFAULT: the row outlives its owner
+# Tables with a project_id that a delete never touches: the audit log is append only for the
+# application role and outlives what it audits (its rows keep the id as plain data).
+_KEPT_BY_DESIGN = frozenset({'audit_events'})
 _FOREIGN_KEYS = text(
     """
     SELECT cl.relname AS child, pl.relname AS parent, c.confdeltype AS on_delete,
@@ -419,7 +422,8 @@ def plan_purge(
     """``(table, predicate)`` per owned table, children before parents (reverse foreign-key order).
 
     Read from the catalog rows, so a table a later revision adds is covered without an edit here.
-    A table whose ``project_id`` is ``ON DELETE SET NULL`` outlives the project and is skipped.
+    A table whose ``project_id`` is ``ON DELETE SET NULL`` outlives the project and is skipped, as is
+    each table of ``_KEPT_BY_DESIGN``.
     """
     kept = {
         fk.child
@@ -427,7 +431,7 @@ def plan_purge(
         if fk.parent == 'projects'
         and fk.child_cols == ('project_id',)
         and fk.on_delete in _ON_DELETE_KEPT
-    }
+    } | _KEPT_BY_DESIGN
     direct = frozenset(project_id_tables) - kept
     by_child: dict[str, list[ForeignKey]] = {}
     for fk in foreign_keys:

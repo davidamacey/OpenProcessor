@@ -77,8 +77,14 @@ def test_a_kill_between_batches_resumes_where_the_table_stopped(pg: PgDatabase) 
 
 
 def test_the_order_is_read_from_the_catalog_so_a_new_table_is_covered(pg: PgDatabase) -> None:
-    """Every table that carries a ``project_id`` is in the plan, children before parents."""
-    from src.services.projects.delete import _FOREIGN_KEYS, _PROJECT_ID_TABLES, ForeignKey
+    """Every table that carries a ``project_id`` is in the plan (bar the audit log, which outlives the
+    project), children before parents."""
+    from src.services.projects.delete import (
+        _FOREIGN_KEYS,
+        _KEPT_BY_DESIGN,
+        _PROJECT_ID_TABLES,
+        ForeignKey,
+    )
 
     with connect(pg) as conn:
         fks = [
@@ -88,7 +94,9 @@ def test_the_order_is_read_from_the_catalog_so_a_new_table_is_covered(pg: PgData
         id_tables = [r[0] for r in conn.execute(_PROJECT_ID_TABLES.text).fetchall()]
     plan = [t for t, _ in plan_purge(fks, id_tables)]
     kept = {fk.child for fk in fks if fk.parent == 'projects' and fk.on_delete in 'nd'}
-    assert not (set(id_tables) - kept - set(plan)), 'a project-owned table is missing from the plan'
+    assert not (set(id_tables) - kept - _KEPT_BY_DESIGN - set(plan)), (
+        'a project-owned table is missing from the plan'
+    )
     position = {t: i for i, t in enumerate(plan)}
     for fk in fks:
         if fk.child in position and fk.parent in position and fk.child != fk.parent:
