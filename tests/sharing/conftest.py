@@ -1,20 +1,12 @@
-"""Fixtures of the sharing tests: the library world of the exclusion tests and the helper directories of the
-database tier (``tests/library`` and ``tests/db`` hold seed modules that tests import by bare name)."""
+"""Fixtures of the sharing tests: the library world of the exclusion tests."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from src.services.sharing import guard
-
-
-for _directory in ('library', 'db'):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / _directory))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 @pytest.fixture

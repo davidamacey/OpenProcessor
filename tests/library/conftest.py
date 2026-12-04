@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -21,7 +19,6 @@ if TYPE_CHECKING:
     from fixtures.job_fixtures import FakeProducer
 
 # the database-tier seeds live in tests/db
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 
 @pytest.fixture(autouse=True)

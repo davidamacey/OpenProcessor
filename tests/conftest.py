@@ -11,11 +11,20 @@ directly per the project README / CLAUDE.md.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from _default_record import DEFAULT_RECORD
+
+
+# Seed, world and fake modules that tests in several folders import by bare name. Their folders go on
+# the path once, here, so a test file run alone imports them as the whole suite does: the 'prepend'
+# import mode adds only each test file's own folder (pytest docs, "pytest import mechanisms and
+# sys.path/PYTHONPATH"). tests/codegen/test_test_helper_imports.py keeps every bare import resolvable.
+for _helpers in ('db', 'library', 'storage'):
+    sys.path.insert(0, str(Path(__file__).resolve().parent / _helpers))
 
 
 # Read by ultralytics.utils at import: no package is pip-installed from inside a test.

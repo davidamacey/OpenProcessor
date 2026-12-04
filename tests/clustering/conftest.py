@@ -1,12 +1,6 @@
-"""Database-tier helpers: the shared seeds live in tests/db, the job fixtures in tests/fixtures."""
-
-import sys
-from pathlib import Path
+"""Database-tier fixtures of the clustering tests; the job fixtures live in tests/fixtures."""
 
 import pytest
-
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 
 @pytest.fixture(autouse=True)

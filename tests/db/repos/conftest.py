@@ -1,10 +1,4 @@
-"""The seed helpers of tests/db are plain modules, not a package; make them importable here."""
-
-import sys
-from pathlib import Path
-
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+"""Repository tests: an engine disposal after each test that uses the database."""
 
 from collections.abc import AsyncIterator
 

@@ -1,12 +1,6 @@
-"""Database-tier helpers shared by the config-store tests: the tests/db fixtures live one directory over."""
-
-import sys
-from pathlib import Path
+"""Database-tier fixtures shared by the config-store tests."""
 
 import pytest
-
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 
 @pytest.fixture(autouse=True)
