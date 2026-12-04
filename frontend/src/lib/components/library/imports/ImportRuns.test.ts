@@ -68,4 +68,15 @@ describe('ImportRuns', () => {
         .getAttribute('href'),
     ).toContain('/guides/library-import-export-health');
   });
+
+  it('makes the guide the one primary act of the empty state', async () => {
+    getImports.mockResolvedValue(page([]));
+    const el = mountUi(ImportRuns, {});
+    await settle();
+    expect(
+      el
+        .querySelector('[data-testid="imports-guide"]')!
+        .classList.contains('btn-primary'),
+    ).toBe(true);
+  });
 });

@@ -45,7 +45,8 @@ describe('StatisticsPage', () => {
     const el = mountUi(StatisticsPage);
     await settle();
     expect(el.textContent).toContain('48,000');
-    expect(el.textContent).toContain('Computed last night.');
+    expect(el.textContent).not.toContain('Computed last night.');
+    expect(el.querySelector('[data-testid="heatmap-legend"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="stats-as-of"]')).not.toBeNull();
     expect(el.querySelectorAll('[data-testid="year-row"]').length).toBe(2);
   });

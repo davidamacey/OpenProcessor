@@ -81,11 +81,7 @@
 </script>
 
 <PageShell width="full" data-testid="statistics-page">
-  <PageHeader
-    title="Statistics"
-    description={stats?.computed_at ? stats.sentence : undefined}
-    describing={status === 'loading'}
-  >
+  <PageHeader title="Statistics" describing={status === 'loading'}>
     {#snippet meta()}
       {#if stats?.computed_at}
         <span class="text-meta text-fg-3" data-testid="stats-as-of">
@@ -147,7 +143,7 @@
     </Section>
 
     <Section title="Space used">
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div class="grid grid-cols-2 gap-3 md:grid-cols-3">
         {#each sizes as [label, n] (label)}
           <Card>
             <p class="text-meta text-fg-3">{label}</p>

@@ -74,3 +74,13 @@
     {/each}
   </svg>
 </ScrollRegion>
+<p class="mt-2 text-meta text-fg-3" data-testid="heatmap-legend">
+  {#if days.length === 0}
+    No photos were added in the last year.
+  {:else}
+    Each square is one day, the last year; a stronger blue is more photos added, up to {plural(
+      peak,
+      'photo',
+    )} in a day.
+  {/if}
+</p>

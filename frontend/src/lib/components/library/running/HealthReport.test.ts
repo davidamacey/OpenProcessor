@@ -53,6 +53,15 @@ beforeEach(() => {
 });
 
 describe('HealthReport', () => {
+  it('says the served sentence once when nothing needs attention', async () => {
+    getHealthReport.mockResolvedValue(
+      report([], { sentence: 'Nothing needs attention.' }),
+    );
+    const el = mountUi(HealthReport);
+    await settle();
+    expect(el.textContent!.match(/Nothing needs attention/g)!.length).toBe(2);
+  });
+
   it('shows the served sentences, grouped by kind', async () => {
     getHealthReport.mockResolvedValue(
       report([

@@ -162,7 +162,7 @@
         </dd>
       </div>
       <div>
-        <dt class="text-meta text-fg-3">Photos checked in 30 days</dt>
+        <dt class="text-meta text-fg-3">Share of photos checked in the last 30 days</dt>
         <dd class="text-fg-1 tabular-nums">
           {Math.round(report.checked_share_30d * 100)}%
         </dd>
@@ -179,7 +179,6 @@
       <EmptyState
         icon="health"
         title={showAll ? 'Nothing found, dismissed or fixed' : 'Nothing needs attention'}
-        description={report.sentence}
       />
     {:else}
       {#each groups as [kind, group] (kind)}
