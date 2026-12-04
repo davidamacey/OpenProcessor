@@ -56,8 +56,9 @@ and (4) creating (calendar-aware smart albums, memories). Images only today; vid
 | Capacity | No project-count cap; shard and heap budget checked, create answers 409 past it | `src/services/projects/capacity.py` |
 | **Why** | Fail-closed isolation is a v0.6.0 "done" criterion (`docs/VISION_AND_GOALS.md`): each labelling job has its own class scheme, holdout, models and indexes, and nothing can leak across a boundary | `docs/ARCHITECTURE.md` "Projects and isolation" |
 
-Identity that crosses projects already: `image_id` is content-derived (`sha256(imohash)[:32]`,
-`docs/opensearch_schema_design.md` "images"), and crop ids are content-derived too
+Identity that crosses projects already: `image_id` is derived from the content at first ingest (`sha256(imohash)[:32]`,
+`docs/opensearch_schema_design.md` "images") and stays the photo's id when a folder file is edited in place (the
+content is `content_sha256`), and crop ids are derived from it too
 (`source_image_cache.py` docstring). The same photo ingested into two projects gets the same
 `image_id`. A library layer can join by it.
 
@@ -255,7 +256,8 @@ holdout and models. Listed separately because it changes how ingest and combine 
 | Migration of existing projects | None | Existing projects join a library | Existing projects keep working; a library is ingested fresh (content ids line up, so existing projects can be linked by `image_id`) | Same as C |
 | Main risk | One giant shard, mixed concerns (library + training in one registry) | Weakens or complicates the isolation guarantee; slow fan-in | A second storage family with its own guard, migrations (`scripts/opensearch/migrate.py` schema stamp) and capacity accounting | Largest up-front design; ingest path split |
 
-Facts that bear on every option: `image_id` and crop ids are content-derived (cross-scope joins by
+Facts that bear on every option: `image_id` is derived from the content at first ingest and stays the photo's id when a
+folder file is edited in place, and crop ids are derived from it (cross-scope joins by
 id are possible without a mapping table); `image_contents` is per project (an exact-duplicate check
 across scopes needs a library-level content table); OpenSearch has no unmap, so a new field family
 is additive and a role change needs a rebuild; Postgres RLS is keyed on `project_id`, so a library

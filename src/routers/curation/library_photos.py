@@ -49,7 +49,9 @@ from src.services.library.summary import library_summary
 _LIBRARY = [Depends(require_library)]
 PREVIEW_SIDE = 1600
 # A derived file is written only when its key is missing (derived_files.rendition_store_key) and the
-# key names the content-derived image id (derived_keys), so the bytes at a URL never change.
+# key names the photo's image id (derived_keys), which is derived from the content at first ingest and stays the
+# photo's id when a folder file is edited in place; the refresh of such a photo deletes its derived files, so they
+# are rendered again from the new bytes.
 _PREVIEW_HEADERS = {'Cache-Control': 'public, max-age=31536000, immutable'}
 
 

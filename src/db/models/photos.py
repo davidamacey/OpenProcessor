@@ -1,8 +1,9 @@
 """Photos and where they came from (15a section 2.1), and the capture data read from the file.
 
-One row per stored photo per project. ``image_id`` is the content-derived wire id (32 hex digits
-stored as ``uuid``, rendered back by :mod:`src.domain.wire_ids`). The revision that creates the
-tables, with their policies, is ``0010_storage_record``.
+One row per stored photo per project. ``image_id`` is the wire id (32 hex digits stored as ``uuid``, rendered back by
+:mod:`src.domain.wire_ids`): it is derived from the content at first ingest and stays the photo's id when a folder
+file is edited in place; the content is ``content_sha256``. The revision that creates the tables, with their
+policies, is ``0010_storage_record``.
 """
 
 import datetime as dt
