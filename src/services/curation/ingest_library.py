@@ -344,10 +344,12 @@ async def store_library(
     """Write the faces (with their sharpness), face vectors and states, the photos' sharpness and
     exposure, whole-photo text and search rows of the group's new library photos, in the caller's transaction; the ledger entries for the caller to record.
 
-    The faces are new in this transaction, so nothing else holds them; their lock (rank 7, the
-    last) is taken before their state is folded, as :func:`store_face_states` requires. With ``replacing`` (a group
-    holding a refreshed photo) a face the rule matched to an old one keeps its row, state and claims through the upsert
-    and its vector is replaced, not inserted.
+    The faces of a new photo are new in this transaction, so nothing else holds them; their lock (rank 7, the last) is
+    taken before their state is folded, as :func:`store_face_states` requires. With ``replacing`` (a group holding a
+    refreshed photo) a face the rule matched to an old one keeps its row, state and claims through the upsert and its
+    vector is replaced, not inserted; those faces, and the ones the rule deletes, were locked together in key order
+    before the first write (:func:`~src.services.curation.ingest_refresh.forget_old_faces`), and the lock here only
+    adds the new rows.
     """
     if not photos:
         return []

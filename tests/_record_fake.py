@@ -310,6 +310,10 @@ class Record:
     async def mark_checked(self, _s: Any, _p: Any, keys: Sequence[int]) -> None:
         self.calls.append(('mark_checked', sorted(keys)))
 
+    async def lock_faces(self, _s: Any, keys: Iterable[int]) -> list[int]:
+        self.calls.append(('lock_faces', sorted(set(keys))))
+        return sorted(set(keys))
+
     async def faces_of_photos(self, _s: Any, _p: Any, keys: Sequence[int]) -> list[Any]:
         self.calls.append(('faces_of_photos', sorted(set(keys))))
         return [f for f in self.faces if f.photo_key in set(keys)]
@@ -590,6 +594,7 @@ class Record:
             'forget_gaps',
             'faces_of_photos',
             'delete_faces',
+            'lock_faces',
             'list_spaces',
             'delete_vectors',
             'replace_vectors',

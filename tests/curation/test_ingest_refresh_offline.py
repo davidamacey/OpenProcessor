@@ -309,6 +309,7 @@ def test_a_new_box_over_an_old_machine_face_keeps_its_id_and_the_rest_get_refres
     assert plan.face_ids[0] == uuid.UUID(int=3)  # the upsert then keeps its row, state and claims
     assert plan.face_ids[1] == refreshed_face_id('a' * 32, 'f' * 64, 1)
     assert (plan.delete_keys, plan.drop_vector_keys, plan.geometry_changed) == ((), (), False)
+    assert plan.kept_keys == (3,), 'the old face the upsert rewrites'
 
 
 def test_an_old_machine_face_with_no_new_box_is_deleted_and_a_drawn_one_never() -> None:
@@ -345,7 +346,7 @@ async def test_the_old_faces_go_with_their_vectors_and_a_persons_faces_keep_thei
     record_rows.spaces.append(space)
     record_rows.vectors['face_space'] = {3: [1.0], 4: [1.0], 5: [1.0]}
     record_rows.faces = [_old_face(3, 'face_detector'), _old_face(5, 'face_drawn')]
-    plan = FaceRefresh((), delete_keys=(3,), drop_vector_keys=(5,), geometry_changed=True)
+    plan = FaceRefresh((), (3,), (5,), True, kept_keys=(4,))
 
     await forget_old_faces(None, uuid.uuid4(), 1, {7: plan})  # type: ignore[arg-type]  # the fake takes no session
 
@@ -357,6 +358,11 @@ async def test_the_old_faces_go_with_their_vectors_and_a_persons_faces_keep_thei
     ]  # the deleted face is gone, the drawn one stays
     assert record_rows.gaps[space.id] == {5: 'not_selected'}
     assert ('delete_faces', [3]) in record_rows.calls
+    names = [name for name, _ in record_rows.calls]
+    assert record_rows.calls[0] == ('lock_faces', [3, 4]), (
+        'the deleted and the rewritten faces, together, ascending'
+    )
+    assert names.index('lock_faces') < names.index('delete_faces')
 
 
 @pytest.mark.asyncio

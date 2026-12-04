@@ -31,6 +31,7 @@ from src.config.project_context import current_project_key
 from src.core.logging import get_logger
 from src.db.repos.analysers import record_ledger
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.faces import lock_faces
 from src.db.repos.library_health import mark_checked, resolve_for_photos
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import (
@@ -276,6 +277,8 @@ class FaceRefresh:
     drop_vector_keys: tuple[int, ...]
     """A person's drawn or imported faces whose vector is deleted because the geometry changed; the faces stay."""
     geometry_changed: bool
+    kept_keys: tuple[int, ...] = ()
+    """The old machine faces the rule matched: the upsert rewrites their rows, so they are locked with the deletes."""
 
     @property
     def drawn_kept(self) -> int:
@@ -303,7 +306,9 @@ def plan_faces(
     ids = tuple(
         kept.get(i) or refreshed_face_id(image_id, content_sha256, i) for i in range(len(boxes))
     )
-    return FaceRefresh(ids, plan.delete_keys, plan.drop_vector_keys, not still)
+    key_of = {f.face_id: f.face_key for f in old}
+    kept_keys = tuple(sorted(key_of[face_id] for face_id in kept.values()))
+    return FaceRefresh(ids, plan.delete_keys, plan.drop_vector_keys, not still, kept_keys)
 
 
 async def forget_old_faces(
@@ -316,6 +321,12 @@ async def forget_old_faces(
     vectors of a person's faces that now stand on other pixels, which get a gap; the faces themselves stay."""
     delete = sorted({k for p in plans.values() for k in p.delete_keys})
     drop = sorted({k for p in plans.values() for k in p.drop_vector_keys})
+    kept = {k for p in plans.values() for k in p.kept_keys}
+    if not delete and not drop and not kept:
+        return
+    # the faces the group deletes and the ones its upsert rewrites, held together in key order (rank 7), before any
+    # write: two groups that touch the same faces take their locks in one order
+    await lock_faces(session, sorted({*delete, *kept}))
     if not delete and not drop:
         return
     spaces = await list_spaces(session, project, target=Target.FACE, live_only=True)
