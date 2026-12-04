@@ -174,13 +174,13 @@ def test_a_person_rule_its_faces_hidden_and_trashed_photos_all_become_delete_lin
     sql(pg, 'UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', trashed)
     lines = feed.stream(project, device_id)
     gone = {feed._image(pg, p) for p in (with_face, later_face, hidden, trashed)}
-    assert feed._seen(lines) == dict.fromkeys(gone, 'photo.delete.v1')
+    assert feed._seen(lines) == dict.fromkeys(gone, 'photo.delete.v2')
     feed.ack_complete(project, device_id, lines)
 
     sql(pg, 'DELETE FROM exclusion_rules WHERE rule_key = %s', rule['rule_key'])
     _job(project, [marks_job.change(rule['rule_id'], rule)])
     back = feed._seen(feed.stream(project, device_id))
-    assert back == {feed._image(pg, p): 'photo.v1' for p in (with_face, later_face)}
+    assert back == {feed._image(pg, p): 'photo.v2' for p in (with_face, later_face)}
     assert feed._image(pg, plain) not in back
     assert feed._image(pg, other) not in back
 
@@ -193,7 +193,7 @@ def test_an_album_member_whose_photo_is_hidden_is_a_member_delete_line(pg: Any) 
     helpers._member(pg, project, album, shown)
     helpers._member(pg, project, album, hidden)
     device_id = feed._device(pg, project)
-    kinds = ['photo.v1', 'album.v1', 'album_member.v1']
+    kinds = ['photo.v2', 'album.v1', 'album_member.v1']
     first = feed.stream(project, device_id, kinds)
     members = {x.data.image_id: x.type for x in first if x.type.startswith('album_member')}
     assert set(members.values()) == {'album_member.v1'}
@@ -215,10 +215,10 @@ def test_an_album_a_hide_rule_names_leaves_the_phone_with_its_members(pg: Any) -
     album, _album_id = helpers._album(pg, project)
     helpers._member(pg, project, album, photo)
     device_id = feed._device(pg, project)
-    kinds = ['photo.v1', 'album.v1', 'album_member.v1']
+    kinds = ['photo.v2', 'album.v1', 'album_member.v1']
     feed.ack_complete(project, device_id, feed.stream(project, device_id, kinds))
     helpers._rule(pg, project, 'album', {'entity_key': album})
     (rule,) = _rule_rows(pg, project)
     _job(project, [marks_job.change(rule['rule_id'], None)])
     types = {x.type for x in feed.stream(project, device_id, kinds)[:-1]}
-    assert types == {'photo.delete.v1', 'album.delete.v1', 'album_member.delete.v1'}
+    assert types == {'photo.delete.v2', 'album.delete.v1', 'album_member.delete.v1'}

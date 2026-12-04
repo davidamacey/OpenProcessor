@@ -33,8 +33,6 @@ EXPECTED = {
     'AlbumMemberGone',
     'ResetData',
     'CompleteData',
-    'PhotoLine',
-    'PhotoDeleteLine',
     'AlbumLine',
     'AlbumDeleteLine',
     'AlbumMemberLine',
@@ -73,8 +71,6 @@ EXPECTED = {
     'SharedAlbumSetLine',
 }
 LINE_TYPES = {
-    wire.PhotoLine: 'photo.v1',
-    wire.PhotoDeleteLine: 'photo.delete.v1',
     wire.AlbumLine: 'album.v1',
     wire.AlbumDeleteLine: 'album.delete.v1',
     wire.AlbumMemberLine: 'album_member.v1',
@@ -157,42 +153,42 @@ def test_every_line_model_is_in_the_union_once() -> None:
 
 def test_an_unknown_line_type_is_refused() -> None:
     with pytest.raises(ValidationError, match='union_tag_invalid'):
-        LINES.validate_python({**_example(wire.PhotoLine), 'type': 'photo.v9'})
+        LINES.validate_python({**_example(wire.PhotoV2Line), 'type': 'photo.v9'})
 
 
 def test_a_line_whose_data_is_another_types_is_refused() -> None:
     with pytest.raises(ValidationError):
-        LINES.validate_python({**_example(wire.PhotoLine), 'data': _example(wire.AlbumRow)})
+        LINES.validate_python({**_example(wire.PhotoV2Line), 'data': _example(wire.AlbumRow)})
 
 
 def test_a_reset_line_carries_no_ack() -> None:
     assert 'ack' not in wire.ResetLine.model_fields
     with pytest.raises(ValidationError, match='extra_forbidden'):
-        LINES.validate_python({**_example(wire.ResetLine), 'ack': 'photo.v1:1:0:0'})
+        LINES.validate_python({**_example(wire.ResetLine), 'ack': 'photo.v2:1:0:0'})
 
 
 @pytest.mark.parametrize(
     'ack',
     [
-        'photo.v1',
-        'photo.v1:1:2',
+        'photo.v2',
+        'photo.v2:1:2',
         'photo:1:2:3',
         'Photo.v1:1:2:3',
-        'photo.v1:a:2:3',
-        'photo.v1:1:2:-3',
-        'photo.v1:1:2:3\n',
-        ' photo.v1:1:2:3',
+        'photo.v2:a:2:3',
+        'photo.v2:1:2:-3',
+        'photo.v2:1:2:3\n',
+        ' photo.v2:1:2:3',
         '',
     ],
 )
 def test_a_wrong_ack_text_is_refused(ack: str) -> None:
     with pytest.raises(ValidationError):
-        wire.PhotoLine.model_validate({**_example(wire.PhotoLine), 'ack': ack})
+        wire.PhotoV2Line.model_validate({**_example(wire.PhotoV2Line), 'ack': ack})
     with pytest.raises(ValidationError):
         wire.SyncAckRequest.model_validate({**_example(wire.SyncAckRequest), 'acks': [ack]})
 
 
-@pytest.mark.parametrize('ack', ['photo.v1:0:0:0', 'album_member.v1:7330300:44:1882'])
+@pytest.mark.parametrize('ack', ['photo.v2:0:0:0', 'album_member.v1:7330300:44:1882'])
 def test_a_well_formed_ack_text_is_accepted(ack: str) -> None:
     assert wire.SyncAckRequest.model_validate({**_example(wire.SyncAckRequest), 'acks': [ack]})
 
@@ -219,9 +215,9 @@ def test_a_batch_is_bounded(model: type[BaseModel], field: str, limit: int) -> N
 
 def test_the_kinds_list_holds_one_to_eight() -> None:
     base = _example(wire.SyncStreamRequest)
-    kinds = ['photo.v1'] * 8
+    kinds = ['photo.v2'] * 8
     assert wire.SyncStreamRequest.model_validate({**base, 'kinds': kinds})
-    for bad in ([], [*kinds, 'photo.v1']):
+    for bad in ([], [*kinds, 'photo.v2']):
         with pytest.raises(ValidationError):
             wire.SyncStreamRequest.model_validate({**base, 'kinds': bad})
         with pytest.raises(ValidationError):
@@ -430,7 +426,7 @@ def test_a_photo_row_serves_the_hdr_kind_of_a_photo_or_null() -> None:
         wire.PhotoRow.model_validate({k: v for k, v in base.items() if k != 'hdr_kind'})
 
 
-def test_a_v2_line_carries_the_same_row_and_delete_payload_as_v1() -> None:
+def test_a_photo_line_carries_the_row_and_the_delete_payload() -> None:
     assert wire.PhotoV2Line.model_fields['data'].annotation is wire.PhotoRow
     assert wire.PhotoV2DeleteLine.model_fields['data'].annotation is wire.PhotoGone
 

@@ -2928,12 +2928,6 @@ export interface PhotoAnnotations {
   trashed_at: string | null;
 }
 
-export interface PhotoDeleteLine {
-  type: string;
-  data: PhotoGone;
-  ack: string;
-}
-
 export interface PhotoDetail {
   image_id: string;
   file_name: string;
@@ -3010,12 +3004,6 @@ export interface PhotoHint {
   model: string;
   at: string;
   payload: TextHintPayload | LabelsHintPayload | ScoreHintPayload;
-}
-
-export interface PhotoLine {
-  type: string;
-  data: PhotoRow;
-  ack: string;
 }
 
 export interface PhotoMeaning {

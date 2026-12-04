@@ -672,13 +672,13 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         }
     },
     ('POST', '/library/phone/sync/stream'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v2']}
     },
     ('POST', '/library/phone/sync/ack'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'acks': ['photo.v1:1:0:0']}
+        'json': {'device_id': p['sync_device_id'], 'acks': ['photo.v2:1:0:0']}
     },
     ('DELETE', '/library/phone/sync/ack'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v2']}
     },
     ('POST', '/library/phone/backup/check'): lambda p: {
         'json': {

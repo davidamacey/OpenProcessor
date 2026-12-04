@@ -302,7 +302,7 @@
       "examples": [
         {
           "acks": [
-            "photo.v1:7330300:0:0",
+            "photo.v2:7330300:0:0",
             "album.v1:7330300:0:0",
             "album_member.v1:7330300:0:0"
           ],
@@ -342,10 +342,10 @@
       "description": "The last line of a stream every kind of which reached the horizon. ``ack`` is the first requested\nkind's, as every line has one; ``data.acks`` has one for each kind.",
       "examples": [
         {
-          "ack": "photo.v1:7330300:0:0",
+          "ack": "photo.v2:7330300:0:0",
           "data": {
             "acks": [
-              "photo.v1:7330300:0:0",
+              "photo.v2:7330300:0:0",
               "album.v1:7330300:0:0",
               "album_member.v1:7330300:0:0"
             ],
@@ -379,42 +379,6 @@
       "title": "CompleteLine",
       "type": "object"
     },
-    "PhotoDeleteLine": {
-      "additionalProperties": false,
-      "examples": [
-        {
-          "ack": "photo.v1:7330215:1901:0",
-          "data": {
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-          },
-          "type": "photo.delete.v1"
-        }
-      ],
-      "properties": {
-        "ack": {
-          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
-          "maxLength": 100,
-          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
-          "title": "Ack",
-          "type": "string"
-        },
-        "data": {
-          "$ref": "#/$defs/PhotoGone"
-        },
-        "type": {
-          "const": "photo.delete.v1",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "data",
-        "ack"
-      ],
-      "title": "PhotoDeleteLine",
-      "type": "object"
-    },
     "PhotoGone": {
       "additionalProperties": false,
       "description": "A photo the phone must drop: erased, trashed, hidden or withheld by a rule.",
@@ -433,60 +397,6 @@
         "image_id"
       ],
       "title": "PhotoGone",
-      "type": "object"
-    },
-    "PhotoLine": {
-      "additionalProperties": false,
-      "examples": [
-        {
-          "ack": "photo.v1:7330213:1882:0",
-          "data": {
-            "alt": "Photo of June 14, 2019 at 6:22:05 PM in Lisbon",
-            "aspect": 1.5,
-            "badges": [
-              "location",
-              "raw"
-            ],
-            "content_etag": "3f9a1c04d2b7",
-            "duration_s": null,
-            "favourite": false,
-            "hdr_kind": "gain_map",
-            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-            "in_timeline": true,
-            "media": "photo",
-            "stack_id": null,
-            "stack_pick": "none",
-            "taken_local": "2019-06-14T18:22:05",
-            "taken_utc": "2019-06-14T17:22:05Z",
-            "thumbhash": "YtgJVZCDh4ePiIh3eFiHiYRwCYh3",
-            "updated": "2026-11-30T09:14:02Z"
-          },
-          "type": "photo.v1"
-        }
-      ],
-      "properties": {
-        "ack": {
-          "description": "`<kind>:<xid>:<key1>:<key2>`: the position after this line, as the feed sends it.",
-          "maxLength": 100,
-          "pattern": "^[a-z_]+\\.v[0-9]+:[0-9]+:[0-9]+:[0-9]+$",
-          "title": "Ack",
-          "type": "string"
-        },
-        "data": {
-          "$ref": "#/$defs/PhotoRow"
-        },
-        "type": {
-          "const": "photo.v1",
-          "title": "Type",
-          "type": "string"
-        }
-      },
-      "required": [
-        "type",
-        "data",
-        "ack"
-      ],
-      "title": "PhotoLine",
       "type": "object"
     },
     "PhotoRow": {
@@ -730,7 +640,7 @@
     },
     "PhotoV2Line": {
       "additionalProperties": false,
-      "description": "``photo.v2``: the row of ``photo.v1`` with ``hdr_kind``.",
+      "description": "``photo.v2``: a photo of the phone's view, with its ``hdr_kind``.",
       "examples": [
         {
           "ack": "photo.v2:7330213:1882:0",
@@ -1353,9 +1263,7 @@
       "album.v1": "#/$defs/AlbumLine",
       "album_member.delete.v1": "#/$defs/AlbumMemberDeleteLine",
       "album_member.v1": "#/$defs/AlbumMemberLine",
-      "photo.delete.v1": "#/$defs/PhotoDeleteLine",
       "photo.delete.v2": "#/$defs/PhotoV2DeleteLine",
-      "photo.v1": "#/$defs/PhotoLine",
       "photo.v2": "#/$defs/PhotoV2Line",
       "shared_album.delete.v1": "#/$defs/SharedAlbumDeleteLine",
       "shared_album.set.v1": "#/$defs/SharedAlbumSetLine",
@@ -1368,12 +1276,6 @@
     "propertyName": "type"
   },
   "oneOf": [
-    {
-      "$ref": "#/$defs/PhotoLine"
-    },
-    {
-      "$ref": "#/$defs/PhotoDeleteLine"
-    },
     {
       "$ref": "#/$defs/AlbumLine"
     },

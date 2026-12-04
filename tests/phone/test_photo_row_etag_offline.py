@@ -1,4 +1,4 @@
-"""``photo.v1`` serves ``content_etag`` from the extras read; no database."""
+"""``photo.v2`` serves ``content_etag`` from the extras read; no database."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _tile() -> Any:
 
 def test_the_row_serves_the_etag_the_read_gave() -> None:
     extra = phone_sync.PhotoExtras(
-        None, dt.datetime(2026, 12, 1, tzinfo=dt.UTC), uuid.UUID(int=1), '3f9a1c04d2b7'
+        None, dt.datetime(2026, 12, 1, tzinfo=dt.UTC), uuid.UUID(int=1), '3f9a1c04d2b7', None
     )
     assert feed.photo_row(_tile(), extra).content_etag == '3f9a1c04d2b7'
 
