@@ -11,7 +11,7 @@
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import type { Quarantine, QuarantineItem } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { undoLibraryOperation } from '$lib/api_library';
@@ -153,15 +153,16 @@
           {/each}
         </ul>
         {#if list.nextCursor !== null}
-          <ShowMore
+          <InfiniteFooter
             shown={list.items.length}
             total={list.total}
             capped={list.totalCapped}
             unknown={list.totalUnknown}
             noun="files"
             loading={list.moreBusy}
+            error={list.moreError}
             testid="quarantine-more"
-            onmore={() => void list.more()}
+            onmore={() => list.more()}
           />
         {/if}
       {/if}

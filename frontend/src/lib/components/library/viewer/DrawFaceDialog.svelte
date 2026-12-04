@@ -7,7 +7,7 @@
    */
   import { onMount } from 'svelte';
   import Modal from '$components/Modal.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { apiErrorText } from '$lib/api_errors';
@@ -146,15 +146,16 @@
           {/each}
         </div>
         {#if people.nextCursor !== null}
-          <ShowMore
+          <InfiniteFooter
             shown={people.items.length}
             total={people.total}
             capped={people.totalCapped}
             unknown={people.totalUnknown}
             noun="people"
             loading={people.moreBusy}
+            error={people.moreError}
             testid="draw-more"
-            onmore={() => void people.more()}
+            onmore={() => people.more()}
           />
         {/if}
       {/if}

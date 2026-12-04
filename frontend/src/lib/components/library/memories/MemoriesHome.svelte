@@ -11,7 +11,7 @@
   import { page } from '$app/state';
   import LibraryHomeLink from '$components/library/LibraryHomeLink.svelte';
   import CollectionGrid from '$components/library/collections/CollectionGrid.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -172,7 +172,7 @@
         {/each}
       </CollectionGrid>
       {#if list.nextCursor}
-        <ShowMore
+        <InfiniteFooter
           shown={list.cards.length}
           total={list.total}
           capped={list.totalCapped}
@@ -180,7 +180,7 @@
           noun="memories"
           loading={list.paging}
           testid="more-memories"
-          onmore={() => void list.more()}
+          onmore={() => list.more()}
         />
       {/if}
     {/snippet}

@@ -4,7 +4,7 @@
    * dates, the photo count and a cover; "Make album" keeps it, "Not now" dismisses it for good.
    * The list, the counts and the order are the server's; answering a suggestion removes its row.
    */
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -26,11 +26,15 @@
   let cursor = $state<string | null>(null);
   let total = $state({ count: 0, capped: false, unknown: true });
   let more = $state(false);
+  /** The last page read failed; shown at the foot of the list with a Retry. */
+  let moreError = $state<unknown>(null);
   const answering = new SvelteSet<string>();
 
   async function load(next: boolean, signal?: AbortSignal): Promise<void> {
-    if (next) more = true;
-    else status = 'loading';
+    if (next) {
+      more = true;
+      moreError = null;
+    } else status = 'loading';
     try {
       const page = await getCalendarAlbums(next ? cursor : null, signal);
       albums = next ? [...albums, ...page.albums] : page.albums;
@@ -43,7 +47,7 @@
       status = 'ready';
     } catch (e) {
       if (signal?.aborted) return;
-      if (next) toastStore.error(apiErrorText(e));
+      if (next) moreError = e;
       else {
         error = e;
         status = 'failed';
@@ -174,15 +178,16 @@
         {/each}
       </ul>
       {#if cursor}
-        <ShowMore
+        <InfiniteFooter
           shown={albums.length}
           total={total.count}
           capped={total.capped}
           unknown={total.unknown}
           noun="album suggestions"
           loading={more}
+          error={moreError}
           testid="suggestions-more"
-          onmore={() => void load(true)}
+          onmore={() => load(true)}
         />
       {/if}
     {/if}

@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
+import { stubSentinels } from '$lib/test/sentinel';
 import { toastStore } from '$stores/toast.svelte';
 import AlbumSuggestions from './AlbumSuggestions.svelte';
 
+const sentinels = stubSentinels();
 const getCalendarAlbums = vi.fn();
 const saveCalendarAlbum = vi.fn();
 const dismissCalendarAlbum = vi.fn();
@@ -157,23 +159,21 @@ describe('AlbumSuggestions', () => {
     expect(rows(el)[0]!.className).toContain('flex-wrap');
   });
 
-  it('Show more reads the next page by its cursor and appends it', async () => {
+  it('reads the next page by its cursor when the list nears its end, and appends it', async () => {
     getCalendarAlbums
       .mockResolvedValueOnce(page([card('a1', 'One')], 'c2'))
       .mockResolvedValueOnce(page([card('a2', 'Two')]));
     const el = mountUi(AlbumSuggestions);
     await settle();
-    expect(
-      el.querySelector('[data-testid="suggestions-more"]')!.textContent!.trim(),
-    ).toBe('Show more album suggestions');
-    press(el, 'suggestions-more');
+    expect(el.querySelector('[data-testid="suggestions-more"] button')).toBeNull();
+    sentinels.enter();
     await settle();
     expect(getCalendarAlbums.mock.calls[1]![0]).toBe('c2');
     expect(rows(el)).toHaveLength(2);
     expect(el.querySelector('[data-testid="suggestions-more"]')).toBeNull();
   });
 
-  it('says how many suggestions the server holds beside Show more', async () => {
+  it('says how many suggestions the server holds at the foot of the list', async () => {
     getCalendarAlbums.mockResolvedValueOnce({
       ...page([card('a1', 'One')], 'c2'),
       total: 5,

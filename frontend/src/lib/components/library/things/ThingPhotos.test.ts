@@ -2,7 +2,9 @@
  * One thing's photo page: its title is the label the server serves for that thing (read with the
  * photos, not carried in the address), and a failed read of the label leaves the plain title.
  */
+import { flushSync, mount, unmount } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { listCache } from '$lib/listCache';
 
 const api = vi.hoisted(() => ({
   getThing: vi.fn(),
@@ -48,6 +50,7 @@ beforeEach(() => {
   api.getThing.mockReset();
   api.getThingPhotos.mockReset();
   api.getThingPhotos.mockResolvedValue(NO_PHOTOS);
+  listCache.clear();
 });
 
 describe('ThingPhotos', () => {
@@ -65,7 +68,7 @@ describe('ThingPhotos', () => {
     expect(title(el)).toBe('Photos of this thing');
   });
 
-  it('says how many of the thing\'s photos are on screen beside "Show more"', async () => {
+  it("says how many of the thing's photos are on screen at the foot of the list", async () => {
     api.getThing.mockResolvedValue({ meaning_id: 'm-beach', label: 'Beach' });
     api.getThingPhotos.mockResolvedValue({
       ...NO_PHOTOS,
@@ -79,5 +82,26 @@ describe('ThingPhotos', () => {
         'Showing 2 of 285 photos',
       ),
     );
+  });
+
+  it('shows the photos of the last visit at once when the page is opened again', async () => {
+    api.getThing.mockResolvedValue({ meaning_id: 'm-beach', label: 'Beach' });
+    api.getThingPhotos.mockResolvedValue({
+      ...NO_PHOTOS,
+      photos: [tile('p1'), tile('p2')],
+      total: 2,
+    });
+    const first = document.body.appendChild(document.createElement('div'));
+    const visit = mount(ThingPhotos, { target: first, props: { thingId: 'm-beach' } });
+    await vi.waitFor(() => expect(first.textContent).toContain('2 photos'));
+    unmount(visit);
+    first.remove();
+
+    // The server is slow the second time: the rows are there before it answers.
+    api.getThingPhotos.mockReturnValue(new Promise(() => {}));
+    const el = mountUi(ThingPhotos, { thingId: 'm-beach' });
+    flushSync();
+    expect(el.textContent).toContain('2 photos');
+    expect(el.querySelector('[data-testid="thing-photos-loading"]')).toBeNull();
   });
 });

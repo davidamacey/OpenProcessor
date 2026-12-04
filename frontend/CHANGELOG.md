@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Lists load their next page by themselves. The "Show more ..." and "Load more" buttons are going: the next served page is read about a screen before the end of the list (`infiniteScroll`, now one read at a time, a fresh look at the foot after each page, and a stop after a failed one), the foot says "Showing 48 of 268 people" and "Loading more people", and a page that fails shows the served error with a Retry and reads nothing behind it (`$components/ui/InfiniteFooter.svelte`, which replaces `ShowMore`). A paged list can keep its rows and scroll position for Back and a re-opened screen (`$lib/listCache`: the few lists last used, bounded rows, emptied on a project change, never in `localStorage`; `createPager`'s `cacheKey` and `loadFirst({ restore: true })` show them at once and read the first page behind them; `restoreScroll` puts the position back).
+
 - The info panel's note on a motion photo whose clip was refused reads `photo.motion.note` (the detail's `motion_note` is gone; `motion` carries the refusal `code` as well).
 
 ### Added

@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import MoveOutBar from '$components/library/locked/MoveOutBar.svelte';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -113,7 +113,7 @@
   <div class="min-w-0 flex-1" style:padding-bottom={clearPadding()}>
     {#if photos.loading}
       <div data-testid="locked-loading"><PhotoGridSkeleton headings={false} /></div>
-    {:else if photos.error}
+    {:else if photos.error && photos.items.length === 0}
       <ErrorState
         title="The photos did not load"
         message={photos.error}
@@ -130,15 +130,16 @@
     {:else}
       <FlatPhotoGrid photos={photos.items} {list} />
       {#if photos.hasMore}
-        <ShowMore
+        <InfiniteFooter
           shown={photos.items.length}
           total={photos.total}
           capped={photos.totalCapped}
           unknown={photos.totalUnknown}
           noun="photos"
           loading={photos.loadingMore}
+          error={photos.error}
           testid="locked-more"
-          onmore={() => void photos.loadMore()}
+          onmore={() => photos.loadMore()}
         />
       {/if}
     {/if}

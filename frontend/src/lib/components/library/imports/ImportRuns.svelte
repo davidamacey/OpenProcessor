@@ -12,7 +12,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import type { ImportedItem } from '$contracts/ts/libraryWire';
   import { getImports } from '$lib/api_libraryTidy';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
@@ -90,15 +90,16 @@
       {/each}
     </ul>
     {#if list.nextCursor !== null}
-      <ShowMore
+      <InfiniteFooter
         shown={list.items.length}
         total={list.total}
         capped={list.totalCapped}
         unknown={list.totalUnknown}
         noun="items"
         loading={list.moreBusy}
+        error={list.moreError}
         testid="imports-more"
-        onmore={() => void list.more()}
+        onmore={() => list.more()}
       />
     {/if}
   {/if}

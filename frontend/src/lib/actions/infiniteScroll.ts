@@ -1,21 +1,29 @@
 /**
- * Svelte action — fires `onload` when the sentinel element scrolls into view.
+ * Svelte action: fires `onload` when the sentinel element comes within about one screen of the
+ * visible area, so the next served page is in before the person reaches the end of the list.
  *
  * Usage:
- *   <div use:infiniteScroll={{ onload: loadMore, disabled: !hasMore || loading }}></div>
+ *   <div use:infiniteScroll={{ onload: more, disabled: !hasMore || loading || failed }}></div>
  *
- * Place the sentinel after your grid items so it becomes visible only when
- * the user has scrolled to (or near) the bottom. Tune ``rootMargin`` to
- * pre-fetch earlier — '400px' loads the next page when the bottom is 400px
- * from the viewport, hiding network latency for fast scrollers.
+ * Place the sentinel after the list's rows. The owner keeps the list's state; the action keeps
+ * three promises about the calls:
  *
- * The root is auto-detected: walks up the DOM until it finds an ancestor
- * with overflow-auto / overflow-scroll / overflow-y-* — that's the actual
- * scroll container. Falls back to the viewport if no such ancestor exists.
- * This is critical because most labeler pages have an internal scroll
- * container (overflow-auto on a flex child); a viewport-rooted observer
- * never fires inside one of those, so the sentinel sits "below the fold"
- * but never intersects the viewport.
+ * - one load at a time (a report that arrives while `onload` is running is dropped);
+ * - after a load it asks the browser for a fresh report of the sentinel (`unobserve` then
+ *   `observe`), taken after the new rows are laid out, so a short page keeps loading until the
+ *   sentinel is out of the margin and a long one stops at once, with no timer and no guess;
+ * - after a load that rejects it waits: the owner shows the served error with a Retry and sets
+ *   `disabled`; the loading resumes when `disabled` turns false again.
+ *
+ * `disabled` is how the end of the list, a load under way and a shown error say "not now".
+ * `rootMargin` is a vertical margin; the default `100% 0px` is one screen height of the scroll
+ * root (https://developer.mozilla.org/docs/Web/API/IntersectionObserver/rootMargin).
+ *
+ * The root is the nearest scrolling ancestor (overflow auto or scroll), else the viewport: most
+ * pages scroll inside a flex child, and a viewport-rooted observer never fires inside one.
+ *
+ * The list's own markup follows the WAI-ARIA feed pattern, see `InfiniteFooter.svelte`
+ * (https://www.w3.org/WAI/ARIA/apg/patterns/feed/).
  */
 
 import type { Action } from 'svelte/action';
@@ -25,7 +33,7 @@ export interface InfiniteScrollOptions {
   onload: () => void | Promise<void>;
   /** Skip firing while true (e.g. while a fetch is in flight, or no more pages). */
   disabled?: boolean;
-  /** Pre-fetch margin. Default '400px' loads next page slightly before user reaches bottom. */
+  /** Pre-fetch margin; the default `100% 0px` loads a screen ahead of the end. */
   rootMargin?: string;
 }
 
@@ -43,6 +51,8 @@ function findScrollRoot(node: HTMLElement): HTMLElement | null {
   return null;
 }
 
+const DEFAULT_MARGIN = '100% 0px';
+
 export const infiniteScroll: Action<HTMLElement, InfiniteScrollOptions> = (
   node,
   initial,
@@ -50,34 +60,39 @@ export const infiniteScroll: Action<HTMLElement, InfiniteScrollOptions> = (
   let opts = initial;
   let observer: IntersectionObserver | null = null;
   let firing = false;
-  let lastIntersecting = false;
+  // A load rejected: wait for the owner to re-enable the sentinel rather than retry in a loop.
+  let halted = false;
+  let intersecting = false;
+
+  /** Asks the browser for the sentinel's state as it is laid out now. */
+  function refresh(): void {
+    if (!observer) return;
+    observer.unobserve(node);
+    observer.observe(node);
+  }
 
   async function maybeFire(): Promise<void> {
-    if (!lastIntersecting || opts.disabled || firing) return;
+    if (!intersecting || opts.disabled || firing || halted) return;
     firing = true;
     try {
       await opts.onload();
+    } catch {
+      // The owner holds the error (it is shown with a Retry); the sentinel waits for `disabled`.
+      halted = true;
     } finally {
       firing = false;
     }
-    // After a load, the sentinel may still be in view (e.g. when the new
-    // page is short). Re-check on the next tick so we keep loading until
-    // either disabled flips or the sentinel scrolls out of view.
-    await Promise.resolve();
-    if (lastIntersecting && !opts.disabled) await maybeFire();
+    if (!halted) refresh();
   }
 
   function setup(): void {
     teardown();
     observer = new IntersectionObserver(
       (entries) => {
-        lastIntersecting = entries.some((e) => e.isIntersecting);
+        intersecting = entries.some((e) => e.isIntersecting);
         void maybeFire();
       },
-      {
-        root: findScrollRoot(node),
-        rootMargin: opts.rootMargin ?? '400px',
-      },
+      { root: findScrollRoot(node), rootMargin: opts.rootMargin ?? DEFAULT_MARGIN },
     );
     observer.observe(node);
   }
@@ -91,18 +106,17 @@ export const infiniteScroll: Action<HTMLElement, InfiniteScrollOptions> = (
 
   return {
     update(next: InfiniteScrollOptions): void {
-      const marginChanged = (opts.rootMargin ?? '400px') !== (next.rootMargin ?? '400px');
-      const wasDisabled = opts.disabled;
+      const marginChanged =
+        (opts.rootMargin ?? DEFAULT_MARGIN) !== (next.rootMargin ?? DEFAULT_MARGIN);
+      const reenabled = !!opts.disabled && !next.disabled;
       opts = next;
       if (marginChanged) {
         setup();
         return;
       }
-      // disabled just flipped from true → false AND the sentinel is still
-      // in view (page hasn't scrolled). The IntersectionObserver won't
-      // re-fire on its own, so kick the loader manually.
-      if (wasDisabled && !opts.disabled && lastIntersecting) {
-        void maybeFire();
+      if (reenabled) {
+        halted = false;
+        refresh();
       }
     },
     destroy: teardown,

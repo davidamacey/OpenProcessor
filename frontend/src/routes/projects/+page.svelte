@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ShowMore from '$components/library/ShowMore.svelte';
+  import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import CopyId from '$components/ui/CopyId.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -265,7 +265,7 @@
     {:else if admin.loading && admin.list.length === 0}
       <div data-testid="projects-loading"><Skeleton lines={6} /></div>
     {:else}
-      {#if admin.loadError}
+      {#if admin.loadError && !admin.hasMore}
         <p class="mb-3 text-body text-danger-text" data-testid="projects-load-error">
           {admin.loadError}
         </p>
@@ -426,7 +426,7 @@
         data-testid="projects-pager"
       >
         {#if admin.hasMore}
-          <ShowMore
+          <InfiniteFooter
             compact
             shown={admin.list.length}
             total={admin.total}
@@ -434,8 +434,9 @@
             unknown={false}
             noun="projects"
             loading={admin.loading}
+            error={admin.loadError}
             testid="projects-more"
-            onmore={() => void admin.more()}
+            onmore={() => admin.more()}
           />
         {:else}
           <span>Showing {admin.list.length} of {admin.total}</span>
