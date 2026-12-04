@@ -441,11 +441,12 @@ def row_connect(
 
 
 def _key_of(answer: httpx.Response) -> tuple[str | None, str | None]:
-    """The one-time secret and the id of the key ``ApiKeyCreated`` answers (the names are confirmed at the wave)."""
+    """The one-time secret and the id of the key ``ApiKeyCreated`` answers (``secret`` and ``key.key_id``)."""
     if not answer.is_success:
         return None, None
     body = answer.json()
-    return body.get('secret') or body.get('key'), body.get('key_id') or body.get('id')
+    view = body.get('key') if isinstance(body.get('key'), dict) else {}
+    return body.get('secret'), view.get('key_id')
 
 
 def refused(plain: httpx.Client, browser: Browser, kit: Kit) -> httpx.Response:

@@ -269,7 +269,7 @@ def remove_link_uploads(run: Run, link: dict[str, Any]) -> list[judge.Check]:
     )
     ref = owner.send('DELETE', f'{lib}/shares/links/{link["link_id"]}/uploads')
     if ref.pick('id'):
-        sw.wait_job(owner, str(ref.pick('id')))
+        sw.wait_job(owner, str(ref.pick('id')), library=lib)
     trash = {
         str(p['image_id'])
         for p in (owner.send('GET', f'{lib}/trash?limit=200').json() or {}).get('photos', [])
@@ -553,7 +553,7 @@ def people(run: Run) -> RowResult:
     for card in (family.send('GET', f'{lb}/people?limit=200').json() or {}).get('people', []):
         ref = family.send('POST', f'{lb}/people/{card["person_id"]}/links/find')
         if ref.pick('id'):
-            sw.wait_job(family, str(ref.pick('id')))
+            sw.wait_job(family, str(ref.pick('id')), library=lb)
         own = identity_of_person(family, lb, card['person_id'], truth_b)
         found = (family.send('GET', f'{lb}/people/{card["person_id"]}/links').json() or {}).get(
             'links', []

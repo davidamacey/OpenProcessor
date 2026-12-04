@@ -159,7 +159,7 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
     quota = min(200 * 1024 * 1024, int(sum(f.stat().st_size for f in files) * 0.6))
     person = add_person(ctx, 'q1', quota=quota)
     person.key = make_key(ctx, 'q1')
-    slug = 'quota-q1'
+    slug = f'{person.email.split("@")[0]}-quota'  # one slug per run: a second run does not meet 409 slug_taken
     _library_tool(ctx, person.key, 'create', '--kind', 'library', slug)
     client, sent, size = ctx.session('q1'), [], 0
     for f in files:
@@ -209,7 +209,10 @@ def _folder_counted(ctx: Ctx, key: str, client: Client, slug: str) -> bool | Non
 def _erase_lowers(client: Client, slug: str) -> bool:
     lib = wire.LIBRARY.format(project=slug)
     items = (
-        client.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 1}).json() or {}
+        client.send(
+            'GET', wire.TIMELINE.format(project=slug), params={'limit': 1, **wire.TIMELINE_BUCKET}
+        ).json()
+        or {}
     ).get('photos', [])
     before = _usage(client)
     selection = {'selection': {'image_ids': [items[0]['image_id']]}} if items else {}
@@ -234,7 +237,11 @@ def _surface_texts(ctx: Ctx, a: Client, locked: list[str]) -> dict[str, str]:
         for method, template in contract.photo_list_ops(spec):
             if 'locked' not in template and set(PLACEHOLDER.findall(template)) <= {'project'}:
                 texts['photo_lists'].append(
-                    a.send(method, template.format(project=slug), params={'limit': 200}).text
+                    a.send(
+                        method,
+                        template.format(project=slug),
+                        params={'limit': 200, **wire.TIMELINE_BUCKET},
+                    ).text
                 )
     for method, template in ctx.ops:
         for surface, part in SURFACE_PARTS.items():
@@ -265,13 +272,16 @@ def row_locked(ctx: Ctx) -> dict[str, Any]:
     ctx.remember(pin)
     a.send('PUT', wire.ACCOUNT_PIN, json={'pin': pin})
     a.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
-    page = a.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 200}).json() or {}
+    page = (
+        a.send(
+            'GET', wire.TIMELINE.format(project=slug), params={'limit': 200, **wire.TIMELINE_BUCKET}
+        ).json()
+        or {}
+    )
     tiles = {str(t['image_id']): t for t in page.get('photos', [])[: judge.LOCKED_PHOTOS]}
     ids = list(tiles)
     lib = wire.LIBRARY.format(project=slug)
-    a.send(
-        'POST', f'{lib}/locked/move_in', json={'image_ids': ids, 'selection': {'image_ids': ids}}
-    )
+    a.send('POST', f'{lib}/locked/move_in', json={'selection': {'image_ids': ids}})
     leaks = judge.locked_ids_in(_surface_texts(ctx, a, ids), ids)
     listed = (a.send('GET', wire.LOCKED_PHOTOS.format(project=slug)).json() or {}).get('photos', [])
     a.send('POST', wire.ACCOUNT_LOCK)
@@ -285,7 +295,10 @@ def row_locked(ctx: Ctx) -> dict[str, Any]:
     a.send('POST', wire.ACCOUNT_UNLOCK, json={'pin': pin})
     a.send('POST', f'{lib}/locked/move_out', json={'selection': {'image_ids': ids}})
     back = (
-        a.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 200}).json() or {}
+        a.send(
+            'GET', wire.TIMELINE.format(project=slug), params={'limit': 200, **wire.TIMELINE_BUCKET}
+        ).json()
+        or {}
     ).get('photos', [])
     intact = all(
         _stable(tiles[str(t['image_id'])]) == _stable(t)

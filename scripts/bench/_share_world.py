@@ -249,13 +249,18 @@ def empty_trash(owner: Caller, library: str) -> None:
         'trash',
     )
     if done.pick('job_id'):
-        wait_job(owner, str(done.pick('job_id')))
+        wait_job(owner, str(done.pick('job_id')), library=library)
 
 
-def wait_job(owner: Caller, job_id: str, timeout: float = JOB_WAIT_S) -> str:
+def wait_job(
+    owner: Caller, job_id: str, timeout: float = JOB_WAIT_S, *, library: str | None = None
+) -> str:
+    """Poll a job to its end. ``library`` (``.../projects/<p>/library``) reads the project's own job route: the
+    global ``/jobs/{id}`` answers 404 for a job that belongs to a project."""
+    base = f'{library.removesuffix("/library")}/jobs' if library else f'{w.API}/jobs'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        status = str(need(owner.send('GET', f'{w.API}/jobs/{job_id}'), 'job').json()['status'])
+        status = str(need(owner.send('GET', f'{base}/{job_id}'), 'job').json()['status'])
         if status in ('completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'):
             return status
         time.sleep(POLL_S)
@@ -289,7 +294,7 @@ def apply_planted(owner: Caller, world: World, m: planted.Manifest) -> None:
         a = need(owner.send('POST', f'{lib}/exclusions', json={'subject_kind': subject_kind, 'subject': subject, 'level': level}),
                  f'{subject_kind} rule')  # fmt: skip
         if a.pick('sweep_job_id'):
-            wait_job(owner, str(a.pick('sweep_job_id')))
+            wait_job(owner, str(a.pick('sweep_job_id')), library=lib)
 
 
 def person_of_identity(
@@ -317,5 +322,5 @@ def group_people(owner: Caller, library: str) -> None:
         owner.send('POST', f'{library}/people/grouping/runs', json={'mode': 'full'}),
         'people grouping',
     ).json()
-    if wait_job(owner, str(ref['id'])) != 'completed':
+    if wait_job(owner, str(ref['id']), library=library) != 'completed':
         refuse('the full people-grouping run did not complete: no planted person can be ruled')

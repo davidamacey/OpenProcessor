@@ -225,7 +225,7 @@ def row_timing(ctx: Ctx) -> dict[str, Any]:
     path = wire.TIMELINE.format(project=ctx.slugs['a_lib'])
 
     def read() -> float:
-        return _timed(lambda: a.send('GET', path, params={'limit': 50}))[0]
+        return _timed(lambda: a.send('GET', path, params={'limit': 50, **wire.TIMELINE_BUCKET}))[0]
 
     base = [read() for _ in range(TIMELINE_READS)]
     stop = threading.Event()
@@ -296,13 +296,16 @@ def row_keys(ctx: Ctx) -> dict[str, Any]:
         if s
     ]
     o: dict[str, Any] = {
-        'read': anon.send('GET', timeline, key=read_key).status,
+        'read': anon.send('GET', timeline, key=read_key, params=wire.TIMELINE_BUCKET).status,
         'writes': writes,
         'other_library': anon.send(
-            'GET', wire.TIMELINE.format(project=ctx.slugs['b_lib']), key=one_key
+            'GET',
+            wire.TIMELINE.format(project=ctx.slugs['b_lib']),
+            key=one_key,
+            params=wire.TIMELINE_BUCKET,
         ).status,
-        'revoked': anon.send('GET', timeline, key=gone_key).status,
-        'expired': anon.send('GET', timeline, key=old_key).status,
+        'revoked': anon.send('GET', timeline, key=gone_key, params=wire.TIMELINE_BUCKET).status,
+        'expired': anon.send('GET', timeline, key=old_key, params=wire.TIMELINE_BUCKET).status,
         'account': account,
         'dump_hits': ctx.stack.dump_hits(secrets),
     }
