@@ -120,6 +120,13 @@ export interface SourceObjectError {
   error: string;
 }
 
+/** `GET .../errors`: one page of the failed objects, newest first. */
+export interface SourceErrorPage {
+  errors: SourceObjectError[];
+  /** The cursor of the next page; null on the last. */
+  next_cursor: string | null;
+}
+
 export interface IngestSourceStatus {
   project: string;
   source_id: string;
@@ -142,6 +149,8 @@ export interface IngestSourceStatus {
   webhook: SourceWebhookStatus;
   last_run?: SourceRunSummary | null;
   errors?: SourceObjectError[];
+  /** Set when more failed objects exist than `errors` holds: the `cursor` of `GET .../errors`. */
+  errors_next_cursor?: string | null;
   can_run: boolean;
   can_retry_dead: boolean;
   blocked_reason?: BlockedReason | null;

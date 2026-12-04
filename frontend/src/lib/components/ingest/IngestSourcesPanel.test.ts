@@ -30,6 +30,7 @@ function controller(list = listFixture(), over: Record<string, unknown> = {}) {
     deleteIngestSource: vi.fn().mockResolvedValue(undefined),
     runIngestSource: vi.fn().mockResolvedValue({ run_id: 'bulk_1' }),
     retryDeadObjects: vi.fn().mockResolvedValue({ retried: 2, source: sourceFixture() }),
+    listSourceErrors: vi.fn().mockResolvedValue({ errors: [], next_cursor: null }),
     ...over,
   };
   return { ctl: new IngestSources(deps), deps };
@@ -104,6 +105,39 @@ describe('IngestSourcesPanel', () => {
     expect((byId('source-run') as HTMLButtonElement).disabled).toBe(true);
     expect(byId('source-blocked')?.textContent).toContain('Another ingest run');
     expect(byId('source-retry')).toBeNull();
+    ctl.stop();
+  });
+
+  it('says how many objects failed from the served counts and loads the next served page', async () => {
+    const first = { key: 'a.jpg', etag: 'e1', state: 'failed', attempts: 1, error: 'x' };
+    const second = { key: 'b.jpg', etag: 'e2', state: 'dead', attempts: 3, error: 'y' };
+    const { ctl, deps } = controller(
+      listFixture([
+        sourceFixture({
+          counts: { pending: 0, done: 5, failed: 40, dead: 12 },
+          errors: [first] as never,
+          errors_next_cursor: 'cur-1',
+        }),
+      ]),
+      {
+        listSourceErrors: vi
+          .fn()
+          .mockResolvedValue({ errors: [second], next_cursor: null }),
+      },
+    );
+    await render(ctl);
+    expect(byId('source-errors')?.textContent).toContain('52 objects with errors');
+    expect(byId('source-errors-more')?.textContent).toContain('1 of 52 shown');
+    click(byId('source-errors-more'));
+    await vi.waitFor(() =>
+      expect(deps.listSourceErrors).toHaveBeenCalledWith('src_1a2b3c4d5e', 'cur-1'),
+    );
+    await vi.waitFor(() => {
+      flushSync();
+      expect(byId('source-errors')?.textContent).toContain('b.jpg');
+    });
+    expect(byId('source-errors')?.textContent).toContain('a.jpg');
+    expect(byId('source-errors-more')).toBeNull();
     ctl.stop();
   });
 

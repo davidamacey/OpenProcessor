@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable, Iterator
     from contextlib import AbstractContextManager
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
 
@@ -166,10 +167,12 @@ class SourceQueue:
         with self._tx() as session:
             return repo.counts(session, self.source_id)
 
-    def errors(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        """The most recent failed rows, for the status view."""
+    def errors(
+        self, *, limit: int = 50, after: tuple[datetime, str] | None = None
+    ) -> list[dict[str, Any]]:
+        """The most recent failed rows from just after ``after``, for the status view."""
         with self._tx() as session:
-            return repo.errors(session, self.source_id, limit)
+            return repo.errors(session, self.source_id, limit, after)
 
     # -------------------------------------------------------------------- meta
 

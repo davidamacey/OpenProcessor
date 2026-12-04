@@ -30763,6 +30763,18 @@
             "title": "Errors",
             "type": "array"
           },
+          "errors_next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when more failed objects exist than `errors` holds: pass it as the `cursor` of `GET .../errors`.",
+            "title": "Errors Next Cursor"
+          },
           "extensions": {
             "items": {
               "type": "string"
@@ -74449,6 +74461,36 @@
         "title": "SourceCounts",
         "type": "object"
       },
+      "SourceErrorPage": {
+        "description": "A page of the objects of a source that failed, newest first.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/SourceObjectError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cursor of the next page; null when this is the last.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "errors",
+          "next_cursor"
+        ],
+        "title": "SourceErrorPage",
+        "type": "object"
+      },
       "SourceObjectError": {
         "properties": {
           "attempts": {
@@ -106706,6 +106748,88 @@
           }
         },
         "summary": "Update Ingest Source",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/ingest/sources/{source_id}/errors": {
+      "get": {
+        "description": "The objects of a source that failed, newest first, a page at a time.",
+        "operationId": "list_ingest_source_errors_curation_projects__project__ingest_sources__source_id__errors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceErrorPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ingest Source Errors",
         "tags": [
           "Curation"
         ]

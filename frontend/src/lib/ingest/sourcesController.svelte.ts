@@ -10,6 +10,7 @@ import {
   createIngestSource,
   deleteIngestSource,
   listIngestSources,
+  listSourceErrors,
   retryDeadObjects,
   runIngestSource,
   updateIngestSource,
@@ -20,6 +21,7 @@ import type {
   IngestSourceRequest,
   IngestSourceStatus,
   SourceBackend,
+  SourceErrorPage,
 } from '$lib/types_ingestSources';
 
 export interface SourcesDeps {
@@ -29,6 +31,7 @@ export interface SourcesDeps {
   deleteIngestSource: typeof deleteIngestSource;
   runIngestSource: typeof runIngestSource;
   retryDeadObjects: typeof retryDeadObjects;
+  listSourceErrors: typeof listSourceErrors;
 }
 
 const DEFAULT_DEPS: SourcesDeps = {
@@ -38,6 +41,7 @@ const DEFAULT_DEPS: SourcesDeps = {
   deleteIngestSource,
   runIngestSource,
   retryDeadObjects,
+  listSourceErrors,
 };
 
 export interface SourceForm {
@@ -242,6 +246,16 @@ export class IngestSources {
       const run = await this.#deps.runIngestSource(id);
       this.notice = `Started ${run.run_id}`;
     });
+  }
+
+  /** The next page of a source's failed objects; null (with the error shown) when it fails. */
+  async moreErrors(id: string, cursor: string): Promise<SourceErrorPage | null> {
+    try {
+      return await this.#deps.listSourceErrors(id, cursor);
+    } catch (e) {
+      this.actionError = apiErrorText(e);
+      return null;
+    }
   }
 
   retryDead(id: string): Promise<boolean> {

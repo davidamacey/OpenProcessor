@@ -158,6 +158,15 @@ class SourceObjectError(BaseModel):
     error: str
 
 
+class SourceErrorPage(BaseModel):
+    """A page of the objects of a source that failed, newest first."""
+
+    errors: list[SourceObjectError]
+    next_cursor: str | None = Field(
+        description='The cursor of the next page; null when this is the last.'
+    )
+
+
 class IngestSourceStatus(BaseModel):
     project: str
     source_id: str
@@ -180,6 +189,11 @@ class IngestSourceStatus(BaseModel):
     webhook: SourceWebhookStatus
     last_run: SourceRunSummary | None = None
     errors: list[SourceObjectError] = Field(default_factory=list)
+    errors_next_cursor: str | None = Field(
+        default=None,
+        description='Set when more failed objects exist than `errors` holds: pass it as the '
+        '`cursor` of `GET .../errors`.',
+    )
     can_run: bool
     can_retry_dead: bool
     blocked_reason: BlockedReason | None = None

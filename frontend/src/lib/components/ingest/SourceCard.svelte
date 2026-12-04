@@ -9,7 +9,7 @@
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { formatWhen, scanText, STATUS_TONE } from '$lib/ingest/sourcesFormat';
   import type { IngestSources } from '$lib/ingest/sourcesController.svelte';
-  import type { IngestSourceStatus } from '$lib/types_ingestSources';
+  import type { IngestSourceStatus, SourceObjectError } from '$lib/types_ingestSources';
 
   interface Props {
     source: IngestSourceStatus;
@@ -21,6 +21,31 @@
 
   async function removeNow(): Promise<void> {
     if (await controller.remove(source.source_id)) confirmingRemove = false;
+  }
+
+  // The first page of failures is the served one; "Load more" appends the next served pages. The
+  // cursor is the served one until the first page is loaded past.
+  let extra = $state<SourceObjectError[]>([]);
+  let advanced = $state<string | null | undefined>(undefined);
+  let loadingMore = $state(false);
+  const served = $derived(source.errors ?? []);
+  const shownErrors = $derived([
+    ...served,
+    ...extra.filter((e) => !served.some((s) => s.key === e.key && s.etag === e.etag)),
+  ]);
+  const nextCursor = $derived(
+    advanced === undefined ? (source.errors_next_cursor ?? null) : advanced,
+  );
+  const errorTotal = $derived(source.counts.failed + source.counts.dead);
+
+  async function loadMoreErrors(): Promise<void> {
+    if (!nextCursor || loadingMore) return;
+    loadingMore = true;
+    const page = await controller.moreErrors(source.source_id, nextCursor);
+    loadingMore = false;
+    if (!page) return;
+    extra = [...extra, ...page.errors];
+    advanced = page.next_cursor;
   }
 
   const triggers = $derived(source.triggers);
@@ -135,17 +160,16 @@
     </p>
   {/if}
 
-  {#if source.errors && source.errors.length > 0}
-    {@const errorCount = source.errors.length}
+  {#if shownErrors.length > 0}
     <Disclosure
       data-testid="source-errors"
       class="text-meta"
       summaryClass="text-danger-text"
     >
-      {#snippet summary()}{errorCount} object{errorCount === 1 ? '' : 's'} with errors{/snippet}
+      {#snippet summary()}{errorTotal} object{errorTotal === 1 ? '' : 's'} with errors{/snippet}
       <ScrollRegion label="Objects with errors" class="max-h-40">
         <ul class="mt-1">
-          {#each source.errors as e (e.key + e.etag)}
+          {#each shownErrors as e (e.key + e.etag)}
             <li class="border-b border-line py-1 break-all">
               <code>{e.key}</code>
               <span class="text-fg-3"> [{e.state}, {e.attempts} tries]</span>
@@ -154,6 +178,17 @@
           {/each}
         </ul>
       </ScrollRegion>
+      {#if nextCursor}
+        <button
+          class="btn btn-sm mt-1"
+          type="button"
+          data-testid="source-errors-more"
+          disabled={loadingMore}
+          onclick={() => void loadMoreErrors()}
+        >
+          Load more ({shownErrors.length} of {errorTotal} shown)
+        </button>
+      {/if}
     </Disclosure>
   {/if}
 
