@@ -4,7 +4,14 @@
  * container and no nginx binary are needed: the script's absolute paths are pointed at the tree.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -41,13 +48,15 @@ export interface RenderOptions {
   htmlFiles?: Record<string, string>;
   /** nginx.conf as the entrypoint finds it; the real file by default. */
   confText?: string;
+  /** Mode of the mounted certificate folder, set after its files are written. */
+  tlsMode?: number;
 }
 
 export function render(
   env: Record<string, string>,
   options: RenderOptions = {},
 ): Rendered {
-  const { certificate, htmlFiles = {}, confText = nginxConf } = options;
+  const { certificate, htmlFiles = {}, confText = nginxConf, tlsMode } = options;
   const dir = mkdtempSync(path.join(tmpdir(), 'nginx-edge-'));
   const html = path.join(dir, 'html');
   const gatewayDir = path.join(dir, 'gateway.d');
@@ -66,6 +75,7 @@ export function render(
     writeFileSync(path.join(tlsDir, 'fullchain.pem'), 'certificate\n');
   if (certificate === 'both' || certificate === 'key-only')
     writeFileSync(path.join(tlsDir, 'privkey.pem'), 'key\n');
+  if (tlsMode !== undefined) chmodSync(tlsDir, tlsMode);
   const patched = entrypoint
     .replaceAll('/usr/share/nginx/html', html)
     .replaceAll('/etc/nginx/conf.d/default.conf', conf)

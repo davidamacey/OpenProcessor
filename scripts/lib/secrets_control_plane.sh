@@ -131,7 +131,9 @@ ensure_service_key_files() {
 }
 
 # ensure_tls_dir ROOT [--check] -> secrets/tls (the folder the web app and phone upload mount for the
-# certificate and key) made by the installing user at mode 700. Docker creates a missing bind source as root
+# certificate and key) made by the installing user at mode 755: the containers mount only this folder and
+# read it as their own users (nginx as uid 101) and both files are 644; at 700 nginx found no certificate,
+# served plain http while the API expected https, and nobody could sign in. secrets/ stays 700. Docker creates a missing bind source as root
 # (https://docs.docker.com/engine/storage/bind-mounts/), after which nothing here can write into it:
 # an unwritable empty folder is replaced (the parent is the user's, so rmdir works); one with files in it
 # is refused with the exact command that hands it back. With --check nothing is created or removed, so
@@ -148,7 +150,7 @@ ensure_tls_dir() {
     fi
     [[ "${2:-}" == --check ]] && return 0
     ( umask 077; mkdir -p "$root/secrets" "$tls" ) || return 1
-    chmod 700 "$root/secrets" "$tls"
+    chmod 700 "$root/secrets" && chmod 755 "$tls"
 }
 
 # ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp} under ROOT (and the
