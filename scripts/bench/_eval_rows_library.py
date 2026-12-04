@@ -262,7 +262,8 @@ def suggest_cut(classes: Mapping[str, Sequence[float]]) -> float | None:
 
 
 def health_findings(api: Api) -> list[dict[str, Any]]:
-    return list(paged(api, wire.HEALTH, 'findings'))
+    # closed=true serves every finding (the open ones and the dismissed and resolved ones with closed_at)
+    return list(paged(api, wire.HEALTH, 'findings', closed='true'))
 
 
 def run_health(run: Run) -> list[dict[str, Any]]:
@@ -309,12 +310,14 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     repair_faults(set_dir, plan, originals)
     third = run_health(run)
     resolved = sum(
-        any(
+        sum(
             about(f, x['file'], ids.get(x['file'].rsplit('.', 1)[0]))
             and f['kind'] == x['kind']
             and f['state'] == 'resolved'
+            and f.get('closed_at') is not None
             for f in third
         )
+        == 1
         for x in faults
     )
     extra = {'project': run.project}

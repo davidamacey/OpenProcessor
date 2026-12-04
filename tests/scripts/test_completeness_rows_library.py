@@ -490,8 +490,17 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
     api.on(
         'GET',
         wire.HEALTH,
-        lambda _p: {
-            'findings': [{**f, 'finding_id': f'{k[0]}:{k[1]}'} for k, f in findings.items()],
+        # the route serves the open findings only, and every one with closed=true
+        lambda p: {
+            'findings': [
+                {
+                    **f,
+                    'finding_id': f'{k[0]}:{k[1]}',
+                    'closed_at': None if f['state'] == 'open' else '2026-12-01T00:00:00Z',
+                }
+                for k, f in findings.items()
+                if f['state'] == 'open' or p.get('closed') in (True, 'true', 'True')
+            ],
             'next_cursor': None,
         },
     )
