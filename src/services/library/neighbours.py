@@ -12,12 +12,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.project_context import project_api_base
 from src.db.repos.library_track_reads import PHOTOS_ALONG_MAX, photos_along, track_by_id
 from src.db.session import project_tx
+from src.domain.derived_keys import cache_key
 from src.domain.list_totals import Total
 from src.domain.neighbour_window import around
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import PhotoNeighbours
+from src.services.curation.image_facts import thumbnail_url
 from src.services.library import search, timeline
 
 
@@ -92,17 +95,25 @@ async def track_neighbours(
         )
     ids = [to_wire(r['image_id']) for r in along]
     kinds = [r['media_kind'] for r in along]
+    prefix = project_api_base()
+    urls = [
+        thumbnail_url(prefix, wire, cache_key(r['content_sha256'], r['imohash']))
+        for wire, r in zip(ids, along, strict=True)
+    ]
     total = Total(len(ids), capped=len(ids) >= PHOTOS_ALONG_MAX)
     if own not in ids:
         return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
     at = ids.index(own)
     before, after = around(ids, at, reach)
     before_kinds, after_kinds = around(kinds, at, reach)
+    before_urls, after_urls = around(urls, at, reach)
     return PhotoNeighbours(
         before=before,
         after=after,
         before_kinds=before_kinds,
         after_kinds=after_kinds,
+        before_thumbnail_urls=before_urls,
+        after_thumbnail_urls=after_urls,
         position=at,
         **total.as_wire(),
     )

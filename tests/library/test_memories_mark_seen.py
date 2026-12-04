@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from src.db.repos.photo_reads import PictureRef
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
@@ -54,8 +55,11 @@ def marked(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
     async def covers(*_a: Any) -> dict[int, int]:
         return {1: 101, 2: 102}
 
-    async def pin(_s: Any, _keys: Any) -> dict[int, str]:
-        return {101: 'a' * 32, 102: 'b' * 32}
+    async def pin(_s: Any, _keys: Any) -> dict[int, PictureRef]:
+        return {
+            101: PictureRef('a' * 32, 'aaaaaaaaaaaa'),
+            102: PictureRef('b' * 32, 'bbbbbbbbbbbb'),
+        }
 
     async def total(*_a: Any, **_k: Any) -> tuple[int, bool]:
         return 2, False
@@ -80,7 +84,7 @@ def marked(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
     monkeypatch.setattr(detail.views, 'total', total)
     monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
-    monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pin)
+    monkeypatch.setattr(detail.photo_reads, 'pin_pictures', pin)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
     monkeypatch.setattr(detail.library_settings, 'day_of', lambda _values: dt.date(2026, 6, 20))

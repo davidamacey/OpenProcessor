@@ -27,7 +27,7 @@ from src.schemas.curation.library_prints import (
     PrintText,
     PrintWarning,
 )
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library.prints.layout_job import options_of, source_of
 
 
@@ -35,22 +35,23 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
     from src.db.repos import print_documents as repo, print_outputs
+    from src.db.repos.photo_reads import PictureRef
 
 
 @dataclass(frozen=True)
 class Standing:
     """What the routes know of the photos of one document: the ones it holds, the ones that may still be
-    printed, the wire id of each, and the base of the project's served URLs."""
+    printed, the wire id and cache key of each, and the base of the project's served URLs."""
 
     members: Collection[int]
     eligible: Collection[int]
-    image_ids: Mapping[int, str]
+    pictures: Mapping[int, PictureRef]
     base: str
 
     def printable(self, photo_key: int) -> bool:
         """Whether the slot of ``photo_key`` may be printed now."""
         return (
-            photo_key in self.members and photo_key in self.eligible and photo_key in self.image_ids
+            photo_key in self.members and photo_key in self.eligible and photo_key in self.pictures
         )
 
 
@@ -67,13 +68,14 @@ def served_slot(slot: Mapping[str, Any], standing: Standing) -> PrintSlot:
     key = int(slot['photo_key'])
     stale = not standing.printable(key)
     level = None if stale else str(slot['ppi_level'])
-    image_id = None if stale else standing.image_ids[key]
+    picture = None if stale else standing.pictures[key]
+    image_id = None if picture is None else picture.image_id
     return PrintSlot.model_validate(
         {
             'slot_id': slot['slot_id'],
             'box_mm': slot['box_mm'],
             'image_id': image_id,
-            'thumb_url': None if image_id is None else thumbnail_url(standing.base, image_id),
+            'thumb_url': None if picture is None else picture_thumbnail_url(standing.base, picture),
             'crop': slot['crop'],
             'fit': slot['fit'],
             'ppi': None if stale else slot['ppi'],
@@ -244,7 +246,7 @@ def served_document(
 
 
 def served_card(
-    card: repo.CardRow, cover_image_id: str | None, base: str, *, output_stale: bool = False
+    card: repo.CardRow, cover: PictureRef | None, base: str, *, output_stale: bool = False
 ) -> PrintCard:
     """One document of the list; its newest output reads ``stale`` by the rule of the document's own
     ``output`` when ``output_stale``."""
@@ -259,7 +261,7 @@ def served_card(
             'photo_count': card.n_photos,
             'profile_title': catalogue.profile(card.profile_id).title,
             'page_size_title': catalogue.page_size(card.page_size_id).title,
-            'cover_url': None if cover_image_id is None else thumbnail_url(base, cover_image_id),
+            'cover_url': None if cover is None else picture_thumbnail_url(base, cover),
             'output_status': 'stale' if output_stale else card.output_status,
             'created_at': stamp(card.created_at),
             'updated_at': stamp(card.updated_at),

@@ -20,6 +20,7 @@ from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import print_documents as repo_module
+from src.db.repos.photo_reads import PictureRef
 from src.domain.framing import PhotoSubject
 from src.domain.job_failure import JobFailedError
 from src.domain.print_geometry import load_catalogue, page_frame
@@ -811,8 +812,8 @@ def shelf(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Shelf:
         s.asked_rules.append(tuple(where))
         return {k for k in keys if k in s.eligible}
 
-    async def pin(_s: Any, keys: Sequence[int]) -> dict[int, str]:
-        return {k: f'{k:032x}' for k in keys}
+    async def pin(_s: Any, keys: Sequence[int]) -> dict[int, PictureRef]:
+        return {k: PictureRef(f'{k:032x}', f'{k:012x}') for k in keys}
 
     async def newest(*_a: Any) -> Any:
         return s.output
@@ -840,7 +841,7 @@ def shelf(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Shelf:
     monkeypatch.setattr(documents, 'eligibility', eligible_rules)
     monkeypatch.setattr(documents, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(documents, 'project_api_base', lambda: '/api/projects/holiday')
-    monkeypatch.setattr(documents, 'pin_image_ids', pin)
+    monkeypatch.setattr(documents, 'pin_pictures', pin)
     monkeypatch.setattr(documents.reads, 'eligible_among', eligible_among)
     monkeypatch.setattr(documents.repo, 'load_document', load)
     monkeypatch.setattr(documents.repo, 'members_of', members)
@@ -888,7 +889,9 @@ def test_a_document_is_served_with_every_photo_its_thumbnail_and_its_resolution_
     for slot in slots:
         assert not slot.stale
         assert slot.image_id is not None
-        assert slot.thumb_url == f'/api/projects/holiday/images/{slot.image_id}/thumbnail'
+        assert slot.thumb_url == (
+            f'/api/projects/holiday/images/{slot.image_id}/thumbnail?c={slot.image_id[-12:]}'
+        )
         assert slot.ppi_level in ('ok', 'soft', 'low')
         assert slot.ppi_words == RESOLUTION_WORDS[slot.ppi_level]
     assert sorted(_texts_of(doc, 'file_name').values()) == [f'IMG_000{k}.JPG' for k in range(1, 6)]
@@ -1058,7 +1061,7 @@ def test_a_card_shows_a_cover_only_while_its_photo_may_be_printed_and_names_an_u
     shelf.eligible = {31}
     page = _list(limit=10)
     covers = [c.cover_url for c in page.prints]
-    assert covers[0] == f'/api/projects/holiday/images/{31:032x}/thumbnail'
+    assert covers[0] == f'/api/projects/holiday/images/{31:032x}/thumbnail?c={31:012x}'
     assert covers[1:] == [None, None]
     assert [c.title for c in page.prints] == ['Photo book', 'Book 20', 'Photo book']
     assert [(c.page_count, c.photo_count) for c in page.prints] == [(24, 5)] * 3

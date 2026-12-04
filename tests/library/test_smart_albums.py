@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import LibraryScope, exact_count_sql, rule_fields
+from src.db.repos.photo_reads import PictureRef
 from src.db.session import async_session_factory, project_tx
 from src.domain.holidays import holiday_token
 from src.domain.library_filter import LibraryFilterSpec
@@ -70,6 +71,12 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         AsyncMock(return_value=LibraryScope(project_id=PROJECT, location_policy='store')),
     )
     monkeypatch.setattr(smart_albums, 'project_api_base', lambda: '/curation/projects/memories')
+
+    async def pictures(_session: Any, keys: Any) -> dict[int, PictureRef]:
+        calls['pinned'] = list(keys)
+        return {k: PictureRef(uuid.UUID(int=k).hex, f'{k:012x}') for k in keys}
+
+    monkeypatch.setattr(smart_albums, 'pin_pictures', pictures)
     return calls
 
 
@@ -77,7 +84,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_page_of_50_smart_albums_is_one_statement(stubbed: dict[str, Any]) -> None:
     session = MagicMock(spec=AsyncSession)
     rows = [_row(i) for i in range(50)]
-    stubbed['answer'] = [(i, 10_001 if i == 0 else i, uuid.UUID(int=i + 1)) for i in range(50)]
+    stubbed['answer'] = [(i, 10_001 if i == 0 else i, i + 1) for i in range(50)]
     albums = await smart_albums.counted(session, PROJECT, rows)
     assert len(stubbed['statements']) == 1
     sql, params, budget = stubbed['statements'][0]
@@ -87,8 +94,9 @@ async def test_a_page_of_50_smart_albums_is_one_statement(stubbed: dict[str, Any
     session.execute.assert_not_called()
     assert (albums[0].count, albums[0].count_capped) == (10_000, True)
     assert (albums[7].count, albums[7].count_capped, albums[7].count_unknown) == (7, False, False)
+    assert len(stubbed['pinned']) == 50  # the covers of the page are read in one statement
     assert albums[7].cover_url == (
-        f'/curation/projects/memories/images/{uuid.UUID(int=8).hex}/thumbnail'
+        f'/curation/projects/memories/images/{uuid.UUID(int=8).hex}/thumbnail?c={8:012x}'
     )
 
 

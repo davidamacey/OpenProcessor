@@ -36,7 +36,8 @@ SESSION: Any = object()
 
 def _row(n: int, **k: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        'k0': n, 'k1': n, 'photo_key': n, 'image_id': uuid.UUID(int=n), 'source': 'disk',
+        'k0': n, 'k1': n, 'photo_key': n, 'image_id': uuid.UUID(int=n), 'content_sha256': None,
+        'imohash': bytes(16), 'source': 'disk',
         'source_identifier': None, 'storage_key': f'ab/{n}.jpg', 'width': 640, 'height': 480,
         'created_at': NOW, 'taken_local': None, 'taken_utc': None, 'located': False, 'items': 2,
         'labeled': 1, 'validated': 0, 'unlabeled': 1, 'in_holdout': 0, 'item_keys': [],

@@ -67,6 +67,21 @@ def check_image_id(image_id: str) -> str:
     return image_id
 
 
+#: Hex digits of the content hash a served url carries as ``c``.
+CACHE_KEY_LENGTH = 12
+
+
+def cache_key(content_sha256: bytes | None, imohash: bytes) -> str:
+    """The key a served picture url carries as ``c=<key>``: the first 12 hex digits of the photo's
+    ``content_sha256``, else of its ``imohash``.
+
+    A photo edited in place keeps its ``image_id`` and its derived files are rendered again from the
+    new bytes, so the url of an unchanged id must change with the content or a browser keeps the old
+    picture (the routes serve ``immutable`` responses; RFC 8246).
+    """
+    return (content_sha256 or imohash).hex()[:CACHE_KEY_LENGTH]
+
+
 def raw_preview_path(sha256: str) -> str:
     """The embedded JPEG of the RAW whose content has ``sha256``, relative to the project's derived
     folder: ``raw_previews/<sha256[0:2]>/<sha256>.jpg`` (``StorageKey::raw_preview`` in

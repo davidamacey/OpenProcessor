@@ -607,6 +607,7 @@ _put(
     'locate_photo',
     '_DETAIL_SQL',
     'pin_image_ids',
+    'pin_pictures',
     'count_matching_photos',
     'photo_source',
     '_CROP_SOURCES_SQL',

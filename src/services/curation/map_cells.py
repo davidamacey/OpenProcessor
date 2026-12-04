@@ -31,7 +31,7 @@ from src.schemas.curation.map import (
     MapCellProperties,
     MapMeta,
 )
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 
 
 if TYPE_CHECKING:
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.queries.item_filter import FilterScope
+    from src.db.repos.photo_reads import PictureRef
     from src.domain.item_filter import ItemFilter
 
 MAX_CELLS: Final = 5000
@@ -126,19 +127,19 @@ def meta_of(
 
 
 def cell_properties(
-    cell: photo_reads.MapCell, precision: int, policy: str, pins: dict[int, str], prefix: str
+    cell: photo_reads.MapCell, precision: int, policy: str, pins: dict[int, PictureRef], prefix: str
 ) -> MapCellProperties:
     last = 2**precision - 1
     tile = f'{precision}/{min(cell.x, last)}/{min(max(cell.y, 0), last)}'
     box = snap_box(tile_box(tile), policy)
     assert box is not None  # `drop` serves no cells at all
-    image_id = pins.get(cell.pin) if cell.n == 1 and cell.pin is not None else None
+    pin = pins.get(cell.pin) if cell.n == 1 and cell.pin is not None else None
     return MapCellProperties(
         count=cell.n,
         tile=tile,
         bounds=box,
-        image_id=image_id,
-        thumbnail_url=None if image_id is None else thumbnail_url(prefix, image_id),
+        image_id=None if pin is None else pin.image_id,
+        thumbnail_url=None if pin is None else picture_thumbnail_url(prefix, pin),
     )
 
 
@@ -192,7 +193,7 @@ async def map_cells(
             cells=MAX_CELLS,
         )
         kept = cells[:MAX_CELLS]
-        pins = await photo_reads.pin_image_ids(
+        pins = await photo_reads.pin_pictures(
             session, [c.pin for c in kept if c.n == 1 and c.pin is not None]
         )
         located, unlocated = await _matching_counts(session, project_id, f, scope)
@@ -212,7 +213,7 @@ def collection_of(
     cells: list[photo_reads.MapCell],
     precision: int,
     policy: str,
-    pins: dict[int, str],
+    pins: dict[int, PictureRef],
     prefix: str,
     *,
     truncated: bool,

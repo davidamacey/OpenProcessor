@@ -467,7 +467,7 @@ def _count_and_cover(cond: str, sort: SortSpec, cap_param: str, less: str | None
     )
     conds = [f'{cond} AND NOT {less}'] if less else []
     covers = [
-        '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
+        '(SELECT s.photo_key FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
         f'WHERE {picked} AND {keyset_clause(sort, None, seg).sql} '
         f'ORDER BY {index_order(sort)} LIMIT 1)'
         for picked in [*conds, cond]
@@ -484,7 +484,7 @@ def smart_album_page_sql(
     lessened: Sequence[str | None] = (),
     rows: Sequence[int] = (),
 ) -> str:
-    """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
+    """The count (to ``:cap_param`` rows) and the cover photo key of each smart album of a page in
     ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album (its conjuncts ``branches[i]``), see
     :func:`_count_and_cover`; ``i`` is ``rows[i]``, the album's place on the page (``i`` itself when ``rows`` is
     empty). ``lessened[i]``, when it is a test, names the photos a show-less rule covers."""

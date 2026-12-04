@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from sqlalchemy import text
 
@@ -24,6 +24,7 @@ from src.db.queries.item_filter.near_dups import (
 from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
 from src.db.queries.keyset import before_clause, before_segments, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
+from src.domain.derived_keys import cache_key
 from src.domain.item_geometry import crop_revision
 from src.domain.list_totals import COUNT_BUDGET_MS, Total
 from src.domain.storage_keys import make_key
@@ -198,7 +199,7 @@ def page_statement(
         f'WHERE {" AND ".join(c for c in conds if c)} ORDER BY {segment.order_sql} LIMIT :lim'
     )
     sql = f"""
-SELECT {segment.key_labels}, p.photo_key, p.image_id, p.source, p.source_identifier, p.storage_key,
+SELECT {segment.key_labels}, p.photo_key, p.image_id, p.content_sha256, p.imohash, p.source, p.source_identifier, p.storage_key,
        p.width, p.height, p.created_at, c.taken_local, c.taken_utc, (c.lat IS NOT NULL) AS located,
        k.items, k.labeled, k.validated, k.unlabeled, k.in_holdout, b.item_keys
 FROM ({inner}) pg
@@ -322,6 +323,7 @@ class PhotoRow:
 
     photo_key: int
     image_id: str
+    cache_key: str
     source: str
     source_identifier: str | None
     storage_key: str
@@ -341,8 +343,9 @@ class PhotoRow:
 
 def photo_row(row: Mapping[str, Any]) -> PhotoRow:
     names = PhotoRow.__dataclass_fields__
-    values = {n: row[n] for n in names}
+    values = {n: row[n] for n in names if n != 'cache_key'}
     values['image_id'] = to_wire(row['image_id'])
+    values['cache_key'] = cache_key(row['content_sha256'], row['imohash'])
     values['item_keys'] = list(row['item_keys'])
     return PhotoRow(**values)
 
@@ -370,6 +373,7 @@ class PhotoDetail:
 
     photo_key: int
     image_id: str
+    cache_key: str
     source: str
     source_identifier: str | None
     storage_key: str
@@ -393,8 +397,8 @@ class PhotoDetail:
 
 _DETAIL_SQL = text(
     """
-SELECT p.photo_key, p.image_id, p.source, p.source_identifier, p.storage_key, p.width, p.height,
-       p.created_at, c.taken_local, c.taken_utc, c.lat, c.lon, c.location_precision,
+SELECT p.photo_key, p.image_id, p.content_sha256, p.imohash, p.source, p.source_identifier,
+       p.storage_key, p.width, p.height, p.created_at, c.taken_local, c.taken_utc, c.lat, c.lon, c.location_precision,
        (SELECT pv.dataset_split FROM photo_provenance pv
         WHERE pv.photo_key = p.photo_key AND pv.dataset_split IS NOT NULL
         ORDER BY pv.provenance_key LIMIT 1) AS dataset_split,
@@ -430,8 +434,11 @@ async def photo_detail(
     row = result.mappings().first()
     if row is None:
         return None
-    values = {n: row[n] for n in PhotoDetail.__dataclass_fields__ if n not in ('items_total',)}
+    values = {
+        n: row[n] for n in PhotoDetail.__dataclass_fields__ if n not in ('items_total', 'cache_key')
+    }
     values['image_id'] = to_wire(row['image_id'])
+    values['cache_key'] = cache_key(row['content_sha256'], row['imohash'])
     values['item_keys'] = list(row['item_keys'])
     return PhotoDetail(**values, items_total=row['total'])
 
@@ -556,6 +563,49 @@ async def pin_image_ids(session: AsyncSession, photo_keys: Sequence[int]) -> dic
         {'keys': sorted(set(photo_keys))},
     )
     return {r.photo_key: to_wire(r.image_id) for r in result}
+
+
+class PictureRef(NamedTuple):
+    """A photo as its picture urls need it: the wire id and the content cache key (``c=``)."""
+
+    image_id: str
+    cache_key: str
+
+
+PIN_PICTURES_SQL = text(
+    'SELECT photo_key, image_id, content_sha256, imohash FROM photos WHERE photo_key = ANY(:keys)'
+)
+PICTURES_BY_ID_SQL = text(
+    'SELECT image_id, content_sha256, imohash FROM photos '
+    'WHERE project_id = :project AND image_id = ANY(:ids)'
+)
+
+
+async def pin_pictures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, PictureRef]:
+    """The wire id and cache key of the photos ``photo_keys`` (one statement, the primary key): what
+    a cover or neighbour url is built from."""
+    if not photo_keys:
+        return {}
+    result = await session.execute(PIN_PICTURES_SQL, {'keys': sorted(set(photo_keys))})
+    return {
+        r.photo_key: PictureRef(to_wire(r.image_id), cache_key(r.content_sha256, r.imohash))
+        for r in result
+    }
+
+
+async def pictures_by_image_id(
+    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[str]
+) -> dict[str, PictureRef]:
+    """The cache key of the photos among the wire ids ``image_ids``, by wire id (one statement,
+    ``uq_photos_image_id``): what the url of a photo a document names by id is built from."""
+    wanted = sorted({to_uuid(i) for i in image_ids})
+    if not wanted:
+        return {}
+    result = await session.execute(PICTURES_BY_ID_SQL, {'project': project_id, 'ids': wanted})
+    return {
+        to_wire(r.image_id): PictureRef(to_wire(r.image_id), cache_key(r.content_sha256, r.imohash))
+        for r in result
+    }
 
 
 @dataclass(frozen=True)

@@ -244,7 +244,7 @@ def test_an_album_a_hide_rule_names_or_that_is_hidden_is_a_delete_line() -> None
     from src.db.repos.library_albums import AlbumRow
     from src.services.phone import feed
 
-    row = AlbumRow(4, str(ALBUM_ID), 'Lisbon', None, None, 9, 1, False, 'active', None, None)
+    row = AlbumRow(4, str(ALBUM_ID), 'Lisbon', None, None, 9, 1, False, 'active', None, None, None)
     found = feed._Albums({4: row}, frozenset(), {4: 2}, {})
     line = feed.decide_album('album.v1', _mark(2, 4), found)
     assert line.type == 'album.v1'
@@ -252,7 +252,7 @@ def test_an_album_a_hide_rule_names_or_that_is_hidden_is_a_delete_line() -> None
     named = feed._Albums({4: row}, frozenset({str(ALBUM_ID)}), {4: 2}, {})
     assert feed.decide_album('album.v1', _mark(2, 4), named).type == 'album.delete.v1'
     hidden = feed._Albums(
-        {4: AlbumRow(4, str(ALBUM_ID), 'x', None, None, 9, 1, True, 'active', None, None)},
+        {4: AlbumRow(4, str(ALBUM_ID), 'x', None, None, 9, 1, True, 'active', None, None, None)},
         frozenset(),
         {},
         {},

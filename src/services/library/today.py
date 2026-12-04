@@ -57,7 +57,7 @@ async def _cards(
     keys = [r.entity_key for r in rows]
     counts = await eligible_reads.eligible_counts(session, project, keys, e.member_where, e.params)
     covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
-    ids = await photo_reads.pin_image_ids(session, list(covers.values()))
+    ids = await photo_reads.pin_pictures(session, list(covers.values()))
     return {
         r.entity_key: detail.memory_card(
             r, counts[r.entity_key], ids[covers[r.entity_key]], surfaced.get(r.entity_key)

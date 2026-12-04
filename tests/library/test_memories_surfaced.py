@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.memory_surfaced import Pick
+from src.db.repos.photo_reads import PictureRef
 from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
@@ -60,8 +61,8 @@ def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
     async def covers(*_a: Any) -> dict[int, int]:
         return {1: 101, 2: 102, 3: 103}
 
-    async def pin(_s: Any, _keys: Any) -> dict[int, str]:
-        return {101: 'a' * 32, 102: 'b' * 32, 103: 'c' * 32}
+    async def pin(_s: Any, _keys: Any) -> dict[int, PictureRef]:
+        return {k: PictureRef(c * 32, c * 12) for k, c in ((101, 'a'), (102, 'b'), (103, 'c'))}
 
     async def total(*_a: Any, **_k: Any) -> tuple[int, bool]:
         return 3, False
@@ -87,7 +88,7 @@ def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
     monkeypatch.setattr(detail.views, 'total', total)
     monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
-    monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pin)
+    monkeypatch.setattr(detail.photo_reads, 'pin_pictures', pin)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
     monkeypatch.setattr(detail.library_settings, 'day_of', lambda _values: DAY)
@@ -114,7 +115,7 @@ def test_a_card_is_recurring_when_its_period_is_a_week_that_comes_back_each_year
     for kind in kinds:
         row = _row(1)
         row.kind = kind
-        recurring[kind] = detail.memory_card(row, 4, 'a' * 32).recurring
+        recurring[kind] = detail.memory_card(row, 4, PictureRef('a' * 32, 'a' * 12)).recurring
     assert recurring == {'on_this_day': True, 'tradition': True, 'period': False, 'trip': False}
 
 
@@ -126,5 +127,5 @@ def test_a_card_says_when_its_title_already_names_the_period_year(
     for title in ('December 22, 2020', 'Trip, December 2020', 'Salt air'):
         row = _row(1)
         row.name = title
-        flags[title] = detail.memory_card(row, 4, 'a' * 32).title_is_date
+        flags[title] = detail.memory_card(row, 4, PictureRef('a' * 32, 'a' * 12)).title_is_date
     assert flags == {'December 22, 2020': True, 'Trip, December 2020': True, 'Salt air': False}

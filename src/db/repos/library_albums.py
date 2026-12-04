@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.queries.totals import scalar_in_budget
+from src.domain.derived_keys import cache_key
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.wire_ids import to_wire
 
@@ -32,12 +33,14 @@ _KEYS = ARRAY(BigInteger())
 # only when the exclusion rules keep it in view ({pick_kept} and {kept}: empty, or their test of the
 # photo by the primary key of photo_state).
 _ROWS = """SELECT es.entity_key, e.entity_id, es.name, es.description, es.sort, es.member_count,
-       es.revision, es.hidden, es.state, es.merged_into, COALESCE(cp.image_id, first.image_id) AS cover
+       es.revision, es.hidden, es.state, es.merged_into, COALESCE(cp.image_id, first.image_id) AS cover,
+       CASE WHEN cp.photo_key IS NULL THEN first.content_sha256 ELSE cp.content_sha256 END AS cover_sha256,
+       CASE WHEN cp.photo_key IS NULL THEN first.imohash ELSE cp.imohash END AS cover_imohash
 FROM {source} es
 JOIN entities e ON e.entity_key = es.entity_key
 LEFT JOIN photos cp ON cp.photo_key = es.cover_photo_key{pick_kept}
 LEFT JOIN LATERAL (
-  SELECT p.image_id FROM membership_state m
+  SELECT p.image_id, p.content_sha256, p.imohash FROM membership_state m
   JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = es.project_id
   JOIN photos p ON p.photo_key = m.subject_key
   WHERE m.entity_key = es.entity_key AND m.subject_kind = 'photo'
@@ -131,6 +134,8 @@ class AlbumRow:
     merged_into: int | None
     cover: str | None
     """The wire id of the cover photo, ``None`` for an empty album."""
+    cover_key: str | None
+    """The content cache key of the cover photo (``c=`` of its url), ``None`` for an empty album."""
 
     @property
     def visible(self) -> bool:
@@ -150,6 +155,7 @@ def _row(r: Any) -> AlbumRow:
         r.state,
         r.merged_into,
         None if r.cover is None else to_wire(r.cover),
+        None if r.cover is None else cache_key(r.cover_sha256, r.cover_imohash),
     )
 
 

@@ -1,5 +1,12 @@
 """The served facts of a photo row: the name to show, the position under the location policy and
-the URLs of its pixels. Shared by the gallery card, the single-image view and the map."""
+the URLs of its pixels. Shared by the gallery card, the single-image view and the map.
+
+This module builds **every** url of a photo's pictures (a photo, a face, a crop, a share picture, a
+near-duplicate member), and each carries ``c=<key>``: the key is ``cache_key`` of the photo's
+content (``src/domain/derived_keys.py``). A photo edited in place keeps its id, so a url built from
+the id alone would let a browser show the old, immutable picture. ``tests/codegen/test_photo_url_builders.py``
+fails on any other module that builds such a url. The key is read with the photo (one join of
+``content_sha256`` and ``imohash``, never a query per tile): callers hand the builder what they read."""
 
 from __future__ import annotations
 
@@ -14,6 +21,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from src.db.repos.near_dup import PhotoGroup
+    from src.db.repos.photo_reads import PictureRef
 
 
 def stored_file_name(source_identifier: str | None, storage_key: str) -> str:
@@ -36,12 +44,25 @@ def served_location(
     return ImageLocation(latitude=lat, longitude=lon, precision=precision)
 
 
-def thumbnail_url(prefix: str, image_id: str) -> str:
-    return f'{prefix}/images/{image_id}/thumbnail'
+def thumbnail_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /images/{id}/thumbnail`` of a photo, with the cache key of its content."""
+    return f'{prefix}/images/{image_id}/thumbnail?c={key}'
 
 
-def file_url(prefix: str, image_id: str) -> str:
-    return f'{prefix}/images/{image_id}/file'
+def preview_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /library/photos/{id}/preview`` of a photo, with the cache key of its content."""
+    return f'{prefix}/library/photos/{image_id}/preview?c={key}'
+
+
+def picture_thumbnail_url(prefix: str, picture: PictureRef) -> str:
+    """:func:`thumbnail_url` of a photo read as a :class:`~src.db.repos.photo_reads.PictureRef`
+    (a cover, a neighbour)."""
+    return thumbnail_url(prefix, picture.image_id, picture.cache_key)
+
+
+def file_url(prefix: str, image_id: str, key: str) -> str:
+    """``GET /images/{id}/file`` of a photo, with the cache key of its content."""
+    return f'{prefix}/images/{image_id}/file?c={key}'
 
 
 def near_dup_of(groups: Mapping[str, PhotoGroup] | None) -> ImageNearDup | None:

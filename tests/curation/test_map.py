@@ -16,7 +16,7 @@ import pytest
 from src.config import CurationConfig
 from src.config.curation import _tile_url
 from src.db.queries.item_filter import FilterNotMovedError, FilterScope
-from src.db.repos.photo_reads import MapCell, PhotoFilterSql, PhotoTotals
+from src.db.repos.photo_reads import MapCell, PhotoFilterSql, PhotoTotals, PictureRef
 from src.domain.geo_box import parse_geo_box
 from src.domain.item_filter import ItemFilter
 from src.routers.curation import map as route
@@ -54,7 +54,7 @@ class Recorder:
         monkeypatch.setattr(map_cells.photo_reads, 'map_grid', self._map_grid)
         monkeypatch.setattr(map_cells.photo_reads, 'photo_totals', self._photo_totals)
         monkeypatch.setattr(map_cells.photo_reads, 'map_extent', self._map_extent)
-        monkeypatch.setattr(map_cells.photo_reads, 'pin_image_ids', self._pins)
+        monkeypatch.setattr(map_cells.photo_reads, 'pin_pictures', self._pins)
         monkeypatch.setattr(map_cells.photo_reads, 'count_matching_photos', self._count)
         monkeypatch.setattr(map_cells, 'resolve_scope', self._scope)
         monkeypatch.setattr(map_cells, 'project_tx', _tx)
@@ -72,8 +72,8 @@ class Recorder:
     async def _map_extent(self, session: Any, project_id: Any) -> Any:
         return self._extent
 
-    async def _pins(self, session: Any, keys: Any) -> dict[int, str]:
-        return {k: f'img-{k}' for k in keys}
+    async def _pins(self, session: Any, keys: Any) -> dict[int, PictureRef]:
+        return {k: PictureRef(f'img-{k}', f'key-{k}') for k in keys}
 
     async def _count(
         self, session: Any, project_id: Any, flt: PhotoFilterSql, *, located: bool
@@ -280,7 +280,7 @@ async def test_single_photo_cell_at_max_precision_serves_its_image(
     got = (await _cells('store', zoom=19)).model_dump(mode='json')
     one, many = (f['properties'] for f in got['features'])
     assert one['image_id'] == 'img-9'
-    assert one['thumbnail_url'].endswith('/images/img-9/thumbnail')
+    assert one['thumbnail_url'].endswith('/images/img-9/thumbnail?c=key-9')
     assert (many['image_id'], many['thumbnail_url']) == (None, None)
     assert rec.grid[0]['with_pin'] is True
     await _cells('store', zoom=6)

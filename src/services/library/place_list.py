@@ -19,7 +19,7 @@ from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import POINT_PREFIX, parse_place_key, parse_point_key
 from src.domain.points_of_interest import UNKNOWN_POINT
 from src.schemas.curation.library_browse import PlaceEntry, Places, PlacesQuery
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query, timeline
 
@@ -92,7 +92,7 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
             values=values,
         )
         page = groups[: q.limit]
-        covers = await photo_reads.pin_image_ids(session, [g.cover_key for g in page])
+        covers = await photo_reads.pin_pictures(session, [g.cover_key for g in page])
         names = (
             await reads.admin1_names(session, _admin1_pairs(page)) if q.level == 'admin1' else {}
         )
@@ -107,7 +107,9 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
             key=g.key,
             name=_name(g, names, points),
             photo_count=g.n,
-            cover_url=thumbnail_url(prefix, covers[g.cover_key]) if g.cover_key in covers else None,
+            cover_url=picture_thumbnail_url(prefix, covers[g.cover_key])
+            if g.cover_key in covers
+            else None,
         )
         for g in page
     ]
