@@ -86,7 +86,12 @@ def raw_preview_of(entry: Mapping[str, Any]) -> RawPreview:
 
 
 def content_of(entry: Mapping[str, Any]) -> ContentRef:
-    return ContentRef(size=entry['size'], imohash=entry['imohash'], sha256=entry['sha256'])
+    return ContentRef(
+        size=entry['size'],
+        imohash=entry['imohash'],
+        sha256=entry['sha256'],
+        mtime_ns=entry.get('mtime_ns'),
+    )
 
 
 def fingerprint_of(entry: Mapping[str, Any]) -> Fingerprint:
@@ -94,6 +99,7 @@ def fingerprint_of(entry: Mapping[str, Any]) -> Fingerprint:
         size=entry['size'],
         imohash=entry['imohash'],
         sha256=entry['sha256'],
+        mtime_ns=entry.get('mtime_ns'),
         width=entry['width'],
         height=entry['height'],
     )
