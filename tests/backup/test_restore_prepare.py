@@ -340,7 +340,10 @@ def test_a_target_added_after_the_dump_is_in_the_restored_database(
             'SELECT kind, status, detail FROM backup_runs WHERE run_id = %s', (REQUEST.run_id,)
         ).fetchone()
     assert {'local', 'nas'} <= names
-    assert row == ('restore', 'running', {'point': str(POINT.run_id)})
+    assert row is not None
+    assert row[:2] == ('restore', 'running')
+    assert row[2]['point'] == str(POINT.run_id)
+    assert row[2]['accounts']['summary']
     assert swap.started_at(STAMP).tzinfo is not None
 
 

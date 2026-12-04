@@ -17,7 +17,9 @@ Chapter 11, ``INTERFACE.md`` section 6 ("Restore", the prepare) and card L-RS st
 7. Inside the restore database, one transaction: the live ``backup_targets`` rows by name (the backup's row keeps
    its settings and takes the live id, kind and repository; a target added after the dump is kept) and the restore's own row (``running``, the point in ``detail.point``),
    which the swap closes, and this job's own row as finished (the live database's row goes with the database set
-   aside, and a client polling the job after the swap must still find it).
+   aside, and a client polling the job after the swap must still find it). The accounts too (chapter 13,
+   ``restore_accounts``): the live passwords, revoked keys, passkeys, people and audit rows over the restored
+   copy, from a second connection to the live database (read only); the count of each goes into the restore's row.
 8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``.
 
 ``prepare`` holds the order and takes its collaborators (:class:`PrepareDeps`), so it needs no database to be
@@ -61,7 +63,14 @@ from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, RestoreJournal
 from src.schemas.curation.config_common import JobRefWire
-from src.services.backup import dump_restore, maintenance_writer as writer, swap, targets, verify
+from src.services.backup import (
+    dump_restore,
+    maintenance_writer as writer,
+    restore_accounts,
+    swap,
+    targets,
+    verify,
+)
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.backup.manifest import MANIFEST_FILE
 from src.services.backup.runs import MANIFEST_FOLDER
@@ -423,16 +432,24 @@ class LiveDeps:
         return dump_restore.count_tables(self.server, request.restore_db, allow_live=True)
 
     def seed(self, request: PrepareRequest) -> None:
+        live_engine = swap.super_engine(self.settings, self.settings.name, autocommit=False)
         engine = swap.super_engine(self.settings, request.restore_db, autocommit=False)
         try:
-            with Session(engine) as session, session.begin():
+            with Session(live_engine) as live, Session(engine) as session, session.begin():
+                live.connection(
+                    execution_options={
+                        'isolation_level': 'REPEATABLE READ',
+                        'postgresql_readonly': True,
+                    }
+                )
                 runs_repo.copy_targets(session, request.live_targets)
+                carried = restore_accounts.copy_live_security_state(live, session)
                 written = runs_repo.insert_restore_running(
                     session,
                     run_id=request.run_id,
                     target_id=request.target.target_id,
                     started_at=swap.started_at(request.stamp),
-                    detail={'point': str(request.point.run_id)},
+                    detail={'point': str(request.point.run_id), 'accounts': carried.as_detail()},
                     kind=swap.RESTORE_KIND,
                 )
                 if not written:
@@ -443,6 +460,7 @@ class LiveDeps:
                     jobs_repo.insert_finished_copy(session, request.job, prepared_result(request))
         finally:
             engine.dispose()
+            live_engine.dispose()
 
     @staticmethod
     def send_swap(run_id: str) -> None:
