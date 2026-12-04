@@ -25,6 +25,7 @@ def _prepared(client_metadata: dict[str, Any] | None) -> Any:
         source_identifier='mine',
         ingest_run_id=None,
         client_metadata=client_metadata,
+        source_version=None,
         require_frame=lambda: frame,
     )
     return SimpleNamespace(ctx=ctx)

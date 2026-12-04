@@ -40,6 +40,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     IngestResult,
 )
+from src.services.curation.ingest_refresh import forget_old_derived
 from src.utils.stage_timing import stage_timer
 from src.utils.task_group import run_all
 
@@ -122,8 +123,9 @@ async def stage_engine(
     """Identity, then the engine call together with the capture read, then the detect filter and
     the preparation. ``engine_ready`` False answers ``engine_unavailable`` for a photo that needs
     the engine (a duplicate is still answered as one)."""
+    resolved = job.resolved or (await service.resolve_files([job.file]))[0]
     identity = await service.identify(
-        job.file.content, job.image_path, job.source_identifier, resolved=job.resolved
+        job.file.content, job.image_path, job.source_identifier, resolved=resolved
     )
     if isinstance(identity, IngestResult):
         return identity
@@ -150,6 +152,12 @@ async def stage_engine(
         )
     if isinstance(capture, IngestResult):
         return capture
+    if identity.resolved.at_key is not None and not await forget_old_derived(identity.image_id):
+        return failed_result(
+            job,
+            ERROR_KIND_ENGINE_UNAVAILABLE,
+            'the derived files of the edited photo could not be forgotten; retry later',
+        )
     assert capture is None or isinstance(capture, CaptureMetadata)
     count_route(produced.decode_route)
     ctx = service.context_for(

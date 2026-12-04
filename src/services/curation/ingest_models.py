@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain.photo_refresh import PATH_HELD_TWICE, TOUCHED_REFUSAL
+
 
 # Stable machine error codes, served alongside the free-text
 # ``error`` message on a failed ingest item. Not an exhaustive enum on
@@ -36,6 +38,13 @@ ERROR_KIND_BLUR = 'blur_failed'
 # The engine or the database could not take the photo now; nothing is wrong with the file.
 ERROR_KIND_ENGINE_UNAVAILABLE = 'engine_unavailable'
 ERROR_KIND_DATABASE_BUSY = 'database_busy'
+# A folder file's bytes changed with no sign of an edit (same version, or an older mtime than the photo's
+# first ingest: bit rot), or the file is a video: the photo is kept as it is and the health job keeps the finding.
+ERROR_KIND_CONTENT_CHANGED_IN_PLACE = TOUCHED_REFUSAL
+# Two present photos hold the file's key and neither holds its bytes: a repair decides, a retry cannot.
+ERROR_KIND_PATH_HELD_TWICE = PATH_HELD_TWICE
+# Another run stored or refreshed the same file between this run's read and its write; the retry reads it again.
+ERROR_KIND_CHANGED_MEANWHILE = 'changed_meanwhile'
 # A bulk run's batch whose 503 or connection retries ran out (set by the run, not by the route).
 ERROR_KIND_BUSY = 'busy'
 # Failures that say nothing about the file: a retry later can succeed, so a bulk run never counts
@@ -45,6 +54,7 @@ TRANSIENT_ERROR_KINDS = frozenset(
         ERROR_KIND_ENGINE_UNAVAILABLE,
         ERROR_KIND_DATABASE_BUSY,
         ERROR_KIND_BUSY,
+        ERROR_KIND_CHANGED_MEANWHILE,
     }
 )
 
@@ -137,8 +147,11 @@ class BatchIngestResult(BaseModel):
 
 __all__ = [
     'ERROR_KIND_BUSY',
+    'ERROR_KIND_CHANGED_MEANWHILE',
+    'ERROR_KIND_CONTENT_CHANGED_IN_PLACE',
     'ERROR_KIND_DATABASE_BUSY',
     'ERROR_KIND_ENGINE_UNAVAILABLE',
+    'ERROR_KIND_PATH_HELD_TWICE',
     'TRANSIENT_ERROR_KINDS',
     'BatchIngestResult',
     'DetectorError',

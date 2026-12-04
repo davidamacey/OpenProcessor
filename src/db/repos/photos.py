@@ -43,7 +43,7 @@ from src.domain.wire_ids import to_uuid, to_wire
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,7 @@ __all__ = [
     'located_captures',
     'lock_imohashes',
     'lock_original_hashes',
+    'lock_storage_keys',
     'photo_added_since',
     'photo_added_since_statement',
     'photo_keys_by_image_id',
@@ -260,30 +261,50 @@ async def photo_names(
     return {key: (identifier, storage) for key, identifier, storage in rows.all()}
 
 
+_LOCK_KEYS = text(
+    'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
+    '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
+    'ORDER BY n OFFSET 0) AS q'
+)
+
+
+async def _lock_in_order(session: AsyncSession, keys: Sequence[str]) -> None:
+    """``pg_advisory_xact_lock`` on a 64-bit hash of every key, held to the end of the transaction, taken one after
+    the other in the order given (callers pass them sorted, so two transactions that take several locks never wait on
+    each other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks"). Two keys that share
+    a hash only wait for each other.
+
+    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking function over a
+    derived row set (same page, "Advisory Locks")."""
+    if keys:
+        await session.execute(_LOCK_KEYS, {'keys': list(keys)})
+
+
 def _lock_key(project_id: uuid.UUID, imohash: str) -> str:
     return f'imohash:{project_id}:{imohash}'
+
+
+def _storage_lock_key(project_id: uuid.UUID, storage_key: str) -> str:
+    return f'storagekey:{project_id}:{storage_key}'
 
 
 async def lock_imohashes(
     session: AsyncSession, project_id: uuid.UUID, imohashes: Sequence[str]
 ) -> None:
-    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash) for every ``imohash``, held to the end of the
-    transaction (two imohashes that share a hashed key only wait for each other), taken one after the other in the order given
-    (callers pass them sorted, so two transactions that take several locks never wait on each
-    other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
+    """Lock the (project, imohash) of every ``imohash`` to the end of the transaction, in the order given (callers
+    pass them sorted; see :func:`_lock_in_order`)."""
+    await _lock_in_order(session, [_lock_key(project_id, h) for h in imohashes])
 
-    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking
-    function over a derived row set (same page, "Advisory Locks")."""
-    if not imohashes:
-        return
-    await session.execute(
-        text(
-            'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
-            '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
-            'ORDER BY n OFFSET 0) AS q'
-        ),
-        {'keys': [_lock_key(project_id, h) for h in imohashes]},
-    )
+
+async def lock_storage_keys(
+    session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> None:
+    """Lock the (project, storage key) of every folder key an ingest writes, to the end of the transaction, in the
+    order given (callers pass them sorted, after the imohash locks and before the original-hash locks, so the lock
+    order is the same in every transaction). It is what makes "one present photo per folder key" true without a
+    unique index (plan section 8): two ingests of one key take turns, and the second re-reads the key under the
+    lock. The key text can never equal an imohash lock's, so the two kinds only share the hash space."""
+    await _lock_in_order(session, [_storage_lock_key(project_id, k) for k in storage_keys])
 
 
 # The two-key form takes an int4 second key, which hashtext gives (hashtextextended is int8); the
@@ -329,6 +350,13 @@ SET_SOURCE_VERSIONS_SQL = text(
     'AND p.source_version IS DISTINCT FROM v.version'
 )
 SET_UNSET_SOURCE_VERSIONS_SQL = text(str(SET_SOURCE_VERSIONS_SQL) + ' AND p.source_version IS NULL')
+SET_VERSIONS_OF_CONTENT_SQL = text(
+    'UPDATE photos p SET source_version = v.version '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:versions AS text[]), CAST(:shas AS bytea[])) '
+    'AS v(photo_key, version, sha) '
+    'WHERE p.project_id = :project AND p.photo_key = v.photo_key '
+    'AND p.source_version IS DISTINCT FROM v.version AND p.content_sha256 = v.sha'
+)
 
 
 async def set_source_versions(
@@ -337,20 +365,30 @@ async def set_source_versions(
     rows: Sequence[tuple[int, str]],
     *,
     only_unset: bool = False,
+    of_content: Mapping[int, bytes] | None = None,
 ) -> int:
     """Record the version of the file each photo's content came from, ``(photo_key, version)``: one statement for
     all of them over the primary key (the documented ``unnest`` set form,
     https://www.postgresql.org/docs/18/functions-array.html). A photo that already holds the version is not written.
     The last version given for a photo wins. With ``only_unset`` (the backfill) a photo that has a version keeps it,
-    so a re-run writes nothing and a later ingest's version is never overwritten. The number of photos written."""
-    latest = dict(rows)
-    if not latest:
+    so a re-run writes nothing and a later ingest's version is never overwritten. With ``of_content`` (a touch: the
+    file holds the bytes the photo holds) a photo is written only while its ``content_sha256`` is still the one given,
+    so a refresh that committed meanwhile is not stamped with the old file's version. The arrays are in ``photo_key``
+    order, so concurrent writers take row locks in one order. The number of photos written."""
+    ordered = sorted(dict(rows).items())
+    if not ordered:
         return 0
-    statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
-    result = await session.execute(
-        statement,
-        {'project': project_id, 'keys': list(latest), 'versions': list(latest.values())},
-    )
+    params: dict[str, Any] = {
+        'project': project_id,
+        'keys': [k for k, _ in ordered],
+        'versions': [v for _, v in ordered],
+    }
+    if of_content is not None:
+        params['shas'] = [of_content[k] for k, _ in ordered]
+        statement = SET_VERSIONS_OF_CONTENT_SQL
+    else:
+        statement = SET_UNSET_SOURCE_VERSIONS_SQL if only_unset else SET_SOURCE_VERSIONS_SQL
+    result = await session.execute(statement, params)
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
