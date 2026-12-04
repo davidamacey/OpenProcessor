@@ -218,6 +218,7 @@ describe('NearDupLeakGroupsTable', () => {
       items: [group('a', { has_holdout: true, purpose: 'leak' })],
       next_cursor: null,
       empty_reason: null,
+      empty_title: null,
     });
     const ctl = await render();
     await settle(() => expect(qa('near-dup-group-workspace')).toHaveLength(1));
@@ -239,6 +240,7 @@ describe('NearDupLeakGroupsTable', () => {
       items: [],
       next_cursor: null,
       empty_reason: '0 leak groups at cosine 0.98 among 91 items',
+      empty_title: null,
     });
     const ctl = await render();
     await settle(() => expect(q('near-dup-groups-empty')).not.toBeNull());

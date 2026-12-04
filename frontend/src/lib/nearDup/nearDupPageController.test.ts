@@ -38,6 +38,7 @@ beforeEach(() => {
     items: [],
     next_cursor: null,
     empty_reason: null,
+    empty_title: null,
   });
 });
 
@@ -67,11 +68,13 @@ describe('createNearDupPageController', () => {
         items: [group('a')],
         next_cursor: 'c1',
         empty_reason: null,
+        empty_title: null,
       })
       .mockResolvedValueOnce({
         items: [group('b')],
         next_cursor: null,
         empty_reason: null,
+        empty_title: null,
       });
     const c = createNearDupPageController();
     await c.showGroups('image', 'dedup');
@@ -94,6 +97,7 @@ describe('createNearDupPageController', () => {
       items: [],
       next_cursor: null,
       empty_reason: '0 leak groups at cosine 0.9 among 91 items',
+      empty_title: 'Duplicates not searched yet',
     });
     const c = createNearDupPageController();
     await c.showGroups('item', 'leak');
@@ -102,6 +106,7 @@ describe('createNearDupPageController', () => {
       purpose: 'leak',
     });
     expect(c.emptyReason).toBe('0 leak groups at cosine 0.9 among 91 items');
+    expect(c.emptyTitle).toBe('Duplicates not searched yet');
     c.dispose();
   });
 
