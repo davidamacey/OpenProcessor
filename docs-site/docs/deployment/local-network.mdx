@@ -1,0 +1,62 @@
+---
+sidebar_position: 2
+title: Use it from other computers on your network
+---
+
+# Use it from other computers on your network
+
+The web app (Cropwright) is published on every network interface by default, so anyone you give an account
+can open it from another computer at home or in the office. The API, Triton, the database and the other
+services stay on `127.0.0.1`: the web app's own nginx is the only way in, and the API answers only to a
+signed-in person.
+
+## Switch without editing a file
+
+```bash
+./openprocessor network status     # where it is published, each LAN address, the sign-in address, the certificate
+./openprocessor network lan        # every interface; lan --address 192.168.1.20 publishes on one address
+./openprocessor network local      # this computer only again
+```
+
+`lan` and `local` write `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreate `cropwright`,
+`api` and `api-py`, and run the installer's health checks of the web app. They never change `OP_BIND_ADDRESS`, so
+the backend ports stay on loopback. The installer does the same with `--lan` (an existing `--local-only` install
+goes to the LAN) and `--local-only` (a LAN install goes back); a plain re-run keeps what is installed.
+
+## Why it is https
+
+A browser keeps the sign-in cookie only over https (or on `localhost`), and the API accepts a sign-in only from
+the address in `OP_PUBLIC_URL`. The install makes both: a certificate in `secrets/tls` that names every LAN
+address of the computer and its host name, and `OP_PUBLIC_URL=https://<address>:<port>`. Open the **https**
+address `network status` prints; a plain `http://` request to the port is redirected.
+
+## Trust the certificate once
+
+The certificate is signed by a local authority made by the install: `secrets/tls-ca/ca.pem`. Copy that file to each
+device and add it as a trusted certificate authority; its browser then stops warning, and a later certificate
+(a new address) needs nothing more on the device. The authority's key `ca.key` stays in the folder, mode 600.
+
+| Device | Where |
+| --- | --- |
+| Windows | double-click `ca.pem`, Install Certificate, Local Machine, "Trusted Root Certification Authorities" |
+| macOS | add it to the System keychain, then set it to Always Trust |
+| iOS | open the file, install the profile, then Settings, General, About, Certificate Trust Settings |
+| Android | Settings, Security, Install a certificate, CA certificate |
+| Firefox | Settings, Privacy and Security, Certificates, View Certificates, Authorities, Import |
+
+A certificate signed by a local authority keeps HSTS off, and passkeys need a certificate from a public authority.
+
+## Your own certificate
+
+```bash
+./openprocessor network lan --tls-cert fullchain.pem --tls-key privkey.pem
+./setup-openprocessor.sh --lan --tls-cert fullchain.pem --tls-key privkey.pem
+```
+
+Both files are copied to `secrets/tls`; `OP_TLS_CERT_FILE` and `OP_TLS_KEY_FILE` name the same two files. A certificate
+you supply turns `OP_TLS_HSTS` on. To open it by a name (for example `https://photos.home.lan:5184`), use
+`network lan --url https://photos.home.lan:5184`; an address you set yourself is never replaced.
+
+If the computer's address changes, run `network lan` again: the certificate is made again by the same authority and
+`OP_PUBLIC_URL` follows. Never port-forward the port to the internet: see
+[Remote access and share links](remote-access.mdx) and [Security](security.mdx).

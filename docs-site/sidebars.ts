@@ -100,7 +100,12 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Deployment',
-      items: ['deployment/gpu-sizing', 'deployment/sizing-and-storage', 'deployment/security'],
+      items: [
+        'deployment/gpu-sizing',
+        'deployment/sizing-and-storage',
+        'deployment/security',
+        'deployment/local-network',
+      ],
     },
     {
       type: 'category',
