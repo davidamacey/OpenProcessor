@@ -47,7 +47,7 @@ UPSERT_HINTS: Final = (
     'model = EXCLUDED.model, payload = EXCLUDED.payload, at = EXCLUDED.at'
 )
 MEMORIES_WANTING_DRAFTS: Final = (
-    'SELECT d.entity_key, e.entity_id, d.kind, d.period_start, d.period_end, es.revision '
+    'SELECT d.entity_key, e.entity_id, d.kind, d.period_start, d.period_end, es.revision, d.event_entity_key '
     'FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
     'JOIN entity_state es ON es.entity_key = d.entity_key '
     'LEFT JOIN memory_title_drafts t ON t.memory_entity_key = d.entity_key '
@@ -98,6 +98,7 @@ class WantingMemory:
     period_start: dt.date
     period_end: dt.date
     revision: int
+    event_key: int | None
 
 
 @dataclass(frozen=True)
@@ -149,7 +150,15 @@ async def memories_wanting_drafts(
         text(MEMORIES_WANTING_DRAFTS), {'project': project, 'after': after, 'limit': limit}
     )
     return [
-        WantingMemory(r.entity_key, r.entity_id, r.kind, r.period_start, r.period_end, r.revision)
+        WantingMemory(
+            r.entity_key,
+            r.entity_id,
+            r.kind,
+            r.period_start,
+            r.period_end,
+            r.revision,
+            r.event_entity_key,
+        )
         for r in rows
     ]
 

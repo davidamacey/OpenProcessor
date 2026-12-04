@@ -1,7 +1,7 @@
 """Title drafts a phone writes for the library's memories (chapter 17 INTERFACE section 7).
 
 The server tells a phone, for the memories that want one, the facts the memory's template title is filled
-from, as words (:func:`facts_of`): never a picture, never a face, never a name the person did not give. The
+from, as words (:mod:`~src.services.phone.title_facts`): never a picture, never a face, never a name the person did not give. The
 phone's small language model writes one line; the server keeps it as ``offered`` only while the memory is
 still at the revision the facts were read at. A draft is a suggestion: it becomes the title only when the
 person uses it, through the one title edit (:func:`~src.services.library.memories.edits.patch_memory`, a
@@ -10,7 +10,6 @@ person's edit that undo takes back). ``OP_PHONE_TITLE_DRAFTS`` off refuses every
 
 from __future__ import annotations
 
-import calendar
 import uuid
 from typing import TYPE_CHECKING
 
@@ -24,19 +23,17 @@ from src.schemas.curation.phone_titles import (
     TitleDraftAnswer,
     TitleDraftBatch,
     TitleDraftRefusal,
-    TitleFacts,
     TitleRequest,
     TitleRequests,
 )
 from src.services.curation.list_cursor import decode_cursor, encode_cursor
 from src.services.library.memories import detail, edits
-from src.services.phone import acks
+from src.services.library.memories.eligibility import eligibility
+from src.services.phone import acks, title_facts
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    import datetime as dt
-
     from src.schemas.curation.library_create import Memory
 
 SORT_ID = 'title_requests'
@@ -57,32 +54,6 @@ def _require_on() -> None:
         raise _off()
 
 
-def period_words(start: dt.date, end: dt.date) -> str:
-    """The period as served words: ``June 2026``, ``June to August 2026`` or ``June 2025 to January 2026``."""
-    first, last = calendar.month_name[start.month], calendar.month_name[end.month]
-    if (start.year, start.month) == (end.year, end.month):
-        return f'{first} {start.year}'
-    if start.year == end.year:
-        return f'{first} to {last} {start.year}'
-    return f'{first} {start.year} to {last} {end.year}'
-
-
-def facts_of(memory: repo.WantingMemory) -> TitleFacts:
-    """The facts of one memory: its kind, period and length. Places, named people and event words are not
-    read yet (no set statement serves them for a page of memories), so they are empty."""
-    return TitleFacts.model_validate(
-        {
-            'kind': memory.kind,
-            'period': period_words(memory.period_start, memory.period_end),
-            'days': (memory.period_end - memory.period_start).days + 1,
-            'places': [],
-            'people': [],
-            'season': None,
-            'events': [],
-        }
-    )
-
-
 async def requests(
     project: uuid.UUID, device_id: str, cursor: str | None, credential: uuid.UUID | None
 ) -> TitleRequests:
@@ -94,13 +65,20 @@ async def requests(
     """
     _require_on()
     after = 0 if cursor is None else int(decode_cursor(cursor, sort_id=SORT_ID)[0])
-    async with async_session_factory()() as session, project_tx(session, project):
-        await acks.device_key(session, project, device_id, credential)
-        found = await repo.memories_wanting_drafts(session, project, after, MAX_TITLE_REQUESTS + 1)
-    page = found[:MAX_TITLE_REQUESTS]
+    async with async_session_factory()() as session:
+        rules = await eligibility(session, project)
+        async with project_tx(session, project):
+            await acks.device_key(session, project, device_id, credential)
+            found = await repo.memories_wanting_drafts(
+                session, project, after, MAX_TITLE_REQUESTS + 1
+            )
+            page = found[:MAX_TITLE_REQUESTS]
+            facts = await title_facts.read(session, project, page, rules)
     return TitleRequests(
         items=[
-            TitleRequest(memory_id=str(m.entity_id), facts_revision=m.revision, facts=facts_of(m))
+            TitleRequest(
+                memory_id=str(m.entity_id), facts_revision=m.revision, facts=facts[m.entity_key]
+            )
             for m in page
         ],
         next_cursor=(
