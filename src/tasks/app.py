@@ -97,11 +97,20 @@ worker_metrics.install()
 app.on_after_configure.connect(apply_schedule, sender=app, weak=False)
 
 
-def _require_current_schema() -> None:
+SWAP_QUEUES = frozenset({TaskQueues.BACKUP, TaskQueues.PERIODIC})
+"""The queues a restore's swap needs to finish: ``backup`` runs the executor, ``periodic`` the stall tick that
+sends it again (beat, which sends the tick, is one of them too)."""
+
+
+def _consumed_queues() -> set[str]:
+    return set(app.amqp.queues.consume_from)
+
+
+def _require_current_schema(*, finishes_swap: bool) -> None:
     # Imported here: importing this module must not import SQLAlchemy (test_no_cuda_import).
     from src.db import schema_check
 
-    schema_check.require_current_schema()
+    schema_check.require_current_schema(finishes_swap=finishes_swap)
 
 
 def _require_front_settings() -> None:
@@ -116,14 +125,14 @@ def _require_front_settings() -> None:
 @worker_init.connect(weak=False)
 def _on_worker_init(**_: Any) -> None:
     reject_retired_env()
-    _require_current_schema()
+    _require_current_schema(finishes_swap=not SWAP_QUEUES.isdisjoint(_consumed_queues()))
     _require_front_settings()
 
 
 @beat_init.connect(weak=False)
 def _on_beat_init(**_: Any) -> None:
     reject_retired_env()
-    _require_current_schema()
+    _require_current_schema(finishes_swap=True)
 
 
 beat_init.connect(beat_lock.hold_single_beat, weak=False)

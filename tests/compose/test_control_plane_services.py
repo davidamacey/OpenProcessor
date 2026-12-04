@@ -173,7 +173,7 @@ def test_python_services_wait_for_migration_and_the_stores(name: str) -> None:
 def test_db_migrate_waits_on_postgres_and_runs_once() -> None:
     svc = _svc('db-migrate')
     dep = _depends('db-migrate')
-    assert dep == {'postgres': 'service_healthy'}
+    assert dep == {'volumes-init': 'service_completed_successfully', 'postgres': 'service_healthy'}
     assert svc['restart'] == 'no'
     assert _command('db-migrate') == 'python -m scripts.db.migrate upgrade'
 

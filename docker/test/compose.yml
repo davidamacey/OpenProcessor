@@ -125,7 +125,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
@@ -198,7 +198,10 @@ services:
       # the builtin engine seed reads the shipped config.pbtxt files
       - ../../models:/app/models:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres:/run/secrets/op_pg:ro
+      # The swap journal: the upgrade is skipped while it is open (scripts/db/migrate.py).
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/maintenance:/verify-data/state/maintenance:ro
     environment:
+      - OP_STATE_DIR=/verify-data/state
       - OP_DB_HOST=postgres
       - OP_DB_NAME=openprocessor
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
@@ -620,7 +623,15 @@ services:
       OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
     command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
-    depends_on: *worker-deps
+    # As in docker-compose.yml, not the API: a restart after a crash in the swap must not wait on the API,
+    # whose start gate needs the live database the swap holds closed.
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
       interval: 15s

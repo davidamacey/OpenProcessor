@@ -301,18 +301,24 @@ async def run_with_engine[T](
 
 @contextmanager
 def one_off_connection(
-    role: str = 'app', application_name: str | None = None, *, direct: bool = True
+    role: str = 'app',
+    application_name: str | None = None,
+    *,
+    direct: bool = True,
+    database: str | None = None,
 ) -> Iterator[Connection]:
     """One unpooled connection, straight to the database host unless ``direct`` is false.
 
     For session advisory locks (the single-beat lock, which must never meet a pooler) and
-    startup checks. Closing it ends the session and releases its locks.
+    startup checks. Closing it ends the session and releases its locks. ``database`` replaces
+    the live database (``OP_DB_NAME``), for a look at the cluster through ``postgres``.
     """
     settings = DatabaseSettings.from_env()
+    url = database_url(
+        settings, role, direct=direct, application_name=application_name or f'op-{os.getpid()}'
+    )
     engine = create_engine(
-        database_url(
-            settings, role, direct=direct, application_name=application_name or f'op-{os.getpid()}'
-        ),
+        url if database is None else url.set(database=database),
         connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
         hide_parameters=HIDE_PARAMETERS,
         poolclass=pool.NullPool,

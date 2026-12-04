@@ -13,6 +13,12 @@ models' engine rows, creates the
 ``default`` project of a fresh install and the built-in ``core`` library with its vector tables
 (this is the only service that holds the ``op_vector`` secret besides ``jobs-worker``; the API holds
 ``op_app`` only and just checks ``core``).
+
+While a restore's swap journal is open (``maintenance/state.json``) ``upgrade`` changes nothing
+and succeeds: the live database is the swap's (closed, renamed away, then the restored one, which
+the restore migrated to this image's head before the journal was written). Failing there stopped
+every service that waits on this step, the backup worker that finishes the swap among them
+(C11-9). A maintenance file that cannot be read refuses the run.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from src.config.database import DatabaseSettings
 from src.db.engine import one_off_connection, run_with_engine
+from src.db.schema_check import swap_journal_open
 from src.db.schema_upgrade import alembic_config, owner_connection, upgrade
 from src.db.session import sync_deployment_tx
 from src.services.core_library import ensure_core_library
@@ -88,6 +95,9 @@ def main(argv: list[str] | None = None) -> int:
     bind_script_actor(f'database {args.action}')
     settings = DatabaseSettings.from_env()
     if args.action == 'upgrade':
+        if swap_journal_open():
+            sys.stdout.write('upgrade skipped: a restore is swapping the database\n')
+            return 0
         upgrade(settings)
         post_upgrade()
     elif args.action == 'current':

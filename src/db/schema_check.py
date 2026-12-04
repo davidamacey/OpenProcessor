@@ -6,6 +6,10 @@ switch for one. ``check_control_plane`` compares the database revision with the 
 this image and refuses with ``schema_not_current`` naming both: a new image never runs on an
 old schema and an old image never runs on a newer one.
 
+A process the restore's swap needs to finish (the backup worker that runs the executor, the
+periodic worker and beat that send it again) starts on the cluster alone while the maintenance
+file holds an open swap journal: see :func:`require_current_schema`.
+
 A probe is a callable that returns when its service answers and raises :class:`ProbeFailed`
 when it does not. Each probe converts only the errors of its own client, so a bug in a probe
 is not mistaken for an outage.
@@ -22,7 +26,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
 
+from src.config.database import MAINTENANCE_DATABASE
 from src.db.engine import one_off_connection
+from src.utils import maintenance_state
+from src.utils.maintenance_state import MaintenanceUnreadableError
 
 
 if TYPE_CHECKING:
@@ -101,6 +108,28 @@ def database_probe() -> None:
         raise ProbeFailed(type(exc).__name__) from exc
 
 
+def cluster_probe() -> None:
+    """The server accepts a connection from the application role on its ``postgres`` database,
+    whatever the live database's state (a restore's swap closes it, then renames it away)."""
+    try:
+        with one_off_connection(
+            application_name='op-startup', database=MAINTENANCE_DATABASE
+        ) as conn:
+            conn.execute(text('SELECT 1'))
+    except (SQLAlchemyError, OSError) as exc:
+        raise ProbeFailed(type(exc).__name__) from exc
+
+
+def swap_journal_open() -> bool:
+    """Whether the maintenance file holds a restore's swap journal (the swap is not finished).
+
+    Raises:
+        MaintenanceUnreadableError: the file or its folder cannot be read.
+    """
+    held = maintenance_state.load(maintenance_state.state_path())
+    return held is not None and held.journal is not None
+
+
 def code_head() -> str:
     head = ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
     if head is None:
@@ -129,18 +158,30 @@ def check_control_plane() -> None:
             raise SchemaNotCurrentError(revision, head)
 
 
-def require_current_schema() -> None:
+def require_current_schema(*, finishes_swap: bool = False) -> None:
     """Exit unless the database answers and is at this image's head (a worker's start gate).
 
     Unlike the API, a worker, beat or GPU consumer never runs on a database it cannot reach or on
     another revision. Celery logs an ``Exception`` raised by a signal receiver and carries on, so
     the refusal is a ``SystemExit``
     (https://docs.celeryq.dev/en/stable/userguide/signals.html).
+
+    ``finishes_swap`` marks a process the restore's swap needs (the backup worker, the periodic
+    worker, beat). While the swap journal is open the live database is the swap's: closed to
+    connections from step 3, absent between the renames of steps 4 and 5, settled at step 6. Such a
+    process then waits only for the server, through ``postgres``, and checks no revision: the
+    restored database was migrated to this image's head before the journal was written, and the
+    executor reopens the live name as its journal says. Waiting for the live database instead left
+    the one worker that can finish the swap unable to start after a crash (C11-9). Every other
+    process keeps the full check; a maintenance file that cannot be read refuses the start.
     """
     try:
+        if finishes_swap and swap_journal_open():
+            wait_for_dependencies({'database': cluster_probe})
+            return
         wait_for_dependencies({'database': database_probe})
         check_control_plane()
-    except (DependencyUnavailableError, SchemaNotCurrentError) as exc:
+    except (DependencyUnavailableError, SchemaNotCurrentError, MaintenanceUnreadableError) as exc:
         raise SystemExit(str(exc)) from exc
 
 
@@ -151,7 +192,9 @@ __all__ = [
     'ProbeFailed',
     'SchemaNotCurrentError',
     'check_control_plane',
+    'cluster_probe',
     'database_probe',
     'require_current_schema',
+    'swap_journal_open',
     'wait_for_dependencies',
 ]
