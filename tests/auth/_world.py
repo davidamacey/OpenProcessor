@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from argon2 import PasswordHasher
 from argon2.profiles import CHEAPEST
-from limits.storage import storage_from_string
+from limits.aio.storage import MemoryStorage
 
 from src.db.repos import accounts, audit_events
 from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
@@ -289,6 +289,14 @@ class _NoLock:
         return None
 
 
+SWEEP = '_MemoryStorage__schedule_expiry'
+"""The name-mangled method of limits' MemoryStorage that starts its expiry sweep."""
+
+
+async def _no_sweep() -> None:
+    return None
+
+
 def new_memory_storage() -> Any:
     """``limits`` memory storage for the tests, with locks no event loop owns.
 
@@ -296,8 +304,12 @@ def new_memory_storage() -> Any:
     expiry task holds an ``asyncio.Lock`` across a thread call, so under load a request could end
     holding it and the next request failed with ``bound to a different event loop``.
     """
-    storage: Any = storage_from_string('async+memory://')
+    storage: Any = MemoryStorage()
     storage.locks = defaultdict(_NoLock)
+    # The expiry sweep reads a list off-thread, awaits, then writes back ``events[key][:cutoff]``; with no
+    # locks a hit landing in that gap shifts the list and the write-back drops the oldest live entry, so an
+    # exhausted budget came back one hit short now and then. The moving window checks timestamps itself.
+    storage.__dict__[SWEEP] = _no_sweep
     return storage
 
 
