@@ -74,6 +74,7 @@ from src.services.curation.ingest_group_rows import (
     new_items,
     photo_rows,
     replaced_photos,
+    text_written,
 )
 from src.services.curation.ingest_library import (
     encoder_targets,
@@ -609,7 +610,7 @@ async def _insert_new(
                 msg = 'the engine answered no frame, decode route or key for this photo'
                 group.outcomes[i] = _failed(p.ctx, msg, ERROR_KIND_BULK_INDEX)
             else:
-                refreshing[i] = refresh_of(framed, p.ctx.refresh)
+                refreshing[i] = refresh_of(framed, p.ctx.refresh, text_written=text_written(p.ctx))
             continue
         asked[i] = framed or PhotoIdentity(
             image_id=p.ctx.image_id,

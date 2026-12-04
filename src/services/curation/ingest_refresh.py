@@ -85,6 +85,9 @@ class Refresh:
     storage_key: str
     resolved: StoredAtKey
     content: PhotoContent
+    text_written: bool = False
+    """The engine's answer carries the photo's whole-photo text (the OCR branch ran): the group writes it, so the old
+    lines go; otherwise they stay."""
 
     @property
     def geometry_changed(self) -> bool:
@@ -108,7 +111,7 @@ class RefreshOutcome:
     or the call asked for it twice); the retry resolves the file again."""
 
 
-def refresh_of(row: NewPhoto, resolved: StoredAtKey) -> Refresh:
+def refresh_of(row: NewPhoto, resolved: StoredAtKey, *, text_written: bool) -> Refresh:
     """The refresh of ``resolved`` by the file ``row`` describes (what a new photo of it would store): the photo keeps
     its key and ``image_id``, which ``row`` already carries."""
     return Refresh(
@@ -128,6 +131,7 @@ def refresh_of(row: NewPhoto, resolved: StoredAtKey) -> Refresh:
             row.ingest_job_id,
             row.ingest_request_id,
         ),
+        text_written,
     )
 
 
@@ -223,7 +227,11 @@ async def refresh_rows(
     keys = sorted(r.resolved.photo_key for r in live)
     for face in await faces_of_photos(session, project, keys):
         outcome.faces.setdefault(face.photo_key, []).append(face)
-    await clear_refreshed(session, project, keys, PIXEL_EDGE_KINDS)
+    scopes = {
+        'text_written': [r.resolved.photo_key for r in live if r.text_written],
+        'geometry_changed': [r.resolved.photo_key for r in live if r.geometry_changed],
+    }
+    await clear_refreshed(session, project, keys, PIXEL_EDGE_KINDS, scopes=scopes)
     await clear_frame_vectors(session, project, lock_key, keys)
     await update_photo_contents(session, project, [(r.resolved.photo_key, r.content) for r in live])
     await resolve_for_photos(session, project, CONTENT_FINDING_KINDS, keys)

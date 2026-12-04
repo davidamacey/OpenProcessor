@@ -261,11 +261,23 @@ class Record:
         }
 
     async def clear_refreshed(
-        self, _s: Any, _p: Any, keys: Sequence[int], kinds: Iterable[str]
+        self,
+        _s: Any,
+        _p: Any,
+        keys: Sequence[int],
+        kinds: Iterable[str],
+        *,
+        scopes: Mapping[str, Sequence[int]],
     ) -> None:
-        self.calls.append(('clear_refreshed', (sorted(set(keys)), sorted(kinds))))
+        self.calls.append(
+            (
+                'clear_refreshed',
+                (sorted(set(keys)), sorted(kinds), {c: sorted(k) for c, k in scopes.items()}),
+            )
+        )
+        cropped = set(scopes['geometry_changed'])
+        self.detections = [d for d in self.detections if d['photo_key'] not in cropped]
         gone = set(keys)
-        self.detections = [d for d in self.detections if d['photo_key'] not in gone]
         self.ledger = [e for e in self.ledger if e.photo_key not in gone]
 
     async def update_photo_contents(

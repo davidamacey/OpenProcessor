@@ -12,7 +12,7 @@ import dataclasses
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -25,7 +25,8 @@ from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import Role, Target
 from src.domain.photo_refresh import Geometry, PathIdentity, file_version, refreshed_face_id
 from src.services.curation.ingest_finish import PhotoJob
-from src.services.curation.ingest_group_rows import face_rule
+from src.services.curation.ingest_group_rows import face_rule, replaced_photos
+from src.services.curation.ingest_index import _Group
 from src.services.curation.ingest_library import LibraryAnswer
 from src.services.curation.ingest_models import (
     ERROR_KIND_CHANGED_MEANWHILE,
@@ -33,6 +34,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_PATH_HELD_TWICE,
 )
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, forget_old_faces, plan_faces
+from src.services.curation.ingest_rerun import Replaces
 
 
 if TYPE_CHECKING:
@@ -49,10 +51,14 @@ later: bit rot is the older mtime)."""
 OLD_NS = 1_000_000_000_000_000_000
 
 
-def _service(tmp_path: Path, *datas: bytes) -> tuple[CurationIngestService, Engine]:
+def _service(
+    tmp_path: Path, *datas: bytes, sized: dict[bytes, tuple[int, int]] | None = None
+) -> tuple[CurationIngestService, Engine]:
     svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     for data in datas:
         register(sizes, data, (64, 48))
+    for data, size in (sized or {}).items():
+        register(sizes, data, size)
     return svc, engine
 
 
@@ -221,7 +227,11 @@ async def test_an_edit_in_place_refreshes_the_same_photo_and_forgets_its_derived
         ['missing_original', 'checksum_mismatch'],
         [photo_key],
     )
-    assert dict(record_rows.calls)['clear_refreshed'] == ([photo_key], ['meanings'])
+    assert dict(record_rows.calls)['clear_refreshed'] == (
+        [photo_key],
+        ['meanings'],
+        {'text_written': [], 'geometry_changed': []},
+    ), 'no OCR answer and the same geometry: the text and the boxes of the old pixels stay'
     assert photo_key in record_rows.vectors_of(
         'frame_space'
     )  # written again after the old one went
@@ -373,6 +383,12 @@ def _stored(width: int = 400, height: int = 300) -> StoredAtKey:
     )
 
 
+def _refresh_with_size(width: int, height: int) -> Refresh:
+    stored = _stored()
+    content = PhotoContent(b'\x02' * 16, b'\x03' * 32, 5, width, height, 1, 'gpu', '3:5')
+    return Refresh('a' * 32, KEY_OF_FILE, stored, content)
+
+
 def _refresh_of_stored(stored: StoredAtKey) -> Refresh:
     content = PhotoContent(b'\x02' * 16, b'\x03' * 32, 5, 400, 300, 1, 'gpu', '3:5')
     return Refresh('a' * 32, KEY_OF_FILE, stored, content)
@@ -431,3 +447,36 @@ async def test_a_photo_repointed_to_another_key_meanwhile_is_not_given_the_new_p
     assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(
         ContentRef.of_bytes(A).sha256
     ), 'the photo that moved keeps its own pixels'
+
+
+@pytest.mark.asyncio
+async def test_a_crop_clears_the_machine_boxes_and_an_edit_that_keeps_the_geometry_does_not(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    cropped = _jpeg_bytes((32, 48), seed=9)
+    svc, _engine = _service(tmp_path, A, B, sized={cropped: (32, 48)})
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    key = record_rows.photo_keys[first.image_id]
+
+    record_rows.calls.clear()
+    await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+    kept = dict(record_rows.calls)['clear_refreshed']
+    record_rows.calls.clear()
+    await svc.ingest_one(_file(photo_front, 'a.jpg', cropped, LATER_NS), '/lib/a.jpg')
+    moved = dict(record_rows.calls)['clear_refreshed']
+
+    assert kept[2]['geometry_changed'] == []
+    assert moved[2]['geometry_changed'] == [key]
+
+
+def test_a_refreshed_photo_with_the_same_geometry_loses_only_the_boxes_of_the_detectors_that_run_again() -> (
+    None
+):
+    kept, moved = _refresh_with_size(400, 300), _refresh_with_size(200, 300)
+    bare = cast('Any', SimpleNamespace(replaces=None))  # a prepared photo with no re-run
+    group = _Group([bare, bare])
+    group.photo_keys = {0: 7, 1: 8}
+    group.inserted = {0, 1}
+    group.refreshed = {0: kept, 1: moved}
+
+    assert replaced_photos(group) == {Replaces(detectors=True): [7]}

@@ -16,6 +16,7 @@ from src.db.repos.results import ResultWrite
 from src.domain.photo_refresh import Geometry
 from src.services.curation.ingest_library import LibraryPhoto
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, plan_faces
+from src.services.curation.ingest_rerun import Replaces
 from src.services.source_backfill.capture import capture_row
 
 
@@ -25,7 +26,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.curation.ingest_index import ImageContext, PreparedImage, _Group
-    from src.services.curation.ingest_rerun import Replaces
     from src.services.curation.item_doc import DetectedItem
     from src.services.record.attach import AttachOutcome
 
@@ -59,12 +59,25 @@ def photo_rows(
     return results, captures, ledger
 
 
+def text_written(ctx: ImageContext) -> bool:
+    """Whether the engine's answer carries the photo's whole-photo text (the OCR branch ran and read it)."""
+    library = ctx.require_frame().library
+    return library is not None and library.text is not None
+
+
 def replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
-    """The stored photos of the group by what a re-run replaces on them (a new photo has none)."""
+    """The stored photos of the group by what a re-run replaces on them (a new photo has none). A refreshed photo
+    whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors that run again; one whose
+    geometry changed had every unclaimed machine box deleted by the refresh."""
     by_replaces: dict[Replaces, list[int]] = {}
     for i, key in group.photo_keys.items():
         replaces = group.prepared[i].replaces
-        if replaces is not None and i not in group.inserted:
+        refreshed = group.refreshed.get(i)
+        if refreshed is not None and not refreshed.geometry_changed:
+            replaces = Replaces(detectors=True)
+        elif i in group.inserted:
+            replaces = None
+        if replaces is not None:
             by_replaces.setdefault(replaces, []).append(key)
     return by_replaces
 

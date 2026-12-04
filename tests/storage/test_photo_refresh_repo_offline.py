@@ -16,13 +16,14 @@ from sqlalchemy.dialects import postgresql
 
 from src.db.repos import photo_refresh as repo
 from src.db.repos.library_files import STORED_COLUMNS
-from src.domain.photo_refresh import CLEARED_TABLES, REFRESH_POLICY
+from src.domain.photo_refresh import CLEAR_CONDITION, CLEARED_TABLES, REFRESH_POLICY
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
+ALL_SCOPES = {'text_written': [7, 9], 'geometry_changed': [7, 9]}
 NOW = dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
 
 
@@ -153,7 +154,7 @@ async def test_the_reread_is_one_read_of_the_stored_columns_by_primary_key() -> 
 async def test_a_refresh_clears_what_the_old_pixels_made_one_statement_each_in_order() -> None:
     session = _Session()
 
-    await repo.clear_refreshed(_db(session), PROJECT, [9, 7, 9], ['meanings'])
+    await repo.clear_refreshed(_db(session), PROJECT, [9, 7, 9], ['meanings'], scopes=ALL_SCOPES)
 
     assert [c[0] for c in session.calls] == list(repo.CLEAR_STATEMENTS.values())
     for statement, params in session.calls:
@@ -167,11 +168,13 @@ async def test_a_refresh_clears_what_the_old_pixels_made_one_statement_each_in_o
 @pytest.mark.asyncio
 async def test_with_no_pixel_edge_kinds_no_edge_is_deleted_and_no_photos_clear_nothing() -> None:
     session = _Session()
-    await repo.clear_refreshed(_db(session), PROJECT, [7], [])
+    await repo.clear_refreshed(
+        _db(session), PROJECT, [7], [], scopes={'text_written': [7], 'geometry_changed': [7]}
+    )
     assert repo.CLEAR_EDGES_SQL not in [c[0] for c in session.calls]
     assert len(session.calls) == len(repo.CLEAR_STATEMENTS) - 1
     empty = _Session()
-    await repo.clear_refreshed(_db(empty), PROJECT, [], ['meanings'])
+    await repo.clear_refreshed(_db(empty), PROJECT, [], ['meanings'], scopes={})
     assert empty.calls == []
 
 
@@ -276,3 +279,42 @@ async def test_the_held_items_are_counted_per_photo_in_one_read() -> None:
     assert statement is repo.HELD_ITEMS_SQL
     assert params == {'keys': [7, 9], 'found': [3, 5]}
     assert await repo.held_item_counts(_db(_Session()), [], [1]) == {}
+
+
+@pytest.mark.asyncio
+async def test_text_and_detections_are_cleared_only_for_the_photos_that_replace_them() -> None:
+    session = _Session()
+
+    await repo.clear_refreshed(
+        _db(session),
+        PROJECT,
+        [7, 8, 9],
+        [],
+        scopes={'text_written': [8], 'geometry_changed': [9, 7]},
+    )
+
+    keys = {c[0]: c[1]['keys'] for c in session.calls}
+    assert keys[repo.CLEAR_PHOTO_TEXT_SQL] == [8], 'only the photo whose new answer carries text'
+    assert keys[repo.CLEAR_DETECTIONS_SQL] == [7, 9], 'only the photos that were cropped or turned'
+    for statement in (repo.CLEAR_PLACES_SQL, repo.CLEAR_LEDGER_SQL, repo.CLEAR_KEEP_OUT_SQL):
+        assert keys[statement] == [7, 8, 9], 'what the ledger rebuilds is cleared for every photo'
+
+
+@pytest.mark.asyncio
+async def test_a_table_whose_replacement_is_not_written_is_not_cleared() -> None:
+    session = _Session()
+
+    await repo.clear_refreshed(
+        _db(session), PROJECT, [7], [], scopes={'text_written': [], 'geometry_changed': []}
+    )
+
+    sent = [c[0] for c in session.calls]
+    assert repo.CLEAR_PHOTO_TEXT_SQL not in sent
+    assert repo.CLEAR_DETECTIONS_SQL not in sent
+    assert repo.CLEAR_LEDGER_SQL in sent
+
+
+def test_every_cleared_table_says_when_it_is_cleared() -> None:
+    assert set(CLEAR_CONDITION) == CLEARED_TABLES
+    assert set(CLEAR_CONDITION.values()) <= {'ledger', 'text_written', 'geometry_changed'}
+    assert {t for t, c in CLEAR_CONDITION.items() if c != 'ledger'} == {'detections', 'text_lines'}

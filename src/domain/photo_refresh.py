@@ -333,6 +333,26 @@ FOLLOW_CLEARED: Final = frozenset({'detections'})
 """A ``follow`` table whose machine rows a refresh deletes before ``attach`` (``import_id IS NULL``: a dataset
 import's stay), as a re-run does; ``attach`` then keeps the claim-held items and drops the vanished ones."""
 
+CLEAR_CONDITION: Final = {
+    # Boxes of the analysers that run again are replaced by the run's own (``delete_replaced``, as a re-run does), so
+    # only a photo whose geometry changed (a crop or rotation) has its unclaimed machine boxes of every analyser
+    # deleted: they stand on other pixels. A claim-held or import-validated item is never deleted.
+    'detections': 'geometry_changed',
+    # Replaced in the same transaction by ``put_photo_text`` when the new answer carries text; a photo whose OCR did
+    # not run or failed keeps its lines (the ledger row says what happened).
+    'text_lines': 'text_written',
+    # Rebuilt by the job that owns the table from the ledger rows the refresh deletes.
+    'photo_places': 'ledger',
+    'meaning_keep_out': 'ledger',
+    'exclusion_candidates': 'ledger',
+    'entity_edges': 'ledger',
+    'analysis_ledger': 'ledger',
+}
+"""When each cleared table is cleared for a photo: ``ledger`` always (the table is rebuilt from the ledger, and the
+ledger is written again by the same transaction), ``text_written`` only when the new answer carries the photo's text,
+``geometry_changed`` only when the frame or aspect changed. A table is cleared only when its replacement is written in
+the same transaction or the ledger will rebuild it."""
+
 CLEARED_TABLES: Final = (REDERIVE_TABLES - REDERIVE_BY_STAGE) | FOLLOW_CLEARED
 """The tables ``clear_refreshed`` deletes from: what the policy rederives and no stage rewrites, and the machine
 detections."""

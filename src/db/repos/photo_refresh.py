@@ -36,13 +36,13 @@ from src.db.repos.erasure import FACE_ENTRIES, ChunkRows, delete_explicit
 from src.db.repos.faces import lock_faces
 from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
 from src.db.repos.upserts import any_of
-from src.domain.photo_refresh import CLEARED_TABLES
+from src.domain.photo_refresh import CLEAR_CONDITION, CLEARED_TABLES
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import TextClause
@@ -223,27 +223,39 @@ async def clear_refreshed(
     project_id: uuid.UUID,
     photo_keys: Sequence[int],
     pixel_edge_kinds: Collection[str],
+    *,
+    scopes: Mapping[str, Sequence[int]],
 ) -> None:
     """Delete what the old pixels made, so the refresh writes it again like a new photo's: for each table the policy
     clears (:data:`~src.domain.photo_refresh.CLEARED_TABLES`) one statement for all the photos. The machine detections
     (``import_id IS NULL``; a dataset import's stay), the whole-photo text lines (a crop's lines follow their item),
     the photo's place, its keep-out rows and exclusion candidates, the photo-subject entity edges of the analyser
     kinds in ``pixel_edge_kinds`` (edges from time and place stay), and every analysis-ledger row. A person's claims
-    are separate rows and are never touched."""
+    are separate rows and are never touched.
+
+    A table is cleared for the photos its condition names (:data:`~src.domain.photo_refresh.CLEAR_CONDITION`): every
+    photo for a ledger-rebuilt table, and for the others only the photos in ``scopes`` under the condition's name
+    (``text_written``: the new answer carries the photo's text; ``geometry_changed``: a crop or rotation)."""
     keys = sorted(set(photo_keys))
-    if not keys:
-        return
     for table, statement in CLEAR_STATEMENTS.items():
         if table not in CLEARED_TABLES:
+            continue
+        condition = CLEAR_CONDITION[table]
+        table_keys = keys if condition == 'ledger' else sorted(set(scopes.get(condition, ())))
+        if not table_keys:
             continue
         if statement is CLEAR_EDGES_SQL:
             if pixel_edge_kinds:
                 await session.execute(
                     statement,
-                    {'project': project_id, 'keys': keys, 'kinds': sorted(set(pixel_edge_kinds))},
+                    {
+                        'project': project_id,
+                        'keys': table_keys,
+                        'kinds': sorted(set(pixel_edge_kinds)),
+                    },
                 )
         else:
-            await session.execute(statement, {'keys': keys})
+            await session.execute(statement, {'keys': table_keys})
 
 
 FACES_OF_PHOTOS_SQL = text(
