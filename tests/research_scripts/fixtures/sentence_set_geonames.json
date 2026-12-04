@@ -1,0 +1,31 @@
+{
+  "source": "GeoNames geonameid of each town, read on 2026-12-04 from the c10-und-w13 library (GET /library/places?level=locality, cross-checked against GET /library/search/understand) by scripts/research/sentence_parser/rekey_places.py; the product builds the key as locality:<geonameid> (src/domain/place_keys.py)",
+  "towns": {
+    "Berlin": 2950159,
+    "Paris": 2988507,
+    "London": 2643743,
+    "Amsterdam": 2759794,
+    "Vienna": 2761369,
+    "Rome": 3169070,
+    "Barcelona": 3128760,
+    "Zurich": 2657896,
+    "Florence": 3176959,
+    "Venice": 3164603,
+    "Munich": 2867714,
+    "Lisbon": 2267057,
+    "Kyoto": 1857910,
+    "Salzburg": 2766824,
+    "Lyon": 2996944,
+    "Oslo": 3143244,
+    "Athens": 264371,
+    "Sydney": 2147714,
+    "San Francisco": 5391959,
+    "Reykjavik": 3413829,
+    "Dublin": 2964574
+  },
+  "not_in_library": [
+    "New York",
+    "Prague",
+    "Tokyo"
+  ]
+}

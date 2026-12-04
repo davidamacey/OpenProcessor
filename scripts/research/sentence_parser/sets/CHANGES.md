@@ -3,6 +3,54 @@
 The sets were written before any parser code (see `brief.md`). Every later change is listed here, with its reason.
 A change never uses the tune sets: they were seen while tuning, so they would leak into the held-out score.
 
+## 2026-12-04: town keys are GeoNames ids
+
+- **What changed.** 21 of the vocabulary's 24 `locality:<id>` keys became the GeoNames id the product serves, in
+  `vocabulary.json` and in every place chip of `sentences_heldout.jsonl`, `sentences_tune.jsonl`,
+  `questions_expected_heldout.jsonl` and `questions_expected_tune.jsonl` (112 replacements). Only keys changed; no
+  text, chip kind or word. `tests/research_scripts/test_question_model.py` held Rome's old key and follows.
+- **Why.** The RQ1 snapshot took its town keys from an older place index. The product's keys are
+  `locality:<GeoNames id>` (`src/domain/place_keys.py`; `library_place_reads.py` builds them from
+  `photo_places.geonames_id`), so they are the same on every stack. Since the kit compares places by key (K-w12-1),
+  the old keys matched nothing: the sentences row fell from 86/88 to 77/100 with a town chip on every new miss.
+- **Source of the new ids.** `scripts/research/sentence_parser/rekey_places.py` (read-only GETs on the c10-und-w13
+  library): the name must be listed once by `GET /library/places?level=locality`, and where
+  `GET /library/search/understand` reads the name as a town (chip or alternative) it must give the same key. The ids
+  are checked against `tests/research_scripts/fixtures/sentence_set_geonames.json`.
+- **Not changed (3 towns).** The w13 library holds no town named Prague, Tokyo or New York: its photos there sit in
+  neighbourhood towns (Nové Město, Asagaya-minami, "New York City" 5128581), and typed alone the product reads
+  "Prague", "Tokyo" and "New York" as the regions `admin1:CZ.52`, `admin1:JP.40` and `admin1:US.NY` with no town
+  alternative. Their old keys stay until the owner decides what the expected chip is; the guard test lists them.
+  The product also reads Berlin, Kyoto, Lisbon, Oslo, Salzburg, Vienna and Zurich as the region first, with the town
+  as the alternative: those sentences are right only after one pick.
+
+| old key | new key | name |
+|---|---|---|
+| locality:2958221 | locality:2950159 | Berlin |
+| locality:2963855 | locality:2988507 | Paris |
+| locality:2971373 | locality:2643743 | London |
+| locality:2976764 | locality:2759794 | Amsterdam |
+| locality:2985350 | locality:2761369 | Vienna |
+| locality:2989799 | locality:3169070 | Rome |
+| locality:2997657 | locality:3128760 | Barcelona |
+| locality:2999574 | locality:2657896 | Zurich |
+| locality:3012236 | locality:3176959 | Florence |
+| locality:3013977 | locality:3164603 | Venice |
+| locality:3016652 | locality:2867714 | Munich |
+| locality:3018977 | locality:2267057 | Lisbon |
+| locality:3025552 | locality:1857910 | Kyoto |
+| locality:3031295 | locality:2766824 | Salzburg |
+| locality:3032612 | locality:2996944 | Lyon |
+| locality:3039614 | locality:3143244 | Oslo |
+| locality:3041197 | locality:264371 | Athens |
+| locality:3048806 | locality:2147714 | Sydney |
+| locality:3055755 | locality:5391959 | San Francisco |
+| locality:3059182 | locality:3413829 | Reykjavik |
+| locality:3065162 | locality:2964574 | Dublin |
+| locality:2989249 | unchanged | Prague |
+| locality:3006717 | unchanged | New York |
+| locality:3011468 | unchanged | Tokyo |
+
 ## 2026-12-04: Algarve key, and H092's person
 
 - **The Algarve key.** `admin1:PT.14` becomes `admin1:PT.09` in `vocabulary.json`, in H096's place chip and in the

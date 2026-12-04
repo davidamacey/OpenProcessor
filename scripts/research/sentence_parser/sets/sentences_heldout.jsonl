@@ -1,20 +1,20 @@
 {"id": "H001", "text": "pictures of food on a plate", "chips": [{"kind": "keyword", "value": "food"}], "words": ["plate"]}
 {"id": "H002", "text": "garden shots from 2 days ago", "chips": [{"kind": "album", "value": "A09"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": ["shots"]}
-{"id": "H003", "text": "apple photos taken in Venice", "chips": [{"kind": "camera_make", "value": "apple"}, {"kind": "place", "value": "locality:3013977"}], "words": []}
-{"id": "H004", "text": "Rome rooftops at dusk", "chips": [{"kind": "place", "value": "locality:2989799"}], "words": ["rooftops", "dusk"]}
+{"id": "H003", "text": "apple photos taken in Venice", "chips": [{"kind": "camera_make", "value": "apple"}, {"kind": "place", "value": "locality:3164603"}], "words": []}
+{"id": "H004", "text": "Rome rooftops at dusk", "chips": [{"kind": "place", "value": "locality:3169070"}], "words": ["rooftops", "dusk"]}
 {"id": "H005", "text": "Paris trip in June 2018", "chips": [{"kind": "person", "value": "P156"}, {"kind": "date", "value": "2018-06-01..2018-06-30"}], "words": ["trip"]}
-{"id": "H006", "text": "my phone shots of Rome", "chips": [{"kind": "place", "value": "locality:2989799"}], "words": ["phone", "shots"]}
-{"id": "H007", "text": "Rome in autumn 2017", "chips": [{"kind": "place", "value": "locality:2989799"}, {"kind": "date", "value": "2017-09-01..2017-11-30"}], "words": []}
+{"id": "H006", "text": "my phone shots of Rome", "chips": [{"kind": "place", "value": "locality:3169070"}], "words": ["phone", "shots"]}
+{"id": "H007", "text": "Rome in autumn 2017", "chips": [{"kind": "place", "value": "locality:3169070"}, {"kind": "date", "value": "2017-09-01..2017-11-30"}], "words": []}
 {"id": "H008", "text": "Australia photos with Sam", "chips": [{"kind": "place", "value": "country:AU"}, {"kind": "person", "value": "P154"}], "words": []}
 {"id": "H009", "text": "cats taken last winter", "chips": [{"kind": "keyword", "value": "cat"}, {"kind": "date", "value": "2025-12-01..2026-02-28"}], "words": []}
-{"id": "H010", "text": "Rome old town walk", "chips": [{"kind": "place", "value": "locality:2989799"}], "words": ["old", "town", "walk"]}
+{"id": "H010", "text": "Rome old town walk", "chips": [{"kind": "place", "value": "locality:3169070"}], "words": ["old", "town", "walk"]}
 {"id": "H011", "text": "3 weeks ago cats on the sofa", "chips": [{"kind": "date", "value": "2026-06-22..2026-06-28"}, {"kind": "keyword", "value": "cat"}], "words": ["sofa"]}
 {"id": "H012", "text": "cat photo with Rumen Radev", "chips": [{"kind": "keyword", "value": "cat"}, {"kind": "person", "value": "P143"}], "words": []}
 {"id": "H013", "text": "Sam at the beach", "chips": [{"kind": "person", "value": "P154"}], "words": ["beach"]}
 {"id": "H014", "text": "concert night lights", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "keyword", "value": "night"}], "words": ["lights"]}
 {"id": "H015", "text": "Sam birthday cake", "chips": [{"kind": "person", "value": "P154"}, {"kind": "meaning", "value": "birthday"}, {"kind": "class", "value": "cake"}], "words": ["birthday"]}
 {"id": "H016", "text": "bench on Brandtow Strasse", "chips": [{"kind": "class", "value": "bench"}], "words": ["brandtow", "strasse"]}
-{"id": "H017", "text": "Vienna Kellerwald lamp", "chips": [{"kind": "place", "value": "locality:2985350"}], "words": ["kellerwald", "lamp"]}
+{"id": "H017", "text": "Vienna Kellerwald lamp", "chips": [{"kind": "place", "value": "locality:2761369"}], "words": ["kellerwald", "lamp"]}
 {"id": "H018", "text": "dancing at Mollerhof", "chips": [], "words": ["dancing", "mollerhof"]}
 {"id": "H019", "text": "Trelnor hill with a sunny view", "chips": [], "words": ["trelnor", "hill", "sunny", "view"]}
 {"id": "H020", "text": "hiking with Brudenfeld 2 years ago", "chips": [{"kind": "meaning", "value": "hiking"}, {"kind": "date", "value": "2024-01-01..2024-12-31"}], "words": ["hiking", "brudenfeld"]}
@@ -26,9 +26,9 @@
 {"id": "H026", "text": "market or garden on 5 June 2018", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "market"], ["album", "A09"]]}}, {"kind": "date", "value": "2018-06-05..2018-06-05"}], "words": []}
 {"id": "H027", "text": "night or friends photos", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "night"], ["keyword", "friends"]]}}], "words": []}
 {"id": "H028", "text": "old town photos without cathedral", "chips": [{"kind": "rule", "value": {"match": "none", "parts": [["keyword", "cathedral"]]}}], "words": ["old", "town"]}
-{"id": "H029", "text": "Barcelona or Munich holidays in Spain", "chips": [{"kind": "place", "value": "locality:2997657"}, {"kind": "place", "value": "locality:3016652"}, {"kind": "keyword", "value": "holiday"}, {"kind": "place", "value": "country:ES"}], "words": []}
+{"id": "H029", "text": "Barcelona or Munich holidays in Spain", "chips": [{"kind": "place", "value": "locality:3128760"}, {"kind": "place", "value": "locality:2867714"}, {"kind": "keyword", "value": "holiday"}, {"kind": "place", "value": "country:ES"}], "words": []}
 {"id": "H030", "text": "photos last month without Kepa Arrizabalaga", "chips": [{"kind": "date", "value": "2026-06-01..2026-06-30"}, {"kind": "rule", "value": {"match": "none", "parts": [["person", "P121"]]}}], "words": []}
-{"id": "H031", "text": "Florence with Portugal or Barcelona", "chips": [{"kind": "place", "value": "locality:3012236"}, {"kind": "place", "value": "country:PT"}, {"kind": "place", "value": "locality:2997657"}], "words": []}
+{"id": "H031", "text": "Florence with Portugal or Barcelona", "chips": [{"kind": "place", "value": "locality:3176959"}, {"kind": "place", "value": "country:PT"}, {"kind": "place", "value": "locality:3128760"}], "words": []}
 {"id": "H032", "text": "Patriarch Alexius II or Mia at dinner", "chips": [{"kind": "person_any", "value": ["P041", "P153"]}, {"kind": "meaning", "value": "dinner"}], "words": ["dinner"]}
 {"id": "H033", "text": "Grandpa or Yair Lapid on holiday", "chips": [{"kind": "person_any", "value": ["P158", "P116"]}, {"kind": "keyword", "value": "holiday"}], "words": []}
 {"id": "H034", "text": "Canon or Nikon at Okinawa", "chips": [{"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "place", "value": "admin1:JP.47"}], "words": []}
@@ -46,20 +46,20 @@
 {"id": "H046", "text": "airplane against a grey sky", "chips": [{"kind": "class", "value": "airplane"}], "words": ["against", "grey", "sky"]}
 {"id": "H047", "text": "my iPhone slide photos", "chips": [{"kind": "camera_model", "value": "iphone"}, {"kind": "meaning", "value": "slide"}], "words": ["slide"]}
 {"id": "H048", "text": "Ederson donut on a Galaxy United States", "chips": [{"kind": "person", "value": "P134"}, {"kind": "class", "value": "donut"}, {"kind": "camera_model", "value": "galaxy"}, {"kind": "place", "value": "country:US"}], "words": []}
-{"id": "H049", "text": "Victor Ponta family photos in Dublin", "chips": [{"kind": "person", "value": "P026"}, {"kind": "keyword", "value": "family"}, {"kind": "place", "value": "locality:3065162"}], "words": []}
+{"id": "H049", "text": "Victor Ponta family photos in Dublin", "chips": [{"kind": "person", "value": "P026"}, {"kind": "keyword", "value": "family"}, {"kind": "place", "value": "locality:2964574"}], "words": []}
 {"id": "H050", "text": "Blake Lively Alps hike", "chips": [{"kind": "person", "value": "P050"}, {"kind": "album", "value": "A01"}], "words": []}
 {"id": "H051", "text": "last winter Leo on a quiet path", "chips": [{"kind": "date", "value": "2025-12-01..2026-02-28"}, {"kind": "person", "value": "P155"}], "words": ["quiet", "path"]}
-{"id": "H052", "text": "2019 Munich trip", "chips": [{"kind": "date", "value": "2019-01-01..2019-12-31"}, {"kind": "place", "value": "locality:3016652"}], "words": ["trip"]}
+{"id": "H052", "text": "2019 Munich trip", "chips": [{"kind": "date", "value": "2019-01-01..2019-12-31"}, {"kind": "place", "value": "locality:2867714"}], "words": ["trip"]}
 {"id": "H053", "text": "hiking and sightseeing pictures", "chips": [{"kind": "meaning", "value": "hiking"}, {"kind": "meaning", "value": "sightseeing"}], "words": ["hiking", "sightseeing"]}
 {"id": "H054", "text": "Catalonia in September 2023", "chips": [{"kind": "place", "value": "admin1:ES.56"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}], "words": []}
 {"id": "H055", "text": "bright Samsung photos in July", "chips": [{"kind": "camera_make", "value": "samsung"}, {"kind": "date", "value": "2026-07-01..2026-07-31"}], "words": ["bright"]}
 {"id": "H056", "text": "David de Gea 2 days ago", "chips": [{"kind": "person", "value": "P040"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
 {"id": "H057", "text": "holiday on the coast", "chips": [{"kind": "keyword", "value": "holiday"}], "words": ["coast"]}
-{"id": "H058", "text": "Athens with a brown bag", "chips": [{"kind": "place", "value": "locality:3041197"}], "words": ["brown", "bag"]}
-{"id": "H059", "text": "Kyoto laptop with Anna", "chips": [{"kind": "place", "value": "locality:3025552"}, {"kind": "class", "value": "laptop"}, {"kind": "person", "value": "P151"}], "words": []}
-{"id": "H060", "text": "Venice camping photos", "chips": [{"kind": "place", "value": "locality:3013977"}, {"kind": "meaning", "value": "camping"}], "words": ["camping"]}
+{"id": "H058", "text": "Athens with a brown bag", "chips": [{"kind": "place", "value": "locality:264371"}], "words": ["brown", "bag"]}
+{"id": "H059", "text": "Kyoto laptop with Anna", "chips": [{"kind": "place", "value": "locality:1857910"}, {"kind": "class", "value": "laptop"}, {"kind": "person", "value": "P151"}], "words": []}
+{"id": "H060", "text": "Venice camping photos", "chips": [{"kind": "place", "value": "locality:3164603"}, {"kind": "meaning", "value": "camping"}], "words": ["camping"]}
 {"id": "H061", "text": "bird Princess Margaret, Countess of Snowdon spring 2020 my Fuji", "chips": [{"kind": "class", "value": "bird"}, {"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["princess", "margaret", "countess", "snowdon"]}
-{"id": "H062", "text": "calm Kyoto with Zoran Zaev last year", "chips": [{"kind": "place", "value": "locality:3025552"}, {"kind": "person", "value": "P077"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["calm"]}
+{"id": "H062", "text": "calm Kyoto with Zoran Zaev last year", "chips": [{"kind": "place", "value": "locality:1857910"}, {"kind": "person", "value": "P077"}, {"kind": "date", "value": "2025-01-01..2025-12-31"}], "words": ["calm"]}
 {"id": "H063", "text": "Prague with a Galaxy", "chips": [{"kind": "place", "value": "locality:2989249"}, {"kind": "camera_model", "value": "galaxy"}], "words": []}
 {"id": "H064", "text": "Xiaomi whiteboard last month", "chips": [{"kind": "camera_make", "value": "xiaomi"}, {"kind": "meaning", "value": "whiteboard"}, {"kind": "date", "value": "2026-06-01..2026-06-30"}], "words": ["whiteboard"]}
 {"id": "H065", "text": "Paris my iPhone indoor shot", "chips": [{"kind": "person", "value": "P156"}, {"kind": "camera_model", "value": "iphone"}, {"kind": "meaning", "value": "indoor"}], "words": ["indoor"]}
@@ -72,11 +72,11 @@
 {"id": "H072", "text": "Best of 2019 on iPhone 14", "chips": [{"kind": "album", "value": "A06"}, {"kind": "camera_model", "value": "iphone 14"}], "words": []}
 {"id": "H073", "text": "party shots with iPhone 14 and Carrie Underwood", "chips": [{"kind": "meaning", "value": "party"}, {"kind": "camera_model", "value": "iphone 14"}, {"kind": "person", "value": "P073"}], "words": ["party", "shots"]}
 {"id": "H074", "text": "Udo Jürgens Ile-de-France street", "chips": [{"kind": "person", "value": "P045"}, {"kind": "place", "value": "admin1:FR.11"}, {"kind": "keyword", "value": "street"}], "words": []}
-{"id": "H075", "text": "in July Rome Nikon sports match", "chips": [{"kind": "date", "value": "2026-07-01..2026-07-31"}, {"kind": "place", "value": "locality:2989799"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "meaning", "value": "sports_match"}], "words": ["sports", "match"]}
+{"id": "H075", "text": "in July Rome Nikon sports match", "chips": [{"kind": "date", "value": "2026-07-01..2026-07-31"}, {"kind": "place", "value": "locality:3169070"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "meaning", "value": "sports_match"}], "words": ["sports", "match"]}
 {"id": "H076", "text": "zebra", "chips": [{"kind": "class", "value": "zebra"}], "words": []}
 {"id": "H077", "text": "Birthday party last month", "chips": [{"kind": "album", "value": "A10"}, {"kind": "date", "value": "2026-06-01..2026-06-30"}], "words": []}
 {"id": "H078", "text": "a green bag shot on Sony", "chips": [{"kind": "camera_make", "value": "sony"}], "words": ["green", "bag"]}
-{"id": "H079", "text": "concert in Munich", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "place", "value": "locality:3016652"}], "words": []}
+{"id": "H079", "text": "concert in Munich", "chips": [{"kind": "keyword", "value": "concert"}, {"kind": "place", "value": "locality:2867714"}], "words": []}
 {"id": "H080", "text": "Ederson 2 days ago", "chips": [{"kind": "person", "value": "P134"}, {"kind": "date", "value": "2026-07-13..2026-07-13"}], "words": []}
 {"id": "H081", "text": "2 months ago Grandpa with a book", "chips": [{"kind": "date", "value": "2026-05-01..2026-05-31"}, {"kind": "person", "value": "P158"}, {"kind": "class", "value": "book"}], "words": []}
 {"id": "H082", "text": "last year Ben", "chips": [{"kind": "date", "value": "2025-01-01..2025-12-31"}, {"kind": "person", "value": "P152"}], "words": []}
@@ -89,7 +89,7 @@
 {"id": "H089", "text": "cosy laptop last week", "chips": [{"kind": "class", "value": "laptop"}, {"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": ["cosy"]}
 {"id": "H090", "text": "12 August 2020 on the Olympus", "chips": [{"kind": "date", "value": "2020-08-12..2020-08-12"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": []}
 {"id": "H091", "text": "Sony 2 years ago picnic on a hill", "chips": [{"kind": "camera_make", "value": "sony"}, {"kind": "date", "value": "2024-01-01..2024-12-31"}, {"kind": "meaning", "value": "picnic"}], "words": ["picnic", "hill"]}
-{"id": "H092", "text": "Sydney sandwich with Abiy Ahmed yesterday", "chips": [{"kind": "place", "value": "locality:3048806"}, {"kind": "class", "value": "sandwich"}, {"kind": "person", "value": "P146"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}], "words": []}
+{"id": "H092", "text": "Sydney sandwich with Abiy Ahmed yesterday", "chips": [{"kind": "place", "value": "locality:2147714"}, {"kind": "class", "value": "sandwich"}, {"kind": "person", "value": "P146"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}], "words": []}
 {"id": "H093", "text": "slide with Carrie Lam", "chips": [{"kind": "meaning", "value": "slide"}, {"kind": "person", "value": "P006"}], "words": ["slide"]}
 {"id": "H094", "text": "Bavaria party", "chips": [{"kind": "place", "value": "admin1:DE.02"}, {"kind": "meaning", "value": "party"}], "words": ["party"]}
 {"id": "H095", "text": "Tokyo with Patriarch Alexius II on my iPhone", "chips": [{"kind": "place", "value": "locality:3011468"}, {"kind": "person", "value": "P041"}, {"kind": "camera_model", "value": "iphone"}], "words": []}
