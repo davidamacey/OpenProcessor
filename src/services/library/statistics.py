@@ -54,27 +54,36 @@ def years_of(months: list[tuple[dt.date, int]]) -> dict[str, int]:
     return dict(sorted(years.items()))
 
 
+async def timeline_figures(session: AsyncSession, project: uuid.UUID) -> dict[str, Any]:
+    """The photo count and the photos per capture year, read from the timeline's own tallies (the very
+    counts the library summary and its sidebar serve). The snapshot is nightly; these two are read at each
+    request so the statistics never disagree with the sidebar."""
+    months = await repo.shown_photos_per_month(session, project)
+    shown_videos = await repo.shown_video_count(session, project)
+    return {
+        'n_photos': sum(n for _month, n in months) - shown_videos,
+        'photos_by_year': years_of(months),
+    }
+
+
 async def compute(
     session: AsyncSession, project: uuid.UUID, now: dt.datetime | None = None
 ) -> dict[str, Any]:
     """The snapshot body of one library, in the caller's project transaction."""
     at = dt.datetime.now(dt.UTC) if now is None else now
-    months = await repo.shown_photos_per_month(session, project)
-    shown_videos = await repo.shown_video_count(session, project)
     bytes_of = await repo.photo_bytes(session, project)
     roles = await repo.file_roles(session, project)
     videos = await repo.video_totals(session, project)
     values = await settings.read_values(session, project)
     days = await repo.added_per_day(session, project, at, values.time_zone)
     return {
-        'n_photos': sum(n for _month, n in months) - shown_videos,
+        **await timeline_figures(session, project),
         'n_videos': videos.n,
         'n_live_photos': roles.live,
         'n_raw_pairs': roles.raw_pairs,
         'bytes_uploaded': bytes_of.uploaded,
         'bytes_on_folders': bytes_of.folders,
         'bytes_videos': videos.bytes,
-        'photos_by_year': years_of(months),
         'days': [{'day': day.isoformat(), 'photos': n} for day, n in days],
     }
 
@@ -103,6 +112,7 @@ async def get_statistics(session: AsyncSession, project: uuid.UUID) -> LibrarySt
     """``GET {L}/statistics``: the last snapshot with its time, or the served "not computed yet" state."""
     async with project_tx(session, project):
         snapshot = await repo.read_snapshot(session, project)
+        live = await timeline_figures(session, project) if snapshot is not None else {}
     if snapshot is None:
         return LibraryStatistics(
             computed_at=None,
@@ -118,7 +128,7 @@ async def get_statistics(session: AsyncSession, project: uuid.UUID) -> LibrarySt
             sentence=NOT_YET,
         )
     computed = snapshot.computed_at.astimezone(dt.UTC)
-    figures = figures_of(snapshot.body)
+    figures = {**figures_of(snapshot.body), **live}
     body = {**figures, 'days': [StatisticsDay(**d) for d in figures['days']]}
     return LibraryStatistics(
         computed_at=computed.isoformat().replace('+00:00', 'Z'),
