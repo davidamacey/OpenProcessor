@@ -60,7 +60,7 @@ def test_the_gate_bars_are_the_numbers_of_the_chapter_file() -> None:
     assert by['colour']['colour_prominent_in_first_50'].point == 0.80
     assert by['regions']['region_names_read'].point == 0.99
     assert by['faces_drawn']['drawn_faces_with_vector'].point == 0.90
-    assert by['text']['text_words_found'].point == 0.90
+    assert by['text']['text_lines_found'].point == 0.90
     assert by['imports']['import_capture_times_match'].point == 0.99
 
 

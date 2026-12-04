@@ -250,6 +250,50 @@ def test_text_finds_a_word_in_a_line_that_covers_half_of_its_box(tmp_path: Path)
     assert (out[0]['k'], out[0]['n']) == (1, 3)  # only OPEN of the three labelled words
 
 
+LINE_PHOTOS = {
+    'paths': ['photos/l0.jpg'],
+    'photos': {
+        'l0.jpg': [  # two lines: "OPEN NOW" (two words side by side) and "EXIT" below
+            {'text': 'OPEN', 'box': [0.10, 0.10, 0.20, 0.15]},
+            {'text': 'NOW', 'box': [0.22, 0.10, 0.30, 0.15]},
+            {'text': 'EXIT', 'box': [0.10, 0.50, 0.20, 0.55]},
+        ]
+    },
+}
+
+
+def run_lines(tmp_path: Path, served: list[dict[str, Any]]) -> dict[str, Any]:
+    api = FakeApi()
+    ingest_route(api)
+    api.on('GET', wire.TEXT_LINES, lambda _p, key: {'image_id': key, 'lines': served})
+    run = make_run(api, tmp_path, ('text', json.loads(json.dumps(LINE_PHOTOS))))
+    return intake.row_text(run, relaxed('text'))[0]
+
+
+def test_text_groups_words_into_lines_and_a_correct_line_read_passes(tmp_path: Path) -> None:
+    out = run_lines(
+        tmp_path,
+        [
+            {'seq': 0, 'text': 'Open now', 'box': [0.09, 0.09, 0.31, 0.16]},
+            {'seq': 1, 'text': 'exit', 'box': [0.09, 0.49, 0.21, 0.56]},
+        ],
+    )
+    assert (out['k'], out['n']) == (2, 2)
+    assert (out['words_found'], out['words_total']) == (3, 3)
+
+
+def test_text_a_line_with_one_wrong_word_fails_that_line(tmp_path: Path) -> None:
+    out = run_lines(
+        tmp_path,
+        [
+            {'seq': 0, 'text': 'Open nov', 'box': [0.09, 0.09, 0.31, 0.16]},
+            {'seq': 1, 'text': 'exit', 'box': [0.09, 0.49, 0.21, 0.56]},
+        ],
+    )
+    assert (out['k'], out['n']) == (1, 2)
+    assert out['words_found'] == 2  # OPEN and EXIT are read right; the diagnostic stays on words
+
+
 def test_text_ingests_the_photos_only_not_the_sets_order_file(tmp_path: Path) -> None:
     body = json.loads(json.dumps(TEXT))
     body['paths'] = ['order.json', *body['paths']]  # the set lists its kit-made order file too
