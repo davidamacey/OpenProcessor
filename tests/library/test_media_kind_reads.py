@@ -72,6 +72,12 @@ _put(
     '_RUN_WITHOUT_LEDGER',
 )
 _put(
+    _repo('path_repair'),
+    'photo_only',
+    'the same-path repair lists still photos at one key: a video is refreshed by the metadata scan, never here',
+    'GROUPS_SQL',
+)
+_put(
     _repo('rerun_reads'),
     'photo_only',
     'the re-run lists of the photo engine (by image id, every photo, by ledger state)',

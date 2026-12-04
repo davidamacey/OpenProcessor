@@ -1143,6 +1143,28 @@
       "writes_store": false
     },
     {
+      "api_scopes": [
+        "curation.write"
+      ],
+      "auto_resume": true,
+      "exclusive_group": "bulk_ingest",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 8100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_path_repair",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 7200,
+      "task_name": "op.library_path_repair.run",
+      "writes_store": false
+    },
+    {
       "api_scopes": [],
       "auto_resume": true,
       "exclusive_group": "library_people",
