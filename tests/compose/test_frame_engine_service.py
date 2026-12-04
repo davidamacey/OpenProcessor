@@ -79,7 +79,11 @@ def test_the_dev_overlay_builds_the_engine_from_the_repo_root() -> None:
         'dockerfile': 'docker/frame-engine/Dockerfile',
         # the wire contract the engine embeds comes from a named build context
         'additional_contexts': {'contracts_json': './contracts/json'},
-        'args': {'OP_BUILD_SHA': '${OP_BUILD_SHA:-}'},
+        # CARGO_CACHE_SCOPE keys the cargo target cache per build line (see the Dockerfile)
+        'args': {
+            'OP_BUILD_SHA': '${OP_BUILD_SHA:-}',
+            'CARGO_CACHE_SCOPE': '${CARGO_CACHE_SCOPE:-default}',
+        },
     }
 
 
