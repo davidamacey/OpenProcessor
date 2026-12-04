@@ -18,6 +18,10 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
 * ``earlier_sets`` (statement C1, the twin test): ``ix_memory_details_period`` bounds the period range by
   ``period_start``; the primary keys of ``entity_state`` and ``memory_member_details`` (it leads with
   ``entity_key``). The plan test is in ``tests/db/test_memories8_plans.py``.
+* ``orphans`` (statement O1, the reconcile of a rebuild): ``ix_memory_details_period`` (the project's
+  memories, filtered by kind), the primary keys of ``entity_state`` and ``memory_member_details``; claims and
+  renders are probes by the memory's key (``ix_claims_entity``, ``ix_renders_memory``). The plan test is in
+  ``tests/db/test_memories8_plans.py``.
 * ``lock_cleanable`` (C2) and ``delete_cleanable`` (C3), the clean-up: ``memory_details`` by its primary
   key (keyset by entity key), ``entity_state`` and ``entities`` by theirs; the reasons to keep are probes
   by the memory's key: ``ix_claims_entity``, ``ix_renders_memory``, ``ix_memory_surfaced_entity``. The plan
@@ -188,14 +192,28 @@ async def earlier_sets(
 
 
 @dataclass(frozen=True)
+class Orphan:
+    """A stored, not dismissed memory of a kind whose subject no candidate of tonight carries, with its
+    photos. ``untouched``: the machine suggested it and no claim (live or withdrawn) and no render names it."""
+
+    entity_key: int
+    period_start: dt.date
+    period_end: dt.date
+    untouched: bool
+    photos: frozenset[int]
+
+
+@dataclass(frozen=True)
 class CleanTerms:
     """The bound values of the clean-up: the kinds whose slices ran, tonight's subjects of those kinds,
-    and the two cut-offs of ``lifecycle.stale_days``."""
+    the two cut-offs of ``lifecycle.stale_days`` and the memories superseded by a new candidate (the age cut
+    does not apply to them)."""
 
     kinds: tuple[str, ...]
     present: tuple[str, ...]
     built_before: dt.datetime
     surfaced_after: dt.date
+    superseded: tuple[int, ...] = ()
 
     def params(self, project: uuid.UUID) -> dict[str, Any]:
         return {
@@ -204,20 +222,57 @@ class CleanTerms:
             'present': list(self.present),
             'built_before': self.built_before,
             'surfaced_after': self.surfaced_after,
+            'superseded': list(self.superseded),
         }
 
 
-# The clean-up rule of ``src.domain.memory_catalogue``, written once for both clean-up statements:
-# suggested, no claim at all (live or withdrawn: ``ix_claims_entity``), no render (``ix_renders_memory``), not
-# surfaced after the cut (``ix_memory_surfaced_entity``), not a subject of tonight, built before the cut.
-_MAY_CLEAN = (
-    'd.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '
-    "AND s.state = 'suggested' AND d.built_at < :built_before "
-    "AND d.reasons->>'subject' IS NOT NULL "
+# The two reasons to keep a memory the machine made, written once for the clean-up and the reconcile: a
+# claim names it (live or withdrawn: ``ix_claims_entity``) or a render does (``ix_renders_memory``).
+_NO_CLAIM_NO_RENDER = (
+    'NOT EXISTS (SELECT 1 FROM claims c WHERE c.subject_entity_key = d.entity_key) '
+    'AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.memory_entity_key = d.entity_key)'
+)
+# The memory has a subject and no candidate of tonight carries it.
+_SUBJECT_GONE = (
+    "d.reasons->>'subject' IS NOT NULL "
     'AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:present AS text[])) AS t(subject) '
-    "WHERE t.subject = d.reasons->>'subject') "
-    'AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.subject_entity_key = d.entity_key) '
-    'AND NOT EXISTS (SELECT 1 FROM renders r WHERE r.memory_entity_key = d.entity_key) '
+    "WHERE t.subject = d.reasons->>'subject')"
+)
+# Statement O1: the photos of the stored, not dismissed memories of one kind whose subject is gone, and whether
+# a person (or a render) touched each. ``ix_memory_details_period`` reads the project's memories; the rest by key.
+ORPHANS_SQL = text(
+    'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key, '
+    f"(s.state = 'suggested' AND {_NO_CLAIM_NO_RENDER}) AS untouched "  # nosec B608  constant fragment; values are bound
+    'FROM memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
+    'JOIN memory_member_details m ON m.entity_key = d.entity_key '
+    f"WHERE d.project_id = :project AND d.kind = :kind AND {_SUBJECT_GONE} AND s.state <> 'dismissed'"  # nosec B608  constant fragment; values are bound
+)
+
+
+async def orphans(
+    session: AsyncSession, project: uuid.UUID, kind: str, present: Sequence[str]
+) -> list[Orphan]:
+    """The stored memories of ``kind`` whose subject is not in ``present`` (statement O1), read once."""
+    rows = await session.execute(
+        ORPHANS_SQL, {'project': project, 'kind': kind, 'present': list(present)}
+    )
+    found: dict[int, tuple[dt.date, dt.date, bool, set[int]]] = {}
+    for r in rows:
+        found.setdefault(r.entity_key, (r.period_start, r.period_end, r.untouched, set()))[3].add(
+            r.photo_key
+        )
+    return [Orphan(k, a, b, u, frozenset(p)) for k, (a, b, u, p) in found.items()]
+
+
+# The clean-up rule of ``src.domain.memory_catalogue``, written once for both clean-up statements:
+# suggested, untouched, not surfaced after the cut (``ix_memory_surfaced_entity``), not a subject of tonight,
+# and built before the cut or superseded by a new candidate.
+_MAY_CLEAN = (
+    'd.project_id = :project AND d.kind = ANY(CAST(:kinds AS text[])) '  # nosec B608  constant fragments; values are bound
+    "AND s.state = 'suggested' "
+    'AND (d.built_at < :built_before OR d.entity_key = ANY(CAST(:superseded AS bigint[]))) '
+    f'AND {_SUBJECT_GONE} '
+    f'AND {_NO_CLAIM_NO_RENDER} '
     'AND NOT EXISTS (SELECT 1 FROM memory_surfaced m WHERE m.entity_key = d.entity_key '
     'AND m.surfaced_on > :surfaced_after)'
 )

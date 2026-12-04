@@ -88,6 +88,9 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     async def kept(*_a: Any, **_k: Any) -> list[frozenset[int]]:
         return []
 
+    async def no_orphans(*_a: Any, **_k: Any) -> list[writes.Orphan]:
+        return []
+
     async def pool(_s: Any, _p: Any, c: Candidate, *_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
         taken = dt.datetime(2015, 1, 1, tzinfo=dt.UTC)
         base = 1000 * (c.entity_key or 0)
@@ -103,6 +106,7 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     monkeypatch.setattr(builder.writes, 'kind_history', history)
     monkeypatch.setattr(builder.writes, 'kept_photo_sets', kept)
     monkeypatch.setattr(builder.writes, 'earlier_sets', kept, raising=False)
+    monkeypatch.setattr(builder.writes, 'orphans', no_orphans)
 
 
 def test_every_fresh_candidate_is_made_best_first_not_one_a_kind(
@@ -121,7 +125,12 @@ def test_every_fresh_candidate_is_made_best_first_not_one_a_kind(
 def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     fresh = [trip(i) for i in range(builder.MAX_NEW_PER_BUILD + 3)]
     targets = SimpleNamespace(
-        todo=fresh, stored={}, counting=[], n_candidates=len(fresh), subjects=frozenset()
+        todo=fresh,
+        stored={},
+        counting=[],
+        n_candidates=len(fresh),
+        subjects=frozenset(),
+        superseded=frozenset(),
     )
     written: list[str] = []
 
@@ -140,7 +149,12 @@ def test_a_build_stops_at_the_bound_and_says_so(monkeypatch: pytest.MonkeyPatch)
     assert result.created == len(written) == builder.MAX_NEW_PER_BUILD
     assert result.bounded is True
     small = SimpleNamespace(
-        todo=fresh[:5], stored={}, counting=[], n_candidates=5, subjects=frozenset()
+        todo=fresh[:5],
+        stored={},
+        counting=[],
+        n_candidates=5,
+        subjects=frozenset(),
+        superseded=frozenset(),
     )
     monkeypatch.setattr(builder, '_targets', lambda *_a, **_k: asyncio.sleep(0, small))
     again = asyncio.run(
@@ -194,6 +208,7 @@ def test_a_twin_is_neither_written_nor_counted(monkeypatch: pytest.MonkeyPatch) 
         counting=[],
         n_candidates=1,
         subjects=frozenset({'event:9'}),
+        superseded=frozenset(),
     )
 
     async def pool(*_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
@@ -239,6 +254,110 @@ def test_the_earlier_kinds_are_read_once_bounded_by_the_candidates_periods(
     asyncio.run(builder._targets(PROJECT, 'calendar', producer, NOW))
     asyncio.run(builder._targets(PROJECT, 'trip', producer, NOW, only='trip:1'))
     assert asked == []  # the first kind has no winner; a refresh tests no twin
+
+
+# --- the reconcile of a rebuild whose events were cut anew (faked reads; the database path is
+# tests/db/test_memory_cleanup.py) ---
+
+JUNE = (dt.date(2019, 6, 1), dt.date(2019, 6, 3))
+
+
+def _reconcile_world(
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[str, writes.StoredMemory],
+    orphans: list[writes.Orphan],
+    pool: range,
+) -> list[Candidate]:
+    """Event candidate ``event:9`` over June 1-3 holding the photos of ``pool``; ``stored`` and ``orphans`` as given."""
+    made = [Candidate('event', 'event:9', *JUNE, len(pool), entity_key=9)]
+
+    async def read_stored(*_a: Any) -> dict[str, writes.StoredMemory]:
+        return stored
+
+    async def read_orphans(*_a: Any, **_k: Any) -> list[writes.Orphan]:
+        return orphans
+
+    async def pool_keys(*_a: Any, **_k: Any) -> list[int]:
+        return list(pool)
+
+    _fake_reads(monkeypatch, made)
+    monkeypatch.setattr(builder, '_stored', read_stored)
+    monkeypatch.setattr(builder.writes, 'orphans', read_orphans)
+    monkeypatch.setattr(builder.supersede.shots, 'pool_keys', pool_keys)
+    return made
+
+
+def _stored_event(key: int, subject: str, state: str = 'suggested') -> writes.StoredMemory:
+    return writes.StoredMemory(key, 'event', subject, *JUNE, state, None)
+
+
+def _targets_of(made: list[Candidate]) -> Any:
+    async def producer(*_a: Any) -> list[Candidate]:
+        return made
+
+    return asyncio.run(builder._targets(PROJECT, 'event', producer, NOW))
+
+
+def test_a_new_event_key_takes_over_the_untouched_memory_of_the_same_photos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = _stored_event(5, 'event:3')
+    orphan = writes.Orphan(5, *JUNE, True, frozenset(range(1, 11)))
+    made = _reconcile_world(monkeypatch, {'event:3': old}, [orphan], range(1, 25))
+    t = _targets_of(made)
+    assert {s: m.entity_key for s, m in t.stored.items()} == {'event:9': 5}
+    assert [c.subject for c in t.todo] == ['event:9']  # rebuilt, not made beside the old one
+    assert t.superseded == frozenset()
+
+
+def test_a_duplicate_of_a_candidate_that_has_its_own_memory_is_handed_to_the_clean_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own = _stored_event(8, 'event:9')
+    orphan = writes.Orphan(5, *JUNE, True, frozenset(range(1, 11)))
+    made = _reconcile_world(
+        monkeypatch,
+        {'event:9': own, 'event:3': _stored_event(5, 'event:3')},
+        [orphan],
+        range(1, 25),
+    )
+    t = _targets_of(made)
+    assert t.stored['event:9'].entity_key == 8
+    assert t.superseded == {5}
+
+
+def test_an_orphan_beside_other_photos_is_left_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    orphan = writes.Orphan(5, *JUNE, True, frozenset(range(100, 110)))
+    made = _reconcile_world(
+        monkeypatch, {'event:3': _stored_event(5, 'event:3')}, [orphan], range(1, 25)
+    )
+    t = _targets_of(made)
+    assert set(t.stored) == {'event:3'}
+    assert [c.subject for c in t.todo] == ['event:9']  # new
+    assert t.superseded == frozenset()
+
+
+def test_a_memory_a_person_touched_wins_like_an_earlier_kind_and_is_never_taken_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kept = writes.Orphan(5, *JUNE, False, frozenset(range(1, 11)))
+    made = _reconcile_world(
+        monkeypatch, {'event:3': _stored_event(5, 'event:3', 'saved')}, [kept], range(1, 25)
+    )
+    t = _targets_of(made)
+    assert set(t.stored) == {'event:3'}
+    assert t.superseded == frozenset()
+    assert [(e.entity_key, e.photos) for e in t.earlier] == [(5, kept.photos)]
+
+
+def test_a_build_with_no_orphan_reads_no_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    made = _reconcile_world(monkeypatch, {}, [], range(1, 25))
+
+    async def no_read(*_a: Any, **_k: Any) -> list[int]:
+        raise AssertionError('no orphan: no pool to compare')
+
+    monkeypatch.setattr(builder.supersede.shots, 'pool_keys', no_read)
+    assert [c.subject for c in _targets_of(made).todo] == ['event:9']
 
 
 # --- database tier (pending the wave run) ----------------------------------------------------------
@@ -384,8 +503,10 @@ def _job_world(
     async def build(_project: Any, kind: str, _producer: Any, **_k: Any) -> builder.KindResult:
         return results[kind]
 
-    async def clean(project: Any, kinds: Any, present: Any, *, now: dt.datetime) -> dict[str, int]:
-        cleaned.append((project, list(kinds), sorted(present)))
+    async def clean(
+        project: Any, kinds: Any, present: Any, *, superseded: Any, now: dt.datetime
+    ) -> dict[str, int]:
+        cleaned.append((project, list(kinds), sorted(present), sorted(superseded)))
         return {'trip': 2}
 
     monkeypatch.setattr(job, 'memories_enabled', enabled)
@@ -418,7 +539,7 @@ def test_the_job_cleans_the_kinds_it_ran_with_tonights_subjects(
         {'trip': _result('trip', 'trip:1', 'trip:2'), 'event': _result('event', 'event:7')},
     )
     totals = asyncio.run(job.run_memories_job(_job_ctx(['event', 'trip'], lambda: False)))
-    assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'])]
+    assert cleaned == [(PROJECT, ['trip', 'event'], ['event:7', 'trip:1', 'trip:2'], [])]
     assert totals['cleaned'] == {'trip': 2}
 
 
@@ -455,6 +576,7 @@ def test_a_slice_hands_the_clean_up_its_subjects_without_the_twins(
         counting=[],
         n_candidates=3,
         subjects=frozenset({'event:9', 'event:10', 'event:11'}),
+        superseded=frozenset(),
     )
 
     async def fake_targets(*_a: Any, **_k: Any) -> Any:
@@ -497,7 +619,12 @@ def test_a_theme_slice_whose_meanings_cannot_be_read_is_not_finished(
     async def fake_targets(_p: Any, kind: str, *_a: Any, **_k: Any) -> Any:
         built.append(kind)
         return SimpleNamespace(
-            todo=[], stored={}, counting=[], n_candidates=0, subjects=frozenset()
+            todo=[],
+            stored={},
+            counting=[],
+            n_candidates=0,
+            subjects=frozenset(),
+            superseded=frozenset(),
         )
 
     monkeypatch.setattr(builder, '_targets', fake_targets)

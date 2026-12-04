@@ -28,6 +28,7 @@ from src.db.repos.library_memory_writes import (
     DELETE_CLEANABLE_SQL,
     EARLIER_SETS_SQL,
     LOCK_CLEANABLE_SQL,
+    ORPHANS_SQL,
 )
 from src.db.repos.library_occasion_reads import BIRTH_DATES_SQL
 from src.db.repos.library_ranking_reads import COUNT_SQL, DECISIONS_SQL, FIRST_COUNT, PAGE
@@ -344,7 +345,7 @@ def _surfaced(conn: Any, project: uuid.UUID, base: int) -> None:
 
 def _bound(statement: str) -> str:
     for name in ('project', 'kinds', 'present', 'built_before', 'surfaced_after', 'after', 'limit',
-                 'keys', 'lo', 'hi'):  # fmt: skip
+                 'superseded', 'keys', 'lo', 'hi', 'kind'):  # fmt: skip
         statement = statement.replace(f':{name}', f'%({name})s')
     return statement
 
@@ -360,6 +361,7 @@ def test_c1_c3_the_twin_read_and_the_clean_up_probe_by_key(planner) -> None:
         'present': [f'kind:{g}' for g in range(1, 2_000)],
         'built_before': '2026-11-13T00:00:00+00:00',
         'surfaced_after': '2026-11-13',
+        'superseded': list(range(MEMORY_KEYS + 1, MEMORY_KEYS + 40)),
     }
     twins = explain(
         conn,
@@ -382,6 +384,24 @@ def test_c1_c3_the_twin_read_and_the_clean_up_probe_by_key(planner) -> None:
     for found in (twins, lock, delete):
         for table in ('membership_state', 'photo_state', 'claims', 'memory_member_details'):
             assert f'Seq Scan on {table}' not in found, found
+
+
+def test_o1_the_orphans_of_a_kind_read_the_period_index_and_probe_claims_and_renders_by_key(
+    planner,
+) -> None:
+    """The reconcile of a rebuild: the stored memories of one kind whose subject no candidate carries. Most
+    subjects are present (a few memories are orphans); the project's memories are read by
+    ``ix_memory_details_period``, their claims and renders by the memory's key, never whole."""
+    conn, base = planner
+    present = [f'kind:{g}' for g in range(1, MEMORIES + 1) if g % 6 == 4 and g % 400 != 4]
+    found = explain(
+        conn, _bound(ORPHANS_SQL.text), {'project': base['p'], 'kind': 'event', 'present': present}
+    )
+    assert 'ix_memory_details_period' in found, found
+    assert 'ix_claims_entity' in found, found
+    assert 'ix_renders_memory' in found, found
+    for table in ('membership_state', 'photo_state', 'claims', 'renders', 'memory_member_details'):
+        assert f'Seq Scan on {table}' not in found, found
 
 
 SURFACED_DAYS = 7_300

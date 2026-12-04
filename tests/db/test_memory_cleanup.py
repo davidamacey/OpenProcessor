@@ -7,6 +7,11 @@ a seventh is renamed and the rename undone (a withdrawn claim). By the last nigh
 gone and the seven are all there. The deciding statement deletes exactly the memories with no reason to keep,
 a claim written after the build read its candidates keeps its memory, a person's write is held off while
 the batch holds the memory, and the job's own path cleans after its slices and not after a cancel.
+
+A rebuild after the events were cut anew (every trip and event gets a new subject) reconciles: the untouched
+memory of the same photos is taken over under the new subject (one memory per event, the entity key kept),
+a merge leaves one, a duplicate an older build made is cleaned, and a memory a person touched is never taken
+over, deleted or twinned.
 """
 
 from __future__ import annotations
@@ -31,7 +36,9 @@ from src.schemas.curation.library_create import (
     RenderRequest,
 )
 from src.services.library import operations, renders as render_service
-from src.services.library.memories import cleanup, detail, edits, job, refresh
+from src.services.library.memories import builder, cleanup, detail, edits, job, refresh
+from src.services.library.memories.candidate_types import span_facts
+from src.services.library.memories.candidates import Candidate
 
 
 # the library tier's worlds live in tests/library
@@ -43,6 +50,8 @@ from _memories_world import bound, meanings_off, producer_of, small_profile
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.services.library.memories.candidates import BuildContext, Producer
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
@@ -422,3 +431,149 @@ async def test_a_memory_the_person_finished_stays_and_one_the_generator_finished
     assert cleaned == {'on_this_day': 1}
     assert {k for k, _id in stored(world).values()} == {finished[0]}
     assert built[0] not in {k for k, _id in stored(world).values()}
+
+
+# --- a rebuild after the events were cut anew -------------------------------------------------------
+
+
+def cut(tag: str, *days: tuple[int, int]) -> Producer:
+    """Event candidates over days of June 2019 (the world has one photo a day), subject ``event:<tag><i>``:
+    a new ``tag`` is a new cutting of the same days."""
+
+    async def produce(_session: Any, _ctx: BuildContext) -> list[Candidate]:
+        out = []
+        for i, (first, last) in enumerate(days):
+            start, end = dt.date(2019, 6, first), dt.date(2019, 6, last)
+            after = dt.datetime.combine(end + dt.timedelta(days=1), dt.time.min)
+            out.append(
+                Candidate(
+                    'event',
+                    f'event:{tag}{i}',
+                    start,
+                    end,
+                    last - first + 1,
+                    span_facts(start, end),
+                    ranges=((dt.datetime.combine(start, dt.time.min), after),),
+                )
+            )
+        return out
+
+    return produce
+
+
+async def rebuild(world: dict[str, Any], producer: Producer, day: dt.date) -> builder.KindResult:
+    """One night of the event slice and then its clean-up, as the job runs them."""
+    result = await builder.build_kind(
+        world['project'],
+        'event',
+        producer,
+        loaded=None,
+        now=at(day),
+        cancelled=lambda: False,
+    )
+    assert result.finished
+    await cleanup.clean_memories(
+        world['project'],
+        ['event'],
+        result.present,
+        superseded=result.superseded,
+        now=at(day),
+    )
+    return result
+
+
+def keys_by_subject(world: dict[str, Any]) -> dict[str, int]:
+    return {subject: key for subject, (key, _id) in stored(world).items()}
+
+
+FIRST, SECOND = dt.date(2020, 6, 4), dt.date(2020, 6, 5)
+TWO_EVENTS = ((1, 4), (6, 8))
+
+
+async def test_a_rebuild_after_the_event_keys_change_leaves_one_memory_per_event(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        first = await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
+        made = keys_by_subject(world)
+        assert (first.created, sorted(made)) == (2, ['event:old0', 'event:old1'])
+        # built a day ago: far inside stale_days, so the age cut alone would keep every old memory
+        again = await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
+    assert (again.created, again.rebuilt, again.superseded) == (0, 2, frozenset())
+    after = keys_by_subject(world)
+    assert after == {'event:new0': made['event:old0'], 'event:new1': made['event:old1']}
+
+
+async def test_a_rerun_with_nothing_changed_changes_nothing(world: dict[str, Any]) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
+        await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
+        before = stored(world)
+        rerun = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
+    assert (rerun.created, rerun.superseded) == (0, frozenset())
+    assert stored(world) == before
+
+
+async def test_two_stored_events_cut_into_one_leave_one_memory(world: dict[str, Any]) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
+        made = keys_by_subject(world)
+        merged = await rebuild(world, cut('new', (1, 8)), SECOND)
+    assert merged.superseded == {
+        max(made.values())
+    }  # the lower key is taken over, the other retired
+    assert keys_by_subject(world) == {'event:new0': min(made.values())}
+
+
+async def test_a_duplicate_an_older_build_made_is_cleaned_on_the_next_build(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', *TWO_EVENTS), FIRST)
+        old = keys_by_subject(world)
+        with monkeypatch.context() as before_the_fix:
+            before_the_fix.setattr(builder, 'RE_CUT_KINDS', ())
+            await rebuild(world, cut('new', *TWO_EVENTS), SECOND)
+        assert len(stored(world)) == 4, 'the old build leaves each event twice'
+        repaired = await rebuild(world, cut('new', *TWO_EVENTS), SECOND + dt.timedelta(days=1))
+    assert repaired.superseded == set(old.values())
+    assert sorted(keys_by_subject(world)) == ['event:new0', 'event:new1']
+    assert not set(old.values()) & set(keys_by_subject(world).values())
+
+
+async def _touch(world: dict[str, Any], how: str, subject: str) -> None:
+    key, memory_id = stored(world)[subject]
+    if how == 'saved':
+        await patch(world, memory_id, state='saved')
+    elif how == 'renamed':
+        await patch(world, memory_id, title='Our week')
+    else:
+        render(world, key)
+
+
+@pytest.mark.parametrize('how', ['saved', 'renamed', 'rendered'])
+async def test_a_memory_a_person_kept_stays_and_its_new_candidate_is_a_twin_not_a_duplicate(
+    world: dict[str, Any], how: str
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', (1, 4)), FIRST)
+        kept = stored(world)['event:old0']
+        await _touch(world, how, 'event:old0')
+        again = await rebuild(world, cut('new', (1, 4)), SECOND)
+    # nothing took the person's memory over, nothing deleted it, and its new candidate is not made beside it
+    assert (again.created, again.rebuilt, again.twins, again.superseded) == (0, 0, 1, frozenset())
+    assert stored(world) == {'event:old0': kept}
+
+
+async def test_an_untouched_orphan_beside_other_photos_waits_for_the_age_cut(
+    world: dict[str, Any],
+) -> None:
+    async with bound(world):
+        await rebuild(world, cut('old', (1, 4)), FIRST)
+        old = keys_by_subject(world)
+        apart = await rebuild(world, cut('new', (6, 8)), SECOND)  # none of the old photos
+        assert (apart.created, apart.superseded) == (1, frozenset())
+        assert 'event:old0' in stored(world)
+        await rebuild(world, cut('new', (6, 8)), FIRST + dt.timedelta(days=STALE + 1))
+    assert set(keys_by_subject(world)) == {'event:new0'}
+    assert old['event:old0'] not in keys_by_subject(world).values()

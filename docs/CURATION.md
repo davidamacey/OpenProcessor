@@ -1361,12 +1361,20 @@ build. Each memory stores the terms of its score (`size`, `people`, `novelty`, `
 `anniversary`, `recently_shown` and the `show_less` penalty); a memory comes back on the anniversaries of
 `lifecycle.anniversary_years` (1, 2, 5 and 10 years).
 
+When the events are cut anew (a trip or an event gets a new identity), a build does not make every trip and event
+again beside the memory it made before. A new trip or event whose photos are more than `surfacing.max_overlap`
+of those of a suggested memory nobody touched takes that memory over: the memory is rebuilt under the new
+identity and stays the same memory. A duplicate that no new trip or event can take over (two events merged into
+one) is removed at the end of the build without waiting for `stale_days`. A memory you saved, edited or rendered is
+never taken over or removed: a new trip or event that holds more than `surfacing.max_overlap` of its photos is not
+made, as with the memories of an earlier kind.
+
 After a build that ran all its kinds to the end, a clean-up removes the memories nobody wants any more; the job's
 result counts them per kind in `cleaned`. A memory is removed only when all of this holds: it is `suggested`,
 nobody ever changed anything on it (no title, subtitle, note, state, cover, timeline, "Finish now" or photo
 added or removed, even one you later undid), it has no slideshow render, it was not shown in the last `lifecycle.stale_days` (14),
-tonight's build did not find it again, and it was last built more than `stale_days` ago. A saved, edited,
-rendered or recently shown memory is never removed. A stopped or cancelled build removes nothing. Each batch
+tonight's build did not find it again, and it was last built more than `stale_days` ago (or a newer memory
+replaced it, see below). A saved, edited, rendered or recently shown memory is never removed. A stopped or cancelled build removes nothing. Each batch
 locks the memories it removes and decides again after the lock: an edit that lands first keeps the memory, and an
 edit sent while a batch holds it waits and then answers `404`, so no edit is lost silently.
 
