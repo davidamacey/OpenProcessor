@@ -67,7 +67,7 @@ page counts (``video_backlog``), so they are no work of a photo analyser (``ix_a
 the photo's primary key)."""
 VIDEO_ROWS_SQL = text('SELECT count(*)::bigint FROM library_videos WHERE project_id = :project')
 """Every registered video of the project, trashed included, as ``sum_photos_now`` counts the photo row of each
-(``uq_library_videos_content_key``, index only)."""
+(``ix_library_videos_size``, index only: its first column is the project)."""
 
 BASE_SQL = text(
     'SELECT p.image_id, p.content_sha256, p.imohash, p.source_identifier, p.storage_key, p.source_state, '
