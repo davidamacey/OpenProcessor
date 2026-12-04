@@ -143,13 +143,14 @@ def _invalid() -> AccountRefusalError:
 
 
 async def read(token: str, context: audit.AuditContext) -> SetupLink:
-    """The live link of a token, or 404 ``setup_link_invalid``; counted per address."""
-    await rate_limits.count(
-        'setup_link_address', rate_limits.address_key(context.ip), context=context
-    )
+    """The live link of a token, or 404 ``setup_link_invalid``; only unknown, expired or used tokens
+    count against the address, so people sharing one address can all redeem valid links."""
+    address = rate_limits.address_key(context.ip)
+    await rate_limits.ensure_room('setup_link_address', address, context=context)
     async with credential_tx('setup link read') as session:
         link = await accounts.setup_link_by_token(session, token_digest(token), sessions.utc_now())
     if link is None:
+        await rate_limits.record_failure('setup_link_address', address)
         raise _invalid()
     if link.user.state not in SETUP_STATES:
         raise AccountRefusalError(403, 'user_not_active')

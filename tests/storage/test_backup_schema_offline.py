@@ -93,7 +93,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == '0033_probe_queue'
-    assert code_head() == '0049_library_scan_queue'
+    assert code_head() == '0050_ingest_source_errors_index'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

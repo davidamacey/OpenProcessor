@@ -238,6 +238,8 @@ SIGN_IN_REQUESTS_PER_ADDRESS: Final = '300/minute'
 """Every sign-in request from one address, correct or not: a flood cap far above any household or office,
 not a lockout (Credential Stuffing Prevention Cheat Sheet: an address block is never the main defence)."""
 SETUP_LINK_PER_ADDRESS: Final = '10/minute'
+"""Unknown, expired or used setup tokens from one address; a valid read is not counted, so a household
+behind one address can redeem its links (OWASP Authentication Cheat Sheet: throttle failed guesses)."""
 PASSKEY_VERIFY_PER_ADDRESS: Final = '30/minute'
 STEP_UP_PER_PERSON: Final = '5/minute'
 PIN_PER_PERSON: Final = '5/15 minutes'

@@ -177,3 +177,25 @@ async def test_the_setup_routes_are_counted_per_address(client: TestClient, worl
         last = client.get('/curation/auth/setup/guess')
     assert last is not None
     assert (last.status_code, last.json()['detail']['error']) == (429, 'too_many_attempts')
+
+
+@pytest.mark.asyncio
+async def test_valid_reads_from_one_address_are_never_counted(
+    client: TestClient, world: World
+) -> None:
+    person = world.add_user(state='pending', password_hash=None)
+    token = await _link(world, person.user_key)
+    answers = [client.get(f'/curation/auth/setup/{token}') for _ in range(11)]
+    assert [a.status_code for a in answers] == [200] * 11
+
+
+@pytest.mark.asyncio
+async def test_ten_bad_tokens_from_one_address_refuse_the_eleventh_even_a_valid_one(
+    client: TestClient, world: World
+) -> None:
+    person = world.add_user(state='pending', password_hash=None)
+    token = await _link(world, person.user_key)
+    for n in range(10):
+        assert client.get(f'/curation/auth/setup/guess{n}').status_code == 404
+    refused = client.get(f'/curation/auth/setup/{token}')
+    assert (refused.status_code, refused.json()['detail']['error']) == (429, 'too_many_attempts')
