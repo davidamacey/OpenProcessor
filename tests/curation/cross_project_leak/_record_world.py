@@ -240,6 +240,10 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> dict[in
         "has_location, lat, lon) VALUES (%s, %s, %s, 'ok', true, %s, %s)",
         (photos[1], project, analyser, *LOCATION),
     )
+    conn.execute(
+        'INSERT INTO photo_colours (project_id, photo_key, colour, strength) VALUES (%s, %s, 2, 0.5)',
+        (project, photos[1]),
+    )
     _registry_rows(conn, project, slug)
     _machine_rows(conn, project, slug, analyser, items)
     _fold_audit_item(project, items[AUDIT_ITEM])

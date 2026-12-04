@@ -73,6 +73,8 @@ def route_params(slug: str) -> dict[str, str]:
         'queue': 'library',
         'stage': 'places',
         'finding_id': f'{slug}-no-such-finding',
+        # one of the eleven colours `GET {L}/colours` serves (any other value is a 422 before the project is read)
+        'colour': 'red',
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
         **{
             name: str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-{name}'))
@@ -91,6 +93,8 @@ def route_params(slug: str) -> dict[str, str]:
                 'rule_id',
                 'export_id',
                 'device_id',
+                'partner_id',
+                'link_id',
             )
         },
     }
