@@ -62,6 +62,8 @@ KIND_VERIFY: Final = (
 )
 RUN_VERIFY: Final = 'verify'  # BackupRun.verify (BackupVerifyResult)
 VERIFY_PASSED: Final = 'passed'  # BackupVerifyResult.passed
+VERIFY_MODE: Final = 'mode'  # BackupVerifyRequest.mode
+MODE_CHECK: Final = 'check'  # BackupVerifyMode: read the repository's data, restore nothing
 
 # --- the maintenance file and its journal (INTERFACE sections 5 and 6) ----------------------------------------
 STATE_FILE: Final = '/var/lib/openprocessor/maintenance/state.json'
