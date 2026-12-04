@@ -11,6 +11,7 @@ import re
 import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -19,7 +20,7 @@ from scripts.bench.backup_eval_rows import wire
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 LIVE_PROJECT = 'openprocessor'  # the default compose project name: the live stack, never touched
@@ -143,6 +144,7 @@ class Stack:
         self.marker = marker_dir / MARKER_NAME
         self.run = runner
         self.clock: Clock = clock or RealClock()
+        self._pinned: dict[str, str] = {}
 
     # --- ownership ------------------------------------------------------------------------------------------
     def containers(self) -> list[str]:
@@ -191,7 +193,34 @@ class Stack:
         check: bool = True,
     ) -> Result:  # fmt: skip
         flags = [f for k, v in (env or {}).items() for f in ('-e', f'{k}={v}')]
-        return self.compose('exec', '-T', *flags, service, *argv, timeout=timeout, check=check)
+        container = self._pinned.get(service)
+        if container is None:
+            return self.compose('exec', '-T', *flags, service, *argv, timeout=timeout, check=check)
+        # a pinned service is reached by ``docker exec`` on its container id: the same command without
+        # ``docker compose``'s own start-up, which is most of a call's time
+        full = ['docker', 'exec', *flags, container, *argv]
+        out = self.run(full, timeout)
+        if check and out.returncode != 0:
+            raise StackError(
+                f'{shlex.join(full)} exited {out.returncode}: {out.stderr.strip()[:500]}'
+            )
+        return out
+
+    @contextmanager
+    def pinned(self, *services: str) -> Iterator[None]:
+        """Inside the block ``exec`` (and so ``psql`` and ``read_maintenance_file``) reaches each of ``services`` by
+        its container id, looked up once; a service that restarts keeps its id, so a kill and start stay pinned."""
+        ids = {}
+        for service in services:
+            found = self.compose('ps', '-q', service).stdout.split()
+            if len(found) != 1:
+                raise StackError(f'expected one {service} container, found {len(found)}')
+            ids[service] = found[0]
+        self._pinned = ids
+        try:
+            yield
+        finally:
+            self._pinned = {}
 
     def psql(self, sql: str, database: str = wire.DB_NAME) -> list[list[str]]:
         """Rows of ``sql`` as the superuser over the container's local socket (tab separated, no header)."""
@@ -254,6 +283,8 @@ class Stack:
         self.mark()
 
     def worker_container(self) -> str:
+        if wire.WORKER_SERVICE in self._pinned:
+            return self._pinned[wire.WORKER_SERVICE]
         ids = self.compose('ps', '-q', wire.WORKER_SERVICE).stdout.split()
         if len(ids) != 1:
             raise StackError(f'expected one {wire.WORKER_SERVICE} container, found {len(ids)}')

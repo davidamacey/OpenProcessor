@@ -466,9 +466,10 @@ class CrashWatch:
     """A scripted watch: the maintenance file and the database names answer in turn; the kill is recorded."""
 
     def __init__(self, files: list[dict[str, Any] | None], names: list[list[str]]) -> None:
-        self.files, self.names, self.kills = iter(files), iter(names), 0
+        self.files, self.names, self.kills, self.reads = iter(files), iter(names), 0, 0
 
     def read(self) -> dict[str, Any] | None:
+        self.reads += 1
         return next(self.files, None)
 
     def databases(self, ctx: cx.Ctx) -> list[str]:
@@ -495,7 +496,9 @@ LIVE = ['openprocessor']
 
 
 def crash_world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, per_step: Callable[[int], dict[str, int]]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    per_step: Callable[[int], rows_crash.StepResult],
 ) -> cx.Ctx:
     ctx = Rollback().ctx(tmp_path)
     monkeypatch.setattr(rows_crash, 'crash_once', lambda c, step, tid, point: per_step(step))
@@ -504,8 +507,15 @@ def crash_world(
     return ctx
 
 
-def clean_step(step: int) -> dict[str, int]:
-    return {'polls': 5, 'violations': 0, 'off_open': 0, 'killed_at_step': 1, 'finished': 1}
+def clean_step(step: int) -> rows_crash.StepResult:
+    return rows_crash.StepResult(
+        rows_crash.StepDetail(
+            step, killed_at=step, kill_seconds=1.5, finished=True, names_seen={'openprocessor'}
+        ),
+        polls=5,
+        killed_at_step=1,
+        finished=1,
+    )
 
 
 def xid_papi(preview: int, runs: list[list[int]], taken: set[str] | None = None) -> FakeApi:

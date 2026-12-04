@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench._eval_api import refuse
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
     from scripts.bench.backup_eval_rows.context import Ctx
 
-WATCH_SECONDS = 0.2
+WATCH_SECONDS = 0.05
 RESTORE_PREFIX = f'{wire.DB_NAME}_restore_'
 RULE_POLL_SECONDS = 15.0
 XID_KEYWORD = 'ek11-restored'
@@ -37,15 +38,18 @@ def journal_step(state_file: dict[str, Any] | None) -> int | None:
 def judge_databases(names: Sequence[str], steps: Sequence[int | None]) -> str | None:
     """What is wrong with the databases named ``openprocessor*``, or ``None``.
 
-    Two databases of the live name never; none only between the two renames, which is when a journal read on either
-    side of the query says step 4 is done and both the kept and the restore database exist.
+    Two databases of the live name never; none only between the two renames. That window is inside the journal
+    reads on either side of the query when one read is at or before step 4 and the other at or after it: the kept
+    and the restore database both exist and the live name does not. A poll slower than a step can see step 3, then
+    step 5, with the whole pair between its reads, so the window is a range of steps, not one step.
     """
     live = sum(n == wire.DB_NAME for n in names)
     if live > 1:
         return f'{live} databases are named {wire.DB_NAME}'
     if live == 1:
         return None
-    between = wire.RENAME_DONE_STEP in steps
+    known = [s for s in steps if s is not None]
+    between = bool(known) and min(known) <= wire.RENAME_DONE_STEP <= max(known)
     both = any(n.startswith(KEPT_PREFIX) for n in names) and any(
         n.startswith(RESTORE_PREFIX) for n in names
     )
@@ -77,42 +81,95 @@ def observed_names(ctx: Ctx) -> list[str]:
         return []  # the server is busy renaming: no observation this time
 
 
-def observe(
-    out: dict[str, int],
+@dataclass
+class StepDetail:
+    """What one step's watch saw, for the report: where the kill landed and what the databases were called."""
+
+    step: int
+    killed_at: int | None = None
+    """The journal step of the poll that triggered the kill; ``None`` when the restore ended first."""
+    kill_seconds: float | None = None
+    finished: bool = False
+    names_seen: set[str] = field(default_factory=set)
+
+    @property
+    def resumed(self) -> bool:
+        """The worker was killed and the restore still ran to the end of its journal."""
+        return self.killed_at is not None and self.finished
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            'step': self.step,
+            'killed_at': self.killed_at,
+            'kill_seconds': self.kill_seconds,
+            'resumed': self.resumed,
+            'finished': self.finished,
+            'names_seen': sorted(self.names_seen),
+        }
+
+    def not_exact(self) -> str | None:
+        """Why this step was not killed at its own step, or ``None`` when it was."""
+        if self.killed_at is None:
+            return f'{self.step} (not killed: the restore ended first)'
+        return (
+            None
+            if self.killed_at == self.step
+            else f'{self.step} (killed at step {self.killed_at})'
+        )
+
+
+@dataclass
+class StepResult:
+    detail: StepDetail
+    polls: int = 0
+    violations: int = 0
+    off_open: int = 0
+    killed_at_step: int = 0
+    finished: int = 0
+
+
+def observe_names(
+    result: StepResult,
     names: list[str],
     before: dict[str, Any] | None,
     after: dict[str, Any] | None,
 ) -> None:
-    """Count one poll: the database names against the journal, and maintenance off while a journal is open."""
-    if names:
-        out['polls'] += 1
-        steps = [journal_step(before), journal_step(after)]
-        out['violations'] += judge_databases(names, steps) is not None
-    if journal_step(after) is not None:
-        state = (after or {}).get(wire.MAINTENANCE_STATE) or {}
-        out['off_open'] += state.get(wire.LEVEL) == wire.LEVEL_OFF
+    """Judge one read of the database names against the journal reads on either side of it."""
+    result.polls += 1
+    result.detail.names_seen.update(names)
+    steps = [journal_step(before), journal_step(after)]
+    result.violations += judge_databases(names, steps) is not None
 
 
-def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> dict[str, int]:
-    """Start a restore, kill the worker when the journal reaches ``step``, start it again, watch until it closes."""
+def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> StepResult:
+    """Start a restore, kill the worker when the journal reaches ``step``, start it again, watch until it closes.
+
+    One journal read per poll, taken first so the kill follows it at once; the names are read after it and judged
+    against that read and the next poll's, so no read is made for the judgement alone.
+    """
     ctx.api.post(
         wire.RESTORE,
         {'target_id': tid, 'run_id': point[wire.RUN_ID], 'confirm': point[wire.CONFIRM_PHRASE]},
     )
-    out = {'polls': 0, 'violations': 0, 'off_open': 0, 'killed_at_step': 0, 'finished': 0}
+    result = StepResult(StepDetail(step))
     killed = False
     seen = False  # the restore has written its maintenance file: only then is its absence the end
+    pending: tuple[list[str], dict[str, Any] | None] | None = None
     clock = ctx.stack.clock
-    deadline = clock.monotonic() + ctx.options.restore_seconds
+    started = clock.monotonic()
+    deadline = started + ctx.options.restore_seconds
     while clock.monotonic() < deadline:
-        before = ctx.stack.read_maintenance_file()
-        names = observed_names(ctx)
-        after = ctx.stack.read_maintenance_file()
-        observe(out, names, before, after)
-        reached = journal_step(after)
-        if after is None:
+        current = ctx.stack.read_maintenance_file()
+        if pending:
+            observe_names(result, *pending, current)
+        reached = journal_step(current)
+        if reached is not None:
+            state = (current or {}).get(wire.MAINTENANCE_STATE) or {}
+            result.off_open += state.get(wire.LEVEL) == wire.LEVEL_OFF
+        if current is None:
             if seen:
-                out['finished'] = int(killed)  # a restore that ended before the step cannot test it
+                result.finished = int(killed)  # a restore that ended before the step cannot test it
+                result.detail.finished = killed
                 break
             # no file yet: the job has not started, and a restore started now would be refused (409)
         else:
@@ -120,9 +177,13 @@ def crash_once(ctx: Ctx, step: int, tid: str, point: dict[str, Any]) -> dict[str
             if not killed and reached is not None and reached >= step:
                 ctx.stack.kill_worker()
                 killed = True
-                out['killed_at_step'] = int(reached == step)
+                result.killed_at_step = int(reached == step)
+                result.detail.killed_at = reached
+                result.detail.kill_seconds = round(clock.monotonic() - started, 2)
+        names = observed_names(ctx)
+        pending = (names, current) if names else None
         clock.sleep(WATCH_SECONDS)
-    return out
+    return result
 
 
 def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
@@ -132,20 +193,22 @@ def row_crash(ctx: Ctx) -> list[dict[str, Any]]:
     bars = bars_for('crash')
     tid = cx.target_id(ctx, ctx.selected[0])
     point = cx.newest_point(ctx, tid)
-    totals = dict.fromkeys(('polls', 'violations', 'off_open', 'killed_at_step', 'finished'), 0)
-    for step in wire.SWAP_STEPS:
-        drop_kept(ctx)
-        for key, value in crash_once(ctx, step, tid, point).items():
-            totals[key] += value
-        if not databases_ok_after(ctx):
-            totals['violations'] += 1
-        settle_quietly(ctx)
+    results: list[StepResult] = []
+    violations_after = 0
+    with ctx.stack.pinned(wire.WORKER_SERVICE, wire.DB_SERVICE):
+        for step in wire.SWAP_STEPS:
+            drop_kept(ctx)
+            results.append(crash_once(ctx, step, tid, point))
+            violations_after += not databases_ok_after(ctx)
+            settle_quietly(ctx)
     n = SWAP_STEP_COUNT
+    polls = sum(r.polls for r in results)
+    late = [reason for r in results if (reason := r.detail.not_exact())]
     return [
-        score(bars, 'crash_database_state_violations', totals['violations'], max(totals['polls'], n)),
-        score(bars, 'crash_steps_killed_at_their_step', totals['killed_at_step'], n),
-        score(bars, 'crash_steps_finished', totals['finished'], n),
-        score(bars, 'crash_maintenance_off_with_open_journal', totals['off_open'], n),
+        score(bars, 'crash_database_state_violations', sum(r.violations for r in results) + violations_after, max(polls, n)),
+        score(bars, 'crash_steps_killed_at_their_step', sum(r.killed_at_step for r in results), n, listed=late, steps=[r.detail.as_dict() for r in results]),
+        score(bars, 'crash_steps_finished', sum(r.finished for r in results), n),
+        score(bars, 'crash_maintenance_off_with_open_journal', sum(r.off_open for r in results), n),
     ]  # fmt: skip
 
 
