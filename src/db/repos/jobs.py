@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from src.db.models.jobs import Job
@@ -231,6 +232,39 @@ def insert_queued(session: Session, new: NewJob) -> Inserted:
             ) from exc
         raise
     return Inserted(_to_row(created), created=True)
+
+
+def insert_finished_copy(session: Session, row: JobRow, result: Mapping[str, Any]) -> bool:
+    """Write ``row`` as a ``completed`` job into another database (the restore's: the job that prepared it is a row
+    of the database the swap sets aside, and a client polling ``GET /jobs/<id>`` must still find it after the swap).
+    The lease and the person's key are left out: they belong to the other database. False when the id is there."""
+    values = {
+        'id': row.id,
+        'project_id': row.project_id,
+        'kind': row.kind,
+        'scope': row.scope,
+        'exclusive_group': row.exclusive_group,
+        'queue': row.queue,
+        'status': js.COMPLETED,
+        'params': row.params,
+        'progress': row.progress,
+        'result': dict(result),
+        'attempt': row.attempt,
+        'max_attempts': row.max_attempts,
+        'max_queue_wait': row.max_queue_wait,
+        'requested_by': row.requested_by,
+        'created_at': row.created_at,
+        'queued_at': row.queued_at,
+        'started_at': row.started_at,
+        'finished_at': text('now()'),
+    }
+    written = session.execute(
+        pg_insert(Job)
+        .values(**values)
+        .on_conflict_do_nothing(index_elements=['id'])
+        .returning(Job.id)
+    )
+    return written.first() is not None
 
 
 def mark_dispatched(session: Session, job_id: uuid.UUID) -> None:

@@ -52,7 +52,7 @@ import Testing
 
   @Test func refusalCarriesTheServedSentence() {
     let body = Data(#"{"detail": {"error": "credential_refused", "message": "The key was revoked."}}"#.utf8)
-    guard case .refused(let status, let code, let message) = HTTPServerDirectory.refusal(status: 401, body: body)
+    guard case .Refused(let status, let code, let message) = HTTPServerDirectory.refusal(status: 401, body: body)
     else {
       Issue.record("not a refusal")
       return
@@ -63,7 +63,7 @@ import Testing
   }
 
   @Test func refusalWithoutABodyStillSaysSomething() {
-    guard case .refused(_, _, let message) = HTTPServerDirectory.refusal(status: 404, body: Data()) else {
+    guard case .Refused(_, _, let message) = HTTPServerDirectory.refusal(status: 404, body: Data()) else {
       Issue.record("not a refusal")
       return
     }

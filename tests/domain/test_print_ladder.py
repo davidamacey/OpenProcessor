@@ -7,7 +7,15 @@ import math
 import pytest
 
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
-from src.domain.print_geometry import LADDER, PPI_OK, PPI_SOFT, ladder_side, level_of, ppi_of
+from src.domain.print_geometry import (
+    LADDER,
+    PPI_OK,
+    PPI_SOFT,
+    exact_side,
+    ladder_side,
+    level_of,
+    ppi_of,
+)
 from src.domain.print_words import RESOLUTION_WORDS
 from src.services.library.render.ffmpeg_graph import PRESET_SIZE, crop_max_side
 
@@ -74,3 +82,19 @@ def test_ppi_is_pixels_over_inches() -> None:
     assert ppi_of(2100, 7.0) == pytest.approx(300.0)
     with pytest.raises(ValueError, match='inches'):
         ppi_of(100, 0.0)
+
+
+@pytest.mark.parametrize(
+    ('needed', 'crop', 'asked'),
+    [
+        (1772, 6000, 1772),  # a metric print: exactly its pixels, no rung
+        (2126, 6000, 2126),
+        (3544, 6000, 3544),
+        (2400, 1000, 1000),  # the crop holds fewer: its own pixels
+        (9000, 20000, 8192),  # beyond the cap: the cap
+    ],
+)
+def test_exact_side_is_what_the_print_needs_or_the_crops_own_pixels(
+    needed: int, crop: int, asked: int
+) -> None:
+    assert exact_side(needed, crop) == asked

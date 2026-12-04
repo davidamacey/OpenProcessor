@@ -11,7 +11,6 @@
 
     <string name="photos_placeholder">Your library\'s photos appear here once the library is read.</string>
     <string name="albums_placeholder">Your library\'s albums appear here once the library is read.</string>
-    <string name="backup_placeholder">Back up this phone\'s photos here once backup is switched on.</string>
 
     <string name="browse_loading">Reading your library</string>
     <string name="browse_check_again">Check again</string>
@@ -147,4 +146,66 @@
     <string name="sign_out_failed_title">Could not sign out</string>
     <string name="sign_out_anyway">Sign out anyway</string>
     <string name="stay_signed_in">Stay signed in</string>
+
+    <string name="backup_channel_name">Backup</string>
+    <string name="backup_notification_title">Backing up photos</string>
+    <string name="backup_stage_scanning">Looking through the photos on this phone</string>
+    <string name="backup_stage_reading">Reading new photos</string>
+    <string name="backup_stage_checking">Asking the server what it already holds</string>
+    <string name="backup_stage_uploading">Uploading</string>
+    <string name="backup_stage_finishing">Checking the copies</string>
+    <string name="backup_progress">%1$d of %2$d</string>
+
+    <string name="backup_title">Backup</string>
+    <string name="backup_count_backed_up">Backed up</string>
+    <string name="backup_count_waiting">Waiting</string>
+    <string name="backup_count_failed">Failed</string>
+    <string name="backup_last_run">Last run %1$s</string>
+    <string name="backup_never_run">Not backed up yet</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_running">Backing up. You can leave the app; the notification shows how far it is.</string>
+    <string name="backup_not_started">Android did not start the backup. Open Cropwright and try again.</string>
+    <string name="backup_decides">Android decides when background backup runs: about every 6 hours at best, when the phone is on the network you allowed and the battery and storage are not low. Back up now starts at once.</string>
+    <string name="backup_network_note">Which networks are used is set in Settings.</string>
+
+    <string name="backup_access_denied_title">Allow access to your photos</string>
+    <string name="backup_access_denied_body">Cropwright needs to read your photos and videos to copy them to your server. It copies the original files unchanged.</string>
+    <string name="backup_access_partial_title">Only some photos are shared with Cropwright</string>
+    <string name="backup_access_partial_body">You chose to share selected photos only, so only those are backed up, and Android may end that access later. To back up everything, allow all photos and videos.</string>
+    <string name="backup_access_place_title">Allow access to photo locations</string>
+    <string name="backup_access_place_body">Without it Android removes the place from every photo it hands over, so the copy would not be your original. Nothing is backed up until you allow it.</string>
+    <string name="backup_allow">Allow access</string>
+    <string name="backup_allow_more">Allow all photos and videos</string>
+    <string name="backup_open_settings">Open the phone\'s settings</string>
+
+    <string name="backup_folders">Folders</string>
+    <string name="backup_folders_all">All folders</string>
+    <plurals name="backup_folders_chosen">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <string name="backup_folders_title">Folders to back up</string>
+    <string name="backup_folders_help">Choose none to back up every folder.</string>
+    <string name="backup_folders_count">%1$d</string>
+    <string name="backup_folders_none">No photos or videos found.</string>
+    <string name="backup_folders_done">Done</string>
+    <string name="backup_folders_clear">Back up every folder</string>
+
+    <string name="backup_failed_title">Did not back up</string>
+    <string name="backup_failed_more">And more. Shown: the first %1$d.</string>
+    <string name="backup_kind_photo">Photo</string>
+    <string name="backup_kind_video">Video</string>
+    <string name="backup_kind_other">File</string>
+    <plurals name="backup_failed_attempts">
+        <item quantity="one">%1$d try</item>
+        <item quantity="other">%1$d tries</item>
+    </plurals>
+    <string name="backup_failure_offline">The server could not be reached. It will try again.</string>
+    <string name="backup_failure_server">The server had a problem. It will try again.</string>
+    <string name="backup_failure_no_space">There is not enough free space on this phone to copy it.</string>
+    <string name="backup_failure_no_access">Android no longer lets Cropwright read it.</string>
+    <string name="backup_failure_gone">It is no longer on this phone.</string>
+    <string name="backup_failure_changed">It changed while it was being read. It will try again.</string>
+    <string name="backup_failure_unreadable">It could not be read. It will try again.</string>
+    <string name="backup_failure_other">It did not upload. It will try again.</string>
 </resources>

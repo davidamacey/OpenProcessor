@@ -1,0 +1,116 @@
+"""``enqueue``: one outbox row, written in the caller's transaction (the transactional outbox pattern,
+https://microservices.io/patterns/data/transactional-outbox.html).
+
+The writer is any bound scope (an owner sharing an album, a visitor's upload); row security lets it insert a row
+for another person and nobody but that person or the system read it back. A writer therefore cannot read the
+person's preferences: the tick leaves a kind that is switched off unsent (``kind_off``). Nothing is written while
+the server has no mail account or no public address (``OP_SMTP_HOST``, ``OP_PUBLIC_URL``), so a server that never
+set one up holds no rows. A payload holds wire ids and counts only, except an ``account_link`` row, which holds
+the setup or reset link until it is sent.
+
+The photos added to one album are many rows with one key prefix per person and album (:func:`photos_added_key`);
+every row written inside a window is due at its end (:func:`digest_due`), and the tick sends one email for them.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import TYPE_CHECKING, Any, Final
+
+from src.config.accounts import account_settings
+from src.config.smtp import smtp_settings
+from src.db.models.sharing import OUTBOX_KINDS
+from src.db.repos import notifications
+from src.domain.share_words import DIGEST_WINDOW
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+MAX_PHOTO_IDS: Final = 2000
+"""The most photo ids one ``photos_added`` row names (the most a photos link holds)."""
+_ID_KEYS: Final = frozenset({'share_id', 'partner_id', 'by', 'author', 'owner'})
+
+
+class OutboxError(ValueError):
+    """A row that must not be written: an unknown kind, or a payload that holds more than ids and counts."""
+
+
+def email_enabled() -> bool:
+    """Whether a row is worth writing: the mail account is set and the server knows its public address."""
+    return smtp_settings() is not None and account_settings().public_origin is not None
+
+
+def photos_added_key(share_id: uuid.UUID | str, user_key: int, photo_id: uuid.UUID | str) -> str:
+    """The ``dedupe_key`` of one added photo for one person: rows of one album and person share the prefix
+    :func:`photos_added_prefix`, and a repeated event (the same photo) writes no second row."""
+    return f'{photos_added_prefix(share_id, user_key)}{photo_id}'
+
+
+def photos_added_prefix(share_id: uuid.UUID | str, user_key: int) -> str:
+    return f'photos_added:{share_id}:{user_key}:'
+
+
+def digest_due(now: dt.datetime) -> dt.datetime:
+    """The end of the digest window ``now`` falls in: every row of a window is due at the same moment."""
+    seconds = int(DIGEST_WINDOW.total_seconds())
+    return dt.datetime.fromtimestamp((int(now.timestamp()) // seconds + 1) * seconds, dt.UTC)
+
+
+def _wire_id(name: str, value: object) -> None:
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        msg = f'payload {name!r} must be a wire id'
+        raise OutboxError(msg) from None
+
+
+def _check(kind: str, payload: dict[str, Any]) -> None:
+    if kind not in OUTBOX_KINDS:
+        msg = f'not a kind of email: {kind!r}'
+        raise OutboxError(msg)
+    if kind == 'account_link':
+        return
+    for name, value in payload.items():
+        if name in _ID_KEYS:
+            _wire_id(name, value)
+        elif name == 'photo_ids':
+            if not isinstance(value, list) or len(value) > MAX_PHOTO_IDS:
+                msg = f'photo_ids is a list of at most {MAX_PHOTO_IDS} wire ids'
+                raise OutboxError(msg)
+            for item in value:
+                _wire_id(name, item)
+        elif not isinstance(value, int) or isinstance(value, bool):
+            msg = f'payload {name!r} must be a wire id or a count'
+            raise OutboxError(msg)
+
+
+async def enqueue(
+    session: AsyncSession,
+    user_key: int,
+    kind: str,
+    payload: dict[str, Any],
+    dedupe_key: str,
+    send_after: dt.datetime | None = None,
+) -> bool:
+    """Write one row for the person ``user_key`` in the caller's transaction (a rolled-back caller leaves none).
+
+    Returns ``False`` when nothing was written because email is not set up on this server. A second call with
+    the same ``dedupe_key`` writes nothing more (the key is unique across the whole table, so it names the person). ``send_after`` ``None`` is now.
+
+    Raises:
+        OutboxError: an unknown kind, or a payload that is not wire ids and counts.
+    """
+    _check(kind, payload)
+    if not email_enabled():
+        return False
+    await notifications.insert_outbox(
+        session,
+        user_key=user_key,
+        kind=kind,
+        payload=payload,
+        dedupe_key=dedupe_key,
+        send_after=send_after,
+    )
+    return True

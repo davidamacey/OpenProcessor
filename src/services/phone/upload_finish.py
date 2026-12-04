@@ -31,10 +31,16 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.repos.library_files import NewPhotoFile
 from src.db.session import async_session_factory, project_tx
+from src.domain.gps_track import TRACKS_READER_VERSION
+from src.domain.video_codec import facts_of_streams
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
 from src.services.classes.registry import get_class_registry
 from src.services.curation.uploaded_ingest import ERROR_KIND_KEEP_FAILED, ingest_uploaded
-from src.services.library.metadata.bundles import record_photo_files
+from src.services.library.metadata.bundles import (
+    MotionMember,
+    record_motion_members,
+    record_photo_files,
+)
 from src.services.phone.upload_admission import Admitted, original_key
 from src.services.phone.upload_refusal import UploadRefusedError
 
@@ -102,6 +108,27 @@ async def _ingest_original(admitted: Admitted, adopted: AdoptAnswer) -> UploadOu
     )
 
 
+async def _record_clip(admitted: Admitted, adopted: AdoptAnswer, photo_key: int, key: str) -> None:
+    """A Live clip is kept with its stream facts, read here outside any transaction: a clip whose facts do
+    not read is refused (the phone sends it again), never kept without them."""
+    try:
+        read = await photo_path.get_photo_path_client().tracks(key, adopted.size)
+    except PhotoPathUnavailableError:
+        raise UploadRefusedError('storage_unavailable') from None
+    if isinstance(read, PhotoPathError):
+        logger.warning('phone_upload_tracks_failed', kind=read.kind)
+        raise UploadRefusedError('storage_unavailable')
+    member = MotionMember(
+        photo_key,
+        key,
+        adopted.size,
+        facts_of_streams(read.streams, adopted.size),
+        TRACKS_READER_VERSION,
+    )
+    async with async_session_factory()() as session, project_tx(session, admitted.project_id):
+        await record_motion_members(session, admitted.project_id, admitted.project_key, [member])
+
+
 async def _keep_member(
     admitted: Admitted, adopted: AdoptAnswer, photo_key: int, of: str
 ) -> UploadOutcome:
@@ -116,6 +143,9 @@ async def _keep_member(
     if isinstance(kept, PhotoPathError):
         logger.warning('phone_upload_keep_failed', kind=kept.kind)
         raise UploadRefusedError('storage_unavailable')
+    if admitted.facts.role == 'motion':
+        await _record_clip(admitted, adopted, photo_key, kept.key)
+        return UploadOutcome(of, 'member')
     row = NewPhotoFile(photo_key, admitted.facts.role, kept.key, adopted.size)
     async with async_session_factory()() as session, project_tx(session, admitted.project_id):
         await record_photo_files(session, admitted.project_id, admitted.project_key, [row])

@@ -237,6 +237,13 @@ class Stack:
             )
         return out
 
+    def backup_cli(self, *args: str, timeout: float = COMMAND_TIMEOUT) -> Result:
+        """``python -m scripts.backup.cli <args>`` in a one-off ``backup-worker`` container, as the install's own
+        ``./openprocessor backup`` runs it: the way to name a place whose secret files are already in the install."""
+        return self.compose(
+            'run', '--rm', '-T', wire.WORKER_SERVICE, *wire.BACKUP_CLI, *args, timeout=timeout
+        )
+
     def down_with_volumes(self) -> None:
         self.compose('down', '-v', '--remove-orphans')
         if self.marker.exists():

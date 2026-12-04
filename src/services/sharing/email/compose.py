@@ -1,0 +1,115 @@
+"""The message of one email (chapter 15 INTERFACE section 11; RFC 8058, RFC 2369).
+
+Words, counts and a link only: no picture, no photo file name, no place, no person's name but the sender's display
+name, no comment text. The subject and the names are single lines (an ``EmailMessage`` refuses a line break in a
+header, and every value is collapsed to one line before it gets there). A kind a person can switch off carries
+``List-Unsubscribe`` with one ``https`` address and ``List-Unsubscribe-Post: List-Unsubscribe=One-Click``; the
+signature that must cover both headers (RFC 8058 section 4) is the sending provider's.
+
+Python's ``email.message.EmailMessage``: https://docs.python.org/3/library/email.message.html.
+"""
+
+from __future__ import annotations
+
+import html
+from dataclasses import dataclass
+from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid
+
+from src.domain.share_words import (
+    ACCOUNT_LINK_RESET,
+    ACCOUNT_LINK_SETUP,
+    ALBUM_FALLBACK,
+    NOTIFICATION_WORDS,
+    SENDER_FALLBACK,
+    UNSUBSCRIBE_LINE,
+    NotificationWords,
+)
+
+
+MAX_NAME = 80
+_WORDS = {w.kind: w for w in NOTIFICATION_WORDS}
+ONE_CLICK = 'List-Unsubscribe=One-Click'
+
+
+class ComposeError(ValueError):
+    """A mail that must not be sent: an address that is not one, or an unsubscribe address that is not https."""
+
+
+@dataclass(frozen=True)
+class Mail:
+    """Everything one email says. ``unsubscribe_url`` is ``None`` for a setup or reset link."""
+
+    kind: str
+    to_address: str
+    to_name: str
+    link: str
+    sharer: str | None = None
+    album: str | None = None
+    count: int | None = None
+    reset: bool = False
+    unsubscribe_url: str | None = None
+
+
+def one_line(value: str | None, fallback: str) -> str:
+    """A name or title as one line: whitespace (a line break among it) collapses, and it is cut at a length a
+    subject holds."""
+    cleaned = ' '.join((value or '').split())[:MAX_NAME]
+    return cleaned or fallback
+
+
+def words_of(mail: Mail) -> NotificationWords:
+    if mail.kind == 'account_link':
+        return ACCOUNT_LINK_RESET if mail.reset else ACCOUNT_LINK_SETUP
+    return _WORDS[mail.kind]
+
+
+def _address(value: str) -> str:
+    if any(c in value for c in '\r\n<>,;') or '@' not in value:
+        msg = 'not a mail address'
+        raise ComposeError(msg)
+    return value
+
+
+def build_message(mail: Mail, *, sender: str) -> EmailMessage:
+    """The message: a plain-text part and a simple HTML part, ``Message-ID``, ``Date`` and, for a kind a
+    person can turn off, both unsubscribe headers."""
+    words = words_of(mail)
+    values = {
+        'sharer': one_line(mail.sharer, SENDER_FALLBACK),
+        'album': one_line(mail.album, ALBUM_FALLBACK),
+        'count': mail.count if mail.count is not None else 0,
+        'link': mail.link,
+    }
+    text = words.body.format(**values)
+    if mail.unsubscribe_url is not None:
+        if not mail.unsubscribe_url.startswith('https://'):
+            msg = 'the unsubscribe address must be https'
+            raise ComposeError(msg)
+        text += '\n\n' + UNSUBSCRIBE_LINE.format(link=mail.unsubscribe_url)
+    message = EmailMessage()
+    message['Subject'] = words.subject.format(**values)
+    message['From'] = sender
+    message['To'] = formataddr((one_line(mail.to_name, ''), _address(mail.to_address)))
+    message['Message-ID'] = make_msgid(domain=sender.rpartition('@')[2].rstrip('>') or None)
+    message['Date'] = formatdate(localtime=False)
+    if mail.unsubscribe_url is not None:
+        message['List-Unsubscribe'] = f'<{mail.unsubscribe_url}>'
+        message['List-Unsubscribe-Post'] = ONE_CLICK
+    message.set_content(text)
+    message.add_alternative(_html(text, mail), subtype='html')
+    return message
+
+
+def _html(text: str, mail: Mail) -> str:
+    """The text with each address made a link; everything else escaped."""
+    escaped = html.escape(text)
+    for url in (mail.link, mail.unsubscribe_url):
+        if url:
+            safe = html.escape(url)
+            escaped = escaped.replace(safe, f'<a href="{safe}">{safe}</a>')
+    return (
+        '<html><body><p>'
+        + escaped.replace('\n\n', '</p><p>').replace('\n', '<br>')
+        + '</p></body></html>'
+    )

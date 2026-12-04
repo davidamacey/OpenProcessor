@@ -190,13 +190,21 @@ def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
     assert stage.splitlines()[0].split()[1] == server.splitlines()[0].split()[1], (
         'the same Rust image'
     )
-    # Only the registry cache, locked: crates are content-addressed. A shared target-dir cache is
-    # keyed by file mtime and let an older checkout reuse newer artifacts.
+    # The registry cache, locked (crates are content-addressed), and a target cache whose id carries
+    # CARGO_CACHE_SCOPE: an unscoped one shared by checkouts is keyed by file mtime and let an older
+    # checkout reuse newer artifacts.
     registry = '--mount=type=cache,target=/usr/local/cargo/registry,sharing=locked'
     assert registry in stage
     assert registry in server
-    assert 'target=/repo/native/target' not in stage
-    assert 'target=/repo/native/target' not in server
+    for text, name in ((stage, 'op-print'), (server, 'op-server')):
+        scoped = (
+            f'--mount=type=cache,id=cargo-target-${{CARGO_CACHE_SCOPE}}-{name},'
+            'target=/repo/native/target,sharing=locked'
+        )
+        assert scoped in text
+        assert text.count('target=/repo/native/target') == 1, (
+            'an unscoped target cache is forbidden'
+        )
     assert 'cargo build --release --locked --manifest-path native/Cargo.toml -p op_print' in stage
 
 

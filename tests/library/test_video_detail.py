@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 from _video_fakes import IMAGE_ID, World, install, track_row, video_row
 
-from src.domain.video_codec import probe_specs
+from src.domain.video_codec import facts_of_row, probe_specs
 from src.schemas.curation.library_video import VideoDetail
-from src.services.library.video.detail import probe_type, read_video_detail, video_facts
+from src.services.library.video.detail import probe_type, read_video_detail
 
 
 PROJECT = uuid.uuid4()
@@ -97,7 +97,7 @@ async def test_unknown_facts_are_null_and_rotation_is_zero(world: World) -> None
 
 async def test_probe_types_are_the_codec_rules_mapped(world: World) -> None:
     got = await _detail()
-    expected = [probe_type(s) for s in probe_specs(video_facts(world.video or {}), True)]
+    expected = [probe_type(s) for s in probe_specs(facts_of_row(world.video or {}), True)]
     assert got.probe_types == expected
     assert [p.key for p in got.probe_types] == ['original', 'remux', 'transcode']
     remux = got.probe_types[1]

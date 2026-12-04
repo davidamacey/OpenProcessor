@@ -69,8 +69,8 @@ def select_test_holdout(
 
     Args:
         crop_ids_by_class: ``class_id -> [crop_id, ...]`` for the eligible
-            cohort (already filtered to ``class_validated=true AND
-            class_source='human'`` by the caller).
+            cohort (already filtered to ``class_validated=true`` by the
+            caller).
         fraction: target holdout fraction per class, e.g. ``0.2`` for 20%.
 
     Returns:

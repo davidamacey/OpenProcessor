@@ -18,6 +18,28 @@
     return () => clearInterval(id);
   });
 
+  let bar = $state<HTMLElement | null>(null);
+  // The app shell is as tall as the window; while the banner shows it is this much shorter, so the
+  // banner never covers the last sidebar entry or the foot of a page.
+  $effect(() => {
+    if (!bar) return;
+    const node = bar;
+    const root = document.documentElement.style;
+    const measure = (): void =>
+      root.setProperty(
+        '--maintenance-bar-height',
+        `${Math.ceil(node.getBoundingClientRect().height)}px`,
+      );
+    measure();
+    const watch =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    watch?.observe(node);
+    return () => {
+      watch?.disconnect();
+      root.removeProperty('--maintenance-bar-height');
+    };
+  });
+
   const current = $derived(maintenance.state);
   const step = $derived(
     current.steps_total > 0 ? `Step ${current.step} of ${current.steps_total}` : null,
@@ -53,14 +75,25 @@
   </Modal>
 {:else if maintenance.readOnly}
   <div
-    class="fixed inset-x-0 bottom-0 z-60 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-warn-line bg-warn-soft px-4 py-2 text-body text-warn-text"
+    class="fixed inset-x-0 bottom-0 z-60 border-t border-warn-line bg-surface-1"
     role="status"
     data-testid="maintenance-banner"
+    bind:this={bar}
   >
-    <Icon name="lock" size={16} />
-    <span class="font-semibold">{current.label}</span>
-    <span class="min-w-0 flex-1">{current.message}</span>
-    {#if step}<span class="text-meta tabular-nums">{step}</span>{/if}
-    {#if elapsed}<span class="text-meta tabular-nums">{elapsed}</span>{/if}
+    <div
+      class="flex flex-col gap-1 bg-warn-soft px-4 py-2 text-body text-warn-text md:flex-row md:flex-wrap md:items-center md:gap-x-3"
+    >
+      <div class="flex items-center gap-2">
+        <Icon name="lock" size={16} />
+        <span class="font-semibold">{current.label}</span>
+      </div>
+      <span class="min-w-0 md:flex-1">{current.message}</span>
+      {#if step || elapsed}
+        <div class="flex gap-3 text-meta tabular-nums">
+          {#if step}<span>{step}</span>{/if}
+          {#if elapsed}<span>{elapsed}</span>{/if}
+        </div>
+      {/if}
+    </div>
   </div>
 {/if}

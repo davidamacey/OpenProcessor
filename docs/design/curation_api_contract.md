@@ -144,7 +144,7 @@ failures of a request body are the standard FastAPI `422` list.
 |---|---|
 | `404` | `project_not_found`, `not_found`, `ingest_source_not_found`, `unknown_revision`, `model_not_found`, `crop_not_found`, `image_not_found`, `import_not_found`, `combine_not_found`, an export artifact that is not whitelisted or not present, `unknown_box_id` |
 | `403` | `read_only` (a non-stored pack, profile or endpoint), region-detector models in `DELETE /models/{model_name}` |
-| `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes` |
+| `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_deleting`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes` |
 | `413` | `upload_too_large` (also `POST /search/image`: over `OP_SEARCH_IMAGE_MAX_BYTES`, or too many pixels for the engine), an upload or batch over its per-request limit |
 | `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_not_found`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required` |
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
@@ -199,12 +199,12 @@ projects, plus `archived` ones with `include_archived=true`.
 | Method | Path | Body or query | Response | Errors |
 |---|---|---|---|---|
 | GET | `/curation/projects` | `include_archived`, `q`, `selectable`, `status` (repeatable; `archived` lists the archived ones), `sort`, `cursor`, `limit` | `ProjectsResponse` (`default_slug`, `projects[]` of `ProjectSummary`, `total`, `next_cursor`, `sort_options`, `status_options`, `capacity`, `limits`, `labels`) | `422 invalid_status`, `400 cursor_invalid` |
-| POST | `/curation/projects` | `CreateProjectRequest` (`slug`, `display_name`, `description`, `clone_settings_from`, `clone_axes`, `kind`: `workspace` or `library`, default `workspace`) | `202 ProjectLifecycleResponse` (the `building` record plus the create `job_id`; poll `GET /curation/jobs/{job_id}`) | `422 slug_invalid`, `409 slug_taken`, `409 slug_retired`, `409 shard_budget_exceeded`, `409 clone_source_not_ready`, `422 validation_failed` |
+| POST | `/curation/projects` | `CreateProjectRequest` (`slug`, `display_name`, `description`, `clone_settings_from`, `clone_axes`, `kind`: `workspace` or `library`, default `workspace`) | `202 ProjectLifecycleResponse` (the `building` record plus the create `job_id`; poll `GET /curation/jobs/{job_id}`) | `422 slug_invalid`, `409 slug_taken`, `409 slug_deleting` (the slug's project is still being deleted), `409 slug_retired`, `409 shard_budget_exceeded`, `409 clone_source_not_ready`, `422 validation_failed` |
 | GET | `/curation/projects/{project}` | | `ProjectRecordResponse` (summary plus `resources`, `error`) | `404 project_not_found` |
 | PATCH | `/curation/projects/{project}` | `PatchProjectRequest` (`display_name`, `description`, `expected_revision`). The slug is immutable | `ProjectLifecycleResponse` | `409 revision_conflict` |
 | POST | `/curation/projects/{project}/archive` | `{expected_revision}` | `ProjectLifecycleResponse` | `409 invalid_transition`, `409 project_busy`, `409 revision_conflict` |
 | POST | `/curation/projects/{project}/unarchive` | `{expected_revision}` | `ProjectLifecycleResponse` | `409 invalid_transition`, `409 revision_conflict` |
-| DELETE | `/curation/projects/{project}` | `dry_run`, `confirm`, `force` | `200 DeleteDryRunResponse` for a dry run, otherwise `202 ProjectLifecycleResponse` | `422 confirm_mismatch`, `409 project_protected`, `409 project_busy`, `409 last_active_project`, `409 in_use` |
+| DELETE | `/curation/projects/{project}` | `dry_run`, `confirm`, `force` | `200 DeleteDryRunResponse` for a dry run, otherwise `202 ProjectLifecycleResponse` (the `deleting` record and the `project_delete` job; the finish runs in a worker as the system, and `op.periodic.project_delete_sweep` restarts one that never started or failed) | `422 confirm_mismatch`, `409 project_protected`, `409 project_busy`, `409 last_active_project`, `409 in_use` |
 | POST | `/curation/projects/{project}/clone_settings` | `CloneSettingsRequest` (`from`, `axes`, `expected_revision`) | `ProjectLifecycleResponse` | `409 target_not_empty`, `409 clone_source_not_ready`, `422 validation_failed` |
 | GET | `/stats` | | `ProjectStatsResponse` (`counts`, `disk`, `jobs`, `last_ingest_at`) | |
 | GET | `/pause` | | `PipelinePauseState` (`paused`, `paused_by`, `reason`) | |
@@ -2112,7 +2112,7 @@ path.
 | `processing` | `none` (default), `propose` | `propose` runs the detector on the imported images for proposals |
 | `label_trust` | `validated` (default), `suggestion` | `validated` writes locked labels. `suggestion` writes unvalidated labels (and `proposed` boxes) that the machine pipeline may still replace |
 | `parents` | `auto` (default), `labels`, `detect` | where the parent items of region labels come from |
-| `freeze_test_split` | bool or unset | freeze the imported `test` split as the test holdout |
+| `freeze_test_split` | bool or unset | freeze the imported `test` split as the test holdout; unset freezes it when the dataset has one |
 | `missing_label` | `unlabeled` (default), `negative` | how a frame with an empty label file is treated |
 | `region_negatives` | bool, default true | |
 | `region_containment` | 0.5 to 1.0, default 0.9 | how much of a region box must lie inside a parent |
@@ -3488,7 +3488,16 @@ a video) or `done` with a refusal code (`format_not_supported`, `bad_directory`,
 A kept clip never carries the camera's position: the front rewrites it with ExifTool (`-Location:all=`, read back) before it keeps
 it, and a clip whose place cannot be removed is not kept (`location_remains`).
 
-`PhotoDetail.motion_note` is the served sentence for a refusal code (`src/domain/motion_photo.py` `REFUSAL_NOTES`), null for every
+**Playing a clip.** Every writer of a `motion` member (the source scan, the adoption of a clip registered before its still, this
+job and the phone upload) also stores the clip's stream facts in `motion_clips`, keyed by the still's `photo_key`, in one
+transaction. `GET {L}/photos/{image_id}/motion/playback` (`MotionPlayback`) answers from those facts with no read of the file: the
+clip itself (`direct`, the url is the member file route), or the mode a copy of it needs. `POST {L}/photos/{image_id}/motion/playback`
+(body `PlaybackRequest`, answer `MotionPlayback`) starts or joins that copy through the same lifecycle as a video's. A copy is a row of
+`video_playables` keyed by the still, is served by `GET {L}/videos/{image_id}/remux` and `.../hls/...` under the still's id, counts
+in the cache bound and goes with the photo. 404 for a photo this library does not hold, one in the locked folder while it is shut and
+one with no clip; a clip with no stored facts answers `unavailable` with the sentence "The clip of this photo could not be read."
+
+`PhotoDetail.motion` is `{code, note}`: the refusal code (`MotionRefusalCode` of `src/domain/motion_photo.py`) and its served sentence (`REFUSAL_NOTES`), null for every
 other photo. `PhotoTile.motion_url` is `{prefix}/library/photos/{image_id}/files/motion` for a photo with a `motion` member file
 (Apple pairs and extracted clips alike), else null.
 
@@ -3574,3 +3583,29 @@ with both the cookie and an `Authorization` header is 400 `two_credentials`.
 The cookie is `__Host-op_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`) everywhere. Safari does not store a `Secure` cookie
 on `http://localhost`, so Safari on a development server needs HTTPS. A password is `OP_PASSWORD_MIN_LENGTH` (8 to 64, default 8) to 256 characters and, when
 `src/domain/common_passwords.txt` exists, is checked against it; with no such file there is no blocklist.
+
+## Groups and the people directory, chapter 15 (lane L-UG)
+
+The signed-in person's own routes, class `user` (a cookie session; a key is refused under `/curation/account/`). Each group
+belongs to the person who made it: another person's group is the same 404 `not_found` as one that does not exist.
+
+| Route | Answer |
+|---|---|
+| `GET /curation/account/groups` | `UserGroups`: the person's groups by name, each with its people (display name, public id, masked address) |
+| `POST /curation/account/groups` (`GroupCreate`) | 201 `UserGroup`; 409 `name_conflict` (one name per person, case-insensitive), 409 `validation_failed` (100 groups), 422 `share_unknown_user` (a public id that is no active person), 422 `validation_failed` (more than 200 people) |
+| `PATCH /curation/account/groups/{group_id}` (`GroupEdit`) | `UserGroup`; 404 `not_found`; 409 `name_conflict` |
+| `DELETE /curation/account/groups/{group_id}` | 204; the people and every album grant that names the group go with it |
+| `PUT /curation/account/groups/{group_id}/members` (`GroupMembers`) | `UserGroup`: the whole list; a person already in the group stays whatever their state; a new one must be active |
+| `GET /curation/account/people?q=` | `UserPicks`: at most 20 active people whose display name starts with `q` (2 to 80 characters after trimming); 422 `validation_failed` when shorter; 429 `too_many_attempts` over 60 a minute |
+
+## Partner sharing, chapter 15 (lane L-PA)
+
+The owner's routes are `member` routes of the library (`{L}` = `/curation/projects/{project}/library`) and only the
+library's owner may call them (any other person: 404 `project_not_found`).
+
+| Route | Answer |
+|---|---|
+| `GET {L}/partners` | `PartnerShares`: the library's partners, oldest first, with display name and public id |
+| `POST {L}/partners` (`PartnerCreate`) | 201 `PartnerShare`; 422 `share_self`, `share_unknown_user` (no active person with that id), `share_details_refused` (the library's location policy does not allow the choice); 409 `name_conflict` (already shared with that person), 409 `validation_failed` (100 partners); writes the audit rows `partner_added` and the `partner_added` email row in the same transaction |
+| `PATCH {L}/partners/{partner_id}` (`PartnerEdit`) | `PartnerShare`; 404 `not_found`; 422 `share_details_refused` |
+| `DELETE {L}/partners/{partner_id}` | 204; the audit row `partner_revoked`; the partner's next request is 404 `share_not_found` |

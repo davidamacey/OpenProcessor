@@ -266,9 +266,10 @@ export function resolveApiUrl(url: string): string {
 
 // -- the signed-in gate ---------------------------------------------------
 
-/** The public pages: the sign-in page and the setup page of a link. They render with no session,
- *  and a 401 there is the page's own answer, never a redirect. */
-const PUBLIC_PATH = /^\/(login|setup)(\/|$)/;
+/** The public pages: the sign-in page, the setup page of a link and the page of a share link
+ *  (`/s`, which a visitor with no account opens). They render with no session, and a 401 there
+ *  is the page's own answer, never a redirect. `/shared` (a signed-in recipient) is not one. */
+const PUBLIC_PATH = /^\/(login|setup|s)(\/|$)/;
 
 export function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATH.test(pathname);
@@ -420,7 +421,11 @@ function errorOf(res: Response, url: string, body: unknown): ApiError {
     maintenanceListener?.(maintenance);
     return new MaintenanceError(url, body, maintenance, requestId);
   }
-  return new ApiError(res.status, url, body, undefined, requestId);
+  const err = new ApiError(res.status, url, body, undefined, requestId);
+  const wait = res.headers.get('Retry-After');
+  err.retryAfterSeconds =
+    wait !== null && /^\d+$/.test(wait.trim()) ? Number(wait) : null;
+  return err;
 }
 
 type AttemptResult<T> = { value: T } | { error: unknown; retryAfterMs: number | null };

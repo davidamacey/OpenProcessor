@@ -17,6 +17,7 @@ from db._library_people_seed import blend, look, put_faces
 from library._video_people_world import VideoWorld
 
 from src.db.repos import person_faces
+from src.domain.wire_ids import to_wire
 from src.services.face_identity.assignment import assign_new_faces
 from src.services.library.video.face_tracks import write_tracks
 from src.services.library.video.people import read_video_people
@@ -255,6 +256,27 @@ def test_a_persons_page_lists_the_video_with_the_span_of_each_track_and_leaves_a
     ]
     v.w.sql('UPDATE entity_state SET hidden = true WHERE entity_key = %s', person)
     assert _people_of(v).people == []
+
+
+def test_a_person_in_a_video_shows_the_face_of_their_best_track_from_that_video(
+    v: VideoWorld,
+) -> None:
+    person = v.w.person()
+    v.w.name(person, 'Ana')
+    for face in put_faces(v.w, [(look(0), 100 + i) for i in range(3)]):
+        v.w.assign(face, person)
+        v.w.prototype(face, person)
+    v.face(0.0, blend(look(0), look(5), 0.9), 1, quality=0.5)
+    v.face(2.0, blend(look(0), look(5), 0.9), 1, quality=0.6)
+    best = v.face(62.0, blend(look(0), look(6), 0.9), 2, quality=0.95)
+    _tracks(v)
+    v.w.run(lambda s: assign_new_faces(s, v.w.project, [v.video]))
+    answer = _people_of(v)
+    assert answer is not None
+    (ana,) = answer.people
+    face_id = v.w.sql('SELECT face_id FROM faces WHERE face_key = %s', best)[0][0]
+    assert ana.cover_url is not None
+    assert ana.cover_url.endswith(f'/library/faces/{to_wire(face_id)}/thumbnail')
 
 
 def test_a_video_not_yet_tracked_answers_no_one_and_says_where_its_analysis_stands(

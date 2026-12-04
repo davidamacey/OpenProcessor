@@ -524,11 +524,14 @@ def _json_documents(response: Any) -> Any:
 
 
 def _error_code(response: Any) -> str | None:
-    """The ``error`` of a served refusal (``{"detail": {"error": ...}}``), else ``None``."""
+    """The ``error`` of a served refusal (``{"detail": {"error": ...}}``), the sentence of one that answers a
+    plain ``detail`` string, else ``None``."""
     try:
         detail = response.json().get('detail')
     except ValueError:
         return None
+    if isinstance(detail, str):
+        return detail
     return detail.get('error') if isinstance(detail, dict) else None
 
 

@@ -101,6 +101,9 @@ INDEXES = {
     'ix_users_delete_after': 'A15', 'ix_photo_state_locked': 'A13', 'ix_auth_flows_setup_user': 'A9',
 }  # fmt: skip
 
+# indexes of these tables a later revision adds (the model carries them, this revision does not build them)
+LATER_INDEXES = {'users': {'ix_users_active_name'}}  # 0038_sharing, S19: the people search
+
 POLICIES = {
     ('users', 'p_users_user'), ('user_sessions', 'p_user_sessions_user'),
     ('api_keys', 'p_api_keys_user'), ('passkeys', 'p_passkeys_user'),
@@ -145,7 +148,7 @@ def test_the_revision_chains_on_the_single_head_before_it() -> None:
     }
     assert module.down_revision == '0035_prints_books'
     assert module.down_revision in named
-    assert code_head() == '0039_phone_sync'  # chapters 14 and 16 chain after it
+    assert code_head() == '0043_place_parents'  # chapters 14 and 16 chain after it
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 
@@ -369,7 +372,7 @@ def test_the_model_carries_the_same_columns_constraints_and_indexes(up: str, tab
     assert checks == {f'ck_{table}_{name}' for name in CHECKS[table]}
     assert {i.name for i in model.indexes} == {
         name for name in INDEXES if re.search(rf'INDEX {name} ON {table} ', up)
-    }
+    } | LATER_INDEXES.get(table, set())
     names = set(re.findall(r'CONSTRAINT (\w+) ', _statement(up, f'CREATE TABLE {table} (')))
     assert {c.name for c in model.constraints if c.name} <= names
 

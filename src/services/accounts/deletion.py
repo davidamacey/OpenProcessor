@@ -23,6 +23,7 @@ from src.domain.access import DELETE_GRACE
 from src.services.accounts import AccountRefusalError, admin, audit, sessions
 from src.services.accounts.credentials import credential_tx
 from src.services.projects import delete as project_delete
+from src.services.sharing.forget import forget_user
 
 
 if TYPE_CHECKING:
@@ -146,6 +147,7 @@ async def _tombstone(user_key: int, public_id: uuid.UUID, report: DeleteReport) 
     async with credential_tx('account tombstone') as session:
         if not await accounts.tombstone_user(session, user_key, now):
             return
+        await forget_user(session, user_key)
         await accounts.delete_sign_in_leftovers(session, user_key)
         await accounts.revoke_user_sessions(session, user_key, 'user_deleted', now)
         await accounts.revoke_user_keys(session, user_key, now)

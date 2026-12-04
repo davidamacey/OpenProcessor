@@ -196,6 +196,10 @@ READ_TIME_ONLY: Final = {
         'rule that hides the video by them reaches a phone at the daily reconcile (chapter 14, lane L-VOB); '
         'open (coordinator): a trigger here would need a migration, which no lane of the chapter owns'
     ),
+    'video_playables': (
+        "the preview of a video tile: a preview turning ready sets the tile's preview url and never moves "
+        'a photo into or out of the view; a phone reads it at the next page of tiles'
+    ),
     'near_dup_runs': (
         "the stack fields of a tile (its size, the photo's stack): a near-duplicate run replaces a "
         "library's stacks at once when it turns current, and never moves a photo into or out of the "

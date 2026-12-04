@@ -122,7 +122,7 @@ class PhotoRow(LibraryResponse):
     model_config = example(
         image_id=IMAGE_ID,
         aspect=1.5,
-        thumbhash='YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==',
+        thumbhash='YtgJVZCDh4ePiIh3eFiHiYRwCYh3',
         taken_local='2019-06-14T18:22:05',
         taken_utc='2019-06-14T17:22:05Z',
         favourite=False,

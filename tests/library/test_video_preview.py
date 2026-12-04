@@ -169,8 +169,8 @@ async def test_the_job_writes_the_preview_file_from_the_highlight_and_reports_it
     async def session() -> Any:
         yield 'session'
 
-    async def start_of(_session: Any, _project: Any, video_key: int) -> float | None:
-        seen['video_key'] = video_key
+    async def start_of(_session: Any, _project: Any, photo_key: int) -> float | None:
+        seen['photo_key'] = photo_key
         return 70.0
 
     async def nvdec(_ctx: Any) -> bool:
@@ -183,7 +183,7 @@ async def test_the_job_writes_the_preview_file_from_the_highlight_and_reports_it
         return 123_456
 
     ctx = SimpleNamespace(session=session, project_id='project')
-    playable = SimpleNamespace(video_key=9, facts=facts(duration_s=120.0))
+    playable = SimpleNamespace(photo_key=9, facts=facts(duration_s=120.0))
     monkeypatch.setattr(preview_copy.video_highlight_reads, 'start_of', start_of)
     monkeypatch.setattr(preview_copy.transcode, 'nvdec_proven', nvdec)
     monkeypatch.setattr(preview_copy.mp4_copy, 'write_mp4', write_mp4)
@@ -192,7 +192,7 @@ async def test_the_job_writes_the_preview_file_from_the_highlight_and_reports_it
     got = await preview_copy._convert(ctx, playable, folder, object(), ffmpeg.run)  # type: ignore[arg-type]
 
     assert got == {'bytes': 123_456, 'ready_s': 6}
-    assert seen['video_key'] == 9
+    assert seen['photo_key'] == 9
     assert seen['final_key'] == f'{folder}/preview.mp4'
     assert value(seen['argv'], '-ss') == '70.000'
     assert seen['timeout_s'] == preview_copy.TIMEOUT_S

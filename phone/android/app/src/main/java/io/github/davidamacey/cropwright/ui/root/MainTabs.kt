@@ -26,6 +26,7 @@ import io.github.davidamacey.cropwright.R
  */
 @Composable
 fun MainTabs(
+  backup: @Composable () -> Unit,
   settings: @Composable () -> Unit,
   modifier: Modifier = Modifier,
   photos: @Composable () -> Unit = {
@@ -61,9 +62,7 @@ fun MainTabs(
     NavHost(navController = navController, startDestination = PhotosRoute) {
       composable<PhotosRoute> { photos() }
       composable<AlbumsRoute> { albums() }
-      composable<BackupRoute> {
-        PlaceholderScreen(R.string.tab_backup, R.drawable.ic_cloud_upload, R.string.backup_placeholder)
-      }
+      composable<BackupRoute> { backup() }
       composable<SettingsRoute> { settings() }
     }
   }

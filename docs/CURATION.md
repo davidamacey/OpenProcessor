@@ -76,8 +76,11 @@ in status `building` and the `project_create` job in `job_id` (a repeat with the
 copies the settings you asked to clone and ends the project `active`;
 `project.created` follows on the global event stream, and `GET /curation/projects/{project}`
 shows the status. A create that fails leaves the project `failed` with the reason in the
-job; delete it to free the slug. A slug that is taken or retired is refused with 409
-before anything is written.
+job; delete it to retire the slug. A slug that is taken, still being deleted
+(`slug_deleting`) or retired is refused with 409 before anything is written. A delete
+answers 202 and finishes in a worker; a delete whose finish never started or failed is
+restarted by a sweep (after two minutes, then at most every ten minutes) until the
+project is gone and its slug retired.
 
 A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
@@ -406,10 +409,12 @@ A typed search lists analysed videos beside photos in one ranked list. A video i
 (the sampled frames, ranked by the same text tower and the same floor as photos, in the library's encoder),
 by words read in a frame (signs, titles) and by words in its captions (embedded subtitles, a sidecar file, or
 speech from OpenTranscribe). Each video is one hit, and the tile carries `moment`: the second to open the player
-at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text` or
-`caption`, with the sentence). The library filter, a hidden or trashed video and the locked folder apply to videos
+at, the span around it (frames at most 3 seconds apart join one span) and why it matched (`picture`, `text`, `caption`
+or `object`, with the sentence). A search for a class (the class chip, or the typed name of a class of the library) gives each video
+its `object` moment, the second the tracker saw the class best, unless another way of finding it ranks the video; a class that only a
+hide rule or a smart album names gives none. Every span served for a video, whatever found it, lasts at least one sample interval (2 seconds). The library filter, a hidden or trashed video and the locked folder apply to videos
 as to photos. `GET /curation/projects/{project}/library/videos/{image_id}/moments?q=` lists every matching span
-of one video, pictures first, then text, then captions; it answers 404 for a video the person may not see.
+of one video, pictures first, then text, then captions, then every stretch of the class the words name; it answers 404 for a video the person may not see.
 
 ### People in a video
 
@@ -421,9 +426,29 @@ search or review queue. A person who leaves the picture and comes back is two tr
 of one frame are never one person (a photo's two faces are never one person either). A yes or a no on a face of a
 track applies to its exemplar, so to the whole track. A person in one track of a video makes the whole video theirs
 for exclusion rules and for what a created output may use, and a video stays out of created outputs while a person
-rule exists until its tracks are done. Forgetting a person removes every face of their tracks and their vectors.
+rule exists until its tracks are done. A video's people state is pending until its faces are grouped: a video has
+its face rows from registration (`face_detector`) and its grouping row once its analysis finishes, so the library's
+people count includes the videos still waiting for their faces, and analysing a video again puts it back to that
+start. A face's tile is cut from the kept still of the frame the face was found in, never from the video's poster.
+Forgetting a person removes every face of their tracks and their vectors.
 `GET /curation/projects/{project}/library/videos/{image_id}/people` lists the people of one video with the spans
 of their tracks.
+
+## Email from sharing
+
+People hear about what is shared with them by email, through your own mail account. Set `OP_SMTP_HOST`, `OP_SMTP_FROM` and the settings beside them in `.env` (see `env.template`), and put the account's password in `secrets/smtp/password`. Until the account and an https `OP_PUBLIC_URL` are set, nothing is written or sent; the admin's Remote access page and the outbound page say so.
+
+Four kinds are sent: an album shared with you, photos added to an album (one email for each album every 15 minutes, with the count taken when it is sent: photos that are hidden, kept out, not yet processed or videos are not counted, and none left means no email), a comment on your album, and a partner share. An email holds words, a count and a link to the share's page after you sign in: no picture, no file name, no place, no person's name but the sender's, and no comment text. Each kind can be turned off in the account settings (`GET` and `PUT /curation/account/notifications`) or from the email itself (one click, `POST /curation/notifications/unsubscribe/{token}`).
+
+Sending runs in the periodic worker, never in a request. A failed send is tried again after 1, 5, 30 and 120 minutes; after six attempts it is dropped. An administrator can email a person's setup or reset link instead of copying it (`POST /curation/admin/users/{user_id}/setup_link?channel=email`); the answer says it was queued and does not hold the link.
+
+## Comments and likes in a shared album
+
+People an album is shared with talk about it: `POST /curation/shared/albums/{share_id}/activity` adds a comment (`body`, and `image_id` for one photo; 201) or a like (`image_id` only; 201, and 200 with the existing like when the person already liked that photo). Any role may do both, a viewer too. A comment is 1 to 2,000 characters in Unicode NFC. Control characters other than line breaks and the characters that turn the direction of text (embeddings, overrides, isolates) are refused with 422 `share_comment_refused` and a sentence; everything else, markup included, is kept as plain text and served as a plain string, so no markup is ever produced by the server. While the owner has comments off the same code answers 403 and the old comments stay. A comment or like on a photo that is not in the album or is not shared now (hidden, archived, trashed, kept out, not processed, a video) is the one 404 of every share. The album's owner gets one `comment_added` email row for each comment (never for their own); it holds ids, not the text.
+
+`GET /curation/shared/albums/{share_id}/activity?after=` lists what happened, newest first, 50 lines a page (`next_after` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
+
+`DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. A photo that is erased takes its comments and likes with it.
 
 ## Settings and the config store
 
@@ -499,7 +524,7 @@ box-level browse and clustering:
 A Pixel or Samsung motion photo (an Android Motion Photo: a JPEG with a short video inside it) behaves like an iPhone Live
 Photo: its tile plays the clip when the pointer rests on it. After each photo run the library takes the video out of the file, but
 only once its place in the file has been checked (it must end the file, start after the picture, and begin like a video). A file
-that fails the check is shown as a still, and its info panel says why in one sentence (`motion_note`). `GET /curation/projects/{project}/library/photos/{image_id}/motion/playback` says how to play a photo's clip for what the browser can play: a clip the browser opens is played from the photo's `motion` file, and one that needs a remux or a transcode is answered with that mode and no url until a prepared copy of a member clip exists. Samsung's own motion
+that fails the check is shown as a still, and its info panel says why in one sentence (`PhotoDetail.motion`: the refusal `code` and its `note`). `GET /curation/projects/{project}/library/photos/{image_id}/motion/playback` says how to play a photo's clip for what the browser can play: a clip the browser opens is played from the photo's `motion` file, and one that needs a remux or a transcode (an HEVC clip in a browser without HEVC) is answered with that mode. The clip's stream facts are stored when it becomes a member of the photo (the scan, an adopted clip, an Android motion photo or a phone upload), so the plan needs no read of the file. `POST` to the same path with the mode starts the copy, or joins the one that is running; a copy is also made ahead for today's Live photos. The copy counts against the same cache bound as a video's, is served by the video routes under the still's id, and goes with the photo when it is erased. Samsung's own motion
 form and HEIC motion photos are not taken out yet.
 
 A 360 photo is known by the projection written in the file (`XMP-GPano:ProjectionType`, equirectangular only). The photo viewer
@@ -913,6 +938,8 @@ interval widens for a video that would need more than 200 tiles). `GET /curation
 answers the WebVTT track the player reads, one cue per tile, each naming its rectangle on a sheet with `#xywh=`, and
 `GET /curation/projects/{project}/library/videos/{image_id}/storyboard/{sheet}` the sheet (`0.jpg`, `1.jpg`, ...). Both
 answer 404 for a video in the locked folder or the trash, and `playable_not_ready` until the previews were made.
+The sheets are made when a video's analysis finishes (and again by the ten-minute catch-up below, for a video that has
+none), and an HDR video's tiles are tone-mapped to SDR so they look like the picture.
 
 A video's grid tile can play a short silent preview on hover: 6 seconds from the start of the video's highlight (one
 third into the video when it has none), 480 px on the long side, H.264 from the graphics card, HDR tone-mapped to SDR.
@@ -944,7 +971,9 @@ in a plain sentence. A track the file no longer has is removed with its WebVTT. 
 `GET /curation/projects/{project}/library/videos/{image_id}`; each `url` is
 `GET /curation/projects/{project}/library/videos/{image_id}/captions/{caption_id}.vtt` (`text/vtt`; 404 for a
 video in the trash or the locked folder, and for a track with no cue yet). A subtitle file's language is not
-guessed: a sidecar track has none, an embedded one has the language the stream names.
+guessed: a sidecar track has none, an embedded one has the language the stream names. Any subtitle stream of the
+file is a caption track, a camera's text track (a dashcam's GPS readout, say) included, and the player can turn it
+off; a camera's data stream that is not a subtitle stream (GoPro telemetry) is not one.
 
 ### Places of interest
 
@@ -2299,7 +2328,8 @@ remembered, so a new run brings the details in again.
 
 If you run OpenTranscribe on your own server, OpenProcessor can ask it for the
 transcript of each of your videos that has sound. The transcript becomes a caption track the video player offers (the speakers are
-named in it), and its words are searched by the video search. OpenProcessor runs no speech model of its own.
+named in it), and its words are searched by the video search. It is stored as the video's `speech` caption track like any
+subtitle file, with the speaker of each cue; its file moves to a new name when OpenTranscribe reports another language. OpenProcessor runs no speech model of its own.
 
 **Privacy.** OpenProcessor sends only the sound of a video (never a picture) and only to the OpenTranscribe address in `.env`, which
 must be on this server or the person's own network; it follows no redirect and sends media to no other host. What OpenTranscribe
@@ -2561,3 +2591,49 @@ stack (refused while the API answers); `backup restore --offline --fresh` rebuil
 stopped. The copy holds your database (labels, claims, clusters, vectors, faces, text, configuration), state files
 and promoted models; it does not hold `secrets/`, thumbnails and previews, exported zips, or your photo folders
 (back those up too: three copies, two kinds of media, one off site). Details: [INSTALLATION.md](../INSTALLATION.md).
+
+## The same person in a shared library
+
+When a library is shared with you (an album), a person of your own library may be the same person as one in the
+owner's library. `POST {L}/people/{person_id}/links/find` queues the job `share_people_match` for that person
+(409 `job_busy` while it runs). It looks only at people with a face in a photo you already see through a share,
+in libraries made with the same face model, and proposes the best match at the same cosine the people service
+uses to place a face (0.45). `GET {L}/people/{person_id}/links` lists what was found: the state, the owner of the
+other library and a picture of a photo that share shows. It never carries the other person's name, id or a score,
+and the owner's library holds no row and shows the owner nothing about your people. `POST .../links/{link_id}/accept`
+says it is the same person: in photos of that library shared with you the person carries *your* name for them.
+`POST .../refuse` says it is not (the pair is not proposed again) and `DELETE .../links/{link_id}` undoes either
+answer. `PUT {L}/people/{person_id}/share_optout` marks a person of your own library never-share: they are never
+proposed and every link to them ends at once. Nothing is renamed and no face moves.
+
+## Groups of people, for sharing
+
+A group is a named list of people with an account on this server ("Family"), kept in your account settings. You make it,
+rename it, put people in it and take them out, and delete it; nobody else sees it, and a person in a group sees it only
+through the albums shared with it. Share an album with the group and everyone in it gets the role you chose, at their next
+request: a person you add later sees the album, a person you remove loses it, and deleting the group ends every share made
+through it. A group holds up to 200 people, you can have up to 100 groups, and two of your groups cannot have the same name
+(capital letters do not count). Only people whose account is active can be added.
+
+To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
+with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
+a full address and never lists everyone. It is limited to 60 searches a minute per person.
+
+## Sharing a whole library with a partner
+
+The owner of a library can give one person a read-only view of all of it. `POST {L}/partners` takes the person (their
+public id from the people search), the details choice and whether downloads are allowed; only the library's owner can do it,
+and a person who is not the owner is told the library does not exist. The person must have an active account and cannot be
+yourself. A library has at most one share per person and at most 100 partners. The details choice is one of the four of an
+album share (everything, blur the place, no place, only the picture) and the library's location policy narrows it: a choice
+the policy does not allow is refused. `PATCH {L}/partners/{partner_id}` changes the choice or the download switch and
+`DELETE {L}/partners/{partner_id}` ends the share; the person's next request is refused. A new partner gets one email
+when the server can send mail.
+
+What the partner sees is every photo of the library that is shown, in the order it was taken (photos with no date after the
+dated ones): never a photo that is archived, hidden, in the trash, not processed yet, kept out of the library by a rule, or a
+video. There is no favourite, pick, note, text line or person in what they see, and every picture link is under the share's
+own address, never the owner's. Counts and months are counted by the same rule as the photos. The partner's side is
+`GET /curation/shared/partners` (the libraries shared with them), `GET /curation/shared/partners/{partner_id}` (title, owner,
+photo count, months), `.../photos` (a page at a time), `.../photos/{image_id}` and its `thumbnail`, `preview`, `full` and
+`download` (only when downloads are allowed).

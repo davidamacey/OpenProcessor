@@ -1,0 +1,64 @@
+"""The least role of every route a share visitor or a recipient may call (chapter 15 INTERFACE sections 5 and 12).
+
+A share request carries one role: an album's ``viewer``, ``contributor`` or ``editor`` (one grant, direct or
+through a group; the database's ``op_share_role`` is the only place that rule is written), a link's
+``visitor`` or a partner's ``partner``. :data:`ROUTE_ROLES` names, for each route of the ``shared`` and
+``link`` classes (``src/routers/_access.py``), the least role that may call it; ``require_role`` of the guard
+refuses a weaker one. ``tests/sharing/test_share_roles.py`` fails for a route of those classes with no entry and
+for an entry with no route, so a route cannot be added without deciding who may call it. A route lane appends
+its rows, next to the route.
+"""
+
+from __future__ import annotations
+
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, Literal
+
+from src.domain.share_words import CONTRIBUTOR, EDITOR, VIEWER
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+VISITOR: Final = 'visitor'
+PARTNER: Final = 'partner'
+
+ScopeRole = Literal['viewer', 'contributor', 'editor', 'visitor', 'partner']
+
+_ALBUM_RANK: Final[dict[str, int]] = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
+
+_ALBUM: Final = '/curation/shared/albums/{share_id}'
+
+_PARTNER: Final = '/curation/shared/partners/{partner_id}'
+
+ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
+    {
+        # activity (lane L-AC): a viewer may read, comment, like, and delete their own line
+        ('GET', f'{_ALBUM}/activity'): VIEWER,
+        ('POST', f'{_ALBUM}/activity'): VIEWER,
+        ('DELETE', f'{_ALBUM}/activity/{{activity_id}}'): VIEWER,
+        # lane L-PA: a partner reads one library, read-only
+        ('GET', _PARTNER): PARTNER,
+        ('GET', f'{_PARTNER}/photos'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/thumbnail'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/preview'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/full'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/download'): PARTNER,
+    }
+)
+"""(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane
+adds its rows to the literal. ``HEAD`` is read as ``GET``."""
+
+
+def role_allows(have: str, least: str) -> bool:
+    """Whether a share role may do what ``least`` asks. An album role holds every lesser album role; a
+    ``visitor`` and a ``partner`` hold their own and nothing else; an unknown role holds nothing."""
+    if have == least:
+        return have in _ALBUM_RANK or have in (VISITOR, PARTNER)
+    return _ALBUM_RANK.get(have, 0) >= _ALBUM_RANK.get(least, 1 << 30)
+
+
+def least_role(method: str, path_template: str) -> str | None:
+    """The least role of a route, or ``None`` when nobody named one (the guard then refuses it)."""
+    return ROUTE_ROLES.get(('GET' if method == 'HEAD' else method, path_template))

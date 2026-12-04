@@ -15,7 +15,8 @@ fact 4 and section 6, "Restore" step 6):
   the reaper's rule a (``jobs_reaper.lose_expired``) makes it ``interrupted`` (or ``cancelled``), so a late write
   fenced by its lease changes nothing.
 - The restore's own row (written into the restore database by the prepare) is closed with the database kept from
-  before (``detail.kept_database``) and the size restored (``detail.size_bytes``, the estimate of the next restore).
+  before (``detail.kept_database``), the size restored (``detail.size_bytes``, the estimate of the next restore) and
+  the catalog's row estimates then (``detail.restored_counts``: undoing the restore says what it would lose).
 
 The caller (``swap.py``) opens the session as the superuser on the restored database and commits; a failure rolls
 the whole step back, and the executor runs it again. Running it twice changes nothing more than running it once.
@@ -82,6 +83,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
             'created_at': kept.created_at,
         },
         'size_bytes': kept.restored_size_bytes,
+        'restored_counts': runs_repo.table_estimates_now(session),
     }
     if not runs_repo.finish_restore(session, run_id, detail):
         raise PostRestoreError(f'the restored database holds no row for the restore {run_id}')

@@ -54,6 +54,9 @@ describe('AccountMenu', () => {
         .querySelector('[data-testid="account-menu-account"]')!
         .getAttribute('href'),
     ).toBe('/account');
+    const shared = document.querySelector('[data-testid="account-menu-shared"]')!;
+    expect(shared.textContent).toContain('Shared with me');
+    expect(shared.getAttribute('href')).toBe('/shared');
     document
       .querySelector<HTMLButtonElement>('[data-testid="account-menu-sign-out"]')!
       .click();

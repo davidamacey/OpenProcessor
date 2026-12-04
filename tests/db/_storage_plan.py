@@ -14,7 +14,9 @@ import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _motion_plan as motion
 import _phone_plan as phone
+import _place_parents_plan as place_parents
 import _prints_plan as prints
 import _video_plan as video14
 
@@ -384,16 +386,27 @@ ADDED_COLUMNS_0036 = {
 FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COLUMNS.items()}
 
 
-def _after_0037(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
-    """``columns`` after revision 0037 appends its columns (0037b drops two again): the revisions run in the
-    order 0036 (accounts), 0037, 0037b, so a column 0036 appends comes before 0037's."""
-    added = (*accounts.seamed(table, columns), *ADDED_COLUMNS_0037.get(table, ()))
-    return tuple(c for c in added if c not in video14.DROPPED_COLUMNS_0037B.get(table, ()))
+def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
+    """``columns`` after revision 0037 appends its columns (0037b drops two again, 0041 re-keys the prepared
+    copies): the revisions run in the order 0036 (accounts), 0037, 0037b, 0041, so a column 0036 appends comes
+    before 0037's."""
+    added = (
+        *accounts.seamed(table, columns),
+        *ADDED_COLUMNS_0037.get(table, ()),
+        *motion.ADDED_COLUMNS.get(table, ()),
+        *place_parents.ADDED_COLUMNS.get(table, ()),  # 0043
+    )
+    dropped = (
+        *video14.DROPPED_COLUMNS_0037B.get(table, ()),
+        *motion.DROPPED_COLUMNS.get(table, ()),
+    )
+    return tuple(c for c in added if c not in dropped)
 
 
 COLUMNS_NOW = {
-    **{t: _after_0037(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
+    **{t: _after_0041(t, c) for t, c in _COLUMNS_THROUGH_0035.items()},
     **video14.COLUMNS,
+    **motion.COLUMNS,
     **phone.COLUMNS,  # 0039
 }
 TABLES_NOW = (
@@ -408,6 +421,7 @@ TABLES_NOW = (
     | library9.TABLES
     | prints.TABLES
     | video14.TABLES
+    | motion.TABLES
     | backup.TABLES
     | phone.TABLES
 )

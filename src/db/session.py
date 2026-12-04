@@ -12,8 +12,10 @@ helper has no scope and PostgreSQL raises ``scope_not_set`` on the first protect
 
 The actor: a person through :func:`bind_user_actor` (the request's principal, a job's starter; it narrows and
 needs no permission), the system through :func:`system_actor` (only the modules of
-``SYSTEM_ACTOR_MODULES``). ``deployment_tx`` sees every project's rows and is restricted to the modules in
-``src.db.scope_allowlist``.
+``SYSTEM_ACTOR_MODULES``), a share through :func:`share_actor` (an album shared with a person, a link visitor's
+session or a partner share; it narrows too, because ``op_bind_scope`` binds it only while the share is live
+and raises ``share_not_live`` otherwise). ``deployment_tx`` sees every project's rows and is restricted to the
+modules in ``src.db.scope_allowlist``.
 """
 
 from __future__ import annotations
@@ -61,11 +63,14 @@ _TESTS_ROOT = Path(__file__).resolve().parents[2] / 'tests'
 # ``users`` and ``project_members`` past their policies (migration 0036, ``schema_0036/functions.py``).
 _APPLY_SCOPE = text(
     'SELECT op_bind_scope(CAST(:scope AS text), CAST(:pid AS uuid), '
-    'CAST(:actor_kind AS text), CAST(:user_key AS bigint))'
+    'CAST(:actor_kind AS text), CAST(:user_key AS bigint), CAST(:share_ref AS text))'
 )
 # SQLSTATE 42501 ``insufficient_privilege`` with one of these messages is the binding's refusal.
 _INSUFFICIENT_PRIVILEGE = '42501'
 ACTOR_REFUSALS: frozenset[str] = frozenset({'not_a_member', 'user_not_active', 'actor_not_set'})
+SHARE_NOT_LIVE = 'share_not_live'
+"""The refusal of a share actor: the share is revoked, expired, not granted to the person, or its library's
+owner is not active (``0038_sharing``). A request answers it with the one 404 ``share_not_found``."""
 
 
 class ScopeNotAllowedError(PermissionError):
@@ -84,11 +89,14 @@ class Scope:
 
 @dataclass(frozen=True)
 class Actor:
-    """Who a transaction acts as: a person (``user_key``) or the system (``reason`` says why)."""
+    """Who a transaction acts as: a person (``user_key``), the system (``reason`` says why) or a share
+    (``share_ref`` is ``album:<key>``, ``link:<session key>`` or ``partner:<key>``; an album or partner share
+    also names the person)."""
 
-    kind: Literal['user', 'system']
+    kind: Literal['user', 'system', 'share']
     user_key: int | None = None
     reason: str = ''
+    share_ref: str | None = None
 
 
 _scope: contextvars.ContextVar[Scope | None] = contextvars.ContextVar('op_db_scope', default=None)
@@ -131,6 +139,7 @@ def _bind_params(scope: Scope) -> dict[str, object]:
         'pid': scope.project_id or None,
         'actor_kind': None if actor is None else actor.kind,
         'user_key': None if actor is None else actor.user_key,
+        'share_ref': None if actor is None else actor.share_ref,
     }
 
 
@@ -186,6 +195,33 @@ def bind_user_actor(user_key: int) -> AbstractContextManager[Actor]:
     return _acting_as(Actor('user', user_key))
 
 
+ShareKind = Literal['album', 'link', 'partner']
+_PERSON_SHARES: frozenset[str] = frozenset({'album', 'partner'})
+
+
+def share_actor(
+    kind: ShareKind, ref: int, user_key: int | None = None
+) -> AbstractContextManager[Actor]:
+    """Act as a share for the block: ``album`` (``ref`` the album share's key, ``user_key`` the person it is
+    shared with), ``partner`` (the partner share's key and the partner) or ``link`` (``ref`` the visitor
+    session's key, no person). Every transaction that begins inside binds that share, and
+    ``op_bind_scope`` refuses it (``share_not_live``) unless it is live at that moment. Narrows, so it needs
+    no allow-list entry: a share binds only the library it belongs to, and only while it is granted."""
+    if isinstance(ref, bool) or not isinstance(ref, int) or ref <= 0:
+        msg = f'not a share key: {ref!r}'
+        raise ScopeError(msg)
+    if kind not in _PERSON_SHARES and kind != 'link':
+        msg = f'not a kind of share: {kind!r}'
+        raise ScopeError(msg)
+    if (kind == 'link') != (user_key is None):
+        msg = 'a link visitor is no person, and an album or partner share needs one'
+        raise ScopeError(msg)
+    if user_key is not None and (isinstance(user_key, bool) or user_key <= 0):
+        msg = f'not a user key: {user_key!r}'
+        raise ScopeError(msg)
+    return _acting_as(Actor('share', user_key, share_ref=f'{kind}:{ref}'))
+
+
 def system_actor(reason: str) -> AbstractContextManager[Actor]:
     """Act as the system for the block (work no person started: startup, ticks, a job's claim, a credential
     lookup). Allowed only to the modules in ``src.db.scope_allowlist.SYSTEM_ACTOR_MODULES``."""
@@ -196,16 +232,26 @@ def system_actor(reason: str) -> AbstractContextManager[Actor]:
     return _acting_as(Actor('system', None, reason))
 
 
-def actor_refusal(exc: BaseException) -> str | None:
-    """``not_a_member``, ``user_not_active`` or ``actor_not_set`` when ``exc`` is ``op_bind_scope``'s
-    refusal (SQLSTATE 42501 with that message), else ``None``."""
+def _binding_refusal(exc: BaseException) -> str | None:
+    """The first line of the message of an SQLSTATE 42501 error from a database call, else ``None``."""
     orig = exc.orig if isinstance(exc, DBAPIError) else None
     if getattr(orig, 'sqlstate', None) != _INSUFFICIENT_PRIVILEGE:
         return None
     diag = getattr(orig, 'diag', None)
     message = getattr(diag, 'message_primary', None) or str(orig)
-    first = message.strip().splitlines()[0].strip() if message.strip() else ''
+    return message.strip().splitlines()[0].strip() if message.strip() else ''
+
+
+def actor_refusal(exc: BaseException) -> str | None:
+    """``not_a_member``, ``user_not_active`` or ``actor_not_set`` when ``exc`` is ``op_bind_scope``'s
+    refusal (SQLSTATE 42501 with that message), else ``None``."""
+    first = _binding_refusal(exc)
     return first if first in ACTOR_REFUSALS else None
+
+
+def is_share_not_live(exc: BaseException) -> bool:
+    """Whether ``exc`` is ``op_bind_scope`` refusing a share actor (``share_not_live``, SQLSTATE 42501)."""
+    return _binding_refusal(exc) == SHARE_NOT_LIVE
 
 
 def _project_id(project: uuid.UUID | str) -> str:
@@ -347,6 +393,7 @@ def project_sessions(project: uuid.UUID | str) -> OpenSession:
 
 __all__ = [
     'ACTOR_REFUSALS',
+    'SHARE_NOT_LIVE',
     'Actor',
     'OpenSession',
     'Scope',
@@ -358,8 +405,10 @@ __all__ = [
     'bind_user_actor',
     'current_actor',
     'deployment_tx',
+    'is_share_not_live',
     'project_sessions',
     'project_tx',
+    'share_actor',
     'sync_deployment_tx',
     'sync_project_tx',
     'sync_session_factory',

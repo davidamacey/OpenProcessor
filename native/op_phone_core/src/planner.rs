@@ -55,13 +55,14 @@ pub fn list_assets(store: &mut Store, listed: &[LocalAsset]) -> Result<SyncSumma
     store.write(|tx| assets::sync(tx, listed))
 }
 
-/// Resources the shell must export so the core can hash them, oldest first.
+/// Resources the shell must export at `now` so the core can hash them, oldest first; one whose
+/// last export failed waits out its back-off.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn needs_hashing(store: &Store, limit: usize) -> Result<Vec<AssetRow>, StoreError> {
-    assets::in_state(store.conn(), AssetState::New, limit)
+pub fn needs_hashing(store: &Store, now: i64, limit: usize) -> Result<Vec<AssetRow>, StoreError> {
+    assets::to_export(store.conn(), now, limit)
 }
 
 /// Record what the core computed for an exported file.
@@ -157,6 +158,12 @@ pub fn record_uploaded(
 ) -> Result<(), StoreError> {
     store.write(|tx| {
         uploads::set_state(tx, key, UploadState::Done)?;
+        // Its failures are over: a done upload is not in the failure list.
+        tx.execute(
+            "UPDATE uploads SET attempts = 0, last_code = NULL, last_error = NULL
+             WHERE local_ref = ?1 AND resource_kind = ?2",
+            rusqlite::params![key.local_ref, key.kind.as_str()],
+        )?;
         tx.execute(
             "UPDATE local_assets SET image_id = ?3, state = 'uploaded', last_error = NULL
              WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -166,7 +173,8 @@ pub fn record_uploaded(
     })
 }
 
-/// An attempt failed: it waits out the back-off. Returns when it may start again.
+/// An attempt failed: it waits out the back-off. `code` names why (`offline`, `server` or the
+/// server's refusal code) and `error` is its sentence or text. Returns when it may start again.
 ///
 /// # Errors
 ///
@@ -175,11 +183,41 @@ pub fn record_failure(
     store: &mut Store,
     key: &AssetKey,
     now: i64,
-    error: &str,
+    code: &str,
+    error: Option<&str>,
 ) -> Result<i64, StoreError> {
     store.write(|tx| {
-        assets::set_state(tx, key, AssetState::Absent, Some(error))?;
-        uploads::record_failure(tx, key, now, error)
+        assets::set_state(tx, key, AssetState::Absent, error)?;
+        uploads::record_failure(tx, key, now, code, error)
+    })
+}
+
+/// The server found the file other than the core said (`digest_mismatch`): the file changed after
+/// it was hashed, so the resource goes back to `new` to be exported and hashed again, and its
+/// queued upload is dropped.
+///
+/// # Errors
+///
+/// A store error.
+pub fn record_changed_under(
+    store: &mut Store,
+    key: &AssetKey,
+    code: &str,
+    sentence: Option<&str>,
+) -> Result<(), StoreError> {
+    store.write(|tx| {
+        tx.execute(
+            "DELETE FROM uploads WHERE local_ref = ?1 AND resource_kind = ?2",
+            rusqlite::params![key.local_ref, key.kind.as_str()],
+        )?;
+        tx.execute(
+            "UPDATE local_assets SET state = 'new', image_id = NULL, imohash = NULL, sha256 = NULL,
+                                     last_code = ?3, last_error = ?4, export_attempts = 0,
+                                     export_due_at = 0
+             WHERE local_ref = ?1 AND resource_kind = ?2",
+            rusqlite::params![key.local_ref, key.kind.as_str(), code, sentence],
+        )?;
+        Ok(())
     })
 }
 

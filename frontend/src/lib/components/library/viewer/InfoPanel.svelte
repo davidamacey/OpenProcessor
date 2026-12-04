@@ -402,16 +402,13 @@
       href={photo.file_url}
       name={photo.file_name}
     />
-    {#if photo.motion_note}
+    {#if photo.motion}
       <p
         class="mt-1 flex items-start gap-1.5 text-meta text-fg-2"
         data-testid="info-motion-note"
       >
-        <Icon
-          name="info"
-          size={14}
-          class="mt-0.5 shrink-0 text-fg-3"
-        />{photo.motion_note}
+        <Icon name="info" size={14} class="mt-0.5 shrink-0 text-fg-3" />{photo.motion
+          .note}
       </p>
     {/if}
     {#each SLOTS.files as Filler, i (i)}<Filler {photo} />{/each}

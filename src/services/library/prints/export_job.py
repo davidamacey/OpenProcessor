@@ -4,7 +4,8 @@ The document and its output row are read by key. The job then
 
 1. refuses a document that changed since the person pressed Export, or that holds a photo that can no longer
    be printed (``stale.py``): nothing is cut for it;
-2. has the engine cut each slot's crop once at its ladder size (``cut_files``: one engine call per photo,
+2. has the engine cut each slot's crop once at its ladder size, or for prints at the exact pixels of the
+   size at 300 ppi (``cut_files``: one engine call per photo,
    twenty photos at a time so progress and cancel have a grain) and places the files in the program's input
    folder under a name of the layout's own making (``render_document.slot_file``);
 3. writes the file: for books, calendars, collages and contact sheets the PDF (``print_engine.render_pdf``
@@ -15,8 +16,8 @@ The document and its output row are read by key. The job then
    nothing behind) and queues the sweep.
 
 Every end that is not ``done`` marks the output ``failed`` and removes the part file. Whatever the end, the
-ladder-size crops this job cut (the files that were missing when it asked) are forgotten again: only a print
-export asks a ladder size and one runs at a time per library, so no other writer wants them
+crops this job cut (the files that were missing when it asked) are forgotten again: only a print
+export asks a ladder or print size and one runs at a time per library, so no other writer wants them
 (``INTERFACE.md`` fact 4). Python opens no photo: the engine cuts, the program embeds.
 """
 
@@ -161,7 +162,7 @@ async def _export(run: _Run) -> dict[str, Any]:
     if doc.state != 'draft' or doc.revision != run.output.layout_revision:
         raise _failure('print_changed')
     try:
-        needs = render_document.slot_needs(doc.layout)
+        needs = render_document.slot_needs(doc.layout, exact=doc.kind == 'prints')
     except render_document.LayoutShapeError as exc:
         logger.warning('print_layout_unreadable', job_id=str(ctx.job_id), error=str(exc))
         raise _failure('print_layout_unreadable') from None
@@ -224,7 +225,7 @@ async def _cut(
                 CutWant(
                     derived_of_row(rows[n.photo_key], run.store),
                     n.crop,
-                    render_document.ladder_px(n, sizes[n.photo_key]),
+                    render_document.asked_px(n, sizes[n.photo_key]),
                 )
                 for n in mine
             ]

@@ -86,6 +86,12 @@ class AlbumShare(Base):
         UniqueConstraint('project_id', 'album_entity_key', name='uq_album_shares_album'),
         check('details', in_list('details', SHARE_DETAILS)),
         fk_index('album_shares', 'album_entity_key'),
+        # forgetting a person: the shares they made
+        Index(
+            'ix_album_shares_created_by',
+            'created_by_user_key',
+            postgresql_where=text('created_by_user_key IS NOT NULL'),
+        ),
     )
 
     share_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -122,6 +128,11 @@ class ShareGrant(Base):
         ),
         # S4 (lane L-AL): the grants of one share
         Index('ix_share_grants_share', 'share_key'),
+        Index(
+            'ix_share_grants_created_by',
+            'created_by_user_key',
+            postgresql_where=text('created_by_user_key IS NOT NULL'),
+        ),
         fk_index('share_grants', 'project_id'),
     )
 
@@ -186,6 +197,11 @@ class ShareLink(Base):
         Index('ix_share_links_recent', 'project_id', text('link_key DESC')),
         # S12 (lane L-SL): the links of an album share
         Index('ix_share_links_share', 'share_key', postgresql_where=text('share_key IS NOT NULL')),
+        Index(
+            'ix_share_links_created_by',
+            'created_by_user_key',
+            postgresql_where=text('created_by_user_key IS NOT NULL'),
+        ),
     )
 
     link_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -295,6 +311,11 @@ class ShareActivity(Base):
             'ix_share_activity_photo', 'photo_key', postgresql_where=text('photo_key IS NOT NULL')
         ),
         fk_index('share_activity', 'project_id'),
+        Index(
+            'ix_share_activity_author',
+            'author_user_key',
+            postgresql_where=text('author_user_key IS NOT NULL'),
+        ),
     )
 
     activity_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -325,6 +346,11 @@ class ShareContribution(Base):
         ),
         fk_index('share_contributions', 'photo_key'),
         fk_index('share_contributions', 'project_id'),
+        Index(
+            'ix_share_contributions_contributor',
+            'contributor_user_key',
+            postgresql_where=text('contributor_user_key IS NOT NULL'),
+        ),
     )
 
     share_key: Mapped[int] = mapped_column(
@@ -370,6 +396,7 @@ class PersonLink(Base):
 
     __tablename__ = 'person_links'
     __table_args__ = (
+        UniqueConstraint('link_id', name='uq_person_links_link_id'),
         check('state', in_list('state', PERSON_LINK_STATES)),
         Index('ix_person_links_person', 'project_id', 'person_entity_key'),
         Index('ix_person_links_other', 'other_project_id', 'other_person_entity_id'),
@@ -377,6 +404,7 @@ class PersonLink(Base):
     )
 
     link_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    link_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
     project_id: Mapped[uuid.UUID] = project_column()
     person_entity_key: Mapped[int] = _entity()
     other_project_id: Mapped[uuid.UUID]

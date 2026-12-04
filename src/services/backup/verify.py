@@ -62,11 +62,12 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.clients.photo_path_errors import PhotoPathError
     from src.clients.restic import ResticClient
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
@@ -82,9 +83,12 @@ JOB_KIND: Final = 'backup_verify'
 JOB_LABEL: Final = 'Check'
 _REASON: Final = 'backup targets and runs: deployment-wide tables, read whole'
 CHECK_TIMEOUT_S: Final = 6 * 3600.0
+UNLOCK_TIMEOUT_S: Final = 300.0
 FILES_TIMEOUT_S: Final = 3600.0
 SCRATCH_DB_PREFIX: Final = 'openprocessor_verify_'
 BUCKET_PAGE: Final = 500
+type Presence = Callable[[int, Sequence[str]], Awaitable[Sequence[bool | PhotoPathError]]]
+"""Whether each original key of one project is in the store, in input order."""
 HASH_CHUNK: Final = 1 << 20
 _PLAIN_PATH: Final = re.compile(r'[A-Za-z0-9_./-]+')
 """A path restic reads as a pattern literally: none of its glob characters."""
@@ -122,8 +126,11 @@ def check_repository(
 
     Raises:
         ResticError: the repository could not be opened (missing, locked, wrong password, timed out).
+
+    Locks a killed worker left are removed first (:meth:`ResticClient.unlock`: stale ones only).
     """
     subset = f'{group[0]}/{group[1]}'
+    client.unlock(timeout_s=UNLOCK_TIMEOUT_S)
     try:
         client.check(timeout_s=CHECK_TIMEOUT_S, read_data_subset=group)
     except RepositoryDamagedError:
@@ -335,10 +342,15 @@ def _sample_and_hash(
     return hash_sample(destination, store_dir, sample, unreadable)
 
 
-async def originals_presence(server: dump_restore.Server, database: str) -> SampleResult:
+async def originals_presence(
+    server: dump_restore.Server, database: str, present: Presence | None = None
+) -> SampleResult:
     """Ask the store whether every original ``database`` names is there (local folder or bucket alike): a bucket
-    store's verify, and the restore's look for the originals it must put back."""
-    client = get_photo_path_client()
+    store's verify, and the restore's look for the originals it must put back.
+
+    ``present`` answers for the keys of one project; the default asks the front (``originals_present``). The
+    restore passes the store itself: its offline form has stopped the front."""
+    ask = present or get_photo_path_client().originals_present
     stack = contextlib.ExitStack()
     conn = await asyncio.to_thread(
         stack.enter_context, dump_restore.open_database(server, database)
@@ -355,7 +367,7 @@ async def originals_presence(server: dump_restore.Server, database: str) -> Samp
                 if found:
                     by_project.setdefault(int(found.group(1)), []).append(key)
             for project_key, group in by_project.items():
-                answers = await client.originals_present(project_key, group)
+                answers = await ask(project_key, group)
                 for key, answer in zip(group, answers, strict=True):
                     sampled += 1
                     if answer is True:

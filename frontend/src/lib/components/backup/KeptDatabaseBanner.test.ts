@@ -48,6 +48,43 @@ describe('KeptDatabaseBanner', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('says in the undo question what undoing loses, in the served words', () => {
+    open();
+    byId('kept-undo').click();
+    flushSync();
+    const lost = document.querySelector('[data-testid="kept-lost"]')!;
+    expect(lost.textContent).toContain('Lost by undoing');
+    expect(lost.textContent).toContain(kept.lost_by_undo!);
+  });
+
+  it('shows no loss row when the server did not serve one, and none in the free question', () => {
+    mountUi(KeptDatabaseBanner, {
+      kept: testKeptDatabase({ lost_by_undo: null }),
+      onundo: vi.fn(),
+      ondiscard: vi.fn(),
+    });
+    byId('kept-undo').click();
+    flushSync();
+    expect(document.querySelector('[data-testid="kept-lost"]')).toBeNull();
+  });
+
+  it('does not show the loss of an undo in the question about freeing the space', () => {
+    open();
+    byId('kept-discard').click();
+    flushSync();
+    expect(document.querySelector('[data-testid="kept-lost"]')).toBeNull();
+  });
+
+  it('stacks the text above full-width buttons on a narrow screen', () => {
+    open();
+    const banner = document.querySelector('[data-testid="kept-database"]')!;
+    expect(banner.className).toContain('flex-col');
+    expect(banner.className).toContain('lg:flex-row');
+    for (const id of ['kept-undo', 'kept-discard']) {
+      expect(byId(id).className).toContain('w-full');
+    }
+  });
+
   it('asks once before freeing the space, with the served sentence and the size', async () => {
     const props = open();
     byId('kept-discard').click();

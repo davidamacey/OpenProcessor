@@ -29,13 +29,17 @@ if TYPE_CHECKING:
     from scripts.bench.backup_eval_rows.stack import TargetSpec
 
 FLIP_OFFSET = 100  # inside the first pack's encrypted payload
+# restic writes a pack read-only: the byte is flipped in a copy that takes the pack's place with the pack's mode
 FLIP_SCRIPT = (
-    'import glob, os, sys\n'
+    'import glob, os, shutil, sys\n'
     'packs = sorted(glob.glob(os.path.join(sys.argv[1], "data", "*", "*")))\n'
     'if not packs: raise SystemExit("no pack file under " + sys.argv[1])\n'
-    'with open(packs[0], "r+b") as f:\n'
+    'pack = packs[0]; copy = pack + ".flip"; mode = os.stat(pack).st_mode & 0o777\n'
+    'shutil.copyfile(pack, copy); os.chmod(copy, 0o600)\n'
+    'with open(copy, "r+b") as f:\n'
     '    f.seek(int(sys.argv[2])); byte = f.read(1); f.seek(int(sys.argv[2])); f.write(bytes([byte[0] ^ 255]))\n'
-    'print(packs[0])\n'
+    'os.chmod(copy, mode); os.replace(copy, pack)\n'
+    'print(pack)\n'
 )
 ERASE_EVERY = 5
 UPLOAD_PACE_SECONDS = 1.0
@@ -206,7 +210,12 @@ def upload_during_run(ctx: Ctx, ref: dict[str, Any]) -> tuple[set[str], set[str]
             uploaded.add(sha)
             if seed % ERASE_EVERY == 0:
                 ctx.papi.post(wire.TRASH, {'selection': {'image_ids': [image_id]}})
-                ctx.papi.post(wire.TRASH_EMPTY, {})
+                # the route needs the count the person saw: read it first (a dry run), then confirm it
+                dry = ctx.papi.post(wire.TRASH_EMPTY, {'dry_run': True})
+                count = (
+                    int(dry['n_photos']) + int(dry.get('n_videos', 0)) + int(dry.get('n_tracks', 0))
+                )
+                ctx.papi.post(wire.TRASH_EMPTY, {'confirm_count': count})
                 erased.add(sha)
         clock.sleep(UPLOAD_PACE_SECONDS)
     return uploaded, erased

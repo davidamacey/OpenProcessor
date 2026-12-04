@@ -82,6 +82,12 @@ def build() -> list[Any]:
         State('runs-partial-and-verified', with_runs(runs), card, open_runs),
         State('restore-points', served(n_points=3), '[data-testid=restore-point]'),
         State(
+            'restore-points-none',
+            served(n_points=0),
+            '[data-testid=restore-points] [data-testid=empty-state]',
+        ),
+        State('restore-points-many', served(n_points=60), '[data-testid=restore-point]'),
+        State(
             'restore-dialog',
             served(),
             '[data-testid=restore-point]',

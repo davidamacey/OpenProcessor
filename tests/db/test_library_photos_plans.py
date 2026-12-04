@@ -34,6 +34,7 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('ALBUMS_SQL', 'ix_entity_state_list', ('entity_state',)),
     ('PLACES_SQL', 'ix_photo_places_filter', ('photo_places',)),
     ('LEDGER_OPEN_SQL', 'ix_analysis_ledger_open', ('analysis_ledger',)),
+    ('VIDEO_FACES_WAITING_SQL', 'ix_analysis_ledger_open', ('analysis_ledger', 'photos')),
     ('BASE_SQL', 'pk_photo_state', ('photos', 'photo_capture', 'photo_state')),
     ('OBJECTS_SQL', 'ix_item_state_photo_rank', ('item_state',)),
     ('TEXT_READ_SQL', None, ('analysis_ledger',)),

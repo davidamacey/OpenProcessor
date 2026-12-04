@@ -27,7 +27,7 @@ from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.print_defaults import paper_size_of
 from src.domain.print_geometry import PrintCatalogue, PrintCatalogueError, Profile, load_catalogue
-from src.domain.print_layout import Template, load_templates
+from src.domain.print_layout import Template, book_fixed_pages, load_templates, min_book_photos
 from src.schemas.curation.library_prints import (
     PageSize,
     PrintCreate,
@@ -192,31 +192,55 @@ def _chosen(body: PrintCreate) -> Profile:
     return profile
 
 
-async def _any_eligible(
-    session: AsyncSession, project: uuid.UUID, keys: list[int], kind: PrintKind
-) -> bool:
-    """Whether any of ``keys`` may be printed in a document of ``kind`` now (the rule of that kind)."""
+async def _eligible_count(
+    session: AsyncSession, project: uuid.UUID, keys: list[int], kind: PrintKind, stop_at: int
+) -> int:
+    """How many of ``keys`` may be printed in a document of ``kind`` now (the rule of that kind); the
+    count stops growing once it reaches ``stop_at``, so the probe reads no more chunks than it needs."""
     e = await eligibility(session, project)
+    count = 0
     async with project_tx(session, project):
         for start in range(0, len(keys), picks.CHUNK):
             part = keys[start : start + picks.CHUNK]
             found = await reads.eligible_among(
                 session, project, part, picks.rule_of(e, kind), e.params
             )
-            if found:
-                return True
-    return False
+            count += len(found)
+            if count >= stop_at:
+                break
+    return count
+
+
+def _needs(kind: PrintKind, profile: Profile) -> int:
+    """The fewest photos a document of ``kind`` under ``profile`` can be laid out from."""
+    return min_book_photos(profile) if kind == 'book' else 1
+
+
+def _too_few(found: int, profile: Profile) -> RequestRejectedError:
+    """The refusal of a source that holds photos, but fewer than the book can be made of."""
+    return rejection(
+        422,
+        'print_too_few_photos',
+        print_words.too_few_photos(
+            found, book_fixed_pages(profile, 0) + found, profile.min_pages, profile.page_step
+        ),
+    )
 
 
 async def _source_entity(
-    session: AsyncSession, project: uuid.UUID, source: PrintSource, kind: PrintKind
+    session: AsyncSession,
+    project: uuid.UUID,
+    source: PrintSource,
+    kind: PrintKind,
+    profile: Profile,
 ) -> int | None:
     """The memory or album a document is made from (``None`` for a range, a selection and Favourites),
-    after the source is found to hold a photo this kind may print.
+    after the source is found to hold a photo this kind may print, and as many as the profile needs.
 
     Raises:
         RequestRejectedError: 404 for a memory or album the library does not hold, 422 when the source holds
-            no photo that may be printed, or more than the choice reads.
+            no photo that may be printed (``print_source_empty``), too few for the profile
+            (``print_too_few_photos``) or more than the choice reads.
     """
     if source.memory_id is not None:
         try:
@@ -231,8 +255,11 @@ async def _source_entity(
             counted = await reads.eligible_counts(
                 session, project, [row.entity_key], e.member_where, e.params
             )
-        if not counted.get(row.entity_key):
+        found = counted.get(row.entity_key, 0)
+        if not found:
             raise rejection(422, 'print_source_empty', print_words.SOURCE_EMPTY)
+        if found < _needs(kind, profile):
+            raise _too_few(found, profile)
         return row.entity_key
     entity: int | None = None
     try:
@@ -242,8 +269,12 @@ async def _source_entity(
             keys, _own_order = await picks.source_keys(session, project, source)
     except picks.PrintSourceTooLargeError as exc:
         raise rejection(422, 'print_source_too_large', exc.sentence) from exc
-    if not await _any_eligible(session, project, keys, kind):
+    needed = _needs(kind, profile)
+    found = await _eligible_count(session, project, keys, kind, needed)
+    if not found:
         raise rejection(422, 'print_source_empty', print_words.SOURCE_EMPTY)
+    if found < needed:
+        raise _too_few(found, profile)
     return entity
 
 
@@ -252,10 +283,11 @@ async def create(session: AsyncSession, project: uuid.UUID, body: PrintCreate) -
 
     Raises:
         RequestRejectedError: 404 for a memory or album the library does not hold; 422 ``print_choice_unknown``,
-            ``print_kind_not_in_profile``, ``print_source_empty`` or ``print_source_too_large``.
+            ``print_kind_not_in_profile``, ``print_source_empty``, ``print_too_few_photos`` or
+            ``print_source_too_large``.
     """
-    _chosen(body)
-    entity = await _source_entity(session, project, body.source, body.kind)
+    profile = _chosen(body)
+    entity = await _source_entity(session, project, body.source, body.kind, profile)
     print_id = uuid.uuid4()
 
     async def insert(rows: AsyncSession, job: JobRow) -> None:

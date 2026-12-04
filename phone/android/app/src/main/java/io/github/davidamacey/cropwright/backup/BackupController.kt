@@ -1,0 +1,321 @@
+package io.github.davidamacey.cropwright.backup
+
+import io.github.davidamacey.cropwright.core.AssetDescription
+import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.DeviceInfo
+import io.github.davidamacey.cropwright.core.DevicePlatform
+import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.core.ResourceKind
+import io.github.davidamacey.cropwright.core.UploadPlan
+import io.github.davidamacey.cropwright.support.DeviceFacts
+import io.github.davidamacey.cropwright.support.DeviceSettingsValues
+import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Why a run did not start: it fails closed rather than back up something other than the original. */
+enum class Blocked {
+  /** No access to the photo library. */
+  NoAccess,
+
+  /** Without the place-tag permission the system redacts the files, so they would not be the original. */
+  NoPlaceTags,
+}
+
+enum class Stage { Scanning, Reading, Checking, Uploading, Finishing }
+
+/** Where a run is, for the notification of "Back up now" and the Backup screen. */
+data class RunProgress(
+  val stage: Stage,
+  val done: Int,
+  val total: Int,
+)
+
+/** What a run did. Statuses and sentences about the library come from the core; this is only this run's tally. */
+data class RunReport(
+  val blocked: Blocked? = null,
+  val scanned: Long = 0,
+  val hashed: Int = 0,
+  val uploaded: Int = 0,
+  /** Bytes of the originals this run uploaded (what a second run with nothing new must leave at zero). */
+  val uploadedBytes: Long = 0,
+  val failed: Int = 0,
+  /** Assets the core marked as deleted from the phone in this run. */
+  val deleted: ULong = 0UL,
+  /** Photos whose favourite flag and folder the server took (or already held). */
+  val described: Int = 0,
+  /** The network or the person's switches did not allow uploads, or the connection was lost during the run. */
+  val offline: Boolean = false,
+  val lastError: String? = null,
+)
+
+/**
+ * One backup run: list the library, have the core read what is new, ask the library what it already holds, upload
+ * the rest, verify, send what the phone knows of each photo, report the device. The core decides every step (what
+ * to hash, what is absent, what is due, the back-off after a failure); this class only moves the bytes the core asks
+ * for. A run stops cleanly when the coroutine is cancelled (the system stopped the work): the core's cancel token
+ * ends the call in flight, the upload stays queued and the next run continues it from the server's offset.
+ */
+class BackupController(
+  private val core: BackupInterface,
+  private val scanner: MediaScanner,
+  private val reader: ResourceReader,
+  private val access: () -> BackupAccess,
+  private val folders: suspend () -> FolderScope,
+  private val network: suspend () -> UploadNetwork,
+  private val probe: NetworkProbe,
+  private val newCancel: () -> CancelToken,
+  private val clock: () -> Long,
+  private val io: CoroutineDispatcher,
+  private val device: DeviceFacts,
+  private val settings: suspend () -> DeviceSettingsValues,
+) {
+  suspend fun run(onProgress: (RunProgress) -> Unit = {}): RunReport =
+    coroutineScope {
+      val token = newCancel()
+      val stop = launch { onCancel { token.cancel() } }
+      try {
+        Run(token, onProgress).execute()
+      } finally {
+        stop.cancel()
+      }
+    }
+
+  private suspend fun onCancel(action: () -> Unit) {
+    try {
+      awaitCancellation()
+    } finally {
+      action()
+    }
+  }
+
+  private inner class Run(
+    private val token: CancelToken,
+    private val onProgress: (RunProgress) -> Unit,
+  ) {
+    private var report = RunReport()
+    private val describe = LinkedHashMap<String, MediaItem>()
+
+    suspend fun execute(): RunReport {
+      val state = access()
+      if (!state.canBackUp) {
+        return RunReport(blocked = if (state.media == MediaAccess.Denied) Blocked.NoAccess else Blocked.NoPlaceTags)
+      }
+      try {
+        scan(state)
+        readNew()
+        if (!uploadsAllowed()) return report.copy(offline = true)
+        onProgress(RunProgress(Stage.Checking, 0, 0))
+        core.check(token)
+        upload()
+        if (!report.offline) finish()
+      } catch (error: PhoneException) {
+        failure(error)
+        report = report.copy(offline = error is PhoneException.Offline)
+      }
+      return report
+    }
+
+    private suspend fun uploadsAllowed(): Boolean = network().allows(probe.current())
+
+    private suspend fun scan(state: BackupAccess) {
+      onProgress(RunProgress(Stage.Scanning, 0, 0))
+      val scanned = scanner.scan(folders())
+      scanned.items.forEach { describe[AssetRef.of(it)] = it }
+      report = report.copy(scanned = scanned.listed)
+      // Deletions are only knowable from the whole library, and only with access to all of it.
+      if (state.media == MediaAccess.Full) report = report.copy(deleted = scanner.markDeleted(clock() * MILLIS))
+    }
+
+    private suspend fun readNew() {
+      while (true) {
+        currentCoroutineContext().ensureActive()
+        val batch = withContext(io) { core.toExport(clock(), READ_BATCH.toUInt()) }
+        if (batch.isEmpty()) return
+        val items = reader.resolve(batch.map { it.localRef }.toSet())
+        for ((index, resource) in batch.withIndex()) {
+          onProgress(RunProgress(Stage.Reading, index, batch.size))
+          val item = items[resource.localRef]
+          if (item == null || toKind(item.kind) != resource.kind) {
+            exportFailed(resource.localRef, resource.kind, ExportProblem.Gone, "the original is no longer on the phone")
+            continue
+          }
+          read(item, resource.kind)
+        }
+      }
+    }
+
+    private suspend fun read(
+      item: MediaItem,
+      kind: ResourceKind,
+    ) {
+      val ref = AssetRef.of(item)
+      try {
+        val file = reader.export(item)
+        core.hash(ref, kind, file.path)
+        report = report.copy(hashed = report.hashed + 1)
+      } catch (error: ExportFailed) {
+        exportFailed(ref, kind, error.problem, error.message.orEmpty())
+      } catch (error: PhoneException) {
+        failure(error)
+        exportFailed(ref, kind, ExportProblem.Changed, detail(error))
+      } finally {
+        reader.discard(item)
+      }
+    }
+
+    /** The core keeps the failure, its back-off and its code; `to_export` skips the resource until it is due. */
+    private suspend fun exportFailed(
+      ref: String,
+      kind: ResourceKind,
+      problem: ExportProblem,
+      message: String,
+    ) {
+      withContext(io) { core.exportFailed(ref, kind, clock(), problem.code, null) }
+      fail(message)
+    }
+
+    private suspend fun upload() {
+      while (uploadsAllowed()) {
+        currentCoroutineContext().ensureActive()
+        val due = withContext(io) { core.dueUploads(clock(), UPLOAD_BATCH.toUInt()) }
+        if (due.isEmpty()) return
+        val items = reader.resolve(due.map { it.localRef }.toSet())
+        for ((index, plan) in due.withIndex()) {
+          onProgress(RunProgress(Stage.Uploading, index, due.size))
+          send(plan, items[plan.localRef])
+          if (report.offline) return
+        }
+      }
+      report = report.copy(offline = true)
+    }
+
+    /** Sends one upload. Every way out but a cancel leaves the core with a recorded attempt and a back-off. */
+    private suspend fun send(
+      plan: UploadPlan,
+      item: MediaItem?,
+    ) {
+      if (item == null || toKind(item.kind) != plan.kind) {
+        uploadFailed(plan, "the original is no longer on the phone")
+        return
+      }
+      val file =
+        try {
+          reader.export(item)
+        } catch (error: ExportFailed) {
+          uploadFailed(plan, error.message.orEmpty())
+          return
+        }
+      try {
+        core.tusUpload(plan.localRef, plan.kind, file.path, clock(), token)
+        report = report.copy(uploaded = report.uploaded + 1, uploadedBytes = report.uploadedBytes + plan.size.toLong())
+        describe[plan.localRef] = item
+        reader.discard(item)
+      } catch (error: PhoneException.Offline) {
+        // The copy and its upload address stay: the next run continues from the server's offset.
+        report = report.copy(offline = true)
+        failure(error)
+      } catch (error: PhoneException) {
+        failure(error)
+        reader.discard(item)
+      }
+    }
+
+    private suspend fun uploadFailed(
+      plan: UploadPlan,
+      message: String,
+    ) {
+      withContext(io) { core.uploadFailed(plan.localRef, plan.kind, clock(), message) }
+      fail(message)
+    }
+
+    /** After the uploads: prove the copies, tell the server what the phone knows of each photo, report the device. */
+    private suspend fun finish() {
+      onProgress(RunProgress(Stage.Finishing, 0, 0))
+      core.verify(token)
+      for (batch in describe.values.chunked(DESCRIBE_BATCH)) {
+        currentCoroutineContext().ensureActive()
+        val summary = core.describe(batch.map { description(it) }, token)
+        val sent = (summary.written + summary.unchanged + summary.keptPersonChange).toInt()
+        report = report.copy(described = report.described + sent)
+        // The server's own sentence for a photo it refused is the last error shown.
+        summary.refusals.firstOrNull()?.let { fail(it) }
+      }
+      core.reportDevice(deviceInfo(), token)
+    }
+
+    private suspend fun deviceInfo() =
+      DeviceInfo(
+        name = device.name,
+        platform = DevicePlatform.ANDROID,
+        osVersion = device.osVersion,
+        appVersion = device.appVersion,
+        lastBackupAt = Instant.ofEpochSecond(clock()).toString(),
+        lastError = report.lastError?.take(MAX_ERROR),
+        settings = settings().reported(),
+      )
+
+    private suspend fun failure(error: PhoneException) {
+      if (error is PhoneException.Cancelled) {
+        // The system stopped the work: leave through the coroutine's own cancellation.
+        currentCoroutineContext().ensureActive()
+      }
+      fail(detail(error))
+    }
+
+    private fun fail(sentence: String) {
+      report = report.copy(failed = report.failed + 1, lastError = sentence)
+    }
+  }
+
+  private fun toKind(kind: MediaKind) = if (kind == MediaKind.Image) ResourceKind.PHOTO else ResourceKind.VIDEO
+
+  /**
+   * What the phone knows of a photo that is on the server and the file does not say: its favourite flag and its folder
+   * as an album. The capture time and the place stay in the uploaded file, which the server reads: DATE_TAKEN guesses
+   * the time zone when the file has no offset and would override the file's own time.
+   */
+  private fun description(item: MediaItem) =
+    AssetDescription(
+      localRef = AssetRef.of(item),
+      takenLocal = null,
+      offsetMinutes = null,
+      takenUtc = null,
+      latitude = null,
+      longitude = null,
+      altitudeM = null,
+      favourite = item.favourite,
+      albums =
+        listOfNotNull(
+          item.relativePath
+            .trim('/')
+            .substringAfterLast('/')
+            .ifEmpty { null },
+        ),
+      caption = null,
+    )
+
+  private fun detail(error: PhoneException): String =
+    when (error) {
+      is PhoneException.Offline -> error.detail
+      is PhoneException.Refused -> error.detail
+      is PhoneException.Failed -> error.detail
+      is PhoneException.Server -> "the server failed (${error.status})"
+      is PhoneException.Cancelled -> "cancelled"
+      is PhoneException.Gone -> "the photo is not in this phone's library"
+    }
+
+  private companion object {
+    const val READ_BATCH = 200
+    const val UPLOAD_BATCH = 50
+    const val DESCRIBE_BATCH = 500
+    const val MAX_ERROR = 500
+    const val MILLIS = 1000L
+  }
+}

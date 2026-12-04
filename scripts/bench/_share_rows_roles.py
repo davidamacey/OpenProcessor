@@ -331,10 +331,10 @@ def comments(run: Run) -> RowResult:
     for text in CRAFTED:
         a = viewer.send('POST', path, json={'body': text})
         stored = a.pick('body') if a.status in (200, 201) else None
-        problems = judge.comment_problems(text, stored, a.status)
+        problems = judge.comment_problems(text, stored, a.status, a.code)
         if problems:
             bad.append((text[:30], problems[0]))
-    res.add('crafted_inputs', f'{w.CRAFTED_COMMENTS} crafted inputs stored as plain text, over {w.COMMENT_MAX_CHARACTERS} characters refused', bad[:5], not bad)  # fmt: skip
+    res.add('crafted_inputs', f'{w.CRAFTED_COMMENTS} crafted inputs stored as plain text; over {w.COMMENT_MAX_CHARACTERS} characters and direction controls refused', bad[:5], not bad)  # fmt: skip
     res.detail['browser'] = (
         'no script runs: frontend/e2e/stubbed/test_share_comments_escape.py (F15b)'
     )

@@ -247,7 +247,12 @@ JOB_TERMINAL = ('completed', 'completed_with_errors', 'failed', 'cancelled', 'in
 
 
 def wait_job(
-    api_client: Any, job_id: str, *, timeout: float = 120.0, prefix: str = ''
+    api_client: Any,
+    job_id: str,
+    *,
+    timeout: float = 120.0,
+    prefix: str = '',
+    through_maintenance: bool = False,
 ) -> dict[str, Any]:
     """Poll ``GET /jobs/{job_id}`` until the job is terminal; return its last view.
 
@@ -255,10 +260,16 @@ def wait_job(
 
     A job route answers 202 with a queued job; the worker finishes it afterwards. Returns the last
     view even when the deadline passes, so the caller's assertion shows what it saw.
+
+    A restore holds the install ``offline`` while it swaps databases, and the front answers every route but a few
+    with the documented ``503`` (error ``maintenance``). ``through_maintenance`` keeps asking through that answer;
+    the job is read again when the swap is done (the restore writes its own row into the database it brings in).
     """
 
     def fetch() -> dict[str, Any]:
         resp = api_client.get(f'{prefix}/jobs/{job_id}')
+        if through_maintenance and resp.status_code == 503 and 'maintenance' in resp.text:
+            return {'status': 'in_maintenance'}
         assert resp.status_code == 200, resp.text
         return resp.json()
 

@@ -373,6 +373,17 @@ class ResticClient:
             raise ResticFailedError('restic init did not report the new repository')
         return str(ids[0])
 
+    def unlock(self, *, timeout_s: float) -> None:
+        """Remove the repository's stale locks, and only those.
+
+        A worker killed in the middle of a restic call leaves its lock in the repository, and the next job that
+        takes an exclusive one (``forget --prune``) or meets one fails with exit 11 (:class:`RepositoryLockedError`).
+        ``restic unlock`` "removes stale locks that have been created by other restic processes"; a lock a live
+        process holds is kept unless ``--remove-all`` is given, which this client never does
+        (https://restic.readthedocs.io/en/stable/manual_rest.html, the ``unlock`` command). Its output is text.
+        """
+        self._ok('unlock', ['unlock'], timeout_s, stdout='discard')
+
     # ---- backup ---------------------------------------------------------------------------------------------
 
     def backup_paths(

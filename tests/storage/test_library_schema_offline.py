@@ -16,6 +16,8 @@ from pathlib import Path
 import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import _memories8_plan as chapter8
+import _motion_plan as motion
+import _place_parents_plan as place_parents
 import _video_plan as chapter14
 import pytest
 from _storage_render import create_table_columns, create_tables, statements
@@ -90,17 +92,31 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *chapter8.ADDED_COLUMNS.get(table, ()),
             *chapter9.ADDED_COLUMNS.get(table, ()),  # revision 0031 appends to some of these tables
             *chapter14.ADDED_COLUMNS.get(table, ()),  # and 0037 to several
+            *motion.ADDED_COLUMNS.get(table, ()),  # and 0041 to the prepared copies
+            *place_parents.ADDED_COLUMNS.get(table, ()),  # and 0043 to geo_places
         )
-        expected = [
-            c for c in (*columns, *later) if c not in chapter14.DROPPED_COLUMNS_0037B.get(table, ())
-        ]  # 0037b drops a video's own id and trash
-        assert [c.name for c in Base.metadata.tables[table].columns] == expected, table
+        dropped = (
+            *chapter14.DROPPED_COLUMNS_0037B.get(
+                table, ()
+            ),  # 0037b drops a video's own id and trash
+            *motion.DROPPED_COLUMNS.get(table, ()),  # 0041 re-keys the prepared copies
+        )
+        expected = [c for c in (*columns, *later) if c not in dropped]
+        modelled = [c.name for c in Base.metadata.tables[table].columns]
+        if table in chapter14.MODEL_COLUMN_ORDER_FREE:  # the fact columns come from a mixin
+            modelled, expected = sorted(modelled), sorted(expected)
+        assert modelled == expected, table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [
             c.name
             for c in Base.metadata.tables[table].columns
             if c.name
-            not in (*chapter9.ADDED_COLUMNS.get(table, ()), *chapter14.ADDED_COLUMNS.get(table, ()))
+            not in (
+                *chapter9.ADDED_COLUMNS.get(table, ()),
+                *chapter14.ADDED_COLUMNS.get(table, ()),
+                *motion.ADDED_COLUMNS.get(table, ()),
+                *place_parents.ADDED_COLUMNS.get(table, ()),
+            )
         ]
         assert names[-len(added) :] == list(added), table
 
@@ -254,7 +270,8 @@ def test_every_planned_index_is_created_and_modelled() -> None:
     planned = plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
     assert created == planned
     modelled = {i.name for t in Base.metadata.tables.values() for i in t.indexes}
-    assert planned <= modelled
+    # 0041 re-keys the prepared copies by photo: the 0019 index on the old key is gone from the models
+    assert planned - motion.REPLACED_BY_REKEY['plain_indexes'] <= modelled
     assert not plan.DROPPED_INDEXES & modelled
 
 

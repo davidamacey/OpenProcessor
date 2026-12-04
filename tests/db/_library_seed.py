@@ -177,11 +177,11 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
         (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS, project),
     )
     conn.execute(
-        'INSERT INTO video_playables (project_id, video_key, mode, state, bytes, last_played_at) '
-        "SELECT project_id, video_key, CASE WHEN rn %% 2 = 0 THEN 'remux' ELSE 'transcode' END, "
+        'INSERT INTO video_playables (project_id, photo_key, mode, state, bytes, last_played_at) '
+        "SELECT project_id, photo_key, CASE WHEN rn %% 2 = 0 THEN 'remux' ELSE 'transcode' END, "
         "CASE WHEN rn <= %s THEN 'ready' ELSE 'preparing' END, 1000000, "
         "now() - (rn %% 30) * interval '1 day' - (rn %% 1440) * interval '1 minute' "
-        'FROM (SELECT project_id, video_key, row_number() OVER (ORDER BY video_key) AS rn '
+        'FROM (SELECT project_id, photo_key, video_key, row_number() OVER (ORDER BY video_key) AS rn '
         'FROM library_videos WHERE project_id = %s) v WHERE rn <= %s ORDER BY video_key',
         (PLAYABLE_READY, project, PLAYABLES),
     )

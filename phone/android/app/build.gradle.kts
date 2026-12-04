@@ -105,6 +105,8 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.androidx.datastore.preferences)
+  // CoroutineWorker is in the main artifact since 2.9.0 (work-runtime-ktx is empty); needs minSdk 24, compileSdk 33.
+  implementation(libs.androidx.work.runtime)
   implementation(libs.androidx.browser)
   implementation(libs.androidx.camera.camera2)
   implementation(libs.androidx.camera.view)

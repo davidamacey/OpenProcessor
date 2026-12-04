@@ -166,6 +166,7 @@ ACCOUNT_KIND = {
 }  # fmt: skip
 OPEN_LIMIT = 30
 COMMENT_LIMIT = 2000
+BIDI_CONTROLS = frozenset(chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
 CREATED = {  # what a creating route answers (the fields the kit reads back)
     '/share/grants': {'grant_id': 'grant-new'}, '/shares/links': {'link_id': 'link-new', 'url': 'https://x/s/#newkey'},
     '/partners': {'partner_id': 'partner-new'}, '/account/groups': {'group_id': 'group-new'}, '/share': {'share_id': 'share-new'},
@@ -311,6 +312,8 @@ class FakeShareFront(FakeFront):
             text = json.loads(request.content)['body']
             if len(text) > COMMENT_LIMIT:
                 return self.json({'detail': {'error': 'comment_too_long'}}, 422)
+            if any(char in BIDI_CONTROLS for char in text):
+                return self.json({'detail': {'error': 'share_comment_refused'}}, 422)
             return self.json(
                 {'body': html.escape(text) if 'escape_comments' in self.defects else text}, 201
             )

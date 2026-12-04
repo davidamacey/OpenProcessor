@@ -1,0 +1,4 @@
+# Lane c11-uxfix (chapter 11): a restore point serves what restoring it loses (lost_by_restoring) in place of changes_since; its tests are renamed for what they assert.
+tests/backup/test_restore_points.py::test_changes_since_is_worded_about_and_says_more_or_fewer	python: tests/backup/test_restore_points.py::test_what_going_back_loses_counts_only_the_growth_and_names_it_lost_work
+tests/backup/test_restore_points.py::test_changes_since_compares_the_manifest_with_the_catalog_estimate_now	python: tests/backup/test_restore_points.py::test_a_restore_point_says_what_restoring_it_loses_from_the_growth_since_its_manifest
+tests/backup/test_restore_points.py::test_changes_since_is_null_when_the_catalog_has_no_estimate_yet	python: tests/backup/test_restore_points.py::test_what_restoring_loses_is_null_when_the_catalog_has_no_estimate_yet

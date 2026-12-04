@@ -17,7 +17,7 @@ from sqlalchemy import ARRAY, BigInteger, Integer, Text, bindparam, text
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models.gallery import EntityEdge
 from src.db.repos.upserts import upsert_distinct
-from src.db.repos.video_face_tracks import PEOPLE_VISIBLE
+from src.db.repos.video_face_tracks import PEOPLE_VISIBLE, UNHELD_FACES
 from src.domain.wire_ids import to_wire
 
 
@@ -163,7 +163,9 @@ WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:fac
 ).bindparams(bindparam('faces', type_=_KEYS), bindparam('names', type_=ARRAY(Text())))
 # The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done'), less a video
 # whose tracks do not exist yet: the tracks job owns its row (pk_photos, then the primary key of
-# video_face_tracks) and places the exemplars before it says ``done``.
+# video_face_tracks) and places the exemplars before it says ``done``. A video's row exists only from the end
+# of its analysis, so the open rows are stills and the few videos between that end and their tracks job:
+# the unanalysed backlog is never read here.
 _PENDING = text(
     "SELECT l.photo_key FROM analysis_ledger l WHERE l.project_id = :p AND l.kind = 'face_grouping' "
     "AND l.state <> 'done' AND l.state = 'pending' AND l.photo_key > :after "
@@ -186,9 +188,8 @@ _LAST_FULL_RUN = text(
 # Faces newer than a mark that no person holds, counted to :cap (the faces primary key from the mark
 # on, the project's rows by filter; the face_state primary key per candidate).
 _UNHELD_SINCE = text(
-    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.face_key > :mark AND f.project_id = :p '  # nosec B608  constant fragment
-    f'AND ({PEOPLE_VISIBLE}) AND NOT EXISTS (SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key '
-    'AND fs.person_state = ANY(:states)) ORDER BY f.face_key LIMIT :cap) AS bounded'
+    f'SELECT count(*) FROM (SELECT 1 FROM {UNHELD_FACES} AND f.face_key > :mark '  # nosec B608  constant fragment
+    'ORDER BY f.face_key LIMIT :cap) AS bounded'
 ).bindparams(bindparam('states', type_=ARRAY(Text())))
 # A person's faces and their photos (ix_face_state_person_entity_key; faces by primary key).
 _PERSON_FACES = text(

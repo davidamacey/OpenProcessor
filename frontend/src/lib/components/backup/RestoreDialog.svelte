@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
-   * Restores a copy: the point's served summary, how long it takes and what would be lost since
-   * it, and a field that must equal the served confirmation phrase before the button works. The
-   * button is off until the field equals the phrase, so a person is not sent to a refusal; the
-   * server compares the text again and its refusal is shown as served. On start the maintenance
-   * store takes over the whole app.
+   * Restores a copy: the point's served summary, then labelled rows (size, how long it takes, what
+   * restoring loses, what the person can do meanwhile; every sentence served), and a field that
+   * must equal the served confirmation phrase before the button works. The button is off until
+   * the field equals the phrase, so a person is not sent to a refusal; the server compares the
+   * text again and its refusal is shown as served. On start the maintenance store takes over the
+   * whole app.
    */
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -60,19 +61,33 @@
 >
   <h2 class="mb-1 text-title font-semibold text-fg-1">Restore {point.label}</h2>
   <p class="mb-3 text-body text-fg-2" data-testid="restore-summary">{point.summary}</p>
-  <ul class="mb-3 flex flex-col gap-1 text-body text-fg-1">
-    <li>
-      Size of the copy: <span class="tabular-nums">{formatBytes(point.size_bytes)}</span>
-    </li>
+  <dl class="mb-3 flex flex-col gap-2 text-body">
+    <div class="flex flex-col gap-0.5 sm:flex-row sm:gap-3" data-testid="restore-size">
+      <dt class="text-meta text-fg-2 sm:w-40 sm:shrink-0">Size of the copy</dt>
+      <dd class="text-fg-1 tabular-nums">{formatBytes(point.size_bytes)}</dd>
+    </div>
     {#if point.estimate_minutes != null}
-      <li data-testid="restore-estimate">
-        About {plural(point.estimate_minutes, 'minute')}
-      </li>
+      <div
+        class="flex flex-col gap-0.5 sm:flex-row sm:gap-3"
+        data-testid="restore-estimate"
+      >
+        <dt class="text-meta text-fg-2 sm:w-40 sm:shrink-0">How long it takes</dt>
+        <dd class="text-fg-1">About {plural(point.estimate_minutes, 'minute')}</dd>
+      </div>
     {/if}
-    {#if point.changes_since}
-      <li data-testid="restore-changes">{point.changes_since}</li>
+    {#if point.lost_by_restoring}
+      <div class="flex flex-col gap-0.5 sm:flex-row sm:gap-3" data-testid="restore-lost">
+        <dt class="text-meta text-fg-2 sm:w-40 sm:shrink-0">Lost by restoring</dt>
+        <dd class="font-semibold text-fg-1">{point.lost_by_restoring}</dd>
+      </div>
     {/if}
-  </ul>
+    {#if point.while_running}
+      <div class="flex flex-col gap-0.5 sm:flex-row sm:gap-3" data-testid="restore-while">
+        <dt class="text-meta text-fg-2 sm:w-40 sm:shrink-0">While it runs</dt>
+        <dd class="text-fg-1">{point.while_running}</dd>
+      </div>
+    {/if}
+  </dl>
   <form
     onsubmit={(e) => {
       e.preventDefault();

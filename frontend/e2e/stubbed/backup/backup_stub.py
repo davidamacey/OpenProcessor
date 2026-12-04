@@ -9,6 +9,7 @@ was written. A state of a target carries its own served sentence; the page may n
 
 from __future__ import annotations
 
+import datetime as dt
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +46,17 @@ STATES = {
     'wrong_password': 'The password this place was made with does not match the one on file.',
     'not_verified': 'No copy has been checked for 14 days. Check one now.',
 }
+# The served colour of each state, as the server's own table gives it.
+TONES = {
+    'ok': 'ok',
+    'never_run': 'neutral',
+    'overdue': 'warn',
+    'failing': 'bad',
+    'target_missing': 'bad',
+    'target_full': 'bad',
+    'wrong_password': 'bad',
+    'not_verified': 'warn',
+}
 OFFLINE_WORDS = {
     'label': 'Putting your library back',
     'message': 'Please wait. This page comes back by itself when the copy is in place.',
@@ -66,29 +78,52 @@ def job_ref(job_id: str, label: str) -> dict[str, Any]:
 
 
 def make_target(state: str = 'ok', **over: Any) -> dict[str, Any]:
-    never = state == 'never_run'
     fields: dict[str, Any] = {
         'target_id': TARGET_ID,
         'name': 'local',
         'state': state,
         'state_message': STATES[state],
+        'tone': TONES[state],
     }
-    if never:
+    if state == 'never_run':
         fields.update(last_run=None, last_success_at=None, last_verified_at=None, bytes_total=None)
+    elif state == 'not_verified':
+        fields.update(last_verified_at=None)
+    else:
+        # The last check is of an earlier copy than the newest one, as "checked 2 days ago" says.
+        fields.update(last_verified_at='2026-11-28T04:00:00Z')
     return backup_target(**{**fields, **over})
 
 
-def make_points(n: int) -> list[dict[str, Any]]:
-    return [
-        restore_point(
-            run_id=f'6c0e5a40-92d3-4b6f-8a1c-{i:012d}',
-            label=f'Day {n - i} of the copies',
-            confirm_phrase=f'Day {n - i} of the copies',
-            summary=f'{52_310 - i * 40:,} photos, 1,204 faces named, 3 trained models.',
-            verified=i % 2 == 0,
+NEWEST_POINT = dt.datetime(2026, 11, 30, 3, 9, tzinfo=dt.UTC)
+
+
+def _moment_words(moment: dt.datetime) -> str:
+    return f'{moment:%A} {moment.day} {moment:%B} {moment.year}, {moment:%H:%M}'
+
+
+def make_points(n: int, *, checked: bool = True) -> list[dict[str, Any]]:
+    """`n` restore points, one a day, newest first, each titled by the date of its copy like the
+    server's own label; every other one is checked unless `checked` is false (nothing checked)."""
+    points = []
+    for i in range(n):
+        taken = NEWEST_POINT - dt.timedelta(days=i)
+        label = _moment_words(taken)
+        verified = checked and i % 2 == 0
+        points.append(
+            restore_point(
+                run_id=f'6c0e5a40-92d3-4b6f-8a1c-{i:012d}',
+                taken_at=taken.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                label=label,
+                confirm_phrase=label,
+                summary=f'{52_310 - i * 40:,} photos, 1,204 faces named, 3 trained models.',
+                verified=verified,
+                verified_at=(taken + dt.timedelta(minutes=32)).strftime('%Y-%m-%dT%H:%M:%SZ')
+                if verified
+                else None,
+            )
         )
-        for i in range(n)
-    ]
+    return points
 
 
 @dataclass
@@ -111,8 +146,8 @@ class BackupData:
 def serve_backup(
     stub: Any,
     states: tuple[str, ...] = ('ok',),
-    n_points: int = 3,
-    n_runs: int = 3,
+    n_points: int | None = None,
+    n_runs: int | None = None,
     kept: bool = False,
     maintenance: dict[str, Any] | None = None,
 ) -> BackupData:
@@ -129,9 +164,16 @@ def serve_backup(
         )
         for i, state in enumerate(states)
     ]
+    # A place that never ran has no copies and no runs; one never checked has no checked copy.
+    first = states[0] if states else 'ok'
+    never = first == 'never_run'
+    if n_points is None:
+        n_points = 0 if never else 3
+    if n_runs is None:
+        n_runs = 0 if never else 3
     data = BackupData(
         targets,
-        make_points(n_points),
+        make_points(n_points, checked=first != 'not_verified'),
         [
             backup_run(
                 run_id=f'5c0e5a40-92d3-4b6f-8a1c-{i:012d}', message=f'Backed up on day {i + 1}.'
@@ -150,7 +192,10 @@ def serve_backup(
             'targets': data.targets,
             'kept_database': data.kept,
             'maintenance': data.maintenance,
-            'add_target_hint': 'Run ./openprocessor backup target add on the server to add a place.',
+            'add_target_hint': (
+                'To add a place to back up to, run this on the server with your own name and place.'
+            ),
+            'add_target_command': './openprocessor backup target add NAME --repository URL',
             'time_zones': ['UTC', 'Europe/Lisbon', 'Asia/Tokyo'],
         }
 

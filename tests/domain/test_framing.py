@@ -307,3 +307,51 @@ def test_the_framing_modules_read_no_picture() -> None:
         text = (root / name).read_text()
         for needle in ('PIL', 'Image.open', 'imread', 'cv2', 'numpy'):
             assert needle not in text, (name, needle)
+
+
+def _cuts(crop: tuple[float, float, float, float], box: tuple[float, float, float, float]) -> bool:
+    """Whether ``crop`` holds part of ``box`` but not all of it."""
+    inside = crop[0] <= box[0] and box[2] <= crop[2] and crop[1] <= box[1] and box[3] <= crop[3]
+    apart = box[2] <= crop[0] or crop[2] <= box[0] or box[3] <= crop[1] or crop[3] <= box[1]
+    return not inside and not apart
+
+
+def test_a_person_box_the_faces_do_not_cover_is_kept_whole_when_the_crop_can_hold_it() -> None:
+    # a face on the left and a masked man, with no face box, on the right of a 3:2 photo; a square
+    # crop aimed at the face alone would end inside the man
+    face = (0.34, 0.2, 0.41, 0.34)
+    man = (0.62, 0.15, 0.9, 0.95)
+    subject = PhotoSubject(6000, 4000, faces=(face,), persons=(man,))
+    crop = framing.frame_to_aspect(subject, 1.0)
+    assert crop is not None
+    assert not _cuts(crop, man)
+    assert not _cuts(crop, grow_face(face))
+    bare = framing.frame_to_aspect(PhotoSubject(6000, 4000, faces=(face,)), 1.0)
+    assert bare is not None
+    assert _cuts(bare, man)
+
+
+def test_a_person_the_crop_cannot_hold_with_the_faces_never_costs_a_face() -> None:
+    face = (0.05, 0.2, 0.12, 0.34)
+    far = (0.8, 0.1, 0.97, 0.9)
+    subject = PhotoSubject(6000, 4000, faces=(face,), persons=(far,))
+    crop = framing.frame_to_aspect(subject, 1.0)
+    assert crop is not None
+    assert not _cuts(crop, grow_face(face))
+
+
+def test_the_larger_person_is_kept_before_a_smaller_one() -> None:
+    big = (0.1, 0.1, 0.45, 0.95)
+    small = (0.8, 0.5, 0.95, 0.9)
+    subject = PhotoSubject(6000, 4000, persons=(small, big))
+    crop = framing.frame_to_aspect(subject, 1.0)
+    assert crop is not None
+    assert not _cuts(crop, big)
+
+
+def test_every_stored_face_box_is_protected_whatever_its_size_or_place() -> None:
+    tiny_at_the_edge = (0.965, 0.42, 0.985, 0.47)
+    main = (0.4, 0.2, 0.55, 0.5)
+    subject = PhotoSubject(6000, 4000, faces=(main, tiny_at_the_edge))
+    crop = framing.frame_to_aspect(subject, 0.75)
+    assert crop is None or not _cuts(crop, grow_face(tiny_at_the_edge))

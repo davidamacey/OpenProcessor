@@ -16,11 +16,13 @@ import _library_advanced_plan as advanced
 import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
+import _motion_plan as motion
 import _near_dup_plan as near_dup
 import _phone_plan as phone
 import _prints_plan as prints
 import _region_text_plan as region_text
 import _research_plan as research
+import _sharing_plan as sharing
 import _storage_plan as storage
 import _video_plan as video14
 import psycopg
@@ -339,6 +341,18 @@ PARTIAL_INDEXES -= {'ix_library_videos_trashed', 'ix_library_videos_size'}
 PLAIN_INDEXES -= {'ix_library_videos_trashed'}
 PLAIN_INDEXES |= {'ix_library_videos_size'}
 
+# 0041: a Live clip's stream facts, and the prepared copies re-keyed by photo (the 0019 key, its unique key, its
+# index and its foreign key are gone)
+TABLES |= motion.TABLES
+UNIQUE_CONSTRAINTS |= motion.UNIQUE_CONSTRAINTS
+UNIQUE_CONSTRAINTS -= motion.REPLACED_BY_REKEY['unique']
+PLAIN_INDEXES |= motion.PLAIN_INDEXES
+PLAIN_INDEXES -= motion.REPLACED_BY_REKEY['plain_indexes']
+NAMED_CHECKS |= motion.NAMED_CHECKS
+POLICIES |= motion.POLICIES
+FOREIGN_KEYS |= motion.FOREIGN_KEYS
+FOREIGN_KEYS -= motion.REPLACED_BY_REKEY['foreign_keys']
+
 # 0039: chapter 16's phone sync: five library tables, the marking functions and their statement triggers
 TABLES |= phone.TABLES
 UNIQUE_CONSTRAINTS |= phone.UNIQUE_CONSTRAINTS
@@ -351,6 +365,23 @@ TRIGGERS |= phone.TRIGGERS
 POLICIES |= phone.POLICIES
 UNPROTECTED |= phone.UNPROTECTED
 FOREIGN_KEYS |= phone.FOREIGN_KEYS
+
+# 0038: chapter 15's sharing tables, indexes, checks, limit triggers and policies (the share actor replaces
+# op_bind_scope in place)
+TABLES |= sharing.TABLES
+UNIQUE_CONSTRAINTS |= sharing.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= sharing.PARTIAL_INDEXES
+PLAIN_INDEXES |= sharing.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= sharing.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= sharing.NAMED_CHECKS
+FUNCTIONS |= sharing.FUNCTIONS
+TRIGGERS |= sharing.TRIGGERS
+POLICIES |= sharing.POLICIES
+UNPROTECTED |= sharing.UNPROTECTED
+FOREIGN_KEYS |= sharing.FOREIGN_KEYS
+
+# 0042: the partial index the transcript refresh sweep reads the speech rows through
+PARTIAL_INDEXES |= {'ix_video_captions_speech'}
 
 
 @pytest.fixture(scope='module')

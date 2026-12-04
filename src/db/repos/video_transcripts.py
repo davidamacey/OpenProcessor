@@ -1,5 +1,6 @@
-"""Every statement of the OpenTranscribe transcripts (chapter 14, lane L-OT): a video's transcript ledger row, its
-``speech`` caption row and cues, the lists the sweep walks and the erasure entries that name OpenTranscribe files.
+"""The statements of the OpenTranscribe transcripts (chapter 14, lane L-OT): a video's transcript ledger row, its
+``speech`` caption row and cues as they are read, the lists the sweep walks and the erasure entries that name
+OpenTranscribe files. The caption rows are written by ``video_captions`` only (D-F2-6).
 
 Every function takes a session inside ``project_tx`` (the erasure reads too: ``erasure_jobs`` is read by its project).
 Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`; every other statement is by key.
@@ -8,8 +9,9 @@ Wire ids (``image_id``) are turned into ``photo_key`` once, by :func:`video_row`
 - a video's ledger row: ``pk_analysis_ledger``; its ``speech`` row: ``uq_video_captions_track`` (leading ``photo_key``);
 - the files waiting for OpenTranscribe, oldest first: ``ix_analysis_ledger_open`` (the partial index of rows not done),
   then the photo by ``pk_photos`` and the ``speech`` row by ``uq_video_captions_track``;
-- the videos to send: ``ix_library_videos_recent`` walked backwards with an anti-join to ``pk_analysis_ledger``;
-- the transcripts to read again: ``ix_video_captions_project_id``, the ledger by ``pk_analysis_ledger``;
+- the videos to send: the newest ``2 * n`` of ``ix_library_videos_recent`` with an anti-join to ``pk_analysis_ledger``,
+  then the rows waiting for the connection through ``ix_analysis_ledger_open``;
+- the transcripts to read again: ``ix_video_captions_speech`` (the partial index of ``speech`` rows), the ledger by ``pk_analysis_ledger``;
 - the speakers of a video: the video's ``speech`` rows by ``uq_video_captions_track``, their cues by
   ``pk_video_caption_text``;
 - the pending erasure entries of the project: ``ix_erasure_jobs_project_id``.
@@ -20,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from sqlalchemy import ARRAY, BigInteger, Float, Integer, Text, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
 from src.db.repos.erasure import JobRow
 from src.domain.video_transcript import REASONS
@@ -37,7 +39,6 @@ KIND: Final = 'video_transcript'
 """The ``analysis_ledger`` kind of a video's transcript."""
 
 _KEYS = ARRAY(BigInteger())
-_TEXTS = ARRAY(Text())
 
 
 @dataclass(frozen=True)
@@ -163,88 +164,6 @@ async def speech_row(session: AsyncSession, photo_key: int) -> SpeechRow | None:
     return None if row is None else SpeechRow(**row._mapping)
 
 
-_DROP_SPEECH = text("DELETE FROM video_captions WHERE photo_key = :photo AND source = 'speech'")
-_INSERT_SPEECH = text(
-    """INSERT INTO video_captions (project_id, photo_key, source, language, label, vtt_key, cue_count, external_ref)
-VALUES (:project, :photo, 'speech', NULL, :label, '', 0, :ref)
-RETURNING caption_key"""
-)
-_SET_VTT_KEY = text('UPDATE video_captions SET vtt_key = :key WHERE caption_key = :caption')
-
-
-async def replace_speech_row(
-    session: AsyncSession, project_id: uuid.UUID, photo_key: int, label: str, external_ref: str
-) -> int:
-    """Drop the video's ``speech`` row (its cues go with it) and add a new, empty one for the OpenTranscribe file
-    ``external_ref``: no cue yet, so no track is offered. The row's ``vtt_key`` is set by :func:`set_vtt_key`
-    in the same transaction, once the identity ``caption_key`` is known."""
-    await session.execute(_DROP_SPEECH, {'photo': photo_key})
-    result = await session.execute(
-        _INSERT_SPEECH,
-        {'project': project_id, 'photo': photo_key, 'label': label, 'ref': external_ref},
-    )
-    return int(result.scalar_one())
-
-
-async def set_vtt_key(session: AsyncSession, caption_key: int, key: str) -> None:
-    await session.execute(_SET_VTT_KEY, {'key': key, 'caption': caption_key})
-
-
-_DROP_CUES = text('DELETE FROM video_caption_text WHERE caption_key = :caption')
-_INSERT_CUES = text(
-    """INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text, speaker)
-SELECT :caption, :project, u.seq, u.start_s, u.end_s, u.text, u.speaker
-FROM unnest(:seqs, :starts, :ends, :texts, :speakers) AS u(seq, start_s, end_s, text, speaker)"""
-).bindparams(
-    bindparam('seqs', type_=ARRAY(Integer())),
-    bindparam('starts', type_=ARRAY(Float())),
-    bindparam('ends', type_=ARRAY(Float())),
-    bindparam('texts', type_=_TEXTS),
-    bindparam('speakers', type_=_TEXTS),
-)
-_SET_TRACK = text(
-    'UPDATE video_captions SET language = :language, cue_count = :count WHERE caption_key = :caption'
-)
-
-
-@dataclass(frozen=True)
-class CueRows:
-    """The columns of a track's cues, parallel and in order (one statement writes them all)."""
-
-    seqs: Sequence[int]
-    starts: Sequence[float]
-    ends: Sequence[float]
-    texts: Sequence[str]
-    speakers: Sequence[str | None]
-
-
-async def replace_cues(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    caption_key: int,
-    cues: CueRows,
-    language: str | None,
-) -> None:
-    """Replace the cues of a track and set its language and count, in the caller's transaction."""
-    await session.execute(_DROP_CUES, {'caption': caption_key})
-    if cues.seqs:
-        await session.execute(
-            _INSERT_CUES,
-            {
-                'caption': caption_key,
-                'project': project_id,
-                'seqs': list(cues.seqs),
-                'starts': list(cues.starts),
-                'ends': list(cues.ends),
-                'texts': list(cues.texts),
-                'speakers': list(cues.speakers),
-            },
-        )
-    await session.execute(
-        _SET_TRACK, {'language': language, 'count': len(cues.seqs), 'caption': caption_key}
-    )
-
-
 _DETAIL = text(
     """SELECT l.state AS ledger_state, l.reason AS ledger_reason,
   EXISTS (SELECT 1 FROM video_captions c WHERE c.photo_key = :photo AND c.source = 'speech'
@@ -288,29 +207,51 @@ async def waiting(session: AsyncSession, project_id: uuid.UUID, n: int) -> list[
     return [Waiting(**r._mapping) for r in rows]
 
 
-# The analysed videos to send: no transcript row yet, or one that waits for the connection or whose upload was
-# interrupted before ``:stale``; not in the trash and not in a locked folder (a locked video is never sent).
-TO_SEND_SQL: Final = """SELECT v.video_key, ph.image_id
-FROM library_videos v
+# The analysed videos with no transcript row yet, newest first, among the project's ``2 * :n`` newest videos: the
+# subquery reads that window of ``ix_library_videos_recent`` (an index-only scan: the key alone, so the planner
+# cannot prefer the primary key's walk over every project's videos) whatever the library holds, so the cost of a
+# sweep does not grow with the videos already sent; the rows of the window are then read by primary key. Not in
+# the trash and not in a locked folder (a locked video is never sent). The follow-up job of an analysed video
+# writes its ledger row as its first act, so a video this list finds is one whose analysis ended while the
+# library's switch was off or whose job was lost.
+TO_SEND_SQL: Final = """SELECT w.video_key, ph.image_id
+FROM (SELECT k.video_key FROM library_videos k WHERE k.project_id = :project
+      ORDER BY k.video_key DESC LIMIT :n * 2) w
+JOIN library_videos v ON v.video_key = w.video_key
 JOIN photos ph ON ph.photo_key = v.photo_key
 JOIN photo_state s ON s.photo_key = v.photo_key
-LEFT JOIN analysis_ledger l ON l.photo_key = v.photo_key AND l.kind = 'video_transcript'
-WHERE v.project_id = :project AND v.video_key > :after AND v.analysed_at IS NOT NULL
-  AND s.trashed_at IS NULL AND NOT s.locked
-  AND (l.photo_key IS NULL
-       OR (l.state = 'pending' AND (l.reason = 'not_connected'
-                                   OR (l.reason = 'uploading' AND l.updated_at < :stale))))
-ORDER BY v.video_key LIMIT :n"""
+WHERE v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
+  AND NOT EXISTS (SELECT 1 FROM analysis_ledger l
+                  WHERE l.photo_key = v.photo_key AND l.kind = 'video_transcript')
+ORDER BY w.video_key DESC LIMIT :n"""
+
+# The analysed videos whose transcript row waits for the connection, or whose upload was interrupted before
+# ``:stale``: the open rows of the project (``ix_analysis_ledger_open``), each video, photo and state by key; the
+# rows are in the index's order, so the page stops at ``:n`` rows. Not in the trash and not in a locked folder.
+TO_RETRY_SQL: Final = """SELECT v.video_key, ph.image_id
+FROM analysis_ledger l
+JOIN library_videos v ON v.photo_key = l.photo_key
+JOIN photos ph ON ph.photo_key = l.photo_key
+JOIN photo_state s ON s.photo_key = l.photo_key
+WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pending'
+  AND (l.reason = 'not_connected' OR (l.reason = 'uploading' AND l.updated_at < :stale))
+  AND v.analysed_at IS NOT NULL AND s.trashed_at IS NULL AND NOT s.locked
+ORDER BY l.photo_key LIMIT :n"""
 
 
 async def to_send(
-    session: AsyncSession, project_id: uuid.UUID, after: int, stale: dt.datetime, n: int
+    session: AsyncSession, project_id: uuid.UUID, stale: dt.datetime, n: int
 ) -> list[tuple[int, uuid.UUID]]:
-    """``(video_key, image_id)`` of up to ``n`` videos to send, after the key ``after``."""
-    rows = await session.execute(
-        text(TO_SEND_SQL), {'project': project_id, 'after': after, 'stale': stale, 'n': n}
-    )
-    return [(r.video_key, r.image_id) for r in rows]
+    """``(video_key, image_id)`` of up to ``n`` videos to send: the newest ones with no transcript row, then the
+    rows that wait for the connection or whose upload stopped."""
+    fresh = await session.execute(text(TO_SEND_SQL), {'project': project_id, 'n': n})
+    found = [(r.video_key, r.image_id) for r in fresh]
+    if len(found) < n:
+        retry = await session.execute(
+            text(TO_RETRY_SQL), {'project': project_id, 'stale': stale, 'n': n - len(found)}
+        )
+        found.extend((r.video_key, r.image_id) for r in retry)
+    return found
 
 
 # Transcripts read more than a week ago, by ``caption_key`` after the last page; one that OpenTranscribe no longer

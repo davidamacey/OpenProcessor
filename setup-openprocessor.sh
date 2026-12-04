@@ -613,15 +613,75 @@ postgres_holds_data() {
     [[ -n "$vols" ]]
 }
 
+# pre_upgrade_cli ARGS... -- the running install's server half (`scripts.backup.cli`) in a one-off
+# backup-worker container: `--no-deps`, so db-migrate is never started (the point is of the data as the
+# running release left it, before any schema change). Its images are the ones the install's own .env names:
+# dump_database_before_upgrade runs in an environment with every exported image variable removed.
+# The backup tables live in the database, so only the code that matches that schema may read them:
+# the new image has not migrated them yet.
+pre_upgrade_cli() {
+    dc run --rm --no-deps -T backup-worker python -m scripts.backup.cli "$@"
+}
+
+# take_restore_point -- the restore point of the database, taken by the running install before the upgrade.
+# Postgres is up (the caller made sure). valkey and backup-worker (the queue's only consumer) are started
+# alone (`--no-deps`: no db-migrate) and the ones that were not running are stopped again. `--offline` is
+# the server half's direct call, the same as `--direct` (which only the shell tool of a newer install knows)
+# and it needs no API key, which the installer does not have. rc 0: taken, or no backup place exists (said
+# plainly: nothing to restore to, so the files and .env backup is all there is); rc 1: the backup failed.
+take_restore_point() {
+    local places target s i rc=0
+    local -a to_stop=()
+    places="$(pre_upgrade_cli target list)" || return 1
+    # the default place `local` when there is one, else the first place listed
+    target="$(awk -F'\t' 'NF >= 4 {if ($1 == "local") {print $1; exit} if (first == "") first = $1} END {if (first != "" ) print first}' <<<"$places" | head -n 1)"
+    if [[ -z "$target" ]]; then
+        log_warn "no backup place is set up on this install, so no database restore point is taken before the upgrade (./openprocessor backup init makes one; only the files and .env are backed up now)"
+        return 0
+    fi
+    for s in valkey backup-worker; do
+        [[ -n "$(dc ps -q "$s" 2>/dev/null)" ]] || to_stop+=("$s")
+    done
+    if [[ " ${to_stop[*]:-} " == *" valkey "* ]]; then dc up -d --wait valkey >&2 || rc=1; fi
+    if (( ! rc )) && [[ " ${to_stop[*]:-} " == *" backup-worker "* ]]; then dc up -d --no-deps --wait backup-worker >&2 || rc=1; fi
+    if (( ! rc )); then pre_upgrade_cli now --offline --target "$target" >&2 || rc=1; fi
+    for (( i = ${#to_stop[@]} - 1; i >= 0; i-- )); do dc stop "${to_stop[i]}" >&2 || rc=1; done
+    return "$rc"
+}
+
+# handoff_to_release_installer STAGING -- an upgrade is run by the release's own installer, not by the copy
+# the install holds (which is the old one): when the verified setup-openprocessor.sh of STAGING differs from
+# this script, it is copied to a private temp dir and run in this one's place with the same arguments, the
+# release pinned and the consent already given. It is a bootstrap child (OP_BOOTSTRAP_*), so it removes the
+# temp dir when it ends. The install lock is released first: the child takes it again.
+handoff_to_release_installer() {
+    local staged="${1}/setup-openprocessor.sh" tmp
+    [[ -f "$staged" && -n "${_OP_SELF_PATH:-}" ]] || return 0
+    cmp -s "$staged" "$_OP_SELF_PATH" && return 0
+    [[ "$OP_DRY_RUN" == 1 ]] && return 0
+    tmp="$(mktemp -d)" || die "cannot make a temp dir for the release installer"
+    cp -p "$staged" "${tmp}/setup-openprocessor.sh" || { rm -rf "$tmp"; die "cannot copy the release installer"; }
+    log_info "handing the upgrade to the verified $(_short_ref "$INSTALL_REF") installer"
+    local -a extra=(--yes)
+    [[ "$RESOLVED_MODE" == release && -z "$OP_VERSION" ]] && extra+=(--version "$INSTALL_REF")
+    [[ -n "${_OP_LOCK_FD:-}" ]] && exec {_OP_LOCK_FD}>&-
+    OP_BOOTSTRAP_TMP="$tmp" OP_BOOTSTRAP_REF="$INSTALL_REF" OP_BOOTSTRAP_MODE="$RESOLVED_MODE" \
+        exec bash "${tmp}/setup-openprocessor.sh" "${_OP_ARGS[@]}" "${extra[@]}"
+}
+
 # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
-# (`backup now` to the default target) is the way back. With the API running it is `backup now --direct`
-# (the server's own tool, straight into the services: no API key, which the installer does not have);
-# otherwise `backup now --offline` runs it in backup-worker. A postgres that is running is used as it is. Otherwise, when the data volume
-# (or data dir) exists, postgres is started alone from the current files, dumped and put back the
-# way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
-# stop` removes it). An install with no data has no database. A failed start or dump fails the upgrade.
+# (take_restore_point, to the default target) is the way back. A postgres that is running is used as it is.
+# Otherwise, when the data volume (or data dir) exists, postgres is started alone from the current files,
+# dumped and put back the way it was: stopped if its container existed (`docker stop`), removed if it did
+# not (`openprocessor stop` removes it). An install with no data has no database. A failed start or dump fails
+# the upgrade.
 dump_database_before_upgrade() {
     [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
+    # Every compose call below (postgres, valkey, the backup-worker the dump runs in) must take its images
+    # from the install's own .env, whatever OP_IMAGE_TAG / OP_IMAGE_REPO / OP_*_IMAGE the caller exported for
+    # the new release: a new image against the old schema stops the upgrade (schema_not_current).
+    local v
+    while IFS= read -r v; do unset "$v"; done < <(compgen -e | grep -E '^OP_(IMAGE_TAG|IMAGE_REPO|[A-Z_]+_IMAGE)$' || true)
     local started=0 existed=0 rc=0
     if [[ -z "$(dc ps -q postgres 2>/dev/null)" ]]; then
         [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] && existed=1
@@ -630,13 +690,7 @@ dump_database_before_upgrade() {
         started=1
         dc up -d --wait postgres >&2 || rc=1
     fi
-    if (( ! rc )); then
-        if [[ -n "$(dc ps -q api 2>/dev/null)" ]]; then
-            "${OP_DIR}/openprocessor" backup now --direct --target local >&2 || rc=1
-        else
-            "${OP_DIR}/openprocessor" backup now --offline --target local >&2 || rc=1
-        fi
-    fi
+    (( rc )) || take_restore_point || rc=1
     if (( started )); then
         if (( existed )); then dc stop postgres >&2 || rc=1; else dc rm -s -f postgres >&2 || rc=1; fi
     fi
@@ -1725,12 +1779,17 @@ compose_config_container_names() {
     printf '%s\n' "$1" | sed -n -E 's/^[[:space:]]*"container_name":[[:space:]]*"([^"]+)".*/\1/p'
 }
 
-# compose_config_network_names JSON -> names of the top-level networks
+# compose_config_network_names JSON -> names of the top-level networks this stack creates. A network
+# with `external: true` (a local overlay attaching a service to another project's network, such as the
+# s3local test bucket) is only joined, never created or renamed by this stack, so it is not listed.
 compose_config_network_names() {
     printf '%s\n' "$1" | awk '
         /^  "networks": \{/ { inside = 1; next }
-        inside && /^  [}]/ { inside = 0 }
-        inside && /^      "name": "/ { sub(/^      "name": "/, ""); sub(/".*/, ""); print }
+        inside && /^  [}]/ { flush(); inside = 0 }
+        inside && /^    "[^"]+": \{/ { flush(); name = ""; external = 0; have = 1; next }
+        inside && /^      "name": "/ { name = $0; sub(/^      "name": "/, "", name); sub(/".*/, "", name) }
+        inside && /^      "external": true/ { external = 1 }
+        function flush() { if (have && !external && name != "") print name; have = 0 }
     '
 }
 
@@ -2267,17 +2326,13 @@ verify_image_digests() {
             fi
             IMAGE_DIGESTS+=("${repo}@${digest}")
         done
-        TRITON_DIGEST="$(lock_value "${OP_DIR}/images.lock" triton)"
-        TRITON_DIGEST="${TRITON_DIGEST##*@}"
         [[ "$OP_DRY_RUN" == 1 ]] || log_success "all ${#IMAGE_DIGESTS[@]} pinned image digests verified"
     else
         local img
-        TRITON_DIGEST=""
         for img in openprocessor openprocessor-server openprocessor-export openprocessor-triton openprocessor-frame-engine; do
             ref="${OP_IMAGE_REPO}/${img}:${OP_IMAGE_TAG}"
             digest="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
             [[ -n "$digest" ]] && IMAGE_DIGESTS+=("${ref}=${digest}")
-            if [[ "$img" == openprocessor-triton ]]; then TRITON_DIGEST="$digest"; fi
         done
     fi
 }
@@ -2352,7 +2407,6 @@ state_write() {
         echo "  \"gpu_plan\": $(_json_str "${GPU_PLAN_SUMMARY:-}"),"
         echo "  \"ports\": $(_json_str "${PORTS_SUMMARY%,}"),"
         echo "  \"image_digests\": $(_json_str "$(IFS=' '; echo "${IMAGE_DIGESTS[*]:-}")"),"
-        echo "  \"triton_image_digest\": $(_json_str "${TRITON_DIGEST:-}"),"
         echo "  \"health\": $(_json_str "${HEALTH_RESULT:-not-run}"),"
         echo "  \"groups\": {${groups}"
         echo "  }"
@@ -2428,50 +2482,31 @@ wait_http() {
     done
 }
 
+# The readiness the front reports to a client on the docker network (GET /ready, a public route: docs at
+# src/routers/health.py). Standard library only: the api-py runtime image has no OpenCV or NumPy, and
+# the inference routes need an API key the installer does not hold. A 503 names the services that are down.
 _API_PROBE_PY='
-import json, sys, urllib.request, uuid
-import cv2, numpy as np
-base = sys.argv[4]
-img = np.full((320, 320, 3), 200, np.uint8)
-cv2.rectangle(img, (40, 40), (280, 280), (30, 30, 30), 4)
-cv2.putText(img, "OPENPROCESSOR", (20, 170), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
-jpg = cv2.imencode(".jpg", img)[1].tobytes()
-def call(path, data=None, ctype=None):
-    req = urllib.request.Request(base + path, data=data, headers={"Content-Type": ctype} if ctype else {})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read() or b"{}")
-def upload(path):
-    b = uuid.uuid4().hex
-    body = (f"--{b}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"p.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() + jpg + f"\r\n--{b}--\r\n".encode()
-    return call(path, body, f"multipart/form-data; boundary={b}")
-fails = []
-served_dim = 0
-for path in ["/detect", "/embed/image", "/ocr/predict"] + (["/faces/detect"] if sys.argv[3] == "1" else []):
-    try:
-        r = upload(path)
-        if path == "/embed/image":
-            served_dim = len(r.get("embedding") or [])
-    except Exception as e:
-        fails.append(f"{path}: {e}")
+import json, sys, urllib.error, urllib.request
+base = sys.argv[1]
 try:
-    r = call("/embed/text", json.dumps({"text": "a photo"}).encode(), "application/json")
-    n = len(r.get("embedding") or [])
-    if n == 0 or n != served_dim:
-        fails.append(f"/embed/text: {n} dims, the served image encoder gives {served_dim}")
+    with urllib.request.urlopen(base + "/ready", timeout=60) as r:
+        code, raw = r.status, r.read()
+except urllib.error.HTTPError as e:
+    code, raw = e.code, e.read()
 except Exception as e:
-    fails.append(f"/embed/text: {e}")
-if sys.argv[1] == "1":
-    try:
-        h = call("/curation/health")
-        ok = h.get("status") == "ok" or (
-            h.get("status") == "degraded" and h["triton"].get("reachable")
-            and (h.get("vlm", {}).get("reachable") or sys.argv[2] == "0"))
-        if not ok:
-            fails.append("/curation/health: " + json.dumps(h)[:300])
-    except Exception as e:
-        fails.append(f"/curation/health: {e}")
-print("\n".join(fails) if fails else "all functional probes passed")
-sys.exit(1 if fails else 0)
+    print(f"/ready: {e}")
+    sys.exit(1)
+try:
+    body = json.loads(raw or b"{}")
+except ValueError:
+    body = {}
+down = [n for n, v in (body.get("services") or {}).items() if isinstance(v, dict) and v.get("ok") is False]
+status = body.get("status")
+if code == 200 and status == "ready":
+    print("the API answers /ready: ready")
+    sys.exit(0)
+print("/ready: HTTP " + str(code) + ", status " + str(status) + (", not ok: " + " ".join(down) if down else ""))
+sys.exit(1)
 '
 
 # run_health -- every check in plan 6.1 for the selected tiers
@@ -2502,8 +2537,7 @@ run_health() {
     else
         fails+=("triton not ready: ./openprocessor logs triton-server")
     fi
-    # The VLM loads for minutes on a cold start; the functional probe below
-    # requires it reachable, so wait for it first.
+    # The VLM loads for minutes on a cold start: wait for it before the verdict below.
     if _has_tier vlm; then
         vp="$(read_env_var "$ENV_FILE" VLM_PORT)"
         vlm_repo="$(read_env_var "$ENV_FILE" VLM_MODEL)"
@@ -2525,11 +2559,8 @@ run_health() {
     elif (( api_rc != 0 )); then
         fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
     else
-        local cur=0 vlm_on=0 faces_on=1
-        _has_tier curation && cur=1; model_setup_faces_enabled || faces_on=0
-        { _has_tier vlm || [[ -n "${OP_VLM_URL:-}" ]]; } && vlm_on=1
-        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on" "http://api:8000"; then
-            fails+=("API functional probes failed: ./openprocessor logs api-py")
+        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "http://api:8000"; then
+            fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
         fi
     fi
     if _has_tier segmenter; then
@@ -3485,12 +3516,15 @@ do_install() {
         disk_preflight "$(tiers_close_dependencies "$OP_TIERS")"
         disk_checked=1
     fi
+    local upgrading=0
     if (( existing )) && [[ -n "$prev" && "$prev" != "$INSTALL_REF" && "$mode" != repair ]]; then
+        upgrading=1
         log_info "upgrade: $(_short_ref "$prev") -> $(_short_ref "$INSTALL_REF")"
         require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
     fi
     fetch_release_artifacts "$INSTALL_REF" "$RESOLVED_MODE" "${OP_DIR}/.install/staging"
     log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
+    (( upgrading )) && handoff_to_release_installer "${OP_DIR}/.install/staging"
     if (( existing )); then
         local bdir
         # The backup starts postgres with the CURRENT install's files and .env; only the library that
@@ -3850,8 +3884,6 @@ do_install() {
     PE_CROP_SIZE="$(crop_size_setting)"
     export PE_CROP_SIZE
     # shellcheck disable=SC2034
-    MODEL_SETUP_TRITON_DIGEST="$TRITON_DIGEST"
-    # shellcheck disable=SC2034
     MODEL_SETUP_LOGDIR="${OP_DIR}/.install/logs"
     local group_rc=0
     if [[ "$OP_SKIP_MODELS" == 1 ]]; then
@@ -3880,6 +3912,12 @@ do_install() {
             log_warn "sample data skipped: the stack is not healthy"
         fi
     fi
+    log_step "Service keys"
+    if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        make_service_keys || log_warn "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+    else
+        log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
+    fi
     log_step "Place names (GeoNames, CC BY 4.0)"
     if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
         model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
@@ -3907,6 +3945,19 @@ do_install() {
     log_success "OpenProcessor $(_short_ref "$INSTALL_REF") is installed and healthy$([[ "$OP_SKIP_MODELS" == 1 ]] && echo " (--skip-models: inference stays 503 until ./openprocessor models install)")"
 }
 
+# make_service_keys -- the API keys of the services that call the API (the detection and VLM workers; the
+# backup gateway and the gate kits use the same keys): `./openprocessor user service-keys` writes each to
+# secrets/service_keys/<name> at mode 600 and prints only names, and keeps a key that is still live, so
+# a re-run changes nothing. A worker reads its file at start: one whose key was made or replaced restarts.
+make_service_keys() {
+    local out
+    out="$("${OP_DIR}/openprocessor" user service-keys)" || return 1
+    printf '%s\n' "$out"
+    if _has_tier curation && grep -Eq ': (made|rotated)$' <<<"$out"; then
+        dc restart curation-detection-worker curation-vlm-worker || return 1
+    fi
+}
+
 # --- Main ---
 main() {
     # Nothing below may ever be traced: the HF token passes through here.
@@ -3923,6 +3974,7 @@ main() {
     trap '_op_on_signal INT 2' INT
     trap '_op_on_signal TERM 15' TERM
 
+    _OP_ARGS=("$@")
     parse_args "$@"
     if needs_bootstrap "${_OP_SELF_PATH:-}"; then
         bootstrap_reexec "$@"
@@ -3942,7 +3994,6 @@ main() {
     FORCED_MODE=""
     INSTALLED_AT=""
     HEALTH_RESULT="not-run"
-    TRITON_DIGEST=""
     IMAGE_DIGESTS=()
     PINNED_IMAGES=()
     OP_CROPWRIGHT_PORT=""

@@ -151,7 +151,7 @@
   />
 {/if}
 
-{#if link}
+{#if link && link.answer.setup_link !== null && link.answer.warning !== null}
   <SetupLinkShown
     person={link.person}
     link={link.answer.setup_link}

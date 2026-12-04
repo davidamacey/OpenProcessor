@@ -184,7 +184,9 @@
     <ProjectUnavailable resolution={data.resolution} />
   {/if}
 {:else}
-  <div class="flex h-screen flex-col bg-surface-0 text-fg-1">
+  <div
+    class="flex h-[calc(100vh-var(--maintenance-bar-height,0px))] flex-col bg-surface-0 text-fg-1"
+  >
     <TopNav apiBase={data.apiBase} {appName} {appBadge} />
 
     <!-- Content. Keyed on the region profile's seedVersion: the

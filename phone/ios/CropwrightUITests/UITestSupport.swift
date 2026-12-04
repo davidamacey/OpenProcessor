@@ -26,12 +26,14 @@ class CropwrightUITestCase: XCTestCase {
 
   /// Brings a control into view in a long form.
   func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-    XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element)")
+    // A row far down a list may not exist until it is scrolled near (largest text sizes), so scroll first.
+    _ = element.waitForExistence(timeout: 3)
     var swipes = 0
-    while !element.isHittable && swipes < 6 {
+    while !(element.exists && element.isHittable) && swipes < 10 {
       app.swipeUp()
       swipes += 1
     }
+    XCTAssertTrue(element.exists, "\(element)")
   }
 
   /// A switch is its whole row; its control is at the trailing edge.

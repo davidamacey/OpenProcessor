@@ -160,7 +160,6 @@ def _installed(tmp_path: Path, *, crop_stamp: str | None) -> str:
     for model in (FRAME, CROP):
         shutil.copy(REPO_ROOT / 'models' / model / 'config.pbtxt', models / model)
     (tmp_path / '.install').mkdir(exist_ok=True)
-    (tmp_path / '.install' / 'state.json').write_text('{"triton_image_digest": "sha256:abc"}')
     (tmp_path / '.install' / 'groups.tsv').write_text('pe\tok\t5\n')
     (tmp_path / 'pytorch_models').mkdir(exist_ok=True)
     for model in (FRAME, CROP):
@@ -175,7 +174,7 @@ def _installed(tmp_path: Path, *, crop_stamp: str | None) -> str:
     stamps = row(FRAME) + (crop_stamp if crop_stamp is not None else '')
     (tmp_path / '.install' / 'precision.tsv').write_text(stamps)
     return (
-        f'source {LIB}; OP_DIR="{tmp_path}"; MODEL_SETUP_TRITON_DIGEST=sha256:abc; {STAMP_STUBS}'
+        f'source {LIB}; OP_DIR="{tmp_path}"; {STAMP_STUBS}'
         'triton_model_ready() { return 0; }; triton_load_and_wait() { return 0; }; '
         'dc() { return 0; }; '
     )

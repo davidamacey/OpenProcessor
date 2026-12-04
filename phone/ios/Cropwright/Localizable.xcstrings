@@ -57,6 +57,39 @@
         }
       }
     },
+    "Albums chosen: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Albums chosen: %lld"
+          }
+        }
+      }
+    },
+    "Allow access": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access"
+          }
+        }
+      }
+    },
+    "Allow access to your photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access to your photos"
+          }
+        }
+      }
+    },
     "Allow cellular data": {
       "extractionState": "manual",
       "localizations": {
@@ -64,6 +97,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Allow cellular data"
+          }
+        }
+      }
+    },
+    "All photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All photos"
+          }
+        }
+      }
+    },
+    "Backed up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backed up"
           }
         }
       }
@@ -79,6 +134,28 @@
         }
       }
     },
+    "Backing up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up"
+          }
+        }
+      }
+    },
+    "Backing up photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up photos"
+          }
+        }
+      }
+    },
     "Backup": {
       "extractionState": "manual",
       "localizations": {
@@ -90,6 +167,17 @@
         }
       }
     },
+    "Back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up"
+          }
+        }
+      }
+    },
     "Back up into": {
       "extractionState": "manual",
       "localizations": {
@@ -97,6 +185,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Back up into"
+          }
+        }
+      }
+    },
+    "Back up now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back up now"
+          }
+        }
+      }
+    },
+    "Backup stopped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup stopped"
           }
         }
       }
@@ -211,6 +321,17 @@
         }
       }
     },
+    "Choose what to back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose what to back up"
+          }
+        }
+      }
+    },
     "Connect": {
       "extractionState": "manual",
       "localizations": {
@@ -240,6 +361,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create a library on the server's web page, then check again."
+          }
+        }
+      }
+    },
+    "Cropwright backs up your photos and videos, unchanged, to your own server.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cropwright backs up your photos and videos, unchanged, to your own server."
+          }
+        }
+      }
+    },
+    "Cropwright can read only the photos you chose. Allow full access in Settings to back up all of them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cropwright can read only the photos you chose. Allow full access in Settings to back up all of them."
           }
         }
       }
@@ -310,6 +453,17 @@
         }
       }
     },
+    "Failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        }
+      }
+    },
     "Finding your libraries": {
       "extractionState": "manual",
       "localizations": {
@@ -332,6 +486,17 @@
         }
       }
     },
+    "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once."
+          }
+        }
+      }
+    },
     "Library": {
       "extractionState": "manual",
       "localizations": {
@@ -339,6 +504,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Library"
+          }
+        }
+      }
+    },
+    "New photos and videos on this iPhone are backed up as they arrive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New photos and videos on this iPhone are backed up as they arrive."
+          }
+        }
+      }
+    },
+    "New photos are backed up as they arrive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New photos are backed up as they arrive."
           }
         }
       }
@@ -365,6 +552,39 @@
         }
       }
     },
+    "Not backed up yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not backed up yet"
+          }
+        }
+      }
+    },
+    "Nothing to back up yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to back up yet"
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
     "Photos": {
       "extractionState": "manual",
       "localizations": {
@@ -387,6 +607,17 @@
         }
       }
     },
+    "Reading this iPhone's photos": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading this iPhone's photos"
+          }
+        }
+      }
+    },
     "Scan QR code": {
       "extractionState": "manual",
       "localizations": {
@@ -394,6 +625,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scan QR code"
+          }
+        }
+      }
+    },
+    "Sending this iPhone's new photos to your server": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending this iPhone's new photos to your server"
           }
         }
       }
@@ -427,6 +669,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
           }
         }
       }
@@ -508,6 +761,17 @@
         }
       }
     },
+    "The original is in iCloud. Turn on Download originals from iCloud, or leave Low Data Mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original is in iCloud. Turn on Download originals from iCloud, or leave Low Data Mode."
+          }
+        }
+      }
+    },
     "The server address is not valid.": {
       "extractionState": "manual",
       "localizations": {
@@ -515,6 +779,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "The server address is not valid."
+          }
+        }
+      }
+    },
+    "The server could not be reached. It is tried again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not be reached. It is tried again later."
+          }
+        }
+      }
+    },
+    "The server could not take the file. It is tried again later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server could not take the file. It is tried again later."
           }
         }
       }
@@ -596,6 +882,17 @@
         }
       }
     },
+    "This iPhone has no albums of its own.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone has no albums of its own."
+          }
+        }
+      }
+    },
     "This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay.": {
       "extractionState": "manual",
       "localizations": {
@@ -603,6 +900,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay."
+          }
+        }
+      }
+    },
+    "This photo changed while it was read. It is read again on the next backup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo changed while it was read. It is read again on the next backup."
+          }
+        }
+      }
+    },
+    "This photo could not be read from the iPhone's library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo could not be read from the iPhone's library."
+          }
+        }
+      }
+    },
+    "This photo is no longer among the photos Cropwright may read.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo is no longer among the photos Cropwright may read."
+          }
+        }
+      }
+    },
+    "This photo is no longer in this iPhone's copy of the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This photo is no longer in this iPhone's copy of the library."
           }
         }
       }
@@ -651,6 +992,17 @@
         }
       }
     },
+    "Waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting"
+          }
+        }
+      }
+    },
     "Waiting for you to sign in": {
       "extractionState": "manual",
       "localizations": {
@@ -658,6 +1010,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Waiting for you to sign in"
+          }
+        }
+      }
+    },
+    "What to back up": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What to back up"
           }
         }
       }

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from src.config.project_context import project_api_base
@@ -42,6 +42,7 @@ from src.db.repos import (
     library_video_reads,
     meaning_reads,
     vector_search,
+    video_object_reads as object_reads,
 )
 from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
 from src.db.repos.photos import photo_keys_by_image_id
@@ -470,6 +471,7 @@ async def video_moments(
             vector=None if prepared.vector is None else prepared.vector.literal,
             space=prepared.video_space,
             floor=above_floor,
+            object_names=await object_reads.family_names_of(session, project_id, typed),
         )
     return VideoMoments(
         image_id=str(image_id),
@@ -518,13 +520,42 @@ async def _search(
         if found is None:
             return _answer(Ranked([], {}, bounded=False), [], 0, q.limit, ''), None
         ranked, echo = found
-        tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
+        page = ranked.keys[start : start + q.limit]
+        tiles = await keyed_tiles_for(session, scope, page)
+        ranked = replace(
+            ranked,
+            moments=ranked.moments
+            | await _object_moments(
+                session, scope, project_id, f, prepared.words, page, ranked.moments
+            ),
+        )
     named = (
         await collections_found(session, project_id, prepared.words)
         if start == 0 and prepared.words is not None and len(prepared.words) >= COLLECTION_MIN_CHARS
         else []
     )
     return _answer(ranked, tiles, start, q.limit, echo, named), prepared.note
+
+
+async def _object_moments(
+    session: AsyncSession,
+    scope: FilterScope,
+    project_id: uuid.UUID,
+    f: LibraryFilterSpec,
+    words: str | None,
+    page: Sequence[int],
+    placed: dict[int, moments.Span],
+) -> dict[int, moments.Span]:
+    """The object moment of each video of the ``page`` that no arm placed (``placed``): its best track of the
+    classes the request names (its class filter, or else the class its words name). One read for the page's
+    keys; nothing is read when the request names no class. The session is inside ``project_tx``."""
+    names = await moments.object_names(
+        session, project_id, scope, f.class_name or (), None if f.class_name else words
+    )
+    if not names:
+        return {}
+    rest = [key for key in page if key not in placed]
+    return await moments.object_spans(session, project_id, rest, names)
 
 
 async def _listed(
@@ -543,7 +574,15 @@ async def _listed(
             session, scope, spec, cursor=q.cursor, limit=q.limit, carry=total.as_wire()
         )
         tiles = await keyed_tiles_for(session, scope, page.photo_keys)
-    photos = [SearchTile(**tile.model_dump(), score=0.0) for _key, tile in tiles]
+        objects_at = await _object_moments(session, scope, project_id, f, None, page.photo_keys, {})
+    photos = [
+        SearchTile(
+            **tile.model_dump(),
+            score=0.0,
+            moment=moments.wire(objects_at[key]) if key in objects_at else None,
+        )
+        for key, tile in tiles
+    ]
     return LibrarySearch(
         photos=photos, next_cursor=page.next_cursor, query_echo='', **total.as_wire()
     )

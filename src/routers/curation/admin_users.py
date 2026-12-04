@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import Depends, Query, Request, Response
 
@@ -22,6 +22,7 @@ from src.domain.account_words import (
     ROLE_LABELS,
     USER_STATE_LABELS,
 )
+from src.domain.share_words import EMAIL_NOT_SET_UP
 from src.routers.curation._account_views import audit_page, session_page, stamp
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
@@ -183,12 +184,23 @@ async def patch_user(user_id: uuid.UUID, body: AdminUserPatch, request: Request)
     tags=['admin'],
     dependencies=[StepUp],
 )
-async def new_setup_link(user_id: uuid.UUID, request: Request) -> SetupLinkAnswer:
-    """A new setup link; an earlier unused one stops working. Never for the install owner."""
+async def new_setup_link(
+    user_id: uuid.UUID,
+    request: Request,
+    channel: Annotated[Literal['admin', 'email'], Query()] = 'admin',
+) -> SetupLinkAnswer:
+    """A new setup link; an earlier unused one stops working. Never for the install owner. ``channel=email``
+    emails it to the person instead: the answer says it was queued and never holds the link."""
     try:
-        link = await admin.issue_link(user_id, context=request_context(request))
+        link = await admin.issue_link(user_id, context=request_context(request), channel=channel)
     except admin.PersonNotFoundError:
         raise _not_found() from None
+    if channel == 'email':
+        if not link.queued:
+            raise api_error(409, 'share_public_url_missing', EMAIL_NOT_SET_UP)
+        return SetupLinkAnswer(
+            setup_link=None, setup_expires_at=stamp(link.expires_at), queued=True, warning=None
+        )
     return SetupLinkAnswer(
         setup_link=_setup_url(request, link), setup_expires_at=stamp(link.expires_at)
     )

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 from _playables import video_photo
+from _video_fakes import MOTION_FACTS
 from fixtures.job_rows import insert_row
 
 from src.db.repos.library_files import NewPhotoFile
@@ -189,7 +190,14 @@ async def test_each_member_role_is_recorded_for_its_photo(
 ) -> None:
     _photo(pg, project, PHOTO, '2023-05-01T10:00:00')
     members = [
-        MemberFile('motion', f'{DIR}IMG_1234.MOV', 9, '2023-05-01T10:00:01'),
+        MemberFile(
+            'motion',
+            f'{DIR}IMG_1234.MOV',
+            9,
+            '2023-05-01T10:00:01',
+            facts=MOTION_FACTS,
+            tracks_reader='3',
+        ),
         MemberFile('edited', f'{DIR}IMG_E1234.HEIC', 8),
         MemberFile('recipe', f'{DIR}IMG_1234.AAE', 7, recipe=RECIPE),
         MemberFile('raw', f'{DIR}IMG_1234.DNG', 6, '2023-05-01T10:00:00'),
@@ -329,10 +337,18 @@ def _video(pg: PgDatabase, project: uuid.UUID, key: str, taken: str) -> int:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         photo_key, _image_id = video_photo(conn, project, key, 9)
         conn.execute(
-            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture, photo_key) '
-            'VALUES (%s, %s, %s, 9, %s::jsonb, %s)',
-            (project, key, key, f'{{"taken_local": "{taken}"}}', photo_key),
-        )
+            'INSERT INTO library_videos (project_id, content_key, path, size_bytes, capture, photo_key, '
+            'tracks_reader, container, codec, codec_string, bit_depth, transfer, width, height, '
+            'rotation_deg, frame_rate, duration_s) '
+            'VALUES (%s, %s, %s, 9, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
+            (
+                project, key, key, f'{{"taken_local": "{taken}"}}', photo_key, '3',
+                MOTION_FACTS.container, MOTION_FACTS.codec, MOTION_FACTS.codec_string,
+                MOTION_FACTS.bit_depth, MOTION_FACTS.transfer, MOTION_FACTS.width,
+                MOTION_FACTS.height, MOTION_FACTS.rotation_deg, MOTION_FACTS.frame_rate,
+                MOTION_FACTS.duration_s,
+            ),
+        )  # fmt: skip
     return photo_key
 
 

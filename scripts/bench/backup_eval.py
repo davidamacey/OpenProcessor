@@ -106,6 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
         '--walk-cmd', default='', help='the label-and-train walk command (roundtrip row)'
     )
     parser.add_argument(
+        '--workspace-project',
+        help='rollback row: a workspace project to train in (a library project refuses training)',
+    )
+    parser.add_argument(
         '--train-gpu', default='0', help='CUDA_VISIBLE_DEVICES of the rollback row training run'
     )
     parser.add_argument(
@@ -137,6 +141,7 @@ def make_ctx(args: argparse.Namespace, stack: Stack) -> Ctx:
     return Ctx(
         stack=stack, api=GlobalApi(args.api, headers=headers),
         papi=HttpApi(args.api, args.op_project, headers=headers), base_url=args.api,
+        wapi=HttpApi(args.api, args.workspace_project, headers=headers) if args.workspace_project else None,
         op_project=args.op_project, work=args.work, targets=targets, bad_targets=rest.get('bad_targets', {}),
         selected=list(args.target), options=options, headers=headers,
     )  # fmt: skip

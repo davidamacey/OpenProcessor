@@ -56,7 +56,7 @@ final class ConnectFlowTests: CropwrightUITestCase {
     app.terminate()
 
     app = launch(["-stub", "full", "-stub-start", "library", "-stub-delay", "6"])
-    XCTAssertTrue(app.otherElements["library.loading"].waitForExistence(timeout: 5), "loading")
+    XCTAssertTrue(app.descendants(matching: .any)["library.loading"].waitForExistence(timeout: 5), "loading")
     XCTAssertTrue(app.buttons["library.row.family"].waitForExistence(timeout: 20), "full")
   }
 

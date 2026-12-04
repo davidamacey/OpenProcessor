@@ -38,6 +38,7 @@ from src.schemas.curation.library_organise import (
     LibraryResponse,
     LibrarySelection,
     PhotoDetail,
+    PhotoMotion,
     PhotoTile,
     TimelineLocateQuery,
     TimelinePhotosQuery,
@@ -85,7 +86,9 @@ def test_an_unknown_field_is_refused(model: type[BaseModel]) -> None:
 def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
     # The frontend stubs use the example as the served answer, so it must not leave a field out.
     for item in _all_examples(model):
-        names = {f.alias or n for n, f in model.model_fields.items()}
+        names = {f.alias or n for n, f in model.model_fields.items()} | set(
+            model.model_computed_fields
+        )
         assert set(item) == names, f'{model.__name__}: missing {names - set(item)}'
 
 
@@ -212,9 +215,10 @@ def test_the_wire_words_match_the_stored_vocabularies() -> None:
 
 #: The one field the wire names differently: the full serial is never served, only its end.
 CAPTURE_RENAMES = {'camera_serial': 'serial_suffix'}
-CAPTURE_NOT_SERVED = {'exported_edits', 'face_regions', 'projection'}
+CAPTURE_NOT_SERVED = {'content_identifier', 'exported_edits', 'face_regions', 'projection'}
 """Never served in ``capture``: ``exported_edits`` and ``face_regions`` are the input of an import (they become
-claims at ingest, never a value the file has); ``projection`` is served as the photo's ``panorama``."""
+claims at ingest, never a value the file has); ``projection`` is served as the photo's ``panorama``;
+``content_identifier`` is the key that pairs a Live photo with its clip, kept in ``photo_capture``."""
 
 
 def test_capture_wire_has_every_field_of_capture_metadata() -> None:
@@ -458,3 +462,14 @@ def test_tile_and_detail_carry_the_panorama_kind_defaulting_to_null() -> None:
         )
         with pytest.raises(ValidationError):
             model.model_validate({**body, 'panorama': 'cylindrical'})
+
+
+def test_a_photo_detail_serves_its_motion_refusal_as_a_code_and_a_sentence_or_null() -> None:
+    from pydantic import ValidationError
+
+    assert PhotoDetail.model_validate(sample(PhotoDetail)).motion is None
+    assert 'motion_note' not in PhotoDetail.model_fields
+    refused = PhotoMotion.model_validate(sample(PhotoMotion))
+    assert (refused.code, refused.note.endswith('.')) == ('outside_file', True)
+    with pytest.raises(ValidationError):
+        PhotoMotion.model_validate({'code': 'made_up', 'note': 'x'})

@@ -541,7 +541,7 @@ impl From<PhotoDetail> for PhotoInfo {
             height: detail.height,
             media_kind: detail.media_kind.into(),
             panorama: detail.panorama,
-            motion_note: detail.motion_note,
+            motion_note: detail.motion.map(|motion| motion.note),
             hdr_kind: detail.hdr_kind.map(Into::into),
             hdr_label: detail.hdr_label,
             title: detail.title,

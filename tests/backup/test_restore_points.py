@@ -100,18 +100,19 @@ def test_about_keeps_two_significant_figures(n: int, said: int) -> None:
 @pytest.mark.parametrize(
     ('photos', 'decisions', 'sentence'),
     [
-        (120, 40, 'About 120 photos and 40 decisions more than then.'),
-        (-120, -40, 'About 120 photos and 40 decisions fewer than then.'),
-        (120, -40, 'About 120 photos more and 40 decisions fewer than then.'),
-        (120, 0, 'About 120 photos more than then.'),
-        (0, 0, 'About the same as then.'),
-        (1, 0, 'About 1 photo more than then.'),
+        (120, 40, 'About 120 photos and 40 decisions you added since then.'),
+        (120, -40, 'About 120 photos you added since then.'),
+        (-120, 40, 'About 40 decisions you added since then.'),
+        (-120, -40, 'Nothing you added since then.'),
+        (0, 0, 'Nothing you added since then.'),
+        (1, 0, 'About 1 photo you added since then.'),
+        (52_310, 0, 'About 52,000 photos you added since then.'),
     ],
 )
-def test_changes_since_is_worded_about_and_says_more_or_fewer(
+def test_what_going_back_loses_counts_only_the_growth_and_names_it_lost_work(
     photos: int, decisions: int, sentence: str
 ) -> None:
-    assert words.changes_since_sentence(photos, decisions) == sentence
+    assert words.lost_sentence(photos, decisions, since='then') == sentence
 
 
 def test_a_point_summary_names_photos_and_models() -> None:
@@ -146,7 +147,7 @@ def test_a_point_without_a_manifest_has_no_size_and_no_summary() -> None:
     )
     assert point.size_bytes == 0
     assert point.summary == ''
-    assert point.changes_since is None
+    assert point.lost_by_restoring is None
 
 
 def test_a_verified_point_says_so() -> None:
@@ -162,20 +163,36 @@ def test_a_verified_point_says_so() -> None:
     )
 
 
-def test_changes_since_compares_the_manifest_with_the_catalog_estimate_now() -> None:
+def test_a_restore_point_says_what_restoring_it_loses_from_the_growth_since_its_manifest() -> None:
     point = targets.restore_point_wire(
         _run(), _target(), estimate=None, now_counts={'photos': 52_120, 'claims': 3_040}
     )
-    assert point.changes_since == 'About 120 photos and 40 decisions more than then.'
+    assert (
+        point.lost_by_restoring
+        == 'About 120 photos and 40 decisions you added since this copy was made.'
+    )
 
 
-def test_changes_since_is_null_when_the_catalog_has_no_estimate_yet() -> None:
+def test_a_restore_point_says_nothing_is_lost_when_the_library_has_not_grown() -> None:
+    point = targets.restore_point_wire(
+        _run(), _target(), estimate=None, now_counts={'photos': 52_000, 'claims': 3_000}
+    )
+    assert point.lost_by_restoring == 'Nothing you added since this copy was made.'
+
+
+def test_what_restoring_loses_is_null_when_the_catalog_has_no_estimate_yet() -> None:
     point = targets.restore_point_wire(
         _run(), _target(), estimate=None, now_counts={'photos': -1, 'claims': 5}
     )
-    assert point.changes_since is None
+    assert point.lost_by_restoring is None
     point = targets.restore_point_wire(_run(), _target(), estimate=None, now_counts=None)
-    assert point.changes_since is None
+    assert point.lost_by_restoring is None
+
+
+def test_a_restore_point_serves_what_the_person_can_do_while_it_runs() -> None:
+    point = targets.restore_point_wire(_run(), _target(), estimate=None, now_counts=None)
+    assert point.while_running == words.RESTORE_WHILE_RUNNING
+    assert 'looked at but not changed' in point.while_running
 
 
 def test_the_estimate_scales_the_last_restores_time_by_size_and_rounds_up_to_minutes() -> None:

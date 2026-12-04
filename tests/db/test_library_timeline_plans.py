@@ -325,6 +325,9 @@ def test_a_page_of_tiles_reads_photo_state_by_its_key(planner) -> None:
     plan = explain(conn, _tiles(keys)(project, 0))
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+    # the hover preview of a video: its copy by the photo's own key, never a scan of the copies
+    assert 'uq_video_playables_photo_mode' in plan, plan
+    assert 'Seq Scan on video_playables' not in plan, plan
 
 
 _RUN = (

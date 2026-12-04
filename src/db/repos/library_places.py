@@ -50,7 +50,10 @@ _POSITIONS = text(
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 NEAREST = text(
     f"""
-    SELECT t.photo_key, g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin2_name, g.km
+    SELECT t.photo_key, coalesce(p.geonames_id, g.geonames_id) AS geonames_id,
+           coalesce(p.name, g.name) AS name, coalesce(p.country_code, g.country_code) AS country_code,
+           coalesce(p.admin1_code, g.admin1_code) AS admin1_code,
+           coalesce(p.admin2_name, g.admin2_name) AS admin2_name, g.km
     FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
     LEFT JOIN LATERAL (
       SELECT c.*, {EARTH_RADIUS_KM} * 2 * asin(sqrt(least(1.0,
@@ -59,7 +62,7 @@ NEAREST = text(
         ))) AS km
       FROM (
         SELECT g0.geonames_id, g0.name, g0.country_code, g0.admin1_code, g0.admin2_name,
-               g0.lat, g0.lon
+               g0.parent_geonames_id, g0.lat, g0.lon
         FROM geo_places g0
         ORDER BY point(g0.lon, g0.lat) <-> point(t.lon, t.lat)
         LIMIT {CANDIDATES}
@@ -67,12 +70,17 @@ NEAREST = text(
       ORDER BY km
       LIMIT 1
     ) g ON TRUE
+    LEFT JOIN geo_places p ON p.geonames_id = g.parent_geonames_id
     """  # nosec B608  constants only; the positions are bound
 ).bindparams(
     bindparam('keys', type_=ARRAY(BigInteger())),
     bindparam('lats', type_=ARRAY(Float(53))),
     bindparam('lons', type_=ARRAY(Float(53))),
 )
+"""The town of each position: the nearest ``geo_places`` row, the eight nearest by the planar order re-ordered
+by great-circle distance. When that row is a district (``parent_geonames_id``), the town is its parent, read by
+the primary key; ``km`` stays the distance to the district, the row the position is nearest to. A parent that
+is absent (a partial load) leaves the district itself."""
 NEAREST_POINT = text(
     f"""
     SELECT t.photo_key, g.gers_id, g.name, g.kind, g.metres
@@ -158,17 +166,18 @@ _MAX_PHOTO_KEY = text('SELECT max(photo_key) FROM photo_state')
 _UPSERT_GEO = text(
     """
     INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, admin1_name,
-                            admin2_name, lat, lon, population, dataset_version)
+                            admin2_name, lat, lon, population, parent_geonames_id, dataset_version)
     SELECT * FROM unnest(CAST(:ids AS integer[]), CAST(:names AS text[]), CAST(:ascii AS text[]),
                          CAST(:countries AS text[]), CAST(:admin1 AS text[]),
                          CAST(:admin1_names AS text[]), CAST(:admin2_names AS text[]),
                          CAST(:lats AS float8[]), CAST(:lons AS float8[]),
-                         CAST(:pops AS integer[]), CAST(:versions AS text[]))
+                         CAST(:pops AS integer[]), CAST(:parents AS integer[]),
+                         CAST(:versions AS text[]))
     ON CONFLICT (geonames_id) DO UPDATE SET name = excluded.name, ascii_name = excluded.ascii_name,
         country_code = excluded.country_code, admin1_code = excluded.admin1_code,
         admin1_name = excluded.admin1_name, admin2_name = excluded.admin2_name,
         lat = excluded.lat, lon = excluded.lon, population = excluded.population,
-        dataset_version = excluded.dataset_version
+        parent_geonames_id = excluded.parent_geonames_id, dataset_version = excluded.dataset_version
     """
 )
 _DELETE_OTHER_VERSIONS = text('DELETE FROM geo_places WHERE dataset_version <> :version')
@@ -338,16 +347,16 @@ async def max_photo_key(session: AsyncSession) -> int:
 
 async def upsert_geo_places(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
     """Upsert one chunk of ``geo_places`` rows given as tuples in column order (id, name, ascii,
-    country, admin1 code, admin1 name, admin2 name, lat, lon, population, version)."""
-    ids, names, ascii_names, countries, a1, a1n, a2n, lats, lons, pops, versions = (
-        [r[i] for r in rows] for i in range(11)
+    country, admin1 code, admin1 name, admin2 name, lat, lon, population, parent, version)."""
+    ids, names, ascii_names, countries, a1, a1n, a2n, lats, lons, pops, parents, versions = (
+        [r[i] for r in rows] for i in range(12)
     )
     await session.execute(
         _UPSERT_GEO,
         {
             'ids': ids, 'names': names, 'ascii': ascii_names, 'countries': countries,
             'admin1': a1, 'admin1_names': a1n, 'admin2_names': a2n, 'lats': lats, 'lons': lons,
-            'pops': pops, 'versions': versions,
+            'pops': pops, 'parents': parents, 'versions': versions,
         },
     )  # fmt: skip
 

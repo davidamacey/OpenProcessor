@@ -125,7 +125,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
@@ -246,6 +246,8 @@ services:
       dockerfile: docker/frame-engine/Dockerfile
       additional_contexts:
         contracts_json: ../../contracts/json
+      args:
+        CARGO_CACHE_SCOPE: "${CARGO_CACHE_SCOPE:-default}"
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-frame-engine:latest
     command: ["--pipeline", "stub", "--stub-decode", "--stub-mode-file", "/verify-data/fake_engine_mode"]
     environment:
@@ -474,6 +476,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
     environment:
       <<: *process-env
     command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
@@ -604,6 +607,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/backup:/run/secrets/op_backup:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/backup/local:/backup/local
@@ -614,6 +618,7 @@ services:
       OP_DB_DIRECT_HOST: postgres
       OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
       OP_DB_SUPER_PASSWORD_FILE: /run/secrets/op_pg/super_password
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
     command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
     depends_on: *worker-deps
     healthcheck:

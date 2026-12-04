@@ -52,6 +52,7 @@ from src.config.job_kinds import (
     promote,
     record_derived,
     region_text,
+    share_people,
     source_backfill,
     trigger,
 )
@@ -110,6 +111,7 @@ _MODULES = (
     library_automation,
     library_understand,
     phone,
+    share_people,
 )
 
 

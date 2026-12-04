@@ -292,7 +292,9 @@ async def get_face_thumbnail(face_id: str, q: Annotated[FaceThumbnailQuery, Quer
         raise rejection(404, 'not_found', f'no face {face_id!r} in this library') from None
     async with async_session_factory()() as session:
         found, image_id = await faces.face_crop(session, project, wanted)
-        photo = derived_photo(await find_photo(session, project, image_id))
+        photo = faces.face_source(
+            derived_photo(await find_photo(session, project, image_id)), found
+        )
     return await send_derived(
         faces.crop_key(photo, found, q.size),
         photo.image_path,

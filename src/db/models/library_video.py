@@ -133,6 +133,13 @@ class VideoCaption(Base):
             postgresql_nulls_not_distinct=True,
         ),
         fk_index('video_captions', 'project_id'),
+        # V38: the transcripts of a project in key order, for the sweep that reads them again
+        Index(
+            'ix_video_captions_speech',
+            'project_id',
+            'caption_key',
+            postgresql_where=text("source = 'speech'"),
+        ),
         check('source', in_list('source', CAPTION_SOURCES)),
     )
 

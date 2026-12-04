@@ -308,11 +308,11 @@ async def _calendar_layout(
     by_month = {ym: book_photo(p, said, False) for ym, p in marks.month_photos.items()}
     mark_rows = [
         *(
-            CalendarMark(m.day.month, m.day.day, 'holiday', m.text, m.day.year)
+            CalendarMark(m.day.month, m.day.day, 'holiday', m.text, m.day.year, m.shorter)
             for m in marks.holidays
         ),
         *(
-            CalendarMark(m.day.month, m.day.day, 'birthday', m.text, m.day.year)
+            CalendarMark(m.day.month, m.day.day, 'birthday', m.text, m.day.year, m.shorter)
             for m in marks.birthdays
         ),
     ]

@@ -28,7 +28,9 @@ def _restore_off(page):
 
 
 @VIEWPORTS
-def test_the_dialog_shows_the_served_summary_estimate_and_loss(stub, page, app_url, viewport):
+def test_the_dialog_shows_the_served_summary_estimate_loss_and_what_happens_meanwhile(
+    stub, page, app_url, viewport
+):
     data = serve_backup(stub)
     _open(page, app_url, viewport)
     page.get_by_test_id('restore-open').first.click()
@@ -39,7 +41,9 @@ def test_the_dialog_shows_the_served_summary_estimate_and_loss(stub, page, app_u
     expect(page.get_by_test_id('restore-estimate')).to_contain_text(
         f'About {point["estimate_minutes"]} minutes'
     )
-    expect(page.get_by_test_id('restore-changes')).to_have_text(point['changes_since'])
+    expect(page.get_by_test_id('restore-lost')).to_contain_text('Lost by restoring')
+    expect(page.get_by_test_id('restore-lost')).to_contain_text(point['lost_by_restoring'])
+    expect(page.get_by_test_id('restore-while')).to_contain_text(point['while_running'])
     shot(page, 'backup-restore-dialog', widths=(viewport['width'],))
     stub.assert_fail_closed()
 

@@ -69,6 +69,29 @@ describe('the maintenance screen', () => {
     expect(banner.textContent).toContain(STATE.message);
   });
 
+  it('draws the banner on an opaque surface so the page never prints through it', () => {
+    show({ level: 'read_only', step: 2 });
+    const banner = document.querySelector('[data-testid="maintenance-banner"]')!;
+    expect(banner.className).toContain('bg-surface-1');
+    expect(banner.className).not.toMatch(/bg-warn-soft/);
+  });
+
+  it('stacks the banner rows below the md breakpoint', () => {
+    show({ level: 'read_only', step: 2 });
+    const row = document.querySelector('[data-testid="maintenance-banner"] > div')!;
+    expect(row.className).toContain('flex-col');
+    expect(row.className).toContain('md:flex-row');
+  });
+
+  it('gives the app the height of the banner while it shows and takes it back after', () => {
+    const root = document.documentElement.style;
+    show({ level: 'read_only', step: 2 });
+    expect(root.getPropertyValue('--maintenance-bar-height')).not.toBe('');
+    maintenance.accept({ ...STATE, level: 'off' });
+    flushSync();
+    expect(root.getPropertyValue('--maintenance-bar-height')).toBe('');
+  });
+
   it('leaves out the step and the time the server did not serve', () => {
     show({ step: 0, steps_total: 0, since: null });
     expect(document.body.textContent).not.toContain('Step');

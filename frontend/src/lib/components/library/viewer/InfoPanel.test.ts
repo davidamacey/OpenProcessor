@@ -58,7 +58,7 @@ const photo = {
   people: [],
   files: [],
   faces: [],
-  motion_note: null,
+  motion: null,
 };
 
 const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
@@ -94,7 +94,12 @@ describe('the info panel motion note', () => {
   const NOTE = 'The motion clip is listed outside the file, so it was not taken out.';
 
   it('says the served sentence in the file section of a refused motion photo', () => {
-    const panel = mountUi(InfoPanel, { photo: { ...photo, motion_note: NOTE } });
+    const panel = mountUi(InfoPanel, {
+      photo: {
+        ...photo,
+        motion: { code: 'outside_file', note: NOTE },
+      },
+    });
     const note = panel.querySelector('[data-testid=info-motion-note]');
     expect(note?.textContent?.trim()).toBe(NOTE);
     expect(panel.querySelector('[aria-labelledby=info-files]')?.contains(note)).toBe(

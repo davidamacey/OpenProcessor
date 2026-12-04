@@ -531,6 +531,10 @@ def _search_patches(monkeypatch: pytest.MonkeyPatch, words: list[int], stored: l
         seen['top'] = (key, limit, tuple(kw['where']), dict(kw['params']))
         return stored
 
+    async def no_arms(*_a: Any, **_k: Any) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(search.moments, 'library_arms', no_arms)
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
     monkeypatch.setattr(search.meaning_reads, 'meaning_key_named', key_named)
     monkeypatch.setattr(search.meaning_reads, 'top_photos_of_meaning', top)

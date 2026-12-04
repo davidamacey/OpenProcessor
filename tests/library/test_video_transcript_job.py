@@ -5,6 +5,7 @@ file. The real statements are in ``tests/db/test_video_plans.py`` (pending the w
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import datetime as dt
 import uuid
@@ -12,20 +13,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
+from _playables import FakeJobContext, seed_video
 from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
 
 from src.clients import opentranscribe as ot
+from src.clients.storage.roots import RootedStore
 from src.config.opentranscribe import TranscribeSettings
 from src.db.repos import video_transcripts as repo
 from src.domain.job_failure import JobFailedError
-from src.services.library.video import ffmpeg, transcript_job as job
+from src.domain.webvtt import Cue
+from src.services.library.video import captions, ffmpeg, transcript_job as job
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from src.domain.video_transcript import SpeechCue
 
 PROJECT = uuid.UUID(int=7)
 IMAGE = uuid.UUID(int=9)
@@ -55,7 +59,7 @@ class FakeDb:
     speech: repo.SpeechRow | None = None
     ledger_writes: list[tuple[str, str | None]] = field(default_factory=list)
     stored: list[tuple[int, str | None]] = field(default_factory=list)
-    track_cues: tuple[SpeechCue, ...] = ()
+    track_cues: tuple[Cue, ...] = ()
     track_vtt: str = ''
 
     async def video(self, image_id: uuid.UUID) -> repo.VideoRow | None:
@@ -80,7 +84,7 @@ class FakeDb:
         video: repo.VideoRow,
         speech: repo.SpeechRow,
         vtt: str,
-        cues: tuple[SpeechCue, ...],
+        cues: tuple[Cue, ...],
         language: str | None,
     ) -> None:
         self.stored.append((len(cues), language))
@@ -572,3 +576,88 @@ async def test_the_speakers_of_a_speech_track_are_read_once_and_a_video_without_
     tracks = await link.with_speakers(None, 41, [caption('sidecar'), caption('speech')])
     assert [t.speakers for t in tracks] == [[], ['Ana Souza', 'Speaker 2']]
     assert asked == [(41, 50)]
+
+
+# --- the speech track through the one caption store (PostgreSQL, pending the wave run) -------------
+
+PROJECT_KEY = 7
+
+
+def _rows(pg: Any, sql: str, *args: Any) -> list[tuple[Any, ...]]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(sql, args).fetchall()
+
+
+@pytest.mark.db
+def test_the_speech_row_the_stored_track_and_a_language_change_go_through_the_caption_store(
+    pg_env, bound_async_engine, tmp_path: Path
+) -> None:
+    from fixtures.job_rows import make_project
+
+    (tmp_path / 'source').mkdir()
+    store = RootedStore({'store': tmp_path / 'store'}, {'photos': tmp_path / 'source'})
+    project = make_project(pg_env)
+    video_key, image_id = seed_video(pg_env, project, path='source/photos/clip.mp4')
+    [(photo_key,)] = _rows(
+        pg_env, 'SELECT photo_key FROM library_videos WHERE video_key = %s', video_key
+    )
+    db = job._Db(FakeJobContext(project, uuid.uuid4(), {}), project, PROJECT_KEY, store)
+    row = video(photo_key=photo_key, image_id=image_id)
+
+    def key_of(language: str | None) -> str:
+        return captions.vtt_key(
+            PROJECT_KEY, image_id, captions.caption_wire_id(image_id, 'speech', language)
+        )
+
+    def track() -> list[tuple[Any, ...]]:
+        return _rows(
+            pg_env,
+            'SELECT source, language, label, cue_count, vtt_key, external_ref FROM video_captions '
+            'WHERE photo_key = %s',
+            photo_key,
+        )
+
+    def state() -> list[tuple[Any, ...]]:
+        return _rows(
+            pg_env,
+            "SELECT state, reason FROM analysis_ledger WHERE photo_key = %s AND kind = 'video_transcript'",
+            photo_key,
+        )
+
+    asyncio.run(db.begin_send(row, 'file-1', 'uploading'))
+    assert track() == [
+        ('speech', None, captions.track_label('speech', None), 0, key_of(None), 'file-1')
+    ]
+    assert state() == [('pending', 'uploading')]
+
+    _ledger, speech = asyncio.run(db.state(photo_key))
+    assert speech is not None
+    cues = (Cue(1000, 3500, 'hello', 'Ana'), Cue(4000, 5000, 'again', None))
+    asyncio.run(db.store_track(row, speech, 'WEBVTT\n\nen', cues, 'en'))
+    assert track() == [
+        ('speech', 'en', captions.track_label('speech', 'en'), 2, key_of('en'), 'file-1')
+    ]
+    assert store.local_path_for(key_of('en')).read_text() == 'WEBVTT\n\nen'
+    assert _rows(
+        pg_env, 'SELECT seq, start_s, text, speaker FROM video_caption_text ORDER BY seq'
+    ) == [
+        (0, 1.0, 'hello', 'Ana'),
+        (1, 4.0, 'again', None),
+    ]
+    assert state() == [('done', None)]
+
+    _ledger, speech = asyncio.run(db.state(photo_key))
+    assert speech is not None
+    asyncio.run(db.store_track(row, speech, 'WEBVTT\n\nfr', cues[:1], 'fr'))
+    assert [(r[1], r[3], r[4]) for r in track()] == [('fr', 1, key_of('fr'))]
+    assert store.local_path_for(key_of('fr')).is_file()
+    assert not store.local_path_for(key_of('en')).exists(), (
+        'the old language file goes after the commit'
+    )
+
+    _ledger, speech = asyncio.run(db.state(photo_key))
+    assert speech is not None
+    asyncio.run(db.store_track(row, speech, '', (), 'fr'))
+    assert [(r[1], r[3]) for r in track()] == [('fr', 0)]
+    assert not store.local_path_for(key_of('fr')).exists()
+    assert state() == [('done', None)]

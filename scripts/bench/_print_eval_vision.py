@@ -2,15 +2,20 @@
 
 The rubric is fixed here and shown to the judge verbatim; the judge (a vision model started by the coordinator) answers
 yes or no to each question for every page and rates the page ``good``, ``fair`` or ``poor`` in ``judgements.json``.
-``score`` refuses a file with a missing page or an unanswered question. The mechanical check compares each slot's
-rendered region with its crop file by the structural similarity index of Wang, Bovik, Sheikh and Simoncelli, "Image quality
-assessment: from error visibility to structural similarity", IEEE Transactions on Image Processing 13(4), 2004
-(an 11 x 11 Gaussian window of sigma 1.5, K1 0.01, K2 0.03, on grey values 0 to 255; scikit-image is not pinned).
-Pages are rendered with pypdfium2 (https://pypdfium2.readthedocs.io/en/stable/, ``PdfPage.render``).
+``score`` refuses a file with a missing page or an unanswered question. The mechanical check reads the delivered PDF
+itself: the picture each placed image holds (pikepdf ``PdfImage``, ``_print_rules.placed_pictures``) is compared with
+the cut the served document asked for, that is the slot's ``crop`` rectangle of the oriented original photo (read
+through the API, turned by its Exif orientation), by the structural similarity index of Wang, Bovik, Sheikh and
+Simoncelli, "Image quality assessment: from error visibility to structural similarity", IEEE Transactions on Image
+Processing 13(4), 2004 (an 11 x 11 Gaussian window of sigma 1.5, K1 0.01, K2 0.03, on grey values 0 to 255; scikit-image
+is not pinned). Both images are brought to the placed picture's pixels, at most ``SSIM_SIDE`` on the long side, so the
+engine's resampler is not what is measured. Pages are rendered with pypdfium2
+(https://pypdfium2.readthedocs.io/en/stable/, ``PdfPage.render``).
 """
 
 from __future__ import annotations
 
+import io
 import json
 import time
 from pathlib import Path
@@ -18,19 +23,20 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pypdfium2 as pdfium
-from PIL import Image
+from PIL import Image, ImageOps
 from scipy.ndimage import gaussian_filter
 
+from scripts.bench import _print_rules as rules
 from scripts.bench._eval_api import refuse
-from scripts.bench._print_eval_kit import Case, Kit, not_measured, verdict
+from scripts.bench._print_eval_kit import Case, Kit, not_measured, placed_slots, verdict
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 DPI = 100
-MM_PER_INCH = 25.4
 SSIM_MIN = 0.95
+SSIM_SIDE = 400  # the long side both images are brought to when the placed picture is larger
 SSIM_SIGMA = 1.5
 SSIM_K1, SSIM_K2 = 0.01, 0.03
 RATINGS = ('good', 'fair', 'poor')
@@ -102,44 +108,44 @@ def ssim(a: np.ndarray, b: np.ndarray) -> float:
     return float(score.mean())
 
 
-def slot_region(
-    page_png: Path, slot: dict[str, Any], page: dict[str, Any], dpi: int = DPI
-) -> np.ndarray | None:
-    """The grey pixels of the slot's visible box on the rendered page (the media box starts at the bleed)."""
-    scale = dpi / MM_PER_INCH
-    bleed = float(page['bleed_mm'])
-    x0, y0, x1, y1 = slot['box_mm']
-    width, height = page['trim_mm']
-    vx0, vy0, vx1, vy1 = max(x0, 0.0), max(y0, 0.0), min(x1, width), min(y1, height)
-    with Image.open(page_png) as picture:
-        region = picture.convert('L').crop(
-            tuple(round((v + bleed) * scale) for v in (vx0, vy0, vx1, vy1))
+def reference_cut(original: bytes, crop: Sequence[float], size: tuple[int, int]) -> Image.Image:
+    """The ``crop`` rectangle (fractions) of the original turned by its Exif orientation, grey, at ``size`` pixels."""
+    with Image.open(io.BytesIO(original)) as stored:
+        oriented = ImageOps.exif_transpose(stored)
+        width, height = oriented.size
+        box = (
+            round(crop[0] * width),
+            round(crop[1] * height),
+            round(crop[2] * width),
+            round(crop[3] * height),
         )
-    return np.asarray(region)
+        return oriented.convert('L').crop(box).resize(size, Image.Resampling.LANCZOS)
 
 
-def slot_similarity(
-    page_png: Path, slot: dict[str, Any], page: dict[str, Any], crop: Path, dpi: int = DPI
-) -> float:
-    """SSIM of the rendered visible box against the crop file stretched over the whole slot box and cut to the visible part."""
-    scale = dpi / MM_PER_INCH
-    x0, y0, x1, y1 = slot['box_mm']
-    width, height = page['trim_mm']
-    full = (round((x1 - x0) * scale), round((y1 - y0) * scale))
-    vx0, vy0, vx1, vy1 = max(x0, 0.0), max(y0, 0.0), min(x1, width), min(y1, height)
-    with Image.open(crop) as picture:
-        stretched = picture.convert('L').resize(full)
-    expected = stretched.crop(
-        tuple(round((v - o) * scale) for v, o in ((vx0, x0), (vy0, y0), (vx1, x0), (vy1, y0)))
-    )
-    region = slot_region(page_png, slot, page, dpi)
-    if region is None or region.shape != (expected.height, expected.width):
-        region = (
-            np.asarray(Image.fromarray(region).resize(expected.size))
-            if region is not None
-            else np.zeros(expected.size[::-1])
+def picture_similarity(picture: Image.Image, original: bytes, crop: Sequence[float]) -> float:
+    """SSIM of the picture a slot draws against the cut of the original the layout asked for."""
+    scale = min(1.0, SSIM_SIDE / max(picture.size))
+    size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
+    drawn = picture.convert('L').resize(size, Image.Resampling.LANCZOS)
+    return ssim(np.asarray(drawn), np.asarray(reference_cut(original, crop, size)))
+
+
+def case_similarities(
+    kit: Kit, case: Case, document: dict[str, Any]
+) -> tuple[list[float], str | None]:
+    """``(SSIM of every fill slot's picture, None)`` for one PDF, or ``([], why)`` when the PDF's pictures and the
+    document's photo slots cannot be paired (rule 7 reports the same count)."""
+    slots = placed_slots(document)
+    pictures = list(rules.placed_pictures(Path(case.file)))
+    if len(pictures) != len(slots):
+        return [], f'{case.print_id}: {len(pictures)} pictures in the PDF, {len(slots)} photo slots'
+    return [
+        picture_similarity(
+            picture, kit.api.get_bytes(f'/images/{slot["image_id"]}/file'), slot['crop']
         )
-    return ssim(region, np.asarray(expected))
+        for picture, (_page, slot) in zip(pictures, slots, strict=True)
+        if slot['fit'] == 'fill'
+    ], None
 
 
 def vision_cases(kit: Kit) -> list[Case]:
@@ -160,7 +166,7 @@ def vision_prepare(kit: Kit) -> int:
     root = kit.work / 'vision' / kit.project
     entries: dict[str, Any] = {}
     similarities: list[float] = []
-    measured = True
+    unpaired: str | None = None
     render_seconds = 0.0
     for case in vision_cases(kit):
         started = time.monotonic()
@@ -175,24 +181,17 @@ def vision_prepare(kit: Kit) -> int:
                 'rating': None,
                 'sentence': '',
             }
-            page = document['pages'][number - 1]
-            for slot in (s for s in page['slots'] if s.get('image_id') and s['fit'] == 'fill'):
-                crop = (
-                    None
-                    if kit.crops is None
-                    else kit.crops / case.print_id / f'{page["page_id"]}_{slot["slot_id"]}.jpg'
-                )
-                if crop is None or not crop.is_file():
-                    measured = False
-                else:
-                    similarities.append(slot_similarity(png, slot, page, crop))
+        found, why = case_similarities(kit, case, document)
+        similarities += found
+        unpaired = unpaired or why
     (root / 'judgements.json').write_text(
         json.dumps({'rubric': RUBRIC_TEXT, 'ratings': RATINGS, 'pages': entries}, indent=1)
     )
     (root / 'mechanical.json').write_text(
         json.dumps(
             {
-                'measured': measured and bool(similarities),
+                'measured': unpaired is None and bool(similarities),
+                'reason': unpaired or ('no photo slot' if not similarities else None),
                 'ssim': similarities,
                 'pages_per_minute': len(entries) / max(render_seconds, 1e-9) * 60,
             }
@@ -241,7 +240,7 @@ def vision_score(kit: Kit) -> list[dict[str, Any]]:
             )
         )
     else:
-        rows.append(not_measured('vision_ssim_below_95', 'no crop files (--crops) for the slots'))
+        rows.append(not_measured('vision_ssim_below_95', str(mechanical['reason'])))
     return rows
 
 

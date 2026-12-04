@@ -3,7 +3,9 @@
 Pure arithmetic on normalised rectangles ``(x0, y0, x1, y1)`` of the oriented photo; no picture is
 opened. A photo's subject comes from its stored boxes (``PhotoSubject``): the union of its face boxes
 grown to cover hair and chin, else its person boxes, else its largest object boxes, else the whole
-frame. There is no saliency model.
+frame. There is no saliency model. A crop of a given aspect must hold every grown face; it also holds the
+person boxes (a masked or turned-away person has no face box) largest first as far as it can, never at the
+cost of a face.
 
 The wire carries no field for "the whole photo on a blurred fill", so it is an encoding of the motion
 rectangles. A rectangle of a shot is a crop of the preset's aspect, so its pixel aspect (width times the
@@ -212,19 +214,41 @@ def _rect_in(crop: Rect, zoom: float, face: Rect | None, subject: Rect) -> Rect:
     return _tidy((x0, y0, x0 + w, y0 + h))
 
 
+def _with_persons(
+    face: Rect | None, persons: Sequence[Rect], cw: float, ch: float, keep: Rect
+) -> Rect | None:
+    """The faces' grown union widened, largest person first, by every person box that a crop of
+    ``cw`` by ``ch`` can still hold together with it (a person the detector found without a face box:
+    masked, turned away). A person that does not fit with what is already held is left cut; a face is
+    never given up for one."""
+    held = face
+    for person in sorted(persons, key=_area, reverse=True):
+        wider = person if held is None else _union([held, person])
+        xs = _origins(0.0, 1.0, cw, (wider[0], wider[2]), (keep[0], keep[2]))
+        ys = _origins(0.0, 1.0, ch, (wider[1], wider[3]), (keep[1], keep[3]))
+        if xs is not None and ys is not None:
+            held = wider
+    return held
+
+
 def frame_to_aspect(
     subject: PhotoSubject, aspect: float, *, keep: Rect = FULL_FRAME
 ) -> Rect | None:
     """The largest crop of ``aspect`` (width over height, in pixels) that holds every grown face with its
     margin inside the ``keep`` part of the crop (a rectangle of fractions of the crop: the visible, safe
     part of a slot that runs into the bleed), placed as ``_place`` aims it at the subject; ``None`` when no
-    crop of that aspect holds the faces."""
+    crop of that aspect holds the faces. The person boxes are a softer guard: the crop also holds as many
+    of them, largest first, as it can without giving up a face."""
     face = face_union(subject)
     cw, ch = _crop_size(subject.aspect, aspect)
     xs = _origins(0.0, 1.0, cw, None if face is None else (face[0], face[2]), (keep[0], keep[2]))
     ys = _origins(0.0, 1.0, ch, None if face is None else (face[1], face[3]), (keep[1], keep[3]))
     if xs is None or ys is None:
         return None
+    held = _with_persons(face, subject.persons, cw, ch, keep)
+    if held != face and held is not None:
+        xs = _origins(0.0, 1.0, cw, (held[0], held[2]), (keep[0], keep[2])) or xs
+        ys = _origins(0.0, 1.0, ch, (held[1], held[3]), (keep[1], keep[3])) or ys
     aim = subject_box(subject)
     x0, y0 = _place(*xs, cw, (aim[0], aim[2])), _place(*ys, ch, (aim[1], aim[3]))
     return _tidy((x0, y0, x0 + cw, y0 + ch))

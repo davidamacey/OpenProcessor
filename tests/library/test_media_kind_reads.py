@@ -235,6 +235,12 @@ _put(
     'BEST_HIGHLIGHTS_SQL',
 )
 _put(
+    _repo('video_prepare_reads'),
+    'photo_only',
+    "F2a: the clips of today's Live photos: a still with a stored clip, never a video (media_kind = 'photo')",
+    'TODAYS_LIVE_SQL',
+)
+_put(
     _repo('video_frames'),
     'video_aware',
     'L-VI2: the analysis job reads a registered video through its library_videos row',
@@ -246,6 +252,49 @@ _put(
     'L-VI1a: PhotoDetail.media_kind (W14b) is read here',
     'BASE_SQL',
 )
+_put(
+    _repo('library_photo_reads'),
+    'video_aware',
+    "L-VI2: the people coverage counts the videos whose faces the analysis has not detected yet, by the ledger's "
+    "open face_detector rows and the photo's media_kind = 'video'",
+    'VIDEO_FACES_WAITING_SQL',
+)
+# --- video_aware, the share statements of chapter 15: the share rule is the photo-only predicate ----------------
+
+_put(
+    _repo('share_reads'),
+    'video_aware',
+    'ch15: the caller binds the share rule (eligibility.shared_where), whose last conjunct is PHOTO_ONLY, '
+    "s.media_kind = 'photo': a share serves no video, whatever the list, the count or the month says",
+    '_LINK_PAGE',
+    '_LINK_COUNT',
+    '_MONTHS',
+    '_NOT_SHARED',
+    '_PHOTO_IN_SHARE',
+)
+_put(
+    _repo('person_links'),
+    'video_aware',
+    'ch15: the persons and the cover photo of an album share read under the share rule (shared_where), whose '
+    "last conjunct is PHOTO_ONLY, s.media_kind = 'photo'",
+    '_IN_ALBUMS',
+    '_PHOTO_OF',
+)
+_put(
+    _repo('notifications'),
+    'video_aware',
+    "ch15: the count of an album's photos that pass the share rule (shared_where, PHOTO_ONLY included)",
+    'count_shared',
+)
+_put(
+    _repo('share_reads'),
+    'both',
+    "a read by the photo's key after the share rule let it through (the tile facts, the file name): the key "
+    'names one row, a photo or a video',
+    '_FILE_NAME',
+    '_TILES',
+)
+
 _put(
     _repo('photo_state'),
     'video_aware',
@@ -289,6 +338,7 @@ _put(
     '_VIDEO',
     'WAITING_SQL',
     'TO_SEND_SQL',
+    'TO_RETRY_SQL',
     'TO_REFRESH_SQL',
 )
 _put(
@@ -391,12 +441,18 @@ _put(
 )
 _put(
     _repo('video_playables'),
-    'video_aware',
-    "L-VI1a: a playable is a video's file in another form; every read of it goes through the video's photo row",
+    'both',
+    'F2a: a prepared copy belongs to a photo: a video, or a Live still with a stored clip (motion_clips); the '
+    'statement answers for both and for no other photo',
     '_FOLDER_ROW',
-    '_FOR_JOB',
-    '_VIEW_BY_VIDEO',
+    '_VIEW_BY_PHOTO',
     '_WITHOUT_ROW',
+)
+_put(
+    _repo('playable_sources'),
+    'both',
+    "F2a: the source of a copy is a video's file or a Live still's clip, the two arms of one read by photo key",
+    'JOB_SOURCE_SQL',
 )
 
 # --- both: the statement serves photos and videos on purpose ------------------------------------------------------
@@ -972,7 +1028,7 @@ def problems(
         kind, reason = inventory[key]
         if kind not in KINDS or not reason.strip():
             out.append(f'{key}: needs a kind of {KINDS} and a reason')
-        elif kind == 'video_aware' and not re.search(r'\b(?:L-[A-Z0-9]+|B14|W14)', reason):
+        elif kind == 'video_aware' and not re.search(r'\b(?:L-[A-Z0-9]+|B14|W14|ch15)', reason):
             out.append(f'{key}: video_aware names the lane that owns it')
         elif kind == 'photo_only':
             text = found[key]

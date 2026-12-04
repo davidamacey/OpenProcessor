@@ -193,6 +193,11 @@ async def table_estimates(session: AsyncSession) -> dict[str, int]:
     return {str(r.name): int(r.n) for r in await session.execute(R11_ESTIMATES_SQL)}
 
 
+def table_estimates_now(session: Session) -> dict[str, int]:
+    """R11 inside the restore's own transaction: the estimates of ``COUNTED_TABLES`` of the restored database."""
+    return {str(r.name): int(r.n) for r in session.execute(R11_ESTIMATES_SQL)}
+
+
 # --- the reconcile -------------------------------------------------------------------------------------
 
 R4_INSERT_POINTS_SQL: Final = text(
@@ -214,17 +219,30 @@ R13_MARK_FORGOTTEN_SQL: Final = text(
 prints after a backup, the listing gives the full one: the match is by prefix."""
 
 
+R4_ADOPT_POINTS_SQL: Final = text(
+    "UPDATE backup_runs r SET status = 'succeeded', finished_at = p.finished_at, db_snapshot = p.db_snapshot, "
+    'files_snapshots = p.files_snapshots FROM jsonb_to_recordset(:points) AS p(run_id uuid, '
+    'started_at timestamptz, finished_at timestamptz, db_snapshot text, files_snapshots text[]) '
+    "WHERE r.run_id = p.run_id AND r.target_key = :target_key AND r.kind = 'backup' AND r.status = 'running' "
+    'AND r.db_snapshot IS NULL RETURNING r.run_key'
+).bindparams(bindparam('points', type_=JSONB))
+"""R4, the other half: a run the repository holds completely whose row still says ``running`` with no snapshot is the
+run a dump was taken in (a restored database holds the row as it was when the dump began), or one whose worker
+stopped after its last file pass. The run's tag (``run:<run_id>``) names the row; it is closed as a restore point."""
+
+
 async def insert_missing_points(
     session: AsyncSession, target_key: int, points: Sequence[Mapping[str, Any]]
 ) -> int:
-    """R4: add the repository's complete runs the index does not hold (each a mapping of ``run_id``,
-    ``started_at``, ``finished_at``, ``db_snapshot``, ``files_snapshots``, as JSON scalars); how many were added."""
+    """R4: add the repository's complete runs the index does not hold, and close the ``running`` row of a run the
+    repository holds (each a mapping of ``run_id``, ``started_at``, ``finished_at``, ``db_snapshot``,
+    ``files_snapshots``, as JSON scalars); how many points were added or adopted."""
     if not points:
         return 0
-    rows = await session.execute(
-        R4_INSERT_POINTS_SQL, {'target_key': target_key, 'points': list(points)}
-    )
-    return len(rows.all())
+    arguments = {'target_key': target_key, 'points': list(points)}
+    adopted = await session.execute(R4_ADOPT_POINTS_SQL, arguments)
+    inserted = await session.execute(R4_INSERT_POINTS_SQL, arguments)
+    return len(adopted.all()) + len(inserted.all())
 
 
 async def mark_forgotten(
@@ -886,8 +904,9 @@ def apply_role_settings(
             conn.execute(setting_statement(database, role, item))
 
 
-# Inside the restore database, as the superuser in one transaction: the live targets by name (the live row wins; a
-# target added after the dump is inserted), and the restore's own row the swap closes.
+# Inside the restore database, as the superuser in one transaction: the live targets by name (the database's own
+# row keeps its settings and takes the live id, kind and repository, which name this install's repository and the
+# wire id; a target added after the dump is inserted), and the restore's own row the swap closes.
 
 TARGET_RECORD: Final = (
     'target_id uuid, name text, kind text, repository text, enabled boolean, time_zone text, '
@@ -897,12 +916,11 @@ TARGET_RECORD: Final = (
     'verify_every_days smallint, check_next_group smallint, check_groups smallint'
 )
 TARGET_FIELDS: Final = tuple(part.split()[0] for part in TARGET_RECORD.split(', '))
+TARGET_IDENTITY: Final = ('target_id', 'kind', 'repository')
 COPY_TARGETS_SQL: Final = text(
     f'INSERT INTO backup_targets ({", ".join(TARGET_FIELDS)}) '  # nosec B608  constants only
     f'SELECT {", ".join(TARGET_FIELDS)} FROM jsonb_to_recordset(:rows) AS t({TARGET_RECORD}) '
-    'ON CONFLICT (name) DO UPDATE SET '
-    + ', '.join(f'{f} = EXCLUDED.{f}' for f in TARGET_FIELDS if f != 'name')
-    + ', updated_at = now()'
+    'ON CONFLICT (name) DO UPDATE SET ' + ', '.join(f'{f} = EXCLUDED.{f}' for f in TARGET_IDENTITY)
 ).bindparams(bindparam('rows', type_=JSONB))
 INSERT_RESTORE_RUNNING_SQL: Final = text(
     'INSERT INTO backup_runs (run_id, target_key, kind, status, started_at, detail) '

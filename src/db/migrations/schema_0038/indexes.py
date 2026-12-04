@@ -59,4 +59,34 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_notification_outbox_due ON notification_outbox (send_after) '
         'WHERE sent_at IS NULL'
     ),
+    # S19 (lane L-UG): the people search, ``lower(display_name) LIKE 'x%'`` over active people. PostgreSQL 18, "Operator
+    # Classes and Operator Families": a prefix LIKE on a non-C collation can only use ``text_pattern_ops``.
+    (
+        'CREATE INDEX ix_users_active_name ON users (lower(display_name) text_pattern_ops) '
+        "WHERE state = 'active'"
+    ),
+    # the cleanup of a person who left (``share_forget``, the ``users_share_forget`` trigger): most rows name nobody
+    (
+        'CREATE INDEX ix_share_contributions_contributor ON share_contributions (contributor_user_key) '
+        'WHERE contributor_user_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_album_shares_created_by ON album_shares (created_by_user_key) '
+        'WHERE created_by_user_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_share_grants_created_by ON share_grants (created_by_user_key) '
+        'WHERE created_by_user_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_share_links_created_by ON share_links (created_by_user_key) '
+        'WHERE created_by_user_key IS NOT NULL'
+    ),
+    (
+        'CREATE INDEX ix_share_activity_author ON share_activity (author_user_key) '
+        'WHERE author_user_key IS NOT NULL'
+    ),
 )
+
+DROP_USERS_INDEX = 'DROP INDEX ix_users_active_name'
+"""The one index of this revision on an existing table; the others go with their tables."""

@@ -14,9 +14,10 @@ Chapter 11, ``INTERFACE.md`` section 6 ("Restore", the prepare) and card L-RS st
    live flag); a dump this build cannot read is ``schema_too_new``.
 5. The live database's access list and its ``pg_db_role_setting`` rows onto the restore database.
 6. Exact counts against the manifest (``verify_mismatch``).
-7. Inside the restore database, one transaction: the live ``backup_targets`` rows by name (the live row wins; a
-   target added after the dump is kept) and the restore's own row (``running``, the point in ``detail.point``),
-   which the swap closes.
+7. Inside the restore database, one transaction: the live ``backup_targets`` rows by name (the backup's row keeps
+   its settings and takes the live id, kind and repository; a target added after the dump is kept) and the restore's own row (``running``, the point in ``detail.point``),
+   which the swap closes, and this job's own row as finished (the live database's row goes with the database set
+   aside, and a client polling the job after the swap must still find it).
 8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``.
 
 ``prepare`` holds the order and takes its collaborators (:class:`PrepareDeps`), so it needs no database to be
@@ -52,6 +53,7 @@ from src.db.repos import (
     backup_databases as databases,
     backup_runs as runs_repo,
     backup_targets as targets_repo,
+    jobs as jobs_repo,
     queue_controls,
 )
 from src.db.session import deployment_tx
@@ -76,6 +78,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
+    from src.db.repos.jobs import JobRow
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -111,6 +114,8 @@ class PrepareRequest:
     live: str
     stamp: str
     live_targets: tuple[Mapping[str, Any], ...]
+    job: JobRow | None = None
+    """The ``backup_restore`` job's own row in the live database, written into the restore database as finished."""
 
     @property
     def restore_db(self) -> str:
@@ -135,6 +140,11 @@ class PrepareDeps:
     seed: Callable[[PrepareRequest], None]
     drop: Callable[[str], None]
     send_swap: Callable[[str], None]
+
+
+def prepared_result(request: PrepareRequest) -> dict[str, Any]:
+    """What the job ends with, as the live database and the restored one both record it."""
+    return {'run_id': str(request.run_id), 'status': 'prepared', 'restore_db': request.restore_db}
 
 
 def pooler_in_path(settings: DatabaseSettings) -> bool:
@@ -425,8 +435,12 @@ class LiveDeps:
                     detail={'point': str(request.point.run_id)},
                     kind=swap.RESTORE_KIND,
                 )
-            if not written:
-                raise PrepareError(None, 'the restore database holds no row for the backup place')
+                if not written:
+                    raise PrepareError(
+                        None, 'the restore database holds no row for the backup place'
+                    )
+                if request.job is not None:
+                    jobs_repo.insert_finished_copy(session, request.job, prepared_result(request))
         finally:
             engine.dispose()
 
@@ -471,6 +485,7 @@ async def _request(ctx: JobContext, settings: DatabaseSettings) -> PrepareReques
             None if target is None else await runs_repo.point(session, target.target_key, run_id)
         )
         live_targets = await targets_repo.list_all(session)
+        job = await session.run_sync(lambda sync: jobs_repo.get(sync, ctx.job_id))
     if target is None or point is None:
         raise JobFailedError('not_found', f'There is no restore point {run_id}.')
     if str(ctx.params.get('confirm') or '') != confirm_phrase(point, target):
@@ -482,6 +497,7 @@ async def _request(ctx: JobContext, settings: DatabaseSettings) -> PrepareReques
         live=settings.name,
         stamp=dt.datetime.now(dt.UTC).strftime(swap.STAMP_FORMAT),
         live_targets=tuple(target_document(t) for t in live_targets),
+        job=job,
     )
 
 
@@ -507,7 +523,7 @@ async def run_restore_job(ctx: JobContext) -> dict[str, Any]:
             code = _restic_code(exc) or 'restore_failed'
             raise JobFailedError(code, words.ERROR_WORDS.get(code, words.RESTORE_FAILED)) from exc
     logger.info('restore_prepared', run_id=journal.run_id, restore_db=journal.restore_db)
-    return {'run_id': journal.run_id, 'status': 'prepared', 'restore_db': journal.restore_db}
+    return prepared_result(request)
 
 
 def _served(exc: PrepareError) -> str:

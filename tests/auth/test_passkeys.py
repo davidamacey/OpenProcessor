@@ -995,7 +995,9 @@ def test_removing_a_passkey_needs_a_fresh_step_up_and_is_audited(
     assert refused.json()['detail']['error'] == 'reauth_required'
     assert len(store.of(person.user_key)) == 1
     for row in world.sessions.values():
-        row['reauth_at'] = NOW
+        row['reauth_at'] = (
+            sessions.utc_now()
+        )  # NOW is the import time: a slow run would be past the window
     assert _delete(client, token, mine).status_code == 204
     assert store.of(person.user_key) == []
     assert world.audit[-1]['kind'] == 'passkey_removed'

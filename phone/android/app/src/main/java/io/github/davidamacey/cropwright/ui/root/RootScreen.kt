@@ -12,6 +12,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.davidamacey.cropwright.backup.BackupTab
+import io.github.davidamacey.cropwright.backup.KeepBackupScheduled
+import io.github.davidamacey.cropwright.backup.StopBackupWhenSignedOut
 import io.github.davidamacey.cropwright.browse.AlbumsScreen
 import io.github.davidamacey.cropwright.browse.BrowseHost
 import io.github.davidamacey.cropwright.browse.TimelineScreen
@@ -31,6 +34,7 @@ fun RootScreen(model: AppModel) {
     }
 
     Phase.Connect -> {
+      StopBackupWhenSignedOut()
       ConnectScreen(model, state)
     }
 
@@ -52,9 +56,11 @@ fun RootScreen(model: AppModel) {
     }
 
     Phase.Ready -> {
+      KeepBackupScheduled(model)
       model.core?.let { core ->
         BrowseHost(core) { browse ->
           MainTabs(
+            backup = { BackupTab(model) },
             settings = { SettingsScreen(model) },
             photos = { TimelineScreen(browse) },
             albums = { AlbumsScreen(browse) },

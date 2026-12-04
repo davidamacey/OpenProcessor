@@ -28,6 +28,7 @@ TRASH: Final = '/library/photos/trash'
 TRASH_LIST: Final = '/library/trash'
 ALBUMS: Final = '/library/albums'
 TRAIN_START: Final = '/train/start'
+STORAGE_TREE: Final = '/library/storage_tree'
 AUTOMATION: Final = '/library/automations/{rule_id}'
 AUTOMATION_PREVIEW: Final = '/library/automations/{rule_id}/preview'
 AUTOMATION_RUNS: Final = '/library/automations/{rule_id}/runs'
@@ -70,7 +71,15 @@ MANIFEST_ROW_COUNTS: Final = 'row_counts'  # manifest.row_counts: {table: exact 
 # where docker-compose.yml mounts openprocessor-store in api and backup-worker
 STORE_ROOT_IN_STACK: Final = '/data/store'
 SCRATCH_IN_STACK: Final = '/var/lib/openprocessor/scratch/backup'  # INTERFACE section 9
-READABLE_IN_SNAPSHOT: Final = '/data/store/readable'
+READABLE_IN_SNAPSHOT: Final = (
+    f'{STORE_ROOT_IN_STACK}/readable'  # sources.READABLE_FOLDER, pinned by a test
+)
+DEFAULT_TARGET: Final = 'local'  # the place `backup init` makes (scripts/backup/cli.py cmd_init)
+BACKUP_CLI: Final = (
+    'python',
+    '-m',
+    'scripts.backup.cli',
+)  # the server half of ./openprocessor backup
 DB_SERVICE: Final = 'postgres'
 DB_SUPERUSER: Final = 'op_super'  # docker-compose.yml, postgres POSTGRES_USER
 DB_NAME: Final = 'openprocessor'

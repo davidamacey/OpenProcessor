@@ -172,12 +172,24 @@ def test_a_begin_binds_the_project_with_the_person_through_op_bind_scope() -> No
     [(sql, params)] = _begin_under(session_mod.Scope('project', pid), lambda: bind_user_actor(9))
     assert 'op_bind_scope(' in sql
     assert 'set_config' not in sql
-    assert params == {'scope': 'project', 'pid': pid, 'actor_kind': 'user', 'user_key': 9}
+    assert params == {
+        'scope': 'project',
+        'pid': pid,
+        'actor_kind': 'user',
+        'user_key': 9,
+        'share_ref': None,
+    }
 
 
 def test_a_deployment_begin_sends_no_project_and_the_system() -> None:
     [(_sql, params)] = _begin_under(session_mod.Scope('deployment'), lambda: system_actor('test'))
-    assert params == {'scope': 'deployment', 'pid': None, 'actor_kind': 'system', 'user_key': None}
+    assert params == {
+        'scope': 'deployment',
+        'pid': None,
+        'actor_kind': 'system',
+        'user_key': None,
+        'share_ref': None,
+    }
 
 
 def test_a_begin_with_no_actor_still_calls_the_binding_so_the_database_refuses_it() -> None:

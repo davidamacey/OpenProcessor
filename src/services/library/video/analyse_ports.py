@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any, Final
 from src.config.job_kinds import KINDS
 from src.config.project_context import current_project, current_project_key
 from src.config.storage import storage_root_paths
-from src.core.exceptions import RequestRejectedError
 from src.db.repos import video_frames as repo
 from src.db.repos.analysers import (
     LedgerEntry,
     face_detector_analyser,
+    face_grouping_analyser,
     photo_text_analyser,
     record_ledger,
     renditions_analyser,
@@ -32,14 +32,16 @@ from src.domain.embedding_spaces import Target
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import ANALYSIS_VERSION
 from src.domain.video_codec import VideoFacts
+from src.domain.wire_ids import to_wire
 from src.services import engine_inference
 from src.services.curation.detector_class_map import ensure_detector_classes
-from src.services.jobs.service import start_job
+from src.services.jobs.service import SYSTEM_REQUESTER
 from src.services.library import settings as library_settings
 from src.services.library.people.face_switch import faces_on
-from src.services.library.video import analyse_stills, job_common, lifecycle
+from src.services.library.video import analyse_stills, job_common, lifecycle, storyboard_job
 from src.services.library.video.analyse_job import Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
+from src.services.periodic.runner import start_job_or_busy
 from src.utils.class_names import normalize_class_name
 
 
@@ -58,9 +60,11 @@ FOLLOW_UP_KINDS: Final = (
     'library_video_tracks',
     'library_video_highlight',
     'library_video_transcript',
+    storyboard_job.KIND,
 )
 """The jobs that follow an analysed video, by the names their lanes register; one not registered is said in the result."""
-_FOLLOW_UP_IDEMPOTENCY: Final = '{kind}:{image}:{version}'
+_FOLLOW_UP_IDEMPOTENCY: Final = '{kind}:{image}:{run}'
+"""One follow-up per analysis run: ``run`` is the analysis job's id, so a re-analysis queues its own."""
 
 
 class _Blobs:
@@ -160,7 +164,7 @@ class _Db:
         facts = self._facts
         assert facts is not None  # facts() ran
         return lifecycle.PlayableSource(
-            facts.video_key,
+            facts.photo_key,
             self._image,
             VideoFacts(None, None, None, None, None, None, facts.width, facts.height,
                        facts.rotation_deg, facts.frame_rate, facts.size_bytes, facts.duration_s),
@@ -245,6 +249,7 @@ class _Db:
             )
             video = await video_analyser(session)
             faces = faces_on(self.values)
+            grouping = await face_grouping_analyser(session) if faces else None
             await record_ledger(
                 session,
                 self._project,
@@ -256,6 +261,12 @@ class _Db:
                         self.face_analyser,
                         'done' if faces else 'skipped',
                         None if faces else 'faces_disabled',
+                    ),
+                    # the video's faces exist now: its grouping row opens here, never at registration
+                    *(
+                        [LedgerEntry(photo_key, 'face_grouping', grouping, 'pending')]
+                        if grouping is not None
+                        else []
                     ),
                     *(
                         [LedgerEntry(photo_key, 'renditions', analysers['renditions'], 'done')]
@@ -274,30 +285,28 @@ async def _class_names(names: Sequence[str]) -> dict[str, str]:
     return {n: registry_names[normalize_class_name(n)][1] for n in names}
 
 
-async def _follow_ups(project: uuid.UUID, image_id: uuid.UUID) -> dict[str, list[str]]:
+async def _follow_ups(
+    project: uuid.UUID, image_id: uuid.UUID, run: uuid.UUID
+) -> dict[str, list[str]]:
     """Queue the jobs that follow an analysed video, by their registered kind names; a kind no lane registered yet
-    is not queued and is named in the answer."""
+    is not queued and is named in the answer, and one whose exclusive group is live is named as busy."""
     queued: list[str] = []
+    busy: list[str] = []
     missing: list[str] = []
     for kind in FOLLOW_UP_KINDS:
         if kind not in KINDS:
             missing.append(kind)
             continue
-        async with async_session_factory()() as session:
-            with contextlib.suppress(
-                RequestRejectedError
-            ):  # an earlier job of this kind is still live
-                await start_job(
-                    session,
-                    kind,
-                    project,
-                    params={'image_id': str(image_id)},
-                    idempotency_key=_FOLLOW_UP_IDEMPOTENCY.format(
-                        kind=kind, image=image_id, version=ANALYSIS_VERSION
-                    ),
-                )
-        queued.append(kind)
-    return {'queued': queued, 'not_registered': missing}
+        started = await start_job_or_busy(
+            project,
+            kind,
+            _FOLLOW_UP_IDEMPOTENCY.format(kind=kind, image=to_wire(image_id), run=run),
+            params={'image_id': to_wire(image_id)},
+            requested_by=SYSTEM_REQUESTER,
+            parent_job_id=run,
+        )
+        (queued if started else busy).append(kind)
+    return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 
 async def open_ports(ctx: JobContext, project: uuid.UUID, engine: EngineApi) -> Ports | None:
@@ -340,7 +349,7 @@ async def open_ports(ctx: JobContext, project: uuid.UUID, engine: EngineApi) -> 
         blobs=_Blobs(store),
         analyse_still=analyser.analyse,
         poster_call=poster,
-        follow_ups=lambda: _follow_ups(project, image_id),
+        follow_ups=lambda: _follow_ups(project, image_id, ctx.job_id),
         class_names=_class_names,
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),

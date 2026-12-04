@@ -1110,3 +1110,25 @@ def test_a_relayout_that_keeps_edits_hands_the_old_layout_to_the_layout_and_a_ne
     stored.row.layout = {}
     asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True})))  # type: ignore[arg-type]
     assert seen[-1] is None  # a document that never had a layout has nothing to keep
+
+
+def test_a_book_the_profile_cannot_fill_is_refused_at_create_before_any_document(
+    made: Made,
+) -> None:
+    made.album_keys = [1, 2, 3]
+    made.eligible = {1, 2, 3}
+    error = _refused(_body(source={'album_id': ALBUM}, profile_id='prodigi_book'))
+    assert (error.status_code, _code(error)) == (422, 'print_too_few_photos')
+    assert not made.started
+    assert not made.inserted
+    made.memory_photos = 3
+    assert _code(_refused(_body(profile_id='lulu_interior'))) == 'print_too_few_photos'
+
+
+def test_a_source_with_just_enough_photos_for_the_profile_is_queued(made: Made) -> None:
+    made.memory_photos = 23  # a title page and 23 photo pages reach the 24 of a plain book
+    _create(_body(profile_id='lulu_interior'))
+    assert len(made.started) == 1
+    made.memory_photos = 1  # a collage has no page minimum
+    _create(_body(kind='collage', options=KIND_OPTIONS['collage']))
+    assert len(made.started) == 2
