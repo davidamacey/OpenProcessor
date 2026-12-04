@@ -7,16 +7,24 @@ column. ``phone_sync_checkpoints.kind`` is widened to the two feeds of shared al
 INTERFACE section 8): a device's position in a feed is stored like any other, while a mark never has those kinds
 (``phone_sync_marks`` keeps its check). The downgrade restores the old list ``NOT VALID``, so a checkpoint of the
 dropped kinds is not deleted by it.
+
+``audit_events.kind`` gains ``device_connected`` (``access.AUDIT_KINDS``, which also feeds the label list), the audit
+word of a phone connecting; revision 0039 widened it by ``device_forgotten`` only. Nothing writes the row here. The
+downgrade restores the list without it ``NOT VALID``, so a row of that kind is not deleted.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
+from src.db.migrations.schema_0020.changes import swap_check
 from src.db.models.phone import CHECKPOINT_KINDS, MARK_KINDS
 from src.db.models.photos import HDR_KINDS
+from src.domain import access
 
 
 _CHECKPOINT_CHECK = 'ck_phone_sync_checkpoints_kind'
+_AUDIT = ('audit_events', 'kind', 'kind')
+PREVIOUS_AUDIT_KINDS = tuple(k for k in access.AUDIT_KINDS if k != 'device_connected')
 
 
 def _kinds(kinds: tuple[int, ...]) -> str:
@@ -34,6 +42,7 @@ UP: tuple[str, ...] = (
         f'ALTER TABLE phone_sync_checkpoints ADD CONSTRAINT {_CHECKPOINT_CHECK} '
         f'CHECK ({_kinds(CHECKPOINT_KINDS)})'
     ),
+    *swap_check(*_AUDIT, access.AUDIT_KINDS),
 )
 
 DOWN: tuple[str, ...] = (
@@ -42,5 +51,6 @@ DOWN: tuple[str, ...] = (
         f'ALTER TABLE phone_sync_checkpoints ADD CONSTRAINT {_CHECKPOINT_CHECK} '
         f'CHECK ({_kinds(MARK_KINDS)}) NOT VALID'
     ),
+    *swap_check(*_AUDIT, PREVIOUS_AUDIT_KINDS, ' NOT VALID'),
     'ALTER TABLE photo_capture DROP COLUMN hdr_kind',
 )

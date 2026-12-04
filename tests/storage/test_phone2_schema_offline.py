@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import _phone2_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
-from _storage_render import _render, create_table_columns, create_tables
+from _storage_render import _render, create_table_columns, create_tables, statements
 from alembic.script import ScriptDirectory
 
 from scripts.db import migrate
@@ -260,3 +260,19 @@ def test_the_catalogue_names_both_new_tables_and_each_has_its_use() -> None:
     assert ('memory_title_drafts', 'memory_entity_key', 'cascade', 'entities') in reach
     assert set(CREATION_ORDER) <= set(TABLE_USE)
     assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in CREATION_ORDER)
+
+
+def test_the_audit_kinds_gain_device_connected_and_the_downgrade_restores_the_old_list_not_valid() -> (
+    None
+):
+    up = [s for s in statements(upgrade_sql()) if 'ck_audit_events_kind' in s]
+    assert len(up) == 2
+    assert "'device_connected', 'device_forgotten'" in up[1]
+    down = [s for s in statements(downgrade_sql()) if 'ck_audit_events_kind' in s]
+    assert len(down) == 2
+    assert down[1].endswith('NOT VALID;')
+    assert "'device_connected'" not in down[1]
+    assert "'device_forgotten'" in down[1]
+    assert downgrade_sql().index('ck_audit_events_kind') < downgrade_sql().index(
+        'DROP COLUMN hdr_kind'
+    )
