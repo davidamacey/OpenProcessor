@@ -33,6 +33,10 @@ _PARTNER: Final = '/curation/shared/partners/{partner_id}'
 
 _PHOTO: Final = f'{_ALBUM}/photos/{{image_id}}'
 
+_PHONE_PHOTO: Final = (
+    '/curation/projects/{project}/library/phone/shared/{share_id}/photos/{image_id}'
+)
+
 ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
     {
         # album shares, the recipient's side (lane L-AL); GET /curation/shared lists the person's own albums
@@ -44,6 +48,10 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('GET', f'{_PHOTO}/preview'): VIEWER,
         ('GET', f'{_PHOTO}/full'): VIEWER,
         ('GET', f'{_PHOTO}/download'): VIEWER,
+        # chapter 17's phone reads the same pictures of an album shared with the person (lane L-SA)
+        ('GET', f'{_PHONE_PHOTO}/thumbnail'): VIEWER,
+        ('GET', f'{_PHONE_PHOTO}/preview'): VIEWER,
+        ('GET', f'{_PHONE_PHOTO}/download'): VIEWER,
         ('PATCH', _ALBUM): EDITOR,
         ('PUT', f'{_ALBUM}/order'): EDITOR,
         ('DELETE', f'{_ALBUM}/photos'): CONTRIBUTOR,

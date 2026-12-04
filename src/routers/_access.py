@@ -228,6 +228,14 @@ _SHARE_RECIPIENT = {
         f'{_SHARED_PHOTO}/full',
         f'{_SHARED_PHOTO}/download',
     ),
+    # chapter 17's phone: an album shared with the person, read from their own library's phone routes
+    **_routes(
+        'shared',
+        'GET',
+        f'{LIBRARY_SEGMENT}/phone/shared/{{share_id}}/photos/{{image_id}}/thumbnail',
+        f'{LIBRARY_SEGMENT}/phone/shared/{{share_id}}/photos/{{image_id}}/preview',
+        f'{LIBRARY_SEGMENT}/phone/shared/{{share_id}}/photos/{{image_id}}/download',
+    ),
     **_routes('shared', 'PATCH', _SHARED_ALBUM),
     **_routes('shared', 'PUT', f'{_SHARED_ALBUM}/order'),
     **_routes('shared', 'DELETE', f'{_SHARED_ALBUM}/photos', f'{_SHARED_ALBUM}/membership'),

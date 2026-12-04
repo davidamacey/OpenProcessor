@@ -120450,6 +120450,232 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/phone/shared/{share_id}/photos/{image_id}/download": {
+      "get": {
+        "description": "A photo of an album shared with the person as a file, only when the share allows downloads (404\notherwise): the original for `keep`, a stripped copy for any other choice.",
+        "operationId": "get_phone_shared_download_curation_projects__project__library_phone_shared__share_id__photos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Shared Download",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/shared/{share_id}/photos/{image_id}/preview": {
+      "get": {
+        "description": "The 1600 px preview of a photo of an album shared with the person, only while it is shared now.",
+        "operationId": "get_phone_shared_preview_curation_projects__project__library_phone_shared__share_id__photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Shared Preview",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/shared/{share_id}/photos/{image_id}/thumbnail": {
+      "get": {
+        "description": "A photo of an album shared with the person at 256 or 512 pixels, the share's own picture (never the\nowner's route), only while the photo is shared now (410 `photo_withheld` otherwise).",
+        "operationId": "get_phone_shared_thumbnail_curation_projects__project__library_phone_shared__share_id__photos__image_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "title": "Share Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 256,
+              "enum": [
+                256,
+                512
+              ],
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+            "in": "query",
+            "name": "c",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The photo content cache key the served url carries: a cache key only, the server ignores it.",
+              "title": "C"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "the photo is outside the phone's view (`photo_withheld`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Shared Thumbnail",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/phone/sync/ack": {
       "delete": {
         "description": "Drop the device's checkpoints of these kinds (the app's own reset): its next stream of them\nstarts from the beginning. 404 `device_not_found`.",
