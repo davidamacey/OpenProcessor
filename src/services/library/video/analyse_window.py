@@ -67,7 +67,10 @@ class Pick:
     def take(self, t_s: float, quality: float, key: str, *, face: bool) -> None:
         self.t_s, self.quality, self.key, self.face = t_s, quality, key, face
 
-    def wire(self) -> dict[str, object]:
+    def wire(self) -> dict[str, object] | None:
+        """``None`` for no still yet: its quality is -inf, which JSON (and jsonb) cannot hold."""
+        if self.t_s is None:
+            return None
         return {'t_s': self.t_s, 'quality': self.quality, 'key': self.key, 'face': self.face}
 
     @classmethod
