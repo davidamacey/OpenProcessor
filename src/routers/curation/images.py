@@ -70,6 +70,19 @@ router = APIRouter(
 # Shared headers for image responses: 1h cache, public, and the headers that keep an SVG original from
 # running script in this origin (a source folder's file is sent as it is, typed by its name).
 _IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600', **UNTRUSTED_FILE_HEADERS}
+# A url that carries ``c`` names the photo's content (``derived_keys.cache_key``): an edit gives a new
+# url, so the bytes of this one never change and a browser may keep them for a year without asking
+# again (RFC 8246; https://web.dev/articles/http-cache#versioned-urls).
+_KEYED_IMAGE_CACHE_HEADERS = {
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    **UNTRUSTED_FILE_HEADERS,
+}
+
+
+def _image_headers(c: str | None) -> dict[str, str]:
+    """The cache headers of an image answer: immutable for a url with its content key, else one hour."""
+    return _KEYED_IMAGE_CACHE_HEADERS if c else _IMAGE_CACHE_HEADERS
+
 
 _PadParam = Annotated[
     float,
@@ -148,22 +161,19 @@ async def image_file(
     `GET .../images/{image_id}` serves in image coordinates). Without `max_dim` the stored original
     file as it is; with it a JPEG the engine wrote once. A file that is not reachable answers the
     typed `source_missing` 404."""
-    del c  # a cache key for the client: the picture is named by the photo
+    # the server ignores the value of `c`: the picture is named by the photo; it only picks the cache rule
+    headers = _image_headers(c)
     photo, _size = await _photo(session, image_id)
     if max_dim is None:
         kept = stored_original_key(photo)
         if kept is not None:
-            return await send_stored_original(
-                kept, photo.image_path, _IMAGE_CACHE_HEADERS, locked=photo.locked
-            )
+            return await send_stored_original(kept, photo.image_path, headers, locked=photo.locked)
         # a source folder read in place
-        return source_in_place_response(
-            photo.image_path, protected(_IMAGE_CACHE_HEADERS, locked=photo.locked)
-        )
+        return source_in_place_response(photo.image_path, protected(headers, locked=photo.locked))
     return await send_derived(
         whole_frame_store_key(photo, max_dim),
         photo.image_path,
-        _IMAGE_CACHE_HEADERS,
+        headers,
         'image render failed',
         locked=photo.locked,
     )
@@ -180,12 +190,13 @@ async def image_thumbnail(
 ) -> Response:
     """The whole frame, with its aspect kept (so a box in image coordinates lands on the same
     place): the smallest stored thumbnail whose long side is at least `size`."""
-    del c  # a cache key for the client: the picture is named by the photo
+    # the server ignores the value of `c`: the picture is named by the photo; it only picks the cache rule
+    headers = _image_headers(c)
     photo, _size = await _photo(session, image_id)
     return await send_derived(
         rendition_store_key(photo, size),
         photo.image_path,
-        _IMAGE_CACHE_HEADERS,
+        headers,
         'thumbnail render failed',
         locked=photo.locked,
     )
