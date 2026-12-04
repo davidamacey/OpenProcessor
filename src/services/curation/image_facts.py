@@ -65,6 +65,20 @@ def region_thumbnail_url(prefix: str, crop_id: str, box_id: str, key: str) -> st
     return f'{prefix}/crops/{crop_id}/region_thumbnail?box_id={box_id}&c={key}'
 
 
+def member_thumbnail_url(prefix: str, level: str, member_id: str, key: str) -> str:
+    """The picture of a near-duplicate member: an image thumbnail at the image level, a crop thumbnail at the
+    item level, with the cache key of the photo's content."""
+    if level == 'image':
+        return thumbnail_url(prefix, member_id, key)
+    return f'{prefix}/crops/{member_id}/thumbnail?c={key}'
+
+
+def shared_picture_url(base: str, image_id: str, kind: str, key: str) -> str:
+    """A picture of a shared photo (``thumbnail``, ``preview``, ``full`` or ``download``) under a share's
+    route ``base``, with the cache key of the photo's content."""
+    return f'{base}/photos/{image_id}/{kind}?c={key}'
+
+
 def face_thumbnail_url(prefix: str, face_id: str, key: str) -> str:
     """``GET /library/faces/{id}/thumbnail`` of a face, with the cache key of its photo's content (the
     crop is cut from that photo)."""

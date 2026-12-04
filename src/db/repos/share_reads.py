@@ -24,6 +24,7 @@ from src.db.queries.library_filter.exclusions import (
     shared_left_out_keys_sql,
 )
 from src.db.queries.library_filter.visibility import summary_vis, visibility_clause
+from src.domain.derived_keys import cache_key
 
 
 if TYPE_CHECKING:
@@ -220,6 +221,7 @@ async def months(
 class TileRow:
     photo_key: int
     image_id: uuid.UUID
+    cache_key: str
     width: int
     height: int
     taken: dt.datetime | None
@@ -235,7 +237,8 @@ class TileRow:
 # A page of photos by the primary keys of photos and photo_state; the town by the primary key of
 # photo_places; who added the photo by the primary key of share_contributions (the share is :share, or none).
 _TILES = text(
-    'SELECT s.photo_key, p.image_id, p.width, p.height, s.taken_local, pl.locality, '
+    'SELECT s.photo_key, p.image_id, p.content_sha256, p.imohash, p.width, p.height, s.taken_local, '
+    'pl.locality, '
     'c.contributor_user_key, c.guest_name, c.photo_key IS NOT NULL AS contributed, '
     'COALESCE(c.contributor_user_key = (SELECT op_scope_user()), false) AS mine '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
@@ -256,6 +259,7 @@ async def tiles(
         int(r.photo_key): TileRow(
             int(r.photo_key),
             r.image_id,
+            cache_key(r.content_sha256, r.imohash),
             r.width,
             r.height,
             r.taken_local,

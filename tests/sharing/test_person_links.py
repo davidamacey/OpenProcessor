@@ -8,6 +8,7 @@ carries the recipient's own name. These are database tests (``-m db``, pending t
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from typing import Any
 
@@ -479,7 +480,7 @@ def test_a_proposal_shows_a_picture_of_a_shared_photo_and_nothing_of_the_other_p
     [only] = _list(libraries).links
     assert (only.state, only.active, only.person_name) == ('proposed', False, 'Anna')
     assert only.crop_url.startswith(f'{PREFIX}/shared/albums/')
-    assert only.crop_url.endswith('/thumbnail')
+    assert re.search(r'/thumbnail\?c=[0-9a-f]{12}$', only.crop_url)
     shown = only.model_dump_json()
     assert "Mum's Anna" not in shown
     assert str(_entity_id(libraries['theirs'], libraries['mums_anna'])) not in shown
@@ -641,7 +642,7 @@ def test_a_partner_proposal_shows_a_picture_through_the_partner_route_and_nothin
     assert only.crop_url.startswith(
         f'{PREFIX}/shared/partners/{partner_libraries["partner_id"]}/photos/'
     )
-    assert only.crop_url.endswith('/thumbnail')
+    assert re.search(r'/thumbnail\?c=[0-9a-f]{12}$', only.crop_url)
     assert "Mum's Anna" not in only.model_dump_json()
 
 

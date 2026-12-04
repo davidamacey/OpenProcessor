@@ -1,8 +1,9 @@
 """What a near-duplicate group member shows: its picture, class, holdout state and pin.
 
-A member id is an image id at the image level and an item (crop) id at the item level. Pictures
-are served URLs derived from the id (no lookup); the class and the holdout state come from one
-read of the record per group (:func:`src.db.repos.near_dup.member_facts`).
+A member id is an image id at the image level and an item (crop) id at the item level. A picture is
+a served URL of the id and the cache key of the photo's content, read for the page's members in one
+statement (:func:`cache_keys`); the class and the holdout state come from one read of the record per
+group (:func:`src.db.repos.near_dup.member_facts`).
 """
 
 from __future__ import annotations
@@ -10,20 +11,35 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
+from src.db.repos import photo_reads
 from src.schemas.curation import near_duplicates as wire
+from src.services.curation.image_facts import member_thumbnail_url
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.duplicate_verdicts import VerdictRow
     from src.db.repos.near_dup import MemberFacts
 
 
-def thumbnail_url(level: wire.Level, member_id: str) -> str:
-    """The served picture: an image thumbnail (``GET /images/{id}/thumbnail``) or a crop thumbnail."""
-    kind = 'images' if level == 'image' else 'crops'
-    return f'{project_api_base()}/{kind}/{member_id}/thumbnail'
+async def cache_keys(
+    session: AsyncSession, project: uuid.UUID, level: str, member_ids: Sequence[str]
+) -> dict[str, str]:
+    """``{member id: cache key of its photo's content}``: one statement for the image level (by the
+    photo's wire id) or the item level (by the crop id); a member that is gone is absent."""
+    if level == 'image':
+        pictures = await photo_reads.pictures_by_image_id(session, project, member_ids)
+        return {member: p.cache_key for member, p in pictures.items()}
+    return await photo_reads.crop_cache_keys(session, project, member_ids)
+
+
+def thumbnail_url(level: str, member_id: str, key: str) -> str:
+    """The served picture of a member, under the bound project."""
+    return member_thumbnail_url(project_api_base(), level, member_id, key)
 
 
 def pins_to(representative_id: str, verdicts: Sequence[VerdictRow]) -> dict[str, wire.NearDupPin]:
@@ -42,6 +58,7 @@ def member_view(
     row: tuple[str, bool, float],
     facts: Mapping[str, MemberFacts],
     pins: Mapping[str, wire.NearDupPin],
+    keys: Mapping[str, str],
 ) -> wire.NearDupMemberView:
     """One member as the page draws it; a member whose facts are gone shows no class or image."""
     member_id, is_representative, cosine = row
@@ -50,7 +67,7 @@ def member_view(
         member_id=member_id,
         is_representative=is_representative,
         cosine_to_rep=cosine,
-        thumbnail_url=thumbnail_url(level, member_id),
+        thumbnail_url=thumbnail_url(level, member_id, keys[member_id]),
         image_id=None if fact is None else fact.image_id,
         crop_id=member_id if level == 'item' else None,
         class_name=None if fact is None else fact.class_name,

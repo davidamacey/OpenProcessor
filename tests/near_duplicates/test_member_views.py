@@ -27,8 +27,15 @@ def api_base(monkeypatch: pytest.MonkeyPatch) -> str:
 def test_a_thumbnail_is_the_r3_image_route_at_the_image_level_and_the_crop_route_at_the_item_level(
     api_base: str,
 ) -> None:
-    assert member_views.thumbnail_url('image', 'img-1') == f'{api_base}/images/img-1/thumbnail'
-    assert member_views.thumbnail_url('item', 'crop-1') == f'{api_base}/crops/crop-1/thumbnail'
+    key = 'aaaaaaaaaaaa'
+    assert (
+        member_views.thumbnail_url('image', 'img-1', key)
+        == f'{api_base}/images/img-1/thumbnail?c={key}'
+    )
+    assert (
+        member_views.thumbnail_url('item', 'crop-1', key)
+        == f'{api_base}/crops/crop-1/thumbnail?c={key}'
+    )
 
 
 @pytest.mark.db
@@ -61,6 +68,7 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
         ('c1', False, 0.99),
         {'c1': near_dup_repo.MemberFacts('i1', 'van', True)},
         {'c1': pin},
+        {'c1': 'aaaaaaaaaaaa'},
     )
     assert (view.crop_id, view.image_id, view.class_name, view.in_holdout) == (
         'c1',
@@ -69,7 +77,7 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
         True,
     )
     assert view.decision == pin
-    assert view.thumbnail_url == f'{api_base}/crops/c1/thumbnail'
+    assert view.thumbnail_url == f'{api_base}/crops/c1/thumbnail?c=aaaaaaaaaaaa'
 
 
 @pytest_asyncio.fixture

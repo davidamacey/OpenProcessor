@@ -52,6 +52,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
         (verdicts, 'verdicts_of_pair', []),
         (claims, 'append_claims', None),
         (service.pending, 'enqueue_keys', 2),
+        (service.member_views, 'cache_keys', {A: 'a' * 12, Z: 'f' * 12}),
     ):
         monkeypatch.setattr(module, name, seen.record(name, result))
     return seen

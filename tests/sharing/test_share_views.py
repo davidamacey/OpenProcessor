@@ -8,6 +8,7 @@ the application role, so the database's own binding and read-only transaction ar
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -90,6 +91,7 @@ async def test_an_album_page_holds_exactly_the_shared_photos_in_the_albums_order
         for url in (photo.thumbnail_url, photo.preview_url, photo.full_url, photo.download_url):
             assert url is not None
             assert url.startswith(f'{BASE}/photos/{photo.image_id}/')
+            assert re.search(r'\?c=[0-9a-f]{12}$', url)
             assert '/projects/' not in url
 
 
@@ -236,7 +238,11 @@ async def test_the_count_and_the_cover_of_an_album_are_those_of_the_shared_photo
     async with album_scope(shared) as scope:
         album = await views.shared_album(scope, str(shared.share_id), base=BASE)
     assert album.photo_count == MEMBERS - 2
-    assert album.cover_url == f'{BASE}/photos/{shared.ids([2])[0]}/thumbnail'
+    assert album.cover_url is not None
+    assert re.fullmatch(
+        rf'{re.escape(BASE)}/photos/{shared.ids([2])[0]}/thumbnail\?c=[0-9a-f]{{12}}',
+        album.cover_url,
+    )
     assert (album.role, album.role_label, album.can_add, album.can_edit) == (
         'contributor', 'Contributor', True, False,
     )  # fmt: skip

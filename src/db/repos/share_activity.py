@@ -25,6 +25,7 @@ from sqlalchemy import text
 
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.repos import share_reads
+from src.domain.derived_keys import cache_key
 
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ class ActivityRow(NamedTuple):
     body: str | None
     created_at: Any
     image_id: uuid.UUID | None
+    cache_key: str | None
     keys: Mapping[str, Any]
 
 
@@ -81,6 +83,7 @@ class AddedRow(NamedTuple):
     n_photos: int
     at: Any
     image_id: uuid.UUID
+    cache_key: str
     keys: Mapping[str, Any]
 
 
@@ -152,7 +155,8 @@ async def delete_activity(
 # --- S15: a page of the list ----------------------------------------------------------------------------
 
 _ACTIVITY = (
-    'SELECT a.activity_id, a.kind, a.author_user_key, a.body, a.created_at, p.image_id, {keys} '
+    'SELECT a.activity_id, a.kind, a.author_user_key, a.body, a.created_at, p.image_id, '
+    'p.content_sha256, p.imohash, {keys} '
     'FROM share_activity a LEFT JOIN photos p ON p.photo_key = a.photo_key '
     'WHERE a.share_key = :share AND a.project_id = :p{after} '
     'AND (a.photo_key IS NULL OR EXISTS (SELECT 1 FROM photo_state s {join} '
@@ -164,12 +168,15 @@ _ACTIVITY = (
 _ADDED = (
     'WITH g AS (SELECT c.contributor_user_key AS author, c.guest_name AS guest, '
     "(c.created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n, max(c.created_at) AS at, "
-    'min(c.photo_key) AS tie, (array_agg(p.image_id ORDER BY c.created_at DESC, c.photo_key DESC))[1] AS image_id '
+    'min(c.photo_key) AS tie, (array_agg(p.image_id ORDER BY c.created_at DESC, c.photo_key DESC))[1] AS image_id, '
+    '(array_agg(p.content_sha256 ORDER BY c.created_at DESC, c.photo_key DESC))[1] AS content_sha256, '
+    '(array_agg(p.imohash ORDER BY c.created_at DESC, c.photo_key DESC))[1] AS imohash '
     'FROM share_contributions c JOIN photo_state s ON s.photo_key = c.photo_key '
     'JOIN photos p ON p.photo_key = c.photo_key {join} '
     'WHERE c.share_key = :share AND c.project_id = :p AND s.project_id = :p{rule} '
     "GROUP BY c.contributor_user_key, c.guest_name, (c.created_at AT TIME ZONE 'UTC')::date) "
-    'SELECT g.author, g.guest, g.n, g.at, g.image_id, {keys} FROM g WHERE true{after} '
+    'SELECT g.author, g.guest, g.n, g.at, g.image_id, g.content_sha256, g.imohash, {keys} '
+    'FROM g WHERE true{after} '
     'ORDER BY {order} LIMIT :limit'
 )
 
@@ -233,7 +240,14 @@ async def activity_page(
     rows = await session.execute(statement, bound)
     return [
         ActivityRow(
-            r.activity_id, r.kind, r.author_user_key, r.body, r.created_at, r.image_id, _keys(r)
+            r.activity_id,
+            r.kind,
+            r.author_user_key,
+            r.body,
+            r.created_at,
+            r.image_id,
+            None if r.image_id is None else cache_key(r.content_sha256, r.imohash),
+            _keys(r),
         )
         for r in rows
     ]
@@ -253,4 +267,15 @@ async def added_page(
     statement, keyset = added_stmt(where_shared, after)
     bound = {**values, **keyset, 'p': project, 'share': share, 'album': album, 'limit': limit}
     rows = await session.execute(statement, bound)
-    return [AddedRow(r.author, r.guest, int(r.n), r.at, r.image_id, _keys(r)) for r in rows]
+    return [
+        AddedRow(
+            r.author,
+            r.guest,
+            int(r.n),
+            r.at,
+            r.image_id,
+            cache_key(r.content_sha256, r.imohash),
+            _keys(r),
+        )
+        for r in rows
+    ]

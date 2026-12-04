@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import album_shares, share_activity as repo
+from src.db.repos.photo_reads import pin_pictures
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.share_words import (
@@ -33,6 +34,7 @@ from src.domain.share_words import (
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.sharing import MAX_COMMENT
 from src.schemas.curation.sharing_reads import AddedBy, ShareActivity, ShareActivityItem
+from src.services.curation.image_facts import shared_picture_url
 from src.services.curation.list_cursor import cursor_for_row, decode_cursor_state
 from src.services.library import albums as library_albums
 from src.services.rejections import rejection
@@ -106,11 +108,11 @@ def _iso(moment: Any) -> str:
     return str(moment.isoformat())
 
 
-def _tile(base: str, image_id: uuid.UUID | None) -> tuple[str | None, str | None]:
-    if image_id is None:
+def _tile(base: str, image_id: uuid.UUID | None, key: str | None) -> tuple[str | None, str | None]:
+    if image_id is None or key is None:
         return None, None
     wire = to_wire(image_id)
-    return wire, views._pictures(base, wire, 'thumbnail')
+    return wire, shared_picture_url(base, wire, 'thumbnail', key)
 
 
 def _item(
@@ -120,10 +122,11 @@ def _item(
     author: AddedBy,
     body: str | None,
     image_id: uuid.UUID | None,
+    cache_key: str | None,
     base: str,
     can_delete: bool,
 ) -> ShareActivityItem:
-    wire, tile = _tile(base, image_id)
+    wire, tile = _tile(base, image_id, cache_key)
     created = written.created_at
     return ShareActivityItem(
         activity_id=to_wire(written.activity_id),
@@ -172,6 +175,7 @@ async def post_comment(
     text = clean_comment(body)
     async with _write(scope) as session:
         photo = None if image_id is None else await views.shared_photo_key(session, scope, image_id)
+        key = None if photo is None else (await pin_pictures(session, [photo]))[photo].cache_key
         written = await repo.insert_comment(
             session, scope.project_id, source.share_key, photo, person, text
         )
@@ -188,7 +192,14 @@ async def post_comment(
     shown = me.model_copy(update={'kind': 'owner'}) if owner == person else me
     image = None if image_id is None else to_uuid(image_id)
     return _item(
-        'comment', written, author=shown, body=text, image_id=image, base=base, can_delete=True
+        'comment',
+        written,
+        author=shown,
+        body=text,
+        image_id=image,
+        cache_key=key,
+        base=base,
+        can_delete=True,
     )
 
 
@@ -204,6 +215,7 @@ async def post_like(
     source = _album(scope)
     async with _write(scope) as session:
         photo = await views.shared_photo_key(session, scope, image_id)
+        key = (await pin_pictures(session, [photo]))[photo].cache_key
         written, created = await repo.insert_like(
             session, scope.project_id, source.share_key, photo, person
         )
@@ -216,6 +228,7 @@ async def post_like(
         author=shown,
         body=None,
         image_id=to_uuid(image_id),
+        cache_key=key,
         base=base,
         can_delete=True,
     )
@@ -296,7 +309,7 @@ def _added_item(
         who = AddedBy(name=row.guest_name, kind='guest')
     else:
         who = _author(row.author, owner, names)
-    wire, tile = _tile(base, row.image_id)
+    wire, tile = _tile(base, row.image_id, row.cache_key)
     return ShareActivityItem(
         activity_id=None,
         kind='photos_added',
@@ -343,6 +356,7 @@ async def activity_page(
             author=_author(r.author, owner, names),
             body=r.body,
             image_id=r.image_id,
+            cache_key=r.cache_key,
             base=base,
             can_delete=person in (r.author, owner),
         )

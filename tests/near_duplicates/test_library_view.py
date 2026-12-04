@@ -31,6 +31,7 @@ AT = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 LINEAGE = uuid.uuid4()
 OTHER = uuid.uuid4()
 PROJECT = uuid.uuid4()
+KEY = 'aaaaaaaaaaaa'
 
 
 def _row(lineage: uuid.UUID, count: int, rep: int) -> GroupSummaryRow:
@@ -110,6 +111,9 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def member_facts(_s: Any, _p: Any, _l: Any, keys: Any) -> dict[int, Any]:
         return {}
 
+    async def cache_keys(_s: Any, _p: Any, _l: Any, ids: Any) -> dict[str, str]:
+        return dict.fromkeys(ids, KEY)
+
     async def live_verdicts(*_a: Any, **_k: Any) -> list[Any]:
         return []
 
@@ -153,6 +157,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(service.repo, 'group_with_members', group_with_members)
     monkeypatch.setattr(service.repo, 'member_wire_ids', wire_ids)
     monkeypatch.setattr(service.repo, 'member_facts', member_facts)
+    monkeypatch.setattr(service.member_views, 'cache_keys', cache_keys)
     monkeypatch.setattr(service.verdicts, 'live_verdicts', live_verdicts)
     monkeypatch.setattr(service.verdicts, 'page_verdicts', page_verdicts)
     monkeypatch.setattr(service.photo_state, 'is_library', is_library)
