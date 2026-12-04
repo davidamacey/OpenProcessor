@@ -40,7 +40,7 @@ pytestmark = pytest.mark.db
 
 PREVIOUS_HEAD = '0037b_library_video_cutover'
 SHARING = '0038_sharing'
-HEAD = '0047_colour_strengths'
+HEAD = '0048_phone_features'
 TABLES = (
     'user_groups', 'user_group_members', 'album_shares', 'share_grants', 'share_grant_exits',
     'share_links', 'share_link_photos', 'share_link_sessions', 'share_activity',

@@ -8,7 +8,7 @@ policies, is ``0010_storage_record``.
 
 import datetime as dt
 import uuid
-from typing import Any
+from typing import Any, Final, get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -31,11 +31,15 @@ from sqlalchemy.types import REAL
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_ARRAY, NOW, Xid8, check, in_list
+from src.domain.phone_words import HdrKind
 
 
 SOURCE_STATES = ('present', 'moved', 'missing')
 PHOTO_PROJECTIONS = ('equirectangular',)
 """The projections a file's metadata names for a 360 photo (the ``GPano`` ``ProjectionType`` value)."""
+HDR_KINDS: Final[tuple[str, ...]] = get_args(HdrKind)
+"""What a file says about its high dynamic range (chapter 17): ``none``, a ``gain_map`` (Apple's, Adobe's or
+ISO 21496-1), or a ``pq`` or ``hlg`` transfer; ``NULL`` in the column means not read yet."""
 MEDIA_KINDS = ('photo', 'video')
 """What a ``photos`` row holds: a picture, or a video registered as a library item (chapter 14)."""
 PROVENANCE_KINDS = ('import', 'combine')
@@ -205,6 +209,7 @@ class PhotoCapture(Base):
         fk_index('photo_capture', 'project_id'),
         check('position_pair', '(lat IS NULL) = (lon IS NULL)'),
         check('projection', 'projection IS NULL OR ' + in_list('projection', PHOTO_PROJECTIONS)),
+        check('hdr_kind', 'hdr_kind IS NULL OR ' + in_list('hdr_kind', HDR_KINDS)),
     )
 
     photo_key: Mapped[int] = mapped_column(
@@ -245,6 +250,8 @@ class PhotoCapture(Base):
     """``equirectangular`` for a 360 photo (``GPano`` ``ProjectionType``); ``NULL`` for any other."""
     content_identifier: Mapped[str | None]
     """Apple's ``ContentIdentifier`` of a still: the key that pairs a Live Photo's still with its clip."""
+    hdr_kind: Mapped[str | None]
+    """What the file says about its high dynamic range (``HDR_KINDS``); ``NULL`` until the capture reader has read it."""
 
 
 Index(

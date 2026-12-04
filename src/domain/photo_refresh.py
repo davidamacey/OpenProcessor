@@ -290,7 +290,10 @@ _KEEP: Final = (
     'memory_timelines', 'memory_surfaced', 'render_members', 'print_members', 'ingest_source_files',
     # keyed by entity, not by photo content
     'entities', 'event_details', 'event_meanings', 'meaning_details', 'person_details',
-    'person_links', 'person_share_optouts', 'album_shares',
+    'person_links', 'person_share_optouts', 'album_shares', 'memory_title_drafts',
+    # a phone's reading of a photo (chapter 17): a second opinion beside the server's values, replaced by
+    # the phone's next reading of the photo (one row per photo and kind)
+    'phone_hints',
 )  # fmt: skip
 _REFRESH: Final = ('photos', 'library_health_findings')
 _REDERIVE: Final = (

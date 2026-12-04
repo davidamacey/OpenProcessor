@@ -202,6 +202,9 @@ CATALOGUE: tuple[Entry, ...] = (
     # is pruned by retention (OP_PHONE_TOMBSTONE_DAYS); the runner writes no statement on it, so the phone
     # hears of the erasure
     Entry('phone_sync_marks', 'key1', 'explicit'),
+    # chapter 17: what phones read in a photo goes with the photo, and a phone's drafted title with its memory
+    Entry('phone_hints', 'photo_key', 'cascade', 'photos'),
+    Entry('memory_title_drafts', 'memory_entity_key', 'cascade', 'entities'),
 )
 
 # Files a subject owns that are not rows (15a section 8). The runner removes the first two after
