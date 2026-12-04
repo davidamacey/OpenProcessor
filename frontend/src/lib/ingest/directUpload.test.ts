@@ -3,11 +3,11 @@ import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { directUpload, RETRY_WAIT_MS, uploadTimeoutMs } from './directUpload';
 import { DIRECT_REJECTION_TEXT } from './directUploadCopy';
 import type {
-  BatchIngestResponse,
+  CurationBatchIngestResponse,
   DirectUploadFinishResponse,
   DirectUploadSignResponse,
-  IngestImageResult,
-} from '$lib/types_ingest';
+  IngestImageResponse,
+} from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_ingest', () => ({
   signDirectUpload: vi.fn(),
@@ -26,7 +26,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const SUMMARY: BatchIngestResponse['summary'] = {
+const SUMMARY: CurationBatchIngestResponse['summary'] = {
   successful: 0,
   duplicates: 0,
   failed: 0,
@@ -44,7 +44,7 @@ const SUMMARY: BatchIngestResponse['summary'] = {
   near_duplicates: 0,
 };
 
-function ingested(identifier: string, imageId: string): IngestImageResult {
+function ingested(identifier: string, imageId: string): IngestImageResponse {
   return {
     status: 'success',
     image_id: imageId,
@@ -55,6 +55,8 @@ function ingested(identifier: string, imageId: string): IngestImageResult {
     error: null,
     error_kind: null,
     source_identifier: identifier,
+    refreshed: false,
+    human_geometry_kept: 0,
     n_embedded: 1,
     n_not_embedded: 0,
     n_embed_failed: 0,
@@ -64,7 +66,7 @@ function ingested(identifier: string, imageId: string): IngestImageResult {
 }
 
 function finishAnswer(
-  results: IngestImageResult[],
+  results: IngestImageResponse[],
   rejected: DirectUploadFinishResponse['rejected'] = [],
 ): DirectUploadFinishResponse {
   return {

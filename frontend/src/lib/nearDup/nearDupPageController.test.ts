@@ -9,7 +9,7 @@ import { ApiError } from '$lib/api_errors';
 import { followJob } from '$lib/jobs/followJob';
 import { createNearDupPageController } from './nearDupPageController.svelte';
 import type { JobView } from '$lib/types_jobs';
-import type { NearDupGroupSummary } from '$lib/types_nearDup';
+import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_nearDup', () => ({
   getNearDupStatus: vi.fn(),

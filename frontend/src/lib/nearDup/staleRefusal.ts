@@ -9,7 +9,7 @@ import type {
   NearDupRunMode,
   NearDupStaleLevel,
   NearDupStaleReason,
-} from '$lib/types_nearDup';
+} from '$lib/nearDup/wireTypes';
 
 /** The stale levels of a `near_dup_stale` refusal, or null for any other error. */
 export function nearDupStaleLevels(e: unknown): NearDupStaleLevel[] | null {

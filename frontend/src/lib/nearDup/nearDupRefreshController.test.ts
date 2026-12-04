@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { startNearDupRun } from '$lib/api_nearDup';
 import { followJob } from '$lib/jobs/followJob';
 import { createNearDupRefreshController } from './nearDupRefreshController.svelte';
-import type { NearDupStaleLevel } from '$lib/types_nearDup';
+import type { NearDupStaleLevel } from '$lib/nearDup/wireTypes';
 import type { JobView } from '$lib/types_jobs';
 
 vi.mock('$lib/api_nearDup', () => ({ startNearDupRun: vi.fn() }));

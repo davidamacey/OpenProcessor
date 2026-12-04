@@ -16,7 +16,7 @@
    * batches the detector inference internally.
    */
   import { ingestBatch } from '$lib/api_ingest';
-  import type { BatchIngestResponse } from '$lib/types_ingest';
+  import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
   import type { ResolvedIngestConfig } from '$lib/ingest/ingestConfig';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -28,7 +28,7 @@
   let source = $state('batch');
   let pathsText = $state('');
   let submitting = $state(false);
-  let result = $state<BatchIngestResponse | null>(null);
+  let result = $state<CurationBatchIngestResponse | null>(null);
   let submitError = $state<string | null>(null);
   let errorKindFilter = $state<string | null>(null);
 

@@ -8,11 +8,8 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { decideNearDup, getNearDupGroup, undecideNearDup } from '$lib/api_nearDup';
-import type {
-  NearDupDecision,
-  NearDupGroupDetail,
-  NearDupLevel,
-} from '$lib/types_nearDup';
+import type { NearDupGroupDetail } from '$contracts/ts/curationWire';
+import type { NearDupDecision, NearDupLevel } from '$lib/nearDup/wireTypes';
 
 export function createNearDupGroupController(level: NearDupLevel, groupId: string) {
   let detail = $state<NearDupGroupDetail | null>(null);

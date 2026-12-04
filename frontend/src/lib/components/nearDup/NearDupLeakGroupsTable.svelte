@@ -8,7 +8,7 @@
   import { projectHref } from '$lib/projectPaths';
   import { writeWorkspaceUrl } from '$lib/workspace/workspaceUrl';
   import type { NearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
-  import type { NearDupGroupSummary } from '$lib/types_nearDup';
+  import type { NearDupGroupSummary } from '$contracts/ts/curationWire';
 
   let { ctl }: { ctl: NearDupPageController } = $props();
 

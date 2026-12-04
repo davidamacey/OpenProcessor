@@ -5,10 +5,10 @@
    * poller beside it) owns the read, so this adds no request.
    */
   import { formatTime } from '$lib/format/time';
-  import type { RegionDrain } from '$lib/types_ingest';
+  import type { IngestRegionDrainResponse } from '$contracts/ts/curationWire';
 
   interface Props {
-    drain: RegionDrain | null;
+    drain: IngestRegionDrainResponse | null;
     error: string | null;
     lastChecked: number | null;
   }

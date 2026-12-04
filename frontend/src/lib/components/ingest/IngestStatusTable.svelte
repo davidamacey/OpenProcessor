@@ -10,7 +10,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { getIngestStatus } from '$lib/api_ingest';
   import { humanizeId } from '$lib/humanizeId';
-  import type { IngestStatus } from '$lib/types_ingest';
+  import type { IngestStatusResponse } from '$contracts/ts/curationWire';
 
   interface Props {
     /** Bump this (e.g. a counter) to trigger an out-of-band refresh. */
@@ -18,7 +18,7 @@
   }
   let { refreshToken = 0 }: Props = $props();
 
-  let status = $state<IngestStatus | null>(null);
+  let status = $state<IngestStatusResponse | null>(null);
   let error = $state<string | null>(null);
   let intervalId: ReturnType<typeof setInterval> | undefined;
 

@@ -209,7 +209,9 @@ describe('ingestBatch', () => {
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    await ingestBatch({ items: [{ path: '/data/a.jpg', source: 'nas' }] });
+    await ingestBatch({
+      items: [{ path: '/data/a.jpg', source: 'nas' }],
+    });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${API_PREFIX}/ingest/batch`);
     expect(init.method).toBe('POST');

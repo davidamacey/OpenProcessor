@@ -10,7 +10,10 @@ import { apiErrorText } from '$lib/api_errors';
 import { getIngestConfig } from '$lib/api_ingest';
 import { resolveIngestConfig, type ResolvedIngestConfig } from '$lib/ingest/ingestConfig';
 import type { IngestRunState } from '$lib/ingest/ingestRunController.svelte';
-import type { IngestConfig, RegionDrain } from '$lib/types_ingest';
+import type {
+  IngestConfigResponse,
+  IngestRegionDrainResponse,
+} from '$contracts/ts/curationWire';
 
 export const INGEST_TAB_IDS = [
   'upload',
@@ -34,11 +37,11 @@ export function ingestTabOf(url: UrlLike): IngestTabId {
 }
 
 export class IngestShell {
-  servedConfig = $state<IngestConfig | null>(null);
+  servedConfig = $state<IngestConfigResponse | null>(null);
   configError = $state<string | null>(null);
   statusRefreshToken = $state(0);
   runState = $state<IngestRunState>('idle');
-  drain = $state<RegionDrain | null>(null);
+  drain = $state<IngestRegionDrainResponse | null>(null);
   drainError = $state(false);
   drainObservedAt = $state<number | null>(null);
 
@@ -63,7 +66,7 @@ export class IngestShell {
       });
   }
 
-  onDrainUpdate = (next: RegionDrain | null, observedAt: number): void => {
+  onDrainUpdate = (next: IngestRegionDrainResponse | null, observedAt: number): void => {
     this.drain = next;
     this.drainError = next === null;
     this.drainObservedAt = observedAt;

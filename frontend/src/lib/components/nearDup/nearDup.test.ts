@@ -14,7 +14,7 @@ import type {
   NearDupMemberView,
   NearDupRunView,
   NearDupStatus,
-} from '$lib/types_nearDup';
+} from '$contracts/ts/curationWire';
 
 vi.mock('$lib/api_nearDup');
 
@@ -138,6 +138,36 @@ describe('NearDupRunsTable', () => {
 });
 
 describe('NearDupDecisionsPanel', () => {
+  it('shows a placeholder for a member the library no longer holds, never a url from its id', async () => {
+    vi.mocked(api.listNearDupDecisions).mockResolvedValue({
+      items: [
+        {
+          id: 'd2',
+          level: 'item',
+          a_id: 'gone-a',
+          b_id: 'kept-b',
+          decision: 'same',
+          decided_by: 'me',
+          decided_at: '2026-01-01T00:00:00Z',
+          a_thumbnail_url: null,
+          b_thumbnail_url: '/p/crops/kept-b/thumbnail?c=aaaaaaaaaaaa',
+        },
+      ],
+      next_cursor: null,
+    });
+    const ctl = createNearDupDecisionsController();
+    instance = mount(NearDupDecisionsPanel, { target, props: { ctl } });
+    await ctl.load();
+    await settle(() => expect(qa('near-dup-decision')).toHaveLength(1));
+    expect(qa('near-dup-thumb-missing')).toHaveLength(1);
+    const pictures = qa('near-dup-thumb') as HTMLImageElement[];
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]!.getAttribute('src')).toContain(
+      '/crops/kept-b/thumbnail?c=aaaaaaaaaaaa',
+    );
+    ctl.dispose();
+  });
+
   it('lists the pins with both pictures and says so when there are none', async () => {
     vi.mocked(api.listNearDupDecisions).mockResolvedValue({
       items: [
@@ -160,6 +190,7 @@ describe('NearDupDecisionsPanel', () => {
     await ctl.load();
     await settle(() => expect(qa('near-dup-decision')).toHaveLength(1));
     expect(qa('near-dup-thumb')).toHaveLength(2);
+    expect(qa('near-dup-thumb-missing')).toHaveLength(0);
     expect(target.textContent).toContain('Not a duplicate');
     vi.mocked(api.listNearDupDecisions).mockResolvedValue({
       items: [],
@@ -260,8 +291,8 @@ describe('NearDupGroupModal', () => {
       decision: 'different',
       decided_by: 'me',
       decided_at: '',
-      a_thumbnail_url: '',
-      b_thumbnail_url: '',
+      a_thumbnail_url: null,
+      b_thumbnail_url: null,
     });
     vi.mocked(api.undecideNearDup).mockResolvedValue();
     const ondecided = vi.fn();

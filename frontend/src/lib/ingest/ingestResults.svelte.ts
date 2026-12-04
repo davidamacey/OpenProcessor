@@ -7,7 +7,7 @@
  */
 
 import { SvelteMap } from 'svelte/reactivity';
-import type { DetectorError } from '$lib/types_ingest';
+import type { DetectorError } from '$contracts/ts/curationWire';
 
 export type IngestResultKind =
   'ingested' | 'duplicate' | 'failed' | 'skipped' | 'not_sent';
