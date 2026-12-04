@@ -116,8 +116,11 @@ def test_a_file_over_the_limit_and_a_file_with_an_entity_are_refused_before_pars
         parse_gpx(bomb, max_bytes=GPX_MAX_BYTES)
     with pytest.raises(GpxRefusedError, match='DTD'):
         parse_gpx(b'<!DOCTYPE gpx><gpx/>', max_bytes=GPX_MAX_BYTES)
-    with pytest.raises(GpxRefusedError, match='UTF-8'):
-        parse_gpx('<gpx/>'.encode('utf-16'), max_bytes=GPX_MAX_BYTES)
+    with pytest.raises(GpxRefusedError, match='DTD'):
+        parse_gpx(
+            '<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY a "aaaa">]><gpx/>'.encode('utf-16'),
+            max_bytes=GPX_MAX_BYTES,
+        )
 
 
 def test_segments_become_rows_and_bad_points_are_dropped() -> None:
@@ -135,6 +138,49 @@ def test_segments_become_rows_and_bad_points_are_dropped() -> None:
 def test_something_that_is_not_gpx_is_refused() -> None:
     with pytest.raises(GpxRefusedError, match='not a GPX'):
         parse_gpx(b'<html></html>', max_bytes=GPX_MAX_BYTES)
+
+
+def test_broken_xml_and_bytes_that_are_no_text_stay_refused() -> None:
+    for data in (b'<gpx version="1.1"><trk>', b'\xff\xfe\x00\x01 not xml', b'\x00\x01\x02'):
+        with pytest.raises(GpxRefusedError, match='not a GPX'):
+            parse_gpx(data, max_bytes=GPX_MAX_BYTES)
+
+
+_TRACK = (
+    '<trk><name>Caf\u00e9 ride</name><trkseg>'
+    '<trkpt lat="38.72" lon="-9.14"><time>2019-06-14T08:00:00Z</time></trkpt>'
+    '<trkpt lat="38.73" lon="-9.15"><time>2019-06-14T08:00:05Z</time></trkpt>'
+    '</trkseg></trk></gpx>'
+)
+_GPX11 = 'xmlns="http://www.topografix.com/GPX/1/1"'
+_GPX10 = 'xmlns="http://www.topografix.com/GPX/1/0"'
+_ENCODED = {
+    'utf-16 with a BOM': (
+        'utf-16',
+        f'<?xml version="1.0" encoding="UTF-16"?><gpx version="1.1" creator="Edge" {_GPX11}>',
+    ),
+    'utf-16 without a declaration': ('utf-16', f'<gpx version="1.1" creator="Edge" {_GPX11}>'),
+    'latin-1 declared': (
+        'latin-1',
+        f'<?xml version="1.0" encoding="ISO-8859-1"?><gpx version="1.1" creator="Edge" {_GPX11}>',
+    ),
+    'windows-1252 declared': (
+        'cp1252',
+        f'<?xml version="1.0" encoding="windows-1252"?><gpx version="1.1" creator="Edge" {_GPX11}>',
+    ),
+    'utf-8 with a BOM': ('utf-8-sig', f'<gpx version="1.1" creator="Edge" {_GPX11}>'),
+    'GPX 1.0': ('utf-8', f'<?xml version="1.0"?><gpx version="1.0" creator="Edge" {_GPX10}>'),
+    'no namespace': ('utf-8', '<gpx version="1.1" creator="Edge">'),
+}
+
+
+@pytest.mark.parametrize('name', list(_ENCODED))
+def test_the_encoding_and_the_namespace_a_real_exporter_writes_are_read(name: str) -> None:
+    codec, head = _ENCODED[name]
+    creator, segments = parse_gpx((head + _TRACK).encode(codec), max_bytes=GPX_MAX_BYTES)
+    assert creator == 'Edge'
+    assert [len(s) for s in segments] == [2]
+    assert (segments[0][0].lat, segments[0][0].lon) == (38.72, -9.14)
 
 
 _STREAMS = StreamFacts(None, None, None, None, None, 'mp4', None, None)
@@ -191,3 +237,18 @@ def test_a_track_whose_clock_is_no_zone_away_gives_a_start_but_no_offset() -> No
     )
     assert start == START
     assert clock.offset_minutes is None
+
+
+@pytest.mark.parametrize(
+    ('data', 'code'),
+    [
+        (b'x' * (GPX_MAX_BYTES + 1), 'too_large'),
+        (b'<!DOCTYPE gpx><gpx/>', 'dtd_forbidden'),
+        (b'<html></html>', 'not_gpx'),
+        (b'<gpx version="1.1"><trk>', 'not_gpx'),
+    ],
+)
+def test_a_refusal_carries_a_code_the_upload_answer_serves(data: bytes, code: str) -> None:
+    with pytest.raises(GpxRefusedError) as refused:
+        parse_gpx(data, max_bytes=GPX_MAX_BYTES)
+    assert refused.value.code == code
