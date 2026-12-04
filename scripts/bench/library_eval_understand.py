@@ -17,7 +17,7 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
     # the rows of the gate (section 5 of the chapter file)
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
         --row sentences|grounding|questions|privacy|lookup|recall|keep_out_union|pets|all
-    # rows languages and event_meanings have a library of their own and are chosen by name only (below)
+    # rows languages, event_meanings and keep_out_union are chosen by name only (below)
 
     # row event_meanings (RQ7's adopted event cuts replayed on the product), one library and one --work per encoder;
     # it has its own project and is chosen by name only: --row all never runs it. Row languages is the same
@@ -26,6 +26,13 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
         --events-root <folder of the Commons event photos> --events-groups <groups.json> --events-truth <event_truth.json> \\
         --ingest-root <path of --work seen by the API>
     .venv/bin/python scripts/bench/library_eval_understand.py --row event_meanings --project <slug> --work <dir>
+
+    # row keep_out_union (the extra ordinary photos the meanings keep out of created outputs, over one baseline):
+    # reads the database as the application role, so run it where OP_DB_* and its secrets resolve. The judged
+    # utility truth (library_eval_utility.py truth) is <work>/utility_truth.json or --keep-out-truth; write
+    # the baseline ONCE per lane, before the first step that adds or lowers a keep-out, then score every step
+    .venv/bin/python scripts/bench/library_eval_understand.py --keep-out-write-baseline --project <slug> --work <dir>
+    .venv/bin/python scripts/bench/library_eval_understand.py --row keep_out_union --project <slug> --work <dir>
 
     # the sheet for the owner's walk (20 lines)
     python -I scripts/bench/library_eval_understand.py --walk-sheet --out <file.csv>
@@ -65,6 +72,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.bench import (
     _eval_event_meanings as events,
     _eval_fake_endpoint as fake,
+    _eval_keep_out as keep_out,
     _eval_languages as languages,
     _eval_understand_data as data,
     _eval_understand_day as day_pin,
@@ -115,11 +123,11 @@ ROWS = (
     'keep_out_union',
     'pets',
 )
-OWN_PROJECT_ROWS = frozenset({'event_meanings', 'languages'})
-"""Rows with a library of their own (``event_meanings``, the XM3600 ``languages``): they read no
-``understand_manifest.json``, run no precondition check of the understanding library and are chosen by name only."""
+OWN_PROJECT_ROWS = frozenset({'event_meanings', 'keep_out_union', 'languages'})
+"""Rows that read no ``understand_manifest.json``, run no precondition check of the understanding library and are
+chosen by name only: ``event_meanings`` and the XM3600 ``languages`` have a library of their own, and
+``keep_out_union`` reads the library of a judged utility truth and one baseline file per project."""
 STUB_ROWS = {
-    'keep_out_union': 'L-MF supplies its combined keep-out cost',
     'pets': 'L-PET supplies its pet set and truth',
 }
 SENTENCES_FLOOR = 100
@@ -160,6 +168,7 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
     ),
     'languages': languages.language_bars(),
     'event_meanings': events.event_meaning_bars(),
+    'keep_out_union': keep_out.keep_out_bars(),
 }
 
 
@@ -421,6 +430,7 @@ class Ctx:
     lookup_settled: Path | None = None
     lookup_rate: tuple[float, int] | None = None
     captions: Path | None = None
+    keep_out_truth: Path | None = None
     languages_captions: Path | None = None
     languages_sample: int = languages.DEFAULT_SAMPLE
     names: Matcher = field(default_factory=Matcher)
@@ -927,6 +937,17 @@ def row_event_meanings(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]
     return events.row_event_meanings(ctx.api, bars, json.loads(path.read_text()))
 
 
+def row_keep_out_union(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """The extra ordinary photos the meanings keep out over the lane's one baseline (lane L-MF)."""
+    return keep_out.row_keep_out_union(
+        lambda ids: keep_out.read_library(ctx.project, ids),
+        bars,
+        ctx.project,
+        ctx.keep_out_truth or ctx.work / keep_out.TRUTH_FILE,
+        ctx.work / keep_out.BASELINE_FILE,
+    )
+
+
 def _privacy_translation(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """The translator's requests for 30 Spanish sentences naming the kit's people and places."""
     assert ctx.recording is not None
@@ -953,6 +974,7 @@ ROW_FUNCS: dict[str, Callable[[Ctx, Mapping[str, Bar]], list[dict[str, Any]]]] =
     'recall': row_recall,
     'languages': row_languages,
     'event_meanings': row_event_meanings,
+    'keep_out_union': row_keep_out_union,
 }
 
 
@@ -1017,7 +1039,7 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
             client, project, args.work, data.load_sets(vocabulary=args.vocabulary), manifest, args.recording,
             args.questions_expected, args.lookup_verdicts or [], args.lookup_settled,
             (args.lookup_rate, args.lookup_n) if args.lookup_rate is not None and args.lookup_n else None,
-            args.captions, args.languages_captions, args.languages_sample,
+            args.captions, args.keep_out_truth, args.languages_captions, args.languages_sample,
         )  # fmt: skip
         if uses_understanding:
             check_preconditions(ctx)
@@ -1322,6 +1344,17 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument('--events-root', type=Path, help='the folder of the Commons event photos')
     ap.add_argument('--events-groups', type=Path, help="RQ7's groups.json")
     ap.add_argument('--events-truth', type=Path, help="RQ7's event_truth.json")
+    ap.add_argument(
+        '--keep-out-truth',
+        type=Path,
+        help='row keep_out_union: the judged utility truth of the library (default: <work>/utility_truth.json)',
+    )
+    ap.add_argument(
+        '--keep-out-write-baseline',
+        action='store_true',
+        help='write <work>/keep_out_baseline.json from the library as it is now; write it once, before the first '
+        'keep-out step: every later step is scored against the same file (an existing file is never replaced)',
+    )
     ap.add_argument('--lookup-rate', type=float, help="RQ12's held-out right rate")
     ap.add_argument('--lookup-n', type=int, help="the photos RQ12's rate was measured on")
     return ap
@@ -1355,8 +1388,21 @@ def main(argv: Sequence[str] | None = None, api: Any | None = None) -> int:
         return prepare_library(args)
     if not args.project:
         ap.error('--build and the rows need --project')
-    if (args.build or args.build_languages or args.build_event_groups) and len(args.project) != 1:
-        ap.error('the builds take exactly one --project')
+    builds = (
+        args.build,
+        args.build_languages,
+        args.build_event_groups,
+        args.keep_out_write_baseline,
+    )
+    if any(builds) and len(args.project) != 1:
+        ap.error('the builds and the baseline take exactly one --project')
+    if args.keep_out_write_baseline:
+        return keep_out.write_baseline(
+            lambda ids: keep_out.read_library(args.project[0], ids),
+            args.keep_out_truth or args.work / keep_out.TRUTH_FILE,
+            args.work / keep_out.BASELINE_FILE,
+            args.project[0],
+        )
     if args.build_languages:
         return build_languages_library(args, api)
     if args.build_event_groups:
