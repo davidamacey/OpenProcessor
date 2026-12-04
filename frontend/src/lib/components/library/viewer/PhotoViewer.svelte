@@ -626,7 +626,7 @@
             tiles={viewer.strip.map((t, i) => ({
               id: t.id,
               label: stripLabel(i),
-              thumbUrl: resolveApiUrl(t.thumbUrl),
+              thumbUrl: t.thumbUrl && resolveApiUrl(t.thumbUrl),
             }))}
             focusedId={viewer.activeId || null}
             navLabel="Photos around this one"

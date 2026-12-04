@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$lib/api_libraryMetadata', () => ({
   getPhotoDetail: vi.fn(),
   getPhotoNeighbours: vi.fn(),
-  photoThumbnailUrl: (id: string) => `/t/${id}`,
 }));
 import { getPhotoDetail, getPhotoNeighbours } from '$lib/api_libraryMetadata';
 import { MAX_NEIGHBOUR_REACH } from '$lib/library/neighbourWindow';
@@ -11,6 +10,9 @@ import { PhotoViewerState, STRIP_REACH } from '$lib/library/photoViewerState.sve
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
 const CTX = { context: 'timeline', filter: NO_FILTER };
+
+/** The thumbnail URL the wire serves for `id`, with its cache key. */
+const served = (id: string) => `/curation/projects/p/images/${id}/thumbnail?c=key-${id}`;
 
 /** What the neighbours route answers for `id` in the served list `list`: `reach` each side. */
 function answer(list: string[], id: string, reach: number) {
@@ -22,6 +24,8 @@ function answer(list: string[], id: string, reach: number) {
     after,
     before_kinds: before.map(() => 'photo'),
     after_kinds: after.map(() => 'photo'),
+    before_thumbnail_urls: before.map(served),
+    after_thumbnail_urls: after.map(served),
     position: i,
     total: list.length,
     total_capped: false,
@@ -32,7 +36,11 @@ function answer(list: string[], id: string, reach: number) {
 /** A context of photos in the served order: the neighbours route answers from it. */
 function serveContext(ids: string[]): void {
   vi.mocked(getPhotoDetail).mockImplementation(
-    async (id: string) => ({ image_id: id, preview_url: `/p/${id}` }) as never,
+    async (id: string) =>
+      ({
+        image_id: id,
+        preview_url: `/curation/projects/p/images/${id}/preview?c=key-${id}`,
+      }) as never,
   );
   vi.mocked(getPhotoNeighbours).mockImplementation(async (id, query) =>
     answer(ids, id, query.reach),
@@ -408,5 +416,57 @@ describe('PhotoViewerState: the filmstrip follows the photo that was clicked', (
     expect(ids(s)).toEqual(['p8', 'p7', 'p6', 'p5', 'p4', 'p3', 'p2']);
     expect(s.previousId).toBe('p6');
     expect(s.nextId).toBe('p4');
+  });
+});
+
+describe('PhotoViewerState: tiles use the served thumbnail URLs', () => {
+  it('each neighbour tile carries the URL the neighbours route served, with its c key', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    for (const t of s.strip.filter((x) => x.id !== 'p4'))
+      expect(t.thumbUrl).toBe(served(t.id));
+  });
+
+  it('builds no URL from an id: the open photo takes its served preview_url, never a built path', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    expect(s.strip.find((t) => t.id === 'p4')?.thumbUrl).toBe(
+      '/curation/projects/p/images/p4/preview?c=key-p4',
+    );
+  });
+
+  it('a photo the wire served no URL for shows no picture, not a built one', async () => {
+    vi.mocked(getPhotoDetail).mockResolvedValue({
+      image_id: 'p4',
+      preview_url: '',
+    } as never);
+    vi.mocked(getPhotoNeighbours).mockResolvedValue({
+      ...(answer(IDS, 'p4', 1) as object),
+      before_thumbnail_urls: [],
+      after_thumbnail_urls: [],
+    } as never);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    expect(s.strip.map((t) => t.thumbUrl)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('after the context is forgotten a changed photo shows its new key, not the old one', async () => {
+    serveContext(IDS);
+    const s = new PhotoViewerState();
+    await s.show('p4', CTX);
+    const changed = (id: string) =>
+      `/curation/projects/p/images/${id}/thumbnail?c=new-${id}`;
+    vi.mocked(getPhotoNeighbours).mockImplementation(
+      async (id, query) =>
+        ({
+          ...(answer(IDS, id, query.reach) as object),
+          before_thumbnail_urls: [changed('p3')],
+          after_thumbnail_urls: [changed('p5')],
+        }) as never,
+    );
+    await s.refresh();
+    expect(s.strip.find((t) => t.id === 'p3')?.thumbUrl).toBe(changed('p3'));
   });
 });

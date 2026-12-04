@@ -13,7 +13,8 @@
     id: string;
     /** The tile's accessible name. */
     label: string;
-    thumbUrl: string;
+    /** Absent when the wire serves no thumbnail for the tile: it shows no picture. */
+    thumbUrl?: string;
     /** Set: the tile is a link to it; unset: a button that calls `onSelect`. */
     href?: string;
   }
@@ -68,7 +69,7 @@
 </script>
 
 {#snippet thumb(tile: FilmstripTile)}
-  {#if !failed[tile.id]}
+  {#if tile.thumbUrl && !failed[tile.id]}
     <img
       src={tile.thumbUrl}
       alt=""
