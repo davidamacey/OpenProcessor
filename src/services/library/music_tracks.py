@@ -46,6 +46,16 @@ if TYPE_CHECKING:
 ANALYSE_KIND: Final = 'library_music_analyse'
 LICENCES: Final = ('own', 'public_domain', 'cc0', 'cc_by', 'other')
 EXTENSIONS: Final = frozenset({'.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus'})
+MEDIA_TYPES: Final = {
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.aac': 'audio/aac',
+    '.wav': 'audio/wav',
+    '.flac': 'audio/flac',
+    '.ogg': 'audio/ogg',
+    '.opus': 'audio/ogg',
+}
+"""The ``Content-Type`` a stored track is served with, by the extension it was accepted under."""
 MAX_BYTES: Final = 64 * 1024 * 1024
 """The largest music file an upload may hold (a 6 minute track at 320 kbit/s is about 15 MiB)."""
 MAX_TRACKS: Final = tracks.MAX_TRACKS
@@ -263,6 +273,36 @@ async def delete_track(session: AsyncSession, project: uuid.UUID, track_id: str)
     for key in (found.storage_key, found.beats_key):
         if key is not None:
             await asyncio.to_thread(store.delete_prefix, key)
+
+
+async def file_of(session: AsyncSession, project: uuid.UUID, track_id: str) -> tuple[Path, str]:
+    """``GET {L}/music/{track_id}/audio``: the local path of a track's file and its media type.
+
+    A starter track whose file is not fetched yet (its analysis job fetches it) queues that job and is
+    answered 409 ``playable_not_ready``; the player asks again later.
+
+    Raises:
+        RequestRejectedError: 404 for a track the library does not hold or whose file is not in the
+            store, 409 ``playable_not_ready`` while a starter file is being fetched, 503 when the store is
+            not configured.
+    """
+    wanted = _track_uuid(track_id)
+    async with project_tx(session, project):
+        found = await tracks.get(session, project, wanted)
+    if found is None:
+        raise rejection(404, 'not_found', f'no music track {track_id!r} in this library')
+    path = _store().local_path_for(found.storage_key)
+    if not await asyncio.to_thread(path.is_file):
+        if music.starter_for_key(found.storage_key) is not None:
+            await ensure_starter(session, project, analyse=True)
+            raise rejection(
+                409, 'playable_not_ready', 'the starter track is being fetched; try again soon'
+            )
+        raise rejection(
+            404, 'not_found', f'the file of music track {track_id!r} is not in the store'
+        )
+    extension = posixpath.splitext(found.storage_key)[1].lower()
+    return path, MEDIA_TYPES.get(extension, 'application/octet-stream')
 
 
 def _default_among(
