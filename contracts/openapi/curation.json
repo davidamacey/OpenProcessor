@@ -35940,6 +35940,288 @@
         "title": "LibrarySummary",
         "type": "object"
       },
+      "LinkCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/shares/links``: a link to an album or to a chosen set of photos.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "allow_download": true,
+            "allow_upload": false,
+            "details": "coarse",
+            "expires_in_days": 30,
+            "password": "an example passphrase",
+            "target": "album",
+            "title": "Portugal 2019"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for an `album` link.",
+            "title": "Album Id"
+          },
+          "allow_download": {
+            "default": true,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_upload": {
+            "default": false,
+            "description": "Only for an `album` link.",
+            "title": "Allow Upload",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "default": 30,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "image_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a `photos` link.",
+            "title": "Image Ids"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{6,62}[a-z0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A custom address; needs a password (422 `share_slug_needs_password`).",
+            "title": "Slug"
+          },
+          "target": {
+            "enum": [
+              "album",
+              "photos"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "maximum": 21474836480.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null takes the served default.",
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "maximum": 2000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null takes the served default.",
+            "title": "Upload Max Files"
+          }
+        },
+        "required": [
+          "target",
+          "details"
+        ],
+        "title": "LinkCreate",
+        "type": "object"
+      },
+      "LinkEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/shares/links/{link_id}``: only the fields sent change.",
+        "examples": [
+          {
+            "allow_download": false,
+            "expires_in_days": 7
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Download"
+          },
+          "allow_upload": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Upload"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "coarse",
+                  "drop",
+                  "strip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days from now.",
+            "title": "Expires In Days"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set or change it.",
+            "title": "Password"
+          },
+          "remove_password": {
+            "default": false,
+            "description": "Remove the password (a custom address cannot lose it).",
+            "title": "Remove Password",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "maximum": 21474836480.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "maximum": 2000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upload Max Files"
+          }
+        },
+        "title": "LinkEdit",
+        "type": "object"
+      },
       "LocationPolicyResponse": {
         "properties": {
           "location_policy": {
@@ -68823,6 +69105,332 @@
           "password"
         ],
         "title": "SetupPasswordRequest",
+        "type": "object"
+      },
+      "ShareLink": {
+        "additionalProperties": false,
+        "description": "One link as the owner sees it. It never carries the key: the key is shown once, in\n``ShareLinkCreated``.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "album_title": "Portugal 2019",
+            "allow_download": true,
+            "allow_upload": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "details": "coarse",
+            "expires_at": "2026-12-31T09:30:00Z",
+            "has_password": true,
+            "last_opened_at": "2026-12-02T18:00:00Z",
+            "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+            "n_photos": 120,
+            "state": "active",
+            "target": "album",
+            "title": "Portugal 2019",
+            "upload_max_bytes": 2147483648,
+            "upload_max_files": 200,
+            "uploaded_bytes": 48000000,
+            "uploaded_files": 12
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Id"
+          },
+          "album_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Album Title"
+          },
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_upload": {
+            "title": "Allow Upload",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
+          "link_id": {
+            "title": "Link Id",
+            "type": "string"
+          },
+          "n_photos": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the link serves now; null while counting.",
+            "title": "N Photos"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The custom address; not a secret, so it is served.",
+            "title": "Slug"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "album",
+              "photos"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_max_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Max Bytes"
+          },
+          "upload_max_files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when uploads are off.",
+            "title": "Upload Max Files"
+          },
+          "uploaded_bytes": {
+            "minimum": 0.0,
+            "title": "Uploaded Bytes",
+            "type": "integer"
+          },
+          "uploaded_files": {
+            "minimum": 0.0,
+            "title": "Uploaded Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "link_id",
+          "target",
+          "album_id",
+          "album_title",
+          "title",
+          "state",
+          "has_password",
+          "slug",
+          "expires_at",
+          "details",
+          "allow_download",
+          "allow_upload",
+          "upload_max_files",
+          "upload_max_bytes",
+          "uploaded_files",
+          "uploaded_bytes",
+          "n_photos",
+          "created_at",
+          "last_opened_at"
+        ],
+        "title": "ShareLink",
+        "type": "object"
+      },
+      "ShareLinkCreated": {
+        "additionalProperties": false,
+        "description": "The answer to create and rotate: the address, once. Only the key's hash is stored, so the\naddress cannot be shown again.",
+        "examples": [
+          {
+            "link": {
+              "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+              "album_title": "Portugal 2019",
+              "allow_download": true,
+              "allow_upload": true,
+              "created_at": "2026-12-01T09:30:00Z",
+              "details": "coarse",
+              "expires_at": "2026-12-31T09:30:00Z",
+              "has_password": true,
+              "last_opened_at": "2026-12-02T18:00:00Z",
+              "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+              "n_photos": 120,
+              "state": "active",
+              "target": "album",
+              "title": "Portugal 2019",
+              "upload_max_bytes": 2147483648,
+              "upload_max_files": 200,
+              "uploaded_bytes": 48000000,
+              "uploaded_files": 12
+            },
+            "sentence": "Copy this address now. It will not be shown again; make a new address if you lose it.",
+            "url": "https://photos.example.org/s/#example-link-key-0000000000000000000000000"
+          }
+        ],
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/ShareLink"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "url": {
+            "description": "The only field of any model that holds a link key.",
+            "title": "Url",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served: `share_this_device_only` when the address works on this computer only.",
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "warning",
+          "sentence"
+        ],
+        "title": "ShareLinkCreated",
+        "type": "object"
+      },
+      "ShareLinks": {
+        "additionalProperties": false,
+        "description": "``GET {L}/shares/links``: a keyset page, newest first.",
+        "examples": [
+          {
+            "links": [
+              {
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "album_title": "Portugal 2019",
+                "allow_download": true,
+                "allow_upload": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "details": "coarse",
+                "expires_at": "2026-12-31T09:30:00Z",
+                "has_password": true,
+                "last_opened_at": "2026-12-02T18:00:00Z",
+                "link_id": "c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14",
+                "n_photos": 120,
+                "state": "active",
+                "target": "album",
+                "title": "Portugal 2019",
+                "upload_max_bytes": 2147483648,
+                "upload_max_files": 200,
+                "uploaded_bytes": 48000000,
+                "uploaded_files": 12
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ShareLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `after` for the next page; null at the end.",
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "links",
+          "next_after"
+        ],
+        "title": "ShareLinks",
         "type": "object"
       },
       "ShareOptout": {
@@ -120141,6 +120749,305 @@
         "tags": [
           "Curation",
           "Library settings"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/shares/links": {
+      "get": {
+        "description": "The library's links, newest first, a keyset page at a time; never a key.",
+        "operationId": "get_links_curation_projects__project__library_shares_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the links of this album share.",
+            "in": "query",
+            "name": "share_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the links of this album share.",
+              "title": "Share Id"
+            }
+          },
+          {
+            "description": "The page marker of the previous page.",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The page marker of the previous page.",
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Links",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "post": {
+        "description": "Make a link to an album or to chosen photos. The answer holds the address once; only its hash is kept.\n409 `share_public_url_missing` or `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`\nor `share_details_refused`.",
+        "operationId": "post_link_curation_projects__project__library_shares_links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/shares/links/{link_id}": {
+      "delete": {
+        "description": "Stop a link: its next request answers 404.",
+        "operationId": "delete_link_curation_projects__project__library_shares_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Link",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "patch": {
+        "description": "Change a link. A new, changed or removed password ends every visitor session of the link.",
+        "operationId": "patch_link_curation_projects__project__library_shares_links__link_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Link",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/shares/links/{link_id}/rotate": {
+      "post": {
+        "description": "A new key: the old address stops working at once and every visitor session ends.",
+        "operationId": "rotate_link_curation_projects__project__library_shares_links__link_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Link",
+        "tags": [
+          "Sharing"
         ]
       }
     },

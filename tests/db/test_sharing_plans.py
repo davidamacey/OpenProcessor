@@ -16,6 +16,8 @@ set-based statement with the foreign-key triggers off, analysed, the planner on 
 
 from __future__ import annotations
 
+import datetime as dt
+import uuid
 from typing import Any
 
 import psycopg
@@ -46,6 +48,7 @@ from src.db.repos import (
     person_links,
     share_directory as directory,
     share_forget,
+    share_links,
     share_reads,
     user_groups,
 )
@@ -847,7 +850,7 @@ def test_s18_the_due_rows_read_the_partial_index_and_the_person_by_key(world) ->
     )
     conn.execute('RESET session_replication_role')
     analyse(conn, 'notification_outbox')
-    now = __import__('datetime').datetime.now(__import__('datetime').UTC)
+    now = dt.datetime.now(dt.UTC)
     found = _system_plan(world, notifications.due_rows_stmt(now, 200))
     assert 'ix_notification_outbox_due' in found, found
     _no_scan(found, 'notification_outbox', 'users')
@@ -857,3 +860,162 @@ def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world
     found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
+
+
+# --- public links (lane L-SL): S11 to S13 and the statements around them ----------------------------------
+
+ZIP_JOBS = 20_000
+OTHER_JOBS = 50_000
+
+
+LIBRARY_LINKS = 20_000
+ALBUM_LINKS = 30
+
+
+@pytest.fixture(scope='module')
+def link_world(world):
+    """The library under test holds the links of a household that shares a lot: 20,000 of chosen photos and 30 of
+    one album, so the planner chooses by what the library holds and not by a one-row table."""
+    conn, lib = world['conn'], world['lib']
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO share_links (project_id, target, key_hash, expires_at, details, allow_download) '
+        "SELECT %s, 'photos', sha256(convert_to('own' || n, 'UTF8')), now() + interval '7 days', 'keep', true "
+        'FROM generate_series(1, %s) n',
+        (lib.project, LIBRARY_LINKS),
+    )
+    conn.execute(
+        'INSERT INTO share_links (project_id, share_key, target, key_hash, expires_at, details, allow_download) '
+        "SELECT %s, %s, 'album', sha256(convert_to('alb' || n, 'UTF8')), now() + interval '7 days', 'keep', true "
+        'FROM generate_series(1, %s) n',
+        (lib.project, lib.share, ALBUM_LINKS),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'share_links')
+    return world
+
+
+def test_s11_s12_a_librarys_links_read_the_recent_index_and_an_albums_links_the_share_index(
+    link_world,
+) -> None:
+    world = link_world
+    lib: Library = world['lib']
+    newest = _scoped_plan(
+        world,
+        share_links.links_page_stmt(lib.project, share_key=None, after=None, limit=51),
+        lib.project,
+    )
+    paged = _scoped_plan(
+        world,
+        share_links.links_page_stmt(lib.project, share_key=None, after=10**9, limit=51),
+        lib.project,
+    )
+    for found in (newest, paged):
+        assert 'ix_share_links_recent' in found, found
+        _no_scan(found, 'share_links')
+    shared = _scoped_plan(
+        world,
+        share_links.links_page_stmt(lib.project, share_key=lib.share, after=None, limit=51),
+        lib.project,
+    )
+    assert 'ix_share_links_share' in shared, shared
+    _no_scan(shared, 'share_links')
+
+
+def test_a_link_by_its_wire_id_reads_a_unique_index(link_world) -> None:
+    world = link_world
+    lib: Library = world['lib']
+    found = _scoped_plan(world, share_links.link_by_id_stmt(lib.project, uuid.uuid4()), lib.project)
+    assert 'uq_share_links_link_id' in found, found
+    _no_scan(found, 'share_links')
+
+
+def test_the_photos_a_page_of_links_serve_are_counted_by_the_link_and_photo_keys(
+    read_world,
+) -> None:
+    owner: Library = read_world['owner']
+    on_links = share_links.photo_counts_stmt(SHARE_RULE).bindparams(
+        p=owner.project, links=[read_world['link_key']]
+    )
+    found = _scoped_plan(read_world, on_links, owner.project)
+    assert 'ix_share_link_photos_position' in found or 'pk_share_link_photos' in found, found
+    assert 'pk_photo_state' in found or 'ix_photo_state_added' in found, found
+    _no_scan(found, 'share_link_photos', 'photo_state')
+    on_albums = share_links.album_counts_stmt(SHARE_RULE).bindparams(
+        p=owner.project, shares=[owner.share], cap=10_001
+    )
+    found = _scoped_plan(read_world, on_albums, owner.project)
+    assert 'ix_membership_state_' in found or 'pk_membership_state' in found, found
+    _no_scan(found, 'membership_state', 'photo_state')
+    found = _scoped_plan(
+        read_world,
+        share_links.still_shared_stmt(SHARE_RULE).bindparams(p=owner.project, keys=[1, 2, 3]),
+        owner.project,
+    )
+    assert 'pk_photo_state' in found or 'ix_photo_state_added' in found, found
+    _no_scan(found, 'photo_state')
+
+
+@pytest.fixture(scope='module')
+def jobs_world(world):
+    conn, lib = world['conn'], world['lib']
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
+        "created_at, finished_at) SELECT %s, 'share_zip', gen_random_uuid()::text, 'library', 'completed', "
+        "interval '2 hours', 'api', now() - n * interval '1 minute', now() FROM generate_series(1, %s) n",
+        (lib.project, ZIP_JOBS),
+    )
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
+        "created_at, finished_at) SELECT %s, 'library_zip', '', 'library', 'completed', "
+        "interval '2 hours', 'api', now() - n * interval '1 minute', now() FROM generate_series(1, %s) n",
+        (lib.project, OTHER_JOBS),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'jobs')
+    return world
+
+
+def test_the_zips_a_link_made_today_are_counted_by_the_library_kind_and_time_index(
+    jobs_world,
+) -> None:
+    lib: Library = jobs_world['lib']
+    since = dt.datetime.now(dt.UTC)
+    found = _scoped_plan(
+        jobs_world,
+        share_links.zips_made_stmt(lib.project, uuid.uuid4(), since),
+        lib.project,
+    )
+    assert 'ix_jobs_project_recent' in found, found
+    _no_scan(found, 'jobs')
+
+
+def test_s13_the_sessions_to_delete_read_the_expiry_index_and_the_revoked_ones_the_link_key(
+    world,
+) -> None:
+    now = dt.datetime.now(dt.UTC)
+    expired = _system_plan(world, share_links.delete_expired_sessions_stmt(now, 500))
+    assert 'ix_share_link_sessions_expires' in expired, expired
+    _no_scan(expired, 'share_link_sessions')
+    revoked = _system_plan(world, share_links.delete_revoked_link_sessions_stmt(500))
+    assert 'ix_share_link_sessions_link_key' in revoked, revoked
+    _no_scan(revoked, 'share_link_sessions')
+
+
+def test_opening_a_gate_session_and_touching_a_link_read_primary_keys(world) -> None:
+    now = dt.datetime.now(dt.UTC)
+    opened = _system_plan(
+        world,
+        share_links.open_link_session_stmt(
+            world['session'], token_hash=b'\x04' * 32, expires_at=now, now=now
+        ),
+    )
+    assert 'pk_share_link_sessions' in opened, opened
+    _no_scan(opened, 'share_link_sessions', 'share_links')
+    touched = _system_plan(
+        world,
+        share_links.touch_link_stmt(world['link'], now, dt.timedelta(minutes=1)),
+    )
+    assert 'pk_share_links' in touched, touched
+    _no_scan(touched, 'share_links')

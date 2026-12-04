@@ -295,3 +295,42 @@ ALBUM_FALLBACK: Final = 'an album'
 EMAIL_NOT_SET_UP: Final = (
     'Email needs a mail account and a public address on this server. Copy the link instead.'
 )
+
+# --- public links (lane L-SL) -------------------------------------------------------------------------------
+
+LINK_KEY_BYTES: Final = 32
+"""A link key is ``secrets.token_urlsafe(32)``: 43 characters of base64url, 256 random bits."""
+LINK_COUNT_CAP: Final = 10_000
+"""The photos of one link are counted up to this many; above it the owner's list says "counting" (null)."""
+LINK_NEEDS_PUBLIC_URL_WORDS: Final = (
+    'Links need the address this server is reached at. Ask the person who runs the server to set '
+    'OP_PUBLIC_URL, then make the link again.'
+)
+LINK_NEEDS_HTTPS_WORDS: Final = (
+    'Links beyond this computer need a secure (https) address. Ask the person who runs the server '
+    'to set an https OP_PUBLIC_URL, then make the link again.'
+)
+LINK_THIS_DEVICE_ONLY_WORDS: Final = (
+    'This address works on this computer only: nobody else can open it. Set an https address for '
+    'the server to share links with other people.'
+)
+LINK_SLUG_TAKEN_WORDS: Final = 'Another link already uses that address. Choose a different one.'
+LINK_SLUG_NEEDS_PASSWORD_WORDS: Final = (
+    'A link with your own address must have a password, because the address is not secret.'
+)
+LINK_DETAILS_REFUSED_WORDS: Final = (
+    "This library's location rule does not allow that choice for a link."
+)
+LINK_COPY_ADDRESS_WORDS: Final = (
+    'Copy this address now. It will not be shown again; make a new address if you lose it.'
+)
+LINK_SLUG_ADDRESS_WORDS: Final = 'Anyone with this address and the password can open the link. The password stays between you and them.'
+LINK_UPLOADS_ALBUM_ONLY_WORDS: Final = 'Only a link to an album can take uploads.'
+LINK_NOT_ROTATABLE_WORDS: Final = 'A link with your own address has no key to replace. Stop it and make a new one, or change its password.'
+LINK_NOT_FOUND_WORDS: Final = 'There is no such link in this library.'
+LINK_PHOTOS_NONE_WORDS: Final = 'None of those photos can be shared.'
+LINK_LEFT_OUT_WORDS: Final = (
+    '{n} of the chosen photos were left out: videos, photos in the trash, hidden or kept out by a rule, '
+    'and photos not found.'
+)
+LINK_SLUG_ADDRESS_FORM_WORDS: Final = 'A custom address has 8 to 64 letters, digits and hyphens, and starts and ends with a letter or digit.'
