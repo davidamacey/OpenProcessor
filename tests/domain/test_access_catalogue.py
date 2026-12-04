@@ -148,4 +148,7 @@ def test_the_rate_limits_are_the_interface_strings() -> None:
         'failed_key_address': '60/minute',
         'flow_create_address': '60/minute',
         'people_search_person': '60/minute',
+        'share_address': '30/minute',
+        'share_password_wrong': '10/15 minutes',
+        'share_password_link': '100/hour',
     }
