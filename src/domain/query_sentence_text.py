@@ -234,8 +234,12 @@ class Reading:
 class Vocabulary:
     """What the library holds. ``names`` maps a kind (``person``, ``place``, ``album``, ``keyword``,
     ``class``) to its folded names and their readings; ``cameras`` are the library's
-    (make, model) pairs as stored; ``meaning_named`` answers a folded text with the meaning it names."""
+    (make, model) pairs as stored, ``camera_photos`` the photos in view of the ones the sentence names;
+    ``meaning_named`` answers a folded text with the meaning it names."""
 
     names: Mapping[str, Mapping[str, Sequence[Reading]]] = field(default_factory=dict)
     cameras: Sequence[tuple[str, str]] = ()
     meaning_named: Callable[[str], Reading | None] = lambda _text: None
+    camera_photos: Mapping[tuple[str, str], int] = field(default_factory=dict)
+    """The photos in view of the (make, model) pairs the sentence names: the tie of two makes one run
+    answers to (``Nikon`` and ``NIKON CORPORATION``) goes to the one with more, as for every other kind."""

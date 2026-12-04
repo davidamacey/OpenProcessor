@@ -22,11 +22,17 @@ class CameraIndex:
     prefixes: Mapping[tuple[str, ...], frozenset[tuple[str, str]]]
     models_of: Mapping[str, frozenset[str]]
     shown: Mapping[str, str]
+    photos: Mapping[tuple[str, str], int]
 
 
-def camera_index(pairs: Sequence[tuple[str, str]], words: Words) -> CameraIndex:
+def camera_index(
+    pairs: Sequence[tuple[str, str]],
+    words: Words,
+    photos: Mapping[tuple[str, str], int] | None = None,
+) -> CameraIndex:
     """Index the pairs: a make by its words, its first word and the short forms of the language
-    file; a model by every prefix of its words and of its words without the make's first word."""
+    file; a model by every prefix of its words and of its words without the make's first word.
+    ``photos`` are the photos in view of a pair (none known: 0)."""
     makes: dict[tuple[str, ...], set[str]] = {}
     prefixes: dict[tuple[str, ...], set[tuple[str, str]]] = {}
     models_of: dict[str, set[str]] = {}
@@ -53,6 +59,7 @@ def camera_index(pairs: Sequence[tuple[str, str]], words: Words) -> CameraIndex:
         {k: frozenset(v) for k, v in prefixes.items()},
         {k: frozenset(v) for k, v in models_of.items()},
         shown,
+        dict(photos or {}),
     )
 
 
@@ -82,6 +89,7 @@ def camera_readings(
                 'camera_make',
                 key,
                 cams.shown[key],
+                sum(n for (make, _m), n in cams.photos.items() if make_key(make) == key),
                 terms={'camera_model': sorted(cams.models_of[key])},
                 weak=weak,
             )
@@ -94,6 +102,7 @@ def camera_readings(
                 'camera_model',
                 ' '.join(run),
                 _shown_run(run, models[0]),
+                sum(cams.photos.get(pair, 0) for pair in cams.prefixes[run]),
                 terms={'camera_model': models},
                 weak=weak,
             )

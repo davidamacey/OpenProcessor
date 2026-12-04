@@ -332,8 +332,8 @@ async def _understand(
             session, project_id, named[: reads.CAMERA_CHECK_LIMIT], view
         )
     # a camera the sentence names stays only when a photo of it was seen in view (fail closed)
-    unseen = set(named) - seen
+    unseen = set(named) - set(seen)
     kept = [p for p in pairs if p not in unseen]
-    vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named)
+    vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named, seen)
     parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
     return _answer(q.q, parsed, served, ctx.words, dropped=bool(q.drop))

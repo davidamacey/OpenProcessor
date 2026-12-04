@@ -251,6 +251,19 @@ def test_a_make_with_a_longer_name_is_known_by_its_first_word():
     assert parsed('Nikon', vocab).chips[0].chip_id == 'camera-make:nikon corporation'
 
 
+def test_a_make_two_makes_answer_to_is_the_one_with_more_photos_in_view():
+    # w9 H034/H075/H090/H098: the library holds "Nikon" (3 photos) and "NIKON CORPORATION" (77); the
+    # tie inside one kind is more photos, never the alphabet
+    cams = [('Nikon', 'COOLPIX L18'), ('NIKON CORPORATION', 'NIKON D750')]
+    photos = {('Nikon', 'COOLPIX L18'): 3, ('NIKON CORPORATION', 'NIKON D750'): 77}
+    chip = parsed('Nikon', vocabulary(cameras=cams, camera_photos=photos)).chips[0]
+    assert chip.chip_id == 'camera-make:nikon corporation'
+    assert [a.chip_id for a in chip.alternatives] == ['camera-make:nikon']
+    flipped = {('Nikon', 'COOLPIX L18'): 90, ('NIKON CORPORATION', 'NIKON D750'): 2}
+    chip = parsed('Nikon', vocabulary(cameras=cams, camera_photos=flipped)).chips[0]
+    assert chip.chip_id == 'camera-make:nikon'
+
+
 def test_a_camera_with_no_photo_in_view_is_left_out_by_the_caller():
     vocab = vocabulary()
     asked = qs.matched_cameras('my Fuji and an iPhone 14', vocab, CTX)

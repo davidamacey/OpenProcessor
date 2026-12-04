@@ -13,8 +13,8 @@ a person a hide rule names, and a place, album or keyword no photo in view holds
   (a recursive common table expression, one probe per held town, never a group over the photos), the
   towns to ``geo_places`` by its primary key, never a scan of it; counts are capped.
 * U4 the library's distinct (make, model) pairs by a loose index scan over ``ix_photo_capture_camera``
-  (a recursive common table expression; PostgreSQL wiki, "Loose indexscan"); U4b which of the pairs the
-  sentence named have a photo in view.
+  (a recursive common table expression; PostgreSQL wiki, "Loose indexscan"); U4b how many photos in view
+  each pair the sentence named has (capped, by the same index).
 * U5 albums and keywords through ``ix_entity_state_list``; U6 classes through the project's class table.
 * H1 the latitude of a home town (primary key of ``geo_places``).
 """
@@ -45,6 +45,8 @@ COUNT_CAP = 1_000
 CAMERA_PAIR_LIMIT = 2_000
 """The most (make, model) pairs read: a library holds a few hundred."""
 CAMERA_CHECK_LIMIT = 400
+CAMERA_COUNT_CAP = 1_000
+"""The photos of one camera counted at most: enough to rank two makes one word names, bounded per pair."""
 
 
 def _folded(column: str) -> str:
@@ -209,13 +211,16 @@ _CAMERA_PAIRS = text(
     'SELECT camera_make, camera_model FROM unmade LIMIT :cap'
 )
 _CAMERAS_IN_VIEW = (
-    'SELECT c.make, c.model FROM unnest(CAST(:makes AS text[]), CAST(:models AS text[])) '
-    'AS c(make, model) WHERE EXISTS (SELECT 1 FROM photo_capture pc '
+    'SELECT make, model, photos FROM (SELECT c.make, c.model, '
+    '(SELECT count(*) FROM (SELECT 1 FROM photo_capture pc '
     'JOIN photo_state s ON s.photo_key = pc.photo_key WHERE pc.project_id = :project '
-    'AND pc.camera_make = c.make AND pc.camera_model = c.model AND {seen}) '
-    "OR (c.make = '' AND EXISTS (SELECT 1 FROM photo_capture pc "
+    'AND pc.camera_make = c.make AND pc.camera_model = c.model AND {seen} LIMIT :count_cap) m) '
+    "+ CASE WHEN c.make = '' THEN (SELECT count(*) FROM (SELECT 1 FROM photo_capture pc "
     'JOIN photo_state s ON s.photo_key = pc.photo_key WHERE pc.project_id = :project '
-    'AND pc.camera_make IS NULL AND pc.camera_model = c.model AND {seen}))'
+    'AND pc.camera_make IS NULL AND pc.camera_model = c.model AND {seen} LIMIT :count_cap) u) '
+    'ELSE 0 END AS photos '
+    'FROM unnest(CAST(:makes AS text[]), CAST(:models AS text[])) AS c(make, model)) t '
+    'WHERE photos > 0'
 )
 # every candidate of the sentence with the key the statements compare: the fold is SQL's alone
 _CANDIDATE_KEYS = text(f'SELECT t.x, {_folded("t.x")} FROM unnest(CAST(:names AS text[])) AS t(x)')  # nosec B608  constant fragments; values are bound
@@ -365,19 +370,21 @@ async def cameras_in_view(
     project: uuid.UUID,
     pairs: Sequence[tuple[str, str]],
     view: reads.SuggestView,
-) -> set[tuple[str, str]]:
+) -> dict[tuple[str, str], int]:
     """U4b: the pairs among ``pairs`` that have a photo the library's list and the view show (not
-    trashed, hidden or archived; no hide rule covers it)."""
+    trashed, hidden or archived; no hide rule covers it), each with its photos in view counted up to
+    :data:`CAMERA_COUNT_CAP`."""
     if not pairs:
-        return set()
+        return {}
     binds = {
         'project': project,
+        'count_cap': CAMERA_COUNT_CAP,
         'makes': [make for make, _model in pairs],
         'models': [model for _make, model in pairs],
         **view.params,
     }
     rows = await session.execute(text(cameras_in_view_sql(view.where)), binds)
-    return {(str(r[0]), str(r[1])) for r in rows}
+    return {(str(r[0]), str(r[1])): int(r[2]) for r in rows}
 
 
 async def home_latitude(session: AsyncSession, geonames_id: int) -> float | None:

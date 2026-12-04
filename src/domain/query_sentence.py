@@ -109,7 +109,7 @@ __all__ = [
 def matched_cameras(text: str, vocab: Vocabulary, ctx: Context) -> list[tuple[str, str]]:
     """The (make, model) pairs any run of the sentence names: the ones the caller checks for a photo
     in view before they may become a chip."""
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     words = [t.word for t in split(text)]
     pairs: set[tuple[str, str]] = set()
     for s, e in candidates(words):
@@ -165,7 +165,7 @@ def without_names(text: str, vocab: Vocabulary, ctx: Context) -> str:
     lower-case run, a keyword and an everyday word that is also a camera (``galaxy``) are ordinary words."""
     tokens = split(text)
     words = [t.word for t in tokens]
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     taken = [False] * len(words)
     for s, e in candidates(words):
         if any(taken[s:e]) or not all(t.typed[:1].isupper() for t in tokens[s:e]):
@@ -231,7 +231,7 @@ def _claims(
     pick: frozenset[str],
 ) -> list[Found]:
     """Longest run first; one span's readings together; a claimed word is not matched again."""
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     spans: dict[tuple[int, int], list[Reading]] = {}
     for s, e, reading in dated:
         spans.setdefault((s, e), []).append(reading)
