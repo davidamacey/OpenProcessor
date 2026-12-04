@@ -32,12 +32,22 @@ describe('getVizProjection', () => {
             class_name: 'widget_a',
             matched: false,
             colour_index: 3,
+            thumbnail_url: '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
           },
-          { crop_id: 'b', x: 0, y: 0, cluster_uid: null, class_name: null },
+          {
+            crop_id: 'b',
+            x: 0,
+            y: 0,
+            cluster_uid: null,
+            class_name: null,
+            thumbnail_url: '/p/crops/b/thumbnail?v=2&c=aaaaaaaaaaaa',
+          },
           // Malformed entries — must be dropped, not crash the whole parse.
-          { crop_id: '', x: 1, y: 1 },
-          { x: 1, y: 1 },
-          { crop_id: 'c', x: 'nope', y: 1 },
+          { crop_id: '', x: 1, y: 1, thumbnail_url: '/t' },
+          { x: 1, y: 1, thumbnail_url: '/t' },
+          { crop_id: 'c', x: 'nope', y: 1, thumbnail_url: '/t' },
+          // A point with no served thumbnail is dropped: the preview has no id-built fallback.
+          { crop_id: 'd', x: 1, y: 1 },
           null,
           'garbage',
         ],
@@ -66,6 +76,7 @@ describe('getVizProjection', () => {
         class_source: null,
         matched: false,
         colour_index: 3,
+        thumbnail_url: '/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa',
       },
       {
         crop_id: 'b',
@@ -76,6 +87,7 @@ describe('getVizProjection', () => {
         class_source: null,
         matched: true,
         colour_index: 0,
+        thumbnail_url: '/p/crops/b/thumbnail?v=2&c=aaaaaaaaaaaa',
       },
     ]);
     expect(res.legend).toEqual([

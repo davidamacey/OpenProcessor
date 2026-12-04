@@ -40,7 +40,7 @@
         onclick={() => (expandedPreviewId = p.crop_id)}
       >
         <img
-          src={getThumbUrl(p.crop_id, 64)}
+          src={getThumbUrl(p.thumbnail_url, 64)}
           alt="crop {p.crop_id}"
           draggable="false"
           class="h-full w-full object-cover [-webkit-user-drag:none]"
@@ -71,7 +71,7 @@
     panelClass="max-h-full max-w-2xl"
   >
     <img
-      src={getThumbUrl(expandedPreviewId, 512)}
+      src={getThumbUrl(expandedPoint?.thumbnail_url, 512)}
       alt="crop {expandedPreviewId}"
       draggable="false"
       class="max-h-[80vh] max-w-full rounded-md border border-line-strong [-webkit-user-drag:none]"

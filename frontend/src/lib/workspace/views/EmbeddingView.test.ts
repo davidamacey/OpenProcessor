@@ -28,7 +28,12 @@ const POINTS = [
   { crop_id: 'in-1', x: 0, y: 0, matched: true, colour_index: 0, class_name: 'gizmo' },
   { crop_id: 'in-2', x: 1, y: 1, matched: true, colour_index: 0, class_name: 'gizmo' },
   { crop_id: 'out-1', x: 9, y: 9, matched: false, colour_index: 1, class_name: 'truck' },
-].map((p) => ({ cluster_uid: null, class_source: null, ...p }));
+].map((p) => ({
+  cluster_uid: null,
+  class_source: null,
+  thumbnail_url: `/p/crops/${p.crop_id}/thumbnail?c=aaaaaaaaaaaa`,
+  ...p,
+}));
 const LEGEND = [
   { class_name: 'gizmo', colour_index: 0, count: 2 },
   { class_name: 'truck', colour_index: 1, count: 1 },

@@ -47,7 +47,8 @@ describe('EmbeddingSelectedPreview.svelte', () => {
   const src = read('./EmbeddingSelectedPreview.svelte');
 
   it('renders a thumbnail (getThumbUrl) for the selected crops, not just the canvas dots', () => {
-    expect(src).toMatch(/getThumbUrl\(p\.crop_id/);
+    expect(src).toMatch(/getThumbUrl\(p\.thumbnail_url/);
+    expect(src).not.toMatch(/getThumbUrl\(p\.crop_id/);
   });
 
   it('is built from the points the plot holds, with no fetch of its own', () => {
@@ -71,7 +72,7 @@ describe('EmbeddingSelectedPreview.svelte', () => {
     expect(src).toMatch(/style:height="\{height\}px"/);
     expect(src).toMatch(/onclick=\{\(\) => \(expandedPreviewId = p\.crop_id\)\}/);
     // 512 is the backend's hard cap for a crop thumbnail (a larger size is a 422).
-    expect(src).toMatch(/getThumbUrl\(expandedPreviewId, 512\)/);
+    expect(src).toMatch(/getThumbUrl\(expandedPoint\?\.thumbnail_url, 512\)/);
     expect(src).toMatch(/<Modal\s[^>]*label="Selected crop preview"/);
     expect(src).toMatch(/aria-label="Close"/);
     expect(src).not.toMatch(/onkeydown=/);
