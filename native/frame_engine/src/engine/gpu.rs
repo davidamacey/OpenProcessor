@@ -418,6 +418,9 @@ fn host_frame(
     size: (u32, u32),
     (scale, host_hold): (Scale, Option<Box<dyn Send + Sync>>),
 ) -> Result<LaneFrame, GpuFault> {
+    if !scale.is_one() {
+        tracing::debug!("reduced decode at {}/{}", scale.num, scale.denom);
+    }
     let host = match crate::host::decode_checked(image, size, scale) {
         Ok(f) => f,
         Err(status) => return Ok(Err(status)),

@@ -321,36 +321,8 @@ fn host_need(name: &str) -> u64 {
         .need
 }
 
-/// The text a scope logs, at any level.
-#[derive(Clone, Default)]
-struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("log").extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
-    type Writer = Captured;
-    fn make_writer(&'a self) -> Captured {
-        self.clone()
-    }
-}
-
 #[tokio::test]
 async fn a_host_need_above_the_whole_budget_is_over_budget_before_any_decode_and_says_why() {
-    let log = Captured::default();
-    let _logging = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_writer(log.clone())
-            .with_ansi(false)
-            .finish(),
-    );
     let need = host_need("png_rgb.png");
     let b = bed_with_host_budget(need - 1024);
     let answer = b
@@ -363,13 +335,11 @@ async fn a_host_need_above_the_whole_budget_is_over_budget_before_any_decode_and
         ("over_budget", "none")
     );
     assert_eq!(b.fake.events(), [], "no decoder was called");
-    let text = String::from_utf8(log.0.lock().expect("log").clone()).expect("text");
+    // the text the engine logs for it names the need and the setting
     let (needs, has) = (need.div_ceil(1 << 20), (need - 1024) >> 20);
-    assert!(
-        text.contains(&format!(
-            "host decode needs {needs} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {has} MiB"
-        )),
-        "{text}"
+    assert_eq!(
+        never_fits_text(need, need - 1024),
+        format!("host decode needs {needs} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {has} MiB")
     );
     assert_released(&b).await;
 }
@@ -540,6 +510,77 @@ async fn a_photo_over_the_cap_answers_its_own_size_and_boxes_at_the_same_normali
             assert!((p - q).abs() <= 1.0 / 8.0, "box {x:?} against {y:?} at {k}");
         }
     }
+    let jpeg = ByContainer {
+        container: "jpeg".into(),
+    };
+    assert_eq!(
+        whole
+            .flow
+            .metrics
+            .reduced_decodes
+            .get_or_create(&jpeg)
+            .get(),
+        0
+    );
+    assert_eq!(
+        reduced
+            .flow
+            .metrics
+            .reduced_decodes
+            .get_or_create(&jpeg)
+            .get(),
+        1,
+        "the reduced decode is counted by container"
+    );
     assert_released(&whole).await;
     assert_released(&reduced).await;
+}
+
+/// A PNG that claims `side` by `side` 8-bit RGB pixels and holds the start of its image data.
+fn png_claiming(side: u32) -> Bytes {
+    let chunk = |kind: &[u8; 4], body: &[u8]| {
+        let mut out = u32::try_from(body.len())
+            .expect("short")
+            .to_be_bytes()
+            .to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out.extend_from_slice(&crc32fast::hash(&[kind.as_slice(), body].concat()).to_be_bytes());
+        out
+    };
+    let mut ihdr = side.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&side.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    file.extend(chunk(b"IHDR", &ihdr));
+    file.extend(chunk(
+        b"IDAT",
+        &[0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01],
+    ));
+    file.extend(chunk(b"IEND", &[]));
+    Bytes::from(file)
+}
+
+#[tokio::test]
+async fn a_20000_pixel_square_png_claim_is_over_budget_of_a_256_mib_host_budget_before_any_decode()
+{
+    // 400 MP, reduced to 100 MP by the cap, needs gigabytes of host memory; the frame budget is
+    // large enough that only the host budget refuses it
+    let Bed { fake, flow } = bed_with(64 * MIB, 4 * MIB, 8 << 30, 4);
+    let flow = PhotoFlow {
+        host: HostDecodeBudget::new(256 << 20, 0.2, Gauge::default()),
+        ..flow
+    };
+    let b = Bed { fake, flow };
+    let answer = b
+        .flow
+        .process(photo_of(png_claiming(20_000), FRAME))
+        .await
+        .expect("answer");
+    assert_eq!(
+        (answer.status.as_str(), answer.decode_route.as_str()),
+        ("over_budget", "none")
+    );
+    assert_eq!(b.fake.events(), [], "no decoder was called");
+    assert_released(&b).await;
 }

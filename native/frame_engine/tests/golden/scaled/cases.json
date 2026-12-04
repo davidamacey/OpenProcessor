@@ -1,0 +1,276 @@
+{
+ "generated_by": "scripts/codegen/frame_engine_scaled_goldens.py",
+ "draft_equals_turbojpeg": true,
+ "cases": [
+  {
+   "name": "baseline_420_orientation_6 at 1/2",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    1,
+    2
+   ],
+   "size": [
+    32,
+    48
+   ],
+   "pixels": "baseline_420_orientation_6_1_2.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "baseline_420_orientation_6 at 1/4",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    1,
+    4
+   ],
+   "size": [
+    16,
+    24
+   ],
+   "pixels": "baseline_420_orientation_6_1_4.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "baseline_420_orientation_6 at 7/8",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    7,
+    8
+   ],
+   "size": [
+    56,
+    84
+   ],
+   "pixels": "baseline_420_orientation_6_7_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "baseline_420_orientation_6 at 3/4",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    3,
+    4
+   ],
+   "size": [
+    48,
+    72
+   ],
+   "pixels": "baseline_420_orientation_6_3_4.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "baseline_420_orientation_6 at 5/8",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    5,
+    8
+   ],
+   "size": [
+    40,
+    60
+   ],
+   "pixels": "baseline_420_orientation_6_5_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "baseline_420_orientation_6 at 3/8",
+   "file": "baseline_420_orientation_6.jpg",
+   "scale": [
+    3,
+    8
+   ],
+   "size": [
+    24,
+    36
+   ],
+   "pixels": "baseline_420_orientation_6_3_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 1/2",
+   "file": "progressive_444.jpg",
+   "scale": [
+    1,
+    2
+   ],
+   "size": [
+    40,
+    30
+   ],
+   "pixels": "progressive_444_1_2.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 1/4",
+   "file": "progressive_444.jpg",
+   "scale": [
+    1,
+    4
+   ],
+   "size": [
+    20,
+    15
+   ],
+   "pixels": "progressive_444_1_4.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 7/8",
+   "file": "progressive_444.jpg",
+   "scale": [
+    7,
+    8
+   ],
+   "size": [
+    70,
+    53
+   ],
+   "pixels": "progressive_444_7_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 3/4",
+   "file": "progressive_444.jpg",
+   "scale": [
+    3,
+    4
+   ],
+   "size": [
+    60,
+    45
+   ],
+   "pixels": "progressive_444_3_4.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 5/8",
+   "file": "progressive_444.jpg",
+   "scale": [
+    5,
+    8
+   ],
+   "size": [
+    50,
+    38
+   ],
+   "pixels": "progressive_444_5_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "progressive_444 at 3/8",
+   "file": "progressive_444.jpg",
+   "scale": [
+    3,
+    8
+   ],
+   "size": [
+    30,
+    23
+   ],
+   "pixels": "progressive_444_3_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 1/2",
+   "file": "grey.jpg",
+   "scale": [
+    1,
+    2
+   ],
+   "size": [
+    32,
+    24
+   ],
+   "pixels": "grey_1_2.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 1/4",
+   "file": "grey.jpg",
+   "scale": [
+    1,
+    4
+   ],
+   "size": [
+    16,
+    12
+   ],
+   "pixels": "grey_1_4.rgb",
+   "rule": "exact",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 7/8",
+   "file": "grey.jpg",
+   "scale": [
+    7,
+    8
+   ],
+   "size": [
+    56,
+    42
+   ],
+   "pixels": "grey_7_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 3/4",
+   "file": "grey.jpg",
+   "scale": [
+    3,
+    4
+   ],
+   "size": [
+    48,
+    36
+   ],
+   "pixels": "grey_3_4.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 5/8",
+   "file": "grey.jpg",
+   "scale": [
+    5,
+    8
+   ],
+   "size": [
+    40,
+    30
+   ],
+   "pixels": "grey_5_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  },
+  {
+   "name": "grey at 3/8",
+   "file": "grey.jpg",
+   "scale": [
+    3,
+    8
+   ],
+   "size": [
+    24,
+    18
+   ],
+   "pixels": "grey_3_8.rgb",
+   "rule": "psnr",
+   "min_psnr_db": 38.0
+  }
+ ]
+}

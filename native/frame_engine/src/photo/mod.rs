@@ -78,7 +78,7 @@ use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::jpeg_header::route;
-use crate::metrics::{ByImage, ByOutcome, Metrics};
+use crate::metrics::{ByContainer, ByImage, ByOutcome, Metrics};
 use crate::pipeline::{ImageInput, Photo, PhotoAnswer, PipelineError, Tensor};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{
@@ -113,6 +113,16 @@ fn engine(m: impl std::fmt::Display) -> Stop {
 }
 
 const MIB: u64 = 1 << 20;
+
+/// What the engine logs when a host decode needs more than the whole host decode budget: the need
+/// and the setting that holds it, so an operator knows what to raise.
+fn never_fits_text(need: u64, budget: u64) -> String {
+    format!(
+        "host decode needs {} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {} MiB",
+        need.div_ceil(MIB),
+        budget / MIB
+    )
+}
 
 /// What the flow reads from the settings.
 #[derive(Debug, Clone)]
@@ -408,11 +418,7 @@ where
         match clock.wait(BUDGET, self.host.admit(need, deadline)).await {
             Ok(permit) => Ok(permit),
             Err(HostRefusal::NeverFits) => {
-                tracing::warn!(
-                    "host decode needs {} MiB, OP_FRAME_ENGINE_HOST_DECODE_MIB is {} MiB",
-                    need.div_ceil(MIB),
-                    self.host.total_bytes() / MIB
-                );
+                tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
                 Err(Stop::Status("over_budget"))
             }
             Err(HostRefusal::Overload(o)) => Err(Stop::Fail(PipelineError::Overload(o))),
@@ -554,6 +560,14 @@ where
         let (frame, inputs) = self
             .decode(&mut work, &source, (permit, host), writes, table)
             .await?;
+        if let Some(container) = source.reduced {
+            self.metrics
+                .reduced_decodes
+                .get_or_create(&ByContainer {
+                    container: container.into(),
+                })
+                .inc();
+        }
         self.metrics
             .colour
             .get_or_create(&ByOutcome {

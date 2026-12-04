@@ -77,6 +77,8 @@ pub struct Admitted {
     pub photo_size: (u32, u32),
     /// The decode scale: [`Scale::ONE`] for a photo at or under the cap.
     pub scale: Scale,
+    /// The container the photo is in (`jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg`, `image`).
+    pub container: &'static str,
     /// Bytes the decode needs: the file, the decoder's peak, the frame and the oriented copy
     /// (`need`). The decoder's own memory limit is this number.
     pub need: u64,
@@ -127,6 +129,20 @@ enum Container {
 }
 
 impl Container {
+    /// The label of the reduced-decode counter.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Heif => "heif",
+            Self::Png => "png",
+            Self::Jxl => "jxl",
+            Self::Jp2 => "jp2",
+            Self::Psd => "psd",
+            Self::Svg => "svg",
+            Self::Image => "image",
+        }
+    }
+
     /// The `decoder` names of the table of accepted formats this container is read by: the `image`
     /// crate reads GIF, BMP and WebP (`image`) and TIFF (`tiff`).
     fn decoders(self) -> &'static [&'static str] {
@@ -282,6 +298,7 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
         stored,
         photo_size: oriented_dims(w, h, tag),
         scale,
+        container: kind.label(),
         need: need_of(data, kind, (w, h), scale, tag).map_err(failed)?,
         icc: profile(data).map_err(failed)?,
     })
