@@ -33,6 +33,6 @@ def test_export_script_class_count() -> None:
 )
 def test_onnx_names_are_ocrv6(rel: str) -> None:
     text = (ROOT / rel).read_text(encoding='utf-8')
-    assert 'ppocrv6_rec_small.onnx' in text
-    assert 'ppocrv6_det_small.onnx' in text
+    assert 'ppocrv6_rec_medium.onnx' in text
+    assert 'ppocrv6_det_medium.onnx' in text
     assert '_v5_mobile' not in text

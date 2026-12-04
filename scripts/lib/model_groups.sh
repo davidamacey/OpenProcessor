@@ -109,8 +109,8 @@ model_setup_group_engines() {
             echo "scrfd_10g_bnkps_uint8${t}pytorch_models/scrfd_10g_bnkps.onnx${t}fp16"
             echo "arcface_w600k_r50_uint8${t}pytorch_models/arcface_w600k_r50.onnx${t}fp16" ;;
         ocr)
-            echo "paddleocr_det_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_det_small.onnx${t}fp32"
-            echo "paddleocr_rec_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_rec_small.onnx${t}fp32" ;;
+            echo "paddleocr_det_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_det_medium.onnx${t}fp32"
+            echo "paddleocr_rec_trt_uint8${t}pytorch_models/paddleocr/ppocrv6_rec_medium.onnx${t}fp32" ;;
         identity_text)
             echo "identity_text_reader${t}pytorch_models/identity_text/cct_s_v2_global.onnx${t}fp32" ;;
         pe)

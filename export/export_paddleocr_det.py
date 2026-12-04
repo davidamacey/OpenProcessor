@@ -41,7 +41,7 @@ UINT8_MEAN = (0.485, 0.456, 0.406)  # PP-OCRv6 det inference.yml NormalizeImage,
 UINT8_STD = (0.229, 0.224, 0.225)
 
 # Output paths
-ONNX_PATH = Path('/app/pytorch_models/paddleocr/ppocrv6_det_small.onnx')
+ONNX_PATH = Path('/app/pytorch_models/paddleocr/ppocrv6_det_medium.onnx')
 PLAN_OUTPUT = Path(f'/app/models/{UINT8_MODEL_NAME}/1/model.plan')
 
 
@@ -227,7 +227,7 @@ def create_triton_config(model_dir: Path, max_batch_size: int = UINT8_MAX_BATCH)
     """Create Triton config.pbtxt for the detection model."""
     config_path = model_dir / 'config.pbtxt'
     # One request per photo from the engine: nothing to wait for in a batcher (ocr_batch round 2).
-    config_content = f"""# PP-OCRv6 Text Detection Model (TensorRT)
+    config_content = f"""# PP-OCRv6 medium Text Detection Model (TensorRT)
 #
 # DB++ architecture for text region detection
 #
