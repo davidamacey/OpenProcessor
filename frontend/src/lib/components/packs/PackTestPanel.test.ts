@@ -119,7 +119,12 @@ describe('PackTestPanel', () => {
       }
       // The preview's source-image context.
       return json({
-        image: { image_id: 'img_1', width: 10, height: 10 },
+        image: {
+          image_id: 'img_1',
+          file_url: '/p/images/img_1/file?c=aaaaaaaaaaaa',
+          width: 10,
+          height: 10,
+        },
         items: [],
         boxes: [],
         detectors: [],
@@ -159,6 +164,7 @@ describe('PackTestPanel', () => {
     body.results = [
       {
         crop_id: 'c_5',
+        thumbnail_url: '/p/crops/c_5/thumbnail?v=1&c=aaaaaaaaaaaa',
         box_id: 'b_1',
         skipped: 'no stored box to verify',
         preview_item: null,
@@ -266,7 +272,12 @@ describe('PackTestPanel', () => {
         String(url).endsWith('/prompt_packs/test')
           ? json(packTestResponseFixture())
           : json({
-              image: { image_id: 'img_1', width: 10, height: 10 },
+              image: {
+                image_id: 'img_1',
+                file_url: '/p/images/img_1/file?c=aaaaaaaaaaaa',
+                width: 10,
+                height: 10,
+              },
               items: [],
               boxes: [],
               detectors: [],

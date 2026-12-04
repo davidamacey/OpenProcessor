@@ -196,7 +196,7 @@
           >
             <div class="flex flex-wrap items-center gap-2 text-meta">
               <img
-                src={getThumbUrl(res.crop_id, 96)}
+                src={getThumbUrl(res.thumbnail_url, 96)}
                 alt="crop {res.crop_id}"
                 class="h-12 w-12 rounded object-cover"
               />

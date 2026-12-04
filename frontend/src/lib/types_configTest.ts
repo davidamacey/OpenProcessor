@@ -70,6 +70,8 @@ export interface PackTestPrompt {
  *  `mapRawCrop`. */
 export interface PackTestCropResult<P = unknown> {
   crop_id: string;
+  /** The item's served thumbnail, with its `c` cache key. */
+  thumbnail_url: string;
   box_id?: string | null;
   parsed?: Record<string, unknown> | boolean | null;
   preview_item?: Record<string, unknown> | null;
@@ -193,6 +195,8 @@ export interface RegionTestVerify {
 /** `RegionTestResponse`; `preview` is `preview_item` mapped. */
 export interface RegionTestResponse {
   crop_id: string;
+  /** The tested item's served thumbnail, with its `c` cache key. */
+  thumbnail_url: string;
   item_eligible: boolean;
   /** The worker's own eligibility predicate; `reason` says why not. */
   testable: boolean;

@@ -156,7 +156,7 @@
           {#if parentShapes.length > 0}
             <div>
               <p class="mb-1 text-caption text-fg-3">In the crop's frame</p>
-              <CropFrameShapes cropId={r.crop_id} shapes={parentShapes} />
+              <CropFrameShapes thumbnailUrl={r.thumbnail_url} shapes={parentShapes} />
             </div>
           {/if}
         </div>
