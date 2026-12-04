@@ -12,7 +12,14 @@ import pytest
 from compose._helpers import _services
 
 
-READERS = ('api-py', 'db-migrate', 'jobs-worker', 'library-worker', 'periodic-worker')
+READERS = (
+    'api-py',
+    'db-migrate',
+    'jobs-worker',
+    'library-worker',
+    'library-scan-worker',
+    'periodic-worker',
+)
 PASS_THROUGH = 'OP_CORE_ENCODER=${OP_CORE_ENCODER:-}'
 
 

@@ -32,6 +32,7 @@ WORKER_SERVICES = (
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
+    'library-scan-worker',
     'media-remux-worker',
     'media-transcode-worker',
     'media-analyse-worker',

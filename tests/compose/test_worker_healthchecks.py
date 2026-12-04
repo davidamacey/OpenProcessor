@@ -60,6 +60,7 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'open-vocab-worker',
         'cluster-worker',
         'library-worker',
+        'library-scan-worker',
         'media-remux-worker',
         'media-transcode-worker',
         'media-analyse-worker',

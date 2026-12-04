@@ -86,6 +86,7 @@ services:
   open-vocab-worker: *pooled
   cluster-worker: *pooled
   library-worker: *pooled
+  library-scan-worker: *pooled
   media-remux-worker: *pooled
   media-transcode-worker: *pooled
   media-analyse-worker: *pooled

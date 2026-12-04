@@ -23,8 +23,8 @@ from tests.compose.test_store_volume import env, mounts
 DEFAULT_PROJECTS_ROOT = '/app/data/projects'
 # file -> services that call ``build_rooted_store(storage_root_paths())`` on project files
 CONSUMERS = {
-    'docker-compose.yml': ('api-py', 'library-worker', 'library-render'),
-    'docker/test/compose.yml': ('api', 'library-worker', 'library-render'),
+    'docker-compose.yml': ('api-py', 'library-worker', 'library-scan-worker', 'library-render'),
+    'docker/test/compose.yml': ('api', 'library-worker', 'library-scan-worker', 'library-render'),
 }
 
 

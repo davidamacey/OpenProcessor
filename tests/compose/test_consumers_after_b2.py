@@ -26,6 +26,7 @@ EXPECTED = {
     TaskQueues.ASSIST_LOOP: 'curation-assist-loop-worker',
     TaskQueues.CLUSTER: 'cluster-worker',
     TaskQueues.LIBRARY: 'library-worker',
+    TaskQueues.LIBRARY_SCAN: 'library-scan-worker',
     TaskQueues.MEDIA_REMUX: 'media-remux-worker',
     TaskQueues.MEDIA_TRANSCODE: 'media-transcode-worker',
     TaskQueues.MEDIA_RENDER: 'library-render',
