@@ -135,3 +135,7 @@ class IngestStatusResponse(BaseModel):
     total: int
     by_source: list[SourceBucket] = Field(default_factory=list)
     by_day: list[IngestDayBucket] = Field(default_factory=list)
+    note: str | None = Field(
+        default=None,
+        description='What a total of no photos means, in words; null when photos exist.',
+    )

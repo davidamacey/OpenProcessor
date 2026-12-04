@@ -96,6 +96,22 @@ describe('IngestRunPanel', () => {
     });
   });
 
+  it('says the next step beside a Start that cannot be pressed yet, at the standard size', () => {
+    instance = mount(IngestRunPanel, {
+      target,
+      props: { files: [], config: resolveIngestConfig(servedIngestConfig()) },
+    });
+    flushSync();
+    expect(
+      target.querySelector('[data-testid="ingest-start-hint"]')!.textContent,
+    ).toContain('choose the photos');
+    const start = [...target.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Start',
+    )!;
+    expect(start.classList.contains('btn-primary')).toBe(true);
+    expect(start.classList.contains('btn-sm')).toBe(false);
+  });
+
   it('renders CSV content including the header and a failed row', async () => {
     vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
     vi.mocked(ingestUpload).mockResolvedValue({

@@ -54,6 +54,10 @@ export interface EmbeddingSpaceView {
   docs_with_vector: number | null;
   /** Why `docs_with_vector` is null, in words; null when the count is served. */
   docs_with_vector_note?: string | null;
+  /** The count with its unit ("0 vectors"), or the note when it was not read: the Vectors cell. */
+  docs_with_vector_label: string;
+  /** What no build means for the space and the one next step; null when a run is served. */
+  build_note?: string | null;
   /** The newest re-index run of the space, whoever started it; null when it never had one. */
   run_id: string | null;
   run_mode: string | null;

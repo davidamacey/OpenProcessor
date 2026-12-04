@@ -621,6 +621,7 @@ def auth_status(**over: Any) -> dict[str, Any]:
             'setup_message': None,
             'methods': auth_methods(),
             'messages': {},
+            'account_help': 'No account yet? Ask the person who runs this server to invite you.',
             **over,
         },
     )

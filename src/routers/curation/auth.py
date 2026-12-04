@@ -30,12 +30,13 @@ from src.core.auth import (
 from src.core.client_ip import request_is_https, request_scheme
 from src.domain.access import PASSWORD_MAX_LENGTH, SIGN_IN_METHODS, STEP_UP_WINDOW
 from src.domain.account_words import (
+    ACCOUNT_HELP,
     ACCOUNT_REFUSALS,
     AUTH_METHOD_LABELS,
     LOGIN_ERROR_CODES,
     ROLE_LABELS,
     SESSION_KIND_LABELS,
-    SIGN_IN_METHOD_LABELS,
+    SIGN_IN_BUTTON_LABELS,
 )
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
@@ -117,7 +118,7 @@ def _offers(request: Request) -> list[AuthMethodOffer]:
         offers.append(
             AuthMethodOffer(
                 method=method,
-                label=SIGN_IN_METHOD_LABELS[method],
+                label=SIGN_IN_BUTTON_LABELS[method],
                 offered=offered,
                 reason_code=code,
                 reason=None if code is None else ACCOUNT_REFUSALS[code],
@@ -194,6 +195,7 @@ async def auth_status(request: Request) -> AuthStatus:
         setup_required=pending,
         setup_message=ACCOUNT_REFUSALS['setup_required'] if pending else None,
         methods=_offers(request),
+        account_help=ACCOUNT_HELP,
         password_min_length=account_settings().password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         secure_context=request_is_https(request) or _host_is_loopback(request),

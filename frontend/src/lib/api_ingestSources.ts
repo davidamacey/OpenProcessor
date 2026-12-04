@@ -13,6 +13,7 @@ import type {
   IngestSourceRequest,
   IngestSourceStatus,
   RetryDeadResult,
+  SourceErrorPage,
 } from '$lib/types_ingestSources';
 
 const base = () => `${scoped()}/ingest/sources`;
@@ -63,4 +64,18 @@ export function retryDeadObjects(
   signal?: AbortSignal,
 ): Promise<RetryDeadResult> {
   return apiFetch<RetryDeadResult>(`${one(id)}/retry-dead`, { method: 'POST' }, signal);
+}
+
+/** `GET .../errors`: a page of the objects that failed, newest first; `cursor` is the previous
+ *  page's `next_cursor`. */
+export function listSourceErrors(
+  id: string,
+  cursor: string,
+  signal?: AbortSignal,
+): Promise<SourceErrorPage> {
+  return apiFetch<SourceErrorPage>(
+    `${one(id)}/errors?cursor=${encodeURIComponent(cursor)}`,
+    {},
+    signal,
+  );
 }

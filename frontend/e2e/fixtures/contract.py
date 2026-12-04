@@ -228,6 +228,11 @@ def embedding_space(space_key: str = 'pe_core', **over: Any) -> dict[str, Any]:
     if 'dim' in base:
         base.setdefault('dim_label', f'{base["dim"]:,} numbers')
     base.setdefault('encoder_name', f'{base["model_key"]}, version {base["model_version"]}')
+    docs = base.get('docs_with_vector')
+    if docs is not None:
+        base.setdefault('docs_with_vector_label', f'{docs:,} vectors')
+    elif 'docs_with_vector_note' in base:
+        base.setdefault('docs_with_vector_label', base['docs_with_vector_note'])
     return fill('EmbeddingSpaceView', space_key=space_key, **base)
 
 

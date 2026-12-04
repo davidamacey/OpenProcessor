@@ -61,6 +61,15 @@ class EmbeddingSpaceView(BaseModel):
         default=None,
         description='Why `docs_with_vector` is null, in words; null when the count is served.',
     )
+    docs_with_vector_label: str = Field(
+        description='`docs_with_vector` with its unit ("0 vectors"), or `docs_with_vector_note` '
+        'when the count was not read: the words to show in the Vectors cell.'
+    )
+    build_note: str | None = Field(
+        default=None,
+        description='What it means that the space has no build, and the one next step, in words; '
+        'null when a run is served or the route does not read runs.',
+    )
     run_id: str | None = Field(
         default=None,
         description='The newest re-index run of the space, whoever started it; null when none, '

@@ -138,7 +138,7 @@ class AuthMethodOffer(LibraryResponse):
 
     model_config = example(
         method='passkey',
-        label='Passkey',
+        label='Sign in with a passkey',
         offered=False,
         reason_code='passkey_unavailable',
         reason='Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.',
@@ -172,7 +172,7 @@ class AuthStatus(LibraryResponse):
         methods=[
             {
                 'method': 'password',
-                'label': 'Email and password',
+                'label': 'Sign in',
                 'offered': True,
                 'reason_code': None,
                 'reason': None,
@@ -181,7 +181,7 @@ class AuthStatus(LibraryResponse):
             },
             {
                 'method': 'passkey',
-                'label': 'Passkey',
+                'label': 'Sign in with a passkey',
                 'offered': True,
                 'reason_code': None,
                 'reason': None,
@@ -189,6 +189,7 @@ class AuthStatus(LibraryResponse):
                 'failure_message': None,
             },
         ],
+        account_help='No account yet? Ask the person who runs this server to invite you.',
         password_min_length=8,
         password_max_length=256,
         secure_context=True,
@@ -202,6 +203,7 @@ class AuthStatus(LibraryResponse):
         description='When `setup_required`: the sentence naming the command to run on the server.'
     )
     methods: list[AuthMethodOffer]
+    account_help: str = Field(description='One line for a person with no account: who to ask.')
     password_min_length: int
     password_max_length: int
     secure_context: bool = Field(

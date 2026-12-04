@@ -68,7 +68,9 @@
       </span>
     </p>
     {#if status.by_source.length === 0}
-      <p class="text-meta text-fg-3">No sources yet.</p>
+      {#if status.note}
+        <p class="text-meta text-fg-3" data-testid="ingest-status-note">{status.note}</p>
+      {/if}
     {:else}
       <table class="w-full text-meta">
         <thead>

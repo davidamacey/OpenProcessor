@@ -40,6 +40,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   setup_required: false,
   setup_message: null,
   messages: {},
+  account_help: 'No account yet? Ask the person who runs this server.',
   methods: [
     offer('password', 'Sign in'),
     offer('passkey', 'Sign in with a passkey'),
@@ -114,6 +115,13 @@ describe('sign-in page', () => {
     expect(q(el, 'signin-oidc')!.textContent).toContain('household provider');
     expect(q(el, 'signin-oidc')!.hasAttribute('aria-disabled')).toBe(true);
     expect(q(el, 'signin-oidc-reason')!.textContent).toContain('has not been set up');
+  });
+
+  it('says who to ask for an account, in the served words', async () => {
+    const el = await shown(status());
+    expect(q(el, 'signin-help')!.textContent).toBe(
+      'No account yet? Ask the person who runs this server.',
+    );
   });
 
   it('a provider that is on is a link to the API route, carrying where to return', async () => {

@@ -329,6 +329,7 @@ export interface AuthStatus {
   setup_required: boolean;
   setup_message: string | null;
   methods: AuthMethodOffer[];
+  account_help: string;
   password_min_length: number;
   password_max_length: number;
   secure_context: boolean;

@@ -41,7 +41,10 @@ const CASES: [string, Record<string, true>][] = [
   ],
   [
     'ReadinessLink',
-    { section: true, query: true } satisfies Record<keyof ReadinessLink, true>,
+    { section: true, query: true, label: true } satisfies Record<
+      keyof ReadinessLink,
+      true
+    >,
   ],
   [
     'ReadinessClassRow',

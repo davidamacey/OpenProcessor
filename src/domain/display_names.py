@@ -150,6 +150,36 @@ def docs_count_note(status: str) -> str:
     return _NO_COUNT_NOTES.get(status, 'Count unavailable right now')
 
 
+def vectors_label(count: int) -> str:
+    """A count of documents holding a vector, with its unit: `1,204 vectors`."""
+    return f'{count:,} vector' if count == 1 else f'{count:,} vectors'
+
+
+_BUILD_ACTION = 'Restart or backfill'
+"""The words of the button that starts a build, which the notes below point at."""
+
+_NO_BUILD_NOTES: dict[str, str] = {
+    'pending': f'Not built yet. Choose {_BUILD_ACTION} to build it.',
+    'building': 'A build is starting. Its progress shows here once it runs.',
+    'failed': f'The last build failed. Choose {_BUILD_ACTION} to try again.',
+    'retiring': 'This space is being retired; nothing builds here.',
+    'retired': 'This space is retired; nothing builds here.',
+}
+
+
+def build_note(status: str, docs: int | None) -> str:
+    """What "no build yet" means for a space and the one next step. A space in use that holds no vector
+    has never been filled; one that holds vectors came by another way, so nothing is claimed of it."""
+    if status in _NO_BUILD_NOTES:
+        return _NO_BUILD_NOTES[status]
+    if docs == 0:
+        return (
+            'No build has run, so no photo has a vector here yet. '
+            f'Choose {_BUILD_ACTION} to fill it.'
+        )
+    return 'No build was started from here.'
+
+
 def numbers_label(dim: int) -> str:
     """A vector size with its unit: `1,024 numbers`."""
     return f'{dim:,} number' if dim == 1 else f'{dim:,} numbers'
@@ -205,6 +235,7 @@ __all__ = [
     'SPACE_STATUS_LABELS',
     'SPACE_TARGET_LABELS',
     'availability_words',
+    'build_note',
     'class_display_name',
     'docs_count_note',
     'encoder_display_name',
@@ -217,4 +248,5 @@ __all__ = [
     'pack_display_name',
     'ready_at_note',
     'smaller_sizes_label',
+    'vectors_label',
 ]

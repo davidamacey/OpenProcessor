@@ -11,6 +11,7 @@ function deps(over: Record<string, unknown> = {}) {
     deleteIngestSource: vi.fn().mockResolvedValue(undefined),
     runIngestSource: vi.fn().mockResolvedValue(runFixture()),
     retryDeadObjects: vi.fn().mockResolvedValue({ retried: 2, source: sourceFixture() }),
+    listSourceErrors: vi.fn().mockResolvedValue({ errors: [], next_cursor: null }),
     ...over,
   };
 }

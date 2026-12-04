@@ -23,6 +23,7 @@ const space = (over: Partial<EmbeddingSpaceView> = {}): EmbeddingSpaceView => ({
   status: 'building',
   ready_at: null,
   docs_with_vector: 10,
+  docs_with_vector_label: '10 vectors',
   run_id: null,
   run_mode: null,
   run_status: null,

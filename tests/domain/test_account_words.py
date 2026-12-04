@@ -78,6 +78,7 @@ def test_the_labels_cover_every_closed_list() -> None:
     assert set(words.ROLE_LABELS) == set(access.ROLES)
     assert set(words.USER_STATE_LABELS) == set(access.USER_STATES)
     assert set(words.SIGN_IN_METHOD_LABELS) == set(access.SIGN_IN_METHODS)
+    assert set(words.SIGN_IN_BUTTON_LABELS) == set(access.SIGN_IN_METHODS)
     assert set(words.AUTH_METHOD_LABELS) == set(access.AUTH_METHODS)
     assert set(words.SESSION_STATE_LABELS) == set(access.SESSION_STATES)
     assert set(words.SESSION_REVOKED_LABELS) == set(access.SESSION_REVOKED_REASONS)

@@ -4345,7 +4345,7 @@
         "examples": [
           {
             "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
-            "label": "Passkey",
+            "label": "Sign in with a passkey",
             "method": "passkey",
             "offered": false,
             "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
@@ -4436,17 +4436,18 @@
         "description": "``GET /auth/status``: what the sign-in page needs before anyone is known.",
         "examples": [
           {
+            "account_help": "No account yet? Ask the person who runs this server to invite you.",
             "messages": {
               "oidc_failed": "Single sign-on did not complete. Try again, or use another way to sign in."
             },
             "methods": [
               {
-                "label": "Email and password",
+                "label": "Sign in",
                 "method": "password",
                 "offered": true
               },
               {
-                "label": "Passkey",
+                "label": "Sign in with a passkey",
                 "method": "passkey",
                 "offered": true
               }
@@ -4458,6 +4459,11 @@
           }
         ],
         "properties": {
+          "account_help": {
+            "description": "One line for a person with no account: who to ask.",
+            "title": "Account Help",
+            "type": "string"
+          },
           "messages": {
             "additionalProperties": {
               "type": "string"
@@ -4508,6 +4514,7 @@
           "setup_required",
           "setup_message",
           "methods",
+          "account_help",
           "password_min_length",
           "password_max_length",
           "secure_context",
@@ -21222,6 +21229,18 @@
       },
       "EmbeddingSpaceView": {
         "properties": {
+          "build_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it means that the space has no build, and the one next step, in words; null when a run is served or the route does not read runs.",
+            "title": "Build Note"
+          },
           "dim": {
             "title": "Dim",
             "type": "integer"
@@ -21247,6 +21266,11 @@
             ],
             "description": "Documents holding a vector in this space; null when the index was not asked.",
             "title": "Docs With Vector"
+          },
+          "docs_with_vector_label": {
+            "description": "`docs_with_vector` with its unit (\"0 vectors\"), or `docs_with_vector_note` when the count was not read: the words to show in the Vectors cell.",
+            "title": "Docs With Vector Label",
+            "type": "string"
           },
           "docs_with_vector_note": {
             "anyOf": [
@@ -21414,7 +21438,8 @@
           "status",
           "status_label",
           "ready_at",
-          "docs_with_vector"
+          "docs_with_vector",
+          "docs_with_vector_label"
         ],
         "title": "EmbeddingSpaceView",
         "type": "object"
@@ -30738,6 +30763,18 @@
             "title": "Errors",
             "type": "array"
           },
+          "errors_next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when more failed objects exist than `errors` holds: pass it as the `cursor` of `GET .../errors`.",
+            "title": "Errors Next Cursor"
+          },
           "extensions": {
             "items": {
               "type": "string"
@@ -30850,6 +30887,18 @@
             },
             "title": "By Source",
             "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a total of no photos means, in words; null when photos exist.",
+            "title": "Note"
           },
           "total": {
             "title": "Total",
@@ -58287,6 +58336,11 @@
       "ReadinessLink": {
         "description": "Where the check's work is: a project page and, for the Workspace, its address query.",
         "properties": {
+          "label": {
+            "description": "The act the link leads to, as the words of its button.",
+            "title": "Label",
+            "type": "string"
+          },
           "query": {
             "anyOf": [
               {
@@ -58307,7 +58361,8 @@
         },
         "required": [
           "section",
-          "query"
+          "query",
+          "label"
         ],
         "title": "ReadinessLink",
         "type": "object"
@@ -71036,7 +71091,7 @@
             "methods": [
               {
                 "failure_message": "The passkey was not accepted. Try again, or use another way to sign in.",
-                "label": "Passkey",
+                "label": "Sign in with a passkey",
                 "method": "passkey",
                 "offered": false,
                 "reason": "Passkeys need the address set in OP_PUBLIC_URL over HTTPS, or http://localhost.",
@@ -74404,6 +74459,36 @@
           "dead"
         ],
         "title": "SourceCounts",
+        "type": "object"
+      },
+      "SourceErrorPage": {
+        "description": "A page of the objects of a source that failed, newest first.",
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/SourceObjectError"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cursor of the next page; null when this is the last.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "errors",
+          "next_cursor"
+        ],
+        "title": "SourceErrorPage",
         "type": "object"
       },
       "SourceObjectError": {
@@ -106663,6 +106748,88 @@
           }
         },
         "summary": "Update Ingest Source",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/ingest/sources/{source_id}/errors": {
+      "get": {
+        "description": "The objects of a source that failed, newest first, a page at a time.",
+        "operationId": "list_ingest_source_errors_curation_projects__project__ingest_sources__source_id__errors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceErrorPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ingest Source Errors",
         "tags": [
           "Curation"
         ]

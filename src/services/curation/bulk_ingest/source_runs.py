@@ -20,6 +20,7 @@ from src.services.curation.bulk_ingest.s3_listing import LAST_SCAN_META, SCAN_ME
 from src.services.curation.bulk_ingest.schedule import Cron
 from src.services.curation.bulk_ingest.source_queue import path_of, version_of
 from src.services.curation.bulk_ingest.sources import IngestSource, source_queue
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
 from src.services.jobs.status import get_job
 
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 ACTIVE_RUN_STATUSES = frozenset({'queued', 'running', 'paused', 'cancelling'})
 # A finished run that stopped with work left is continued by starting its source again.
 RESUMABLE_RUN_STATUSES = frozenset({'interrupted', 'failed', 'cancelled', 'completed_with_errors'})
+ERRORS_SORT = 'ingest_source_errors'
+ERRORS_PAGE = 20
 KIND = 'bulk_ingest_run'
 SOURCE_POLL_KIND = 'source_poll'
 
@@ -162,16 +165,56 @@ def run_is_live(summary: dict[str, Any] | None) -> bool:
     return summary is not None and summary['status'] in ACTIVE_RUN_STATUSES
 
 
+def error_page(
+    source: IngestSource, cursor: str | None, limit: int
+) -> tuple[list[dict[str, Any]], str | None]:
+    """A page of the failed objects of a source, newest first, and the cursor of the next page or
+    ``None`` at the end. Blocking (a sync read): call it from a thread. Raises
+    :class:`CursorError` for a cursor this list did not serve."""
+    after = None
+    if cursor is not None:
+        held = decode_cursor(cursor, sort_id=ERRORS_SORT)
+        stamp, key = held if len(held) == 2 else (None, None)
+        if not isinstance(stamp, str) or not isinstance(key, str):
+            msg = 'cursor value is not one this route served'
+            raise CursorError(msg)
+        try:
+            after = (datetime.fromisoformat(stamp), key)
+        except ValueError as exc:
+            msg = 'cursor value is not one this route served'
+            raise CursorError(msg) from exc
+    rows = source_queue(source).errors(limit=limit + 1, after=after)
+    page, more = rows[:limit], len(rows) > limit
+    next_cursor = (
+        encode_cursor(
+            ERRORS_SORT, [page[-1]['at'].isoformat(timespec='microseconds'), page[-1]['key']]
+        )
+        if more
+        else None
+    )
+    shown = [
+        {
+            'key': path_of(e['key']),
+            'etag': version_of(e['key']),
+            'state': e['state'],
+            'attempts': e['attempts'],
+            'error': e['error'],
+        }
+        for e in page
+    ]
+    return shown, next_cursor
+
+
 async def source_status(
     session: AsyncSession, project: uuid.UUID, source: IngestSource
 ) -> dict[str, Any]:
     """Everything the UI shows for a source, computed here so the frontend only renders."""
     queue = source_queue(source)
 
-    def read() -> tuple[dict[str, int], dict[str, Any], list[dict[str, Any]]]:
-        return queue.counts(), queue.meta_all(), queue.errors(limit=20)
+    def read() -> tuple[dict[str, int], dict[str, Any], tuple[list[dict[str, Any]], str | None]]:
+        return queue.counts(), queue.meta_all(), error_page(source, None, ERRORS_PAGE)
 
-    found, state, errors = await asyncio.to_thread(read)
+    found, state, (errors, errors_next_cursor) = await asyncio.to_thread(read)
     # a claimed file is still to be ingested: the view has no state for it
     counts = {
         'pending': found['pending'] + found['claimed'],
@@ -207,5 +250,6 @@ async def source_status(
             'last_event_at': _iso(state.get('events.last_at')),
         },
         'last_run': run_summary(await last_run(session, project, state)),
-        'errors': [{**e, 'key': path_of(e['key']), 'etag': version_of(e['key'])} for e in errors],
+        'errors': errors,
+        'errors_next_cursor': errors_next_cursor,
     }

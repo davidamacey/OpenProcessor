@@ -44,6 +44,8 @@ describe('embedding space contract', () => {
         ready_at_note: true,
         docs_with_vector: true,
         docs_with_vector_note: true,
+        docs_with_vector_label: true,
+        build_note: true,
         run_id: true,
         run_mode: true,
         run_status: true,

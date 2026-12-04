@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * The served readiness checks as rows: an icon and a word for the severity (never colour
-   * alone), the served label and message, and one link to the items or page that need work.
+   * alone), the served label and message, and one link to the items or page that need work, worded as the act it leads to.
    * Everything shown is what `GET /quality/readiness` served; the link is the served
-   * `section` plus `query`.
+   * `section` plus `query`, its words the served `label`.
    */
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
@@ -20,14 +20,6 @@
     block: { icon: 'circle-x', word: 'Blocking', tone: 'text-danger-text' },
     warn: { icon: 'triangle-alert', word: 'Warning', tone: 'text-warn-text' },
     ok: { icon: 'circle-check', word: 'OK', tone: 'text-success-text' },
-  };
-
-  // Where a served link section leads, in words.
-  const OPEN: Record<string, string> = {
-    workspace: 'Open in Workspace',
-    export: 'Open Export',
-    'quality/audit': 'Open Accuracy audit',
-    classes: 'Open Classes',
   };
 
   const hrefOf = (c: ReadinessCheck): string | null =>
@@ -67,13 +59,12 @@
         {/if}
       </div>
       {#if href}
-        {@const openWords = OPEN[check.link?.section ?? ''] ?? 'Open'}
         <a
           class="btn btn-sm shrink-0"
           href={resolve(href as '/')}
-          aria-label="{openWords}: {check.label}"
+          aria-label="{check.link?.label}: {check.label}"
         >
-          {openWords}
+          {check.link?.label}
         </a>
       {/if}
     </li>

@@ -127,6 +127,16 @@ SIGN_IN_METHOD_LABELS: Final[dict[str, str]] = {
     'oidc': 'Single sign-on',
 }
 
+SIGN_IN_BUTTON_LABELS: Final[dict[str, str]] = {
+    'password': 'Sign in',  # nosec B105
+    'passkey': 'Sign in with a passkey',
+    'oidc': 'Sign in with single sign-on',
+}
+"""The button of each way in on the sign-in page: the act, not the name of the method."""
+
+ACCOUNT_HELP: Final = 'No account yet? Ask the person who runs this server to invite you.'
+"""One line under the sign-in buttons for a person who has no account."""
+
 AUTH_METHOD_LABELS: Final[dict[str, str]] = {
     **SIGN_IN_METHOD_LABELS,
     'password': 'Password',  # nosec B105

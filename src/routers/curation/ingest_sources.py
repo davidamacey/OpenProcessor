@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Request
+from fastapi import Query, Request
 
 from src.config import get_curation_config
 from src.config.project_context import current_project_id
@@ -21,6 +21,7 @@ from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._ingest_bulk_models import BulkIngestRequest, BulkIngestRun
 from src.routers.curation._ingest_bulk_wire import run_wire, slug
 from src.routers.curation._ingest_sources_models import (
@@ -33,6 +34,7 @@ from src.routers.curation._ingest_sources_models import (
     S3Location,
     ScheduleTriggerWire,
     SourceCounts,
+    SourceErrorPage,
     SourceObjectError,
     SourceRunSummary,
     SourceScanStatus,
@@ -58,8 +60,10 @@ from src.services.curation.bulk_ingest.s3_listing import wanted_extension
 from src.services.curation.bulk_ingest.source import normalise_extensions
 from src.services.curation.bulk_ingest.source_queue import QueueEntry
 from src.services.curation.bulk_ingest.source_runs import (
+    ERRORS_PAGE,
     RESUMABLE_RUN_STATUSES,
     BulkBusyError,
+    error_page,
     last_run,
     run_is_live,
     source_status,
@@ -82,6 +86,7 @@ from src.services.curation.bulk_ingest.sources import (
     validate_source_definition,
 )
 from src.services.curation.ingest_service_factory import get_ingest_service
+from src.services.curation.list_cursor import CursorError
 
 
 if TYPE_CHECKING:
@@ -92,6 +97,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+MAX_ERRORS_PAGE = 200
 LIVE_POLL_S = 2.0
 IDLE_POLL_S = 10.0
 
@@ -182,6 +188,7 @@ async def status_wire(
         ),
         last_run=SourceRunSummary(**run) if run else None,
         errors=[SourceObjectError(**e) for e in data['errors']],
+        errors_next_cursor=data['errors_next_cursor'],
         can_run=reason is None and not run_is_live(run),
         can_retry_dead=data['counts']['dead'] > 0,
         blocked_reason=reason,
@@ -256,6 +263,21 @@ async def create_ingest_source(
 @router.get('/ingest/sources/{source_id}', response_model=IngestSourceStatus)
 async def get_ingest_source(source_id: str, session: DbSessionDep) -> IngestSourceStatus:
     return await _one(session, await _load(source_id))
+
+
+@router.get('/ingest/sources/{source_id}/errors', response_model=SourceErrorPage)
+async def list_ingest_source_errors(
+    source_id: str,
+    cursor: CursorQ = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_ERRORS_PAGE)] = ERRORS_PAGE,
+) -> SourceErrorPage:
+    """The objects of a source that failed, newest first, a page at a time."""
+    source = await _load(source_id)
+    try:
+        errors, next_cursor = await asyncio.to_thread(error_page, source, cursor, limit)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    return SourceErrorPage(errors=[SourceObjectError(**e) for e in errors], next_cursor=next_cursor)
 
 
 @router.patch('/ingest/sources/{source_id}', response_model=IngestSourceStatus)

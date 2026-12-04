@@ -27,7 +27,7 @@ READINESS: dict[str, Any] = {
             'severity': 'block',
             'message': '2 classes have under 5 test examples (bottle 0, book 0).',
             'count': 2,
-            'link': {'section': 'export', 'query': None},
+            'link': {'section': 'export', 'query': None, 'label': 'Freeze the test set'},
             'classes': [
                 {'class_name': 'bottle', 'display_name': 'Bottle', 'count': 0},
                 {'class_name': 'book', 'display_name': 'Book', 'count': 0},
@@ -39,7 +39,11 @@ READINESS: dict[str, Any] = {
             'severity': 'warn',
             'message': '4 classes have under 500 checked examples.',
             'count': 4,
-            'link': {'section': 'workspace', 'query': 'view=clusters'},
+            'link': {
+                'section': 'workspace',
+                'query': 'view=clusters',
+                'label': 'Label more objects',
+            },
             'classes': [{'class_name': 'car', 'display_name': 'Car', 'count': 74}],
         },
         {
@@ -48,7 +52,11 @@ READINESS: dict[str, Any] = {
             'severity': 'warn',
             'message': '1,131 items carry only a detector class.',
             'count': 1131,
-            'link': {'section': 'workspace', 'query': 'view=review&queue=check_machine'},
+            'link': {
+                'section': 'workspace',
+                'query': 'view=review&queue=check_machine',
+                'label': 'Check machine labels',
+            },
             'classes': [],
         },
         {
@@ -57,7 +65,7 @@ READINESS: dict[str, Any] = {
             'severity': 'warn',
             'message': 'No accuracy audit has been run.',
             'count': None,
-            'link': {'section': 'quality/audit', 'query': None},
+            'link': {'section': 'quality/audit', 'query': None, 'label': 'Draw an audit sample'},
             'classes': [],
         },
         {

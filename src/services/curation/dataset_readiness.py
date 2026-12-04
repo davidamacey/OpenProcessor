@@ -111,8 +111,8 @@ def stale_phrases(levels: Iterable[tuple[str, Sequence[str]]]) -> list[str]:
     return [f'the {" and ".join(n)} groups {_STALE_WORDS[reason]}' for reason, n in nouns.items()]
 
 
-def _link(section: str, query: str | None = None) -> ReadinessLink:
-    return ReadinessLink(section=section, query=query)
+def _link(label: str, section: str, query: str | None = None) -> ReadinessLink:
+    return ReadinessLink(section=section, query=query, label=label)
 
 
 def _severity(value: str) -> ReadinessSeverity:
@@ -142,13 +142,32 @@ def _from_preflight(
     )
 
 
+def _no_classes(check_id: str) -> ReadinessCheck:
+    """Nothing to judge is not a pass: say there are no classes yet and where to make them."""
+    return ReadinessCheck(
+        id=check_id,
+        label=PreflightCheck(name=check_id, severity='warn', message='').label,
+        severity='warn',
+        message='No classes yet. Add classes on the Classes page, or import a dataset that has them.',
+        count=0,
+        link=_link('Add classes', 'classes'),
+        classes=[],
+    )
+
+
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
+    if not f.coverage:
+        return _no_classes('class_balance')
     ids = [f.class_ids[c.class_name] for c in f.coverage]
     check = class_balance_check(ids, f.exportable, names)
-    return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'), f)
+    return _from_preflight(
+        check, 'class_balance', _link('Label more objects', 'workspace', 'view=clusters'), f
+    )
 
 
 def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
+    if not f.coverage:
+        return _no_classes('test_holdout')
     if not f.holdout_items:
         return ReadinessCheck(
             id='test_holdout',
@@ -156,12 +175,17 @@ def _test_set(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
             severity='block',
             message='The test set is not frozen: no item is held out for testing.',
             count=0,
-            link=_link('export'),
+            link=_link('Freeze the test set', 'export'),
             classes=[],
         )
     ids = [f.class_ids[c.class_name] for c in f.coverage]
     test = {f.class_ids[c.class_name]: c.test for c in f.coverage}
-    return _from_preflight(test_holdout_check(ids, test, names), 'test_holdout', _link('export'), f)
+    return _from_preflight(
+        test_holdout_check(ids, test, names),
+        'test_holdout',
+        _link('Freeze the test set', 'export'),
+        f,
+    )
 
 
 def _machine_labels(f: ReadinessFacts) -> ReadinessCheck:
@@ -185,7 +209,9 @@ def _machine_labels(f: ReadinessFacts) -> ReadinessCheck:
             else 'Every machine label has been checked.'
         ),
         count=total,
-        link=_link('workspace', 'view=review&queue=check_machine') if total else None,
+        link=_link('Check machine labels', 'workspace', 'view=review&queue=check_machine')
+        if total
+        else None,
         classes=rows[:TOP_CLASSES],
     )
 
@@ -217,7 +243,7 @@ def _audit(f: ReadinessFacts) -> ReadinessCheck:
         severity='ok' if done else 'warn',
         message=message,
         count=count,
-        link=None if done else _link('quality/audit'),
+        link=None if done else _link('Draw an audit sample', 'quality/audit'),
         classes=rows[:TOP_CLASSES],
     )
 
@@ -236,7 +262,9 @@ def _near_duplicates(f: ReadinessFacts) -> ReadinessCheck:
         severity='warn' if stale else 'ok',
         message=message,
         count=len(stale),
-        link=_link('workspace', 'view=gallery&near_dup=collapsed') if stale else None,
+        link=_link('Build duplicate groups', 'workspace', 'view=gallery&near_dup=collapsed')
+        if stale
+        else None,
         classes=[],
     )
 
@@ -258,7 +286,9 @@ def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
         message=message,
         count=n,
         count_capped=f.unlabeled_capped,
-        link=None if n == 0 else _link('workspace', 'view=detections&queue=to_label'),
+        link=None
+        if n == 0
+        else _link('Label the objects', 'workspace', 'view=detections&queue=to_label'),
         classes=[],
     )
 
@@ -275,7 +305,7 @@ def _export(f: ReadinessFacts) -> ReadinessCheck:
         severity=severity,
         message=message,
         count=None,
-        link=_link('export') if severity != 'ok' else None,
+        link=_link('Export the dataset', 'export') if severity != 'ok' else None,
         classes=[],
     )
 

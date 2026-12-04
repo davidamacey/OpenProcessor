@@ -294,3 +294,23 @@ def test_transient_failures_never_make_a_row_dead_and_a_terminal_one_still_does(
         repo.requeue_all(session, source_id)
         assert repo.waiting(session, source_id) is None
         assert _attempts(session, source_id, 'flaky')[1] is None
+
+
+def test_failed_rows_page_by_keyset_newest_first_with_no_gap_or_repeat(pg, source) -> None:
+    project, source_id, job = source
+    keys = [f'k{i:02}' for i in range(25)]
+    enqueue(pg, project, source_id, keys)
+    with project_session(pg.engine('app'), project) as session:
+        assert len(repo.claim(session, source_id, job, 25)) == 25
+        repo.mark_failed(session, source_id, job, [repo.Failure(k, 'broke') for k in keys])
+        walked: list[str] = []
+        after = None
+        while True:
+            rows = repo.errors(session, source_id, 10, after)
+            walked += [r['key'] for r in rows]
+            if len(rows) < 10:
+                break
+            after = (rows[-1]['at'], rows[-1]['key'])
+        assert sorted(walked) == keys
+        assert len(set(walked)) == 25
+        assert walked == [r['key'] for r in repo.errors(session, source_id, 100)]

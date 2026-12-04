@@ -10,6 +10,8 @@ export interface ReadinessLink {
   section: string;
   /** The search string of the page address, without the `?`; null for none. */
   query: string | null;
+  /** The act the link leads to, as the words of its button. */
+  label: string;
 }
 
 export interface ReadinessClassRow {

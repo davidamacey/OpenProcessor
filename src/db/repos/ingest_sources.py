@@ -26,7 +26,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.orm import Session
     from sqlalchemy.sql.elements import TextClause
 
@@ -569,20 +570,42 @@ def counts(session: Session, source_id: uuid.UUID) -> dict[str, int]:
     }
 
 
-def errors(session: Session, source_id: uuid.UUID, limit: int = 50) -> list[dict[str, Any]]:
-    """The most recent failed rows, for the status view."""
-    rows = session.execute(
-        select(IngestSourceFile)
-        .where(IngestSourceFile.source_id == source_id, IngestSourceFile.status == FAILED)
-        .order_by(IngestSourceFile.updated_at.desc(), IngestSourceFile.file_key)
-        .limit(limit)
-    ).scalars()
+def errors_statement(
+    source_id: uuid.UUID, after: tuple[dt.datetime, str] | None, limit: int
+) -> Select[IngestSourceFile]:
+    """The failed rows of a source, newest first and by file key among equals, from just after the
+    ``(updated_at, file_key)`` of the last row served (keyset paging, never OFFSET)."""
+    statement = select(IngestSourceFile).where(
+        IngestSourceFile.source_id == source_id, IngestSourceFile.status == FAILED
+    )
+    if after is not None:
+        at, key = after
+        statement = statement.where(
+            or_(
+                IngestSourceFile.updated_at < at,
+                and_(IngestSourceFile.updated_at == at, IngestSourceFile.file_key > key),
+            )
+        )
+    return statement.order_by(IngestSourceFile.updated_at.desc(), IngestSourceFile.file_key).limit(
+        limit
+    )
+
+
+def errors(
+    session: Session,
+    source_id: uuid.UUID,
+    limit: int = 50,
+    after: tuple[dt.datetime, str] | None = None,
+) -> list[dict[str, Any]]:
+    """The most recent failed rows, for the status view; ``at`` is the row's keyset position."""
+    rows = session.scalars(errors_statement(source_id, after, limit))
     return [
         {
             'key': r.file_key,
             'state': 'dead' if r.attempts >= MAX_ATTEMPTS else 'failed',
             'attempts': r.attempts,
             'error': split_error(r.error or '')[1],
+            'at': r.updated_at,
         }
         for r in rows
     ]
