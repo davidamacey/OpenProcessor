@@ -67,8 +67,9 @@ PAGE_COST: Final = 0.5
 """A fixed cost per page, so the book does not grow without need."""
 REPEAT_COST: Final = 0.15
 """The cost of using the template of the page before."""
-WHOLE_PENALTY: Final = 0.25
-"""Added to the empty share of a slot that shows its photo whole."""
+WHOLE_PENALTY: Final = 3.0
+"""Added to the empty share of a slot that shows its photo whole: more than a page costs, so a photo that
+no slot shape can fill gets a page whose template matches it before it is left on a white matte."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""

@@ -548,6 +548,18 @@ def test_the_title_and_chapter_pages_carry_their_words() -> None:
     assert cover.slots[0].photo_key == 1
 
 
+def test_a_wide_group_photo_is_not_left_whole_in_a_portrait_slot_while_a_page_can_fill_it() -> None:
+    wide = PhotoSubject(
+        6000, 4000, faces=((0.2, 0.45, 0.27, 0.55), (0.7, 0.4, 0.76, 0.5), (0.45, 0.5, 0.5, 0.58))
+    )
+    tall = PhotoSubject(4000, 6000, faces=((0.35, 0.2, 0.65, 0.4),))
+    photos = [pl.BookPhoto(i + 1, wide if i % 5 == 4 else tall) for i in range(60)]
+    for profile in ('office', 'prodigi_book', 'shop_bleed'):
+        book = pl.layout_book(photos, CAT.profile(profile), A4, _opts())
+        shown = [s for p in book.pages for s in p.slots if s.fit == 'whole']
+        assert not shown, (profile, len(shown))
+
+
 def test_a_line_that_repeats_the_title_is_dropped_from_the_title_and_chapter_pages() -> None:
     photos = _photos(40, seed=6, chapters=(20, 20))
     opts = pl.BookOptions(
