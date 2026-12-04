@@ -89,7 +89,14 @@
   // Bumped by Retry on a failed question.
   let retries = $state(0);
   const readKey = $derived(
-    JSON.stringify([search.q, search.drop, search.pick, search.ask, retries]),
+    JSON.stringify([
+      search.q,
+      search.drop,
+      search.pick,
+      search.apply,
+      search.ask,
+      retries,
+    ]),
   );
   let reading = $state.raw<Reading | null>(null);
   const current = $derived(reading?.key === readKey ? reading : null);
@@ -296,7 +303,7 @@
         : {
             key,
             understood: await understand(
-              { q: search.q, drop: search.drop, pick: search.pick },
+              { q: search.q, drop: search.drop, pick: search.pick, apply: search.apply },
               signal,
             ),
             note: null,
@@ -350,6 +357,10 @@
     const same = [chip.chip_id, ...chip.alternatives.map((a) => a.chip_id)];
     const pick = [...search.pick.filter((id) => !same.includes(id)), chipId];
     go({ ...search, pick, ask: false });
+  }
+  // An offered chip (a keyword, an object) becomes a filter: the sentence is read again with its id.
+  function applyChip(chip: QueryChip): void {
+    go({ ...search, apply: [...search.apply, chip.chip_id], ask: false });
   }
   function applyChipRule(chip: QueryChip, rule: LibraryRule): void {
     ruleChip = null;
@@ -475,6 +486,7 @@
         note={current?.note ?? null}
         onremove={removeChip}
         onpick={chooseReading}
+        onapply={applyChip}
         onopenrule={(chip) => (ruleChip = chip)}
       />
     </div>

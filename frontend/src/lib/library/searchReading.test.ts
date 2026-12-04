@@ -1,6 +1,6 @@
 /** Which search a reading allows: a failed question runs none; an unread sentence runs as typed. */
 import { describe, expect, it } from 'vitest';
-import type { LibraryFilter } from '$contracts/ts/libraryWire';
+import type { LibraryFilter, Understood } from '$contracts/ts/libraryWire';
 import { effectiveSearch, type Reading } from '$lib/library/searchReading';
 
 const filter = { person: ['a'] } as unknown as LibraryFilter;
@@ -13,7 +13,31 @@ const reading = (over: Partial<Reading>): Reading => ({
   ...over,
 });
 
+const understood = (over: Partial<Understood>): Understood => ({
+  sentence: 'cats on the beach in Italy',
+  chips: [],
+  words: 'beach',
+  query: 'cats on the beach',
+  filter: { place: ['country:IT'] } as unknown as LibraryFilter,
+  unsure: false,
+  note: null,
+  ...over,
+});
+
 describe('effectiveSearch', () => {
+  it('searches the served query with the served filter added, not the leftover words', () => {
+    const got = effectiveSearch(search, reading({ understood: understood({}) }));
+    expect(got?.q).toBe('cats on the beach');
+    expect(got?.filter.place).toEqual(['country:IT']);
+    expect(got?.filter.person).toEqual(['a']);
+  });
+  it('searches no words when nothing is left of the sentence', () => {
+    const got = effectiveSearch(
+      search,
+      reading({ understood: understood({ query: null }) }),
+    );
+    expect(got?.q).toBe('');
+  });
   it('searches nothing for a question that failed', () => {
     expect(
       effectiveSearch(search, reading({ failure: 'The model is busy.' })),

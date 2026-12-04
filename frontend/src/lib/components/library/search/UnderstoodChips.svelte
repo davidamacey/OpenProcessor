@@ -4,7 +4,10 @@
    * dates, a camera, a thing), each with its icon, its served label and a remove button, then
    * the words left over and the served note. A chip with other readings has a menu of them; a
    * chip of the kind `rule` is opened (its label is a button) in the grouped-filter builder.
-   * Delete or Backspace on a focused chip removes it. Every word of a chip is the server's.
+   * A chip the search only offers (`applied` false: a keyword, an object) is drawn with a dashed
+   * outline and its label is a button that applies it as a filter; a meaning has no terms to
+   * apply and is drawn as any chip. Delete or Backspace on a focused chip removes it. Every word
+   * of a chip is the server's.
    */
   import Chip from '$components/ui/Chip.svelte';
   import Icon from '$components/ui/Icon.svelte';
@@ -28,6 +31,8 @@
     onpick: (chip: QueryChip, chipId: string) => void;
     /** A rule chip was pressed. */
     onopenrule: (chip: QueryChip) => void;
+    /** The person tapped an offered chip: turn it into a filter. */
+    onapply: (chip: QueryChip) => void;
   }
   let {
     understood,
@@ -37,6 +42,7 @@
     onremove,
     onpick,
     onopenrule,
+    onapply,
   }: Props = $props();
 
   const ICON_OF_KIND: Record<string, IconName> = {
@@ -51,6 +57,12 @@
     rule: 'rules',
     pet: 'things',
   };
+
+  // An offered chip with terms is one the person can turn on; a meaning holds only words.
+  const offered = (chip: QueryChip): boolean =>
+    !chip.applied && Object.values(chip.filter).some((v) => v != null && v !== '');
+  const applyName = (chip: QueryChip): string =>
+    `Only photos with ${chip.label} — tap to filter`;
 
   const chips = $derived(understood?.chips ?? []);
   const words = $derived(chips.length > 0 ? (understood?.words ?? null) : null);
@@ -113,10 +125,15 @@
           data-testid="understood-chip"
           data-kind={chip.kind}
           data-source={chip.source}
+          data-applied={chip.applied}
           onkeydown={(e) => onkeydown(e, chip, i)}
         >
           <Chip
-            tone={chip.source === 'model' ? 'info' : 'accent'}
+            tone={chip.source === 'model'
+              ? 'info'
+              : offered(chip)
+                ? 'suggested'
+                : 'accent'}
             icon={ICON_OF_KIND[chip.kind] ?? 'search'}
             title={chip.typed}
           >
@@ -129,6 +146,18 @@
                 onclick={() => onopenrule(chip)}
               >
                 {chip.label}
+              </button>
+            {:else if offered(chip)}
+              <button
+                type="button"
+                class="touch-hit inline-flex min-h-6 max-w-64 items-center gap-1 underline-offset-2 hover:underline"
+                aria-label={applyName(chip)}
+                title={applyName(chip)}
+                data-testid="understood-apply"
+                onclick={() => onapply(chip)}
+              >
+                <span class="truncate">{chip.label}</span>
+                <Icon name="funnel" size={12} />
               </button>
             {:else}
               <span class="max-w-64 truncate">{chip.label}</span>

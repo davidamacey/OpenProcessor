@@ -17,7 +17,8 @@ export interface Reading {
   failure?: string | null;
 }
 
-/** The words and the filter to search: the address's filter with the sentence's added. Null while
+/** The words and the filter to search: the address's filter with the filter of the applied chips added,
+ *  and the served `query` (the sentence without the words of the applied chips) as the words. Null while
  *  the sentence is being read, and for a question that failed (the page shows its error). */
 export function effectiveSearch(
   search: { q: string; filter: LibraryFilter },
@@ -27,5 +28,5 @@ export function effectiveSearch(
   if (!current || current.failure) return null;
   const read = current.understood;
   if (!read) return { q: search.q, filter: search.filter };
-  return { q: read.words ?? '', filter: mergeUnderstood(search.filter, read.filter) };
+  return { q: read.query ?? '', filter: mergeUnderstood(search.filter, read.filter) };
 }

@@ -12,6 +12,7 @@ function chip(
     typed: over.label,
     filter: {} as QueryChip['filter'],
     source: 'parser',
+    applied: true,
     alternatives: [],
     ...over,
   };
@@ -22,6 +23,7 @@ function understood(chips: QueryChip[], over: Partial<Understood> = {}): Underst
     sentence: 'x',
     chips,
     words: null,
+    query: null,
     filter: {} as Understood['filter'],
     unsure: false,
     note: null,
@@ -30,7 +32,7 @@ function understood(chips: QueryChip[], over: Partial<Understood> = {}): Underst
 }
 
 const noop = () => {};
-const handlers = { onremove: noop, onpick: noop, onopenrule: noop };
+const handlers = { onremove: noop, onpick: noop, onopenrule: noop, onapply: noop };
 
 const rows = (host: HTMLElement) => [
   ...host.querySelectorAll<HTMLElement>('[data-testid=understood-chip]'),
@@ -64,6 +66,51 @@ describe('UnderstoodChips', () => {
       expect(chips[i]!.dataset.kind).toBe(kind);
       expect(chips[i]!.querySelector('svg')).not.toBeNull();
     });
+  });
+
+  it('offers a chip that is not applied, named for what tapping it does, and applies it on a tap', () => {
+    const onapply = vi.fn();
+    const cat = chip({
+      chip_id: 'class:cat',
+      kind: 'class',
+      label: 'Cat',
+      applied: false,
+      filter: { class_name: ['cat'] } as QueryChip['filter'],
+    });
+    const place = chip({ chip_id: 'place:IT', kind: 'place', label: 'Italy' });
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([cat, place]),
+      ...handlers,
+      onapply,
+    });
+    const [offered, applied] = rows(host);
+    expect(offered!.dataset.applied).toBe('false');
+    expect(applied!.dataset.applied).toBe('true');
+    const button = offered!.querySelector<HTMLButtonElement>(
+      '[data-testid=understood-apply]',
+    )!;
+    expect(button.getAttribute('aria-label')).toBe(
+      'Only photos with Cat — tap to filter',
+    );
+    expect(button.getAttribute('title')).toBe('Only photos with Cat — tap to filter');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(applied!.querySelector('[data-testid=understood-apply]')).toBeNull();
+    button.click();
+    expect(onapply).toHaveBeenCalledWith(cat);
+  });
+
+  it('a meaning chip has no terms to apply: it is drawn as before, with no apply button', () => {
+    const sunset = chip({
+      chip_id: 'meaning:sunset',
+      kind: 'meaning',
+      label: 'Sunset',
+      applied: false,
+    });
+    const host = mountUi(UnderstoodChips, {
+      understood: understood([sunset]),
+      ...handlers,
+    });
+    expect(rows(host)[0]!.querySelector('[data-testid=understood-apply]')).toBeNull();
   });
 
   it('marks a chip the model read with the served model name, and a rule chip as one chip', () => {
