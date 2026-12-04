@@ -164,6 +164,22 @@ _INSERT_ALIASES = text(
     'CAST(:sources AS text[])) AS t(country, admin1, name, source)) k '
     "WHERE k.key <> '' ON CONFLICT (key_name, country_code, admin1_code) DO NOTHING"
 )
+_UPSERT_CURATED = text(
+    'INSERT INTO geo_place_aliases (key_name, country_code, admin1_code, name, source) '
+    f'SELECT k.key, k.country, k.admin1, k.name, k.source FROM (SELECT {folded_sql("t.name")} AS key, '  # nosec B608  constant fragment; values are bound
+    't.country, t.admin1, t.name, t.source '
+    'FROM unnest(CAST(:countries AS text[]), CAST(:admin1 AS text[]), CAST(:names AS text[]), '
+    'CAST(:sources AS text[])) AS t(country, admin1, name, source)) k '
+    "WHERE k.key <> '' ON CONFLICT (key_name, country_code, admin1_code) "
+    'DO UPDATE SET name = EXCLUDED.name, source = EXCLUDED.source'
+)
+_CURATED_LOADED = text(
+    "SELECT country_code, admin1_code, name FROM geo_place_aliases WHERE source = 'curated'"
+)
+_REGIONS_LOADED = text(
+    'SELECT DISTINCT country_code, admin1_code FROM geo_places WHERE admin1_code IS NOT NULL'
+)
+_DELETE_CURATED = text("DELETE FROM geo_place_aliases WHERE source = 'curated'")
 _SEED = text(
     """
     INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state)
@@ -339,6 +355,29 @@ async def replace_aliases(session: AsyncSession, rows: Sequence[AliasRow]) -> No
         )
         await session.execute(
             _INSERT_ALIASES,
+            {'countries': countries, 'admin1': codes, 'names': names, 'sources': sources},
+        )
+
+
+async def curated_aliases_loaded(session: AsyncSession) -> set[tuple[str, str, str]]:
+    """The ``(country, admin1 code, name)`` of every curated alias now loaded."""
+    result = await session.execute(_CURATED_LOADED)
+    return {(c, a, n) for c, a, n in result.all()}
+
+
+async def loaded_regions(session: AsyncSession) -> set[tuple[str, str]]:
+    """The ``(country, admin1 code)`` of every first-level region the loaded towns belong to."""
+    return {(c, a) for c, a in (await session.execute(_REGIONS_LOADED)).all()}
+
+
+async def replace_curated_aliases(session: AsyncSession, rows: Sequence[AliasRow]) -> None:
+    """Replace the curated rows of ``geo_place_aliases`` by ``rows`` in the caller's transaction, leaving the
+    GeoNames rows alone; a curated name that folds like a GeoNames one takes its row, as in a full load."""
+    await session.execute(_DELETE_CURATED)
+    if rows:
+        countries, codes, names, sources = ([r[i] for r in rows] for i in range(4))
+        await session.execute(
+            _UPSERT_CURATED,
             {'countries': countries, 'admin1': codes, 'names': names, 'sources': sources},
         )
 

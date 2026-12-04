@@ -431,6 +431,24 @@ async def load(directory: Path, curated: Path = CURATED_ALIASES) -> dict[str, in
     }
 
 
+async def refresh_curated_aliases(curated: Path = CURATED_ALIASES) -> int:
+    """Make the curated rows of ``geo_place_aliases`` equal ``curated`` (the shipped file) without fetching
+    or loading anything else; the rows added or removed (0: already equal). The loaded rows are the record of
+    what was loaded last, so no second stamp can drift from them. The file is checked against the regions
+    of the loaded towns, as a full load checks it against GeoNames' admin1 file."""
+    async with async_session_factory()() as session:
+        async with deployment_tx(session, 'read the curated place aliases') as tx:
+            regions = await repo.loaded_regions(tx)
+            loaded = await repo.curated_aliases_loaded(tx)
+        wanted = await asyncio.to_thread(curated_aliases, curated, dict(enumerate(regions)))
+        wanted_keys = {(r.country, r.admin1, r.name) for r in wanted}
+        if wanted_keys == loaded:
+            return 0
+        async with deployment_tx(session, 'replace curated geo_place_aliases'):
+            await repo.replace_curated_aliases(session, wanted)
+    return len(wanted_keys ^ loaded)
+
+
 async def seed(session: AsyncSession, version: str) -> int:
     """Open a ``geocoder`` ledger row for every located photo (a library's job places it) that has
     none or has one done for another version (the towns' version, with the points' when those are loaded:

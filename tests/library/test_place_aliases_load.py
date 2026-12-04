@@ -114,3 +114,80 @@ def test_the_shipped_curated_file_names_the_algarve() -> None:
 def test_the_fetch_asks_for_the_alternate_names_beside_the_other_files() -> None:
     assert 'alternateNamesV2.zip' in fetch_geonames.FILES
     assert fetch_geonames.MIN_BYTES['alternateNamesV2.zip'] >= 100_000_000
+
+
+class _Tx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+class _Store:
+    """The curated rows and regions the database holds, behind the repository functions the refresh calls."""
+
+    def __init__(self, loaded: set[tuple[str, str, str]]) -> None:
+        self.loaded = loaded
+        self.replaced: list[AliasRow] | None = None
+
+
+def _store(monkeypatch: pytest.MonkeyPatch, loaded: set[tuple[str, str, str]]) -> _Store:
+    store = _Store(loaded)
+
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    async def regions(tx: object) -> set[tuple[str, str]]:
+        return {('PT', '09'), ('FR', '93')}
+
+    async def curated(tx: object) -> set[tuple[str, str, str]]:
+        return store.loaded
+
+    async def replace(session: object, rows: list[AliasRow]) -> None:
+        store.replaced = list(rows)
+
+    monkeypatch.setattr(load, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(load, 'deployment_tx', lambda session, why: _Tx())
+    monkeypatch.setattr(load.repo, 'loaded_regions', regions)
+    monkeypatch.setattr(load.repo, 'curated_aliases_loaded', curated)
+    monkeypatch.setattr(load.repo, 'replace_curated_aliases', replace)
+    return store
+
+
+def _curated_file(tmp_path: Path, *names: str) -> Path:
+    path = tmp_path / 'aliases.json'
+    path.write_text(
+        json.dumps(
+            {
+                'aliases': [
+                    {'country': 'FR', 'admin1': '93', 'name': name, 'note': 'a source'}
+                    for name in names
+                ]
+            }
+        )
+    )
+    return path
+
+
+@pytest.mark.asyncio
+async def test_a_changed_curated_file_replaces_the_loaded_curated_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(monkeypatch, {('FR', '93', 'Old name')})
+    changed = await load.refresh_curated_aliases(_curated_file(tmp_path, 'Provence'))
+    assert changed == 2
+    assert store.replaced == [AliasRow('FR', '93', 'Provence', 'curated')]
+
+
+@pytest.mark.asyncio
+async def test_an_unchanged_curated_file_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(monkeypatch, {('FR', '93', 'Provence')})
+    assert await load.refresh_curated_aliases(_curated_file(tmp_path, 'Provence')) == 0
+    assert store.replaced is None
