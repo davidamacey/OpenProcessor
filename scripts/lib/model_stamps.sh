@@ -28,9 +28,13 @@ _ms_precision_file() {
 # keeps the old ONNX, so its hash matches and nothing would rebuild: the recipe token in the stamp
 # is what makes an engine built by an older recipe stale. Bump the value when the recipe changes.
 #   fused-v1: export/ultralytics_export.py, one output0 [300, 6] (the `nms` export argument)
+#   ppocrv6-medium-v1: the OCR pair built from the PP-OCRv6 medium ONNX (export/download_paddleocr.py).
+#     A stamp written before stamps recorded their ONNX name (the onnx= token) cannot say which
+#     OCR pin it came from (the pin changed twice), so it is stale once.
 _ms_recipe() {
     case "$1" in
         yolov11_small_trt_end2end) printf 'fused-v1' ;;
+        paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8) printf 'ppocrv6-medium-v1' ;;
     esac
 }
 
@@ -123,13 +127,17 @@ _ms_onnx_sha256() {
 }
 
 # _ms_record_precision MODEL PRECISION REASON [ONNX_REL FLAGS [SHA]]
-# With an ONNX path and flags the row is a full build stamp. SHA overrides the hash read
-# from the ONNX file ("-" = the ONNX was not on this host when the engine was adopted).
+# With an ONNX path and flags the row is a full build stamp, and its flags end with onnx=ONNX_REL:
+# the pin the engine was built from. The hash cannot say it (an ONNX outside OP_DIR is "-", and a
+# pinned ONNX that is not downloaded yet has no hash), so a release that pins another file is
+# caught by that name. SHA overrides the hash read from the ONNX file ("-" = the ONNX was not on
+# this host when the engine was adopted).
 _ms_record_precision() {
     [[ "${OP_DRY_RUN:-0}" == "1" ]] && return 0
     local model="$1" precision="$2" reason="${3//$'\t'/ }" onnx_rel="${4:-}" flags="${5:-}" sha_arg="${6:-}" f tmp
     local trt="" cc="" sha=""
     if [[ -n "$onnx_rel" ]]; then
+        flags="${flags:+${flags} }onnx=${onnx_rel}"
         trt="$(_ms_trt_version)"
         cc="$(_ms_compute_cap "$model")"
         # The export runs in a container: an ONNX that is not under OP_DIR gives "-" (as an adopted engine
@@ -209,9 +217,20 @@ _ms_flags_stale() {
     return 1
 }
 
+# _ms_pin_stale ONNX_REL FLAGS: prints why and returns 0 when the onnx= token of FLAGS names another
+# file than the one this release pins. A stamp without the token (written before it existed) is
+# not judged here: only a recorded name that differs makes it stale (_ms_recipe covers the models
+# whose older pins must not stay).
+_ms_pin_stale() {
+    local built
+    built="$(sed -n -E 's/.* onnx=([^ ]+) .*/\1/p' <<< " $2 ")"
+    [[ -n "$built" && "$built" != "$1" ]] || return 1
+    echo "built from ${built##*/}, this release pins ${1##*/}"
+}
+
 # model_setup_stamp_stale MODEL ONNX_REL: prints why and returns 0 when the
 # recorded stamp of MODEL no longer describes what this host would build
-# (no stamp, a fallback precision, another GPU architecture, another ONNX, another
+# (no stamp, a fallback precision, another GPU architecture, another ONNX or pinned ONNX name, another
 # TensorRT build of the export image or other build flags); returns 1 when the engine
 # is current. The stamp alone decides: a new Triton image does not rebuild an engine
 # that Triton still loads (group_should_skip asks for READY).
@@ -230,6 +249,7 @@ model_setup_stamp_stale() {
         return 0
     fi
     if why="$(_ms_flags_stale "$model" "$(cut -f7 <<< "$row")")"; then echo "$why"; return 0; fi
+    if why="$(_ms_pin_stale "$onnx_rel" "$(cut -f7 <<< "$row")")"; then echo "$why"; return 0; fi
     if [[ -z "$sha" ]]; then echo "stamp has no ONNX hash"; return 0; fi
     trt="$(cut -f4 <<< "$row")"
     if [[ -z "$trt" ]]; then echo "stamp has no TensorRT version"; return 0; fi
@@ -345,4 +365,25 @@ _ms_record_group_stamps() {
         _ms_record_precision "$model" "$precision" "" "$onnx_rel" \
             "trt-python-api ${precision}${dtype:+ input=${dtype,,}} $(_ms_build_flags "$model")"
     done < <(model_setup_group_engines "$1")
+}
+
+# model_setup_engine_report GROUP...: one line per engine of the groups,
+# "group<TAB>model<TAB>state<TAB>why": current (the stamp matches this release and host), stale
+# (a stamp that no longer matches; why says what changed) or missing (no engine file). Reads the
+# ledger and the plan files only; Triton is not asked, and nothing is adopted or rebuilt.
+model_setup_engine_report() {
+    local group model onnx_rel why
+    _ms_trt_version_now > /dev/null
+    for group in "$@"; do
+        while IFS=$'\t' read -r model onnx_rel _; do
+            [[ -n "$model" ]] || continue
+            if [[ ! -s "${OP_DIR:?OP_DIR not set}/models/${model}/1/model.plan" ]]; then
+                printf '%s\t%s\tmissing\tno engine file\n' "$group" "$model"
+            elif why="$(model_setup_stamp_stale "$model" "$onnx_rel")"; then
+                printf '%s\t%s\tstale\t%s\n' "$group" "$model" "$why"
+            else
+                printf '%s\t%s\tcurrent\t\n' "$group" "$model"
+            fi
+        done < <(model_setup_group_engines "$group")
+    done
 }

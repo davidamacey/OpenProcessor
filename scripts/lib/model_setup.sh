@@ -495,10 +495,30 @@ _ms_retry3() {
     retry_step "$name" 3 -- "$@"
 }
 
+# _ms_keep_old_engines GROUP REFRESH SECS: what a failed rebuild of a group means when its engines were
+# already there (REFRESH=1, the rebuild was a stamp refresh). Returns 0 when Triton still serves every
+# model of the group: the old build stays in use, the group is recorded as "stale" and each stale
+# engine is named with the command that rebuilds it. Returns 1 otherwise, and the failure stands.
+_ms_keep_old_engines() {
+    local group="$1" refresh="$2" secs="$3" m model onnx_rel why
+    (( refresh == 1 )) || return 1
+    for m in $(model_setup_group_models "$group"); do
+        triton_model_ready "$m" || return 1
+    done
+    while IFS=$'\t' read -r model onnx_rel _; do
+        why="$(model_setup_stamp_stale "$model" "$onnx_rel")" || continue
+        log_warn "stale: ${model} (${why}); it keeps serving its old build"
+    done < <(model_setup_group_engines "$group")
+    log_warn "group ${group}: the rebuild failed; rebuild it with: ./openprocessor models repair --only ${group}"
+    _ms_record "$group" stale "$secs"
+}
+
 # model_setup_run_group NAME
-# Returns 0 on success or skip, non-zero on failure. Records the result.
+# Returns 0 on success or skip, 1 on failure, 3 when a rebuilt engine did not load, and 4 when the
+# rebuild of an existing engine failed but the old build keeps serving (_ms_keep_old_engines).
+# Records the result.
 model_setup_run_group() {
-    local group="$1" started models m outputs
+    local group="$1" started models m outputs refresh=0
     models="$(model_setup_group_models "$group")"
     outputs="$(model_setup_group_outputs "$group")"
 
@@ -528,12 +548,14 @@ model_setup_run_group() {
             _ms_record "$group" skipped 0
             return 0
         fi
+        refresh=1
     fi
 
     _ms_trt_env || return 1
     started=$SECONDS
     log_step "model group: ${group}"
     if ! _ms_run_group_steps "$group" _ms_retry3; then
+        _ms_keep_old_engines "$group" "$refresh" $((SECONDS - started)) && return 4
         _ms_record "$group" failed $((SECONDS - started))
         return 1
     fi
@@ -575,10 +597,13 @@ model_setup_restart_triton_fallback() {
 # model_setup_run_groups "TIERS" [ONLY_GROUP]
 # Runs every group for the tiers (or just ONLY_GROUP). A failed group does
 # not stop later independent groups. Prints the failed groups on stdout's
-# last line as "failed_groups=a,b" and returns the number that failed.
+# last line as "failed_groups=a,b" and returns the number that failed. A group whose rebuild
+# failed while its old engines keep serving is not a failure: it is listed in
+# MODEL_SETUP_STALE_GROUPS (space separated) for the caller to report.
 model_setup_run_groups() {
     local tiers="$1" only="${2:-}" g rc failed=() load_failed=()
     local groups=()
+    MODEL_SETUP_STALE_GROUPS=""
     if [[ -n "$only" ]]; then
         groups=("$only")
         if [[ "$only" == faces ]] && ! model_setup_faces_enabled; then
@@ -599,6 +624,8 @@ model_setup_run_groups() {
         fi
         if (( rc == 3 )); then
             load_failed+=("$g")
+        elif (( rc == 4 )); then
+            MODEL_SETUP_STALE_GROUPS+="${MODEL_SETUP_STALE_GROUPS:+ }${g}"
         else
             failed+=("$g")
         fi

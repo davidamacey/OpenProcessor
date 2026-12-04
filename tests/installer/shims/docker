@@ -315,6 +315,9 @@ JSON
             if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *export_paddleocr_det.py* && -e "${state}/ocr_export_fail" ]]; then
+                echo "ModuleNotFoundError: No module named 'core'"; exit 1
+            fi
             if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
                 if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi
                 what=kept; [[ -e "${state}/service_keys_made" ]] && what=made
