@@ -557,6 +557,29 @@ def test_a_twelve_page_book_is_one_pdf_whose_pictures_are_the_cut_crops(world: W
     assert world.queued_sweeps == 1
 
 
+def test_the_captions_are_set_for_what_lies_under_them_before_the_program_draws_the_pages(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Path] = []
+
+    def apply(document: dict[str, Any], inputs: Path) -> int:
+        seen.append(inputs)
+        document['pages'][0]['items'].append({'text': {'text': 'set', 'colour': '#111111'}})
+        return 1
+
+    monkeypatch.setattr(export_job.caption_contrast, 'apply', apply)
+    _book(world, photos=2)
+    _run(world)
+    [run] = world.program_runs
+    assert run['document']['pages'][0]['items'][-1] == {
+        'text': {'text': 'set', 'colour': '#111111'}
+    }
+    assert seen[0].name == 'in'
+    assert (
+        'p001_s1.jpg' in run['files']
+    )  # the crops the correction read are the ones the program gets
+
+
 def test_each_photo_is_cut_in_one_engine_call_for_all_its_slots_at_its_ladder_side(
     world: World,
 ) -> None:
