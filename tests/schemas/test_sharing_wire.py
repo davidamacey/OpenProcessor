@@ -349,40 +349,17 @@ def test_every_example_details_word_is_a_served_choice_example() -> None:
     )
 
 
-def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> None:
+def test_the_sharing_routers_mount_under_their_prefixes_and_every_route_is_classified() -> None:
     from fastapi import FastAPI
-    from fastapi.routing import APIRoute
 
-    from src.routers.curation._mounting import curation_scoped_routers, mount_sharing
+    from src.routers._access import route_class
+    from src.routers.curation._mounting import (
+        curation_scoped_routers,
+        mount_all_curation_routers,
+        mount_sharing,
+    )
     from src.routers.curation.sharing import account, link, owner, recipient
 
-    # the owner's router holds the routes of its lanes (L-SP's people links first), so it is left out here
-    for router in (recipient.router, link.router):
-        assert not router.routes
-    # lane L-UG's groups and people directory, lane L-EM's email choices and the unsubscribe of an email
-    assert sorted(
-        (r.path, sorted(r.methods or ()))
-        for router in (account.router, account.notifications_router)
-        for r in router.routes
-        if isinstance(r, APIRoute)
-    ) == [
-        ('/account/groups', ['GET']),
-        ('/account/groups', ['POST']),
-        ('/account/groups/{group_id}', ['DELETE']),
-        ('/account/groups/{group_id}', ['PATCH']),
-        ('/account/groups/{group_id}/members', ['PUT']),
-        ('/account/notifications', ['GET']),
-        ('/account/notifications', ['PUT']),
-        ('/account/people', ['GET']),
-        ('/notifications/unsubscribe/{token}', ['GET']),
-        ('/notifications/unsubscribe/{token}', ['POST']),
-    ]
-    # chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)" is the one sharing route so far
-    assert [
-        (r.path, sorted(r.methods or ()))
-        for r in account.server_router.routes
-        if isinstance(r, APIRoute)
-    ] == [('/server/remote_access', ['GET'])]
     assert owner.router in curation_scoped_routers()
     assert owner.router.prefix == '/library'
     assert [
@@ -398,3 +375,22 @@ def test_the_sharing_routers_mount_where_they_belong_and_hold_no_route_yet() -> 
     app = FastAPI()
     mount_sharing(app, '/curation')
     assert not [r for r in app.routes if getattr(r, 'path', '').startswith('/curation')]
+
+    full = FastAPI()
+    mount_all_curation_routers(full)
+    held = [
+        (method.upper(), path)
+        for path, item in full.openapi()['paths'].items()
+        for method, op in item.items()
+        if any(tag.startswith('Sharing') for tag in op.get('tags', []))
+    ]
+    assert held
+    homes = ('/curation/projects/{project}/library/', '/curation/shared/', '/curation/s/')
+    assert not [
+        r
+        for r in held
+        if not r[1].startswith(
+            (*homes, '/curation/account/', '/curation/notifications/', '/curation/server/')
+        )
+    ]
+    assert not [r for r in held if route_class(*r) is None]
