@@ -67,6 +67,7 @@ from src.services.erasure.catalogue import (
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
+from src.services.sharing import share_zip
 from src.tasks.runtime.context import JobResult
 
 
@@ -429,6 +430,7 @@ async def erase_photos(
         await files.remove_pending(project, row, with_transcripts=True)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
+        await share_zip.delete_files(project.id, project.lock_key)
     result = await _result(job_id)
     if result.n_videos:
         await media.start_cache_reap(job_id)

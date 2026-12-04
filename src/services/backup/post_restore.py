@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import backup_runs as runs_repo, jobs_reaper
+from src.db.repos import backup_runs as runs_repo, jobs_reaper, share_links
 from src.services.phone.restore import settle_phone_sync
 
 
@@ -69,6 +69,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
     runs_repo.truncate_events(session)
     photos, claims = runs_repo.settle_added_xids(session, settled)
     settle_phone_sync(session, settled)
+    share_links.delete_all_sessions_sync(session)
     runs_repo.expire_live_leases(session)
     stopped = 0
     while True:

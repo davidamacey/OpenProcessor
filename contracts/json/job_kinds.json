@@ -45,6 +45,7 @@
     "REGION_TEXT_VOTE_SWEEP": 67,
     "RESTORE_SWAP": 110,
     "SHARE_NOTIFY": 105,
+    "SHARE_SWEEP": 106,
     "UPLOAD_SWEEP": 18
   },
   "attempt_outcomes": [
@@ -2100,6 +2101,26 @@
       "soft_limit_s": 600,
       "task_name": "op.share_people.match",
       "writes_store": false
+    },
+    {
+      "api_scopes": [],
+      "auto_resume": false,
+      "exclusive_group": "share_zip",
+      "exclusive_scope": "link_id",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 7200,
+      "name": "share_zip",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.share_zip.run",
+      "writes_store": true
     },
     {
       "api_scopes": [],

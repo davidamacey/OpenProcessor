@@ -340,3 +340,23 @@ LINK_PASSWORD_LOCK_WORDS: Final = 'Too many wrong passwords. Wait a while before
 LINK_VIEW_SENTENCE: Final = 'Shared by {name}. This link works until {until}.'
 LINK_VIEW_SENTENCE_ANON: Final = 'This link works until {until}.'
 LINK_PASSWORD_WRONG_WORDS: Final = 'That password is not right.'
+LINK_ZIPS_PER_DAY: Final = 5
+LINK_ZIP_WINDOW: Final = dt.timedelta(hours=24)
+LINK_ZIP_LIMIT_WORDS: Final = 'This link has already made {n} zip files today. Try again tomorrow.'
+LINK_ZIP_TOO_BIG_WORDS: Final = (
+    'These photos are too many or too large for one zip. Download them one by one.'
+)
+LINK_ZIP_STALE_WORDS: Final = (
+    'A photo in this zip is no longer shared, so the file was withdrawn. Make a new zip.'
+)
+LINK_ZIP_KEPT_WORDS: Final = 'The file is kept for 24 hours.'
+LINK_ZIP_STATES: Final[dict[str, str]] = {
+    'queued': 'Waiting to start',
+    'running': 'Writing the zip',
+    'cancelling': 'Stopping',
+    'completed': 'Ready',
+    'completed_with_errors': 'Ready',
+    'failed': 'The zip could not be made',
+    'cancelled': 'Stopped',
+    'expired': 'No longer available',
+}

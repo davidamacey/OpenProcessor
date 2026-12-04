@@ -69743,6 +69743,100 @@
         "title": "ShareOptout",
         "type": "object"
       },
+      "ShareZip": {
+        "additionalProperties": false,
+        "description": "``GET {V}/{link_id}/zip/{export_id}``: a link's zip (the job's reference is a ``JobRefWire``).",
+        "examples": [
+          {
+            "expires_at": "2026-12-02T10:00:00Z",
+            "export_id": "5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24",
+            "file_url": "/curation/s/c4d9e2b7-1a65-4f30-b8e2-3d7a5c9f0b14/zip/5b7d9f13-2c4e-4a68-8b0d-1e3f5a7c9d24/file",
+            "n_photos": 120,
+            "progress_photos": 120,
+            "sentence": "The file is kept for 24 hours.",
+            "size_bytes": 504000000,
+            "state": "completed",
+            "state_label": "Ready"
+          }
+        ],
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is ready and while it lasts.",
+            "title": "File Url"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "progress_photos": {
+            "minimum": 0.0,
+            "title": "Progress Photos",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the file is written.",
+            "title": "Size Bytes"
+          },
+          "state": {
+            "description": "A job status (`src/domain/job_states.py`).",
+            "title": "State",
+            "type": "string"
+          },
+          "state_label": {
+            "title": "State Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "state",
+          "state_label",
+          "n_photos",
+          "progress_photos",
+          "size_bytes",
+          "expires_at",
+          "file_url",
+          "sentence"
+        ],
+        "title": "ShareZip",
+        "type": "object"
+      },
       "SharedAlbumDeleteLine": {
         "additionalProperties": false,
         "examples": [
@@ -148206,6 +148300,146 @@
           }
         },
         "summary": "Get Link Thumbnail",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
+    "/curation/s/{link_id}/zip": {
+      "post": {
+        "description": "Start the zip of the link's photos (one at a time per link, five a day).",
+        "operationId": "post_link_zip_curation_s__link_id__zip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Link Zip",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
+    "/curation/s/{link_id}/zip/{export_id}": {
+      "get": {
+        "description": "The state of a zip of this link; 404 for any other id.",
+        "operationId": "get_link_zip_curation_s__link_id__zip__export_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareZip"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Zip",
+        "tags": [
+          "Sharing: links"
+        ]
+      }
+    },
+    "/curation/s/{link_id}/zip/{export_id}/file": {
+      "get": {
+        "description": "The zip itself, only while every photo in it is still shared and within its 24 hours.",
+        "operationId": "get_link_zip_file_curation_s__link_id__zip__export_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Link Zip File",
         "tags": [
           "Sharing: links"
         ]

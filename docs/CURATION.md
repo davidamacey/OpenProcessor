@@ -2607,3 +2607,36 @@ through it. A group holds up to 200 people, you can have up to 100 groups, and t
 To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
 with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
 a full address and never lists everyone. It is limited to 60 searches a minute per person.
+
+## Public links
+
+A link lets someone with no account open an album or a few chosen photos: a grandparent, a friend, a neighbour. Only the
+library's owner makes one (`POST {L}/shares/links`). It needs the address this server is reached at (`OP_PUBLIC_URL`):
+beyond this computer that address must be `https`, because a browser keeps the visitor's cookie only over a secure
+connection; on the computer itself plain `http://localhost` is accepted and the answer says the link works there only.
+
+The answer holds the address **once**: `<address>/s/#<key>`, where the key is 43 random characters. Only a one-way
+hash of the key is stored, so a lost address cannot be shown again: make a new one, or **rotate** the link
+(`POST {L}/shares/links/{link_id}/rotate`), which gives a new key and stops the old address at once. The key sits after
+the `#`, so a browser never sends it in a request line and no log holds it. Instead of a key a link may have an address
+of your own (`/s/<name>`, 8 to 64 letters, digits and hyphens); that address is not secret, so it must have a password.
+
+You choose, per link: an expiry from 1 to 365 days (30 by default), an optional password, what a visitor learns about each
+photo (`keep` everything, `coarse` blur the place, `drop` no place, `strip` only the picture; a choice the library's location
+rule does not allow is refused), whether they may download, and for an album link whether they may add photos. A link of
+chosen photos takes at most 2,000 photos that you pick when you make it; videos, photos in the trash, hidden, archived or
+kept out by a rule, and photos not found are left out and counted in the answer. Changing a link's password, rotating it
+or stopping it (`DELETE {L}/shares/links/{link_id}`) ends every open visit at once, and the visitor's next request is
+"not available". `GET {L}/shares/links` lists the links, newest first, never a key.
+
+A visitor opens the page, which posts the key once (`POST /curation/s/open`) and gets a cookie for that link. A link with
+a password asks for it (`POST /curation/s/{link_id}/password`): after ten wrong passwords from one address in 15 minutes
+that address is locked out for that link (even with the right password), and a hundred wrong ones in an hour from anyone
+lock it for everybody; the lock ends by itself. An unknown address, a link you stopped and a link that was stopped and
+also expired all answer the same "not available"; only a link that has simply expired says so.
+
+A visitor downloads photos one by one or all at once (`POST /curation/s/{link_id}/zip`): one zip at a time per link, five a
+day, at most 20,000 photos or 100 GB, kept 24 hours. The zip holds numbered pictures (`photo-1.jpg`), no sidecar file and
+no file names, with the same details as the link shows, unless the choice is `keep`. A photo you hide, archive, trash or
+erase afterwards withdraws every zip that holds it. An hourly tick deletes expired visit records and old zip files; an
+erasure deletes the library's share zips at once.

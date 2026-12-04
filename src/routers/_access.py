@@ -221,6 +221,13 @@ _LINK = {
         '/curation/s/{link_id}/photos/{image_id}/download',
     ),
     **_routes('link', 'PUT', '/curation/s/{link_id}/me'),
+    **_routes('link', 'POST', '/curation/s/{link_id}/zip'),
+    **_routes(
+        'link',
+        'GET',
+        '/curation/s/{link_id}/zip/{export_id}',
+        '/curation/s/{link_id}/zip/{export_id}/file',
+    ),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))

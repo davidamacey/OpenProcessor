@@ -3597,3 +3597,25 @@ belongs to the person who made it: another person's group is the same 404 `not_f
 | `DELETE /curation/account/groups/{group_id}` | 204; the people and every album grant that names the group go with it |
 | `PUT /curation/account/groups/{group_id}/members` (`GroupMembers`) | `UserGroup`: the whole list; a person already in the group stays whatever their state; a new one must be active |
 | `GET /curation/account/people?q=` | `UserPicks`: at most 20 active people whose display name starts with `q` (2 to 80 characters after trimming); 422 `validation_failed` when shorter; 429 `too_many_attempts` over 60 a minute |
+
+## Public links, chapter 15 (lane L-SL)
+
+The owner's routes are class `member` (the library's owner only). The visitor's two public posts carry their secret in the
+body and join the cross-site rule of the public sign-in posts; every other visitor route is class `link`: the cookie
+`__Host-op_link_<link_id>` of the path's link is the only credential, a request without it is the one 404 `share_not_found`
+before any database statement, and a person's session is never read there.
+
+| Route | Answer |
+|---|---|
+| `POST /curation/projects/{project}/library/shares/links` (`LinkCreate`) | 201 `ShareLinkCreated` (the address, once; `Cache-Control: no-store`); 409 `share_public_url_missing`, `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`, `share_details_refused`, `validation_failed` (nothing shareable, a form the model refuses) |
+| `GET /curation/projects/{project}/library/shares/links?share_id=&after=&limit=` | `ShareLinks`, a keyset page, newest first (`ix_share_links_recent`, or `ix_share_links_share` for one album share); 422 `cursor_invalid` for a marker this list did not serve; 404 for an unknown album share |
+| `PATCH /curation/projects/{project}/library/shares/links/{link_id}` (`LinkEdit`) | `ShareLink`; a set, changed or removed password ends every session of the link; 404 `not_found` for an unknown or revoked link |
+| `POST /curation/projects/{project}/library/shares/links/{link_id}/rotate` | `ShareLinkCreated`; a new key, the old one dead at once; 422 `validation_failed` for a custom-address link |
+| `DELETE /curation/projects/{project}/library/shares/links/{link_id}` | 204; sessions deleted in the same transaction |
+| `POST /curation/s/open` (`LinkOpen`) | `LinkGate` and the link's cookie; 404 `share_not_found` (unknown, revoked, revoked and expired: one body), 410 `share_expired`; 429 `too_many_attempts` over 30 a minute per address |
+| `POST /curation/s/{link_id}/password` (`LinkPassword`) | `LinkGate` and a new cookie; 403 `validation_failed` for a wrong password, 429 `share_password_locked` with `Retry-After`, 503 `rate_limiter_unavailable`, 503 `sign_in_busy` |
+| `PUT /curation/s/{link_id}/me` (`GuestName`) | `LinkGate` |
+| `GET /curation/s/{link_id}` | `LinkView` |
+| `GET /curation/s/{link_id}/photos?cursor=&limit=`, `GET .../photos/{image_id}`, `/thumbnail`, `/preview`, `/full`, `/download` | `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |
+| `POST /curation/s/{link_id}/zip` | 202 `JobRefWire` (job `share_zip`); 404 when downloads are off, 409 `job_busy`, 422 `share_zip_too_big`, 429 `share_zip_limit` |
+| `GET /curation/s/{link_id}/zip/{export_id}`, `GET .../file` | `ShareZip`, the zip (stored file); 404 for any export of another link or of the owner's own zips, 410 `share_zip_stale` when a packed photo is no longer shared, 410 `zip_expired` after 24 hours |

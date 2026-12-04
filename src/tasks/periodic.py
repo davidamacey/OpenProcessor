@@ -41,6 +41,7 @@ from src.services.periodic import (
     resource_reachability,
     serving_inventory,
     share_notify,
+    share_sweep,
     sum_compact,
     upload_sweep,
     video_cache,
@@ -326,3 +327,9 @@ def accounts_prune_tick() -> None:
 def share_notify_tick() -> None:
     """Send the due emails of sharing: invitations, digests of new photos, comments, partner shares and setup links."""
     run_periodic('share_notify', share_notify.tick())
+
+
+@app.task(name='op.periodic.share_sweep', **_TICK)
+def share_sweep_tick() -> None:
+    """Delete the expired and revoked visitor sessions of links and the share zip files past their 24 hours."""
+    run_periodic('share_sweep', share_sweep.tick())

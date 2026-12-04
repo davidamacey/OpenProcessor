@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from src.config.curation_accessors import base_curation_config
 from src.core.auth import request_context, set_link_cookie
 from src.core.client_ip import client_address
+from src.core.store_response import store_response
 from src.domain.share_words import (
     LINK_PASSWORD_LOCK_WORDS,
     LINK_PASSWORD_WRONG_WORDS,
@@ -26,14 +27,14 @@ from src.domain.share_words import (
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.sharing import _pictures
 from src.routers.curation.sharing.scopes import LinkScopeDep, link_scope
-from src.schemas.curation.config_common import error_body
+from src.schemas.curation.config_common import JobRefWire, error_body
 from src.schemas.curation.library_organise import MAX_PAGE
 from src.schemas.curation.sharing import GuestName, LinkGate, LinkOpen, LinkPassword
-from src.schemas.curation.sharing_reads import LinkView, SharedPhotoDetail, SharedPhotos
+from src.schemas.curation.sharing_reads import LinkView, SharedPhotoDetail, SharedPhotos, ShareZip
 from src.services.accounts import rate_limits, sessions
 from src.services.curation.list_cursor import CursorError
 from src.services.rejections import rejection
-from src.services.sharing import link_access, views
+from src.services.sharing import link_access, share_zip, views
 from src.services.sharing.refusals import not_found
 
 
@@ -172,6 +173,29 @@ async def get_link_full(image_id: str, scope: LinkScopeDep) -> Response:
 async def get_link_download(image_id: str, scope: LinkScopeDep) -> Response:
     """The photo as a file, only when the link allows downloads."""
     return await _pictures.send_download(scope, image_id)
+
+
+@visitor_router.post('/zip', status_code=202, response_model=JobRefWire)
+async def post_link_zip(link_id: str, response: Response, scope: LinkScopeDep) -> JobRefWire:
+    """Start the zip of the link's photos (one at a time per link, five a day)."""
+    _pictures.set_no_store(response)
+    return await share_zip.start(scope, _link_uuid(link_id))
+
+
+@visitor_router.get('/zip/{export_id}', response_model=ShareZip)
+async def get_link_zip(
+    link_id: str, export_id: str, response: Response, scope: LinkScopeDep
+) -> ShareZip:
+    """The state of a zip of this link; 404 for any other id."""
+    _pictures.set_no_store(response)
+    return await share_zip.read_zip(scope, _link_uuid(link_id), export_id)
+
+
+@visitor_router.get('/zip/{export_id}/file', response_class=Response)
+async def get_link_zip_file(link_id: str, export_id: str, scope: LinkScopeDep) -> Response:
+    """The zip itself, only while every photo in it is still shared and within its 24 hours."""
+    stored = await share_zip.zip_file(scope, _link_uuid(link_id), export_id)
+    return store_response(stored)
 
 
 router.include_router(visitor_router)

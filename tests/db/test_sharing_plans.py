@@ -1019,3 +1019,14 @@ def test_opening_a_gate_session_and_touching_a_link_read_primary_keys(world) -> 
     )
     assert 'pk_share_links' in touched, touched
     _no_scan(touched, 'share_links')
+
+
+def test_the_share_zip_files_of_a_library_read_the_library_kind_and_time_index(jobs_world) -> None:
+    lib: Library = jobs_world['lib']
+    now = dt.datetime.now(dt.UTC)
+    for before in (now - dt.timedelta(hours=24), None):
+        found = _scoped_plan(
+            jobs_world, share_links.share_zip_files_stmt(lib.project, before), lib.project
+        )
+        assert 'ix_jobs_project_recent' in found, found
+        _no_scan(found, 'jobs')

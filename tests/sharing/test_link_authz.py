@@ -39,6 +39,9 @@ LINK_ROUTES = (
     ('GET', '/curation/s/{link_id}/photos/{image_id}/preview'),
     ('GET', '/curation/s/{link_id}/photos/{image_id}/full'),
     ('GET', '/curation/s/{link_id}/photos/{image_id}/download'),
+    ('POST', '/curation/s/{link_id}/zip'),
+    ('GET', '/curation/s/{link_id}/zip/{export_id}'),
+    ('GET', '/curation/s/{link_id}/zip/{export_id}/file'),
 )
 
 

@@ -118,3 +118,6 @@ LIBRARY_VIDEO_TRANSCRIPT = 104
 # pg_try_advisory_xact_lock(105, 0): the one-minute tick that sends the emails of sharing (chapter 15, lane L-EM); one
 # tick at a time on the whole deployment, so no email is sent twice by two ticks.
 SHARE_NOTIFY = 105
+# pg_try_advisory_xact_lock(106, 0) and, for the zip files of each library, (106, <project lock_key>): the hourly sweep of
+# a link's visitor sessions and share zip files (chapter 15, lane L-SL).
+SHARE_SWEEP = 106

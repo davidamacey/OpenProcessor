@@ -16,6 +16,7 @@ inside the deployment transactions of ``src.services.sharing.credentials`` and `
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -39,7 +40,6 @@ from src.db.models.sharing import AlbumShare, ShareLink, ShareLinkPhoto, ShareLi
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy import Select
@@ -289,6 +289,25 @@ def zips_made_stmt(
         Job.created_at >= since,
         Job.scope == str(link_id),
     )
+
+
+def share_zip_files_stmt(
+    project: uuid.UUID, before: dt.datetime | None
+) -> Select[*tuple[Any, ...]]:
+    """The jobs whose files a library may hold: with ``before``, the share zips finished before it (the window
+    stops a week back: the owner's expiry tick has cleared that folder after 72 hours); without it, every share zip
+    of the library, finished or not (an erasure). ``ix_jobs_project_recent``: library, kind, time."""
+    stmt = select(Job.id).where(Job.project_id == project, Job.kind == 'share_zip')
+    if before is not None:
+        stmt = stmt.where(Job.finished_at < before, Job.created_at >= before - dt.timedelta(days=7))
+    return stmt
+
+
+async def share_zip_files(
+    session: AsyncSession, project: uuid.UUID, *, before: dt.datetime | None
+) -> list[uuid.UUID]:
+    """The ids of the library's share zip jobs (their files are named by the id)."""
+    return list((await session.execute(share_zip_files_stmt(project, before))).scalars())
 
 
 async def zips_made(

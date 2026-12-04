@@ -37,6 +37,9 @@ ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
         ('GET', '/curation/s/{link_id}/photos/{image_id}/preview'): VISITOR,
         ('GET', '/curation/s/{link_id}/photos/{image_id}/full'): VISITOR,
         ('GET', '/curation/s/{link_id}/photos/{image_id}/download'): VISITOR,
+        ('POST', '/curation/s/{link_id}/zip'): VISITOR,
+        ('GET', '/curation/s/{link_id}/zip/{export_id}'): VISITOR,
+        ('GET', '/curation/s/{link_id}/zip/{export_id}/file'): VISITOR,
     }
 )
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane

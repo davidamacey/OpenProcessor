@@ -43,6 +43,7 @@ TASK_FAMILIES = (
     'library_send',
     'library_statistics',
     'library_zip',
+    'share_zip',
     'library_storage_tree',
     'library_health',
     'library_automation',
