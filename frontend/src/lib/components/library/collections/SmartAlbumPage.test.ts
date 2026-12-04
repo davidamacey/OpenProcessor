@@ -106,3 +106,21 @@ describe('SmartAlbumPage actions', () => {
     expect(take.querySelector('svg.lucide-minus')).toBeNull();
   });
 });
+
+describe('SmartAlbumPage saved search', () => {
+  it('opens a saved search in Search and never mounts the timeline listing', async () => {
+    const { goto } = await import('$app/navigation');
+    vi.mocked(goto).mockClear();
+    getSmartAlbum.mockResolvedValue(
+      album({ kind: 'saved_search', smart_album_id: 'ss1' }),
+    );
+    const el = mountUi(SmartAlbumPage, { smartAlbumId: 'ss1' });
+    await settle();
+    expect(goto).toHaveBeenCalledWith(
+      expect.stringContaining('/library/search?saved_search=ss1'),
+      { replaceState: true },
+    );
+    expect(el.querySelector('[data-testid="delete-smart-album"]')).toBeNull();
+    expect(el.querySelector('[data-testid="smart-album-loading"]')).not.toBeNull();
+  });
+});

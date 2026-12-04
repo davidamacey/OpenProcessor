@@ -463,7 +463,15 @@
     <SearchBar
       bind:value={words}
       {suggest}
-      onsearch={(q) => go({ q, filter: search.filter, drop: [], pick: [], ask: asking })}
+      onsearch={(q) =>
+        go({
+          q,
+          // Typed words replace an opened saved search; the library refuses both at once.
+          filter: { ...search.filter, smart_album: null },
+          drop: [],
+          pick: [],
+          ask: asking,
+        })}
       {onpick}
       {questions}
       {asking}

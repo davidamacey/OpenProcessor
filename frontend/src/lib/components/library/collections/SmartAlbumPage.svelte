@@ -37,6 +37,7 @@
   import type { Act } from '$lib/library/libraryActs';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { searchHref } from '$lib/library/searchUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
@@ -77,6 +78,28 @@
       status = 'failed';
     }
   }
+
+  // A saved search is not a set of photos the library can list: its words or example photo run
+  // again in Search, so the page hands it over. Edit rule (`?edit`) still opens its editor.
+  const opensInSearch = $derived(
+    !isNew &&
+      !editing &&
+      album?.kind === 'saved_search' &&
+      album.smart_album_id === smartAlbumId,
+  );
+  $effect(() => {
+    if (opensInSearch && album) {
+      void goto(
+        resolve(
+          searchHref({
+            q: '',
+            filter: { ...NO_FILTER, smart_album: album.smart_album_id },
+          }) as '/',
+        ),
+        { replaceState: true },
+      );
+    }
+  });
 
   $effect(() => {
     const ctrl = new AbortController();
@@ -195,7 +218,7 @@
   }
 </script>
 
-{#if status === 'loading'}
+{#if status === 'loading' || opensInSearch}
   <PageShell width="full">
     <PageHeader title="Smart album" {back} />
     <div data-testid="smart-album-loading"><PhotoGridSkeleton /></div>
