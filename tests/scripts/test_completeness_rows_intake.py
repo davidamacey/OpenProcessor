@@ -91,7 +91,7 @@ def drawn_world(vector_for: set[str], moves_after_regroup: set[str]) -> FakeApi:
             'faces': [
                 {
                     'face_id': f'face-{key}',
-                    'box': [0.1, 0.1, 0.3, 0.3],
+                    'box': [0.1, 0.1, 0.18, 0.3],  # the engine's own box, not the drawn one
                     'person_id': 'someone-else' if key in moves_after_regroup else state[key],
                     'name': None,
                 }
@@ -109,6 +109,13 @@ def test_faces_drawn_counts_vectors_and_faces_that_stay_with_their_person(tmp_pa
     assert (by['drawn_faces_with_vector']['k'], by['drawn_faces_with_vector']['n']) == (2, 3)
     stay = by['drawn_faces_kept_with_person_after_regrouping']
     assert (stay['k'], stay['n']) == (2, 3)
+
+
+def test_faces_drawn_matches_by_face_id_when_the_engine_box_differs(tmp_path: Path) -> None:
+    api = drawn_world(set(), set())  # the served box has IoU 0.4 to the drawn one
+    run = make_run(api, tmp_path, ('faces', json.loads(json.dumps(DRAWN))))
+    by = {r['bar']: r for r in intake.row_faces_drawn(run, relaxed('faces_drawn'))}
+    assert by['drawn_faces_kept_with_person_after_regrouping']['k'] == 3
 
 
 # ------------------------------------------------------------------ regions
@@ -241,6 +248,50 @@ def test_text_finds_a_word_in_a_line_that_covers_half_of_its_box(tmp_path: Path)
         make_run(api, tmp_path, ('text', json.loads(json.dumps(TEXT)))), relaxed('text')
     )
     assert (out[0]['k'], out[0]['n']) == (1, 3)  # only OPEN of the three labelled words
+
+
+LINE_PHOTOS = {
+    'paths': ['photos/l0.jpg'],
+    'photos': {
+        'l0.jpg': [  # two lines: "OPEN NOW" (two words side by side) and "EXIT" below
+            {'text': 'OPEN', 'box': [0.10, 0.10, 0.20, 0.15]},
+            {'text': 'NOW', 'box': [0.22, 0.10, 0.30, 0.15]},
+            {'text': 'EXIT', 'box': [0.10, 0.50, 0.20, 0.55]},
+        ]
+    },
+}
+
+
+def run_lines(tmp_path: Path, served: list[dict[str, Any]]) -> dict[str, Any]:
+    api = FakeApi()
+    ingest_route(api)
+    api.on('GET', wire.TEXT_LINES, lambda _p, key: {'image_id': key, 'lines': served})
+    run = make_run(api, tmp_path, ('text', json.loads(json.dumps(LINE_PHOTOS))))
+    return intake.row_text(run, relaxed('text'))[0]
+
+
+def test_text_groups_words_into_lines_and_a_correct_line_read_passes(tmp_path: Path) -> None:
+    out = run_lines(
+        tmp_path,
+        [
+            {'seq': 0, 'text': 'Open now', 'box': [0.09, 0.09, 0.31, 0.16]},
+            {'seq': 1, 'text': 'exit', 'box': [0.09, 0.49, 0.21, 0.56]},
+        ],
+    )
+    assert (out['k'], out['n']) == (2, 2)
+    assert (out['words_found'], out['words_total']) == (3, 3)
+
+
+def test_text_a_line_with_one_wrong_word_fails_that_line(tmp_path: Path) -> None:
+    out = run_lines(
+        tmp_path,
+        [
+            {'seq': 0, 'text': 'Open nov', 'box': [0.09, 0.09, 0.31, 0.16]},
+            {'seq': 1, 'text': 'exit', 'box': [0.09, 0.49, 0.21, 0.56]},
+        ],
+    )
+    assert (out['k'], out['n']) == (1, 2)
+    assert out['words_found'] == 2  # OPEN and EXIT are read right; the diagnostic stays on words
 
 
 def test_text_ingests_the_photos_only_not_the_sets_order_file(tmp_path: Path) -> None:

@@ -60,7 +60,7 @@ def test_the_gate_bars_are_the_numbers_of_the_chapter_file() -> None:
     assert by['colour']['colour_prominent_in_first_50'].point == 0.80
     assert by['regions']['region_names_read'].point == 0.99
     assert by['faces_drawn']['drawn_faces_with_vector'].point == 0.90
-    assert by['text']['text_words_found'].point == 0.90
+    assert by['text']['text_lines_found'].point == 0.90
     assert by['imports']['import_capture_times_match'].point == 0.99
 
 
@@ -490,8 +490,17 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
     api.on(
         'GET',
         wire.HEALTH,
-        lambda _p: {
-            'findings': [{**f, 'finding_id': f'{k[0]}:{k[1]}'} for k, f in findings.items()],
+        # the route serves the open findings only, and every one with closed=true
+        lambda p: {
+            'findings': [
+                {
+                    **f,
+                    'finding_id': f'{k[0]}:{k[1]}',
+                    'closed_at': None if f['state'] == 'open' else '2026-12-01T00:00:00Z',
+                }
+                for k, f in findings.items()
+                if f['state'] == 'open' or p.get('closed') in (True, 'true', 'True')
+            ],
             'next_cursor': None,
         },
     )
