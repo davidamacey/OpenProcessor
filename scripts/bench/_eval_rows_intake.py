@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from scripts.bench._eval_run_ch9 import Run
 
 WORD_COVER = 0.5
-FACE_SAME_IOU = 0.5
 NEAR_WORD = 'near '  # the place line a point within 100 m adds (the point's display rule)
 IMPORT_BATCH_MAX = 500
 SOURCE_CHANGES = 10
@@ -40,11 +39,6 @@ def area(box: Sequence[float]) -> float:
 
 def overlap(a: Sequence[float], b: Sequence[float]) -> float:
     return area([max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])])
-
-
-def iou(a: Sequence[float], b: Sequence[float]) -> float:
-    inter = overlap(a, b)
-    return inter / (area(a) + area(b) - inter) if inter else 0.0
 
 
 def stem(path: str) -> str:
@@ -66,10 +60,12 @@ def row_faces_drawn(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         drawn.append((image_id, item['box'], answer))
     group_people(run.api, run.timeout)
     stays = 0
-    for image_id, box, answer in drawn:
+    for image_id, _box, answer in drawn:
+        # the drawn face's identity is its face_id; the stored box is the engine's own, not the drawn one
         faces = wire.photo_detail(run.api, image_id)['faces']
         stays += any(
-            iou(f['box'], box) >= FACE_SAME_IOU and f['person_id'] == answer['person']['person_id']
+            f['face_id'] == answer['face']['face_id']
+            and f['person_id'] == answer['person']['person_id']
             for f in faces
         )
     extra = {'project': run.project}

@@ -91,7 +91,7 @@ def drawn_world(vector_for: set[str], moves_after_regroup: set[str]) -> FakeApi:
             'faces': [
                 {
                     'face_id': f'face-{key}',
-                    'box': [0.1, 0.1, 0.3, 0.3],
+                    'box': [0.1, 0.1, 0.18, 0.3],  # the engine's own box, not the drawn one
                     'person_id': 'someone-else' if key in moves_after_regroup else state[key],
                     'name': None,
                 }
@@ -109,6 +109,13 @@ def test_faces_drawn_counts_vectors_and_faces_that_stay_with_their_person(tmp_pa
     assert (by['drawn_faces_with_vector']['k'], by['drawn_faces_with_vector']['n']) == (2, 3)
     stay = by['drawn_faces_kept_with_person_after_regrouping']
     assert (stay['k'], stay['n']) == (2, 3)
+
+
+def test_faces_drawn_matches_by_face_id_when_the_engine_box_differs(tmp_path: Path) -> None:
+    api = drawn_world(set(), set())  # the served box has IoU 0.4 to the drawn one
+    run = make_run(api, tmp_path, ('faces', json.loads(json.dumps(DRAWN))))
+    by = {r['bar']: r for r in intake.row_faces_drawn(run, relaxed('faces_drawn'))}
+    assert by['drawn_faces_kept_with_person_after_regrouping']['k'] == 3
 
 
 # ------------------------------------------------------------------ regions
