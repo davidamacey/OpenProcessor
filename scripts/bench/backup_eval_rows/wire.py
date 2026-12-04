@@ -28,6 +28,10 @@ TRASH: Final = '/library/photos/trash'
 TRASH_LIST: Final = '/library/trash'
 ALBUMS: Final = '/library/albums'
 TRAIN_START: Final = '/train/start'
+EXPORT_DATASETS: Final = (
+    '/export/datasets'  # GET: every materialized dataset version, {datasets, count}
+)
+EXPORT_YOLO: Final = '/export/yolo'  # POST: the multi-class dataset export a training run reads
 STORAGE_TREE: Final = '/library/storage_tree'
 AUTOMATION: Final = '/library/automations/{rule_id}'
 AUTOMATION_PREVIEW: Final = '/library/automations/{rule_id}/preview'

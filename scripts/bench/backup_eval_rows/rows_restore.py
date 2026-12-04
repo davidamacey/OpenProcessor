@@ -170,6 +170,19 @@ def album_titles(ctx: Ctx) -> set[str]:
     return {a['title'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
 
 
+def ensure_export(ctx: Ctx) -> None:
+    """Make the workspace's dataset export when it has none: a training run reads one, and ``down -v`` wipes them."""
+    if int(ctx.wapi.get(wire.EXPORT_DATASETS)['count']) > 0:
+        return
+    try:
+        ctx.wapi.post(wire.EXPORT_YOLO, {})  # synchronous: the response is the finished export
+    except httpx.HTTPStatusError as exc:
+        refuse(
+            f'the rollback row trains from a dataset export and the workspace has none; '
+            f'POST {wire.EXPORT_YOLO} answered {exc.response.status_code}: {exc.response.text[:200]}'
+        )
+
+
 def start_training(ctx: Ctx) -> str:
     """The acceptance walk's smallest training request, in the workspace project (a library refuses training)."""
     spec = {
@@ -191,6 +204,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         )
     bars = bars_for('rollback')
     name = ctx.selected[0]
+    ensure_export(ctx)
     cx.back_up(ctx, name)
     manifest = snapshot.manifest_counts(ctx.stack)
     tid = cx.target_id(ctx, name)

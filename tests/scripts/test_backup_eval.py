@@ -583,6 +583,39 @@ def test_each_planted_fault_fails_only_its_own_rollback_bar(
     assert [b for b, v in got.items() if v == 'fail'] == [bar]
 
 
+def export_posts(ctx: Any) -> list[Any]:
+    return [b for m, p, b in ctx.papi.calls if m == 'POST' and p == wire.EXPORT_YOLO]
+
+
+def test_rollback_makes_the_workspace_export_when_the_install_has_none(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.exports = []  # `down -v` wiped the derived exports
+    ctx = world.ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    assert export_posts(ctx) == [{}]
+    paths = [p for m, p, _ in ctx.papi.calls if m == 'POST']
+    assert paths.index(wire.EXPORT_YOLO) < paths.index(wire.TRAIN_START)
+
+
+def test_rollback_keeps_an_export_that_exists(stub_probe: type[StubProbe], tmp_path: Path) -> None:
+    ctx = Rollback().ctx(tmp_path)
+    rows_restore.row_rollback(ctx)
+    assert export_posts(ctx) == []
+
+
+def test_an_export_the_workspace_cannot_make_is_a_precondition_naming_it(
+    stub_probe: type[StubProbe], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = Rollback()
+    world.exports, world.export_refused = [], True
+    with pytest.raises(SystemExit) as exc:
+        rows_restore.row_rollback(world.ctx(tmp_path))
+    assert exc.value.code == EXIT_PRECONDITION
+    assert 'export' in capsys.readouterr().err
+
+
 def test_a_library_too_small_to_trash_twenty_is_a_precondition(
     stub_probe: type[StubProbe], tmp_path: Path
 ) -> None:

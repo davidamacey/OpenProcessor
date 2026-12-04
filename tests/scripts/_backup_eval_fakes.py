@@ -6,6 +6,8 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from scripts.bench import _eval_wire_ch9 as wire_ch9
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench.backup_eval_rows import (
@@ -293,6 +295,8 @@ class Rollback(World):
         self.restores = 0
         self.restore_points = 1
         self.photo_count = 25
+        self.exports: list[str] = ['20261204T000000Z']
+        self.export_refused = False
 
     def api(self) -> FakeApi:
         api = super().api()
@@ -332,6 +336,14 @@ class Rollback(World):
         self.kept = False
         return {wire.JOB_ID: 'job1'}
 
+    def export_yolo(self, _body: Any) -> dict[str, Any]:
+        if self.export_refused:
+            request = httpx.Request('POST', 'http://front/export/yolo')
+            response = httpx.Response(422, json={'detail': 'nothing to export: x'}, request=request)
+            raise httpx.HTTPStatusError('refused', request=request, response=response)
+        self.exports.append('20261204T000001Z')
+        return {'status': 'success', 'export_name': self.exports[-1]}
+
     def papi(self) -> FakeApi:
         api = FakeApi()
         api.on(
@@ -350,6 +362,15 @@ class Rollback(World):
         api.on('POST', wire.TRASH, lambda _b: {})
         api.on('POST', wire.ALBUMS, lambda _b: {})
         api.on('POST', wire.TRAIN_START, lambda _b: {'job_id': 'train1'})
+        api.on(
+            'GET',
+            wire.EXPORT_DATASETS,
+            lambda _p: {
+                'datasets': [{'export_name': n} for n in self.exports],
+                'count': len(self.exports),
+            },
+        )
+        api.on('POST', wire.EXPORT_YOLO, self.export_yolo)
         api.on(
             'GET',
             wire.TRASH_LIST,
