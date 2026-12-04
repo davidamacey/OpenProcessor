@@ -40,6 +40,7 @@ from tests.scripts._backup_eval_fakes import (
     GROUPS,
     LIVE,
     MAINT,
+    ORIGINAL_NAMES,
     PHOTOS_COPY,
     POINT,
     TRUTH,
@@ -390,6 +391,35 @@ def test_a_planted_difference_fails_exactly_its_own_bar(
     bar: str, change: Callable[[dict[str, Any]], None], tmp_path: Path
 ) -> None:
     assert [v['bar'] for v in planted(change, bar)(tmp_path) if v['verdict'] == 'fail'] == [bar]
+
+
+def test_orphan_files_no_row_names_are_information_not_original_differences(
+    tmp_path: Path,
+) -> None:
+    world = World()
+    world.live['originals']['orphan1'] = (
+        'e' * 64
+    )  # on disk, named by no row (a rolled-back run's leftover)
+    world.live['named'] = list(ORIGINAL_NAMES)
+    world.tamper = lambda lib: lib['originals'].pop(
+        'orphan1'
+    )  # the restore brings back only what a row names
+    got = {
+        v['bar']: v
+        for v in rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
+    }
+    row = got['roundtrip_original_hash_differences']
+    assert (row['verdict'], row['k'], row['n']) == ('pass', 0, 3)
+    assert (row['orphans_before'], row['orphans_after']) == (1, 0)
+
+
+def test_a_named_original_missing_after_the_restore_is_a_difference(tmp_path: Path) -> None:
+    got = planted(lambda lib: lib['originals'].pop('bb22'), 'roundtrip_original_hash_differences')(
+        tmp_path
+    )
+    assert [(v['bar'], v['k']) for v in got if v['verdict'] == 'fail'] == [
+        ('roundtrip_original_hash_differences', 1)
+    ]
 
 
 def test_what_the_restore_itself_writes_is_not_a_difference(tmp_path: Path) -> None:

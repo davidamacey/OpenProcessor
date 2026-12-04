@@ -56,7 +56,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         extra = {'target': name}
         count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.RESTORE_WRITES)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
-        original_diffs = snapshot.differences(before.originals, after.originals)
+        original_diffs = snapshot.original_differences(before, after)
         walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
         tree_diffs = (
             readable_tree_differences(ctx, name, set(after.originals.values()))
@@ -66,7 +66,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         rows += [
             score(bars, 'roundtrip_table_count_differences', len(count_diffs), len(manifests[name]), listed=count_diffs, **extra),
             score(bars, 'roundtrip_person_table_hash_differences', len(hash_diffs), len(before.person_hashes), listed=hash_diffs, **extra),
-            score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.originals), **extra),
+            score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.named), orphans_before=len(before.orphans), orphans_after=len(after.orphans), **extra),
             score(bars, 'roundtrip_walk_failures', int(walk.returncode != 0), 1, **extra),
             score(bars, 'roundtrip_readable_tree_differences', len(tree_diffs), max(len(after.originals), 1), **extra),
         ]  # fmt: skip

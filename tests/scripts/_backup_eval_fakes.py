@@ -139,6 +139,9 @@ class World:
             )
         if 'FROM information_schema.columns' in sql:
             return 'created_at'
+        if sql.startswith('SELECT storage_key FROM photos'):
+            named = lib.get('named', list(lib['originals']))
+            return '\n'.join(f'store/projects/1/originals/{n[:2]}/{n}' for n in named)
         if sql.startswith('SELECT coalesce(md5'):
             table = re.search(r'FROM "(\w+)" t', sql).group(1)  # type: ignore[union-attr]
             kind = re.search(r"kind = '(\w+)'", sql)

@@ -1,7 +1,7 @@
 """What the kit records of a library before and after a backup, and how two records are compared (lane EK11).
 
 A record holds the exact row count of every table, an order-free content hash of each group of the person's
-tables, and the SHA-256 of every stored original. All three are read inside the project with ``compose exec``
+tables, and the SHA-256 of every stored original (plus which of those files a database row names). All three are read inside the project with ``compose exec``
 (``psql`` as the superuser, ``sha256sum`` in the API container), never through the product, so a product bug
 cannot hide itself.
 """
@@ -56,6 +56,11 @@ ORIGINALS_FIND = (
     'if [ -d {root}/projects ]; then '
     'find {root}/projects -path "*/originals/*" -type f -exec sha256sum {{}} +; fi'
 )
+# The originals a row names: the same keys the backup's manifest counts (``backup_runs.ORIGINALS_SQL``). A file on disk
+# that no row names is an orphan (a rolled-back upload's leftover), which no backup promises to carry.
+NAMED_ORIGINALS_SQL = (
+    "SELECT storage_key FROM photos WHERE storage_key ~ '^store/projects/[0-9]+/originals/'"
+)
 HASH_TIMEOUT = 1800.0
 SHA256_HEX_LENGTH = 64
 
@@ -65,6 +70,13 @@ class Record:
     counts: Mapping[str, int]
     person_hashes: Mapping[str, str]
     originals: Mapping[str, str]
+    named: frozenset[str]
+    """File names of the originals a database row names (the ones the manifest counts)."""
+
+    @property
+    def orphans(self) -> list[str]:
+        """Originals on disk that no row names: information for the report, never a difference."""
+        return sorted(set(self.originals) - self.named)
 
 
 def quote_ident(name: str) -> str:
@@ -125,7 +137,13 @@ def take(stack: Stack, store_root: str = wire.STORE_ROOT_IN_STACK) -> Record:
     out = stack.exec(
         wire.API_SERVICE, 'sh', '-c', ORIGINALS_FIND.format(root=store_root), timeout=HASH_TIMEOUT
     )
-    return Record(counts, hashes, parse_sha256sum(out.stdout))
+    named = frozenset(row[0].rsplit('/', 1)[-1] for row in stack.psql(NAMED_ORIGINALS_SQL))
+    return Record(counts, hashes, parse_sha256sum(out.stdout), named)
+
+
+def original_differences(before: Record, after: Record) -> list[str]:
+    """The originals a row named before the backup whose hash is not the same afterwards (a missing file counts)."""
+    return sorted(k for k in before.named if before.originals.get(k) != after.originals.get(k))
 
 
 def differences(
