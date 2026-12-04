@@ -1,5 +1,5 @@
-import Observation
 import OPPhoneCore
+import Observation
 import SwiftUI
 
 /// The state of the open viewer: the photos it swipes between, which one is showing, and the acts on it.
@@ -50,7 +50,7 @@ final class ViewerModel {
       photo = try await hub.browse.setFavourite(
         imageId: held.imageId, favourite: !held.favourite, cancel: CancelToken())
       issue = nil
-    } catch PhoneError.gone {
+    } catch PhoneError.Gone {
       remove(held.imageId)
     } catch {
       issue = BrowseWords.sentence(for: error)

@@ -146,7 +146,7 @@ actor ImageLoader {
       guard let ready = await decoded.byPreparingForDisplay() else { return unreadable }
       memory.store(ready, for: key)
       return .image(ready)
-    } catch PhoneError.gone {
+    } catch PhoneError.Gone {
       return .gone
     } catch {
       return .failed(await BrowseWords.sentence(for: error))

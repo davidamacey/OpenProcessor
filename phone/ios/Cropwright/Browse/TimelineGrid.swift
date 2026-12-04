@@ -101,8 +101,8 @@ final class PhotoGridController: UIViewController, UICollectionViewDelegate {
       guard let self, let photo = self.photos[imageId] else { return }
       cell.show(photo, loader: self.loader, onFailure: self.onPictureFailed)
     }
-    let source = UICollectionViewDiffableDataSource<String, String>(collectionView: collection) {
-      view, path, imageId in
+    typealias Source = UICollectionViewDiffableDataSource<String, String>
+    let source = Source(collectionView: collection) { view, path, imageId in
       view.dequeueConfiguredReusableCell(using: tile, for: path, item: imageId)
     }
     let header = UICollectionView.SupplementaryRegistration<MonthHeaderView>(

@@ -7,14 +7,22 @@ import UIKit
 
 /// The loader asks the core's picture cache only for what the store still holds.
 @Suite struct ImageLoaderTests {
-  private func loader(holding photos: [Photo]) -> (ImageLoader, FakeReader, FakePictures) {
+  private struct Rig {
+    let loader: ImageLoader
+    let reader: FakeReader
+    let pictures: FakePictures
+  }
+
+  private func rig(holding photos: [Photo]) -> Rig {
     let reader = FakeReader(photos)
     let pictures = FakePictures()
-    return (ImageLoader(reader: reader, pictures: pictures), reader, pictures)
+    return Rig(loader: ImageLoader(reader: reader, pictures: pictures), reader: reader, pictures: pictures)
   }
 
   @Test func aPhotoTheStoreHoldsIsFetchedOnceAndThenKeptInMemory() async {
-    let (loader, _, pictures) = loader(holding: [samplePhoto("a")])
+    let rig = rig(holding: [samplePhoto("a")])
+    let loader = rig.loader
+    let pictures = rig.pictures
     guard case .image = await loader.image("a", kind: .thumbnail) else {
       Issue.record("the thumbnail was not loaded")
       return
@@ -28,7 +36,10 @@ import UIKit
   }
 
   @Test func aPhotoTheStoreNoLongerHoldsIsNeverRequested() async {
-    let (loader, reader, pictures) = loader(holding: [samplePhoto("a"), samplePhoto("b")])
+    let rig = rig(holding: [samplePhoto("a"), samplePhoto("b")])
+    let loader = rig.loader
+    let reader = rig.reader
+    let pictures = rig.pictures
     reader.remove("b")
     guard case .gone = await loader.image("b", kind: .preview) else {
       Issue.record("a withdrawn photo was not reported gone")
@@ -42,7 +53,10 @@ import UIKit
   }
 
   @Test func aPhotoWithdrawnAfterItWasShownIsForgottenInMemory() async {
-    let (loader, reader, pictures) = loader(holding: [samplePhoto("a")])
+    let rig = rig(holding: [samplePhoto("a")])
+    let loader = rig.loader
+    let reader = rig.reader
+    let pictures = rig.pictures
     _ = await loader.image("a", kind: .thumbnail)
     reader.remove("a")
     await loader.forget(["a"], everything: false)
@@ -56,7 +70,9 @@ import UIKit
 
   @Test func aTileThatLeftThePrefetchWindowBeforeItsTurnIsNotFetched() async {
     let ids = (0..<20).map { "p\($0)" }
-    let (loader, _, pictures) = loader(holding: ids.map { samplePhoto($0) })
+    let rig = rig(holding: ids.map { samplePhoto($0) })
+    let loader = rig.loader
+    let pictures = rig.pictures
     pictures.hold()
     await loader.prefetch(ids)
     // Six fetches run at once; the rest wait their turn.

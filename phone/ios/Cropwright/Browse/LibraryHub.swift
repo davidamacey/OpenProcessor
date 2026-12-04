@@ -1,5 +1,5 @@
-import Observation
 import OPPhoneCore
+import Observation
 import SwiftUI
 
 /// What the browse screens read from the phone's copy of the library: the core's `Browse`, or a stand-in
@@ -28,7 +28,7 @@ extension Cache: PictureSource {}
 @MainActor
 enum BrowseWords {
   static func sentence(for error: Error) -> String {
-    if let failure = error as? PhoneError, case .offline = failure {
+    if let failure = error as? PhoneError, case .Offline = failure {
       return String(localized: "You are offline. Photos you opened before are still here.")
     }
     return AppModel.sentence(for: error)

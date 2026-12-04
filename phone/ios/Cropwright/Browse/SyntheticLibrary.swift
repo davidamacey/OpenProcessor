@@ -21,7 +21,7 @@ struct SyntheticLibrary: LibraryReading {
   private func make(_ index: Int) -> Photo {
     Photo(
       imageId: String(format: "synthetic-%06d", index), aspect: 1, thumbhash: nil,
-      takenLocal: monthText(ofBlock: index / Self.perMonth) + "-15T12:00:00", takenUtc: nil, favourite: false,
+      takenLocal: month(ofBlock: index / Self.perMonth) + "-15T12:00:00", takenUtc: nil, favourite: false,
       inTimeline: true, media: .photo, durationS: nil, stackId: nil, stackPick: nil, badges: [],
       alt: "Photo \(index + 1)", updated: "", hdrKind: nil)
   }
@@ -30,7 +30,7 @@ struct SyntheticLibrary: LibraryReading {
     let blocks = (photoCount + Self.perMonth - 1) / Self.perMonth
     return (0..<blocks).map { block in
       let count = min(Self.perMonth, photoCount - block * Self.perMonth)
-      return MonthCount(month: monthText(ofBlock: block), count: UInt64(count))
+      return MonthCount(month: month(ofBlock: block), count: UInt64(count))
     }
   }
 

@@ -1,6 +1,6 @@
 import AVKit
-import Observation
 import OPPhoneCore
+import Observation
 import SwiftUI
 
 /// Hears the core's download progress on whatever thread it runs on.
@@ -100,9 +100,9 @@ final class PageModel {
       let file = try await viewer.hub.browse.original(imageId: imageId, part: part, listener: relay, cancel: token)
       transfer = .idle
       return file
-    } catch PhoneError.gone {
+    } catch PhoneError.Gone {
       viewer.remove(imageId)
-    } catch PhoneError.cancelled {
+    } catch PhoneError.Cancelled {
       transfer = .idle
     } catch {
       transfer = .failed(BrowseWords.sentence(for: error))

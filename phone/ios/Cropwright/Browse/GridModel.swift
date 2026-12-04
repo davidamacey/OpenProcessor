@@ -1,6 +1,6 @@
 import Foundation
-import Observation
 import OPPhoneCore
+import Observation
 
 /// One block of tiles under one heading: a month of the timeline, or the whole of a favourites or album list.
 struct SectionInfo: Sendable, Equatable {
