@@ -25,7 +25,7 @@ from _signed_in import OWNER, as_owner
 from fastapi import FastAPI, Request
 
 from src.core.auth import authenticate
-from src.db.session import system_actor
+from src.db.session import bind_user_actor, system_actor
 from src.domain.account_records import SessionRecord
 from src.services.accounts import locked_access
 
@@ -35,6 +35,9 @@ PHONE_KEY_ID = uuid.UUID('5d1e7a42-9c3b-4f60-8e12-a47b0c9d3e58')
 """The ``api_keys.id`` the world's devices were registered with."""
 PHONE = 'phone'
 UNLOCKED = 'unlocked'
+PERSON = 'person:'
+"""The prefix of an actor that is a person of the database (``person:<user_key>``): a route that appends an
+audit row reads it back, which only a bound person (never the system) may do."""
 
 
 def _open_session() -> SessionRecord:
@@ -63,14 +66,18 @@ async def as_actor(request: Request) -> AsyncIterator[None]:
     """Replaces the owner sign-in of the route tests for the sweep: the actor the request's header names, else
     the owner."""
     actor = request.headers.get(ACTOR_HEADER)
-    principal = (
-        dataclasses.replace(OWNER, session_key=None, api_key_id=PHONE_KEY_ID, auth_method='key')
-        if actor == PHONE
-        else OWNER
-    )
+    person = int(actor[len(PERSON) :]) if actor is not None and actor.startswith(PERSON) else None
+    if actor == PHONE:
+        principal = dataclasses.replace(
+            OWNER, session_key=None, api_key_id=PHONE_KEY_ID, auth_method='key'
+        )
+    elif person is not None:
+        principal = dataclasses.replace(OWNER, user_key=person, is_owner=False, role='user')
+    else:
+        principal = OWNER
     request.state.principal = principal
     request.state.session_record = None
-    with system_actor('test: the library sweep'):
+    with bind_user_actor(person) if person is not None else system_actor('test: the library sweep'):
         if actor == UNLOCKED:
             with locked_access.bound(_open_session()):
                 yield

@@ -26,6 +26,7 @@ from integration.ingest_fakes import jpeg_bytes
 from curation.cross_project_leak._library_memory_rows import seed_memory_and_event
 from curation.cross_project_leak._library_print_rows import seed_print_world
 from curation.cross_project_leak._library_running_rows import seed_running_world
+from curation.cross_project_leak._library_share_rows import seed_share_rows, sharing_witness
 from curation.cross_project_leak._library_stack_rows import seed_library_stack
 from curation.cross_project_leak._library_today_rows import (
     seed_calendar_album,
@@ -75,6 +76,10 @@ class LibraryWorld:
     failed_job_id: str = ''
     locked_image_id: str = ''
     move_in_image_id: str = ''
+    partner_id: str = ''
+    link_id: str = ''
+    new_partner_user_id: str = ''
+    owner_user_key: int = 0
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role), and the
@@ -117,6 +122,10 @@ class LibraryWorld:
             'finding_id': self.finding_id,
             'locked_image_id': self.locked_image_id,
             'move_in_image_id': self.move_in_image_id,
+            'partner_id': self.partner_id,
+            'link_id': self.link_id,
+            'new_partner_user_id': self.new_partner_user_id,
+            'share_id': str(uuid.UUID(int=0x5EED)),
         }
 
 
@@ -224,6 +233,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         calendar_album_id = seed_calendar_album(conn, project)
         running = seed_running_world(conn, project, LIBRARY_SLUG, keys, image_ids)
         group_id, stack_revision, settings_revision = seed_library_stack(conn, project, keys)
+        shared = seed_share_rows(conn, project)
     return {
         'image_ids': tuple(image_ids),
         'album_id': str(album_id),
@@ -238,6 +248,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         'calendar_album_id': calendar_album_id,
         **running,
         **created,
+        **shared,
     }
 
 
@@ -257,7 +268,7 @@ def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
     """The library's witness of a write: its photos and the sum of their revisions, its entities and
     memberships, its smart albums and the sum of their revisions, its operations, claims, timelines, music tracks
     and renders, the hand decisions on calendar albums (each kind of decision on its own, since a pin turns into an add), the albums kept as add-only, the memories opened and the
-    views of its photos, its print documents, their revisions, those waiting for a layout and their outputs."""
+    views of its photos, its print documents, their revisions, those waiting for a layout their outputs, and the partner shares and links (``sharing_witness``)."""
     with psycopg.connect(conninfo, autocommit=True) as conn:
         row = conn.execute(
             'SELECT (SELECT count(*) FROM photo_state WHERE project_id = %(p)s), '
@@ -284,8 +295,8 @@ def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
             '(SELECT count(*) FROM print_outputs WHERE project_id = %(p)s)',
             {'p': project},
         ).fetchone()
-    assert row is not None
-    return tuple(int(v) for v in row)
+        assert row is not None
+        return (*(int(v) for v in row), *sharing_witness(conn, project))
 
 
 __all__ = ['LIBRARY_SLUG', 'LibraryWorld', 'library_rows', 'seed_library_world']
