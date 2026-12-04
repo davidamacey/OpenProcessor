@@ -1,12 +1,12 @@
 """The colour family: photos with any of the colours named among the (up to three) the engine found.
 
-The photos whose stored colour indexes (:data:`src.domain.colours.PALETTE` order) overlap the wanted ones, asked
-through ``op_photos_with_colours``, the definer function that reads the GIN index
-``ix_photo_signals_colours (project_id, colours)`` for the bound project (``&&`` is not leakproof, so under
-row-level security the index cannot serve it directly: ``schema_0024/definer_reads.py``;
-[PostgreSQL 18, GIN built-in operator classes](https://www.postgresql.org/docs/18/gin.html#GIN-BUILTIN-OPCLASSES):
-``array_ops`` answers ``&&``). TRUE or FALSE, never NULL: a photo with no colours (``colours IS NULL``, photos
-ingested before colours were read) overlaps nothing. No rule field: the filter is a way to show a list.
+The photos that have a ``photo_colours`` row of one of the wanted colours (:data:`src.domain.colours.PALETTE`
+indexes), read through ``ix_photo_colours_strength (project_id, colour, ...)`` for the bound project: the test is
+``colour = ANY(:wanted)`` on ``smallint``, an equality that is ``LEAKPROOF``, so the planner may use the index
+below the row-level security policy ([PostgreSQL 18, Row Security
+Policies](https://www.postgresql.org/docs/18/ddl-rowsecurity.html)). TRUE or FALSE, never NULL: a photo with no
+colour rows (none prominent, or ingested before colours were read) is in no colour. No rule field: the filter is
+a way to show a list; the list of one colour by strength is :mod:`src.services.library.colours`.
 """
 
 from __future__ import annotations
@@ -44,7 +44,11 @@ def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) ->
         msg = 'colour: a colour filter needs the bound project'
         raise ValueError(msg)
     wanted = b.bind(_indexes(value), cast='smallint[]')
-    return f's.photo_key IN (SELECT public.op_photos_with_colours({wanted}))'  # nosec B608  constant fragments; values are bound
+    project = b.bind(scope.project_id, cast='uuid')
+    return (
+        's.photo_key IN (SELECT pc.photo_key FROM photo_colours pc '  # nosec B608  constant fragments; values are bound
+        f'WHERE pc.project_id = {project} AND pc.colour = ANY({wanted}))'
+    )
 
 
 def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:

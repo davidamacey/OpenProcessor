@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import _accounts_plan as accounts
 import _backup_plan as backup
+import _colour_plan as colour
 import _library9_plan as library9
 import _library_advanced_plan as advanced
 import _library_plan as library
@@ -388,6 +389,8 @@ FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COL
 
 # revision 0045: the version of the file a photo's content came from
 ADDED_COLUMNS_0045 = photo_source_version.ADDED_COLUMNS
+# revision 0047: the flag that a photo's colours were counted (the colours are rows of their own table)
+ADDED_COLUMNS_0047 = colour.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -400,10 +403,12 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *motion.ADDED_COLUMNS.get(table, ()),
         *place_parents.ADDED_COLUMNS.get(table, ()),  # 0043
         *ADDED_COLUMNS_0045.get(table, ()),  # 0045
+        *ADDED_COLUMNS_0047.get(table, ()),  # 0047
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
         *motion.DROPPED_COLUMNS.get(table, ()),
+        *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
     )
     return tuple(c for c in added if c not in dropped)
 
@@ -413,6 +418,7 @@ COLUMNS_NOW = {
     **video14.COLUMNS,
     **motion.COLUMNS,
     **phone.COLUMNS,  # 0039
+    **colour.COLUMNS,  # 0047
 }
 TABLES_NOW = (
     TABLES
@@ -429,6 +435,7 @@ TABLES_NOW = (
     | motion.TABLES
     | backup.TABLES
     | phone.TABLES
+    | colour.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

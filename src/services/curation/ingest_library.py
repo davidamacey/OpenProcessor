@@ -25,6 +25,7 @@ from src.db.repos.analysers import (
 )
 from src.db.repos.faces import face_keys_by_id, lock_faces
 from src.db.repos.gallery_state import store_face_states
+from src.db.repos.photo_colours import replace_colours
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.text_search import put_photo_text
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
 
     from src.clients import frame_engine
     from src.db.repos.embedding_spaces import SpaceRow
+    from src.domain.colours import ColourHit
 
 #: The engine branches a library photo tolerates failing: the photo is still stored, the face
 #: ledger row says ``failed``, no text rows are written and the ``photo_signals`` row holds NULL values.
@@ -80,7 +82,7 @@ class LibraryAnswer:
     is then the lines, or ``None`` because no text branch was asked for)."""
     signals_failed: bool = False
     """The ``signals`` branch was asked for and failed: the photo still gets a ``photo_signals`` row, with
-    every value NULL, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
+    every value NULL and ``colours_read`` false, so the photos without colours (``ix_photo_signals_no_colours``) count it."""
 
 
 def is_library() -> bool:
@@ -179,6 +181,8 @@ class LibraryRows:
     """Photo key to its whole-photo lines; absent when the text branch did not run."""
     signals: list[dict[str, Any]]
     """One ``photo_signals`` row per photo whose answer carries the signals, or whose signals branch failed (NULLs)."""
+    colours: dict[int, tuple[ColourHit, ...]]
+    """Photo key to the colours it keeps, for every photo that has a signals row; empty when none counted."""
     ledger: list[LedgerEntry]
 
 
@@ -270,6 +274,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
     text: dict[int, list[dict[str, Any]]] = {}
     ledger: list[LedgerEntry] = []
     signals: list[dict[str, Any]] = []
+    colours: dict[int, tuple[ColourHit, ...]] = {}
     for photo in photos:
         rows, vecs = _face_rows(photo, analysers.face)
         faces += rows
@@ -286,11 +291,10 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
                     'analyser_id': analysers.signals,
                     'sharpness': None if values is None else values.sharpness,
                     'exposure': None if values is None else values.exposure,
-                    'colours': None
-                    if values is None or values.colours is None
-                    else [hit.index for hit in values.colours],
+                    'colours_read': values is not None and values.colours is not None,
                 }
             )
+            colours[photo.photo_key] = () if values is None else values.colours or ()
         status = photo.answer.faces_status
         reason = photo.answer.faces_reason if status == 'failed' else None
         if status == 'skipped':
@@ -298,7 +302,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
         ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
         ledger.append(_text_entry(photo, analysers.text))
-    return LibraryRows(faces, vectors, text, signals, ledger)
+    return LibraryRows(faces, vectors, text, signals, colours, ledger)
 
 
 async def pending_face_work(
@@ -356,6 +360,7 @@ async def store_library(
         project,
         [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
     )
+    await replace_colours(session, project, rows.colours)
     keys = await face_keys_by_id(session, project, [face_id.hex for face_id in rows.vectors])
     await insert_vectors(
         session,

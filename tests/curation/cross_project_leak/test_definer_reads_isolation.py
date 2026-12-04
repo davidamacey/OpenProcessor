@@ -29,6 +29,7 @@ from _research_seed import make_project
 from _storage_seed import analyser
 
 from src.db.migrations.schema_0024 import definer_reads
+from src.db.migrations.schema_0047 import changes as colour_changes
 
 
 if TYPE_CHECKING:
@@ -47,10 +48,6 @@ CASES: dict[str, tuple[str, str]] = {
     'op_photos_matching': (
         "SELECT * FROM public.op_photos_matching(to_tsquery('simple', 'shared'))",
         'SELECT photo_key FROM photo_search WHERE project_id = %s',
-    ),
-    'op_photos_with_colours': (
-        'SELECT * FROM public.op_photos_with_colours(ARRAY[2, 7]::smallint[])',
-        'SELECT photo_key FROM photo_signals WHERE project_id = %s',
     ),
     'op_state_photos_in_box': (
         f'SELECT * FROM public.op_state_photos_in_box({BOX})',
@@ -94,8 +91,8 @@ def _seed(conn: Any, project: uuid.UUID, det: int) -> None:
         (det, project),
     )
     conn.execute(
-        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness, colours) '
-        'SELECT photo_key, project_id, %s, 30, ARRAY[2, 3]::smallint[] FROM photos WHERE project_id = %s',
+        'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness) '
+        'SELECT photo_key, project_id, %s, 30 FROM photos WHERE project_id = %s',
         (det, project),
     )
     conn.execute(
@@ -136,8 +133,12 @@ def _keys(conn: Any, statement: str, params: Any = None) -> set[int]:
     return {r[0] for r in conn.execute(statement, params).fetchall()}
 
 
+#: what revision 0024 made and 0047 dropped again (the colour filter reads ``photo_colours`` by its own index)
+LIVE_SIGNATURES = [s for s in definer_reads.SIGNATURES if s not in colour_changes.DROPPED_FUNCTIONS]
+
+
 def test_every_definer_read_has_a_case() -> None:
-    assert set(CASES) == {s.split('(')[0] for s in definer_reads.SIGNATURES}
+    assert set(CASES) == {s.split('(')[0] for s in LIVE_SIGNATURES}
 
 
 @pytest.mark.parametrize('name', sorted(CASES))
@@ -179,7 +180,7 @@ def test_a_call_in_deployment_scope_is_refused(world: Any, name: str) -> None:
 
 def test_each_function_is_a_pinned_definer_the_public_cannot_call(world: Any) -> None:
     conn, *_ = world
-    for signature in definer_reads.SIGNATURES:
+    for signature in LIVE_SIGNATURES:
         row = conn.execute(
             'SELECT p.prosecdef, p.proconfig, coalesce(p.proacl::text[], ARRAY[]::text[]), '
             'has_function_privilege(%s, p.oid, $$EXECUTE$$) FROM pg_proc p '

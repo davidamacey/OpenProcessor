@@ -29,6 +29,7 @@ from src.db.models.boxes import TextLine
 from src.db.models.library_video import VideoFrame, VideoObjectTrack
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.faces import face_keys_by_id
+from src.db.repos.photo_colours import replace_colours
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.repos.vectors import VectorRow, delete_vectors, replace_vectors
@@ -392,14 +393,14 @@ async def finish_video(
                             'analyser_id': analysers['signals'],
                             'sharpness': poster.sharpness,
                             'exposure': poster.exposure,
-                            'colours': None
-                            if poster.colours is None
-                            else [hit.index for hit in poster.colours],
+                            'colours_read': poster.colours is not None,
                         }
                     ],
                 )
             )
         await upsert_results(session, project, writes)
+        if poster.sharpness is not None:
+            await replace_colours(session, project, {photo_key: poster.colours or ()})
         if frame_space is not None:
             await replace_vectors(
                 session, project, lock_key, frame_space, [VectorRow(photo_key, poster.vector)]

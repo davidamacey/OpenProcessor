@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0046_phone_marks_photo_content'
+HEAD = '0047_colour_strengths'
 
 
 def test_there_is_exactly_one_head() -> None:

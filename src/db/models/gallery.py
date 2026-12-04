@@ -22,7 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB
+from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
@@ -359,14 +359,12 @@ class PhotoSignal(Base):
             'sharpness',
             postgresql_where=text('sharpness IS NOT NULL'),
         ),
-        # C1 (chapter 9, lane L-COL): the photos of a colour, ``colours && :wanted`` under the project
-        Index('ix_photo_signals_colours', 'project_id', 'colours', postgresql_using='gin'),
         # C2 (audit F1): the rare set of photos whose colours are not read yet, what ``GET colours`` counts
         Index(
             'ix_photo_signals_no_colours',
             'project_id',
             'photo_key',
-            postgresql_where=text('colours IS NULL'),
+            postgresql_where=text('NOT colours_read'),
         ),
     )
 
@@ -375,8 +373,37 @@ class PhotoSignal(Base):
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
     sharpness: Mapped[float | None] = mapped_column(REAL)
     exposure: Mapped[float | None] = mapped_column(REAL)
-    colours: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger()))
-    """Indexes into the served colour table, at most three per photo; ``NULL``: not counted."""
+    colours_read: Mapped[bool] = mapped_column(server_default=text('false'))
+    """The signals branch counted colours under the current rule; the colours are the photo's ``photo_colours``
+    rows (none when no colour is prominent). ``false`` for a failed branch and for a photo ingested before."""
+
+
+class PhotoColour(Base):
+    """A colour a photo clearly shows and how strongly (``pick_colours``): up to three rows per photo, the
+    strongest colours only. The primary key leads with the photo, so deleting a photo finds its rows;
+    ``ix_photo_colours_strength`` serves both the filter and the list of one colour, strongest first."""
+
+    __tablename__ = 'photo_colours'
+    __table_args__ = (
+        check('colour', 'colour BETWEEN 0 AND 10'),
+        check('strength', 'strength > 0 AND strength <= 1'),
+        fk_index('photo_colours', 'project_id'),
+        # the photos of a colour, and the list of one colour ranked by strength
+        Index(
+            'ix_photo_colours_strength',
+            'project_id',
+            'colour',
+            text('strength DESC'),
+            text('photo_key DESC'),
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = project_column()
+    photo_key: Mapped[int] = _photo_key()
+    colour: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    """The :data:`src.domain.colours.PALETTE` index."""
+    strength: Mapped[float] = mapped_column(REAL)
+    """``0 < strength <= 1``: half the colour's share of the picture, half its share of the centre box."""
 
 
 class PhotoPlace(Base):

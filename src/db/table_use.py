@@ -240,6 +240,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the timeline and map reads (phase 5)',
         'storage steps 2-4',
     ),
+    'photo_colours': (
+        'ingest and the video poster, in the photo transaction: the colours a photo clearly shows',
+        'the colour filter and the ranked list of one colour',
+        'chapter 9',
+    ),
     'photo_derivatives': (
         'none before phase 5 (the derivative branch)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',

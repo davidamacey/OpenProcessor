@@ -80,6 +80,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_files',
         'photo_derivatives',
         'photo_signals',
+        'photo_colours',
         'photo_places',
         'photo_search',
         'photo_counts',
