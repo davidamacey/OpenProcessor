@@ -46,7 +46,9 @@ The text path is the frame engine's `ocr` branch, which calls two Triton models:
 | `paddleocr_det_trt_uint8` | DB++ (Differentiable Binarization) | Detect text regions in images |
 | `paddleocr_rec_trt_uint8` | SVTR-LCNet | Recognize text within cropped regions |
 
-Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_small.onnx`, `ppocrv6_rec_small.onnx`): the exporters add the uint8 input and the normalisation to the graph, and for the recogniser the arg-max over the characters. There are no float-input builds; Profile validation refuses an OCR model whose `x` input is not `TYPE_UINT8` (`ocr_model_unusable`), and `/ready` names such a model when the deployment requires it.
+Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_medium.onnx`, `ppocrv6_rec_medium.onnx`): the exporters add the uint8 input and the normalisation to the graph, and for the recogniser the arg-max over the characters. There are no float-input builds; Profile validation refuses an OCR model whose `x` input is not `TYPE_UINT8` (`ocr_model_unusable`), and `/ready` names such a model when the deployment requires it.
+
+The medium tier is the one shipped. On 400 public photos with word boxes it found 0.044 more of the lines a person would copy than the small tier (95% confidence interval +0.032 to +0.057), at 1.31 times the time per photo and 1.18 GB more GPU memory in the research run (Paddle, FP32). Method and every arm tried: [copy_text_ocr_v2_results.md](research/copy_text_ocr_v2_results.md). Both tiers read the same 18,708-character dictionary, and the recognition export checks that against the model repo's `inference.yml` before it builds.
 
 ### Data Flow
 
@@ -66,7 +68,7 @@ Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_small.onnx`, `ppocrv6_
 
 | Property | Value |
 |----------|-------|
-| **Model** | PP-OCRv6 Small Detection |
+| **Model** | PP-OCRv6 Medium Detection |
 | **Architecture** | DB++ (Differentiable Binarization) |
 | **Input Shape** | `[B, 3, H, W]` where H,W are multiples of 32, max 960 |
 | **Input Format** | FP32, BGR, normalized `(x/255 - mean) / std` with the ImageNet mean/std; the uint8 detector builds this in its graph from the uint8 pixels it receives |
@@ -78,7 +80,7 @@ Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_small.onnx`, `ppocrv6_
 
 | Property | Value |
 |----------|-------|
-| **Model** | PP-OCRv6 Small Recognition (Multilingual) |
+| **Model** | PP-OCRv6 Medium Recognition (Multilingual) |
 | **Architecture** | SVTR-LCNet |
 | **Input Shape** | `[B, 3, 48, W]` where W is 48-2048 (dynamic) |
 | **Input Format** | FP32, BGR, normalized (x/127.5 - 1) |
@@ -490,3 +492,4 @@ src/
 | 2.0 | 2026-01-26 | Consolidated documentation |
 | 3.0 | 2026-01-27 | Switched to multilingual model (18385 classes), removed PaddleX dependency |
 | 4.0 | 2026-11-10 | Switched to PP-OCRv6 small (18710 classes), ImageNet detector normalisation, added `rec_char_min` |
+| 5.0 | 2026-12-04 | Switched to PP-OCRv6 medium detection and recognition (same dictionary): 0.044 more lines found on 400 public photos |

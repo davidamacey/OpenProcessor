@@ -1,4 +1,4 @@
-# PP-OCRv6 Multilingual Text Recognition Model (TensorRT), the frame engine's build
+# PP-OCRv6 medium Text Recognition Model (TensorRT), the frame engine's build
 #
 # Input:
 #   - x: [B, 3, 48, W] uint8 BGR text crops, (v / 127.5) - 1 in the graph

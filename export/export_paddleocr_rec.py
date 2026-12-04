@@ -27,11 +27,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import yaml
+from download_paddleocr import OUTPUT_DIR as DOWNLOAD_DIR, REC_CONFIG_FILENAME
 from trt_build_settings import workspace_bytes
 
 
 # Model configuration
-MODEL_NAME = 'PP-OCRv6_small_rec'
+MODEL_NAME = 'PP-OCRv6_medium_rec'
 INPUT_NAME = 'x'
 
 # Fixed height, dynamic width
@@ -53,10 +55,12 @@ _PROJECT_DIR = _SCRIPT_DIR.parent
 MODELS_DIR = _PROJECT_DIR / 'models'
 
 ONNX_PATH = (
-    Path('/app/pytorch_models/paddleocr/ppocrv6_rec_small.onnx')
+    Path('/app/pytorch_models/paddleocr/ppocrv6_rec_medium.onnx')
     if Path('/app').exists()
-    else _PROJECT_DIR / 'pytorch_models/paddleocr/ppocrv6_rec_small.onnx'
+    else _PROJECT_DIR / 'pytorch_models/paddleocr/ppocrv6_rec_medium.onnx'
 )
+DICT_PATH = MODELS_DIR / 'paddleocr_rec_trt_uint8' / 'ppocrv6_dict.txt'
+CONFIG_PATH = DOWNLOAD_DIR / REC_CONFIG_FILENAME
 # The frame engine's build: uint8 BGR crops ``x`` with ``(v / 127.5) - 1`` in the
 # graph (PP-OCRv6 rec RecResizeImg, ``(x / 255 - 0.5) / 0.5``), and the arg-max of the character
 # probabilities in the graph: the call returns ``indices`` and ``scores`` ``[B, T]`` and no
@@ -74,6 +78,26 @@ UINT8_STD = (0.5, 0.5, 0.5)
 def check_onnx_exists() -> bool:
     """Check if the multilingual ONNX model has been downloaded."""
     return ONNX_PATH.exists() and ONNX_PATH.stat().st_size > 0
+
+
+def dictionary_problem(config_path: Path, dict_path: Path) -> str | None:
+    """Why the recogniser's ``character_dict`` is not the committed dictionary, or ``None`` when it is.
+
+    The engine and the branch's CTC decode read ``ppocrv6_dict.txt`` by index, so a model repo whose
+    characters differ would decode every line wrong without any error.
+    """
+    if not config_path.is_file():
+        return f'{config_path} is missing; run export/download_paddleocr.py'
+    document = yaml.safe_load(config_path.read_text(encoding='utf-8'))
+    shipped = [str(c) for c in document['PostProcess']['character_dict']]
+    lines = dict_path.read_text(encoding='utf-8').split('\n')
+    committed = lines[:-1] if lines[-1] == '' else lines
+    if shipped == committed:
+        return None
+    return (
+        f'the model repo lists {len(shipped)} characters and {dict_path.name} {len(committed)}, '
+        'or their order differs'
+    )
 
 
 def verify_onnx_model(onnx_path: Path) -> dict | None:
@@ -320,7 +344,7 @@ def create_triton_config(plan_path: Path) -> None:
 
     config_path = plan_path.parent.parent / 'config.pbtxt'
 
-    config_content = f"""# PP-OCRv6 Multilingual Text Recognition Model (TensorRT), the frame engine's build
+    config_content = f"""# PP-OCRv6 medium Text Recognition Model (TensorRT), the frame engine's build
 #
 # Input:
 #   - x: [B, 3, 48, W] uint8 BGR text crops, (v / 127.5) - 1 in the graph
@@ -405,6 +429,11 @@ def main() -> int:
     if not check_onnx_exists():
         print(f'\nERROR: ONNX model not found: {ONNX_PATH}')
         print('\nDownload with: python export/download_paddleocr.py')
+        return 1
+
+    problem = dictionary_problem(CONFIG_PATH, DICT_PATH)
+    if problem:
+        print(f'\nERROR: refusing to build: {problem}')
         return 1
 
     onnx_path = ONNX_PATH

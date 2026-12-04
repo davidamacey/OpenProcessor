@@ -94,13 +94,13 @@ models exported to ONNX/TensorRT.
 ### Repository Information
 - **Repository:** https://github.com/PaddlePaddle/PaddleOCR
 - **License:** Apache License 2.0
-- **Model:** PP-OCRv6 small detection + recognition (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`)
+- **Model:** PP-OCRv6 medium detection + recognition (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`)
 - **Model source used by this project:** the official ONNX exports published by
   the PaddlePaddle organisation on Hugging Face (Apache-2.0),
-  `PaddlePaddle/PP-OCRv6_small_det_onnx` and `PaddlePaddle/PP-OCRv6_small_rec_onnx`,
+  `PaddlePaddle/PP-OCRv6_medium_det_onnx` and `PaddlePaddle/PP-OCRv6_medium_rec_onnx`,
   downloaded via `export/download_paddleocr.py`. The recognition dictionary
   (`models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt`, 18708 characters) is the
-  `character_dict` of that repo's `inference.yml`.
+  `character_dict` of that repo's `inference.yml`; the recognition export refuses to build when the two differ.
 
 ### Usage in This Project
 - `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
