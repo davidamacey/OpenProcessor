@@ -87,7 +87,7 @@
     {#if faces}<span data-testid="review-faces">{faces}</span>{/if}
     {#if faces && counts?.review_person_id}
       <a
-        class="btn btn-sm touch:min-h-11"
+        class="btn btn-primary btn-sm touch:min-h-11"
         href={resolve(
           libraryHref(
             `/library/people/${encodeURIComponent(counts.review_person_id)}/review`,

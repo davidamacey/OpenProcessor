@@ -105,9 +105,9 @@
           Remove all rules
         </Button>
       {/if}
-      {#if status === 'ready'}
+      {#if status === 'ready' && rules.length > 0}
         <Button
-          variant={rules.length === 0 ? 'secondary' : 'primary'}
+          variant="primary"
           icon="plus"
           data-testid="exclusions-new"
           onclick={() => (editing = emptyDraft())}

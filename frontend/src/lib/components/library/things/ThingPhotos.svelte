@@ -6,6 +6,7 @@
    */
   import { resolve } from '$app/paths';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import ShowMore from '$components/library/ShowMore.svelte';
@@ -87,6 +88,7 @@
           onclick={backClick}
           data-testid="all-things"
         >
+          <Icon name="arrow-left" size={16} />
           All things
         </a>
       {/snippet}

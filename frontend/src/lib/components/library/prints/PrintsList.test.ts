@@ -114,6 +114,7 @@ describe('PrintsList', () => {
     expect(empty.textContent).toContain('Pages of photos');
     expect(empty.textContent).toContain('Printed calendar');
     expect(all('print-start-first')).toHaveLength(1);
+    expect(all('print-new')).toHaveLength(0);
   });
 
   it('shows the failure with a retry that reads again', async () => {
