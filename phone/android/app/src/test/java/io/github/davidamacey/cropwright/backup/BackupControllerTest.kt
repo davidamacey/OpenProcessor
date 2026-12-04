@@ -27,6 +27,7 @@ import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -102,8 +103,12 @@ class PlannerCore {
       }
     coEvery { core.tusUpload(any(), any(), any(), any(), any()) } answers
       {
-        uploadFails?.let { throw it }
         val ref = firstArg<String>()
+        // A refused upload is recorded by the core itself, which backs the resource off: it is no longer due.
+        uploadFails?.let {
+          due.removeAll { plan -> plan.localRef == ref }
+          throw it
+        }
         sent[ref] = File(thirdArg<String>()).readBytes()
         due.removeAll { it.localRef == ref }
         UploadResult("id-$ref", "ingested")
@@ -128,6 +133,7 @@ class PlannerCore {
   }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BackupControllerTest {
   @get:Rule val tmp = TemporaryFolder()
 

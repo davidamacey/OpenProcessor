@@ -35,8 +35,9 @@ class BackupFoldersTest {
   @Test
   fun noChoiceMeansEveryFolder() =
     runBlocking {
-      assertEquals(FolderScope(), open().current())
-      assertEquals("", open().current().fingerprint())
+      val folders = open()
+      assertEquals(FolderScope(), folders.current())
+      assertEquals("", folders.current().fingerprint())
     }
 
   @Test

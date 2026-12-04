@@ -14,13 +14,13 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,10 +31,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BackupModelTest {
   @get:Rule val tmp = TemporaryFolder()
 
-  private val storeScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  private var storeScope: CoroutineScope? = null
   private val core: BackupInterface = mockk(relaxed = true)
   private val library = FakeLibrary()
   private val running = MutableStateFlow(false)
@@ -42,7 +43,9 @@ class BackupModelTest {
   private var accepted = true
 
   @After
-  fun tearDown() = storeScope.cancel()
+  fun tearDown() {
+    storeScope?.cancel()
+  }
 
   private fun failure(
     code: String,
@@ -58,12 +61,16 @@ class BackupModelTest {
     every { core.status() } returns BackupStatus(backedUp, waiting, failed)
   }
 
+  // The preferences file is read and written on the test's scheduler too, so the test can drive all of the work.
   private fun model(scope: TestScope) =
     BackupModel(
       core = core,
       folders =
         BackupFolders(
-          PreferenceDataStoreFactory.create(scope = storeScope) { File(tmp.root, "backup.preferences_pb") },
+          PreferenceDataStoreFactory.create(
+            scope =
+              CoroutineScope(StandardTestDispatcher(scope.testScheduler) + SupervisorJob()).also { storeScope = it },
+          ) { File(tmp.root, "backup.preferences_pb") },
         ),
       library = library,
       runLog = RunLog(File(tmp.root, "run_log.json")),
@@ -82,7 +89,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
 
       val state = model.state.value
       assertEquals(1284L, state.backedUp)
@@ -106,7 +113,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
 
       assertEquals(
         listOf<UiText>(
@@ -126,7 +133,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
 
       assertEquals(UiText.Served("the store is locked"), model.state.value.issue)
     }
@@ -138,12 +145,12 @@ class BackupModelTest {
       every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
       val model = model(this)
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
       assertEquals(MediaAccess.Full, model.state.value.access.media)
 
       access = BackupAccess(MediaAccess.Partial, originals = true)
       model.refresh()
-      advanceUntilIdle()
+      runCurrent()
 
       assertEquals(MediaAccess.Partial, model.state.value.access.media)
     }
@@ -155,12 +162,12 @@ class BackupModelTest {
       every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
       val model = model(this)
       running.value = true
-      advanceUntilIdle()
+      runCurrent()
       assertTrue(model.state.value.running)
 
       status(waiting = 0UL)
       running.value = false
-      advanceUntilIdle()
+      runCurrent()
 
       assertFalse(model.state.value.running)
       assertEquals(0L, model.state.value.waiting)
@@ -197,7 +204,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.chooseFolders(setOf("DCIM/Camera/"))
-      advanceUntilIdle()
+      runCurrent()
 
       assertEquals(FolderScope(setOf("DCIM/Camera/")), model.state.value.scope)
     }
@@ -209,7 +216,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.backUpNow()
-      advanceUntilIdle()
+      runCurrent()
 
       assertEquals(UiText.Res(R.string.backup_not_started), model.state.value.issue)
     }
@@ -220,7 +227,7 @@ class BackupModelTest {
       val model = model(this)
 
       model.backUpNow()
-      advanceUntilIdle()
+      runCurrent()
 
       assertNull(model.state.value.issue)
     }
