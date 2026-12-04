@@ -2,14 +2,21 @@
 it does not.
 
 The measure is the WCAG 2.x contrast ratio of two relative luminances, ``(L1 + 0.05) / (L2 + 0.05)``, and the
-bar is the 4.5 to 1 of its normal-size text level (https://www.w3.org/TR/WCAG22/#contrast-minimum). A page has
-no transparency (no alpha anywhere), so the treatment is a text colour, else an opaque backing under the text.
+bar is the 4.5 to 1 of its normal-size text level (https://www.w3.org/TR/WCAG22/#contrast-minimum). A photo
+under a caption is not one tone: the ratio is taken against every cell of the ground and the caption must read
+on all but the worst :data:`WORST_SHARE` of them, so a busy ground (glass, foliage, a pattern) that a mean would
+smooth into a safe grey is seen. A page has no transparency (no alpha anywhere), so the treatment is a text
+colour, else an opaque backing under the text.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 MIN_CONTRAST: Final = 4.5
@@ -17,6 +24,8 @@ LIGHT: Final = '#ffffff'
 DARK: Final = '#111111'
 _RED, _GREEN, _BLUE = 0.2126, 0.7152, 0.0722
 _FLARE: Final = 0.05
+WORST_SHARE: Final = 0.1
+"""The share of the ground's cells a caption may fail to read on."""
 
 
 @dataclass(frozen=True)
@@ -49,13 +58,20 @@ def contrast(a: float, b: float) -> float:
     return (lighter + _FLARE) / (darker + _FLARE)
 
 
-def treat_caption(colour: str, backdrop: float) -> Treatment:
-    """How to set a caption of ``colour`` over a backdrop of relative luminance ``backdrop``: as it is when it
-    reads; else in the light or the dark colour that reads best; else, when the backdrop is a mid tone that
-    neither reads on, in the better one of the two on an opaque backing of the other."""
-    if contrast(luminance_of(colour), backdrop) >= MIN_CONTRAST:
+def worst_contrast(text: float, cells: Sequence[float]) -> float:
+    """The contrast of a text of relative luminance ``text`` against the ground ``cells`` (each a relative
+    luminance), ignoring the :data:`WORST_SHARE` of them it reads worst on."""
+    ratios = sorted(contrast(text, c) for c in cells)
+    return ratios[int(WORST_SHARE * (len(ratios) - 1))]
+
+
+def treat_caption(colour: str, cells: Sequence[float]) -> Treatment:
+    """How to set a caption of ``colour`` over a ground whose cells have the relative luminances ``cells``:
+    as it is when it reads; else in the light or the dark colour that reads best; else, when the ground is
+    mixed so that neither reads on it, in the better one of the two on an opaque backing of the other."""
+    if worst_contrast(luminance_of(colour), cells) >= MIN_CONTRAST:
         return Treatment(colour, None)
-    best = max((LIGHT, DARK), key=lambda c: contrast(luminance_of(c), backdrop))
-    if contrast(luminance_of(best), backdrop) >= MIN_CONTRAST:
+    best = max((LIGHT, DARK), key=lambda c: worst_contrast(luminance_of(c), cells))
+    if worst_contrast(luminance_of(best), cells) >= MIN_CONTRAST:
         return Treatment(best, None)
     return Treatment(best, DARK if best == LIGHT else LIGHT)

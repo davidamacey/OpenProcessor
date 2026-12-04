@@ -68,6 +68,27 @@ def test_mmr_skips_a_near_copy_for_a_different_moment() -> None:
     assert [s.photo_key for s in mmr_pick(pool, 2, 0.0)] == [1, 2]
 
 
+def test_a_sharpness_weight_prefers_the_sharper_of_two_near_equal_photos() -> None:
+    grainy = shot(1, 0, 0.60, sharpness=0.2)
+    sharp = shot(2, 300, 0.58, sharpness=0.9)
+    assert [s.photo_key for s in mmr_pick([grainy, sharp], 1, 0.5)] == [1]
+    assert [s.photo_key for s in mmr_pick([grainy, sharp], 1, 0.5, sharpness_weight=0.5)] == [2]
+
+
+def test_a_sharpness_weight_does_not_beat_a_clearly_better_photo() -> None:
+    better = shot(1, 0, 0.9, sharpness=0.5)
+    sharper = shot(2, 300, 0.5, sharpness=0.9)
+    assert [s.photo_key for s in mmr_pick([better, sharper], 1, 0.5, sharpness_weight=0.5)] == [1]
+
+
+def test_select_hands_the_sharpness_weight_to_the_choice_inside_each_chapter() -> None:
+    pool = [shot(1, 0, 0.60, sharpness=0.2), shot(2, 300, 0.58, sharpness=0.9)]
+    plain = select(pool, total=1, diversity=0.5, max_chapters=3)
+    weighed_ = select(pool, total=1, diversity=0.5, max_chapters=3, sharpness_weight=0.5)
+    assert [p.shot.photo_key for p in plain.picks] == [1]
+    assert [p.shot.photo_key for p in weighed_.picks] == [2]
+
+
 def test_the_people_a_pool_holds_are_all_in_the_choice() -> None:
     pool = [shot(i, i * 60, 0.9 - i * 0.01, people=frozenset({1})) for i in range(10)]
     pool.append(shot(99, 700, 0.1, people=frozenset({2})))

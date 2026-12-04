@@ -576,6 +576,25 @@ def test_a_line_that_repeats_the_title_is_dropped_from_the_title_and_chapter_pag
     assert {t.role: t.text for t in chapter[0].texts} == {'chapter': 'June'}
 
 
+def test_a_chapter_named_like_the_book_has_no_divider_of_its_own() -> None:
+    photos = [
+        dataclasses.replace(p, chapter=pl.Chapter(0, 'April 27, 2021', None))
+        for p in _photos(40, seed=6)
+    ]
+    opts = pl.BookOptions(title='April 27, 2021', period='April 27, 2021')
+    book = pl.layout_book(photos, CAT.profile('office'), A4, opts)
+    assert [p.role for p in book.pages].count('chapter') == 0
+    assert [p.role for p in book.pages][:2] != ['title', 'chapter']
+    assert _body_keys(book) == [p.photo_key for p in photos]
+    other = pl.layout_book(
+        [dataclasses.replace(p, chapter=pl.Chapter(0, 'Day one', None)) for p in photos],
+        CAT.profile('office'),
+        A4,
+        opts,
+    )
+    assert [p.role for p in other.pages].count('chapter') == 1
+
+
 def test_the_ladder_side_and_level_of_every_slot_follow_its_pixels_and_inches() -> None:
     book = _book(70, 'lulu_interior', seed=31)
     levels = set()

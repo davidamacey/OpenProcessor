@@ -39,8 +39,9 @@ LANDSCAPE_BONUS: Final = 1.15
 
 @dataclass(frozen=True)
 class Shot:
-    """One eligible photo of a candidate. ``quality`` is its ``q`` (0 to 1); ``weight`` is 1, or 0.2 when
-    a show-less rule covers it; ``vector`` is a unit vector of the frame space, when it has one."""
+    """One eligible photo of a candidate. ``quality`` is its ``q`` (0 to 1) and ``sharpness`` the sharpness
+    part of it (the stored measure against the blur limit, 0 to 1, 0.5 when never measured); ``weight`` is 1,
+    or 0.2 when a show-less rule covers it; ``vector`` is a unit vector of the frame space, when it has one."""
 
     photo_key: int
     taken: dt.datetime
@@ -51,6 +52,7 @@ class Shot:
     landscape: bool = False
     faces: tuple[Rect, ...] = ()
     vector: np.ndarray | None = field(default=None, compare=False, hash=False)
+    sharpness: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -143,14 +145,22 @@ def _sim_to(chosen: Shot, pool: Sequence[Shot], matrix: np.ndarray | None) -> np
     return best
 
 
-def mmr_pick(pool: Sequence[Shot], k: int, diversity: float) -> list[Shot]:
+def mmr_pick(
+    pool: Sequence[Shot], k: int, diversity: float, sharpness_weight: float = 0.0
+) -> list[Shot]:
     """Greedy maximal marginal relevance (Carbonell and Goldstein, 1998): repeatedly the shot with the
-    highest ``q*weight - diversity * max similarity to the chosen``; favourites first of equal value."""
+    highest ``(q + sharpness_weight * sharpness) * weight - diversity * max similarity to the chosen``;
+    favourites first of equal value. A weight above zero lets the sharper of two near-equal photos win."""
     if k <= 0 or not pool:
         return []
     have = all(s.vector is not None for s in pool)
     matrix = np.stack([s.vector for s in pool if s.vector is not None]) if have else None
-    value = np.array([s.quality * s.weight + (0.01 if s.favourite else 0.0) for s in pool])
+    value = np.array(
+        [
+            (s.quality + sharpness_weight * s.sharpness) * s.weight + (0.01 if s.favourite else 0.0)
+            for s in pool
+        ]
+    )
     worst = np.zeros(len(pool))
     left = np.ones(len(pool), dtype=bool)
     chosen: list[Shot] = []
@@ -217,13 +227,17 @@ def select(
     diversity: float,
     max_chapters: int,
     important: frozenset[int] = frozenset(),
+    sharpness_weight: float = 0.0,
 ) -> Selection:
-    """Choose up to ``total`` shots of ``pool``: chapters, a quota each, MMR inside a chapter, every
-    important person with a shot in the pool at least once, then the cover; each pick carries its reasons."""
+    """Choose up to ``total`` shots of ``pool``: chapters, a quota each, MMR inside a chapter (leaning to
+    sharp photos by ``sharpness_weight``), every important person with a shot in the pool at least once,
+    then the cover; each pick carries its reasons."""
     chapters = chapters_of(pool, max_chapters)
     sizes = [len(c) for c in chapters]
     per = quotas(sizes, total)
-    chosen = [mmr_pick(c, q, diversity) for c, q in zip(chapters, per, strict=True)]
+    chosen = [
+        mmr_pick(c, q, diversity, sharpness_weight) for c, q in zip(chapters, per, strict=True)
+    ]
     flat = _cover_people([s for c in chosen for s in c], pool, important, total)
     where = {s.photo_key: i for i, c in enumerate(chapters) for s in c}
     by_chapter: defaultdict[int, list[Shot]] = defaultdict(list)
