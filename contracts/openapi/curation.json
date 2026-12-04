@@ -37772,10 +37772,26 @@
               }
             ],
             "title": "Next After"
+          },
+          "thumbnail_urls": {
+            "description": "The served thumbnail of each `crop_ids` entry, in order, with its `c` cache key; null for an item that is gone.",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Thumbnail Urls",
+            "type": "array"
           }
         },
         "required": [
-          "crop_ids"
+          "crop_ids",
+          "thumbnail_urls"
         ],
         "title": "LoopMembersPage",
         "type": "object"

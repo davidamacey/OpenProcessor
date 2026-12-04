@@ -262,7 +262,7 @@ async def member_page(
         session, lambda s: next((n for n in rows.nodes(s, run.id) if n.path == path), None)
     )
     return await views.member_page(
-        found, run.id, current_project().record.slug, path, after=after, limit=limit
+        session, found, run.id, current_project().record.slug, path, after=after, limit=limit
     )
 
 

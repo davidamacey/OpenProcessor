@@ -387,6 +387,10 @@ class LoopNodePage(BaseModel):
 
 class LoopMembersPage(BaseModel):
     crop_ids: list[str]
+    thumbnail_urls: list[str | None] = Field(
+        description='The served thumbnail of each `crop_ids` entry, in order, with its `c` cache '
+        'key; null for an item that is gone.'
+    )
     next_after: str | None = None
 
 
