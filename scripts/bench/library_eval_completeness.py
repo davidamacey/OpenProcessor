@@ -10,7 +10,7 @@
 
     # the rows of the gate (section 5 of the chapter file), one library per --project (a PE and a MobileCLIP one)
     .venv/bin/python scripts/bench/library_eval_completeness.py --work <dir> --project <slug> \
-        [--project <slug2>] --row folders|saved_search|colour|cleanup|edited|faces_drawn|regions|places|text|formats|imports|health|all
+        [--project <slug2>] [--edited-project <slug>] --row folders|saved_search|colour|cleanup|edited|faces_drawn|regions|places|text|formats|imports|health|all
 
     # the edited-copy cut of one encoder from the stored cosines (the coordinator dumps them at the stage 1 wave)
     .venv/bin/python scripts/bench/library_eval_completeness.py --cosines <json of {class: [values]}>
@@ -393,15 +393,18 @@ def run_rows(args: argparse.Namespace, api_for: Callable[[str], Any] | None = No
     chosen = list(ROWS) if 'all' in args.row else args.row
     judged = json.loads(args.judge_verdicts.read_text()) if args.judge_verdicts else None
     verdicts: list[dict[str, Any]] = []
+
+    def connect(project: str) -> Any:
+        if api_for:
+            return api_for(project)
+        return HttpApi(args.api, project, headers=api_auth.headers_for(args.api, args))
+
+    edited_api = connect(args.edited_project) if args.edited_project else None
     for project in args.project:
-        api = (
-            api_for(project)
-            if api_for
-            else HttpApi(args.api, project, headers=api_auth.headers_for(args.api, args))
-        )
+        api = connect(project)
         run = Run(
             api, project, sets.WorkTree(args.work), args.ingest_root or str(args.work),
-            args.timeout, args.folder_source, judged, args.import_kind,
+            args.timeout, args.folder_source, judged, args.import_kind, edited_api, args.edited_project,
         )  # fmt: skip
         for name in chosen:
             bars = bars_by_name(name)
@@ -478,6 +481,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--row', action='append', choices=[*ROWS, 'all'], default=None)
     parser.add_argument(
         '--project', action='append', default=[], help='repeat: one library per encoder'
+    )
+    parser.add_argument(
+        '--edited-project',
+        default='',
+        help='the library whose edited_copy stacks the cleanup row checks are never merged (default: --project)',
     )
     parser.add_argument('--api', default=DEFAULT_API)
     api_auth.add_api_key_argument(parser)

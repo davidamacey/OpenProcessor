@@ -31,6 +31,7 @@ class Run:
     ``root`` is the path the API itself reads the work folder from (the stack's mount of ``--work``), which is
     not always the path the script sees. ``folder_source`` names the folder source the folders row makes over the
     folders set (empty: the row's default name). ``judge_verdicts`` is the vision judge's answer for the colour row.
+    ``edited_api`` is the library that holds the edited-copy stacks (``--edited-project``); ``None``: this one.
     """
 
     api: KitApi
@@ -41,6 +42,8 @@ class Run:
     folder_source: str = ''
     judge_verdicts: dict[str, dict[str, bool]] | None = None
     import_kind: str = 'takeout'
+    edited_api: KitApi | None = None
+    edited_project: str = ''
 
 
 def score(bars: Mapping[str, Bar], name: str, k: int, n: int, **extra: Any) -> dict[str, Any]:

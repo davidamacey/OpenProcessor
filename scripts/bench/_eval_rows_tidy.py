@@ -18,7 +18,7 @@ from scripts.bench._eval_run_ch9 import not_measured, score
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from scripts.bench._eval_api import Api, Bar
     from scripts.bench._eval_run_ch9 import Run
@@ -30,7 +30,9 @@ BYTES_SUMMED_MAX = 2_000  # a category with more photos is not summed (a detail 
 MERGE_STACKS = 200
 UNION_STACKS = 50
 EDITED_STACKS_TRIED = 50
-MIN_STACK_MEMBERS = 3  # a keeper and two others to carry things from
+MIN_MERGE_MEMBERS = 2  # a keeper and one spare: the least a merge acts on
+MIN_STACK_MEMBERS = 3  # a keeper and two others to carry things from (the scripted stacks)
+SNAPSHOT_FIELDS = ('albums', 'favourite', 'caption', 'latitude', 'longitude', 'trashed_at')
 LOCATION_AGREE_DEGREES = 1e-4
 LOCATION_APART_DEGREES = 0.1  # about 11 km: far beyond the 50 m the rule allows
 BASE_POINT = (38.7223, -9.1393)
@@ -116,18 +118,66 @@ def cleanup_listing(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 # ------------------------------------------------------------------ cleanup: the merge
 
 
-def snapshot(api: Api, image_id: str) -> tuple[Any, ...]:
-    """What a merge may change on a photo: its albums, favourite, description, location and trash state."""
+def snapshot(api: Api, image_id: str) -> dict[str, Any]:
+    """What a merge may change on a photo: its albums, favourite, description, location and trash state.
+
+    Every value is compared as the wire serves it: both reads of a photo come from the same serializer, so a
+    stored value reads back as the same float and string; nothing is rounded or trimmed here.
+    """
     d = wire.photo_detail(api, image_id)
     place = d['capture'].get('location') or {}
-    return (
-        sorted(a['album_id'] for a in d['albums']),
-        d['annotations']['favourite'],
-        d['caption'],
-        place.get('latitude'),
-        place.get('longitude'),
-        d['annotations']['trashed_at'],
+    return {
+        'albums': sorted(a['album_id'] for a in d['albums']),
+        'favourite': d['annotations']['favourite'],
+        'caption': d['caption'],
+        'latitude': place.get('latitude'),
+        'longitude': place.get('longitude'),
+        'trashed_at': d['annotations']['trashed_at'],
+    }
+
+
+def differing_fields(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
+    return [f for f in SNAPSHOT_FIELDS if before[f] != after[f]]
+
+
+def undo_diff(
+    group: str,
+    members: list[str],
+    before: Sequence[Mapping[str, Any]],
+    after: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Per member, every snapshot field with its value before the merge and after the undo (``same`` says which differ)."""
+    return {
+        'group_id': group,
+        'members': [
+            {
+                'image_id': image_id,
+                'differs': differing_fields(b, a),
+                'fields': {
+                    f: {'before': b[f], 'after': a[f], 'same': b[f] == a[f]}
+                    for f in SNAPSHOT_FIELDS
+                },
+            }
+            for image_id, b, a in zip(members, before, after, strict=True)
+        ],
+    }
+
+
+def report_inexact_undo(run: Run, diffs: list[dict[str, Any]]) -> None:
+    """One printed line per group not restored (the field names that differ) and the file with every value."""
+    if not diffs:
+        return
+    path = run.work.write(
+        json.dumps(diffs, indent=1, default=str).encode(),
+        'cleanup',
+        f'undo_diffs_{run.project}.json',
     )
+    for diff in diffs:
+        names = sorted({f for m in diff['members'] for f in m['differs']})
+        print(
+            f'cleanup_undo_not_exact [{run.project}]: group {diff["group_id"]}: {", ".join(names)}'
+        )
+    print(f'cleanup_undo_not_exact [{run.project}]: {len(diffs)} groups, every value in {path}')
 
 
 def script_stack(api: Api, number: int, members: list[str], keeper: str) -> dict[str, Any]:
@@ -162,7 +212,9 @@ def script_stack(api: Api, number: int, members: list[str], keeper: str) -> dict
 
 def union_missed(api: Api, want: Mapping[str, Any]) -> bool:
     """Whether the keeper lacks the scripted album, favourite, either description or the right location."""
-    albums, favourite, caption, lat, lon, _ = snapshot(api, want['keeper'])
+    now = snapshot(api, want['keeper'])
+    albums, favourite, caption = now['albums'], now['favourite'], now['caption']
+    lat, lon = now['latitude'], now['longitude']
     placed = (lat, lon) if lat is not None else None
     right_place = (
         placed is None
@@ -189,38 +241,84 @@ def merged_op(api: Api, stack_ids: list[str], timeout: float) -> str:
     return str(done['op_id'])
 
 
-def cleanup_merge(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    """The merge and undo check over the first ``MERGE_STACKS`` near-copy stacks of the project.
+def undone_op(api: Api, op_id: str, timeout: float) -> None:
+    """Undo the operation and wait for the job a large undo starts (more than 200 photos run as a job).
 
-    The edited set holds 23 bursts, too few for the bar's 200, so this row is run against the project that holds
-    the chapter 5 near-copy library; on a smaller library the bar reports ``too_few`` instead of passing.
+    Reading the photos before that job ends compares a half-undone library, so the wait is part of the undo.
     """
-    api = run.api
+    done = wire.undo(api, op_id)
+    if (
+        isinstance(done, dict)
+        and done.get('job_id')
+        and wait_job(api, done['job_id'], timeout) != 'completed'
+    ):
+        refuse('the undo job did not complete')
+
+
+def stack_counts(api: Api) -> tuple[list[tuple[str, str]], dict[str, dict[str, Any]]]:
+    """Every stack as ``(group id, reason)``, and the detail of each near-copy one."""
     listed = [(r['group_id'], wire.stack_reason(r)) for r in paged(api, wire.STACKS, 'stacks')]
     details = {
         g: api.get(wire.format_path(wire.STACK, key=g)) for g, r in listed if r == wire.NEAR_COPY
     }
-    near = [g for g, d in details.items() if len(d['members']) >= MIN_STACK_MEMBERS][:MERGE_STACKS]
+    return listed, details
+
+
+def report_stack_counts(run: Run, near: int, enough: int, scripted: int, edited: int) -> None:
+    """The stacks the library holds against what the bar needs, so a library too small is obvious."""
+    short = (
+        ''
+        if enough >= MERGE_STACKS
+        else f' (SHORT by {MERGE_STACKS - enough}: the bar reports too_few)'
+    )
+    print(
+        f'cleanup_stack_counts [{run.project}]: near_copy stacks {near}; with {MIN_MERGE_MEMBERS}+ members '
+        f'{enough} of the {MERGE_STACKS} the merge bar needs{short}; with {MIN_STACK_MEMBERS}+ members '
+        f'{scripted}; edited_copy stacks {edited} [{run.edited_project or run.project}]'
+    )
+
+
+def cleanup_merge(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
+    """The merge and undo check over the first ``MERGE_STACKS`` near-copy stacks of the project.
+
+    The edited set holds 23 bursts, too few for the bar's 200, so this row is run against the project that holds
+    the chapter 5 near-copy library; on a smaller library the bar reports ``too_few`` instead of passing. The
+    edited-copy part reads its stacks from ``run.edited_api`` (``--edited-project``), else from the same project.
+    """
+    api = run.api
+    listed, details = stack_counts(api)
+    enough = [g for g, d in details.items() if len(d['members']) >= MIN_MERGE_MEMBERS]
+    near = enough[:MERGE_STACKS]
     members = {g: [m['image_id'] for m in details[g]['members']] for g in near}
+    carrying = [g for g in near if len(members[g]) >= MIN_STACK_MEMBERS]
     wants = [
         script_stack(api, n, members[g], details[g][wire.KEEPER_FIELD])
-        for n, g in enumerate(near[:UNION_STACKS])
+        for n, g in enumerate(carrying[:UNION_STACKS])
     ]
+    edited_api = run.edited_api or api
+    edited_listed = listed if edited_api is api else stack_counts(edited_api)[0]
+    edited = [g for g, r in edited_listed if r == wire.EDITED_COPY]
+    report_stack_counts(run, len(details), len(enough), len(carrying), len(edited))
     before = {g: [snapshot(api, i) for i in members[g]] for g in near}
     op_id = merged_op(api, near, run.timeout)
     misses = sum(union_missed(api, w) for w in wants)
-    wire.undo(api, op_id)
-    restored = sum([snapshot(api, i) for i in members[g]] == before[g] for g in near)
-    edited = [g for g, r in listed if r == wire.EDITED_COPY][:EDITED_STACKS_TRIED]
+    undone_op(api, op_id, run.timeout)
+    diffs = []
+    for g in near:
+        after = [snapshot(api, i) for i in members[g]]
+        if after != before[g]:
+            diffs.append(undo_diff(g, members[g], before[g], after))
+    report_inexact_undo(run, diffs)
+    tried = edited[:EDITED_STACKS_TRIED]
     edited_merged = sum(
-        api.post(wire.CLEANUP_MERGE, {'stack_ids': [g], 'dry_run': True})['n_photos'] > 0
-        for g in edited
+        edited_api.post(wire.CLEANUP_MERGE, {'stack_ids': [g], 'dry_run': True})['n_photos'] > 0
+        for g in tried
     )
     extra = {'project': run.project}
     return [
         score(bars, 'cleanup_keeper_union_misses', misses, len(wants), **extra),
-        score(bars, 'cleanup_merge_undone_exactly', restored, len(near), **extra),
-        score(bars, 'cleanup_edited_copy_stacks_merged', edited_merged, len(edited), **extra),
+        score(bars, 'cleanup_merge_undone_exactly', len(near) - len(diffs), len(near), **extra),
+        score(bars, 'cleanup_edited_copy_stacks_merged', edited_merged, len(tried), **extra),
     ]
 
 
