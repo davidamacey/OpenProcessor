@@ -8,7 +8,8 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
     # once: the library, offline (no API). Exit 3 when RQ1's vocabulary and the library disagree.
     python -I scripts/bench/library_eval_understand.py --prepare --work <dir> --commons <commons_faces dir> \\
         --utility <utility_photos dir> --fill <coco val2017 images> --fill-annotations <instances_val2017.json> \\
-        --geotagged <folder of Commons geotagged JPEGs> [--geotagged <folder> ...] [--series 45] [--seed 0]
+        --geotagged <folder of Commons geotagged JPEGs> [--geotagged <folder> ...] [--series 45] [--seed 0] \\
+        [--events-root <folder of the Commons event photos>]  # plants held-half event groups for the event meanings the sentences name
 
     # once per project: ingest, group, name the people, make the albums and keywords (the routes)
     .venv/bin/python scripts/bench/library_eval_understand.py --build --project <slug> --work <dir> \\
@@ -77,6 +78,7 @@ from scripts.bench import (
     _eval_languages as languages,
     _eval_understand_data as data,
     _eval_understand_day as day_pin,
+    _eval_understand_events as event_plants,
     _eval_understand_lookup as lookups,
     _eval_wire_ch9 as wire,
     identity_references as refs,
@@ -1101,6 +1103,30 @@ def run_rows(args: argparse.Namespace, api: Any | None = None) -> int:
 # ------------------------------------------------------------------ prepare, build, walk sheet
 
 
+def plant_sentence_events(
+    args: argparse.Namespace,
+    manifest: dict[str, Any],
+    sets: data.Sets,
+    first_series: int,
+    write_tags: Callable[[Path, Mapping[str, Any]], None],
+    taken: Callable[[int, int], str],
+) -> list[str]:
+    """Plant the held-half Commons event groups of the meanings the sentences name (with ``--events-root``);
+    returns, and says on stderr, the event meanings that have no usable group."""
+    if not args.events_root:
+        return []
+    chosen = event_plants.plant_for_sentences(
+        manifest, args.work, args.events_root, sets, first_series, write_tags, taken
+    )
+    for kind in chosen.unservable:
+        print(
+            f'no held-half fit-licence Commons group of the event meaning {kind!r}: '
+            'its sentences stay unservable',
+            file=sys.stderr,
+        )
+    return list(chosen.unservable)
+
+
 def prepare_library(args: argparse.Namespace) -> int:
     """The memories library by its own kit, then the extras; exit 3 when the sets and the library disagree."""
     from scripts.bench import library_eval_memories as mem
@@ -1150,6 +1176,9 @@ def prepare_library(args: argparse.Namespace) -> int:
             commons_root=args.commons, commons_rows=rows, eligibility=eligibility, main_boxes=boxes,
             meaning_names=_meaning_names(), taken=mem.taken, write_tags=exif.set_tags, seed=args.seed,
         )  # fmt: skip
+        unservable = plant_sentence_events(
+            args, manifest, sets, int(memories['series']), exif.set_tags, mem.taken
+        )
     if all(roots):
         manifests = data.REPO_ROOT / 'scripts/datasets/manifests'
         lookups.add_lookup_photos(
@@ -1169,6 +1198,8 @@ def prepare_library(args: argparse.Namespace) -> int:
         json.dumps(
             {
                 'photos': len(manifest['photos']),
+                'event_groups': len(manifest.get('event_groups', [])),
+                'event_kinds_unservable': unservable,
                 'identities_refused': refused,
                 'vocabulary_check': manifest['vocabulary_check'],
             }
@@ -1397,7 +1428,12 @@ def build_parser() -> argparse.ArgumentParser:
         action='store_true',
         help="ingest RQ7's judged Commons event groups (--events-root, --events-groups, --events-truth)",
     )
-    ap.add_argument('--events-root', type=Path, help='the folder of the Commons event photos')
+    ap.add_argument(
+        '--events-root',
+        type=Path,
+        help='the folder of the Commons event photos (--prepare plants groups of the event meanings the '
+        'sentences name; --build-event-groups ingests the judged groups)',
+    )
     ap.add_argument('--events-groups', type=Path, help="RQ7's groups.json")
     ap.add_argument('--events-truth', type=Path, help="RQ7's event_truth.json")
     ap.add_argument(

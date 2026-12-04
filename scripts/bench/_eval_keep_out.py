@@ -129,7 +129,9 @@ def read_library(project: str, ids: Sequence[str]) -> Reading:
     """The truth's photos as the application role sees them in ``project``: one statement per
     ``BATCH`` photos, each in a transaction bound to the project the way ``project_tx`` binds one."""
     from src.db.engine import one_off_connection
+    from src.services.projects.script_binding import bind_script_actor
 
+    bind_script_actor('keep out evaluation')
     found: set[str] = set()
     analysed: set[str] = set()
     kept: set[str] = set()
