@@ -188,7 +188,8 @@ def _loop(conn: Any, project: uuid.UUID, slug: str) -> uuid.UUID:
 
 
 def loop_node_ids(slug: str) -> list[str]:
-    return [f'{slug}-item-0001', f'{slug}-item-0002']
+    """The wire ids of two seeded items: the member page reads each one's photo for its served thumbnail."""
+    return [crop_wire_id(slug, 1), crop_wire_id(slug, 2)]
 
 
 def _loop_node(conn: Any, run: uuid.UUID, slug: str) -> None:
