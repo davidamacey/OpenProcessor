@@ -234,7 +234,8 @@ async def test_quarantine_writable_answers_the_reason_per_root_or_none() -> None
 
 
 def test_the_served_sentences_name_the_overlay_and_the_reason() -> None:
-    assert 'docker-compose.quarantine.yml' in words.read_only_sentence(['NAS photos', 'Archive'])
+    assert 'docker-compose' not in words.read_only_sentence(['NAS photos', 'Archive'])
+    assert 'Ask the person who runs this server' in words.read_only_sentence(['NAS photos'])
     assert 'NAS photos, Archive' in words.read_only_sentence(['NAS photos', 'Archive'])
     assert 'in the settings' not in words.PAGE_SENTENCE_OFF
     assert 'Move files aside instead of leaving them' in words.PAGE_SENTENCE_OFF
@@ -737,7 +738,7 @@ def test_turning_the_setting_on_is_refused_with_the_overlay_sentence_while_a_sou
     with pytest.raises(RequestRejectedError) as refused:
         asyncio.run(attempt())
     assert refused.value.status_code == 422
-    assert 'docker-compose.quarantine.yml' in refused.value.detail['message']
+    assert 'docker-compose' not in refused.value.detail['message']
     assert 'Photos' in refused.value.detail['message']
 
 

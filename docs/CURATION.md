@@ -312,7 +312,7 @@ delete", and deleting it is yours to do, from your own file manager.
 Two things must both be on. The library setting `quarantine` (default off, `PATCH {L}/settings`) says what
 emptying the trash does. And the front (`api`, the one service that moves files) must be able to write to the
 source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
-is refused (`422 read_only`, with a sentence that names the overlay) while any folder source of the library is
+is refused (`422 read_only`, with a plain sentence that asks whoever runs the server to turn it on) while any folder source of the library is
 read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), add the overlay
 `docker-compose.quarantine.yml`; nothing else needs setting:
 

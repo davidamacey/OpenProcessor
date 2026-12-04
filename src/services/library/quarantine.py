@@ -121,7 +121,7 @@ async def require_writable(session: AsyncSession, project: uuid.UUID) -> None:
     refuses too: the setting never turns on for a folder nobody proved writable.
 
     Raises:
-        RequestRejectedError: 422 ``read_only`` with the sentence naming the overlay, or 503
+        RequestRejectedError: 422 ``read_only`` with the plain sentence, or 503
             ``image_engine_unavailable`` when the front could not be asked.
     """
     folders = await _folders(session, project)

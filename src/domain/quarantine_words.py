@@ -7,8 +7,6 @@ Pure. ``refusal`` turns the front's reason for a refused move into the sentence 
 from __future__ import annotations
 
 
-OVERLAY_FILE = 'docker-compose.quarantine.yml'
-
 PAGE_SENTENCE = 'Files are moved into a hidden folder of their source and never deleted.'
 PAGE_SENTENCE_OFF = (
     'Quarantine is off: files you delete from your folders are left where they are. '
@@ -26,8 +24,8 @@ def read_only_sentence(folders: list[str]) -> str:
     """Why the setting cannot be turned on: the folder sources the front cannot write to."""
     named = ', '.join(folders)
     return (
-        f'Your photo folders are read-only for the server ({named}). Turn on the quarantine overlay '
-        f'({OVERLAY_FILE}) in your install, naming each folder, then try again.'
+        f'Your photo folders are read-only for the server ({named}). Ask the person who runs this '
+        'server to turn on moving files aside, then try again.'
     )
 
 
