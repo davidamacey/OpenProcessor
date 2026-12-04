@@ -2470,7 +2470,9 @@
                 "value": "sign_in"
               }
             ],
-            "next_cursor": null
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false
           }
         ],
         "properties": {

@@ -3967,7 +3967,9 @@
                 "label": "Signed in",
                 "value": "sign_in"
               }
-            ]
+            ],
+            "total": 1,
+            "total_capped": false
           }
         ],
         "properties": {
