@@ -1185,6 +1185,32 @@ def test_the_sha_column_is_read_from_the_copy_block_of_the_table() -> None:
     assert rows_repo.parse_copy_column('nothing here', 'photos', 'content_sha256') == set()
 
 
+def test_a_bytea_column_is_read_as_the_plain_hex_the_uploads_are_keyed_by() -> None:
+    sha = 'ab' * 32
+    # pg_restore prints bytea in hex format (`\\x<hex>`, PostgreSQL docs "Binary Data Types") and the COPY text
+    # format doubles the backslash, so the line holds two backslashes
+    dump = (
+        'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
+        f'1\t\\\\x{sha.upper()}\tk1\n2\t\\x{"cd" * 32}\tk2\n3\tplain\tk3\n\\.\n'
+    )
+    assert rows_repo.parse_copy_column(dump, 'photos', 'content_sha256') == {
+        sha,
+        'cd' * 32,
+        'plain',
+    }
+    assert '\\\\x' in dump.splitlines()[1]
+
+
+def test_a_run_uploads_pixels_no_earlier_run_uploaded(tmp_path: Path) -> None:
+    first = Rollback().ctx(tmp_path)
+    second = Rollback().ctx(tmp_path)
+    second.run_stamp = first.run_stamp + 1
+    seeds = {rows_repo.upload_seed(c, n) for c in (first, second) for n in range(1, 1500)}
+    assert len(seeds) == 2 * 1499  # a run's uploads never reach the next run's
+    hashes = {rows_repo.tiny_jpeg(tmp_path / f'{seed}.jpg', seed) for seed in sorted(seeds)[::5]}
+    assert len(hashes) == len(sorted(seeds)[::5])
+
+
 def test_only_files_under_originals_count_in_a_restic_listing() -> None:
     listing = '\n'.join(
         json.dumps(e)

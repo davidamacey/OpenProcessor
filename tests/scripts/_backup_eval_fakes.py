@@ -67,13 +67,16 @@ def make_stack(
     return stk.Stack(project, tmp_path, tmp_path, runner or FakeRunner(), FakeClock())
 
 
+RUN_STAMP = 1_780_000_000
+
+
 def make_ctx(
     stack: stk.Stack, tmp_path: Path, api: Any = None, papi: Any = None, **options: Any
 ) -> cx.Ctx:
     return cx.Ctx(
         stack=stack, api=api or FakeApi(), papi=papi or FakeApi(), base_url='http://front', op_project='gate',
         work=tmp_path, targets={'local': stk.TargetSpec('/backup/local/repository', '/run/pw')}, bad_targets={},
-        selected=['local'], options=cx.Options(**options),
+        selected=['local'], options=cx.Options(**options), run_stamp=RUN_STAMP,
     )  # fmt: skip
 
 
@@ -663,7 +666,10 @@ def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo
 def expected_shas(tmp_path: Path, count: int) -> list[str]:
     folder = tmp_path / 'bracket'
     folder.mkdir(parents=True, exist_ok=True)
-    return [rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', i) for i in range(1, count + 1)]
+    return [
+        rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', RUN_STAMP * rows_repo.SEED_SPAN + i)
+        for i in range(1, count + 1)
+    ]
 
 
 BRACKET_RUN_UPLOADS = 24  # one per poll of the job while it reads `running` (see ``bracket_world``)
@@ -687,7 +693,9 @@ def run_bracket(
     }
     world.dump_text = (
         'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
-        + ''.join(f'{i}\t{s}\tk{i}\n' for i, s in enumerate(shas))
+        + ''.join(
+            f'{i}\t\\\\x{s}\tk{i}\n' for i, s in enumerate(shas)
+        )  # bytea as COPY prints it: \\x<hex>
         + '\\.\n'
     )
     present = set(shas) - drop
