@@ -144,6 +144,8 @@ impl PartSink for FakeSink {
                 error_kind: None,
                 source_identifier: Some(s.identifier.clone()),
                 detector_errors: Vec::new(),
+                refreshed: false,
+                human_geometry_kept: 0,
             })
             .collect();
         let summary = BatchSummary {

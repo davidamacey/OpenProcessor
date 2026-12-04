@@ -26,6 +26,7 @@ import json
 import os
 import random
 import tempfile
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -47,6 +48,8 @@ OTHER_FOLDER_NAMES = ('b', 'trip', '2019', 'café', 'x', 'Z', 'raw')
 HEALTH_PHOTOS = 300
 UNKNOWN_FAULT = 'unknown_fault.jpg'
 DECOY_FILE = 'repeat_of_stored.jpg'
+DECOY_AGE_S = 3600  # well past the folder scan's settle delay
+NS_PER_S = 1_000_000_000
 EXIFTOOL_PARAMS = ('-overwrite_original', '-n')
 
 
@@ -360,12 +363,15 @@ def flip_byte(data: bytes, offset: int) -> bytes:
 
 
 def plant_decoy(set_dir: Path, plan: Mapping[str, Any]) -> None:
-    """Put the byte-for-byte repeat of a stored photo into the watched folder. The row runs the folder's ingest
-    after this, so the ingest records the repeat as a duplicate (which makes it a known file, not an unknown one)."""
+    """Put the byte-for-byte repeat of a stored photo into the watched folder, as a copy that keeps an old time
+    (``cp -p``, a camera import). The row runs the folder's ingest after this, so the ingest records the repeat
+    as a duplicate (which makes it a known file, not an unknown one); a file written in the last few seconds
+    is left for the next pass by the folder scan (``folder_scan.SETTLE_S``) and would get no record."""
     item = plan['decoy']
-    (set_dir / 'photos' / item['file']).write_bytes(
-        (set_dir / 'faults' / item['file']).read_bytes()
-    )
+    target = set_dir / 'photos' / item['file']
+    target.write_bytes((set_dir / 'faults' / item['file']).read_bytes())
+    settled = time.time_ns() - DECOY_AGE_S * NS_PER_S
+    os.utime(target, ns=(settled, settled))
 
 
 def apply_faults(set_dir: Path, plan: Mapping[str, Any]) -> None:

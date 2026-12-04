@@ -1,0 +1,12 @@
+# Copy-text OCR v2 research (docs/design/copy_text_ocr_v2_plan.md section 5). Install into a venv inside
+# .claude/tmp (untracked), after the PaddlePaddle GPU wheel:
+#   python3.12 -m venv .claude/tmp/venv-ocr-research
+#   <venv>/bin/python -m pip install paddlepaddle-gpu==3.3.1 -i https://www.paddlepaddle.org.cn/packages/stable/cu130/
+#   <venv>/bin/python -m pip install -r scripts/research/copy_text_ocr/requirements.txt
+paddleocr==3.8.0
+paddlex==3.8.0
+numpy==2.3.5
+opencv-python-headless==5.1.0.95
+PyYAML==6.0.2
+pytest==9.2.0
+# Resolved 3-4 December 2026; the full freeze of the run's venv is requirements.lock.txt (paddlepaddle-gpu 3.3.1 cu130).

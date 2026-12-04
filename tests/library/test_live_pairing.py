@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from _video_fakes import MOTION_FACTS
 
-from src.db.repos.library_files import VideoAt
+from src.db.repos.library_files import StoredAtKey, VideoAt
 from src.services.library.metadata import bundles
 from src.services.library.metadata.bundles import (
     MemberFile,
@@ -27,6 +27,21 @@ from src.services.library.metadata.bundles import (
 STILL = 'source/trip/IMG_1.HEIC'
 CLIP = 'source/trip/IMG_1.MOV'
 TAKEN = datetime.fromisoformat('2023-10-10T14:00:00')
+
+
+def _stored(photo_key: int, state: str = 'present') -> StoredAtKey:
+    return StoredAtKey(
+        photo_key,
+        f'{photo_key:032x}',
+        b'\x01' * 32,
+        None,
+        state,
+        'photo',
+        640,
+        480,
+        1,
+        TAKEN,
+    )
 
 
 @pytest.mark.parametrize(
@@ -67,9 +82,12 @@ class _Reads:
         self.members: list[Any] = []
         self.clips: list[Any] = []
         self.id_reads = 0
+        self.at_key: dict[str, list[StoredAtKey]] = {STILL: [_stored(7)]}
 
-    async def photos_by_storage_key(self, _s: Any, _p: Any, keys: list[str]) -> dict[str, int]:
-        return {STILL: 7} if STILL in keys else {}
+    async def stored_at_keys(
+        self, _s: Any, _p: Any, keys: list[str]
+    ) -> dict[str, list[StoredAtKey]]:
+        return {k: rows for k, rows in self.at_key.items() if k in keys}
 
     async def taken_local_of(self, _s: Any, keys: list[int]) -> dict[int, datetime]:
         return dict.fromkeys(keys, TAKEN)
@@ -102,7 +120,7 @@ def _reads(
 ) -> _Reads:
     r = _Reads(still_id, clip_id, clip_taken)
     for name in (
-        'photos_by_storage_key',
+        'stored_at_keys',
         'taken_local_of',
         'content_identifiers_of',
         'record_photo_files',
@@ -221,3 +239,29 @@ async def test_a_clip_with_a_reader_no_row_vouches_for_is_not_adopted(
     got = await adopt_clips(None, None, 1, [(7, STILL)])  # type: ignore[arg-type]
 
     assert (got.clips, reads.clips) == (0, [])
+
+
+@pytest.mark.asyncio
+async def test_the_lowest_present_photo_at_the_key_takes_the_member_and_a_missing_one_never_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
+    reads.at_key = {STILL: [_stored(3, 'missing'), _stored(9), _stored(7)]}
+
+    done = await link_members(None, None, 1, [_clip('A-1')])  # type: ignore[arg-type]
+
+    assert done.linked == {CLIP: 7}
+    assert [(m.photo_key, m.storage_key) for m in reads.members] == [(7, CLIP)]
+
+
+@pytest.mark.asyncio
+async def test_a_key_held_only_by_a_missing_photo_links_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
+    reads.at_key = {STILL: [_stored(3, 'missing')]}
+
+    done = await link_members(None, None, 1, [_clip('A-1')])  # type: ignore[arg-type]
+
+    assert (done.linked, done.plain) == ({}, [CLIP])
+    assert reads.members == []

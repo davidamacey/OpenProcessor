@@ -74,6 +74,7 @@ class ViewerTest {
     alt = "Photo $id",
     updated = "2026-12-01T00:00:00Z",
     hdrKind = hdr,
+    contentEtag = null,
   )
 
   /** A core whose store holds [held] and whose original is the picture above. */

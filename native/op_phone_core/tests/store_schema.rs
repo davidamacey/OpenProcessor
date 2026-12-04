@@ -263,3 +263,36 @@ fn assert_new_shape(store: &Store) {
         ]
     );
 }
+
+#[test]
+fn a_version_6_file_gains_the_etag_column_with_every_photo_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    for script in &MIGRATIONS[..6] {
+        conn.execute_batch(script).unwrap();
+    }
+    for n in 0..20 {
+        conn.execute(
+            "INSERT INTO photos (image_id, aspect, favourite, in_timeline, media, badges, alt, updated)
+             VALUES (?1, 1.0, 1, 1, 'photo', '[]', 'a', 'u')",
+            [format!("p{n}")],
+        )
+        .unwrap();
+    }
+    conn.pragma_update(None, "user_version", 6).unwrap();
+    drop(conn);
+
+    let store = Store::open(&path).unwrap();
+
+    assert_eq!(count(&store, "photos"), 20, "no photo lost");
+    let (fav, etag): (i64, Option<String>) = store
+        .conn()
+        .query_row(
+            "SELECT favourite, content_etag FROM photos WHERE image_id = 'p7'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((fav, etag), (1, None));
+}

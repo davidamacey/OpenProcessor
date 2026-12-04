@@ -22,6 +22,15 @@ The functions are ``SECURITY DEFINER``, owned by the migration role, with ``sear
 SECURITY DEFINER Functions Safely"): the application role writes the subject tables, the function writes
 the marks past their forced row-level security. A trigger function cannot be called on its own.
 
+Cost of the ``photos`` UPDATE trigger (0046): ``photos`` is updated often (``checked_at``, ``source_state``), and
+the trigger fires once per UPDATE statement, never per row, with the transition tables of that statement.
+PostgreSQL 18 CREATE TRIGGER allows neither a ``WHEN`` condition nor a column list (``UPDATE OF``) on a trigger
+that uses transition tables, so the trigger cannot be restricted to a content change; the function compares
+``content_sha256`` and ``imohash`` of the paired old and new rows by primary key and returns when none differ,
+a join of the statement's own rows and no write. That is acceptable: one set-based pass per statement, no
+per-row call, and the batch writers update many rows in one statement; a mark is written only for a photo whose
+content changed, which is rare.
+
 Lock order (15a section 7): a mark row is the last lock a statement takes (after ``faces``, rank 7), in
 key order within the statement.
 
@@ -183,7 +192,7 @@ PHOTO_SOURCES: Final = (
 ``photo_state.lat``/``lon`` (T1); an album rule's is ``membership_state`` (T6)."""
 
 ALBUM_TABLES: Final = ('photos', 'entity_state', 'entities', 'membership_state')
-"""T2 (``photos`` DELETE), T5 (``entity_state`` INSERT/UPDATE, ``entities`` DELETE of an album) and T6
+"""T2 (``photos`` DELETE) and the content trigger (``photos`` UPDATE), T5 (``entity_state`` INSERT/UPDATE, ``entities`` DELETE of an album) and T6
 (``membership_state``): their functions are written out below."""
 
 READ_TIME_ONLY: Final = {
@@ -332,6 +341,22 @@ _PHOTOS_DELETE = f"""
     FROM old_rows t
     WHERE m.project_id = t.project_id AND m.kind = {MARK_ALBUM_MEMBER} AND m.key2 = t.photo_key
       AND NOT m.deleted;"""  # nosec B608  constant fragments of this module, no value
+_PHOTOS_CONTENT = f"""
+      SELECT array_agg(DISTINCT n.photo_key ORDER BY n.photo_key) INTO v_keys
+      FROM new_rows n JOIN old_rows o ON o.photo_key = n.photo_key
+      WHERE ROW(n.content_sha256, n.imohash) IS DISTINCT FROM ROW(o.content_sha256, o.imohash);
+      IF v_keys IS NULL THEN
+        RETURN NULL;
+      END IF;{_MARK_PHOTOS}"""  # nosec B608  constant fragments of this module, no value
+PHOTOS_FUNCTION: Final = _HEAD.format(
+    name=function_name('photos'),
+    body=f"    IF TG_OP = 'UPDATE' THEN{_PHOTOS_CONTENT}\n    ELSE{_PHOTOS_DELETE}\n    END IF;",
+)
+"""T2 and the content trigger: a photo deleted becomes a tombstone (and its album members with it); a photo
+whose ``content_sha256`` or ``imohash`` changed (an edit in place keeps the photo and its id) is marked, so the
+phone reads its row, whose ``content_etag`` differs, and downloads the files again
+(``docs/design/changed_file_same_photo_plan.md`` section 4, item 7). An UPDATE that leaves both unchanged
+marks nothing. PostgreSQL allows no column list on a trigger with transition tables, so the comparison is here."""
 _ALBUM_STATE = f"""
     INSERT INTO public.phone_sync_marks AS m (project_id, kind, key1, key2, wire1, wire2, deleted)
     SELECT e.project_id, {MARK_ALBUM}, e.entity_key, 0, e.entity_id, NULL, false
@@ -385,7 +410,7 @@ _MEMBERSHIP_BODY = (
 
 FUNCTIONS: Final = (
     *(_photo_function(s) for s in PHOTO_SOURCES),
-    _HEAD.format(name=function_name('photos'), body=_PHOTOS_DELETE),
+    PHOTOS_FUNCTION,
     _HEAD.format(name=function_name('entity_state'), body=_ALBUM_STATE),
     _HEAD.format(name=function_name('entities'), body=_ALBUM_DELETE),
     _HEAD.format(name=function_name('membership_state'), body=_MEMBERSHIP_BODY),
@@ -399,6 +424,7 @@ _EVENTS: Final = {
 }
 TRIGGERS: Final[tuple[tuple[str, str], ...]] = (
     *((s.table, e) for s in PHOTO_SOURCES for e in s.events),
+    ('photos', 'update'),
     ('photos', 'delete'),
     ('entity_state', 'insert'),
     ('entity_state', 'update'),

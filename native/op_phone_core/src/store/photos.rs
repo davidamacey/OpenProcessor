@@ -10,7 +10,7 @@ use crate::wire::{HdrKind, Media, PhotoRow};
 macro_rules! photo_columns {
     () => {
         "p.image_id, p.aspect, p.thumbhash, p.taken_local, p.taken_utc, p.favourite, p.in_timeline, \
-         p.media, p.duration_s, p.stack_id, p.stack_pick, p.badges, p.alt, p.updated, p.hdr_kind"
+         p.media, p.duration_s, p.stack_id, p.stack_pick, p.badges, p.alt, p.updated, p.hdr_kind, p.content_etag"
     };
 }
 pub(super) use photo_columns;
@@ -28,8 +28,8 @@ pub fn upsert(conn: &Connection, photo: &PhotoRow) -> Result<(), StoreError> {
     conn.execute(
         "INSERT INTO photos (image_id, aspect, thumbhash, taken_local, taken_utc, favourite,
                              in_timeline, media, duration_s, stack_id, stack_pick, badges, alt,
-                             updated, hdr_kind)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                             updated, hdr_kind, content_etag)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT (image_id) DO UPDATE SET
              aspect = excluded.aspect, thumbhash = excluded.thumbhash,
              taken_local = excluded.taken_local, taken_utc = excluded.taken_utc,
@@ -37,7 +37,7 @@ pub fn upsert(conn: &Connection, photo: &PhotoRow) -> Result<(), StoreError> {
              media = excluded.media, duration_s = excluded.duration_s,
              stack_id = excluded.stack_id, stack_pick = excluded.stack_pick,
              badges = excluded.badges, alt = excluded.alt, updated = excluded.updated,
-             hdr_kind = excluded.hdr_kind",
+             hdr_kind = excluded.hdr_kind, content_etag = excluded.content_etag",
         params![
             photo.image_id,
             photo.aspect,
@@ -54,9 +54,26 @@ pub fn upsert(conn: &Connection, photo: &PhotoRow) -> Result<(), StoreError> {
             photo.alt,
             photo.updated,
             photo.hdr_kind.map(HdrKind::as_str),
+            photo.content_etag,
         ],
     )?;
     Ok(())
+}
+
+/// The stored `content_etag` of a photo: `None` when the photo is not held or has no etag yet.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn content_etag(conn: &Connection, image_id: &str) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT content_etag FROM photos WHERE image_id = ?1",
+            [image_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 /// Remove a photo; true when it was there.
@@ -128,6 +145,7 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, Store
         }
     };
     let hdr_kind: Option<String> = row.get(14)?;
+    let content_etag: Option<String> = row.get(15)?;
     let hdr_kind = match hdr_kind.as_deref() {
         None => None,
         Some("none") => Some(HdrKind::Sdr),
@@ -163,5 +181,6 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<PhotoRow, Store
         alt: row.get(12)?,
         updated: row.get(13)?,
         hdr_kind,
+        content_etag,
     }))
 }

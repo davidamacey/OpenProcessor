@@ -45,6 +45,7 @@ fn photo(n: u32, months: u32, undated_from: u32) -> PhotoRow {
         alt: "Photo".into(),
         updated: "2026-12-01T10:00:00Z".into(),
         hdr_kind: None,
+        content_etag: None,
     }
 }
 

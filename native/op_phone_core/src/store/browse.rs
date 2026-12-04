@@ -419,7 +419,7 @@ impl AlbumOrder {
 }
 
 fn positioned(row: &Row<'_>) -> rusqlite::Result<Keyed<PhotoRow>> {
-    let position: f64 = row.get(15)?;
+    let position: f64 = row.get(16)?;
     Ok(from_row(row)?.map(|photo| (photo, position.to_string())))
 }
 

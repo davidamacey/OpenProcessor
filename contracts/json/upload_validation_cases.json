@@ -43,7 +43,9 @@
       "n_not_embedded": 0,
       "n_regions": 0,
       "source_identifier": "bad.gif",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "error",
@@ -164,7 +166,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "success"
+      "status": "success",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -180,7 +184,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "success"
+      "status": "success",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "success",
@@ -276,7 +282,9 @@
       "n_not_embedded": 0,
       "n_regions": 0,
       "source_identifier": "bad.gif",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -292,7 +300,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "success"
+      "status": "success",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "partial",
@@ -371,7 +381,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "d.jpg",
-      "status": "duplicate"
+      "status": "duplicate",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "success",
@@ -450,7 +462,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "error",
@@ -594,7 +608,9 @@
       "n_not_embedded": 0,
       "n_regions": 0,
       "source_identifier": "bad.gif",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -610,7 +626,9 @@
       "n_not_embedded": 0,
       "n_regions": 0,
       "source_identifier": "bad.gif",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -626,7 +644,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "success"
+      "status": "success",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -642,7 +662,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "d.jpg",
-      "status": "duplicate"
+      "status": "duplicate",
+      "refreshed": false,
+      "human_geometry_kept": 0
      },
      {
       "detector_errors": [],
@@ -658,7 +680,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "failed"
+      "status": "failed",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "partial",
@@ -749,7 +773,9 @@
       "n_not_embedded": 0,
       "n_regions": 1,
       "source_identifier": "a.jpg",
-      "status": "success"
+      "status": "success",
+      "refreshed": false,
+      "human_geometry_kept": 0
      }
     ],
     "status": "success",
@@ -1946,7 +1972,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16633,7 +16661,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16689,7 +16719,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16745,7 +16777,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16801,7 +16835,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16857,7 +16893,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.jpg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16909,7 +16947,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -16961,7 +17001,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17013,7 +17055,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "x/a.webp",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17069,7 +17113,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "x/a",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17125,7 +17171,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "A.GIF",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17177,7 +17225,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.j'pg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17229,7 +17279,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.j'p\"g",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17285,7 +17337,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.é中",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17341,7 +17395,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.\u0001",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17397,7 +17453,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a. x",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17453,7 +17511,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.😀",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17509,7 +17569,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": ".jpg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17565,7 +17627,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17621,7 +17685,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "dir.gif/",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17677,7 +17743,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.tar.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17733,7 +17801,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "c:\\pics\\a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17789,7 +17859,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       },
       {
        "detector_errors": [],
@@ -17805,7 +17877,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "b.jpg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17862,7 +17936,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "first",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       },
       {
        "detector_errors": [],
@@ -17878,7 +17954,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "second",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -17939,7 +18017,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "only.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18049,7 +18129,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       },
       {
        "detector_errors": [],
@@ -18065,7 +18147,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "b.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18122,7 +18206,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       },
       {
        "detector_errors": [],
@@ -18138,7 +18224,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "b.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18246,7 +18334,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.jpg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       },
       {
        "detector_errors": [],
@@ -18262,7 +18352,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "b.jpeg",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18321,7 +18413,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "y.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18381,7 +18475,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18437,7 +18533,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",
@@ -18518,7 +18616,9 @@
        "n_not_embedded": 0,
        "n_regions": 0,
        "source_identifier": "a.gif",
-       "status": "failed"
+       "status": "failed",
+       "refreshed": false,
+       "human_geometry_kept": 0
       }
      ],
      "status": "error",

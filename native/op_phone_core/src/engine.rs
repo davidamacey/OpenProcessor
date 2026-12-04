@@ -163,6 +163,9 @@ impl SyncEngine {
         for image_id in &outcome.withdrawn {
             self.drop_files(image_id);
         }
+        for image_id in &outcome.refreshed {
+            self.drop_files(image_id);
+        }
         if outcome.reset {
             report.reset = true;
             self.clear_files()?;
