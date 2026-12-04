@@ -67,7 +67,7 @@ def test_the_revision_chains_on_the_head_it_was_written_against_and_is_the_one_h
     }
     assert module.down_revision in named
     assert module.down_revision == BASE_HEAD
-    assert code_head() == '0045_photo_source_version'
+    assert code_head() == '0046_phone_marks_photo_content'
     assert ScriptDirectory.from_config(migrate.alembic_config()).get_heads() == [code_head()]
 
 

@@ -52,7 +52,7 @@ def test_the_revision_follows_the_catch_up_and_is_the_head() -> None:
     assert module.revision == '0041_motion_clips'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0040_installed_catchup'
-    assert code_head() == '0045_photo_source_version'
+    assert code_head() == '0046_phone_marks_photo_content'
 
 
 def test_it_creates_the_one_planned_table_with_its_policy() -> None:

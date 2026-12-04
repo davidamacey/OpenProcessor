@@ -92,7 +92,7 @@ WATCHED = {
     'exclusion_candidates': ('insert', 'update', 'delete'),
     'item_state': ('insert', 'update', 'delete'),
     'photo_search': ('insert', 'update', 'delete'),
-    'photos': ('delete',),
+    'photos': ('update', 'delete'),
     'entity_state': ('insert', 'update'),
     'entities': ('delete',),
     'membership_state': ('insert', 'update', 'delete'),
