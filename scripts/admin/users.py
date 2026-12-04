@@ -1,7 +1,8 @@
-"""``python -m scripts.admin.users``: make a one-time setup link on the server's terminal.
+"""``python -m scripts.admin.users``: manage people on the server's terminal.
 
 Run inside the API image (the database is reachable there, the host has no credentials);
-``./openprocessor user setup-link`` and ``./openprocessor user reset-link EMAIL`` wire that.
+``./openprocessor user <command>`` wires that. Every command goes through the product's own services
+(``setup_links``, ``admin``), so each writes its audit row with the system actor and keeps the owner protected.
 
 * ``setup-link``: the install owner's link, the only way to the owner's first one (a fresh install has an owner
   row that is waiting to set up, and no one to ask an administrator).
@@ -10,7 +11,15 @@ Run inside the API image (the database is reachable there, the host has no crede
 Both go through ``src.services.accounts.setup_links``, which makes the link, ends the person's earlier unused
 ones and writes the audit row. The link is shown once and never stored; it is valid for 72 hours.
 
-Exit status 0 when a link was made, 1 when there is no such person or they are disabled, 2 for a bad argument.
+* ``list [--state STATE]``: every person, newest first.
+* ``disable EMAIL`` / ``enable EMAIL``: stop or restore a person's way in (disabling ends their sessions and keys).
+* ``sessions-revoke EMAIL``: end every session of a person without disabling them.
+
+EMAIL is the whole address, in any case. The install owner cannot be disabled or have sessions ended here
+(``owner_protected``): that is what keeps the owner from being locked out; ``setup-link`` and ``reset-link`` are
+the owner's way back.
+
+Exit status 0 when it worked, 1 when there is no such person or the service refused, 2 for a bad argument.
 """
 
 from __future__ import annotations
@@ -18,13 +27,21 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import uuid
+from typing import TYPE_CHECKING
 
 from src.config.phone import PhoneSettings
-from src.services.accounts import AccountRefusalError, setup_links
+from src.domain.access import USER_STATES
+from src.domain.account_words import ACCOUNT_REFUSALS
+from src.services.accounts import AccountRefusalError, admin, audit, setup_links
 from src.services.projects.script_binding import bind_script_actor
 
 
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
 EXIT_REFUSED = 1
+PAGE = 100
 
 
 def link_url(token: str) -> str:
@@ -32,12 +49,16 @@ def link_url(token: str) -> str:
     return f'{PhoneSettings.from_env().server_url.rstrip("/")}/setup/{token}'
 
 
+def _refused(exc: AccountRefusalError, what: str) -> int:
+    print(f'{what}: {ACCOUNT_REFUSALS[exc.code]} ({exc.code})', file=sys.stderr)
+    return EXIT_REFUSED
+
+
 async def make_link(email: str | None) -> int:
     try:
         made = await setup_links.issue_from_terminal(email)
     except AccountRefusalError as exc:
-        print(f'no link made: {exc.code}', file=sys.stderr)
-        return EXIT_REFUSED
+        return _refused(exc, 'no link made')
     if made is None:
         who = 'the install owner' if email is None else f'a person with the email {email}'
         print(f'no link made: there is no account for {who}.', file=sys.stderr)
@@ -50,6 +71,61 @@ async def make_link(email: str | None) -> int:
     return 0
 
 
+async def list_people(state: str | None) -> int:
+    cursor: str | None = None
+    shown = 0
+    while True:
+        page = await admin.list_people(state=state, q=None, cursor=cursor, limit=PAGE)
+        for person in page.rows:
+            row = person.row
+            last = f'{row.last_sign_in_at:%Y-%m-%d %H:%M}' if row.last_sign_in_at else 'never'
+            print(
+                f'{row.email or "(install owner)"}\t{row.display_name}\t{row.role}\t{row.state}\t{last}'
+            )
+            shown += 1
+        if page.next_cursor is None:
+            break
+        cursor = page.next_cursor
+    if not shown:
+        print('no people')
+    return 0
+
+
+async def _person_id(email: str) -> uuid.UUID | None:
+    """The public id of the person whose whole email is ``email`` (the list's search matches part of one)."""
+    wanted = email.strip().casefold()
+    page = await admin.list_people(state=None, q=wanted, cursor=None, limit=PAGE)
+    return next((p.row.id for p in page.rows if (p.row.email or '').casefold() == wanted), None)
+
+
+async def act_on(email: str, act: Callable[[uuid.UUID], Awaitable[str]]) -> int:
+    person = await _person_id(email)
+    if person is None:
+        print(f'no account with the email {email}.', file=sys.stderr)
+        return EXIT_REFUSED
+    try:
+        print(await act(person))
+    except AccountRefusalError as exc:
+        return _refused(exc, 'nothing changed')
+    return 0
+
+
+async def set_state(email: str, state: str) -> int:
+    async def act(person: uuid.UUID) -> str:
+        await admin.patch_person(person, {'state': state}, context=audit.AuditContext())
+        return f'{email} is now {state}.'
+
+    return await act_on(email, act)
+
+
+async def revoke_sessions(email: str) -> int:
+    async def act(person: uuid.UUID) -> str:
+        ended = await admin.revoke_person_sessions(person, context=audit.AuditContext())
+        return f'ended {ended} session{"" if ended == 1 else "s"} of {email}.'
+
+    return await act_on(email, act)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
@@ -58,9 +134,30 @@ def main(argv: list[str] | None = None) -> int:
         'reset-link', help='a new setup link for the person with this email'
     )
     reset.add_argument('email')
+    people = commands.add_parser('list', help='every person, newest first')
+    people.add_argument('--state', choices=USER_STATES, help='only people in this state')
+    for name, text in (
+        ('disable', "stop a person's way in and end their sessions and keys"),
+        ('enable', 'let a disabled person in again'),
+        ('sessions-revoke', 'end every session of a person'),
+    ):
+        commands.add_parser(name, help=text).add_argument('email')
     args = parser.parse_args(argv)
     bind_script_actor('admin users')
-    return asyncio.run(make_link(None if args.command == 'setup-link' else args.email))
+    match args.command:
+        case 'setup-link':
+            run = make_link(None)
+        case 'reset-link':
+            run = make_link(args.email)
+        case 'list':
+            run = list_people(args.state)
+        case 'disable':
+            run = set_state(args.email, 'disabled')
+        case 'enable':
+            run = set_state(args.email, 'active')
+        case _:
+            run = revoke_sessions(args.email)
+    return asyncio.run(run)
 
 
 if __name__ == '__main__':

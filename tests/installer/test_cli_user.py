@@ -75,6 +75,40 @@ def test_reset_link_forwards_the_email(shimmed: Shimmed, inst: Path) -> None:
     )
 
 
+def test_list_forwards_the_state_filter(shimmed: Shimmed, inst: Path) -> None:
+    shimmed.flag('allow_mutations')
+    assert cli(shimmed, inst, 'user', 'list').returncode == 0
+    assert _run_lines(shimmed)[-1].rstrip().endswith('python -m scripts.admin.users list')
+    assert cli(shimmed, inst, 'user', 'list', '--state', 'disabled').returncode == 0
+    assert _run_lines(shimmed)[-1].rstrip().endswith('users list --state disabled')
+
+
+@pytest.mark.parametrize('command', ['disable', 'enable', 'sessions-revoke'])
+def test_the_person_commands_forward_the_email_and_never_put_a_password_on_argv(
+    shimmed: Shimmed, inst: Path, command: str
+) -> None:
+    shimmed.flag('allow_mutations')
+    done = cli(shimmed, inst, 'user', command, 'ben@example.test')
+    assert done.returncode == 0, done.stderr
+    assert (
+        _run_lines(shimmed)[-1]
+        .rstrip()
+        .endswith(f'python -m scripts.admin.users {command} ben@example.test')
+    )
+
+
+@pytest.mark.parametrize(
+    'args',
+    [['disable'], ['enable', 'a', 'b'], ['sessions-revoke'], ['list', 'x'], ['list', '--state']],
+)
+def test_the_person_commands_refuse_a_wrong_argument_count(
+    shimmed: Shimmed, inst: Path, args: list[str]
+) -> None:
+    shimmed.flag('allow_mutations')
+    assert cli(shimmed, inst, 'user', *args).returncode == 2
+    assert _run_lines(shimmed) == []
+
+
 @pytest.mark.parametrize('args', [['reset-link'], ['reset-link', 'a', 'b'], ['setup-link', 'x']])
 def test_the_link_commands_refuse_a_wrong_argument_count(
     shimmed: Shimmed, inst: Path, args: list[str]
