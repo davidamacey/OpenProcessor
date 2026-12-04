@@ -4,7 +4,7 @@ Each plan is explained as the application role under row-level security (``_app_
 people's rows, and must name its index, hold no sequential scan and no JIT section. The statements are the very
 constants ``src.db.repos.phone_connect`` sends.
 
-* ``OWNED_SQL``: the library a person owns, by ``uq_projects_slug`` and the primary key of ``project_members``.
+* ``OWNED_SQL``: the library a person owns, by ``uq_projects_slug`` and ``uq_project_members_owner``.
 * ``LOCK_SQL`` and ``USE_SQL``: a code by its hash, the primary key of ``phone_connect_codes``.
 """
 
@@ -77,7 +77,9 @@ def test_the_owned_library_is_found_by_its_slug_and_the_members_key(planner: Any
     found = _plan(conn, repo.OWNED_SQL, {'slug': params['slug'], 'user': params['user']})
     assert 'Seq Scan' not in found, found
     assert 'uq_projects_slug' in found, found
-    assert re.search(r'pk_project_members|ix_project_members_user', found), found
+    # measured: the slug finds the project, then ``uq_project_members_owner`` (the partial unique index
+    # of the role ``owner``, one row per project) finds the owner and the person is a filter on that row
+    assert 'uq_project_members_owner' in found, found
 
 
 def test_a_code_is_locked_by_the_primary_key_of_its_table(planner: Any) -> None:

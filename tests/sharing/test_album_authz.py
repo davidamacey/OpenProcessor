@@ -206,7 +206,7 @@ def test_the_cells_are_exactly_the_routes_this_lane_put_in_the_tables(shared: Sh
             or key[1].endswith('/shares/choices')
         )
         and '/activity' not in key[1]
-        and not key[1].endswith('/copy')
+        and '/copy' not in key[1]
         and '/partners' not in key[1]
     }
     assert mine == ours

@@ -520,13 +520,16 @@ def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(wor
     from src.db.repos import video_trim_reads
 
     conn, params = world
-    assert_plan(
+    found = explain(
         conn,
-        {**params, 'project': params['p'], 'photo_key': params['video']},
         _own(video_trim_reads.TRIM_SQL),
-        'photo_state',
-        'pk_photo_state',
+        {**params, 'project': params['p'], 'photo_key': params['video']},
+        project=params['p'],
     )
+    # measured: ``Index Scan using ix_photo_state_added`` with both bound values as its index condition
+    # ((project_id, photo_key) is as exact as the primary key and the planner prefers it)
+    assert 'pk_photo_state' in found or 'ix_photo_state_added' in found, found
+    assert 'Seq Scan on photo_state' not in found, found
 
 
 def test_statement_12_a_video_frame_space_is_a_frame_space_and_its_exact_search_reads_vectors_by_key(

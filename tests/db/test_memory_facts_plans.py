@@ -196,7 +196,7 @@ def memories(library):
         )
         conn.execute(
             'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
-            "SELECT m.entity_key, %s, 'photo', p.photo_key, 'generator' FROM "
+            "SELECT m.entity_key, %s, 'photo', p.photo_key, 'machine' FROM "
             '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
             "WHERE project_id = %s AND kind = 'memory') m JOIN (SELECT photo_key, "
             'row_number() OVER (ORDER BY photo_key) - 1 AS n FROM photo_state WHERE project_id = %s '

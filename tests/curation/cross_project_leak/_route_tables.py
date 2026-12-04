@@ -831,13 +831,13 @@ LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
     ),
     ('POST', '/library/memories/{memory_id}/title_draft/use'): (
         404,
-        'has no title draft on offer',
-        'no phone drafted a title for the world memory; the use of a draft is in tests/phone/test_title_drafts.py',
+        'not_found',
+        'the world memory has no title draft on offer (no phone drafted one); the use of a draft is in tests/phone/test_title_drafts.py',
     ),
     ('POST', '/library/memories/{memory_id}/title_draft/dismiss'): (
         404,
-        'has no title draft on offer',
-        'no phone drafted a title for the world memory; the dismissal is in tests/phone/test_title_drafts.py',
+        'not_found',
+        'the world memory has no title draft on offer (no phone drafted one); the dismissal is in tests/phone/test_title_drafts.py',
     ),
     ('POST', '/library/photos/{image_id}/lookup'): (
         409,

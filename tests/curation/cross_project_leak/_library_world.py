@@ -125,7 +125,6 @@ class LibraryWorld:
             'partner_id': self.partner_id,
             'link_id': self.link_id,
             'new_partner_user_id': self.new_partner_user_id,
-            'share_id': str(uuid.UUID(int=0x5EED)),
         }
 
 

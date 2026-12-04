@@ -43,6 +43,15 @@ TIMEOUT_S = 60
 KINDS = ('shared_album.v1', 'shared_album_member.v1')
 PAST_THE_GUARD = (200, 503)
 """A picture that passed every check is sent by the image engine, which a database test does not run."""
+FILE_NOT_THERE = 'image file not reachable'
+"""The seeded photos name a stored file that was never written: a picture past the guard is then refused for
+its file, in words no check of the guard uses (the guard's own 404 is ``share_not_found``)."""
+
+
+def _past_the_guard(answer: Any) -> bool:
+    return answer.status_code in PAST_THE_GUARD or (
+        answer.status_code == 404 and FILE_NOT_THERE in answer.text
+    )
 
 
 def _run(coro: Any) -> Any:
@@ -249,10 +258,11 @@ def test_a_photo_of_the_share_passes_the_gate_and_a_stranger_gets_the_one_404(
     client, slug = phone_client
     image = shared.ids([0])[0]
     seen = client.get(_url(slug, shared, image, 'preview'), headers=as_person(shared.alice))
-    assert seen.status_code in PAST_THE_GUARD
+    assert _past_the_guard(seen), seen.text
     stranger = person(shared.conn)
     refused = client.get(_url(slug, shared, image, 'preview'), headers=as_person(stranger))
     assert refused.status_code == 404
+    assert FILE_NOT_THERE not in refused.text, refused.text
 
 
 def test_a_photo_the_owner_stops_sharing_is_410_at_once(

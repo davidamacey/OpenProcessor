@@ -375,9 +375,10 @@ def test_every_session_ends_and_job_keys_are_revoked_after_the_swap(pair: Pair) 
         session(live, a)
         session(live, a)
         live.execute(
-            'INSERT INTO api_keys (kind, job_id, name, prefix, secret_sha256, scopes, expires_at) '
-            "SELECT 'job', gen_random_uuid(), 'job', 'abcd1234', sha256(gen_random_uuid()::text::bytea), "
-            "ARRAY['library.read'], now() + interval '1 hour'"
+            'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, expires_at) '
+            "SELECT 'job', %s, gen_random_uuid(), 'job', 'abcd1234', sha256(gen_random_uuid()::text::bytea), "
+            "ARRAY['library.read'], now() + interval '1 hour'",
+            (a,),
         )
     pair.snapshot()
     ended = pair.end_sessions()
