@@ -146,6 +146,7 @@ PG_ROW_IDS: dict[tuple[str, str], dict[str, str]] = {
     ('GET', '/ingest/bulk/{run_id}'): {'run_id': 'bulk_run_id'},
     ('GET', '/ingest/bulk/{run_id}/failures'): {'run_id': 'bulk_run_id'},
     ('GET', '/ingest/sources/{source_id}'): {'source_id': 'source_id'},
+    ('GET', '/ingest/sources/{source_id}/errors'): {'source_id': 'source_id'},
     ('GET', '/pipeline/auto_label/status/{job_id}'): {'job_id': 'autolabel_job_id'},
     ('GET', '/reprocess/jobs/{job_id}'): {'job_id': 'reprocess_job_id'},
     ('GET', '/select/diverse/{job_id}/items'): {'job_id': 'selection_job_id'},
