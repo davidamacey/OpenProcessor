@@ -71,11 +71,11 @@
   </header>
 
   <main class="mx-auto w-full max-w-5xl flex-1 space-y-6 p-4">
-    <PageHeader title="Combine projects" />
-    <p class="text-meta text-fg-2">
-      Merge several projects into a new one. The sources are left untouched; the target is
-      created and filled in the background.
-    </p>
+    <PageHeader
+      title="Combine projects"
+      description="Merge several projects into a new one. The sources are left untouched; the new project is created and filled in the background."
+      back={{ label: 'Projects', href: '/projects' }}
+    />
 
     <CombineSourcesStep
       {wizard}
@@ -159,11 +159,16 @@
         variant="primary"
         data-testid="combine-start"
         disabled={!wizard.canStart}
-        disabledReason="Choose the projects to combine and check the preview first."
+        disabledReason={wizard.startBlockedReason ?? undefined}
         onclick={() => (confirmOpen = true)}
       >
         Combine projects…
       </Button>
+      {#if wizard.startBlockedReason}
+        <p class="text-meta text-fg-2" data-testid="combine-start-reason">
+          {wizard.startBlockedReason}
+        </p>
+      {/if}
     </section>
   </main>
 </div>
