@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, Field
+
+from src.routers.curation._stats_models import SourceBucket
 
 # Runtime import: pydantic resolves the Literal annotation from module globals.
 from src.services.curation.ingest_policy import IngestPolicy
@@ -123,7 +123,15 @@ class IngestRegionDrainResponse(BaseModel):
     stall_reason: str | None = None
 
 
+class IngestDayBucket(BaseModel):
+    """Photos added on one day: ``key`` is the day's start in epoch milliseconds."""
+
+    key: int
+    key_as_string: str
+    doc_count: int
+
+
 class IngestStatusResponse(BaseModel):
     total: int
-    by_source: list[dict[str, Any]] = Field(default_factory=list)
-    by_day: list[dict[str, Any]] = Field(default_factory=list)
+    by_source: list[SourceBucket] = Field(default_factory=list)
+    by_day: list[IngestDayBucket] = Field(default_factory=list)

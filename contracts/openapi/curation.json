@@ -28538,6 +28538,30 @@
         "title": "IngestConfigResponse",
         "type": "object"
       },
+      "IngestDayBucket": {
+        "description": "Photos added on one day: ``key`` is the day's start in epoch milliseconds.",
+        "properties": {
+          "doc_count": {
+            "title": "Doc Count",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "integer"
+          },
+          "key_as_string": {
+            "title": "Key As String",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "key_as_string",
+          "doc_count"
+        ],
+        "title": "IngestDayBucket",
+        "type": "object"
+      },
       "IngestDetectorInfo": {
         "description": "The deployment's ingest detector, read-only.",
         "properties": {
@@ -30286,16 +30310,14 @@
         "properties": {
           "by_day": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/IngestDayBucket"
             },
             "title": "By Day",
             "type": "array"
           },
           "by_source": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/SourceBucket"
             },
             "title": "By Source",
             "type": "array"
