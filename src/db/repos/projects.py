@@ -45,6 +45,14 @@ class SlugTakenError(ProjectRepoError):
         super().__init__(slug, f"a project named '{slug}' already exists")
 
 
+class SlugDeletingError(SlugTakenError):
+    """The slug's project is still being deleted: the slug stays reserved until the delete finishes
+    (and then it is retired, never reused)."""
+
+    def __init__(self, slug: str) -> None:
+        ProjectRepoError.__init__(self, slug, f"the project '{slug}' is still being deleted")
+
+
 class SlugRetiredError(ProjectRepoError):
     def __init__(self, slug: str) -> None:
         super().__init__(slug, f"'{slug}' was used by a deleted project and its slug is retired")
@@ -302,7 +310,12 @@ async def _claim_slug(session: AsyncSession, slug: str, created_at: dt.datetime 
     retired_at = (
         await session.execute(select(ProjectSlug.retired_at).where(ProjectSlug.slug == slug))
     ).scalar_one()
-    raise SlugRetiredError(slug) if retired_at is not None else SlugTakenError(slug)
+    if retired_at is not None:
+        raise SlugRetiredError(slug)
+    status = (
+        await session.execute(select(Project.status).where(Project.slug == slug))
+    ).scalar_one_or_none()
+    raise SlugDeletingError(slug) if status == 'deleting' else SlugTakenError(slug)
 
 
 async def _insert_project_rows(

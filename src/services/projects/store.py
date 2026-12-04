@@ -33,6 +33,8 @@ def rejection_for(exc: repo.ProjectRepoError, *, action: str | None = None) -> E
     slug = exc.slug
     if isinstance(exc, repo.SlugRetiredError):
         return rejection(409, 'slug_retired', str(exc), project=slug)
+    if isinstance(exc, repo.SlugDeletingError):
+        return rejection(409, 'slug_deleting', str(exc), project=slug)
     if isinstance(exc, repo.SlugTakenError):
         return rejection(409, 'slug_taken', str(exc), project=slug)
     if isinstance(exc, repo.ProjectNotFoundError):

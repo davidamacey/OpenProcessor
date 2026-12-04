@@ -14833,6 +14833,7 @@
               "project_is_library",
               "project_busy",
               "slug_taken",
+              "slug_deleting",
               "slug_retired",
               "idempotency_key_spent",
               "last_active_project",
