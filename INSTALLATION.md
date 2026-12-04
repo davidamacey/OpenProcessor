@@ -297,6 +297,60 @@ the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports
 
 To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
 
+### Sign-in, HTTPS and single sign-on
+
+Everyone signs in. The installer makes the **install owner** (the first account) and, when the stack is healthy,
+prints the owner's one-time setup link: open it, choose a password (or a passkey) and you are in. Run
+`./openprocessor user setup-link` for a fresh link if you lost it; `./openprocessor user reset-link EMAIL` does the
+same for any other person, the owner included. The owner's link comes only from the server's terminal. The built-in
+library and the inference routes that store results belong to the install owner; other people get their own
+libraries. The commands, in one place:
+
+```bash
+./openprocessor user list                    # everyone: email, name, role, state, last sign-in
+./openprocessor user disable ben@example.test   # stop a person's way in, end their sessions and keys
+./openprocessor user enable ben@example.test
+./openprocessor user sessions-revoke ben@example.test
+./openprocessor user reset-link ben@example.test   # a new one-time link (72 hours) to set a password
+```
+
+No command takes a password: a person chooses theirs on the page the link opens. The owner cannot be disabled
+from the command line (so the install cannot lock itself out); a lost owner password is `user setup-link`.
+Anyone with shell access to the server can do all of this, as they can read every file (SECURITY.md,
+[What accounts do and do not protect](SECURITY.md#what-accounts-do-and-do-not-protect)).
+
+**The address people open.** When the ports are published beyond this computer (`--bind`, or the LAN bind of
+Cropwright), set `OP_PUBLIC_URL` to the one address people open, an origin such as
+`https://photos.example.test:5184`. The installer asks for it (unattended: `OP_PUBLIC_URL=...`) and the API
+refuses to start without it on a published bind.
+
+**HTTPS: three ways to a trusted certificate.** A password sent over plain `http://<lan>` crosses your network in
+clear text. Pick one:
+
+1. **Your own certificate.** Put `fullchain.pem` and `privkey.pem` in `secrets/tls` and re-run
+   `./setup-openprocessor.sh --repair`. The installer turns `OP_TLS_HSTS` on for a certificate you supplied.
+2. **A reverse proxy that gets certificates itself** (Caddy, Traefik, or Tailscale Serve with its automatic
+   certificate) in front of Cropwright; point `OP_PUBLIC_URL` at the proxy's address and set `OP_TRUSTED_PROXIES`
+   to the proxy's address range so the API believes its forwarded headers (Cropwright's own nginx is trusted by
+   default; a proxy you add in front of it is not).
+3. **A certificate from a private authority** you already trust on your devices (for example your own small CA),
+   used as in (1).
+
+The installer can also make a **self-signed** certificate (`scripts/tls/make_self_signed.sh`): browsers warn once
+and **passkeys will not work** with it, so it keeps `OP_TLS_HSTS` off. Use it only to get started.
+
+**Single sign-on (OpenID Connect).** Set `OP_OIDC_ISSUER`, `OP_OIDC_CLIENT_ID` and put the client secret in the
+file `OP_OIDC_CLIENT_SECRET_FILE` names (never in `.env`). Register the redirect address
+`<OP_PUBLIC_URL>/curation/auth/oidc/callback` with the provider, ask for the scopes `openid email profile`, and
+send a groups claim if you want administrators (`OP_OIDC_ROLE_CLAIM`, `OP_OIDC_ADMIN_GROUP`). The provider's
+addresses must be https. Settings are in `env.template` under "Accounts and sign-in". Providers that work the
+same way: Authelia, Authentik, Pocket ID and Keycloak; in each, make an OpenID Connect client (confidential,
+authorization code with PKCE) and copy its issuer address, client id and secret.
+
+**Upgrading.** The installer takes the restore point (chapter 11's `backup now`) before it migrates, makes the
+service keys, and prints the owner's link only while the owner has not set up. If you put your own reverse proxy in
+front of Cropwright, set `OP_TRUSTED_PROXIES` (the installer does not).
+
 ### Control-plane-only mode (removed in 0.7.0)
 
 `--control-plane-only` (and `OP_CONTROL_PLANE_ONLY`) no longer exists. Every service needs its
@@ -510,6 +564,10 @@ directory created. Run `./openprocessor help` for the list.
 | `models install [--only GROUP]` / `models repair` | export and load model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`; the `pe` group builds the frame, crop and text encoders); skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date (every engine stamp in `.install/precision.tsv` must match the GPU architecture and the exported ONNX, when the ONNX is present) and re-runs failed ones; engines already in `models/` are loaded into Triton and adopted if it accepts them, and only a missing, stale or refused engine is rebuilt (a GPU profile change alone does not rebuild); an unreachable Triton stops the run instead of rebuilding. An engine adopted without its ONNX is stamped with hash `-`; the first run that finds the ONNX and the model READY pins the real hash (the engine is kept, later ONNX changes rebuild it). Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). First it restores the `max_batch_size` of a uint8 engine config (faces, PaddleOCR) to the value in its `config.pbtxt.backup`, which an install made before the 0.7.0 fix may have raised so that Triton leaves the model UNAVAILABLE and text profiles answer 422 `ocr_model_not_ready`; the installer's upgrade does the same, with `--skip-models` too. Restart Triton afterwards (`./openprocessor restart triton-server`) if the model stays unloaded |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
 | `identity-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of text on objects of one project; `--yes` requires the library's own mode `off` and an active region profile that marks identity text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-text-on-objects)) |
+| `user list [--state STATE]` | list people: email, name, role, state and last sign-in (the install owner shows as `(install owner)` while it has no email); runs in the API image, so the stack must be up |
+| `user disable EMAIL` / `user enable EMAIL` | stop a person's way in (their sessions and keys end) or restore it; the whole email, any case; an unknown email exits 1 and says so; the install owner is refused |
+| `user sessions-revoke EMAIL` | end every session of a person without disabling them |
+| `user setup-link` / `user reset-link EMAIL` | print a one-time link (72 hours) to set a password: the install owner's first link comes only from `setup-link`; `reset-link` serves any active or waiting person, the owner included. The link is shown once |
 | `user service-keys [--rotate] [--service NAME]` | make or rotate the API keys of the services that call the API (the detection worker and the VLM worker), in the API image, into `secrets/service_keys/<name>`; the installer makes the files empty first so Docker never creates a directory there, and runs this command once the stack is healthy (a live key is kept, so a re-run changes nothing; a worker whose key was made or replaced is restarted). Restart the service after you rotate its key |
 | `ocr purge [--dry-run] [--yes]` | report or delete every line in the core text index (`visual_search_ocr`); curation projects keep their text in their own indexes, which project delete removes (see [SECURITY.md](SECURITY.md#stored-recognized-text)) |
 | `places install [--force]` | fetch the GeoNames place names (`cities500`, `admin1CodesASCII`, `admin2Codes`, `countryInfo`, the country boundaries `shapes_all_low` and the alternate names `alternateNamesV2` from download.geonames.org, licence CC BY 4.0, credited in [ATTRIBUTION.md](ATTRIBUTION.md)) and load them into the database, in the API image. The boundaries name the country of a photo that is far from every town (Antarctica, Greenland's ice, the outback). The alternate names of the first-level regions (English, no language given and the search languages; never a historic name or an abbreviation) and the few in `examples/place_aliases.json` let a typed "Algarve" or "Faro District" name the region; an install loaded before they were added gets them with `places install --force`, which also places the library again. A database that holds towns but no boundaries (an install from before they were added) counts as not loaded, so one `places install` without `--force` brings them in and places the library again. The installer runs it once after the stack is healthy; a data set that is already loaded is left alone unless `--force`. Without it no photo gets a place name: `GET {library}` serves `places_data_set` as `null` until a data set is loaded. On a host with no network the installer warns `places: not loaded` and finishes; run the command later from a host that has network access |

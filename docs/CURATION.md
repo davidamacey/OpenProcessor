@@ -90,6 +90,12 @@ search, map, table, clusters, review, export, training and the rest) answer a li
 `project_is_library`; a library keeps its settings, jobs, location policy, near-duplicates, ingest,
 class registry and config documents.
 
+**Who owns what.** A person's own libraries and projects belong to that person, and others see them only when
+the owner adds them as members or shares them. The built-in library and the inference routes that store
+results (`/ingest`, `/search`, `/query`, `/persons`, `/clusters` and the face routes with storage) belong to the
+install owner. Other people use the inference routes that store nothing, and their own libraries. How people
+are added and signed in: [Accounts and sign-in](../docs-site/docs/operations/accounts-and-sign-in.mdx).
+
 ## Photos that are several files
 
 A photo can be several files: a RAW beside its JPEG (same folder, same name, capture times within two
