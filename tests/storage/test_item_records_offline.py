@@ -83,6 +83,8 @@ def _state_row(item_key: int, photo_key: int = 100) -> dict[str, Any]:
         'item_crop_id': uuid.UUID(int=item_key),
         'image_id': uuid.UUID(int=photo_key),
         'photo_source': 'camera',
+        'content_sha256': bytes(range(32)),
+        'imohash': bytes(16),
         'class_name': 'car',
         'photo_key': photo_key,
     }
