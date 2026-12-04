@@ -7,7 +7,10 @@ ingest) and reads the stored photos whose key starts with the root's key prefix,
 that missed a file, a permission error and a symlink never make a photo missing); a listed file no
 photo holds is an *unknown* one.
 
-* A photo whose file is back is ``present`` again.
+* A photo whose file is back is ``present`` again, but only when the bytes at its key fingerprint to its own
+  ``content_sha256`` (:func:`verify_back`). Another file saved under a deleted photo's name is not that photo
+  coming back: the photo stays ``missing`` and the file is one no photo holds. A photo with no stored hash
+  cannot be checked and stays as it is.
 * A file with the size of a gone photo is fingerprinted by the Rust front (``fingerprint``); the same
   SHA-256 as a gone photo means the file moved: the photo's ``storage_key`` and, when it names the old
   file, ``source_identifier`` are repointed together, under the photo lock and re-read under it, and
@@ -128,7 +131,10 @@ class Reading:
     listing: frozenset[str]
     unknown: set[str] = field(init=False)
     gone: list[Gone] = field(default_factory=list)
+    # photos not present whose key has a file: candidates until verify_back checks their own bytes
     back: dict[int, str] = field(default_factory=dict)
+    shas: dict[int, bytes | None] = field(default_factory=dict)
+    present_keys: set[str] = field(default_factory=set)
     holds_present: bool = False
 
     def __post_init__(self) -> None:
@@ -137,6 +143,10 @@ class Reading:
     def take(self, rows: Iterable[PhotoRow]) -> None:
         for row in rows:
             self.holds_present |= row.source_state == PRESENT
+            if row.source_state == PRESENT:
+                self.present_keys.add(row.storage_key)
+            else:
+                self.shas[row.photo_key] = row.content_sha256
             if row.storage_key in self.listing:
                 self.unknown.discard(row.storage_key)
                 if row.source_state != PRESENT:
@@ -203,7 +213,7 @@ def root_of(source: IngestSource) -> Root | None:
 
 
 async def _read_root(
-    ctx: JobContext, project_id: uuid.UUID, root: Root, tally: Tally
+    ctx: JobContext, client: PhotoPathClient, project_id: uuid.UUID, root: Root, tally: Tally
 ) -> Reading | None:
     """The stored photos of ``root`` against its files, or ``None`` when the root is skipped."""
     listing = await asyncio.to_thread(list_root, root, ctx.cancelled)
@@ -224,7 +234,33 @@ async def _read_root(
         tally.root_unmounted.append(root.name)
         return None
     await _confirm_gone(reading)
+    await verify_back(client, reading, tally)
     return reading
+
+
+async def verify_back(client: PhotoPathClient, reading: Reading, tally: Tally) -> None:
+    """Keep as ``back`` only the photos whose file now holds their own bytes. The file at a key that
+    holds other bytes joins ``unknown`` (unless a present photo holds the key); a file the front could
+    not read changes nothing and is tried again next scan."""
+    keys = sorted(set(reading.back.values()))
+    found: dict[str, str] = {}
+    unread: set[str] = set()
+    for start in range(0, len(keys), CHUNK):
+        chunk = keys[start : start + CHUNK]
+        for key, answer in zip(chunk, await client.fingerprint(chunk), strict=True):
+            if isinstance(answer, PhotoPathError):
+                unread.add(key)
+                tally.failed += 1
+            else:
+                found[key] = answer.sha256
+    back: dict[int, str] = {}
+    for photo_key, key in reading.back.items():
+        sha = reading.shas.get(photo_key)
+        if key in found and sha is not None and sha.hex() == found[key]:
+            back[photo_key] = key
+        elif key not in unread and key in reading.listing and key not in reading.present_keys:
+            reading.unknown.add(key)
+    reading.back = back
 
 
 async def _confirm_gone(reading: Reading) -> None:
@@ -440,7 +476,7 @@ async def scan_sources(
     for root in roots:
         if ctx.cancelled():
             return JobResult({'cancelled': True})
-        if (reading := await _read_root(ctx, project_id, root, tally)) is None:
+        if (reading := await _read_root(ctx, client, project_id, root, tally)) is None:
             continue
         prefixes.append(root.prefix)
         gone += reading.gone
