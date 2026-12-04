@@ -431,6 +431,7 @@ def test_a_refresh_keeps_a_face_its_new_box_overlaps_and_a_persons_drawn_face(li
 def test_a_crop_replaces_the_machine_faces_and_leaves_a_persons_face_where_it_was(
     library: Any,
 ) -> None:
+    dim = library.dims[Target.FACE]
     asyncio.run(
         commit_group(
             _service(), [_prepared(b'crop-old', library.dims, mtime_ns=OLD_NS, boxes=[FACE])]
@@ -451,7 +452,9 @@ def test_a_crop_replaces_the_machine_faces_and_leaves_a_persons_face_where_it_wa
                     refresh=stored,
                     image_id=stored.image_id,
                     size=(200, 300),
-                    boxes=[FACE],
+                    library=_library(
+                        [FACE], dim, [_unit(dim, 1)]
+                    ),  # not the face the old photo held
                 )
             ],
         )
@@ -459,7 +462,7 @@ def test_a_crop_replaces_the_machine_faces_and_leaves_a_persons_face_where_it_wa
 
     after = _faces(library.record)
     machines = [f for f in after if f.kind == 'face_detector']
-    assert machine.face_key not in {f.face_key for f in machines}, 'no box is matched after a crop'
+    assert machine.face_key not in {f.face_key for f in machines}, 'no face looks like an old one'
     assert [f.face_id for f in machines] == [
         refreshed_face_id(stored.image_id, ContentRef.of_bytes(b'crop-new').sha256, 0)
     ]
