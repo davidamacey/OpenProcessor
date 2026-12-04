@@ -180,6 +180,7 @@ NO_PERSON_KEY = {
     'scripts/lib/ports.sh': 'names the port only',
     'scripts/lib/model_setup.sh': 'names the port only',
     'scripts/setup.sh': 'names the port only',
+    'scripts/lib/setup_access.sh': 'asks the public /auth/status route, which takes no key',
     'scripts/export_paddleocr.sh': 'names the port only',
     'scripts/codegen/cors_cases.py': 'builds cross-origin cases offline, calls no API',
     'scripts/codegen/csrf_cases.py': 'builds cross-site cases offline, calls no API',

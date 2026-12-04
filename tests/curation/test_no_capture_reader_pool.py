@@ -45,6 +45,8 @@ SRC = Path(__file__).resolve().parents[2] / 'src'
 WRITER = 'src/clients/exiftool_client.py'
 EXPORT_CALLER = 'src/services/curation/export_support.py'
 MAPPER = 'src/domain/capture_metadata.py'
+#: The HDR reader is part of the capture module: it names the HDR tags the mapper's first read asks for.
+HDR_READER = 'src/domain/capture_hdr.py'
 #: An ExifTool tag key in group family 1 or 0 form: the names a capture mapping reads.
 TAG_KEY = re.compile(
     r'^(EXIF|ExifIFD|IFD0|GPS|IPTC|Keys|UserData|QuickTime|Composite|XMP(-[\w-]+)?):[A-Za-z]'
@@ -108,7 +110,7 @@ def test_only_the_capture_module_maps_capture_tags() -> None:
         {
             f'{name}:{node.lineno}'
             for name, tree in _modules().items()
-            if name not in {MAPPER, WRITER}
+            if name not in {MAPPER, HDR_READER, WRITER}
             for node in ast.walk(tree)
             if isinstance(node, ast.Constant)
             and isinstance(node.value, str)

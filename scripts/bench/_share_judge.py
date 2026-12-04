@@ -277,6 +277,10 @@ def split_unbuilt(
     return built, waiting
 
 
+INTERNAL_INGEST_PREFIX = '/internal/ingest/'
+"""The front's calls to the API for an upload (class ``link`` or ``shared``): the kit sends the front's own two
+upload routes (``w.FRONT_ROUTES``), which make these calls."""
+
 PHONE_SHARED_PREFIX = '/curation/projects/{}/library/phone/shared/'
 """The shape of the phone's routes that read an album shared with the person (class ``shared``)."""
 
@@ -298,7 +302,8 @@ def table_coverage(
     shared = {
         s
         for s, cls in acc.items()
-        if cls in ('shared', 'link') and not s[1].startswith(PHONE_SHARED_PREFIX)
+        if cls in ('shared', 'link')
+        and not s[1].startswith((PHONE_SHARED_PREFIX, INTERNAL_INGEST_PREFIX))
     }  # the phone's shared routes are the phone kit's rows (scripts/bench/phone_eval.py)
     return {
         'not_in_access_table': sorted(' '.join(s) for s in mine if s not in acc),

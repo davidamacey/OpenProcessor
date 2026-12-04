@@ -77,6 +77,10 @@ RUNS_ELSEWHERE: dict[str, str] = {
     'scripts/curation/seed_docs_run_results.py': (
         'docs-screenshot seeding, run by `docker exec` in the ml image (matplotlib)'
     ),
+    'scripts/bench/_eval_sets_edited.py': (
+        'the OpenCV frame readers run in the completeness kit (ml image); the API and export images '
+        'carry the module only for the health set builder, which calls edit_image (Pillow) and no reader'
+    ),
     'src/services/curation/clustering/backend.py': (
         'the opt-in GPU clustering overlay (docker-compose.gpu-clustering.yml): cupy is '
         'imported only after cuml, inside the same try/except'

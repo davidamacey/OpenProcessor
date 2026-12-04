@@ -121,6 +121,9 @@ GLOBAL_ROUTES = frozenset(
         ('PUT', f'{API}/account/pin'),
         ('POST', f'{API}/account/locked/unlock'),
         ('POST', f'{API}/account/locked/lock'),
+        # the phone's connect code, asked by the signed-in web page; its token exchange has no session yet
+        ('POST', f'{API}/account/devices/connect'),
+        ('POST', f'{API}/auth/device/token'),
         # the install's remote-access checks (chapter 15 INTERFACE: "GET /curation/server/remote_access (admin)")
         ('GET', f'{API}/server/remote_access'),
         # chapter 15 INTERFACE (``mount_sharing``): a share is found by its own id and binds its project itself
@@ -131,6 +134,8 @@ GLOBAL_ROUTES = frozenset(
         ('PATCH', f'{API}/shared/albums/{{share_id}}'),
         ('DELETE', f'{API}/shared/albums/{{share_id}}/membership'),
         ('GET', f'{API}/shared/albums/{{share_id}}/photos'),
+        ('POST', f'{API}/shared/albums/{{share_id}}/copy'),
+        ('GET', f'{API}/shared/albums/{{share_id}}/copy/{{job_id}}'),
         ('DELETE', f'{API}/shared/albums/{{share_id}}/photos'),
         ('PUT', f'{API}/shared/albums/{{share_id}}/order'),
         ('GET', f'{API}/shared/albums/{{share_id}}/activity'),

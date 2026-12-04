@@ -1112,6 +1112,8 @@ def _backup_routes(taken_at: str | None) -> dict:
     points = [] if taken_at is None else [{'run_id': 'r1', 'taken_at': taken_at}]
     return {
         ('GET', '/health'): (200, {'status': 'healthy'}),
+        ('GET', '/curation/auth/status'): (200, {'setup_required': False}),
+        ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
         ('GET', '/curation/backup'): (200, {'targets': [{'target_id': 't1'}]}),
         ('GET', '/curation/backup/targets/t1/restore_points'): (200, {'points': points}),
     }
