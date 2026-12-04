@@ -25,10 +25,11 @@ import uuid
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import insert, select, text
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
+from src.db.models.accounts import User
 from src.db.models.jobs import Job
 from src.domain import job_states as js
 from src.domain.queue_words import EXEMPT_KINDS
@@ -234,10 +235,43 @@ def insert_queued(session: Session, new: NewJob) -> Inserted:
     return Inserted(_to_row(created), created=True)
 
 
-def insert_finished_copy(session: Session, row: JobRow, result: Mapping[str, Any]) -> bool:
-    """Write ``row`` as a ``completed`` job into another database (the restore's: the job that prepared it is a row
+@dataclass(frozen=True)
+class CarriedJob:
+    """A job row to be written into another database, with the public id of the person who started it (``None``
+    for the system): a ``user_key`` is this database's own and means nothing in the other one."""
+
+    row: JobRow
+    person_id: uuid.UUID | None
+
+
+def get_carried(session: Session, job_id: uuid.UUID) -> CarriedJob | None:
+    """The job by id with its person's public id, for :func:`insert_finished_copy` in another database."""
+    query = (
+        select(*_ROW_COLUMNS, User.id.label('person_id'))
+        .outerjoin(User, User.user_key == Job.requested_by_user_key)
+        .where(Job.id == job_id)
+    )
+    found = session.execute(query).mappings().first()
+    return None if found is None else CarriedJob(row=_to_row(found), person_id=found['person_id'])
+
+
+def _person_key_there(person_id: uuid.UUID | None) -> Any:
+    """The person's key in the database written to, else its owner's (the person is not in that copy of the
+    library, and the install's owner can always read the job); ``None`` for a job the system started."""
+    if person_id is None:
+        return None
+    by_id = select(User.user_key).where(User.id == person_id).scalar_subquery()
+    owner = select(User.user_key).where(User.is_owner).scalar_subquery()
+    return func.coalesce(by_id, owner)
+
+
+def insert_finished_copy(session: Session, job: CarriedJob, result: Mapping[str, Any]) -> bool:
+    """Write ``job`` as a ``completed`` job into another database (the restore's: the job that prepared it is a row
     of the database the swap sets aside, and a client polling ``GET /jobs/<id>`` must still find it after the swap).
-    The lease and the person's key are left out: they belong to the other database. False when the id is there."""
+    ``GET /jobs/<id>`` shows a deployment job only to the person who started it, so the copy names that person by
+    their key in the other database (:func:`_person_key_there`). The lease is left out: it belongs to the other
+    database. False when the id is there."""
+    row = job.row
     values = {
         'id': row.id,
         'project_id': row.project_id,
@@ -253,6 +287,7 @@ def insert_finished_copy(session: Session, row: JobRow, result: Mapping[str, Any
         'max_attempts': row.max_attempts,
         'max_queue_wait': row.max_queue_wait,
         'requested_by': row.requested_by,
+        'requested_by_user_key': _person_key_there(job.person_id),
         'created_at': row.created_at,
         'queued_at': row.queued_at,
         'started_at': row.started_at,
