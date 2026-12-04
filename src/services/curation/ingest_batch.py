@@ -9,7 +9,9 @@ photos are brought to the flow.
 
 1. **Dedup once, for everyone**: a single query resolves every file's ``imohash`` against
    the photos' unique key (only files on a match are compared by SHA-256; every file arrives with its
-   :class:`~src.domain.content_ref.ContentRef`, so nothing is hashed here). This resolves against
+   :class:`~src.domain.content_ref.ContentRef`, so nothing is hashed here), and one read by storage key says what a
+   source-folder file is to the photo at its key (``ingest_dedup.resolve_files``: a new photo, a duplicate, an edit in
+   place that refreshes the photo, or a refusal). This resolves against
    what was stored before the request started; byte-identical repeats *within* one request
    collapse onto a single representative (``batch_dup_of``). Copies in *concurrent* requests are
    kept apart at write time: the images doc is created under a content-derived id, and the copy
@@ -39,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
+from src.domain.photo_refresh import PathIdentity
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_models import (
@@ -207,14 +210,15 @@ async def run_ingest_batch(
         raise ValueError('client_metadata must match the files')
 
     hashes = [f.content.imohash for f in files]
-    resolved = await service.resolve_contents([f.content for f in files])
+    resolved = await service.resolve_files(files)
     existing_ids = [r.existing['image_id'] if r.existing is not None else None for r in resolved]
     stored: dict[int, IngestResult] = {}
 
     batch_dup_of, non_dup = _group_batch(hashes, files, existing_ids)
 
     require_engine_stage(service)
-    if non_dup and not await engine_ready(service):
+    needs_engine = [i for i in non_dup if resolved[i].identity is not PathIdentity.REFUSED]
+    if needs_engine and not await engine_ready(service):
         msg = 'the image engine is not ready'
         raise EngineUnavailableError(msg)
 
@@ -237,7 +241,7 @@ async def run_ingest_batch(
         looked_up = (
             [resolved[i] for i in wave]
             if n == 0
-            else await service.resolve_contents([files[i].content for i in wave])
+            else await service.resolve_files([files[i] for i in wave])
         )
         jobs = [job(i, r) for i, r in zip(wave, looked_up, strict=True)]
         stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))

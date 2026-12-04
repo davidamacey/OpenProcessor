@@ -44,9 +44,9 @@ class TestDuplicateDetection:
     ) -> None:
         svc, _, _ = _make_service()
         stored = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
-        known = offline_file(_jpeg_bytes(seed=1)).content
-        unknown = offline_file(_jpeg_bytes(seed=2)).content
-        resolved = await svc.resolve_contents([known, unknown])
+        known = offline_file(_jpeg_bytes(seed=1))
+        unknown = offline_file(_jpeg_bytes(seed=2))
+        resolved = await svc.resolve_files([known, unknown])
         assert [r.existing['image_id'] if r.existing else None for r in resolved] == [
             stored.image_id,
             None,

@@ -122,8 +122,9 @@ async def stage_engine(
     """Identity, then the engine call together with the capture read, then the detect filter and
     the preparation. ``engine_ready`` False answers ``engine_unavailable`` for a photo that needs
     the engine (a duplicate is still answered as one)."""
+    resolved = job.resolved or (await service.resolve_files([job.file]))[0]
     identity = await service.identify(
-        job.file.content, job.image_path, job.source_identifier, resolved=job.resolved
+        job.file.content, job.image_path, job.source_identifier, resolved=resolved
     )
     if isinstance(identity, IngestResult):
         return identity

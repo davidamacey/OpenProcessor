@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from src.domain.photo_refresh import file_version
 from src.services.curation.bulk_ingest.limits import (
     LIBRARY_MEDIA_EXTENSIONS,
     TRACK_EXTENSIONS,
@@ -87,7 +88,7 @@ def scan_folder(
         if not full and stat.st_mtime > started - SETTLE_S:
             continue
         chunk.append(
-            QueueEntry(str(path), f'{stat.st_mtime_ns}:{stat.st_size}', None, stat.st_size)
+            QueueEntry(str(path), file_version(stat.st_mtime_ns, stat.st_size), None, stat.st_size)
         )
         if len(chunk) >= _CHUNK:
             flush()

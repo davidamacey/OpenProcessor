@@ -10,6 +10,7 @@ reads the decision. The statements themselves are ``tests/db/test_ingest_record.
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     import pytest
 
     from src.db.repos.analysers import LedgerEntry
+    from src.db.repos.library_files import StoredAtKey
     from src.db.repos.photos import NewPhoto
     from src.db.repos.vectors import VectorRow
     from src.services.record.attach import FoundObject
@@ -104,6 +106,10 @@ class Record:
     """The contents an explicit add cleared the tombstone of."""
     human_boxes: set[int] = field(default_factory=set)
     """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
+    created_at: dict[str, dt.datetime] = field(default_factory=dict)
+    """Wire id to when the photo was stored (set by ``insert_photos``; a test may set it)."""
+    versions_set: list[tuple[int, str]] = field(default_factory=list)
+    """``(photo_key, version)`` written by ``set_source_versions``, in order."""
     next_key: int = 1
 
     def _key(self) -> int:
@@ -196,6 +202,38 @@ class Record:
             if row.content_sha256 in wanted
         }
 
+    async def stored_at_keys(
+        self, _s: Any, _p: Any, keys: Sequence[str]
+    ) -> dict[str, list[StoredAtKey]]:
+        """The photos at each storage key, as the storage-key probe reads them (``photo_key`` order)."""
+        from src.db.repos.library_files import StoredAtKey
+
+        found: dict[str, list[StoredAtKey]] = {}
+        for image_id, row in sorted(self.photos.items(), key=lambda kv: self.photo_keys[kv[0]]):
+            if row.storage_key in keys:
+                found.setdefault(row.storage_key, []).append(
+                    StoredAtKey(
+                        self.photo_keys[image_id],
+                        image_id,
+                        row.content_sha256,
+                        row.source_version,
+                        row.source_state,
+                        row.media_kind,
+                        row.width,
+                        row.height,
+                        row.frame,
+                        self.created_at.get(image_id, dt.datetime.now(dt.UTC)),
+                    )
+                )
+        return found
+
+    async def set_source_versions(
+        self, _s: Any, _p: Any, rows: Sequence[tuple[int, str]], *, only_unset: bool = False
+    ) -> int:
+        self.calls.append(('set_source_versions', list(rows)))
+        self.versions_set += list(rows)
+        return len(rows)
+
     async def known_source_identifiers(
         self, _s: Any, _p: Any, identifiers: Iterable[str]
     ) -> dict[str, str]:
@@ -216,6 +254,7 @@ class Record:
             if row.image_id in self.photos:
                 continue
             self.photos[row.image_id] = row
+            self.created_at[row.image_id] = dt.datetime.now(dt.UTC)
             self.photo_keys[row.image_id] = stored[row.image_id] = self._key()
         return stored
 
@@ -388,6 +427,8 @@ class Record:
             monkeypatch.setattr(module, 'bound_project_id', bound)
             monkeypatch.setattr(module, 'photos_by_sha256', self.photos_by_sha256)
             monkeypatch.setattr(module, 'photo_keys_by_image_id', self.photo_keys_by_image_id)
+        monkeypatch.setattr(ingest_dedup, 'stored_at_keys', self.stored_at_keys)
+        monkeypatch.setattr(ingest_dedup, 'set_source_versions', self.set_source_versions)
         monkeypatch.setattr(object_ingest, 'async_session_factory', lambda: _Session)
         monkeypatch.setattr(object_ingest, 'project_tx', no_tx)
         monkeypatch.setattr(object_ingest, 'current_project_id', lambda: project)

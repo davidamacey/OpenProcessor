@@ -129,6 +129,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.embedding_spaces import SpaceRow
+    from src.db.repos.library_files import StoredAtKey
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.clustering.assign import Placement
@@ -145,7 +146,9 @@ class ImageContext:
     """One image the engine decoded, ready for :func:`index_items`.
 
     ``created`` is False when the content lookup resolved the file to a photo the project already
-    stores: its objects are attached to that photo and no photo row is written.
+    stores: its objects are attached to that photo and no photo row is written. A refresh (``refresh`` set) is
+    ``created`` too: the photo at the file's key takes the new content, and everything the pixels make is written
+    again like a new photo's (``docs/design/changed_file_same_photo_plan.md`` section 6).
     """
 
     image_id: str
@@ -167,6 +170,11 @@ class ImageContext:
     capture: CaptureMetadata | None = None
     """The file's capture metadata as read, location included (``repr`` hides it); ``None`` for a
     photo the project already stores."""
+    refresh: StoredAtKey | None = None
+    """The photo at the file's key that this ingest rewrites with the file's new content (it keeps its ``photo_key``
+    and ``image_id``); ``None`` for a new photo and for a stored one."""
+    source_version: str | None = None
+    """``<mtime_ns>:<size>`` of the folder file the content was read from, stored on a new or refreshed photo."""
 
     def require_frame(self) -> GpuDecodeFrame:
         """The engine's frame; raises when none was attached (a context is indexed only after the
@@ -364,6 +372,7 @@ def _new_photo(p: PreparedImage) -> NewPhoto | None:
         source_identifier=ctx.source_identifier,
         ingest_run_tag=ctx.ingest_run_id,
         client_metadata=ctx.client_metadata,
+        source_version=ctx.source_version,
     )
 
 

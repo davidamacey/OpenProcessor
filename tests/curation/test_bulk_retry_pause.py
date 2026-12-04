@@ -10,8 +10,11 @@ import pytest
 from src.services.curation.bulk_ingest import source_queue as queue
 from src.services.curation.ingest_models import (
     ERROR_KIND_BUSY,
+    ERROR_KIND_CHANGED_MEANWHILE,
+    ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_DATABASE_BUSY,
     ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_PATH_HELD_TWICE,
     TRANSIENT_ERROR_KINDS,
 )
 
@@ -22,9 +25,17 @@ def test_every_transient_kind_has_a_pause_and_no_other_kind_has_one() -> None:
         ERROR_KIND_ENGINE_UNAVAILABLE,
         ERROR_KIND_DATABASE_BUSY,
         ERROR_KIND_BUSY,
+        ERROR_KIND_CHANGED_MEANWHILE,
     } == TRANSIENT_ERROR_KINDS
     assert not TRANSIENT_ERROR_KINDS & queue.TERMINAL_ERROR_KINDS
     assert all(0 < s <= queue.MAX_RETRY_PAUSE_S for s in queue.RETRY_PAUSE_S.values())
+
+
+def test_an_edit_that_shows_no_sign_and_a_key_held_twice_are_terminal() -> None:
+    assert {
+        ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
+        ERROR_KIND_PATH_HELD_TWICE,
+    } <= queue.TERMINAL_ERROR_KINDS
 
 
 @pytest.mark.parametrize('kind', sorted(TRANSIENT_ERROR_KINDS))

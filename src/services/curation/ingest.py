@@ -55,14 +55,17 @@ from src.clients import frame_engine
 from src.config import get_curation_config
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
+from src.domain.photo_refresh import PathIdentity
 from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved
 from src.services.curation.ingest_detect import WholeImageDetector
 from src.services.curation.ingest_finish import PhotoJob, finish_photos, finish_sidecar_imports
 from src.services.curation.ingest_index import ImageContext, ImportOrigin, IndexOutcome, index_items
 from src.services.curation.ingest_items import IngestItemsMixin
 from src.services.curation.ingest_models import (
+    ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_EMPTY,
     ERROR_KIND_ENGINE_UNAVAILABLE,
+    ERROR_KIND_PATH_HELD_TWICE,
     BatchIngestResult,
     IngestResult,
     IngestSummary,
@@ -90,6 +93,16 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+_REFUSALS = {
+    ERROR_KIND_CONTENT_CHANGED_IN_PLACE: (
+        'the file changed on disk but shows no sign of an edit (same version, or a modification time older than '
+        'the photo): the photo is kept as it is'
+    ),
+    ERROR_KIND_PATH_HELD_TWICE: (
+        'two photos hold this file and neither holds its bytes: the same-path repair decides'
+    ),
+}
+
 
 @dataclass(frozen=True)
 class ImageIdentity:
@@ -101,7 +114,10 @@ class ImageIdentity:
 
     @property
     def image_id(self) -> str:
-        """The photo's wire id: the stored one, or the id its content gets."""
+        """The photo's wire id: the stored one (the photo a refresh rewrites keeps its own), or the id its content
+        gets."""
+        if self.resolved.at_key is not None:
+            return self.resolved.at_key.image_id
         existing = self.resolved.existing
         return content_image_id(self.resolved.key) if existing is None else existing['image_id']
 
@@ -190,6 +206,17 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                 if known_existing is not None
                 else await self._lookup_image(content)
             )
+        if resolved.identity is PathIdentity.REFUSED:
+            return IngestResult(
+                status='failed',
+                image_path=image_path,
+                source_identifier=source_identifier,
+                imohash=image_hash,
+                error=_REFUSALS.get(
+                    resolved.refusal_kind or '', _REFUSALS[ERROR_KIND_CONTENT_CHANGED_IN_PLACE]
+                ),
+                error_kind=resolved.refusal_kind,
+            )
         existing = resolved.existing
         if existing is not None and not adopt_existing:
             return IngestResult(
@@ -219,11 +246,13 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     ) -> ImageContext:
         """The :class:`ImageContext` of an identified image whose pixels the engine decoded
         (``gpu_frame``). ``capture`` is the file's capture
-        metadata for a new image."""
+        metadata for a new image or a refreshed one."""
         return ImageContext(
             image_id=identity.image_id,
             image_path=image_path,
             created=identity.resolved.existing is None,
+            refresh=identity.resolved.at_key,
+            source_version=identity.resolved.version,
             gpu_frame=gpu_frame,
             decode_route=decode_route,
             width=width,
