@@ -251,6 +251,19 @@ def test_a_make_with_a_longer_name_is_known_by_its_first_word():
     assert parsed('Nikon', vocab).chips[0].chip_id == 'camera-make:nikon corporation'
 
 
+def test_a_make_two_makes_answer_to_is_the_one_with_more_photos_in_view():
+    # w9 H034/H075/H090/H098: the library holds "Nikon" (3 photos) and "NIKON CORPORATION" (77); the
+    # tie inside one kind is more photos, never the alphabet
+    cams = [('Nikon', 'COOLPIX L18'), ('NIKON CORPORATION', 'NIKON D750')]
+    photos = {('Nikon', 'COOLPIX L18'): 3, ('NIKON CORPORATION', 'NIKON D750'): 77}
+    chip = parsed('Nikon', vocabulary(cameras=cams, camera_photos=photos)).chips[0]
+    assert chip.chip_id == 'camera-make:nikon corporation'
+    assert [a.chip_id for a in chip.alternatives] == ['camera-make:nikon']
+    flipped = {('Nikon', 'COOLPIX L18'): 90, ('NIKON CORPORATION', 'NIKON D750'): 2}
+    chip = parsed('Nikon', vocabulary(cameras=cams, camera_photos=flipped)).chips[0]
+    assert chip.chip_id == 'camera-make:nikon'
+
+
 def test_a_camera_with_no_photo_in_view_is_left_out_by_the_caller():
     vocab = vocabulary()
     asked = qs.matched_cameras('my Fuji and an iPhone 14', vocab, CTX)
@@ -294,6 +307,30 @@ def test_a_cue_or_a_model_word_makes_an_everyday_camera_word_a_camera():
     assert parsed('galaxy s21', vocab).chips[0].chip_id == 'camera:galaxy s21'
     picked = parsed('apple', vocab, pick=['camera-make:apple'])
     assert picked.chips[0].chip_id == 'camera-make:apple'  # the person chose it
+
+
+def test_photos_after_an_everyday_word_make_is_a_camera_cue():
+    # w9 H003 "apple photos taken in Venice": the sets read "<make> photos" as the camera
+    vocab = _everyday_cameras()
+    r = parsed('apple photos taken in Paris', vocab, pick=['place:locality:1'])
+    assert r.chips[0].chip_id == 'camera-make:apple'
+    assert [a.chip_id for a in r.chips[0].alternatives] == ['class:apple']
+    assert parsed('apple pictures', vocab).chips[0].chip_id == 'camera-make:apple'
+    # a model word that is an everyday word stays a word ("galaxy photos" are of the sky)
+    assert parsed('galaxy photos', vocab).chips == ()
+    assert parsed('apple picking last autumn', vocab).chips[0].chip_id == 'class:apple'
+
+
+def test_a_model_reads_the_sentence_as_typed_without_the_names_the_parser_resolved():
+    # the translator of a search in another language: a resolved person, place or date never reaches it,
+    # while the little words and the words of a class or meaning stay, so it translates a sentence (w9 R4)
+    text = 'Anna with a cat at the beach in Italy last summer'
+    assert qs.words_for_model(text, parsed(text)) == 'with a cat at the beach'
+    dropped = parsed(text, drop=['person:p-anna'])
+    assert qs.words_for_model(text, dropped) == 'Anna with a cat at the beach'
+    assert qs.words_for_model('Anna in Italy', parsed('Anna in Italy')) is None
+    either = 'Anna or Ben at the beach'
+    assert qs.words_for_model(either, parsed(either)) == 'at the beach'
 
 
 # ------------------------------------------------------------------ or, not, without

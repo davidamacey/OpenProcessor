@@ -1851,10 +1851,11 @@ ships) and `search_translation` (`off`, `local`, `hosted_text_only`; default `lo
 - **Chinese.** Each ideograph is a word of its own and adjacent ideographs join, so a name such as 安娜 or 北京 is
   matched against the library's names as a run of one to four ideographs. A name of five or more ideographs, and
   words after the sixtieth ideograph, are not matched.
-- **What goes to a model.** The words a search leaves after its chips are translated to English by the library's
-  active vision model, asked text only, so the English can be encoded by the same text tower as before. A person,
-  place, album, keyword, camera or date the search recognised is not sent; words it did not recognise are sent as
-  you typed them (an unknown nickname, a misspelt name, a person you hide, a place no photo in view holds). With
+- **What goes to a model.** The sentence, without what the search recognised as a name, is translated to English by
+  the library's active vision model, asked text only, so the English can be encoded by the same text tower as before.
+  A person, place, album, keyword, camera or date the search recognised is not sent; everything else is sent as you
+  typed it, the small words and a recognised object or meaning included, so the model translates a sentence (an
+  unknown nickname, a misspelt name, a person you hide, a place no photo in view holds go as typed too). With
   `local` they go only to a model on this computer; with `hosted_text_only` also to a model elsewhere, as text, never
   a picture. At most 200 characters are sent. Translations are not counted in the model usage table and nothing
   typed or translated is logged.

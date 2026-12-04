@@ -1,5 +1,5 @@
 """Search in another language against the database (pending wave run): the parser reads a Spanish sentence,
-and the translator is asked for exactly the words the parser left, never a name or place it resolved."""
+and the translator is asked for the sentence without what the parser resolved, never a name or place."""
 
 from __future__ import annotations
 
@@ -55,9 +55,7 @@ async def _text(world: dict[str, Any], words: str) -> sl.SearchText:
 
 async def _understood(world: dict[str, Any], words: str) -> Any:
     async with bound(world), async_session_factory()() as session:
-        return await understand.understand_in(
-            session, world['project'], UnderstandQuery(q=words), 'es'
-        )
+        return await understand.understand(session, world['project'], UnderstandQuery(q=words))
 
 
 @pytest.mark.db
@@ -73,33 +71,31 @@ async def test_a_spanish_sentence_reads_into_a_person_a_season_and_the_word(
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_the_request_is_the_words_the_parser_left_and_no_resolved_name(
+async def test_the_request_is_the_sentence_without_the_resolved_person_and_season(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _listed(world)
     endpoint = Endpoint('http://localhost:8000/v1')
     _use(monkeypatch, endpoint)
-    left = (await _understood(world, SENTENCE)).words
     out = await _text(world, SENTENCE)
     assert out.meaning_text == 'beach'
     sent = [m['content'] for r in endpoint.seen for m in r['messages'] if m['role'] == 'user']
-    assert sent == [left]
+    assert sent == ['en la playa']
     assert 'Ana' not in json.dumps(endpoint.seen)
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_a_person_under_a_hide_rule_is_a_word_and_the_request_equals_what_the_parser_serves(
+async def test_a_person_under_a_hide_rule_is_a_word_and_goes_as_typed(
     world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _listed(world)
     await create_person_rule(world, 'hide')
     endpoint = Endpoint('http://localhost:8000/v1')
     _use(monkeypatch, endpoint)
-    left = (await _understood(world, SENTENCE)).words
     await _text(world, SENTENCE)
     sent = [m['content'] for r in endpoint.seen for m in r['messages'] if m['role'] == 'user']
-    assert sent == [left]
+    assert sent == ['Ana en la playa']
 
 
 @pytest.mark.db

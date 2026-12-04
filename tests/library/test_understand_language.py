@@ -53,21 +53,24 @@ def test_a_meaning_is_matched_in_the_sentences_language_and_labelled_in_the_libr
 
 
 @pytest.mark.asyncio
-async def test_understand_detects_and_understand_in_is_told(
+async def test_understand_detects_and_model_words_in_is_told(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[str | None] = []
 
-    answer = object()
-
-    async def fake(_s: Any, _p: uuid.UUID, _q: UnderstandQuery, language: str | None) -> object:
+    async def fake(
+        _s: Any, _p: uuid.UUID, _q: UnderstandQuery, language: str | None
+    ) -> tuple[qs.Parsed, dict[str, Any], qs.Words]:
         seen.append(language)
-        return answer
+        return qs.Parsed((), ('playa',)), {}, qs.load_words('es')
 
-    monkeypatch.setattr(understand, '_understand', fake)
+    monkeypatch.setattr(understand, '_parsed', fake)
+    answer = object()
+    monkeypatch.setattr(understand, '_answer', lambda *_a, **_k: answer)
     q = UnderstandQuery(q='la playa')
     assert await understand.understand(None, uuid.uuid4(), q) is answer  # type: ignore[arg-type]
-    assert await understand.understand_in(None, uuid.uuid4(), q, 'es') is answer  # type: ignore[arg-type]
+    # nothing resolved: the model may read the whole sentence, its little words included
+    assert await understand.model_words_in(None, uuid.uuid4(), q, 'es') == 'la playa'  # type: ignore[arg-type]
     assert seen == [None, 'es']
 
 

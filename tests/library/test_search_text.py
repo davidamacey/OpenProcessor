@@ -9,7 +9,6 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,11 +19,11 @@ from src.services.library.settings import LibraryValues
 
 
 PROJECT = uuid.uuid4()
-LEFTOVERS = {
-    'Ana en la playa': 'playa',
+MODEL_WORDS = {
+    'Ana en la playa': 'en la playa',
     'playa': 'playa',
     'nieve': 'nieve',
-    'Ana en la nieve': 'nieve',
+    'Ana en la nieve': 'en la nieve',
     'Ana': None,
 }
 LANGUAGE = {
@@ -112,10 +111,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             await asyncio.sleep(w.gate_delay)
         return w.labeler, w.on_host and w.labeler is not None
 
-    async def understand_in(_s: Any, _p: uuid.UUID, q: Any, language: str) -> Any:
+    async def model_words_in(_s: Any, _p: uuid.UUID, q: Any, language: str) -> str | None:
         assert not w.session.in_transaction()
         w.understood.append(q.q)
-        return SimpleNamespace(words=LEFTOVERS.get(q.q, q.q))
+        return MODEL_WORDS.get(q.q, q.q)
 
     def detect(text: str, chosen: Any) -> Detected:
         code = LANGUAGE.get(text, 'es' if text.startswith('word') else 'en')
@@ -124,7 +123,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(sl, 'project_tx', tx)
     monkeypatch.setattr(sl.settings, 'read_values', read_values)
     monkeypatch.setattr(sl.settings, 'active_labeler_here', here)
-    monkeypatch.setattr(sl.understand, 'understand_in', understand_in)
+    monkeypatch.setattr(sl.understand, 'model_words_in', model_words_in)
     monkeypatch.setattr(sl, 'query_language', detect)
     monkeypatch.setattr(sl, '_cache', sl.new_cache(lambda: w.clock))
     return w
@@ -139,9 +138,11 @@ async def test_english_words_are_encoded_as_typed_and_nothing_else_runs(world: W
 
 
 @pytest.mark.asyncio
-async def test_a_spanish_search_sends_only_what_the_parser_left(world: World) -> None:
+async def test_a_spanish_search_sends_the_sentence_without_what_the_parser_resolved(
+    world: World,
+) -> None:
     out = await world.run('Ana en la playa')
-    assert world.labeler.sent == [('playa', 'Spanish')]  # type: ignore[union-attr]
+    assert world.labeler.sent == [('en la playa', 'Spanish')]  # type: ignore[union-attr]
     assert (out.words, out.meaning_text, out.language) == ('Ana en la playa', 'beach', 'es')
     assert out.note is not None
     assert 'beach' in out.note
@@ -156,7 +157,7 @@ async def test_nothing_left_after_the_chips_sends_nothing(world: World) -> None:
 
 
 @pytest.mark.asyncio
-async def test_local_sends_nothing_to_a_model_elsewhere_and_hosted_text_only_sends_the_leftover(
+async def test_local_sends_nothing_to_a_model_elsewhere_and_hosted_text_only_sends_the_rest(
     world: World,
 ) -> None:
     world.on_host = False
@@ -167,7 +168,7 @@ async def test_local_sends_nothing_to_a_model_elsewhere_and_hosted_text_only_sen
     assert 'not on this computer' in refused.note
     world.values = replace(world.values, search_translation='hosted_text_only')
     sent = await world.run('Ana en la playa')
-    assert world.labeler.sent == [('playa', 'Spanish')]  # type: ignore[union-attr]
+    assert world.labeler.sent == [('en la playa', 'Spanish')]  # type: ignore[union-attr]
     assert sent.meaning_text == 'beach'
 
 
@@ -279,9 +280,9 @@ async def test_at_most_eight_translations_are_in_flight_per_process(world: World
 
 
 @pytest.mark.asyncio
-async def test_a_long_leftover_is_cut_at_a_word_boundary_to_200_characters(world: World) -> None:
+async def test_long_words_are_cut_at_a_word_boundary_to_200_characters(world: World) -> None:
     long = ' '.join(['palabra'] * 80)
-    LEFTOVERS['long'] = long
+    MODEL_WORDS['long'] = long
     out = await world.run('long')
     sent = world.labeler.sent[0][0]  # type: ignore[union-attr]
     assert out.meaning_text == 'beach'

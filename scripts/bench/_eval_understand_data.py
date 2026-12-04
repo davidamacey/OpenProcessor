@@ -652,7 +652,7 @@ def understood_place(api: Any, name: str) -> set[str]:
 
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
     """What the running library serves of the snapshot's names, by the product's own routes: the named people,
-    the albums, the keywords, the places by the names ``GET {L}/places`` lists at any level (compared folded: the
+    the albums, the keywords, the meanings (none before its first meanings build), the places by the names ``GET {L}/places`` lists at any level (compared folded: the
     product's ids are its own, the snapshot's are RQ1's, and its suggestions do not match an unaccented name) and
     the cameras by the ``camera_model`` facet filtered to the model."""
     from scripts.bench._eval_api import paged
@@ -663,7 +663,7 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         },
         albums={a['title'] for a in paged(api, '/library/albums', 'albums')},
         keywords={k['name'] for k in paged(api, '/library/keywords', 'keywords')},
-        meanings={m['name'] for m in snapshot['meanings']},
+        meanings={m['name'] for m in paged(api, '/library/meanings', 'items')},
     )
     # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
     rows = [

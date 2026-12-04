@@ -77,7 +77,10 @@ def answer(
 
 
 def names() -> lu.Matcher:
-    return lu.Matcher(make_of={'iphone 14 pro': 'apple', 'x t3': 'fujifilm'})
+    return lu.Matcher(
+        person={'u1': 'Anna', 'u2': 'Tina Fey'},
+        make_of={'iphone 14 pro': 'apple', 'x t3': 'fujifilm'},
+    )
 
 
 ITALY = chip('place', 'Italy', 'in Italy', {'place': ['country:IT']}, 'place:country:IT')
@@ -163,6 +166,21 @@ def test_two_person_chips_with_person_any_are_one_any_of_key() -> None:
     assert not same(
         want, answer([ANNA, chip('person', 'Tina Fey', 'Tina Fey', {'person': ['u2']})])
     )
+
+
+def test_one_person_any_chip_naming_both_people_is_the_any_of_key() -> None:
+    # the product serves "Anna or Tina Fey" as one chip whose filter holds both ids (w9 H032, H033)
+    both = chip(
+        'person',
+        'Anna or Tina Fey',
+        'Anna or Tina Fey',
+        {'person_any': ['u1', 'u2']},
+        'person:u1,u2',
+    )
+    want = {'id': 'A', 'chips': [{'kind': 'person_any', 'value': ['P1', 'P2']}], 'words': []}
+    assert same(want, answer([both]))
+    one = chip('person', 'Anna', 'Anna', {'person_any': ['u1']}, 'person:u1')
+    assert not same(want, answer([one]))
 
 
 def test_camera_chips_follow_the_briefs_prefix_rule() -> None:
@@ -674,6 +692,7 @@ def live_api(
             '/library/people': {'people': [], 'next_cursor': None},
             '/library/albums': {'albums': [], 'next_cursor': None},
             '/library/keywords': {'keywords': [], 'next_cursor': None},
+            '/library/meanings': {'items': [], 'next_cursor': None},
             '/library/places': served_places,
             '/library/facets': facets,
             '/library/search/understand': lambda q, **_: {
@@ -725,6 +744,41 @@ def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() ->
         ('admin1', 'Ile-de-France'),
         ('locality', 'Tokyo'),
     }
+
+
+def test_a_meaning_is_held_only_when_the_library_serves_it() -> None:
+    # w9: the sentences row ran before the library's first meanings build, so every sentence with a meaning
+    # chip was scored wrong instead of not servable
+    snapshot = {**VOCAB, 'places': [], 'cameras': []}
+    api = live_api({}, set())
+    assert data.live_held(api, snapshot).meanings == set()
+    api.routes['/library/meanings'] = {
+        'items': [{'name': 'beach_day', 'label': 'Beach day'}],
+        'next_cursor': None,
+    }
+    assert data.live_held(api, snapshot).meanings == {'beach_day'}
+
+
+def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any) -> None:
+    manifest: dict[str, Any] = {'photos': []}
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))
+    monkeypatch.setattr(lu.refs, 'require_stamp', lambda _m: None)
+    monkeypatch.setattr(lu, 'ingest', lambda *_a: [])
+    monkeypatch.setattr(lu, 'group_people', lambda *_a: None)
+    monkeypatch.setattr(lu.data, 'name_persons', lambda *_a: {})
+    monkeypatch.setattr(lu.data, 'make_albums', lambda *_a: 0)
+    monkeypatch.setattr(lu.data, 'make_keywords', lambda *_a: 0)
+    waited: list[str] = []
+
+    def wait_job(_api: Any, job: str, _timeout: float) -> str:
+        waited.append(job)
+        return 'succeeded'
+
+    monkeypatch.setattr(lu, 'post_when_free', lambda _api, path, _b, _t: {'id': path})
+    monkeypatch.setattr(lu, 'wait_job', wait_job)
+    args = lu.build_parser().parse_args(['--project', 'p', '--work', str(tmp_path), '--build'])
+    assert lu.build_library(args, FakeApi({})) == 0
+    assert waited == [lu.MEANINGS_BUILD]
 
 
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:

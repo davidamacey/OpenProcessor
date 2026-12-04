@@ -335,7 +335,11 @@ def test_u4b_the_pairs_in_view_probe_the_camera_index_and_the_photo_state_by_key
     found = _explained(
         seeded_conn,
         vocabulary.cameras_in_view_sql(()),
-        {'makes': ['MAKE-1', 'MAKE-2'], 'models': ['MODEL-1', 'MODEL-2']},
+        {
+            'makes': ['MAKE-1', 'MAKE-2'],
+            'models': ['MODEL-1', 'MODEL-2'],
+            'count_cap': vocabulary.CAMERA_COUNT_CAP,
+        },
     )
     assert 'ix_photo_capture_camera' in found, found
     assert 'pk_photo_state' in found, found

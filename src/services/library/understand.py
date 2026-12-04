@@ -265,11 +265,13 @@ async def understand(
     return await _understand(session, project_id, q, None)
 
 
-async def understand_in(
+async def model_words_in(
     session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str
-) -> Understood:
-    """:func:`understand` for a sentence already known to be in ``language`` (a words-file code)."""
-    return await _understand(session, project_id, q, language)
+) -> str | None:
+    """What a model may read of ``q.q`` in ``language``: the sentence as typed without the names the parser
+    resolved (:func:`src.domain.query_sentence.words_for_model`); ``None`` when nothing is left."""
+    parsed, _served_words, _words = await _parsed(session, project_id, q, language)
+    return qs.words_for_model(q.q, parsed)
 
 
 def _sentence_language(
@@ -302,6 +304,15 @@ async def _read_names(
 async def _understand(
     session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str | None
 ) -> Understood:
+    parsed, served, words = await _parsed(session, project_id, q, language)
+    return _answer(q.q, parsed, served, words, dropped=bool(q.drop))
+
+
+async def _parsed(
+    session: AsyncSession, project_id: uuid.UUID, q: UnderstandQuery, language: str | None
+) -> tuple[qs.Parsed, Mapping[str, Any], qs.Words]:
+    """The parse of ``q.q`` (read in ``language``, else in the language it is detected in), the served words
+    of the library's language and the words file the sentence was read in."""
     loaded = await document.load_set()
     async with project_tx(session, project_id):
         values = await settings.read_values(session, project_id)
@@ -332,8 +343,8 @@ async def _understand(
             session, project_id, named[: reads.CAMERA_CHECK_LIMIT], view
         )
     # a camera the sentence names stays only when a photo of it was seen in view (fail closed)
-    unseen = set(named) - seen
+    unseen = set(named) - set(seen)
     kept = [p for p in pairs if p not in unseen]
-    vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named)
+    vocab = qs.Vocabulary(names_by_kind, kept, vocab.meaning_named, seen)
     parsed = await run_cpu(qs.parse, q.q, vocab, ctx, drop=q.drop, pick=q.pick)
-    return _answer(q.q, parsed, served, ctx.words, dropped=bool(q.drop))
+    return parsed, served, ctx.words

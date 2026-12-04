@@ -54,6 +54,7 @@
   "camera_cue_before": [
     ["mein"], ["meine"], ["aufgenommen", "mit"], ["gemacht", "mit"], ["fotografiert", "mit"]
   ],
+  "camera_make_cue_after": [],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": ["en", "n", "e"]
 }

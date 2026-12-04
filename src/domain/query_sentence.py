@@ -103,13 +103,14 @@ __all__ = [
     'warm_dates',
     'without_little_words',
     'without_names',
+    'words_for_model',
 ]
 
 
 def matched_cameras(text: str, vocab: Vocabulary, ctx: Context) -> list[tuple[str, str]]:
     """The (make, model) pairs any run of the sentence names: the ones the caller checks for a photo
     in view before they may become a chip."""
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     words = [t.word for t in split(text)]
     pairs: set[tuple[str, str]] = set()
     for s, e in candidates(words):
@@ -126,6 +127,7 @@ def _readings(
     cams: CameraIndex,
     words: Words,
     before: Sequence[str],
+    after: Sequence[str] = (),
 ) -> list[Reading]:
     """Every reading of one run apart from dates; the singular form counts for keywords, classes
     and meanings only. A lone function word of the language file (``or``, ``at``) reads as nothing: a
@@ -137,7 +139,7 @@ def _readings(
     text = join_words(run)
     for kind in ('person', 'place'):
         out += vocab.names.get(kind, {}).get(text, [])
-    out += camera_readings(run, cams, words, before)
+    out += camera_readings(run, cams, words, before, after)
     out += vocab.names.get('album', {}).get(text, [])
     for kind in ('keyword', 'class', 'meaning'):
         for variant in singular(run, words.plural_suffixes):
@@ -165,7 +167,7 @@ def without_names(text: str, vocab: Vocabulary, ctx: Context) -> str:
     lower-case run, a keyword and an everyday word that is also a camera (``galaxy``) are ordinary words."""
     tokens = split(text)
     words = [t.word for t in tokens]
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     taken = [False] * len(words)
     for s, e in candidates(words):
         if any(taken[s:e]) or not all(t.typed[:1].isupper() for t in tokens[s:e]):
@@ -231,12 +233,14 @@ def _claims(
     pick: frozenset[str],
 ) -> list[Found]:
     """Longest run first; one span's readings together; a claimed word is not matched again."""
-    cams = camera_index(vocab.cameras, ctx.words)
+    cams = camera_index(vocab.cameras, ctx.words, vocab.camera_photos)
     spans: dict[tuple[int, int], list[Reading]] = {}
     for s, e, reading in dated:
         spans.setdefault((s, e), []).append(reading)
     for s, e in candidates(words):
-        readings = _readings(tuple(words[s:e]), vocab, cams, ctx.words, words[max(0, s - 2) : s])
+        readings = _readings(
+            tuple(words[s:e]), vocab, cams, ctx.words, words[max(0, s - 2) : s], words[e : e + 2]
+        )
         if readings:
             spans.setdefault((s, e), []).extend(readings)
     taken = [False] * len(words)
@@ -263,6 +267,8 @@ class ParsedChip:
     readings: tuple[Reading, ...]
     typed: str
     alternatives: tuple[Reading, ...] = ()
+    spans: tuple[tuple[int, int], ...] = ()
+    """The token spans of the sentence the chip took (its own, then the second date or album folded in)."""
 
     @property
     def kind(self) -> str:
@@ -454,6 +460,7 @@ def _assemble(
                 tuple(p.reading for p in parts),
                 said,
                 parts[0].alternatives if shape == 'one' else (),
+                ((lo, hi), *extra),
             )
             claimed[lo:hi] = [True] * (hi - lo)
             if chip.chip_id in drop:
@@ -474,6 +481,26 @@ def _assemble(
                     used[neg] = True
     left = [t for i, t in first_of_word(tokens) if not used[i] and words[i] not in ctx.words.little]
     return Parsed(tuple(chips), tuple(t.typed for t in left))
+
+
+_COMMON_KINDS: Final = frozenset({'class', 'meaning'})
+"""The chips that name a word of the language, not something of the library: a model may read them."""
+
+
+def words_for_model(text: str, parsed: Parsed) -> str | None:
+    """``text`` as typed without the words of every chip that names something of the library (a person, a
+    place, an album, a keyword, a camera, a date): what a model may read of a search (INTERFACE section 7: a
+    name the parser resolved never reaches a model; the words it did not resolve go as typed). The little words
+    and the words of a class or a meaning stay, so a translator reads a sentence, not a list of words (run
+    RQ4 measured its recall on the whole caption); ``None`` when nothing is left."""
+    tokens = split(text)
+    hidden = [False] * len(tokens)
+    for chip in parsed.chips:
+        if all(r.chip_kind in _COMMON_KINDS for r in chip.readings):
+            continue
+        for lo, hi in chip.spans:
+            hidden[lo:hi] = [True] * (hi - lo)
+    return join_words(t.typed for i, t in first_of_word(tokens) if not hidden[i]) or None
 
 
 def parse(

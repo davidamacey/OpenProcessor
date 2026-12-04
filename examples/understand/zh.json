@@ -31,6 +31,7 @@
   },
   "camera_needs_cue": ["apple", "blackberry", "galaxy", "honor", "nothing", "pixel"],
   "camera_cue_before": [["用"], ["我", "的"]],
+  "camera_make_cue_after": [],
   "camera_model_stop": ["one", "pro", "max", "plus", "mini", "mark"],
   "plural_suffixes": []
 }
