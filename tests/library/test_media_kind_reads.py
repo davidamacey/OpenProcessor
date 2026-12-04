@@ -564,7 +564,9 @@ _put(
 _ITEM_READS = 'reads items, boxes or faces of a photo: a video has none (its detections are video_frames rows)'
 _put(_repo('region_text_reread'), 'both', _ITEM_READS, 'ITEMS_SQL')
 _put(_repo('region_results'), 'both', _ITEM_READS, 'pending_region_statement')
-_put(_repo('score_reads'), 'both', _ITEM_READS, '_CANDIDATES')
+_put(_repo('score_reads'), 'both', _ITEM_READS, '_CANDIDATES', '_POINTS')
+_put(_repo('cluster_card_reads'), 'both', _ITEM_READS, '_REPRESENTATIVES')
+_put(_repo('vector_search'), 'both', _ITEM_READS, 'subject_of')
 _put(_repo('rerun_reads'), 'both', _ITEM_READS, 'photos_of_items', 'photos_of_where')
 _put(_repo('reindex_reads'), 'both', _ITEM_READS, '_ITEM_SELECT', '_BOX_SELECT')
 _put(
@@ -582,6 +584,7 @@ _put(
     'both',
     'reads the faces of a person; a video face is read with its photo row',
     '_OWNED_FACE',
+    '_COVER',
     '_FACE_FOR_CROP',
     '_people_where',
     '_PHOTO_COUNTS',
@@ -607,7 +610,9 @@ _put(
     'locate_photo',
     '_DETAIL_SQL',
     'pin_image_ids',
-    'pin_pictures',
+    'PIN_PICTURES_SQL',
+    'PICTURES_BY_ID_SQL',
+    'CROP_PICTURES_SQL',
     'count_matching_photos',
     'photo_source',
     '_CROP_SOURCES_SQL',
