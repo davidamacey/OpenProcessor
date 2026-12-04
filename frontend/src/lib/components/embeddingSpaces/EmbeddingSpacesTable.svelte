@@ -53,14 +53,14 @@
     { id: 'actions', label: 'Actions', acts: true },
   ];
   const WIDTH: Record<string, string> = {
-    space: 'min-w-20',
-    encoder: 'min-w-20',
+    space: 'min-w-32',
+    encoder: 'min-w-32',
     size: 'block whitespace-normal',
     role: 'min-w-20',
-    status: 'min-w-16',
-    ready: 'min-w-24',
+    status: 'min-w-24',
+    ready: 'min-w-28',
     docs: 'block min-w-20 whitespace-normal',
-    build: 'min-w-14',
+    build: 'min-w-28',
   };
 </script>
 

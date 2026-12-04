@@ -157,6 +157,7 @@
       {/if}
       <Button
         variant="primary"
+        class="max-sm:w-full"
         data-testid="combine-start"
         disabled={!wizard.canStart}
         disabledReason={wizard.startBlockedReason ?? undefined}

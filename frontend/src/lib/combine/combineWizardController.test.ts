@@ -250,11 +250,10 @@ describe('start', () => {
         errors: [
           {
             code: 'unmapped_class',
+            id: 'unmapped_class:widgets-a',
             severity: 'error',
-            field: 'widgets-a',
+            project: 'widgets-a',
             message: 'Class "widget" has no mapping.',
-            detail: {},
-            bypassable: false,
           },
         ],
       }),

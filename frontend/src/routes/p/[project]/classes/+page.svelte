@@ -254,7 +254,7 @@
         type="search"
         aria-label="Filter classes"
         bind:value={query}
-        placeholder="Filter by name, group, id…"
+        placeholder="Filter classes"
         class="input w-64 placeholder:text-fg-3"
       />
       <Button
