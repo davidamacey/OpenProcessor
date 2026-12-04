@@ -258,7 +258,8 @@ def _surface_texts(ctx: Ctx, a: Client, locked: list[str]) -> dict[str, str]:
         a.send('GET', f'{wire.PROJECTS}/{slug}/search/similar', params={'image_id': locked[0]}).text
     )
     selection = {'selection': {'image_ids': locked}, 'dry_run': True}
-    texts['zips'].append(a.send('POST', f'{lib}/exports/zip/estimate', json=selection).text)
+    zip_body = {'parts': [{'image_ids': locked}]}
+    texts['zips'].append(a.send('POST', f'{lib}/exports/zip/estimate', json=zip_body).text)
     texts['send_to_project'].append(
         a.send('POST', f'{lib}/send_to_project', json={**selection, 'target': 'none'}).text
     )
