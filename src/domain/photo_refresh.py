@@ -297,7 +297,7 @@ _REDERIVE: Final = (
     'photo_capture', 'photo_derivatives', 'photo_signals', 'photo_search', 'analysis_ledger',
     'photo_places', 'meaning_keep_out', 'exclusion_candidates', 'entity_edges',
     'near_dup_members', 'near_dup_edges', 'near_dup_pending', 'near_dup_groups', 'vector_gaps',
-    'text_lines',
+    'text_lines', 'photo_colours',
 )  # fmt: skip
 _FOLLOW: Final = (
     # re-folded from the new capture, claims win
@@ -340,6 +340,7 @@ REDERIVE_BY_STAGE: Final = frozenset(
         'photo_capture',  # ``attach(..., capture=...)``: the capture re-read, upserted by photo
         'photo_derivatives',  # the ``renditions`` rows ``attach`` writes (``thumbhash``, ``aspect``, ``grid_key``)
         'photo_signals',  # ``store_library``: sharpness, exposure, colours, upserted by photo
+        'photo_colours',  # ``store_library``: ``replace_colours`` replaces the photo's colours as a set
         'photo_search',  # ``store_library``: ``refresh_search_copy``
         'near_dup_members',  # ``enqueue_pending(..., 'image', ids, 'added')``: the near-duplicate service
         'near_dup_edges',  # decides the photo again from the new vector
