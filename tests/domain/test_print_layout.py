@@ -743,6 +743,58 @@ def test_the_w14_elephant_page_shows_the_close_up_whole_in_a_slot_of_its_shape()
     assert fw * fh / ((slot.box_mm[2] - slot.box_mm[0]) * (slot.box_mm[3] - slot.box_mm[1])) > 0.9
 
 
+A5 = CAT.page_size('a5_portrait')
+
+
+def _letterboxed_in_shared_page(book: pl.BookLayout, photos: list[pl.BookPhoto]) -> list[int]:
+    """The keys of photos shown whole in a slot of another shape on a page that holds other photos."""
+    aspect = {p.photo_key: p.subject.aspect for p in photos}
+    return [
+        s.photo_key
+        for page in book.pages
+        if page.role == 'photos' and len(page.slots) > 1
+        for s in page.slots
+        if pl.is_letterboxed(aspect[s.photo_key], pl.Placed(s.box_mm, s.crop, s.fit, 0.0))
+    ]
+
+
+def test_the_w15_elephant_is_not_letterboxed_in_a_stacked_slot_beside_a_filled_photo() -> None:
+    elephant = PhotoSubject(4000, 3000, animals=(W14_ELEPHANT,))
+    zebra = PhotoSubject(4000, 3000, animals=((0.3, 0.55, 0.75, 0.95),))
+    photos = [pl.BookPhoto(1, elephant), pl.BookPhoto(2, zebra)]
+    book = pl.layout_book(
+        photos, dataclasses.replace(CAT.profile('office'), min_pages=1), A5, _opts()
+    )  # no slot of the template set is within 2% of 4:3 on A5: the stacked one is 1.399
+    assert _letterboxed_in_shared_page(book, photos) == []
+    assert _body_keys(book) == [1, 2]
+
+
+def test_a_photo_that_no_slot_shape_fits_keeps_a_shared_page_when_the_templates_offer_no_own_page() -> (
+    None
+):
+    elephant = PhotoSubject(4000, 3000, animals=(W14_ELEPHANT,))
+    zebra = PhotoSubject(4000, 3000, animals=((0.3, 0.55, 0.75, 0.95),))
+    photos = [pl.BookPhoto(1, elephant), pl.BookPhoto(2, zebra)]
+    book = pl.layout_book(
+        photos,
+        dataclasses.replace(CAT.profile('office'), min_pages=1),
+        A5,
+        _opts(),
+        templates=_only('book_2_stacked', 'book_title'),
+    )
+    assert _body_keys(book) == [1, 2]
+    assert _letterboxed_in_shared_page(book, photos) == [1]
+
+
+def test_a_whole_photo_within_the_aspect_tolerance_is_not_letterboxed() -> None:
+    near = pl.Placed((0.0, 0.0, 100.0, 75.0), FULL_FRAME, 'whole', 0.0)
+    far = pl.Placed((0.0, 0.0, 100.0, 70.0), FULL_FRAME, 'whole', 0.0)
+    filled = pl.Placed((0.0, 0.0, 100.0, 50.0), FULL_FRAME, 'fill', 0.0)
+    assert not pl.is_letterboxed(4 / 3 * 1.015, near)
+    assert pl.is_letterboxed(4 / 3, far)
+    assert not pl.is_letterboxed(1.0, filled)
+
+
 def test_an_animal_box_inside_the_frame_keeps_its_tenth_of_slack() -> None:
     frame = pl.page_frame(CAT.profile('office'), A4, 'right')
     wide_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
@@ -763,16 +815,16 @@ def _cat_page_photos() -> list[pl.BookPhoto]:
     ]
 
 
-def test_a_photo_that_must_be_whole_gets_a_slot_of_its_shape_not_a_white_gap_in_a_grid() -> None:
+def test_a_photo_that_must_be_whole_gets_a_page_of_its_own_not_a_white_gap_in_a_grid() -> None:
     photos = _cat_page_photos()
     book = pl.layout_book(
         photos, dataclasses.replace(CAT.profile('office'), min_pages=1), A4, _opts()
     )
     slot = next(s for p in book.pages for s in p.slots if s.photo_key == 3)
     assert slot.fit == 'whole'
-    fw, fh = pl.fitted(photos[2].subject.aspect, slot.box_mm)
-    share = fw * fh / ((slot.box_mm[2] - slot.box_mm[0]) * (slot.box_mm[3] - slot.box_mm[1]))
-    assert share >= 0.8, share  # in the 2 by 2 grid it filled 0.7 of its slot
+    assert _letterboxed_in_shared_page(book, photos) == []  # in the 2 by 2 grid it left a gap
+    page = next(p for p in book.pages if any(s.photo_key == 3 for s in p.slots))
+    assert len(page.slots) == 1
 
 
 def test_a_photo_no_crop_holds_the_faces_of_keeps_the_full_whole_charge() -> None:
