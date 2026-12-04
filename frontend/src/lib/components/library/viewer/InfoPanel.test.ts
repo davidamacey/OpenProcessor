@@ -59,6 +59,9 @@ const photo = {
   files: [],
   faces: [],
   motion: null,
+  hdr_kind: null,
+  hdr_label: null,
+  phone_hints: [],
 };
 
 const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
@@ -200,5 +203,50 @@ describe('the info panel people', () => {
   it('shows no age when none is served', () => {
     const panel = mountUi(InfoPanel, { photo: withAna(null) });
     expect(panel.querySelector('[data-testid=info-face-age]')).toBeNull();
+  });
+});
+
+describe('the info panel HDR and phone hints', () => {
+  it('shows the served HDR words in the file section', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: {
+        ...photo,
+        hdr_kind: 'gain_map',
+        hdr_label: 'HDR (gain map)',
+        phone_hints: [],
+      },
+    });
+    expect(panel.querySelector('[data-testid=info-hdr]')?.textContent?.trim()).toBe(
+      'HDR (gain map)',
+    );
+  });
+
+  it('shows no HDR line for a photo without HDR words', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: { ...photo, hdr_kind: 'none', hdr_label: null, phone_hints: [] },
+    });
+    expect(panel.querySelector('[data-testid=info-hdr]')).toBeNull();
+    expect(panel.querySelector('[data-testid=phone-hints]')).toBeNull();
+  });
+
+  it('draws the From your phone section when the photo has hints', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: {
+        ...photo,
+        hdr_kind: null,
+        hdr_label: null,
+        phone_hints: [
+          {
+            kind: 'labels',
+            label: 'Labels from your iPhone',
+            device: 'Anna iPhone',
+            model: 'm',
+            at: '2026-12-01T10:00:00Z',
+            payload: { labels: [{ label: 'beach', confidence: 0.9 }] },
+          },
+        ],
+      },
+    });
+    expect(panel.querySelector('[data-testid=phone-hints]')).not.toBeNull();
   });
 });

@@ -65,6 +65,26 @@ export function patchMemory(memoryId: string, body: MemoryPatch): Promise<Memory
   });
 }
 
+/** `POST {L}/memories/{memory_id}/title_draft/use`: applies the offered draft as the title; 404
+ *  without an offered draft, 409 `title_facts_changed` or `revision_conflict` (the served
+ *  sentence says which). */
+export function useTitleDraft(memoryId: string): Promise<Memory> {
+  return apiFetch<Memory>(
+    `${scoped()}/library/memories/${id(memoryId)}/title_draft/use`,
+    {
+      method: 'POST',
+    },
+  );
+}
+
+/** `POST {L}/memories/{memory_id}/title_draft/dismiss`: 404 without an offered draft. */
+export function dismissTitleDraft(memoryId: string): Promise<Memory> {
+  return apiFetch<Memory>(
+    `${scoped()}/library/memories/${id(memoryId)}/title_draft/dismiss`,
+    { method: 'POST' },
+  );
+}
+
 /** `GET {L}/memories/{memory_id}/timeline`: the stored edit, the beat times and a preview url
  *  per photo. */
 export function getTimeline(
