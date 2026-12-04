@@ -95,6 +95,9 @@ def test_every_row_has_bars_and_a_ran_bar() -> None:
 def test_the_numbers_of_the_chapter_file_section_5() -> None:
     wanted = {
         'roundtrip_table_count_differences': (0.0, 'upper', 10),
+        'roundtrip_folded_summary_differences': (0.0, 'upper', 7),
+        'rollback_folded_summary_differences': (0.0, 'upper', 7),
+        'undo_folded_summary_differences': (0.0, 'upper', 7),
         'roundtrip_original_hash_differences': (0.0, 'upper', 1),
         'rollback_read_only_writes_accepted': (0.0, 'upper', 10),
         'rollback_photos_still_trashed': (0.0, 'upper', 20),
@@ -330,6 +333,31 @@ def test_the_hash_ignores_row_order_and_the_volatile_columns() -> None:
     assert snapshot.quote_ident('we"ird') == '"we""ird"'
 
 
+def test_the_folded_hash_sums_the_pending_deltas_into_their_keys_and_is_order_free() -> None:
+    from src.db.repos.sum_compact import SPECS
+
+    photo_counts = next(s for s in SPECS if s.view == 'photo_counts_now')
+    sql = snapshot.folded_sql(photo_counts)
+    assert 'FROM "photo_counts_now" GROUP BY "project_id", "photo_key" HAVING ' in sql
+    for measure in ('n', 'labeled', 'validated', 'unlabeled', 'in_holdout'):
+        assert f'sum("{measure}")::bigint AS "{measure}"' in sql
+        assert f'sum("{measure}") <> 0' in sql
+    assert "string_agg(h, '' ORDER BY h)" in sql
+    assert 'md5(to_jsonb(f)::text) AS h' in sql
+    items = next(s for s in SPECS if s.view == 'sum_items_now')
+    assert '"class_validated", "excluded", "holdout"' in snapshot.folded_sql(items)
+
+
+def test_the_folded_totals_are_read_one_hash_per_summary_view(tmp_path: Path) -> None:
+    from src.db.repos.sum_compact import SPECS
+
+    world = World()
+    got = snapshot.take_folded(world.ctx(tmp_path).stack)
+    assert got == world.live['folded']
+    assert set(got) == {s.view for s in SPECS}
+    assert len(SPECS) == bars.MIN_SUMMARIES
+
+
 def test_sha256sum_lines_are_parsed_and_others_refused() -> None:
     line = 'a' * 64 + '  /var/lib/store/projects/p/originals/aa/' + 'a' * 64
     assert snapshot.parse_sha256sum(line + '\n') == {'a' * 64: 'a' * 64}
@@ -348,6 +376,7 @@ def test_take_reads_counts_person_hashes_and_originals(tmp_path: Path) -> None:
     record = snapshot.take(world.ctx(tmp_path).stack)
     assert record.counts == world.live['counts']
     assert record.person_hashes == world.live['hashes']
+    assert record.folded == world.live['folded']
     assert record.originals == world.live['originals']
     assert set(record.person_hashes) == set(snapshot.PERSON_GROUPS) == set(GROUPS)
 
@@ -381,6 +410,7 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     got = rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('roundtrip_table_count_differences', 'pass'),
+        ('roundtrip_folded_summary_differences', 'pass'),
         ('roundtrip_person_table_hash_differences', 'pass'),
         ('roundtrip_original_hash_differences', 'pass'),
         ('roundtrip_walk_failures', 'pass'),
@@ -400,6 +430,10 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     ('bar', 'change'),
     [
         ('roundtrip_table_count_differences', lambda lib: lib['counts'].update(claims=99)),
+        (
+            'roundtrip_folded_summary_differences',
+            lambda lib: lib['folded'].update(sum_timeline_now='other'),
+        ),
         (
             'roundtrip_person_table_hash_differences',
             lambda lib: lib['hashes'].update(albums='other'),
@@ -543,7 +577,7 @@ def test_a_clean_rollback_passes_every_bar(stub_probe: type[StubProbe], tmp_path
     )
     got = rollback_verdicts(world, tmp_path)
     assert set(got.values()) == {'pass'}
-    assert len(got) == 7
+    assert len(got) == 8
     assert world.restores == 1
 
 
@@ -583,6 +617,10 @@ def test_the_rollback_row_writes_what_the_chapter_file_says(
         (
             'rollback_count_differences',
             lambda w: setattr(w, 'tamper', lambda lib: lib['counts'].update(claims=99)),
+        ),
+        (
+            'rollback_folded_summary_differences',
+            lambda w: setattr(w, 'tamper', lambda lib: lib['folded'].update(sum_items_now='x')),
         ),
         (
             'rollback_photos_still_trashed',
@@ -695,21 +733,40 @@ def test_undo_returns_to_the_counts_before_the_restore_and_discard_leaves_nothin
     got = rows_restore.row_undo(ctx)
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('undo_count_differences', 'pass'),
+        ('undo_folded_summary_differences', 'pass'),
         ('undo_kept_databases_left_after_discard', 'pass'),
     ]
     assert world.restores == 2
+
+
+def test_rollback_compares_summaries_with_the_point_and_undo_with_the_state_before_the_restore(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.trash_moves_summaries = True  # the person's changes after the point move the summaries
+    ctx = world.ctx(tmp_path, train_gpu='1')
+    got = {v['bar']: v for v in rows_restore.row_rollback(ctx)}
+    assert got['rollback_folded_summary_differences']['verdict'] == 'pass'
+    undone = {v['bar']: v for v in rows_restore.row_undo(ctx)}
+    assert undone['undo_folded_summary_differences']['verdict'] == 'pass'
 
 
 def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
     stub_probe: type[StubProbe], tmp_path: Path
 ) -> None:
     world = Rollback()
-    world.tamper_undo = lambda lib: lib['counts'].update(photos=1)  # type: ignore[method-assign]
+
+    def wrong_after_undo(lib: dict[str, Any]) -> None:
+        lib['counts'].update(photos=1)
+        lib['folded'].update(sum_box_now='other')
+
+    world.tamper_undo = wrong_after_undo  # type: ignore[method-assign]
     world.kept_dbs = ['openprocessor_before_20261130']
     ctx = world.ctx(tmp_path)
     rows_restore.row_rollback(ctx)
     assert {v['bar']: v['verdict'] for v in rows_restore.row_undo(ctx)} == {
         'undo_count_differences': 'fail',
+        'undo_folded_summary_differences': 'fail',
         'undo_kept_databases_left_after_discard': 'fail',
     }
 

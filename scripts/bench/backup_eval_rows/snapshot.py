@@ -1,7 +1,8 @@
 """What the kit records of a library before and after a backup, and how two records are compared (lane EK11).
 
 A record holds the exact row count of every table, an order-free content hash of each group of the person's
-tables, and the SHA-256 of every stored original (plus which of those files a database row names). All three are read inside the project with ``compose exec``
+tables, an order-free hash of each summary view's folded totals (the compactor moves the rows, not the totals), and
+the SHA-256 of every stored original (plus which of those files a database row names). All three are read inside the project with ``compose exec``
 (``psql`` as the superuser, ``sha256sum`` in the API container), never through the product, so a product bug
 cannot hide itself.
 """
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.db import roles, vector_ddl
-from src.db.repos.sum_compact import SPECS
+from src.db.repos.sum_compact import SPECS, SumKind
 
 
 if TYPE_CHECKING:
@@ -84,6 +85,8 @@ SHA256_HEX_LENGTH = 64
 class Record:
     counts: Mapping[str, int]
     person_hashes: Mapping[str, str]
+    folded: Mapping[str, str]
+    """An order-free hash of each summary view's folded totals, by view name."""
     originals: Mapping[str, str]
     named: frozenset[str]
     """File names of the originals a database row names (the ones the manifest counts)."""
@@ -110,6 +113,14 @@ def count_sql(tables: Iterable[tuple[str, str]]) -> str:
     )
 
 
+def order_free_hash(row_hashes: str) -> str:
+    """One md5 over the per-row hashes (``h``) that the ``SELECT`` ``row_hashes`` yields, sorted first."""
+    return (
+        "SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), md5('')) FROM ("  # nosec B608  callers quote every name
+        f'{row_hashes}) s'
+    )
+
+
 def hash_sql(table: str, where: str, volatile: Iterable[str]) -> str:
     """One md5 over the rows of ``table`` (``where`` kept) with the volatile columns taken out.
 
@@ -119,9 +130,24 @@ def hash_sql(table: str, where: str, volatile: Iterable[str]) -> str:
     drop = ', '.join(f"'{c}'" for c in volatile)
     minus = f' - ARRAY[{drop}]::text[]' if drop else ''
     clause = f' WHERE {where}' if where else ''
-    return (
-        "SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), md5('')) FROM ("  # nosec B608  table quoted, rest constant
-        f'SELECT md5((to_jsonb(t){minus})::text) AS h FROM {quote_ident(table)} t{clause}) s'
+    return order_free_hash(
+        f'SELECT md5((to_jsonb(t){minus})::text) AS h FROM {quote_ident(table)} t{clause}'  # nosec B608  table quoted, rest constant
+    )
+
+
+def folded_sql(spec: SumKind) -> str:
+    """The order-free hash of ``spec``'s ``_now`` view with base rows and pending deltas summed into their keys.
+
+    The view is a ``UNION ALL`` of the base table and the delta rows, so its raw rows move when the compactor
+    folds. Grouping by the key columns and summing the measures gives the totals a reader sees, which compaction
+    leaves equal; a key whose measures all sum to 0 is the same as no row. The view has no time or identity column.
+    """
+    groups = ', '.join(quote_ident(c) for c in ('project_id', *spec.keys))
+    sums = ', '.join(f'sum({quote_ident(m)})::bigint AS {quote_ident(m)}' for m in spec.measures)
+    live = ' OR '.join(f'sum({quote_ident(m)}) <> 0' for m in spec.measures)
+    return order_free_hash(
+        'SELECT md5(to_jsonb(f)::text) AS h FROM '  # nosec B608  names come from SPECS, quoted
+        f'(SELECT {groups}, {sums} FROM {quote_ident(spec.view)} GROUP BY {groups} HAVING {live}) f'
     )
 
 
@@ -142,6 +168,11 @@ def take_counts(stack: Stack) -> dict[str, int]:
     return {t: int(n) for t, n in stack.psql(count_sql(tables))}
 
 
+def take_folded(stack: Stack) -> dict[str, str]:
+    """The folded-totals hash of every summary view, keyed by view name."""
+    return {spec.view: stack.psql(folded_sql(spec))[0][0] for spec in SPECS}
+
+
 def take(stack: Stack, store_root: str = wire.STORE_ROOT_IN_STACK) -> Record:
     """Read the library's record: every table's count, the person's hashes, every original's SHA-256."""
     counts = take_counts(stack)
@@ -153,7 +184,7 @@ def take(stack: Stack, store_root: str = wire.STORE_ROOT_IN_STACK) -> Record:
         wire.API_SERVICE, 'sh', '-c', ORIGINALS_FIND.format(root=store_root), timeout=HASH_TIMEOUT
     )
     named = frozenset(row[0].rsplit('/', 1)[-1] for row in stack.psql(NAMED_ORIGINALS_SQL))
-    return Record(counts, hashes, parse_sha256sum(out.stdout), named)
+    return Record(counts, hashes, take_folded(stack), parse_sha256sum(out.stdout), named)
 
 
 def original_differences(before: Record, after: Record) -> list[str]:

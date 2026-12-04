@@ -23,6 +23,7 @@ from scripts.bench.backup_eval_rows import (
     stack as stk,
     wire,
 )
+from src.db.repos.sum_compact import SPECS
 from tests.scripts._completeness_fakes import FakeApi
 
 
@@ -98,6 +99,7 @@ def library() -> dict[str, Any]:
     return {
         'counts': {t: i + 3 for i, t in enumerate(TABLES)},
         'hashes': {g: f'hash-{g}' for g in GROUPS},
+        'folded': {spec.view: f'fold-{spec.view}' for spec in SPECS},
         'originals': {n: n * 16 for n in ORIGINAL_NAMES},
     }
 
@@ -145,6 +147,9 @@ class World:
         if sql.startswith('SELECT storage_key FROM photos'):
             named = lib.get('named', list(lib['originals']))
             return '\n'.join(f'store/projects/1/originals/{n[:2]}/{n}' for n in named)
+        folded = re.search(r'FROM "(\w+_now)" GROUP BY', sql)
+        if folded:
+            return lib['folded'][folded.group(1)]
         if sql.startswith('SELECT coalesce(md5'):
             table = re.search(r'FROM "(\w+)" t', sql).group(1)  # type: ignore[union-attr]
             kind = re.search(r"kind = '(\w+)'", sql)
@@ -178,7 +183,7 @@ class World:
             return stk.Result(0)
         verb, rest = a[4], a[5:]
         if verb == 'down':
-            self.live = {'counts': {}, 'hashes': {}, 'originals': {}}
+            self.live = {'counts': {}, 'hashes': {}, 'folded': {}, 'originals': {}}
         if verb == 'exec':
             return self.exec(rest)
         return stk.Result(0, 'c1\n' if verb == 'ps' else '')
@@ -301,6 +306,7 @@ class Rollback(World):
         self.kept = False
         self.before: dict[str, Any] = {}
         self.trash_after: list[str] = []
+        self.trash_moves_summaries = False
         self.albums_after: list[str] = []
         self.train_status = 'interrupted'  # what the restored row reads
         self.train_phase = 'running'  # what the live run reads until the restore
@@ -357,6 +363,11 @@ class Rollback(World):
         self.kept = False
         return {wire.JOB_ID: 'job1'}
 
+    def trash(self, _body: Any) -> dict[str, Any]:
+        if self.trash_moves_summaries:
+            self.live['folded']['sum_items_now'] = 'after-the-persons-changes'
+        return {}
+
     def train_start(self, _body: Any) -> dict[str, Any]:
         self.events.append('train_start')
         return {'job_id': 'train1'}
@@ -384,7 +395,7 @@ class Rollback(World):
                 'next_cursor': None,
             },
         )
-        api.on('POST', wire.TRASH, lambda _b: {})
+        api.on('POST', wire.TRASH, self.trash)
         api.on('POST', wire.ALBUMS, lambda _b: {})
         api.on('POST', wire.TRAIN_START, self.train_start)
         api.on(

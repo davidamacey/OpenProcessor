@@ -20,6 +20,7 @@ ROWS = (
 BAR_ZERO = 1.0  # the bound of a "0 differences" bar: only a rate of exactly 0 passes
 MIN_TABLES = 10
 MIN_PERSON_GROUPS = 6  # claims, albums, people, exclusions, config documents, training runs
+MIN_SUMMARIES = 7  # the folded ``_now`` views of ``sum_compact.SPECS``
 RESTORE_TRASHED = 20
 SWAP_STEP_COUNT = 11
 BRACKET_UPLOADS = 20
@@ -42,10 +43,12 @@ def ran(row: str) -> Bar:
 
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
-    # exact counts of every table equal the manifest, the person's tables equal by content hash, every uploaded
-    # original equal by SHA-256, the label-and-train walk green, the readable tree equal to the originals
+    # exact counts of every table equal the manifest (the runtime and compacted tables aside), the folded summary
+    # totals equal, the person's tables equal by content hash, every uploaded original equal by SHA-256, the
+    # label-and-train walk green, the readable tree equal to the originals
     'roundtrip': (
         zero('roundtrip_table_count_differences', MIN_TABLES),
+        zero('roundtrip_folded_summary_differences', MIN_SUMMARIES),
         zero('roundtrip_person_table_hash_differences', MIN_PERSON_GROUPS),
         zero('roundtrip_original_hash_differences', 1),
         zero('roundtrip_walk_failures', 1),
@@ -53,20 +56,23 @@ ROW_BARS: dict[str, tuple[Bar, ...]] = {
         ran('roundtrip'),
     ),
     # during read_only 0 writes accepted, during offline 0 requests served but the allowed ones; afterwards the
-    # counts equal the manifest, the 20 photos untrashed, the album gone, the training run interrupted
+    # counts and folded summary totals equal the restore point, the 20 photos untrashed, the album gone, the
+    # training run interrupted
     'rollback': (
         zero('rollback_read_only_writes_accepted', 10),
         zero('rollback_offline_requests_served', 1),
         all_of('rollback_levels_seen', 2),
         zero('rollback_count_differences', MIN_TABLES),
+        zero('rollback_folded_summary_differences', MIN_SUMMARIES),
         zero('rollback_photos_still_trashed', RESTORE_TRASHED),
         zero('rollback_album_still_present', 1),
         zero('rollback_training_runs_not_interrupted', 1),
         ran('rollback'),
     ),
-    # undo returns to the counts before the restore exactly; discard leaves no openprocessor_before_* database
+    # undo returns to the counts and folded summary totals before the restore exactly; discard leaves no openprocessor_before_* database
     'undo': (
         zero('undo_count_differences', MIN_TABLES),
+        zero('undo_folded_summary_differences', MIN_SUMMARIES),
         zero('undo_kept_databases_left_after_discard', 1),
         ran('undo'),
     ),
