@@ -224,7 +224,9 @@ class _Writer:
         self.plan = seen.plan
         self.combined = seen.combined
         self.placed = placed
-        self.actions = page_plan.item_actions(page.photos, ctx.mapping, self.slug)
+        # a photo that took the SHA-256 id carries re-derived crop ids: its items are in the plan, not in the page
+        planned = [*page.photos, *seen.plan.new, *(m.photo for m in seen.plan.replayed)]
+        self.actions = page_plan.item_actions(planned, ctx.mapping, self.slug)
         self.rename = item_copy.renamer(ctx.mapping.per_source.get(self.slug, {}), ctx.target_ids)
         self.tkeys: dict[int, int] = {}
         self.held: dict[int, list[Seen]] = {}

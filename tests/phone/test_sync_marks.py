@@ -440,7 +440,7 @@ def test_one_bulk_update_marks_only_the_rows_whose_content_changed_in_one_transa
     sql(
         pg,
         'UPDATE photos SET content_sha256 = CASE WHEN photo_key = ANY(%s) '
-        "THEN decode(repeat('cd', 32), 'hex') ELSE content_sha256 END, checked_at = now() "
+        "THEN decode(lpad(to_hex(photo_key), 64, 'c'), 'hex') ELSE content_sha256 END, checked_at = now() "
         'WHERE project_id = %s',
         changed,
         project,

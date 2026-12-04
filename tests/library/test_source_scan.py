@@ -476,11 +476,14 @@ async def test_a_deleted_file_is_missing_and_keeps_its_rows_and_a_returned_one_i
 
 
 @pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
 async def test_a_missing_photo_whose_key_gets_other_bytes_stays_missing_until_its_own_return(
     pg: PgDatabase, folder: Path
 ) -> None:
     key = _write(folder, 'a.jpg', b'a' * 9)
-    world = await _world(pg, [(key, b'a' * 9, None)])
+    kept = _write(folder, 'kept.jpg', b'k' * 11)  # a folder with no file at all reads as unmounted
+    world = await _world(pg, [(key, b'a' * 9, None), (kept, b'k' * 11, None)])
     (folder / 'a.jpg').unlink()
     front = _Front(folder)
     assert (await _scan(world, front, folder))['missing'] == 1

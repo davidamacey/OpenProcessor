@@ -269,7 +269,9 @@ def test_the_backfill_marks_photos_albums_and_members_after_every_trigger_is_mad
 
 def test_the_downgrade_drops_every_trigger_and_function_before_the_tables() -> None:
     sql = downgrade_sql()
-    dropped = set(re.findall(r'^DROP TRIGGER phone_marks_(\w+) ON (\w+);', sql, flags=re.M))
+    dropped = set(
+        re.findall(r'^DROP TRIGGER IF EXISTS phone_marks_(\w+) ON (\w+);', sql, flags=re.M)
+    )
     assert {(t, e.lower()) for t, e in TRIGGERS} == {(t, e) for e, t in dropped}
     first_table = sql.index('DROP TABLE ')
     assert sql.rindex('DROP FUNCTION public.phone_marks_') < first_table

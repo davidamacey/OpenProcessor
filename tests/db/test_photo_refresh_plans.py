@@ -30,7 +30,7 @@ from typing import Any
 import psycopg
 import pytest
 from _app_plan import app_explain
-from _plan_seed import analyse, detections_and_results, ledger, library, neighbour
+from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
 from _research_seed import make_model_version, make_project, make_space
 from sqlalchemy.dialects import postgresql
 
@@ -77,6 +77,7 @@ LARGE = (
     'faces',
     'face_state',
     'items',
+    'region_boxes',
 )
 """The tables that hold a row per photo or per queued file."""
 FILES = 20_000
@@ -125,9 +126,8 @@ def _seed_derived(conn: Any, project: uuid.UUID) -> None:
         "SELECT project_id, %s, photo_key, 'context', 0.5 FROM photos WHERE project_id = %s",
         (RULE_KEY, project),
     )
-    space = make_space(
-        conn, project, make_model_version(conn, f'm{project.hex[:10]}'), 'pe_core_v1'
-    )
+    version = make_model_version(conn, f'm{project.hex[:10]}')
+    space = make_space(conn, project, version, 'pe_core_v1')
     conn.execute(
         'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
         "SELECT project_id, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', "
@@ -135,14 +135,28 @@ def _seed_derived(conn: Any, project: uuid.UUID) -> None:
         (det, project),
     )
     conn.execute(
-        'INSERT INTO face_state (face_key, project_id, person_state) '
-        "SELECT face_key, project_id, 'unassigned' FROM faces WHERE project_id = %s",
+        "INSERT INTO entities (project_id, kind) SELECT %s, 'person' FROM generate_series(1, 5)",
         (project,),
+    )
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_state, person_entity_key) '
+        "SELECT f.face_key, f.project_id, CASE WHEN f.face_key %% 4 = 0 THEN 'unassigned' ELSE 'assigned' END, "
+        'CASE WHEN f.face_key %% 4 <> 0 THEN p.entity_key END FROM faces f '
+        'CROSS JOIN LATERAL (SELECT min(entity_key) AS entity_key FROM entities WHERE project_id = %s '
+        "AND kind = 'person') p WHERE f.project_id = %s",
+        (project, project),
     )
     conn.execute(
         'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
         "SELECT %s, project_id, photo_key, 'failed' FROM photos WHERE project_id = %s",
         (space, project),
+    )
+    boxes(conn, project, det)
+    box_space = make_space(conn, project, version, 'pe_box_v1', target='box')
+    conn.execute(
+        'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
+        "SELECT %s, project_id, box_key, 'failed' FROM region_boxes WHERE project_id = %s",
+        (box_space, project),
     )
 
 
@@ -224,7 +238,9 @@ def test_a_touch_writes_the_version_by_the_primary_key_guarded_by_the_content_ha
 
     plan = _plan(conn, project, SET_VERSIONS_OF_CONTENT_SQL, params)
 
-    _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
+    # the guard ``content_sha256 = v.sha`` is the unique ``(project_id, content_sha256)`` index: one row a probe,
+    # the same bound as the primary key
+    _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo', 'uq_photos_sha256')
 
 
 def test_the_folder_files_page_walks_the_queue_by_its_primary_key(planner) -> None:
@@ -312,9 +328,24 @@ def test_the_gaps_of_the_boxes_of_held_items_are_forgotten_through_the_item_box_
     planner,
 ) -> None:
     conn, project, _source = planner
-    spaces = [uuid.uuid4()]
+    spaces = [
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM embedding_spaces WHERE project_id = %s AND target = 'box'", (project,)
+        )
+    ]
+    items = [
+        r[0]
+        for r in conn.execute(
+            'SELECT item_key FROM (SELECT item_key, row_number() OVER (ORDER BY item_key) AS n '
+            'FROM region_boxes WHERE project_id = %s) t WHERE n IN (5, 500, 50000)',
+            (project,),
+        )
+    ]
+    assert len(spaces) == 1
+    assert len(items) == 3
 
-    plan = _plan(conn, project, FORGET_BOX_GAPS_SQL, {'spaces': spaces, 'items': KEYS})
+    plan = _plan(conn, project, FORGET_BOX_GAPS_SQL, {'spaces': spaces, 'items': items})
 
     _assert_indexed(plan, 'uq_region_boxes_item_box')
     _assert_indexed(plan, 'pk_vector_gaps')

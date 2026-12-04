@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from src.db.repos import meaning_reads as reads
 from src.db.session import async_session_factory, project_tx
+from src.domain.derived_keys import cache_key
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.curation.list_cursor import CursorError
@@ -505,11 +506,16 @@ def test_a_thing_is_served_with_the_thumbnail_of_its_best_visible_photo(
         w.match('beach', [n], weight)
     with psycopg.connect(w.base.conninfo, autocommit=True) as conn:
         conn.execute('UPDATE photo_state SET hidden = true WHERE photo_key = %s', (w.photo(1),))
+        stored = conn.execute(
+            'SELECT content_sha256, imohash FROM photos WHERE photo_key = %s', (w.photo(3),)
+        ).fetchone()
+    assert stored is not None
+    sha, imohash = stored
     beach = {i.name: i for i in _page(w).items}['beach']
     best = w.base.ids[w.photo(3)]
-    assert beach.cover_url == f'/curation/projects/shelf/images/{best}/thumbnail', (
-        'the hidden photo 1 is the best match but is not visible, so photo 3 is the cover'
-    )
+    assert beach.cover_url == (
+        f'/curation/projects/shelf/images/{best}/thumbnail?c={cache_key(sha, imohash)}'
+    ), 'the hidden photo 1 is the best match but is not visible, so photo 3 is the cover'
 
 
 # --- the stored matches of a thing named in a typed query (search) -----------------------------

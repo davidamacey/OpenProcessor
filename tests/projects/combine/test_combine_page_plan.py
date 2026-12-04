@@ -26,6 +26,12 @@ def replace_crop(source_item, crop_id):
     return replace(source_item, keys=replace(source_item.keys, crop_id=crop_id))
 
 
+def _as_first_stored(photo_with_taken_id):
+    """The photo as a first run stores it when its id is taken: the SHA-256 id and crop ids derived from it."""
+    [renamed] = _split([photo_with_taken_id], taken_ids={photo_with_taken_id.image_id}).new
+    return renamed
+
+
 def _split(photos, **kw):
     args = {'held': {}, 'combined': set(), 'taken_ids': set(), 'source_slug': 'b'}
     return split_page(photos, **{**args, **kw})
@@ -87,6 +93,18 @@ def test_a_replayed_taken_id_photo_is_found_by_its_source_id() -> None:
     plan = _split([one], held=held, combined={(70, 'b', one.image_id)}, taken_ids={one.image_id})
     assert [m.target_key for m in plan.replayed] == [70]
     assert plan.new == ()
+
+
+def test_a_replayed_taken_id_photo_carries_the_crop_ids_its_first_run_stored() -> None:
+    one = photo(1, item(1, cls='car'))
+    held = {one.content_sha256: (70, taken_content_id(one))}
+    plan = _split([one], held=held, combined={(70, 'b', one.image_id)}, taken_ids={one.image_id})
+    [match] = plan.replayed
+    assert match.photo.image_id == taken_content_id(one)
+    assert [i.keys.crop_id for i in match.photo.items] != [i.keys.crop_id for i in one.items]
+    assert [i.keys.crop_id for i in match.photo.items] == [
+        i.keys.crop_id for i in _as_first_stored(one).items
+    ]
 
 
 def test_a_photo_this_source_already_wrote_is_replayed_not_merged_again() -> None:

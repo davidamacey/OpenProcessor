@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psycopg
 import pytest
 from _app_plan import app_explain
+from _plan_seed import photos_only
 from _research_seed import make_partition, make_project, primary_field
 from sqlalchemy.dialects import postgresql
 
@@ -51,12 +52,15 @@ def seeded(pg):
         # this seeding connection only.
         first = secrets.randbelow(10**6) * MEMBERS + 9_000_000
         conn.execute('SET session_replication_role = replica')
+        # a card's representative reads its photo (the content cache key of its url): the members' photos exist
+        photos_only(conn, project, MEMBERS)
         conn.execute(
             'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
             'geometry_source, geometry_revision, region_revision, created_at, updated_at) '
-            "SELECT %s + g, %s, g, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, 1, "
-            'now(), now() FROM generate_series(1, %s) g',
-            (first, project, MEMBERS),
+            "SELECT %s + g.n, %s, g.photo_key, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, 1, "
+            'now(), now() FROM (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS n '
+            'FROM photos WHERE project_id = %s) g',
+            (first, project, project),
         )
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
@@ -78,6 +82,7 @@ def seeded(pg):
             'WHERE partition_id = %s GROUP BY cluster_uid',
             (partition, project, partition),
         )
+        conn.execute('ANALYZE photos')
         conn.execute('ANALYZE sum_cluster_card')
         conn.execute('ANALYZE item_state')
         conn.execute('ANALYZE cluster_memberships')
