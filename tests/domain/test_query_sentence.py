@@ -826,3 +826,16 @@ def test_a_meaning_chip_is_never_applied_and_keeps_its_words():
     assert [c.applied for c in again.chips] == [False]
     assert qs.merge_terms(again.chips) == {}
     assert qs.search_text(text, again) == text
+
+
+def test_a_negation_stays_applied_because_a_text_embedding_cannot_exclude():
+    # a CLIP query "without dogs" ranks dogs higher, so what the person excluded must filter
+    text = 'beach without dogs'
+    r = parsed(text)
+    (chip,) = r.chips
+    assert (chip.shape, chip.applied) == ('rule_none', True)
+    assert qs.merge_terms(r.chips) == {'rule': chip.terms['rule']}
+    assert qs.search_text(text, r) == 'beach'
+    # the any-of of positive classes stays offered, its negation is applied
+    assert [(c.shape, c.applied) for c in parsed('cats or dogs').chips] == [('rule_any', False)]
+    assert [(c.shape, c.applied) for c in parsed('not cats or dogs').chips] == [('rule_none', True)]

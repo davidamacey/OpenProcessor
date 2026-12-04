@@ -443,12 +443,15 @@ _SOFT_KINDS: Final = frozenset({'keyword', 'class'})
 
 
 def _offered(shape: str, readings: Sequence[Reading]) -> bool:
-    """Whether a chip is a suggestion, not a filter, until the person applies it: a keyword or a class (or a
-    rule of nothing else) and a meaning. A keyword imported from a file sits on a few photos and the detector
+    """Whether a chip is a suggestion, not a filter, until the person applies it: a keyword or a class (or an
+    any-of of nothing else) and a meaning. A negation is never offered: a text embedding cannot exclude (a query
+    "without dogs" ranks dogs higher), so what the person excluded filters. A keyword imported from a file sits on a few photos and the detector
     misses objects, so filtering by one drops the photo a caption names (w9 replay of 500 captions: 81 of 81
     keyword chips and 30 of 124 class chips excluded the target); the ranking of the words carries the concept
     instead. Hybrid search keeps hard filters for exact references: a person, a place, a date, a camera, an
     album."""
+    if shape == 'rule_none':
+        return False
     if shape == 'one' and readings[0].chip_kind == 'meaning':
         return True
     return all(r.chip_kind in _SOFT_KINDS for r in readings)

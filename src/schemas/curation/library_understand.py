@@ -130,7 +130,7 @@ class QueryChip(LibraryResponse):
     source: ChipSource
     applied: bool = Field(
         description='True when `filter` is part of `Understood.filter` and the chip left the search words. '
-        'False for a chip only offered: a keyword, an object class, a rule of nothing else, and a meaning. '
+        'False for a chip only offered: a keyword, an object class, an any-of rule of nothing else, and a meaning; a negation ("without dogs") is applied. '
         'Send its id in `apply` to turn an offered chip into a filter; a meaning has no terms to apply.'
     )
     alternatives: list[ChipAlternative] = Field(default_factory=list)

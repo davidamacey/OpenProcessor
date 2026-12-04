@@ -3012,7 +3012,7 @@ typed words as a `text` item, each with the filter to apply; people are a slot o
 `alternatives`), the leftover `words`, the search `query` (the sentence as typed without the typed words of the applied chips, or null),
 the merged `filter` of the applied chips (person, class and keyword are all-of; place and camera any-of;
 a date or an album one value; rule chips ANDed), `unsure` and a served `note`. Person, place, date, camera and album chips are applied;
-keyword and class chips, a rule of those only, and a meaning are offered (`applied` false, no term in `filter`) until `apply` names them.
+keyword and class chips, an any-of rule of those only, and a meaning are offered (`applied` false, no term in `filter`) until `apply` names them; a negation (a `none` rule) is always applied.
 Rules and reads only: no model, no job. The photos are `GET {L}/search` with the served `query` as `q` and the served `filter`. See [Search in a sentence](../CURATION.md#search-in-a-sentence).
 `POST {L}/photos/{image_id}/lookup` starts the job `library_lookup` (queue `interactive`, `max_queue_wait_s` 60, soft 120 s, hard
 150 s, one active look-up per `image_id`) and answers a `JobRefWire`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers

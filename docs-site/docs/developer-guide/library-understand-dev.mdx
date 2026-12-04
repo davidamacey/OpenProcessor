@@ -14,7 +14,7 @@ Services in `src/services/library/` (`lookup.py`, `notes.py`). Routes are under
 | Area | Routes |
 |---|---|
 | Chips | `GET {L}/search/understand` (`q` 1 to 500 characters; repeatable `drop`, `pick` and `apply`, at most 20 each) answers the chips (each `applied` or only offered), the parse's leftover `words`, the search `query`, the `filter` of the applied chips and, if nothing matched, `unsure` with a note |
-| Photos | `GET {L}/search` with `query` as `q` and that `filter`. Person, place, date, camera and album chips are applied; keyword, class and meaning chips (and a rule of classes or keywords only) are offered, so the ranking carries them until `apply=<chip_id>` turns one into a filter |
+| Photos | `GET {L}/search` with `query` as `q` and that `filter`. Person, place, date, camera and album chips are applied; keyword, class and meaning chips (and an "or" rule of classes or keywords only) are offered, so the ranking carries them until `apply=<chip_id>` turns one into a filter; a negation ("without dogs") is always applied |
 | Look-up | `POST {L}/photos/{image_id}/lookup` starts the job `library_lookup`; `GET {L}/photos/{image_id}/lookup/{job_id}` answers `state`, `answer` (at most 400 characters), `caveat`, `model_label` |
 | Settings | `search_languages`, `search_language_options`, `search_translation`, `lookup_available` in `GET`/`PATCH {L}/settings` |
 

@@ -1812,11 +1812,12 @@ when nothing matched, `unsure` with a served `note`. The photos are the ordinary
 as `q` and that `filter`.
 
 - **Applied and offered chips.** A person, place, date, camera or album chip is applied (`applied` true): its terms are in
-  `filter` and its words are not in `query`. A keyword, an object class, a rule made only of those, and a meaning are
+  `filter` and its words are not in `query`. A keyword, an object class, an "or" rule made only of those, and a meaning are
   offered (`applied` false): they add nothing to `filter` and their words stay in `query`, so the ranking carries "cats"
   and a photo whose keyword or detection is missing is still found. Keywords come from file metadata and sit on few
   photos, and the detector misses objects; filtering by them lost the photo a caption describes (500 captions replayed:
-  the sentence path found 309 and plain search 449). Tapping an offered chip sends its id in `apply`: its terms then join
+  the sentence path found 309 and plain search 449). A negation ("without dogs", "not cats or dogs") is always applied: a
+  text ranking cannot exclude (a query "without dogs" ranks dogs higher), so what the person excluded filters. Tapping an offered chip sends its id in `apply`: its terms then join
   `filter` and its words leave `query`. An `apply` id that is no offered chip of the sentence changes nothing, as for
   `pick` and `drop`; a meaning has no terms to apply. `query` is the sentence as typed without the typed words of the
   applied chips (the little words stay), or null when nothing is left; `words` is unchanged.
