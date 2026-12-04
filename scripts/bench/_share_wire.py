@@ -45,6 +45,9 @@ ROBOTS_DISALLOW: Final = 'Disallow: /s/'
 # What the one 404 of a not-live link must leave out: nothing echoed from the request.
 NOT_FOUND_CODE: Final = 'share_not_found'
 LOCKED_CODE: Final = 'share_password_locked'
+ROLE_MISSING_CODE: Final = (
+    'share_role_missing'  # 403: a person with a grant whose role is too weak for the route
+)
 STALE_ZIP_CODE: Final = 'share_zip_stale'
 SERVER_PATH_MARKERS: Final = (
     '/verify-data',
@@ -168,7 +171,7 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('POST', API + '/notifications/unsubscribe/{token}', 'public', 'any', 'none'),
     _r('GET', API + '/notifications/unsubscribe/{token}', 'public', 'any', 'none'),
     _r('GET', R, 'shared', 'person', 'none'),
-    _r('GET', R + '/partners', 'shared', 'person', 'none'),
+    _r('GET', R + '/partners', 'user', 'person', 'none'),
     _r('GET', _AL, 'shared', 'viewer', 'album'),
     _r('GET', _AL + '/photos', 'shared', 'viewer', 'album'),
     *(_r('GET', _AL + '/photos/{image_id}' + p, 'shared', 'viewer', 'album', 'download' if p == '/download' else '') for p in _PICS),
@@ -194,6 +197,10 @@ ROUTES: Final[tuple[Route, ...]] = (
     _r('GET', _LV + '/zip/{export_id}/file', 'link', 'visitor', 'link', 'download'),
     _r('GET', API + '/server/remote_access', 'admin', 'admin', 'none'),
 )  # fmt: skip
+
+# Routes of lanes that had not merged when this catalogue was written: lane, and the end of the path that names them.
+# A route listed here is checked against the tables only once the app mounts it (``_share_judge.split_unbuilt``).
+LANE_OF_ROUTE_END: Final = (('/uploads', 'L-GU'), ('/copy', 'L-CP'))
 
 # The two routes of the front (Rust, ``native/op_api/src/upload/share.rs``): class and least role of their own.
 FRONT_ROUTES: Final[tuple[Route, ...]] = (

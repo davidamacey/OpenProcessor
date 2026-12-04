@@ -16,7 +16,7 @@ from scripts.bench import _share_wire as w
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
 ALLOWED_STATUSES: Final = frozenset(
     {200, 201, 202, 204, 400, 409, 413, 415, 422}
@@ -116,9 +116,10 @@ _REVOKED_ANSWER = Expect(
 
 
 def role_on_album(kind: str) -> str | None:
-    """The role the kit gave ``kind`` on the standing album share (the group member holds a viewer grant by group)."""
+    """The role the kit gave ``kind`` on the standing album share (the group member holds a viewer grant by group; the
+    ``session_on_link_route`` caller is the viewer's session)."""
     return {'viewer': 'viewer', 'contributor': 'contributor', 'editor': 'editor', 'group_member': 'viewer',
-            'key_read': 'viewer', 'key_limited': 'viewer'}.get(kind)  # fmt: skip
+            'session_on_link_route': 'viewer', 'key_read': 'viewer', 'key_limited': 'viewer'}.get(kind)  # fmt: skip
 
 
 def expectation(route: w.Route, kind: str, link: Mapping[str, Any] | None = None) -> Expect:
@@ -212,9 +213,15 @@ def _shared_expect(route: w.Route, kind: str) -> Expect:
     if route.role == 'partner':
         return Expect(frozenset(ALLOWED_STATUSES) if kind == 'partner' else _NOT_FOUND)
     have = role_on_album(kind)
-    if have is not None and w.ROLE_RANK[have] >= w.ROLE_RANK.get(route.role, 99):
+    if have is None:
+        return Expect(_NOT_FOUND, why='no grant: the one 404, whatever the route asks')
+    if w.ROLE_RANK[have] >= w.ROLE_RANK.get(route.role, 99):
         return Expect(frozenset(ALLOWED_STATUSES))
-    return Expect(_NOT_FOUND, why='no grant of that role: 404 for a write, never 403')
+    return Expect(
+        frozenset(),
+        frozenset({w.ROLE_MISSING_CODE}),
+        'a grant too weak for the route: the person already holds the album, so 403 says what is missing',
+    )
 
 
 def _key_expect(route: w.Route, kind: str) -> Expect:
@@ -247,6 +254,27 @@ def matrix_differences(cells: Iterable[Mapping[str, Any]]) -> list[dict[str, Any
                 | {'expected': sorted(ex.statuses)}
             )
     return out
+
+
+def split_unbuilt(
+    catalogue: Iterable[w.Route], mounted: Collection[tuple[str, str]] | None
+) -> tuple[list[w.Route], dict[str, list[str]]]:
+    """The catalogue's routes the app mounts (or all of them when ``mounted`` is unknown), and ``lane -> routes``
+    of the routes of a lane that has not built them yet (``not built: <lane>``). A route with no lane named in
+    ``LANE_OF_ROUTE_END`` is always kept: an unmounted one of those is a catalogue mistake the tables must show."""
+    built: list[w.Route] = []
+    waiting: dict[str, list[str]] = {}
+    for r in catalogue:
+        lane = next((name for end, name in w.LANE_OF_ROUTE_END if r.path.endswith(end)), None)
+        if (
+            lane is not None
+            and mounted is not None
+            and w.route_shape(r.method, r.path) not in mounted
+        ):
+            waiting.setdefault(lane, []).append(r.key)
+        else:
+            built.append(r)
+    return built, waiting
 
 
 def table_coverage(

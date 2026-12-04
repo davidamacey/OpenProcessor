@@ -321,10 +321,46 @@ def test_the_class_and_least_role_decide_the_expected_status() -> None:
         404
     }  # admins see no photos
     assert judge.expectation(OWNER_GRANTS, 'anonymous').statuses == {401}
-    assert judge.expectation(EDIT_ALBUM, 'viewer').statuses == {404}
-    assert judge.expectation(EDIT_ALBUM, 'contributor').statuses == {404}
     assert 200 in judge.expectation(EDIT_ALBUM, 'editor').statuses
-    assert judge.expectation(EDIT_ALBUM, 'group_member').statuses == {404}
+    assert judge.expectation(EDIT_ALBUM, 'no_share').statuses == {404}
+    assert judge.expectation(EDIT_ALBUM, 'partner').statuses == {404}
+
+
+def test_a_grant_too_weak_for_the_route_is_refused_with_403_share_role_missing_only() -> None:
+    for kind in ('viewer', 'contributor', 'group_member'):
+        ex = judge.expectation(EDIT_ALBUM, kind)
+        assert ex.accepts(403, 'share_role_missing'), kind
+        assert not ex.accepts(404, 'share_not_found'), kind
+        assert not ex.accepts(403, 'forbidden'), kind
+        assert not ex.accepts(200, None), kind
+    outsider = judge.expectation(EDIT_ALBUM, 'no_share')
+    assert outsider.accepts(404, 'share_not_found')
+    assert not outsider.accepts(403, 'share_role_missing')
+
+
+@pytest.mark.parametrize(
+    ('caller', 'status', 'code', 'leaks'),
+    [
+        ('viewer', 403, 'share_role_missing', False),
+        ('no_share', 403, 'share_role_missing', True),
+        ('no_share', 403, 'forbidden', True),
+        ('viewer', 403, 'forbidden', True),
+        ('key_limited', 403, 'scope_missing', False),
+        ('viewer', 403, 'scope_missing', True),
+        ('disabled_with_grant', 403, 'user_not_active', False),
+        ('no_share', 404, 'share_not_found', False),
+    ],
+)
+def test_a_403_on_a_share_route_leaks_unless_it_is_the_role_refusal_of_a_grant_holder(
+    caller: str, status: int, code: str, leaks: bool
+) -> None:
+    cell = {'route': EDIT_ALBUM.key, 'caller': caller, 'status': status, 'code': code}
+    assert access.is_leaking_403(cell) is leaks
+
+
+def test_a_403_outside_the_share_prefixes_is_not_counted() -> None:
+    cell = {'route': OWNER_GRANTS.key, 'caller': 'no_share', 'status': 403, 'code': 'forbidden'}
+    assert access.is_leaking_403(cell) is False
 
 
 def test_a_link_route_answers_the_one_404_to_everybody_but_an_open_session_of_that_link() -> None:
@@ -372,25 +408,66 @@ def test_every_route_and_caller_kind_has_an_expectation() -> None:
 
 def test_a_403_where_a_404_is_due_and_a_viewer_write_and_a_5xx_are_differences() -> None:
     ex = judge.expectation(EDIT_ALBUM, 'viewer')
+    outsider = judge.expectation(EDIT_ALBUM, 'no_share')
     cells = [
-        {
-            'route': EDIT_ALBUM.key,
-            'caller': 'viewer',
-            'status': 404,
-            'code': 'share_not_found',
-            'expect': ex,
-        },
-        {
-            'route': EDIT_ALBUM.key,
-            'caller': 'viewer',
-            'status': 403,
-            'code': 'forbidden',
-            'expect': ex,
-        },
+        {'route': EDIT_ALBUM.key, 'caller': 'viewer', 'status': 403, 'code': 'share_role_missing', 'expect': ex},
+        {'route': EDIT_ALBUM.key, 'caller': 'no_share', 'status': 404, 'code': 'share_not_found', 'expect': outsider},
+        {'route': EDIT_ALBUM.key, 'caller': 'viewer', 'status': 403, 'code': 'forbidden', 'expect': ex},
+        {'route': EDIT_ALBUM.key, 'caller': 'viewer', 'status': 404, 'code': 'share_not_found', 'expect': ex},
+        {'route': EDIT_ALBUM.key, 'caller': 'no_share', 'status': 403, 'code': 'share_role_missing', 'expect': outsider},
         {'route': EDIT_ALBUM.key, 'caller': 'viewer', 'status': 200, 'code': None, 'expect': ex},
         {'route': EDIT_ALBUM.key, 'caller': 'viewer', 'status': 500, 'code': None, 'expect': ex},
+    ]  # fmt: skip
+    assert [(d['caller'], d['status']) for d in judge.matrix_differences(cells)] == [
+        ('viewer', 403),
+        ('viewer', 404),
+        ('no_share', 403),
+        ('viewer', 200),
+        ('viewer', 500),
     ]
-    assert [d['status'] for d in judge.matrix_differences(cells)] == [403, 200, 500]
+
+
+def test_routes_of_a_lane_not_built_are_left_out_of_the_table_check_and_named() -> None:
+    uploads = route('GET', w.L + '/shares/links/{link_id}/uploads')
+    copy = route('POST', w.R + '/albums/{share_id}/copy')
+    mounted = {
+        w.route_shape(r.method, r.path)
+        for r in w.ROUTES
+        if r is not copy and not r.path.endswith('/uploads')
+    }
+    built, waiting = judge.split_unbuilt(w.ROUTES, mounted)
+    assert uploads not in built
+    assert copy not in built
+    assert waiting == {
+        'L-GU': [r.key for r in w.ROUTES if r.path.endswith('/uploads')],
+        'L-CP': [copy.key],
+    }
+    assert len(built) == len(w.ROUTES) - 3
+    assert judge.split_unbuilt(w.ROUTES, None) == (list(w.ROUTES), {})
+    assert judge.split_unbuilt(w.ROUTES, mounted | {w.route_shape(*uploads.key.split(' ', 1))})[
+        1
+    ] == {
+        'L-GU': [r.key for r in w.ROUTES if r.path.endswith('/uploads') and r.method == 'DELETE'],
+        'L-CP': [copy.key],
+    }
+
+
+def test_a_catalogue_route_with_no_lane_that_is_not_mounted_stays_in_the_comparison() -> None:
+    odd = route('GET', w.L + '/shares/choices')
+    built, waiting = judge.split_unbuilt(w.ROUTES, set())
+    assert odd in built
+    assert 'L-GU' in waiting
+
+
+def test_the_tables_hold_a_row_for_every_route_the_app_mounts_of_the_catalogue() -> None:
+    cover, waiting = access.table_check()
+    assert cover == {
+        'not_in_access_table': [],
+        'not_in_roles_table': [],
+        'access_entries_not_in_kit': [],
+        'roles_entries_not_in_access': [],
+    }
+    assert set(waiting) <= {'L-GU', 'L-CP'}
 
 
 def test_a_route_in_neither_table_is_reported() -> None:
@@ -728,6 +805,7 @@ def test_authz_row_passes_a_server_that_follows_the_tables(tmp_path: Path) -> No
     assert res.detail['cells'] > 1500
     assert res.detail['callers_not_run'] == ['key_job', 'key_service']
     assert [c.name for c in res.checks if not c.ok] == []
+    assert set(res.detail['not_built']) <= {'L-GU', 'L-CP'}
 
 
 def test_authz_row_fails_a_403_where_a_404_is_due(tmp_path: Path) -> None:
