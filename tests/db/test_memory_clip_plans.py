@@ -27,7 +27,7 @@ KEYS = 500
 
 def sql_of(statement: Any) -> str:
     """The repository statement with psycopg's parameter style."""
-    return re.sub(r':([a-z_]+)', r'%(\1)s', statement.text)
+    return re.sub(r'(?<!:):([a-z_]+)', r'%(\1)s', statement.text)
 
 
 def test_the_clip_facts_of_a_set_of_photos_are_read_by_primary_keys(planner) -> None:
