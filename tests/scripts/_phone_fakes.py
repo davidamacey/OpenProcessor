@@ -169,11 +169,12 @@ class FakePhoneServer:
                 for xid, k1, k2, line, data in rows
                 if (xid, k1, k2) > floor
             ]
+        each = [f'{k}:{horizon}:0:0' for k in body['kinds']]
         out.append(
             {
                 'type': 'sync.complete.v1',
-                'data': {'horizon': str(horizon)},
-                'acks': [f'{k}:{horizon}:0:0' for k in body['kinds']],
+                'data': {'horizon': str(horizon), 'acks': each},
+                'ack': each[0],
             }
         )
         return httpx.Response(200, content=''.join(json.dumps(x) + '\n' for x in out))

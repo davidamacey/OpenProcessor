@@ -25,6 +25,7 @@ from scripts.bench import (
     _phone_rows_shared as shared_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
+    _phone_store as store_mod,
     phone_eval,
 )
 from tests.scripts._phone_fakes_library import FakeLibrary
@@ -156,6 +157,22 @@ def test_a_feed_that_forgets_its_checkpoints_fails_the_cut_and_double_ack_bars(
     got = by_bar(sync_rows.row_feed(kit, relaxed('feed')))
     assert got['feed_cut_runs_repeating_after_ack'] == 'fail'
     assert got['feed_double_ack_changes'] == 'fail'
+
+
+def test_the_double_ack_posts_the_ack_of_every_kind_twice(tmp_path: Path) -> None:
+    server = library()
+    kit = make_kit(server, tmp_path)
+    http, store, device = kit.http, store_mod.PhoneStore(), api.new_device_id()
+    http.register(device)
+    api.sync_once(http, store, device)
+    assert sorted(store.book.seen) == sorted(store_mod.KINDS)
+    server.acks_received.clear()
+    got = sync_rows.feed_double_ack(relaxed('feed'), http, store, device)
+    assert got['verdict'] == 'pass'
+    assert got['n'] == len(store_mod.KINDS)
+    first, second = server.acks_received[:2]  # the third is the next stream's own completion
+    assert first == second
+    assert len(first) == len(store_mod.KINDS)
 
 
 def test_the_floor_case_resets_once_and_fails_when_the_prune_sets_no_floor(tmp_path: Path) -> None:
