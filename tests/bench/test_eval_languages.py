@@ -137,6 +137,19 @@ def test_english_is_run_with_and_without_the_languages_and_the_lists_compared(
     assert all('p95_seconds' in r for r in langs.values())
 
 
+def test_the_hit_list_of_every_query_is_written_when_a_file_is_given(tmp_path: Path) -> None:
+    captions, manifest, answers = _corpus(tmp_path)
+    answers['es p001'] = ['other']
+    hits = tmp_path / 'out' / 'languages_hits.jsonl'
+    rows = el.row_languages(FakeApi(answers), BARS, manifest, captions, sample=4, hits_path=hits)
+    lines = [json.loads(line) for line in hits.read_text().splitlines()]
+    assert len(lines) == 4 * (2 + len(el.LANGUAGES))
+    assert {r['language'] for r in lines} == {'en_plain', 'en', *el.LANGUAGES}
+    miss = [r for r in lines if not r['hit']]
+    assert miss == [{'query': 'p001', 'language': 'es', 'top': ['other'], 'hit': False}]
+    assert all(r['hits_file'] == str(hits) for r in rows)
+
+
 def test_a_library_whose_english_recall_is_far_under_rq4s_is_a_precondition(tmp_path: Path) -> None:
     captions, manifest, answers = _corpus(tmp_path)
     api = FakeApi({q: [] for q in answers})

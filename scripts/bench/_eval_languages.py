@@ -23,7 +23,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from scripts.bench import _eval_fake_endpoint as fake
-from scripts.bench._eval_api import EXIT_TOO_FEW, Bar, ingest
+from scripts.bench._eval_api import EXIT_TOO_FEW, Bar, ingest, write_jsonl
 from scripts.bench._eval_run_ch9 import UnregisteredBarError, not_measured, score
 from scripts.bench._eval_stats import wilson
 
@@ -37,6 +37,7 @@ SAMPLE_SEED: Final = 4
 DEFAULT_SAMPLE: Final = 1000
 CLIENTS: Final = 8
 RECALL_TOP: Final = 10
+HITS_FILE: Final = 'languages_hits.jsonl'
 SEARCH: Final = '/library/search'
 SETTINGS: Final = '/library/settings'
 ENCODER: Final = '/library/encoder'
@@ -149,6 +150,16 @@ def recall_hits(
     return hits, [seconds for _, _, seconds in done], lists
 
 
+def hit_records(
+    language: str, lists: Mapping[str, Sequence[str]], by_image: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """The per-query evidence of one recall run: the photo id as the query id, the ranked ids, hit or not."""
+    return [
+        {'query': photo, 'language': language, 'top': list(ids), 'hit': by_image[photo] in ids}
+        for photo, ids in sorted(lists.items())
+    ]
+
+
 def set_search_languages(api: Any, languages: Sequence[str]) -> None:
     current = api.get(SETTINGS)
     if list(current['search_languages']) != list(languages):
@@ -169,9 +180,11 @@ def row_languages(
     manifest: Mapping[str, str],
     captions_zip: Path | None,
     sample: int = DEFAULT_SAMPLE,
+    hits_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     """The recall of each language against its bar, English with and without the languages, and the
-    search times. A missing caption file is "not measured"; a library whose English recall is more than
+    search times; with ``hits_path`` every query's ranked ids go to that JSONL file, so two runs compare
+    query by query, and each row names it. A missing caption file is "not measured"; a library whose English recall is more than
     0.02 under RQ4's stops the row (exit 3): the library or the search floor differs, not the translation."""
     if captions_zip is None or not captions_zip.is_file():
         return [
@@ -189,6 +202,7 @@ def row_languages(
     english = {photo: captions['en'][photo] for photo in chosen if photo in captions['en']}
     set_search_languages(api, [])
     plain_hits, _, plain_lists = recall_hits(api, english, ids)
+    records = hit_records('en_plain', plain_lists, ids)
     floor = ENGLISH_RQ4[encoder] - MARGIN
     if plain_hits / max(len(english), 1) < floor:
         raise SystemExit(EXIT_TOO_FEW)
@@ -198,9 +212,11 @@ def row_languages(
         eng_hits, eng_times, eng_lists = recall_hits(api, english, ids)
         delta = abs(eng_hits - plain_hits) / max(len(english), 1)
         rows.append(_delta_row(bars, delta, eng_lists == plain_lists, len(english), eng_times))
+        records += hit_records('en', eng_lists, ids)
         for lang in LANGUAGES:
             texts = {p: captions[lang][p] for p in chosen if p in captions[lang]}
-            hits, times, _ = recall_hits(api, texts, ids)
+            hits, times, lists = recall_hits(api, texts, ids)
+            records += hit_records(lang, lists, ids)
             row = score(bars, f'languages_r10_{encoder}_{lang}', hits, len(texts))
             row |= {
                 'language': lang,
@@ -210,6 +226,9 @@ def row_languages(
             rows.append(row)
     finally:
         set_search_languages(api, LANGUAGES)
+    if hits_path is not None:
+        write_jsonl(hits_path, records)
+        rows = [{**row, 'hits_file': str(hits_path)} for row in rows]
     return rows
 
 

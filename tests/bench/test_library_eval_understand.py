@@ -409,7 +409,7 @@ def test_recall_searches_with_the_served_query_and_filter_not_the_leftover_words
     pizza = chip('keyword', 'pizza', 'pizza', {'keyword': ['pizza']}, applied=False)
     served = answer([pizza, ITALY], None, {'place': ['country:IT']}, 'pizza')
     api = recall_api(served, 'photo-1')
-    assert lu.recall_at(api, 'pizza in Italy', 'photo-1', True) is True
+    assert lu.recall_top(api, 'pizza in Italy', True) == ['photo-1']
     params = search_params(api)
     assert (params['q'], params['place']) == ('pizza', ['country:IT'])
     assert 'keyword' not in params
@@ -418,14 +418,40 @@ def test_recall_searches_with_the_served_query_and_filter_not_the_leftover_words
 def test_recall_of_a_sentence_with_only_offered_chips_searches_the_whole_sentence() -> None:
     cat = chip('class', 'cat', 'cats', {'class_name': ['cat']}, applied=False)
     api = recall_api(answer([cat], 'beach', {}, 'cats on the beach'), 'other')
-    assert lu.recall_at(api, 'cats on the beach', 'photo-1', True) is False
+    assert lu.recall_top(api, 'cats on the beach', True) == ['other']
     assert search_params(api)['q'] == 'cats on the beach'
     assert 'class_name' not in search_params(api)
 
 
+def test_the_recall_row_writes_the_top_ids_of_every_query_to_a_file(tmp_path: Path) -> None:
+    captions = tmp_path / 'captions.jsonl'
+    captions.write_text(
+        '\n'.join(
+            json.dumps({'file': f, 'query': q}) for f, q in (('a.jpg', 'cats'), ('b.jpg', 'dogs'))
+        )
+    )
+    manifest = {
+        'photos': [
+            {'source_path': 'a.jpg', 'image_id': 'photo-a'},
+            {'source_path': 'b.jpg', 'image_id': 'photo-b'},
+        ]
+    }
+    api = recall_api(answer([ITALY], None, {'place': ['country:IT']}, 'x'), 'photo-a')
+    ctx = lu.Ctx(api, 'p', tmp_path, data.Sets(VOCAB, [], [], []), manifest, captions=captions)
+    (row,) = lu.row_recall(ctx, {})
+    lines = data.read_jsonl(tmp_path / lu.RECALL_HITS_FILE)
+    assert row['hits_file'] == str(tmp_path / lu.RECALL_HITS_FILE)
+    assert sorted((r['query'], r['mode'], r['top'], r['hit']) for r in lines) == [
+        ('a.jpg', 'plain', ['photo-a'], True),
+        ('a.jpg', 'understood', ['photo-a'], True),
+        ('b.jpg', 'plain', ['photo-a'], False),
+        ('b.jpg', 'understood', ['photo-a'], False),
+    ]
+
+
 def test_recall_of_a_sentence_the_chips_took_whole_sends_no_words() -> None:
     api = recall_api(answer([ITALY], None, {'place': ['country:IT']}, None), 'photo-1')
-    lu.recall_at(api, 'in Italy', 'photo-1', True)
+    lu.recall_top(api, 'in Italy', True)
     assert 'q' not in search_params(api)
 
 
@@ -1144,6 +1170,18 @@ def test_the_printed_not_measurable_row_still_names_the_rates_and_the_sentences_
     assert '"servable_subset_rate": 0.64' in out
     assert '"S2": {"people": ["Tina Fey"]}' in out
     assert '"H026": "known not built: album rule field (ch15)"' in out
+
+
+def test_a_printed_scored_row_names_the_per_query_hits_file(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    lu.print_row(
+        {
+            'bar': 'languages_r10_pe_es', 'verdict': 'pass', 'k': 9, 'n': 10, 'rate': 0.9,
+            'lower95': 0.6, 'upper95': 0.98, 'hits_file': '/w/languages_hits.jsonl',
+        }
+    )  # fmt: skip
+    assert 'hits /w/languages_hits.jsonl' in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ naming people from curated references

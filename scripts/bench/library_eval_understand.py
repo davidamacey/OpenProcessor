@@ -94,6 +94,7 @@ from scripts.bench._eval_api import (
     post_when_free,
     report_ingest_failures,
     wait_job,
+    write_jsonl,
 )
 from scripts.bench._eval_fake_endpoint import fold
 from scripts.bench._eval_run_ch9 import UnregisteredBarError, not_measured, score
@@ -150,6 +151,7 @@ PRIVACY_LOOKUPS = 10
 PRIVACY_NOTES = 3
 SEARCH_PAGE = 100
 RECALL_TOP = 10
+RECALL_HITS_FILE = 'recall_hits.jsonl'
 WALK_LINES = 20
 WALK_COLUMNS = ('line', 'my_sentence', 'chips_shown', 'found_what_i_meant_yes_or_no', 'note')
 CONTROL_QUESTION = 'xyzzy plugh quux'
@@ -890,14 +892,15 @@ def _lookup_timing(ctx: Ctx) -> list[float]:
     return seconds
 
 
-def recall_at(api: Api, query: str, target: str, understood: bool) -> bool:
+def recall_top(api: Api, query: str, understood: bool) -> list[str]:
+    """The ranked ids of the search for ``query``: as typed, or as the frontend sends it after understanding."""
     terms: dict[str, Any] = {}
     words: str | None = query
     if understood:
         got = fetch_understood(api, query)
         terms, words = search_of(got)
     page = api.get(wire.SEARCH, **_params(**terms, q=words, limit=RECALL_TOP))['photos']
-    return any(p['image_id'] == target for p in page)
+    return [p['image_id'] for p in page]
 
 
 def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
@@ -917,17 +920,28 @@ def row_recall(ctx: Ctx, _bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         if p.get('source_path') and p.get('image_id')
     }
     rows = [r for r in data.read_jsonl(ctx.captions) if r['file'] in by_source]
-    both = {
-        mode: sum(recall_at(ctx.api, r['query'], by_source[r['file']], mode) for r in rows)
-        for mode in (True, False)
-    }
+    records: list[dict[str, Any]] = []
+    for r in rows:
+        for understood in (True, False):
+            top = recall_top(ctx.api, r['query'], understood)
+            records.append(
+                {
+                    'query': r['file'],
+                    'mode': 'understood' if understood else 'plain',
+                    'top': top,
+                    'hit': by_source[r['file']] in top,
+                }
+            )
+    hits_file = ctx.work / RECALL_HITS_FILE
+    write_jsonl(hits_file, records)
     return [
         {
             'bar': 'recall_at_10',
             'verdict': 'ledger',
             'n': len(rows),
-            'understood_then_search': both[True],
-            'plain_search': both[False],
+            'understood_then_search': sum(r['hit'] for r in records if r['mode'] == 'understood'),
+            'plain_search': sum(r['hit'] for r in records if r['mode'] == 'plain'),
+            'hits_file': str(hits_file),
         }
     ]
 
@@ -938,7 +952,12 @@ def row_languages(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     if not path.is_file():
         return [not_measured(bars, 'languages_english_unchanged', 'run --build-languages first')]
     return languages.row_languages(
-        ctx.api, bars, json.loads(path.read_text()), ctx.languages_captions, ctx.languages_sample
+        ctx.api,
+        bars,
+        json.loads(path.read_text()),
+        ctx.languages_captions,
+        ctx.languages_sample,
+        ctx.work / languages.HITS_FILE,
     )
 
 
@@ -1023,8 +1042,9 @@ def print_row(row: dict[str, Any]) -> None:
         )
     else:
         rate = 'n/a' if row['rate'] is None else f'{row["rate"]:.4f}'
+        hits = f', hits {row["hits_file"]}' if 'hits_file' in row else ''
         print(
-            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f})'
+            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {rate}, lower95 {row["lower95"]:.4f}, upper95 {row["upper95"]:.4f}{hits})'
         )
     if 'not_in_library' in row:
         info = {k: row[k] for k in SENTENCES_INFO}
