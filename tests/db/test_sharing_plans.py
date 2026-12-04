@@ -1257,18 +1257,27 @@ def test_s4_the_photos_a_person_may_take_out_of_an_album_read_primary_keys_and_t
 GUEST_PHOTOS = 2_000
 """The most a link takes (``LINK_UPLOAD_FILES_MAX``, enforced by the counted update of S16): a link of more
 photos cannot exist, and beside the table's 20,000 other rows a bigger one made the planner walk ``photo_key``."""
+MEMBER_CONTRIBUTIONS = 10_000
+"""What the library's own members added to its shared albums (no link): beside the link's 2,000 rows the
+library's project holds far more rows than the link, as a household's does, so the project index is no
+near tie with the link index."""
 LIBRARY_PHOTOS = 30_000
 
 
 @pytest.fixture(scope='module')
 def upload_world(world):
-    """A link whose guests added the 2,000 photos a link takes, among the contributions of a household's other albums."""
+    """A link whose guests added the 2,000 photos a link takes, among the contributions of a household's members and other albums."""
     conn, lib = world['conn'], world['lib']
     conn.execute('SET session_replication_role = replica')
     conn.execute(
         'INSERT INTO share_contributions (share_key, photo_key, project_id, link_key, guest_name) '
         "SELECT %s, 900000000 + n, %s, %s, 'guest' || mod(n, 5) FROM generate_series(1, %s) n",
         (lib.share, lib.project, world['link'], GUEST_PHOTOS),
+    )
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id) '
+        'SELECT %s, 800000000 + n, %s FROM generate_series(1, %s) n',
+        (lib.share, lib.project, MEMBER_CONTRIBUTIONS),
     )
     conn.execute('RESET session_replication_role')
     photos = bulk_photos(conn, lib.project, LIBRARY_PHOTOS)
