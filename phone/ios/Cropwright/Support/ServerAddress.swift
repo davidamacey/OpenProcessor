@@ -25,18 +25,15 @@ struct ConnectPayload: Equatable {
   let library: String?
 
   private struct Wire: Decodable {
-    let serverURL: String
+    let serverUrl: String
     let library: String?
-
-    enum CodingKeys: String, CodingKey {
-      case serverURL = "server_url"
-      case library
-    }
   }
 
   static func parse(_ text: String) -> ConnectPayload? {
-    guard let wire = try? JSONDecoder().decode(Wire.self, from: Data(text.utf8)),
-      let server = ServerAddress.normalise(wire.serverURL)
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    guard let wire = try? decoder.decode(Wire.self, from: Data(text.utf8)),
+      let server = ServerAddress.normalise(wire.serverUrl)
     else { return nil }
     return ConnectPayload(server: server, library: wire.library)
   }

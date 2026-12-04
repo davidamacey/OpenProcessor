@@ -18,11 +18,11 @@ final class StubServerDirectory: ServerDirectory {
     guard stub.stage == stage else { return }
     switch stub.scenario {
     case .offline:
-      throw PhoneError.offline(message: "The stub server is offline.")
+      throw PhoneError.Offline(message: "The stub server is offline.")
     case .refusing:
       let all = await sentences()
       let sentence = all["credential_refused"] ?? all.sorted { $0.key < $1.key }.first?.value ?? ""
-      throw PhoneError.refused(status: 401, code: "credential_refused", message: sentence)
+      throw PhoneError.Refused(status: 401, code: "credential_refused", message: sentence)
     case .full, .empty:
       return
     }

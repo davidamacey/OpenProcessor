@@ -12,61 +12,63 @@ final class ScreenshotTests: CropwrightUITestCase {
 
   private static var shots: [Shot] {
     [
-    Shot(name: "connect-empty", arguments: ["-stub", "full"]),
-    Shot(name: "connect-checking", arguments: ["-stub", "full", "-stub-delay", "30"]) { test, app in
-      test.enterAddress(app, submit: true)
-    },
-    Shot(name: "connect-failed-offline", arguments: ["-stub", "offline"]) { test, app in
-      test.enterAddress(app, submit: true)
-    },
-    Shot(name: "connect-failed-refused", arguments: ["-stub", "refusing"]) { test, app in
-      test.enterAddress(app, submit: true)
-    },
-    Shot(name: "connect-ready", arguments: ["-stub", "full"]) { test, app in
-      test.enterAddress(app, submit: true)
-    },
-    Shot(name: "library-loading", arguments: ["-stub", "full", "-stub-start", "library", "-stub-delay", "30"]),
-    Shot(name: "library-empty", arguments: ["-stub", "empty", "-stub-start", "library"]),
-    Shot(
-      name: "library-failed",
-      arguments: ["-stub", "refusing", "-stub-stage", "libraries", "-stub-start", "library"]),
-    Shot(name: "library-full", arguments: ["-stub", "full", "-stub-start", "library"]),
-    Shot(name: "register-working", arguments: ["-stub", "full", "-stub-start", "library", "-stub-delay", "6"]) {
-      _, app in
-      let row = app.buttons["library.row.family"]
-      _ = row.waitForExistence(timeout: 20)
-      row.tap()
-    },
-    Shot(
-      name: "register-failed",
-      arguments: ["-stub", "refusing", "-stub-stage", "register", "-stub-start", "library"]
-    ) { _, app in
-      let row = app.buttons["library.row.family"]
-      _ = row.waitForExistence(timeout: 20)
-      row.tap()
-      _ = app.staticTexts["register.error"].waitForExistence(timeout: 15)
-    },
-    Shot(name: "tab-photos", arguments: ["-stub", "full", "-stub-start", "tabs"]),
-    Shot(name: "tab-albums", arguments: ["-stub", "full", "-stub-start", "tabs"]) { _, app in
-      app.tabBars.buttons["Albums"].tap()
-    },
-    Shot(name: "tab-backup", arguments: ["-stub", "full", "-stub-start", "tabs"]) { _, app in
-      app.tabBars.buttons["Backup"].tap()
-    },
-    Shot(name: "settings-top", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
-      test.openSettings(app)
-    },
-    Shot(name: "settings-bottom", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
-      test.openSettings(app)
-      for _ in 0..<4 { app.swipeUp() }
-    },
-    Shot(name: "settings-signout-dialog", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
-      test.openSettings(app)
-      let button = app.buttons["settings.signout"]
-      test.reveal(button, in: app)
-      button.tap()
-      _ = app.sheets.firstMatch.waitForExistence(timeout: 5)
-    },
+      Shot(name: "connect-empty", arguments: ["-stub", "full"]),
+      Shot(name: "connect-checking", arguments: ["-stub", "full", "-stub-delay", "30"]) { test, app in
+        test.enterAddress(app, submit: true)
+      },
+      Shot(name: "connect-failed-offline", arguments: ["-stub", "offline"]) { test, app in
+        test.enterAddress(app, submit: true)
+      },
+      Shot(name: "connect-failed-refused", arguments: ["-stub", "refusing"]) { test, app in
+        test.enterAddress(app, submit: true)
+      },
+      Shot(name: "connect-ready", arguments: ["-stub", "full"]) { test, app in
+        test.enterAddress(app, submit: true)
+      },
+      Shot(name: "library-loading", arguments: ["-stub", "full", "-stub-start", "library", "-stub-delay", "30"]),
+      Shot(name: "library-empty", arguments: ["-stub", "empty", "-stub-start", "library"]),
+      Shot(
+        name: "library-failed",
+        arguments: ["-stub", "refusing", "-stub-stage", "libraries", "-stub-start", "library"]),
+      Shot(name: "library-full", arguments: ["-stub", "full", "-stub-start", "library"]),
+      Shot(
+        name: "register-working",
+        arguments: ["-stub", "full", "-stub-start", "library", "-stub-delay", "6"]
+      ) { _, app in
+        let row = app.buttons["library.row.family"]
+        _ = row.waitForExistence(timeout: 20)
+        row.tap()
+      },
+      Shot(
+        name: "register-failed",
+        arguments: ["-stub", "refusing", "-stub-stage", "register", "-stub-start", "library"]
+      ) { _, app in
+        let row = app.buttons["library.row.family"]
+        _ = row.waitForExistence(timeout: 20)
+        row.tap()
+        _ = app.staticTexts["register.error"].waitForExistence(timeout: 15)
+      },
+      Shot(name: "tab-photos", arguments: ["-stub", "full", "-stub-start", "tabs"]),
+      Shot(name: "tab-albums", arguments: ["-stub", "full", "-stub-start", "tabs"]) { _, app in
+        app.tabBars.buttons["Albums"].tap()
+      },
+      Shot(name: "tab-backup", arguments: ["-stub", "full", "-stub-start", "tabs"]) { _, app in
+        app.tabBars.buttons["Backup"].tap()
+      },
+      Shot(name: "settings-top", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
+        test.openSettings(app)
+      },
+      Shot(name: "settings-bottom", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
+        test.openSettings(app)
+        for _ in 0..<4 { app.swipeUp() }
+      },
+      Shot(name: "settings-signout-dialog", arguments: ["-stub", "full", "-stub-start", "tabs"]) { test, app in
+        test.openSettings(app)
+        let button = app.buttons["settings.signout"]
+        test.reveal(button, in: app)
+        button.tap()
+        _ = app.sheets.firstMatch.waitForExistence(timeout: 5)
+      },
     ]
   }
 

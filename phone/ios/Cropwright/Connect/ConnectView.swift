@@ -18,6 +18,7 @@ struct ConnectView: View {
           .submitLabel(.go)
           .focused($focused)
           .onSubmit { Task { await model.checkServer() } }
+          .accessibilityLabel("Server address")
           .accessibilityIdentifier("connect.address")
         Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
           .accessibilityIdentifier("connect.scan")

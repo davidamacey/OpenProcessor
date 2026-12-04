@@ -12,6 +12,9 @@ final class AccessibilityTests: CropwrightUITestCase {
     var seen = 0
     for (kind, query) in queries {
       for element in query.allElementsBoundByIndex {
+        // iOS 27 lists the control inside a labelled Toggle row as a switch of its own, without the row's
+        // identifier or label; every control the app declares has an identifier.
+        if kind == "switch", element.identifier.isEmpty { continue }
         seen += 1
         XCTAssertFalse(
           element.label.trimmingCharacters(in: .whitespaces).isEmpty,

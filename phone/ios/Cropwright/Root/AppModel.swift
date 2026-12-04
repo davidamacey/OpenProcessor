@@ -1,6 +1,6 @@
 import Foundation
-import Observation
 import OPPhoneCore
+import Observation
 
 /// The connect flow and what it leaves behind: the server, the device key, the chosen library and the
 /// open core. Screens read its state; every server answer reaches it through the core or the directory.
@@ -84,6 +84,7 @@ final class AppModel {
       libraryName = environment.defaults.string(forKey: Stored.libraryName)
       do {
         core = try openCore(library: slug, secret: environment.secrets.read(SecretAccount.deviceKey))
+        attachBackup()
         phase = .ready
       } catch {
         phase = .chooseLibrary
@@ -215,6 +216,7 @@ final class AppModel {
         appVersion: environment.appVersion, lastBackupAt: nil, lastError: nil, settings: settings.reported())
       _ = try await opened.backup().reportDevice(info: info, cancel: cancel)
       core = opened
+      attachBackup()
       environment.defaults.set(slug, forKey: Stored.library)
       environment.defaults.set(libraryName, forKey: Stored.libraryName)
       phase = .ready
@@ -249,7 +251,7 @@ final class AppModel {
       do {
         try await environment.directory.forgetDevice(
           server: server, secret: secret, library: slug, deviceID: deviceID)
-      } catch PhoneError.refused(let status, _, _) where status == 401 || status == 404 {
+      } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
         // The server already forgot this device or the key: nothing left to forget there.
       } catch {
         signOutIssue = Self.sentence(for: error)
@@ -258,6 +260,7 @@ final class AppModel {
     }
     core?.setCredential(secret: nil)
     core = nil
+    attachBackup()
     forgetEverything()
     server = nil
     librarySlug = nil
@@ -271,6 +274,11 @@ final class AppModel {
 
   // MARK: Helpers
 
+  /// The backup follows the open core (and stops with it at sign-out).
+  private func attachBackup() {
+    BackupCenter.shared.attach(core: core, library: librarySlug, environment: environment, settings: settings)
+  }
+
   private func openCore(library: String?, secret: String?) throws -> Core {
     let data = environment.paths.data(for: library).path
     let cache = environment.paths.cache(for: library).path
@@ -278,7 +286,7 @@ final class AppModel {
       let scenario: StubScenario = (library != nil && stub.stage == .register) ? stub.scenario.core : .full
       return try Core.openStub(dataDir: data, cacheDir: cache, deviceId: deviceID, scenario: scenario)
     }
-    guard let server else { throw PhoneError.failed(message: String(localized: "No server address is held.")) }
+    guard let server else { throw PhoneError.Failed(message: String(localized: "No server address is held.")) }
     return try Core.open(
       config: CoreConfig(
         dataDir: data, cacheDir: cache, serverUrl: server.absoluteString, library: library ?? "",
@@ -289,11 +297,12 @@ final class AppModel {
   static func sentence(for error: Error) -> String {
     guard let failure = error as? PhoneError else { return error.localizedDescription }
     switch failure {
-    case .offline(let message): return message
-    case .refused(_, _, let message): return message
-    case .server(let status): return String(localized: "The server failed (\(status)). Try again.")
-    case .cancelled: return String(localized: "Cancelled.")
-    case .failed(let message): return message
+    case .Offline(let message): return message
+    case .Refused(_, _, let message): return message
+    case .Server(let status): return String(localized: "The server failed (\(status)). Try again.")
+    case .Cancelled: return String(localized: "Cancelled.")
+    case .Gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
+    case .Failed(let message): return message
     }
   }
 

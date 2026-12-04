@@ -52,8 +52,9 @@ struct AppEnvironment {
       let sentences: () async -> [String: String] = {
         let folder = paths.data(for: "stub-words")
         let cache = paths.cache(for: "stub-words")
-        guard let core = try? Core.openStub(
-          dataDir: folder.path, cacheDir: cache.path, deviceId: "stub-words", scenario: .full),
+        guard
+          let core = try? Core.openStub(
+            dataDir: folder.path, cacheDir: cache.path, deviceId: "stub-words", scenario: .full),
           let config = try? await core.serverConfig(cancel: CancelToken())
         else { return [:] }
         return config.refusals

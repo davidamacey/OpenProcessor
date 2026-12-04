@@ -40,7 +40,7 @@ import Testing
 
   @Test func servedRefusalIsShownAsServed() async {
     let rig = ModelRig()
-    rig.directory.status = .failure(PhoneError.refused(status: 403, code: "credential_refused", message: "Served."))
+    rig.directory.status = .failure(PhoneError.Refused(status: 403, code: "credential_refused", message: "Served."))
     rig.model.address = "photos.example.org"
     await rig.model.checkServer()
     #expect(rig.model.connect == .failed("Served."))
@@ -57,7 +57,7 @@ import Testing
 
   @Test func libraryListThatFailsCanBeAskedAgain() async {
     let rig = ModelRig()
-    rig.directory.libraries = .failure(PhoneError.offline(message: "No route to host."))
+    rig.directory.libraries = .failure(PhoneError.Offline(message: "No route to host."))
     await signedIn(rig)
     #expect(rig.model.libraries == .failed("No route to host."))
     rig.directory.libraries = .success([FakeDirectory.library])
@@ -80,7 +80,7 @@ import Testing
     let rig = ModelRig()
     await signedIn(rig)
     await rig.model.choose(FakeDirectory.library)
-    rig.directory.forget = .failure(PhoneError.offline(message: "No route to host."))
+    rig.directory.forget = .failure(PhoneError.Offline(message: "No route to host."))
     await rig.model.signOut()
     #expect(rig.model.phase == .ready)
     #expect(rig.model.signOutIssue == "No route to host.")
