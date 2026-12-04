@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.db import roles, vector_ddl
+from src.db.repos.sum_compact import SPECS
 
 
 if TYPE_CHECKING:
@@ -34,9 +35,23 @@ PERSON_GROUPS: dict[str, tuple[str, str]] = {
 }
 # Tables the restore machinery writes itself (INTERFACE section 6, "Restore": step 6 truncates ``events``, step 8
 # adds the reconciled rows of ``backup_runs``, step 11 starts the health report jobs, whose attempts land in
-# ``job_attempts``, and the workers that come back register again in ``worker_capabilities``): never part of a
-# count compare.
-RESTORE_WRITES = ('backup_runs', 'events', 'job_attempts', 'jobs', 'worker_capabilities')
+# ``job_attempts``, and the workers that come back register again in ``worker_capabilities``) or that hold runtime
+# state a running job owns: ``gpu_reservations`` is the lease a job holds (``ON DELETE CASCADE`` on the job), deleted
+# when the job ends, and the restore's quiesce and the step-6 ``lose_expired`` sweep end the training run. Never part
+# of a count compare.
+RESTORE_WRITES = (
+    'backup_runs',
+    'events',
+    'gpu_reservations',
+    'job_attempts',
+    'jobs',
+    'worker_capabilities',
+)
+# The summaries the periodic compactor folds: ``sum_deltas`` and every base table of ``sum_compact.SPECS``. Folding
+# moves their ROW COUNTS while the summed values stay equal, so the count compare skips them and the folded totals
+# (``take_folded``) are compared instead.
+COMPACTED = ('sum_deltas', *(spec.table for spec in SPECS))
+COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED)
 # Every schema the app owns, from the app's own definitions: ``public`` plus the vector and the text schema.
 APP_SCHEMAS = ('public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA)
 TABLES_SQL = (

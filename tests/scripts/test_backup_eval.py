@@ -297,6 +297,24 @@ def test_the_restore_writes_job_attempts_and_worker_capabilities_too() -> None:
     assert {'job_attempts', 'worker_capabilities'} <= set(snapshot.RESTORE_WRITES)
 
 
+def test_a_gpu_lease_is_runtime_state_the_restore_ends_not_the_persons_data() -> None:
+    assert 'gpu_reservations' in snapshot.RESTORE_WRITES
+
+
+def test_the_compacted_tables_are_the_deltas_and_every_base_table_of_the_compactor() -> None:
+    from src.db.repos.sum_compact import SPECS
+
+    assert set(snapshot.COMPACTED) == {'sum_deltas'} | {s.table for s in SPECS}
+    assert set(snapshot.COUNT_IGNORE) == set(snapshot.RESTORE_WRITES) | set(snapshot.COMPACTED)
+
+
+def test_a_moved_count_of_a_compacted_table_is_no_count_difference() -> None:
+    want = {'claims': 4, 'sum_deltas': 9, 'sum_timeline': 3, 'gpu_reservations': 1}
+    got = {'claims': 4, 'sum_deltas': 0, 'sum_timeline': 5, 'gpu_reservations': 0}
+    assert snapshot.differences(want, got, snapshot.COUNT_IGNORE) == []
+    assert snapshot.differences(want, {**got, 'claims': 5}, snapshot.COUNT_IGNORE) == ['claims']
+
+
 def test_a_library_without_a_projects_folder_has_no_originals_not_an_error() -> None:
     cmd = snapshot.ORIGINALS_FIND.format(root='/nonexistent-root')
     done = subprocess.run(['sh', '-c', cmd], capture_output=True, text=True, check=False)
@@ -426,7 +444,9 @@ def test_a_named_original_missing_after_the_restore_is_a_difference(tmp_path: Pa
 
 def test_what_the_restore_itself_writes_is_not_a_difference(tmp_path: Path) -> None:
     def restore_writes(lib: dict[str, Any]) -> None:
-        lib['counts'].update(backup_runs=50, events=0, jobs=70)
+        lib['counts'].update(
+            backup_runs=50, events=0, jobs=70, gpu_reservations=0, sum_deltas=0, sum_timeline=99
+        )
 
     assert not [v for v in planted(restore_writes, 'x')(tmp_path) if v['verdict'] == 'fail']
 

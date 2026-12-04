@@ -54,7 +54,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         wait_maintenance_off(ctx)
         after = snapshot.take(ctx.stack)
         extra = {'target': name}
-        count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.RESTORE_WRITES)
+        count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.COUNT_IGNORE)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.original_differences(before, after)
         walk = ctx.stack.run(shlex.split(ctx.options.walk_cmd), ctx.options.restore_seconds)
@@ -260,7 +260,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         probe.stop()
     verdict = probing.judge(probe.ticks)
     after = snapshot.take_counts(ctx.stack)
-    diffs = snapshot.differences(manifest, after, snapshot.RESTORE_WRITES)
+    diffs = snapshot.differences(manifest, after, snapshot.COUNT_IGNORE)
     still_trashed = len(set(photos) & trashed_ids(ctx))
     album_left = int(ALBUM_TITLE in album_titles(ctx))
     interrupted = training_status(ctx, train_job) == 'interrupted'
@@ -295,7 +295,7 @@ def row_undo(ctx: Ctx) -> list[dict[str, Any]]:
         raise StackError(f'the undo job ended {status}')
     wait_maintenance_off(ctx)
     diffs = snapshot.differences(
-        state['counts'], snapshot.take_counts(ctx.stack), snapshot.RESTORE_WRITES
+        state['counts'], snapshot.take_counts(ctx.stack), snapshot.COUNT_IGNORE
     )
     restore_and_wait(ctx, state['tid'], cx.newest_point(ctx, state['tid']))
     status = cx.finish_job(

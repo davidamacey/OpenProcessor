@@ -86,7 +86,7 @@ JOB = '/jobs/{job_id}'
 
 TABLES = (
     'photos', 'claims', 'entities', 'exclusion_rules', 'config_documents', 'training_runs', 'events', 'jobs',
-    'backup_runs', 'faces',
+    'backup_runs', 'faces', 'gpu_reservations', 'sum_deltas', 'sum_timeline',
 )  # fmt: skip
 
 GROUPS = ('claims', 'albums', 'people', 'exclusions', 'config_documents', 'training_runs')
