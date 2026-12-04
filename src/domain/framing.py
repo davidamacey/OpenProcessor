@@ -336,17 +336,19 @@ def frame_to_aspect(
     return _tidy((x0, y0, x0 + cw, y0 + ch))
 
 
-def animals_cut(subject: PhotoSubject, crop: Rect) -> int:
-    """How many animal boxes (of ``ANIMAL_MIN_AREA`` and up) ``crop`` holds a part of but not all of."""
-    n = 0
+def animal_losses(subject: PhotoSubject, crop: Rect) -> tuple[float, ...]:
+    """For each animal box (of ``ANIMAL_MIN_AREA`` and up) that ``crop`` does not hold whole, the share of
+    that box the crop leaves out (1 for a box it misses entirely)."""
+    out = []
     for a in subject.animals:
         if _area(a) < ANIMAL_MIN_AREA:
             continue
-        inside = crop[0] <= a[0] + _EPS and a[2] <= crop[2] + _EPS
-        inside = inside and crop[1] <= a[1] + _EPS and a[3] <= crop[3] + _EPS
-        apart = a[2] <= crop[0] or crop[2] <= a[0] or a[3] <= crop[1] or crop[3] <= a[1]
-        n += not inside and not apart
-    return n
+        w = max(0.0, min(crop[2], a[2]) - max(crop[0], a[0]))
+        h = max(0.0, min(crop[3], a[3]) - max(crop[1], a[1]))
+        lost = 1.0 - w * h / _area(a)
+        if lost > _EPS:
+            out.append(lost)
+    return tuple(out)
 
 
 def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:

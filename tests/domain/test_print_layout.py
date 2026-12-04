@@ -9,7 +9,7 @@ import typing
 import pytest
 
 from src.domain import print_layout as pl
-from src.domain.framing import FACE_MARGIN, PhotoSubject, frame_to_aspect, grow_face
+from src.domain.framing import FACE_MARGIN, PhotoSubject, animal_losses, frame_to_aspect, grow_face
 from src.domain.memory_timeline import FULL_FRAME, Rect
 from src.domain.print_geometry import LADDER, Slot, load_catalogue
 from src.schemas.curation import library_prints as wire
@@ -645,17 +645,69 @@ def test_a_slot_that_clips_a_pet_costs_more_than_one_that_holds_it() -> None:
     frame = pl.page_frame(CAT.profile('office'), A4, 'right')
     wide_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
     tall_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 1.0))
-    cat = (0.1, 0.1, 0.9, 0.9)
+    cat = (0.1, 0.1, 0.9, 0.6)  # the wide slot's crop is 0.476 tall: it leaves out 5% of the box
     pet = PhotoSubject(4000, 6000, animals=(cat,))
     bare = PhotoSubject(4000, 6000)
     clipped = pl.place_photo(pl.BookPhoto(1, pet), frame, wide_slot)
     plain = pl.place_photo(pl.BookPhoto(1, bare), frame, wide_slot)
-    assert clipped.crop == plain.crop
+    assert clipped.fit == 'fill'
     assert clipped.waste == pytest.approx(plain.waste + pl.ANIMAL_CUT_COST)
     held = pl.place_photo(pl.BookPhoto(1, pet), frame, tall_slot)
     assert held.waste == pytest.approx(
         pl.place_photo(pl.BookPhoto(1, bare), frame, tall_slot).waste
     )
+
+
+def _animal_kept(subject: PhotoSubject, placed: pl.Placed) -> bool:
+    """The whole photo is shown, or the crop holds every animal box but a sliver (a tail, an ear)."""
+    return placed.fit == 'whole' or all(
+        lost <= pl.ANIMAL_LOST_MAX for lost in animal_losses(subject, placed.crop)
+    )
+
+
+def test_a_frame_filling_elephant_is_never_cropped_through_in_any_slot_of_any_template() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    trunk_and_head = (0.01, 0.03, 0.99, 0.97)  # wider than tall, the head across the frame
+    elephant = PhotoSubject(6000, 4000, animals=(trunk_and_head,))
+    for template in pl.load_templates():
+        for slot in template.slots:
+            placed = pl.place_photo(pl.BookPhoto(1, elephant), frame, slot)
+            assert _animal_kept(elephant, placed), (template.template_id, slot.box, placed.crop)
+
+
+def test_a_macro_cat_with_its_eyes_in_the_lower_half_is_never_cropped_through() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    cat = PhotoSubject(6000, 4000, animals=((0.05, 0.2, 0.95, 0.99),))
+    for template in pl.load_templates():
+        for slot in template.slots:
+            placed = pl.place_photo(pl.BookPhoto(1, cat), frame, slot)
+            assert _animal_kept(cat, placed), (template.template_id, slot.box, placed.crop)
+
+
+def test_a_book_page_for_a_frame_filling_animal_shows_it_whole_or_holds_all_of_it() -> None:
+    elephant = PhotoSubject(6000, 4000, animals=((0.01, 0.03, 0.99, 0.97),))
+    photos = _plain_photos(11)
+    photos.insert(4, pl.BookPhoto(99, elephant))
+    book = pl.layout_book(
+        photos,
+        dataclasses.replace(CAT.profile('office'), min_pages=1),
+        A4,
+        _opts(),
+        templates=_only('book_3_stack', 'book_title'),
+    )  # every slot is wide and short: none holds an elephant that fills the frame
+    slot = next(s for p in book.pages for s in p.slots if s.photo_key == 99)
+    assert slot.fit == 'whole' or all(
+        lost <= pl.ANIMAL_LOST_MAX for lost in animal_losses(elephant, slot.crop)
+    )
+
+
+def test_a_slot_that_would_cut_deep_into_a_pet_shows_the_photo_whole() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    wide_slot = pl.TemplateSlot((0.0, 0.0, 1.0, 0.49))
+    pet = PhotoSubject(4000, 6000, animals=((0.1, 0.1, 0.9, 0.9),))
+    placed = pl.place_photo(pl.BookPhoto(1, pet), frame, wide_slot)
+    assert placed.fit == 'whole'
+    assert placed.waste >= pl.WHOLE_PENALTY
 
 
 def _page_keys(book: pl.BookLayout) -> list[list[int]]:
