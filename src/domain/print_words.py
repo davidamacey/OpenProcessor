@@ -79,6 +79,16 @@ def chapter_title(first: dt.date, last: dt.date) -> str:
     return month_words(first.year, first.month)
 
 
+def chapter_summary(n_photos: int, places: Sequence[str]) -> str:
+    """What a chapter page says under a date when the chapter has no words of its own: how many photos it
+    holds and where, "12 photos in Lisbon and Sintra" (at most three towns, the places with most photos
+    first)."""
+    if not places:
+        return _photos(n_photos)
+    named = ', '.join(places[:-1]) + ' and ' + places[-1] if len(places) > 1 else places[0]
+    return f'{_photos(n_photos)} in {named}'
+
+
 def source_too_large(limit: int) -> str:
     """The refusal of a source with more photos than the choice reads."""
     return (

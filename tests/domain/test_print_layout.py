@@ -718,3 +718,34 @@ def test_a_photo_never_measured_costs_nothing_extra() -> None:
     assert pl.quality_cost(photo, placed, frame) == 0.0
     soft = dataclasses.replace(photo, sharpness=0.0)
     assert pl.quality_cost(soft, placed, frame) > 0.0
+
+
+def _chapter_page_words(book: pl.BookLayout) -> list[dict[str, str]]:
+    return [{t.role: t.text for t in p.texts} for p in book.pages if p.role == 'chapter']
+
+
+def test_a_chapter_page_with_only_a_date_says_how_many_photos_and_where() -> None:
+    day = pl.Chapter(0, 'June 14, 2019', None)
+    places = ['Lisbon'] * 6 + ['Sintra'] * 3 + [None] * 3 + ['Cascais'] * 2
+    photos = [
+        dataclasses.replace(p, chapter=day, place=places[i % len(places)])
+        for i, p in enumerate(_plain_photos(28))
+    ]
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    assert _chapter_page_words(book) == [
+        {'chapter': 'June 14, 2019', 'caption': '28 photos in Lisbon, Sintra and Cascais'}
+    ]
+
+
+def test_a_chapter_page_without_any_place_still_says_how_many_photos() -> None:
+    day = pl.Chapter(0, 'June 14, 2019', None)
+    photos = [dataclasses.replace(p, chapter=day) for p in _plain_photos(28)]
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    assert _chapter_page_words(book)[0]['caption'] == '28 photos'
+
+
+def test_a_chapter_with_words_of_its_own_keeps_them() -> None:
+    chapter = pl.Chapter(0, 'June 14, 2019', 'The long way round')
+    photos = [dataclasses.replace(p, chapter=chapter) for p in _plain_photos(28)]
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    assert _chapter_page_words(book)[0]['caption'] == 'The long way round'

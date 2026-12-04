@@ -53,7 +53,7 @@ from src.domain.print_geometry import (
     ppi_of,
     round_box,
 )
-from src.domain.print_words import too_few_photos, too_many_photos
+from src.domain.print_words import chapter_summary, too_few_photos, too_many_photos
 
 
 if TYPE_CHECKING:
@@ -172,6 +172,8 @@ class BookPhoto:
     caption: str | None = None
     sharpness: float = NEUTRAL_SHARPNESS
     """The photo's stored sharpness quality, 0 to 1 (``sharpness_quality``); a photo never measured is neutral."""
+    place: str | None = None
+    """The town it was taken in, when the library has one: a chapter page names the towns of its photos."""
 
 
 @dataclass(frozen=True)
@@ -761,6 +763,25 @@ def _divider_at(photos: Sequence[BookPhoto], start: int, options: BookOptions) -
     return None if _plain(chapter.title) == _plain(options.title) else chapter
 
 
+MAX_SUMMARY_PLACES: Final = 3
+
+
+def _chapter_summary(photos: Sequence[BookPhoto], start: int, chapter: Chapter) -> str:
+    """The words of a chapter page whose chapter has none: its photo count and the towns of its photos, the
+    towns with most photos first (a tie goes to the town met first). A date alone made a sparse divider."""
+    members = []
+    for photo in photos[start:]:
+        if photo.chapter != chapter:
+            break
+        members.append(photo)
+    seen: dict[str, int] = {}
+    for photo in members:
+        if photo.place:
+            seen[photo.place] = seen.get(photo.place, 0) + 1
+    places = sorted(seen, key=lambda name: -seen[name])[:MAX_SUMMARY_PLACES]
+    return chapter_summary(len(members), places)
+
+
 def _specs(
     photos: Sequence[BookPhoto],
     plan: list[tuple[int, Template]],
@@ -781,7 +802,11 @@ def _specs(
         chapter = _divider_at(photos, start, options)
         if chapter is not None:
             words = without_repeats(
-                {'chapter': chapter.title, 'caption': chapter.caption}, 'chapter'
+                {
+                    'chapter': chapter.title,
+                    'caption': chapter.caption or _chapter_summary(photos, start, chapter),
+                },
+                'chapter',
             )
             specs.append(_Spec(_by_role(templates, 'chapter'), (), words))
         specs.append(_Spec(template, tuple(photos[start : start + template.n_photos])))
