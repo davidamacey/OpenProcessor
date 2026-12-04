@@ -289,11 +289,21 @@ class S3Store:
             raise classify_client_error(exc) from exc
         return sorted(names)
 
+    def versioning_status(self) -> str | None:
+        """The bucket's versioning ``Status`` (``Enabled`` or ``Suspended``), ``None`` when versioning was never
+        set on it: S3 leaves the key out of the answer then (boto3 ``get_bucket_versioning``).
+
+        Raises:
+            ClientError | BotoCoreError: the server could not answer (the client's own timeouts apply).
+        """
+        status: str | None = self._client.get_bucket_versioning(Bucket=self._bucket).get('Status')
+        return status
+
     def check_unversioned(self) -> None:
         """Refuse a bucket that keeps old versions: deleting there only adds a delete marker, so an
         erase would not remove a photo. A server that cannot answer the question is refused too."""
         try:
-            status = self._client.get_bucket_versioning(Bucket=self._bucket).get('Status')
+            status = self.versioning_status()
         except (ClientError, BotoCoreError) as exc:
             msg = (
                 f'the versioning state of bucket {self._bucket!r} could not be read '

@@ -16,7 +16,13 @@ import psycopg
 import pytest
 from sqlalchemy.orm import Session
 
-from src.db.repos import automation_runs, backup_runs as runs_repo, jobs_reaper, phone_sync
+from src.db.repos import (
+    automation_runs,
+    backup_runs as runs_repo,
+    gpu_arbiter,
+    jobs_reaper,
+    phone_sync,
+)
 from src.services.backup import post_restore
 
 
@@ -45,6 +51,9 @@ class _Result:
 
     def first(self) -> Any:
         return self._rows[0] if self._rows else None
+
+    def all(self) -> list[Any]:
+        return self._rows
 
     def mappings(self) -> list[Any]:
         return self._rows
@@ -154,6 +163,18 @@ def test_every_restored_running_job_is_moved_by_the_reapers_rule_after_its_lease
     assert expire < lose
     assert settled.stopped_jobs == 2 * jobs_reaper.BATCH + 5
     assert session.live_jobs == 0
+
+
+def test_the_gpu_reservations_of_the_jobs_just_interrupted_are_released_after_the_reaper_moves_them() -> (
+    None
+):
+    """The arbiter's periodic task is opt-in, so step 6 itself frees the cards a restored job held."""
+    session = RecordingSession(live_jobs=3)
+    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    release = session.index(gpu_arbiter._RELEASE_DEAD)
+    assert release > session.index(jobs_reaper._LOSE)
+    assert release < session.index(runs_repo.FINISH_RESTORE_SQL)
+    assert session.statements[release][1] == {'live': list(gpu_arbiter._LIVE)}
 
 
 def test_the_restore_row_is_closed_with_the_kept_database_and_the_size_restored() -> None:
@@ -286,6 +307,27 @@ def test_a_restored_running_job_is_interrupted_and_its_late_fenced_write_changes
         (world['job'],),
     ).fetchone()
     assert late is None
+
+
+@pytest.mark.db
+def test_the_card_a_restored_job_held_is_released_with_the_job_interrupted(
+    conn: Any, pg_env: PgDatabase
+) -> None:
+    world = _restored_library(conn, pg_env)
+    conn.execute('DELETE FROM gpu_reservations')
+    conn.execute('DELETE FROM gpu_devices WHERE host = %s', ('restore-test',))
+    conn.execute(
+        'INSERT INTO gpu_devices (gpu_uuid, host, nvml_index, name, compute_capability, '
+        'memory_total_mib, hw_jpeg_decoder, driver_version, cuda_version) '
+        "VALUES ('GPU-restore-a', 'restore-test', 0, 'RTX', '8.6', 49140, false, '580', '13.0')"
+    )
+    conn.execute(
+        "INSERT INTO gpu_reservations (gpu_uuid, holder_job_id) VALUES ('GPU-restore-a', %s)",
+        (world['job'],),
+    )
+    with Session(pg_env.engine('super')) as session, session.begin():
+        post_restore.settle(session, RUN_ID, KEPT)
+    assert conn.execute('SELECT count(*) FROM gpu_reservations').fetchone()[0] == 0
 
 
 @pytest.mark.db

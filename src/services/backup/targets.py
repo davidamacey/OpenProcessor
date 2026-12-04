@@ -9,15 +9,20 @@ The state itself is :mod:`state` and the next due moment :mod:`schedule`.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import logging
 import math
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from botocore.exceptions import BotoCoreError, ClientError
+
 from src.clients.restic import CREDENTIAL_VARIABLES, ResticClient, ResticRepo
-from src.config.storage import scratch_root, store_is_bucket
+from src.clients.storage.s3 import s3_store
+from src.config.storage import scratch_root, store_is_bucket, store_s3_settings
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import backup_runs as runs_repo, backup_targets as repo
 from src.db.session import deployment_tx
@@ -33,6 +38,7 @@ from src.schemas.curation.backup import (
     BackupTarget,
     BackupTargetPatch,
     BackupVerifyResult,
+    BucketVersioning,
     KeptDatabase,
     MaintenanceState,
     RestorePoint,
@@ -53,6 +59,8 @@ if TYPE_CHECKING:
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
 
+logger = logging.getLogger(__name__)
+
 ADD_TARGET_COMMAND = './openprocessor backup target add NAME --repository URL'
 ADD_TARGET_HINT = (
     'To add a place to back up to (another disk, a NAS, a bucket), run this on the server '
@@ -63,6 +71,38 @@ BACKUP_SECRETS_DIR = Path('/run/secrets/op_backup')
 server, one file per credential variable named like the variable (``AWS_ACCESS_KEY_ID``)."""
 REPOSITORY_KEY_FILE = 'repository_password'
 _REASON = 'backup targets: one deployment-wide table, read and changed whole'
+
+
+@dataclass(frozen=True)
+class BucketFacts:
+    """What the bucket store says of its versioning, served on every target (the store is one per install)."""
+
+    versioning: BucketVersioning
+    message: str | None
+
+
+_VERSIONING_STATES: dict[str | None, BucketVersioning] = {
+    'Enabled': 'enabled',
+    'Suspended': 'suspended',
+    None: 'off',
+}
+
+
+def _versioning_blocking() -> BucketFacts:
+    try:
+        status = s3_store(store_s3_settings()).versioning_status()
+    except (ClientError, BotoCoreError) as exc:
+        logger.warning('backup_bucket_versioning_unreadable', exc_info=True)
+        return BucketFacts(
+            'unknown', words.bucket_versioning_message('unknown', type(exc).__name__)
+        )
+    state = _VERSIONING_STATES.get(status, 'unknown')
+    return BucketFacts(state, words.bucket_versioning_message(state, f'status {status}'))
+
+
+async def read_bucket_facts(*, bucket: bool) -> BucketFacts | None:
+    """The versioning of the store's bucket, read once off the event loop; ``None`` for a store that is not one."""
+    return await asyncio.to_thread(_versioning_blocking) if bucket else None
 
 
 def _iso(moment: dt.datetime | None) -> str | None:
@@ -105,7 +145,12 @@ def run_wire(run: RunRow) -> BackupRun:
 
 
 def target_wire(
-    row: TargetRow, facts: TargetFacts, *, bucket: bool, now: dt.datetime
+    row: TargetRow,
+    facts: TargetFacts,
+    *,
+    bucket: bool,
+    now: dt.datetime,
+    bucket_facts: BucketFacts | None = None,
 ) -> BackupTarget:
     """A target row and what it did, as the wire."""
     state = target_state(row, facts, now)
@@ -166,6 +211,8 @@ def target_wire(
         last_verified_at=None if verified is None else _iso(verified.verified_at),
         next_due_at=_iso(schedule.next_due_at(row, success, now)),
         bytes_total=total if isinstance(total, int) else None,
+        bucket_versioning=None if bucket_facts is None else bucket_facts.versioning,
+        bucket_versioning_message=None if bucket_facts is None else bucket_facts.message,
     )
 
 
@@ -274,6 +321,7 @@ async def overview(
     """``GET /curation/backup``: every target with its state, the kept database, the maintenance state."""
     at = now or dt.datetime.now(dt.UTC)
     bucket = store_is_bucket()
+    versioning = await read_bucket_facts(bucket=bucket)
     async with deployment_tx(session, _REASON):
         rows = await repo.list_all(session)
         last = await runs_repo.last_runs(session)
@@ -294,6 +342,7 @@ async def overview(
                 ),
                 bucket=bucket,
                 now=at,
+                bucket_facts=versioning,
             )
             for r in rows
         ],
@@ -320,6 +369,7 @@ async def patch_target(
     wire_id = _target_id(target_id)
     at = now or dt.datetime.now(dt.UTC)
     bucket = store_is_bucket()
+    versioning = await read_bucket_facts(bucket=bucket)
     async with deployment_tx(session, _REASON):
         current = await repo.get_by_id(session, wire_id)
         if current is None:
@@ -335,7 +385,7 @@ async def patch_target(
             (await runs_repo.last_successes(session)).get(row.target_key),
             (await runs_repo.last_verified(session)).get(row.target_key),
         )
-    return target_wire(row, facts, bucket=bucket, now=at)
+    return target_wire(row, facts, bucket=bucket, now=at, bucket_facts=versioning)
 
 
 def restic_client_for(target: TargetRow) -> ResticClient:
