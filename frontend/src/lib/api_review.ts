@@ -203,6 +203,8 @@ export interface NewClassProposalTerm {
   label: string;
   count: number;
   sample_crop_ids: string[];
+  /** The served thumbnail of each sample, in order, with its `c` cache key; null for an item that is gone. */
+  sample_thumbnail_urls: (string | null)[];
   flag: 'existing_class' | 'generic_parent' | 'non_object' | null;
   class_id: number | null;
 }
@@ -247,6 +249,9 @@ function asProposalTerms(v: unknown): NewClassProposalTerm[] {
       count: typeof r.count === 'number' ? r.count : 0,
       sample_crop_ids: Array.isArray(r.sample_crop_ids)
         ? (r.sample_crop_ids as string[])
+        : [],
+      sample_thumbnail_urls: Array.isArray(r.sample_thumbnail_urls)
+        ? (r.sample_thumbnail_urls as (string | null)[])
         : [],
       flag:
         r.flag === 'existing_class' ||

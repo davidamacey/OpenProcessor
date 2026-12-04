@@ -370,6 +370,7 @@ describe('getNewClassProposalsSummary', () => {
             label: 'boat',
             count: 5,
             sample_crop_ids: ['a', 'b'],
+            sample_thumbnail_urls: ['/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa', null],
             flag: null,
             class_id: null,
           },
@@ -385,6 +386,7 @@ describe('getNewClassProposalsSummary', () => {
         label: 'boat',
         count: 5,
         sample_crop_ids: ['a', 'b'],
+        sample_thumbnail_urls: ['/p/crops/a/thumbnail?v=1&c=aaaaaaaaaaaa', null],
         flag: null,
         class_id: null,
       },
@@ -455,6 +457,7 @@ describe('getNewClassProposalsSummary', () => {
       label: 'widget_c',
       count: 89,
       sample_crop_ids: ['a'],
+      sample_thumbnail_urls: [],
       flag: 'generic_parent',
       class_id: null,
     });

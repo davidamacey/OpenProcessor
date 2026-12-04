@@ -78,13 +78,15 @@
           data-testid="proposal-row"
         >
           <div class="flex shrink-0 items-center gap-1">
-            {#each term.sample_crop_ids.slice(0, 4) as cropId (cropId)}
-              <img
-                src={getThumbUrl(cropId, 64)}
-                alt=""
-                loading="lazy"
-                class="h-10 w-10 rounded object-cover"
-              />
+            {#each term.sample_thumbnail_urls.slice(0, 4) as url, i (i)}
+              {#if url}
+                <img
+                  src={getThumbUrl(url, 64)}
+                  alt=""
+                  loading="lazy"
+                  class="h-10 w-10 rounded object-cover"
+                />
+              {/if}
             {/each}
           </div>
           <div class="min-w-0 shrink-0">
