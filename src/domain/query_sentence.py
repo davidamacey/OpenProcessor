@@ -54,6 +54,7 @@ from src.domain.query_sentence_text import (
     split,
     typed,
     without_little_words,
+    without_spans,
 )
 
 
@@ -533,9 +534,11 @@ def words_for_model(text: str, parsed: Parsed) -> str | None:
     name the parser resolved never reaches a model; the words it did not resolve go as typed). The little words
     and the words of a class or a meaning stay, so a translator reads a sentence, not a list of words (run
     RQ4 measured its recall on the whole caption); ``None`` when nothing is left. Not the text of the
-    search: :func:`search_text` takes out the applied chips instead."""
+    search: :func:`search_text` takes out the applied chips instead. The sentence keeps its punctuation (a
+    clause mark is the only break in Chinese), cut only where a chip was."""
     named = (c for c in parsed.chips if not all(r.chip_kind in _COMMON_KINDS for r in c.readings))
-    return _typed_outside(text, (span for c in named for span in c.spans)) or None
+    cut = without_spans(text, split(text), (span for c in named for span in c.spans))
+    return cut or None
 
 
 def search_text(text: str, parsed: Parsed) -> str | None:
