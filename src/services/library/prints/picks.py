@@ -26,9 +26,10 @@ from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import print_words
+from src.domain.memory_scoring import UNMEASURED, sharpness_quality
 from src.domain.memory_selection import Selection, Shot, select
 from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
-from src.services.library import albums, query
+from src.services.library import albums, culling_profile, query
 from src.services.library.annotations import selection_scope
 from src.services.library.memories.builder import load_profile
 from src.services.library.memories.candidate_types import MAX_POOL
@@ -84,6 +85,9 @@ class PrintPick:
     chapter_title: str
     caption: str | None
     cover: bool
+    sharpness: float = UNMEASURED
+    """The photo's stored sharpness quality (0 to 1; neutral when never measured): the layout gives a soft
+    photo a small slot."""
 
     @property
     def width(self) -> int:
@@ -346,10 +350,15 @@ async def _finish(session: AsyncSession, project: uuid.UUID, rows: list[_Row]) -
     async with project_tx(session, project):
         ids = await pin_image_ids(session, keys)
         subjects = await photo_subjects(session, project, keys)
+        blur = await culling_profile.blur_limit(session, project)
+        sharp = {
+            f.photo_key: sharpness_quality(f.sharpness, blur, f.exposure)
+            for f in await reads.photo_facts(session, project, keys)
+        }
     return [
         PrintPick(
             r.photo_key, ids[r.photo_key], subjects[r.photo_key], r.taken, r.chapter, r.title,
-            r.caption, r.cover,
+            r.caption, r.cover, sharp.get(r.photo_key, UNMEASURED),
         )
         for r in rows
         if r.photo_key in ids and r.photo_key in subjects

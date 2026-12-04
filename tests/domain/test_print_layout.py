@@ -656,3 +656,65 @@ def test_a_slot_that_clips_a_pet_costs_more_than_one_that_holds_it() -> None:
     assert held.waste == pytest.approx(
         pl.place_photo(pl.BookPhoto(1, bare), frame, tall_slot).waste
     )
+
+
+def _page_keys(book: pl.BookLayout) -> list[list[int]]:
+    return [[s.photo_key for s in p.slots] for p in book.pages if p.role == 'photos']
+
+
+def _plain_photos(n: int, **kw: typing.Any) -> list[pl.BookPhoto]:
+    face = ((0.4, 0.3, 0.5, 0.45),)
+    return [pl.BookPhoto(k, PhotoSubject(6000, 4000, faces=face), **kw) for k in range(1, n + 1)]
+
+
+def _share_of_page(book: pl.BookLayout, key: int) -> float:
+    for page in book.pages:
+        for slot in page.slots:
+            if slot.photo_key == key and page.role == 'photos':
+                w, h = slot.box_mm[2] - slot.box_mm[0], slot.box_mm[3] - slot.box_mm[1]
+                return w * h / (page.frame.trim_w_mm * page.frame.trim_h_mm)
+    raise AssertionError(key)
+
+
+def test_a_grainy_photo_gets_a_small_slot_and_a_sharp_one_a_big_slot() -> None:
+    profile = CAT.profile('office')
+    sharp = _plain_photos(24, sharpness=0.9)
+    mixed = [dataclasses.replace(p, sharpness=0.0) if p.photo_key % 4 == 0 else p for p in sharp]
+    base = pl.layout_book(sharp, profile, A4, _opts())
+    book = pl.layout_book(mixed, profile, A4, _opts())
+    grainy = [p.photo_key for p in mixed if p.sharpness == 0.0]
+    assert sum(_share_of_page(book, k) for k in grainy) < sum(
+        _share_of_page(base, k) for k in grainy
+    )
+    assert all(_share_of_page(book, k) <= 0.5 for k in grainy)
+
+
+def test_a_photo_too_small_for_a_big_slot_is_given_a_smaller_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile = CAT.profile('office')
+    face = ((0.4, 0.3, 0.5, 0.45),)
+    small = PhotoSubject(1000, 667, faces=face)
+    big = PhotoSubject(6000, 4000, faces=face)
+    photos = [pl.BookPhoto(k, small if k % 3 == 0 else big) for k in range(1, 31)]
+
+    def mean_ppi_of_small() -> float:
+        book = pl.layout_book(photos, profile, A4, _opts())
+        ppis = [
+            s.ppi for p in book.pages if p.role == 'photos' for s in p.slots if s.photo_key % 3 == 0
+        ]
+        return sum(ppis) / len(ppis)
+
+    with_cost = mean_ppi_of_small()
+    monkeypatch.setattr(pl, 'RESOLUTION_COST', 0.0)
+    assert with_cost > mean_ppi_of_small() + 5
+
+
+def test_a_photo_never_measured_costs_nothing_extra() -> None:
+    frame = pl.page_frame(CAT.profile('office'), A4, 'right')
+    slot = pl.TemplateSlot((0.0, 0.0, 1.0, 1.0))
+    photo = pl.BookPhoto(1, PhotoSubject(6000, 4000))
+    placed = pl.place_photo(photo, frame, slot)
+    assert pl.quality_cost(photo, placed, frame) == 0.0
+    soft = dataclasses.replace(photo, sharpness=0.0)
+    assert pl.quality_cost(soft, placed, frame) > 0.0

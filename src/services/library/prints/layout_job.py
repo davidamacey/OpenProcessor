@@ -128,7 +128,7 @@ def book_photo(pick: PrintPick, words: captions.PrintWords, chapter_titles: bool
     else:
         said = words.photos.get(pick.photo_key)
         caption = None if said is None else ', '.join(w for w in (said.place, said.day) if w)
-    return BookPhoto(pick.photo_key, pick.subject, chapter, caption or None)
+    return BookPhoto(pick.photo_key, pick.subject, chapter, caption or None, pick.sharpness)
 
 
 def _warning(w: LayoutWarning) -> dict[str, Any]:
