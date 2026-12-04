@@ -140,12 +140,10 @@ def _parse(wire_id: str) -> uuid.UUID:
 async def _library(slug: str, project_id: uuid.UUID) -> tuple[ProjectRecord, bool]:
     """The library's registry record and whether it binds read-only (archived, or a stale registry)."""
     registry = get_project_registry()
-    record = await registry.lookup(slug)
+    record = await credentials.lookup_library(registry, slug)
     if record is None or record.id != project_id or record.status not in _SERVED_STATUSES:
         raise not_found('library_not_served')
-    from src.services.config_store import get_config_store
-
-    await get_config_store().ensure_fresh()
+    await credentials.refresh_config(record)
     return record, record.status == 'archived' or registry.stale
 
 
