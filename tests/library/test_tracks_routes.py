@@ -20,7 +20,7 @@ from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
 from src.db.session import async_session_factory
-from src.domain.gps_track import GpxRefusedError, TrackFix
+from src.domain.gps_track import TrackFix
 from src.routers.curation import library_tracks as routes
 from src.routers.curation._common import router
 from src.schemas.curation.library_metadata import Track, TrackQuery, Tracks, TracksQuery, Videos
@@ -364,14 +364,21 @@ async def test_an_uploaded_gpx_is_stored_as_tracks_and_a_refused_one_stores_noth
     )
     bomb = b'<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY a "x">]><gpx version="1.1">&a;</gpx>'
     async with async_session_factory()() as session:
-        with pytest.raises(GpxRefusedError):
-            await service.upload_gpx(
-                session, project, [('ok.gpx', GPX), ('bomb.gpx', bomb)], 'store'
-            )
+        mixed = await service.upload_gpx(
+            session,
+            project,
+            [('bomb.gpx', bomb), ('ok.gpx', GPX), ('junk.gpx', b'<html/>')],
+            'store',
+        )
+    assert [(f.file_name, f.accepted, f.code) for f in mixed.files] == [
+        ('bomb.gpx', False, 'dtd_forbidden'),
+        ('ok.gpx', True, None),
+        ('junk.gpx', False, 'not_gpx'),
+    ], 'one answer per file, in the order sent; the good file is kept beside the bad ones'
+    assert all(f.sentence for f in mixed.files if not f.accepted)
+    assert [t.track_id for t in mixed.tracks] == mixed.files[1].track_ids
     after = await _list(project, TracksQuery())
-    assert [t.file_name for t in after.tracks] == ['day.gpx'], (
-        'the refused request stored no segment'
-    )
+    assert sorted(t.file_name for t in after.tracks) == ['day.gpx', 'ok.gpx']
 
     async with async_session_factory()() as session:
         dropped = await service.upload_gpx(session, project, [('c.gpx', GPX)], 'drop')

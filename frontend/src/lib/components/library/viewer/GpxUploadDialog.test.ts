@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import GpxUploadDialog from './GpxUploadDialog.svelte';
+import { toastStore } from '$stores/toast.svelte';
 
 const uploadGpx = vi.fn();
 vi.mock('$lib/api_libraryMetadata', () => ({
@@ -33,7 +34,7 @@ describe('GpxUploadDialog file field', () => {
   });
 
   it('uploads the chosen files, then forgets them so the same file can be chosen again', async () => {
-    uploadGpx.mockResolvedValue({ tracks: [] });
+    uploadGpx.mockResolvedValue({ tracks: [], files: [] });
     mountUi(GpxUploadDialog, { mediaIds: ['p1'], onclose: vi.fn(), onchanged: vi.fn() });
     await settle();
     const input = document.querySelector<HTMLInputElement>(
@@ -47,5 +48,42 @@ describe('GpxUploadDialog file field', () => {
     expect(document.querySelector('[data-testid="file-picker-name"]')!.textContent).toBe(
       'No file chosen',
     );
+  });
+
+  it('names each refused file with the served sentence and still reports the files that were added', async () => {
+    const error = vi.spyOn(toastStore, 'error');
+    const success = vi.spyOn(toastStore, 'success');
+    uploadGpx.mockResolvedValue({
+      tracks: [{ track_id: 't1' }],
+      files: [
+        {
+          file_name: 'ok.gpx',
+          accepted: true,
+          track_ids: ['t1'],
+          code: null,
+          sentence: null,
+        },
+        {
+          file_name: 'bad.gpx',
+          accepted: false,
+          track_ids: [],
+          code: 'not_gpx',
+          sentence: 'not a GPX file: no element found',
+        },
+      ],
+    });
+    mountUi(GpxUploadDialog, { mediaIds: ['p1'], onclose: vi.fn(), onchanged: vi.fn() });
+    await settle();
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-testid="gpx-file-input"]',
+    )!;
+    Object.defineProperty(input, 'files', {
+      value: [new File(['<gpx/>'], 'ok.gpx'), new File(['x'], 'bad.gpx')],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(success).toHaveBeenCalledWith('1 track added');
+    expect(error).toHaveBeenCalledWith('bad.gpx: not a GPX file: no element found');
   });
 });

@@ -17,6 +17,7 @@ import type {
   PhotoDetail,
   PhotoNeighbours,
   TextRequest,
+  GpxUpload,
   Tracks,
 } from '$contracts/ts/libraryWire';
 
@@ -107,11 +108,11 @@ export function getTracks(signal?: AbortSignal): Promise<Tracks> {
   return apiFetch<Tracks>(`${scoped()}/library/tracks`, {}, signal);
 }
 
-/** `POST {L}/tracks/gpx`: upload GPX files; the answer is the tracks they made. */
-export function uploadGpx(files: readonly File[]): Promise<Tracks> {
+/** `POST {L}/tracks/gpx`: upload GPX files; the answer is the tracks they made and one entry per file (a refused file stops no other). */
+export function uploadGpx(files: readonly File[]): Promise<GpxUpload> {
   const body = new FormData();
   for (const f of files) body.append('files', f, f.name);
-  return apiFetch<Tracks>(`${scoped()}/library/tracks/gpx`, { method: 'POST', body });
+  return apiFetch<GpxUpload>(`${scoped()}/library/tracks/gpx`, { method: 'POST', body });
 }
 
 /** `POST {L}/tracks/{track_id}/geotag`: place photos that have no position from a track. */

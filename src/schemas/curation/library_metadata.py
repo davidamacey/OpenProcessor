@@ -388,6 +388,31 @@ class Tracks(CountedPage):
     tracks: list[TrackCard]
 
 
+class GpxFileResult(LibraryResponse):
+    model_config = example(
+        file_name='lisbon.gpx', accepted=True, track_ids=[TRACK_ID], code=None, sentence=None
+    )
+
+    file_name: str
+    accepted: bool = Field(description='The file was read and its segments stored as tracks.')
+    track_ids: list[str] = Field(
+        description='The tracks the file made; empty when refused, or when no segment had a usable fix.'
+    )
+    code: Literal['too_large', 'not_gpx', 'dtd_forbidden', 'too_many_segments'] | None = Field(
+        description='Why the file was refused; null when accepted.'
+    )
+    sentence: str | None = Field(description='Served words for the refusal; null when accepted.')
+
+
+class GpxUpload(Tracks):
+    """``POST {L}/library/tracks/gpx``: one answer per file, in the order sent. A refused file does not stop
+    the others; `tracks` holds the cards of every track the accepted files made."""
+
+    model_config = page_example(tracks=[sample(TrackCard)], files=[sample(GpxFileResult)])
+
+    files: list[GpxFileResult]
+
+
 class TrackQuery(LibraryWire):
     model_config = example(points_cursor=None, limit=500)
 

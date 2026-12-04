@@ -43,9 +43,18 @@ from src.db.repos.library_tracks import (
 from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
 from src.domain.date_words import day_words
-from src.domain.gps_track import TrackFix, apply_track_policy, as_utc, parse_gpx, summarise
+from src.domain.gps_track import (
+    GpxRefusedError,
+    TrackFix,
+    apply_track_policy,
+    as_utc,
+    parse_gpx,
+    summarise,
+)
 from src.domain.list_totals import Total
 from src.schemas.curation.library_metadata import (
+    GpxFileResult,
+    GpxUpload,
     PhotoAlong,
     Track,
     TrackCard,
@@ -418,23 +427,35 @@ async def upload_gpx(
     project_id: uuid.UUID,
     files: Sequence[tuple[str, bytes]],
     policy: str,
-) -> Tracks:
-    """Parse the uploaded GPX files off the event loop and store their segments (``gpx_upload``, under
-    ``policy``); the cards of the tracks stored. The files themselves are not kept. A file that is not
-    a GPX file, is over :data:`~src.core.upload_limits.GPX_MAX_BYTES` or has a DTD or entity refuses the
-    whole request before anything is stored (:class:`~src.domain.gps_track.GpxRefusedError`)."""
-    parsed = [
-        (name, *await asyncio.to_thread(parse_gpx, data, max_bytes=GPX_MAX_BYTES))
-        for name, data in files
-    ]
+) -> GpxUpload:
+    """Parse the uploaded GPX files off the event loop and store the segments of those that read (``gpx_upload``,
+    under ``policy``), in one transaction. The files themselves are not kept. A file that is not a GPX
+    file, is over :data:`~src.core.upload_limits.GPX_MAX_BYTES` or has a DTD is refused by name in its
+    own entry of ``files`` and stops no other file."""
+    results: dict[int, GpxFileResult] = {}
+    parsed: list[tuple[int, str, str | None, list[tuple[TrackFix, ...]]]] = []
+    for index, (name, data) in enumerate(files):
+        try:
+            creator, segments = await asyncio.to_thread(parse_gpx, data, max_bytes=GPX_MAX_BYTES)
+        except GpxRefusedError as exc:
+            results[index] = GpxFileResult(
+                file_name=name,
+                accepted=False,
+                track_ids=[],
+                code=exc.code,
+                sentence=str(exc),
+            )
+        else:
+            parsed.append((index, name, creator, segments))
     keys: list[int] = []
+    keys_of: dict[int, list[int]] = {}
     async with project_tx(session, project_id):
         # an upload is an explicit re-add: a GPX file erased from a source folder may come back
         await clear_tombstones(
-            session, project_id, [hashlib.sha256(data).digest() for _name, data in files]
+            session, project_id, [hashlib.sha256(files[i][1]).digest() for i, *_ in parsed]
         )
-        for name, creator, segments in parsed:
-            keys += await store_segments(
+        for index, name, creator, segments in parsed:
+            keys_of[index] = await store_segments(
                 session,
                 project_id,
                 source_kind='gpx_upload',
@@ -444,9 +465,20 @@ async def upload_gpx(
                 segments=segments,
                 policy=policy,
             )
+            keys += keys_of[index]
         cards = await cards_by_keys(session, project_id, keys)
-    return Tracks(
+    track_id_of = {r['track_key']: str(r['track_id']) for r in cards}
+    for index, name, _creator, _segments in parsed:
+        results[index] = GpxFileResult(
+            file_name=name,
+            accepted=True,
+            track_ids=[track_id_of[k] for k in keys_of[index] if k in track_id_of],
+            code=None,
+            sentence=None,
+        )
+    return GpxUpload(
         tracks=[_card(r) for r in cards],
+        files=[results[i] for i in range(len(files))],
         next_cursor=None,
         total=len(cards),
         total_capped=False,

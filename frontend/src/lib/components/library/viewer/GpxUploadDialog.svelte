@@ -52,8 +52,12 @@
     if (files.length === 0) return;
     uploading = true;
     try {
-      const added = (await uploadGpx(files)).tracks;
-      toastStore.success(`${plural(added.length, 'track')} added`);
+      const answer = await uploadGpx(files);
+      const added = answer.tracks;
+      if (added.length > 0) toastStore.success(`${plural(added.length, 'track')} added`);
+      for (const f of answer.files) {
+        if (!f.accepted) toastStore.error(`${f.file_name}: ${f.sentence}`);
+      }
       await load();
       if (added[0]) selected = added[0].track_id;
     } catch (e) {

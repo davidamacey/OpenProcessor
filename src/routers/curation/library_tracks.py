@@ -13,12 +13,18 @@ from fastapi import Depends, File, Query, UploadFile
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.upload_limits import GPX_MAX_BYTES, GPX_MAX_MB, UploadTooLargeError
-from src.domain.gps_track import GpxRefusedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._library_ids import missing, wire_uuid
-from src.schemas.curation.library_metadata import Track, TrackQuery, Tracks, TracksQuery, Videos
+from src.schemas.curation.library_metadata import (
+    GpxUpload,
+    Track,
+    TrackQuery,
+    Tracks,
+    TracksQuery,
+    Videos,
+)
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_trash import MediaTrashRequest, MediaTrashResponse
 from src.services.curation.list_cursor import CursorError
@@ -69,7 +75,7 @@ async def get_track_route(
 
 
 @router.post(
-    '/library/tracks/gpx', response_model=Tracks, tags=['Library tracks'], dependencies=_LIBRARY
+    '/library/tracks/gpx', response_model=GpxUpload, tags=['Library tracks'], dependencies=_LIBRARY
 )
 async def upload_gpx_route(
     session: DbSessionDep,
@@ -79,9 +85,10 @@ async def upload_gpx_route(
             description=f'GPX files, each at most {GPX_MAX_BYTES} bytes; at most {service.GPX_UPLOAD_MAX_FILES} files.'
         ),
     ],
-) -> Tracks:
-    """Store the segments of uploaded GPX files as tracks, under the project's location policy. The
-    files themselves are not kept."""
+) -> GpxUpload:
+    """Store the segments of uploaded GPX files as tracks, under the project's location policy, and
+    answer for each file: the tracks it made, or why it was refused (a refused file stops no other).
+    The files themselves are not kept."""
     if len(files) > service.GPX_UPLOAD_MAX_FILES:
         raise api_error(
             422, 'invalid_request', f'at most {service.GPX_UPLOAD_MAX_FILES} files a request'
@@ -89,12 +96,9 @@ async def upload_gpx_route(
     received = [(f.filename or 'upload.gpx', await f.read(GPX_MAX_BYTES + 1)) for f in files]
     if any(len(data) > GPX_MAX_BYTES for _, data in received):
         raise UploadTooLargeError(cap_mb=GPX_MAX_MB)
-    try:
-        return await service.upload_gpx(
-            session, current_project_id(), received, await get_location_policy()
-        )
-    except GpxRefusedError as exc:
-        raise api_error(422, 'invalid_request', str(exc)) from exc
+    return await service.upload_gpx(
+        session, current_project_id(), received, await get_location_policy()
+    )
 
 
 @router.get(
