@@ -53,7 +53,7 @@
     <div class="min-w-0">
       <h2 class="text-title font-semibold text-fg-1">{target.name}</h2>
       <p class="truncate text-meta text-fg-3" title={target.repository}>
-        <code>{target.repository}</code>
+        {target.place_label}
       </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -115,11 +115,16 @@
 
   <dl class="mt-3 mb-4 grid gap-x-8 gap-y-3 text-body sm:grid-cols-2 lg:grid-cols-4">
     <div>
-      <dt class="text-meta text-fg-3">Last good backup</dt>
+      <dt
+        class="text-meta text-fg-3"
+        title="The newest copy that was restored in a test and came out right"
+      >
+        Last good backup
+      </dt>
       <dd class="text-fg-1" data-testid="target-last-good">
         {target.last_verified_at
           ? formatInstant(target.last_verified_at)
-          : 'Not checked yet'}
+          : 'Not tested yet'}
       </dd>
     </div>
     <div>

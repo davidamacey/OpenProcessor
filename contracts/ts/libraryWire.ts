@@ -458,6 +458,7 @@ export interface BackupTarget {
   name: string;
   kind: string;
   repository: string;
+  place_label: string;
   enabled: boolean;
   state: string;
   tone: string;

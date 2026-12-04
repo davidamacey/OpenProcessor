@@ -398,6 +398,7 @@ class BackupTarget(LibraryResponse):
         name='local',
         kind='local',
         repository='/backup/local/repository',
+        place_label='A folder on this server',
         enabled=True,
         state='ok',
         tone='ok',
@@ -426,6 +427,10 @@ class BackupTarget(LibraryResponse):
     name: str = ''
     kind: BackupTargetKind = 'local'
     repository: str = Field(default='', description='The repository string, without credentials.')
+    place_label: str = Field(
+        default='',
+        description='Served: where the copies are kept, in plain words (the card shows this, not `repository`).',
+    )
     enabled: bool = policy.DEFAULT_ENABLED
     state: BackupTargetState = 'never_run'
     tone: BackupTone = Field(default='neutral', description='Served colour of `state`.')

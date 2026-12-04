@@ -3615,6 +3615,7 @@
                 "not_included": [
                   "Thumbnails are made again when you look at a photo."
                 ],
+                "place_label": "A folder on this server",
                 "repository": "/backup/local/repository",
                 "retention": {
                   "keep_daily": 14,
@@ -4082,6 +4083,7 @@
             "not_included": [
               "Thumbnails are made again when you look at a photo."
             ],
+            "place_label": "A folder on this server",
             "repository": "/backup/local/repository",
             "retention": {
               "keep_daily": 14,
@@ -4228,6 +4230,12 @@
             "title": "Not Included",
             "type": "array"
           },
+          "place_label": {
+            "default": "",
+            "description": "Served: where the copies are kept, in plain words (the card shows this, not `repository`).",
+            "title": "Place Label",
+            "type": "string"
+          },
           "repository": {
             "default": "",
             "description": "The repository string, without credentials.",
@@ -4299,6 +4307,7 @@
           "name",
           "kind",
           "repository",
+          "place_label",
           "enabled",
           "state",
           "tone",

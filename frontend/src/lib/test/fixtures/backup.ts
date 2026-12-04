@@ -75,10 +75,11 @@ export function testTarget(over: Partial<BackupTarget> = {}): BackupTarget {
     name: 'local',
     kind: 'local',
     repository: '/backup/local/repository',
+    place_label: 'A folder on this server',
     enabled: true,
     state: 'state-served',
     tone: 'ok',
-    state_message: 'Backed up 9 minutes ago and checked 2 days ago.',
+    state_message: 'Backed up 9 minutes ago. A restore test last passed 2 days ago.',
     schedule: { time_zone: 'Europe/Lisbon', schedule_hour: 3, every_hours: 24 },
     retention: { keep_daily: 14, keep_weekly: 8, keep_monthly: 12 },
     includes: {

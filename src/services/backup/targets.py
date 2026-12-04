@@ -139,6 +139,7 @@ def target_wire(
         name=row.name,
         kind=cast('Any', row.kind),
         repository=row.repository,
+        place_label=words.PLACE_WORDS[row.kind],
         enabled=row.enabled,
         state=state,
         tone=cast('Any', words.TARGET_STATE_TONES[state]),
