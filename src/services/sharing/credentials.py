@@ -21,6 +21,7 @@ import hmac
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from src.config.project_context import bind_project
 from src.db.repos import partner_shares, phone_sync, share_directory as directory, share_links
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.domain.share_words import LINK_TOUCH_SECONDS, MAX_PARTNER_LIBRARIES
@@ -32,6 +33,9 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.config.projects import ProjectRecord
+    from src.services.projects.registry import ProjectRegistry
 
 MAX_SECRET_LENGTH = 256
 """A key, an address or a token longer than this is no key: it is not hashed or looked up."""
@@ -48,6 +52,25 @@ async def _tx(reason: str) -> AsyncIterator[AsyncSession]:
 
 def _readable(secret: str) -> bool:
     return 0 < len(secret) <= MAX_SECRET_LENGTH
+
+
+async def lookup_library(registry: ProjectRegistry, slug: str) -> ProjectRecord | None:
+    """The registry's record of a share's library. The registry reads its snapshot under the request's database
+    actor, and a link visitor has none (a share actor may not open the deployment transaction either), so the
+    read runs as the system, like every lookup of this module. It returns the process-wide snapshot of a
+    project; the guard then checks that it is the share's own library."""
+    with system_actor('sharing: library record'):
+        return await registry.lookup(slug)
+
+
+async def refresh_config(record: ProjectRecord) -> None:
+    """Bring this worker's config snapshot of the share's library up to date, as ``bind_path_project`` does for
+    an owner's route. It runs before the share is bound, so it binds the library for the snapshot's key and reads
+    the config epoch as the system. Nothing of the library's rows is read."""
+    from src.services.config_store import get_config_store
+
+    with bind_project(record, read_only=True), system_actor('sharing: config snapshot'):
+        await get_config_store().ensure_fresh()
 
 
 async def link_by_key(key: str) -> directory.LinkRecord | None:
