@@ -94,7 +94,7 @@ def make_link(owner: Caller, lib: str, base: dict[str, Any], **over: Any) -> dic
     }
 
 
-def link_options(share_id_album: str, photo_ids: list[str]) -> dict[str, dict[str, Any]]:
+def link_options(share_id_album: str, image_ids: list[str]) -> dict[str, dict[str, Any]]:
     album = {'target': 'album', 'album_id': share_id_album}
     return {
         'keep': {**album, 'details': 'keep'}, 'coarse': {**album, 'details': 'coarse'},
@@ -102,7 +102,7 @@ def link_options(share_id_album: str, photo_ids: list[str]) -> dict[str, dict[st
         'no_download': {**album, 'allow_download': False},
         'password': {**album, 'password': sw.new_password()},
         'upload': {**album, 'allow_upload': True, 'upload_max_files': LINK_UPLOAD_FILES, 'upload_max_bytes': LINK_UPLOAD_BYTES},
-        'photos': {'target': 'photos', 'photo_ids': photo_ids},
+        'photos': {'target': 'photos', 'image_ids': image_ids},
     }  # fmt: skip
 
 
@@ -117,9 +117,10 @@ def prepare_main(world: sw.World, owner: Caller, m: planted.Manifest, work: Path
         for i in m.items
         if i.kind not in ('unprocessed',) and (created or i.kind != 'dedupe_erased')
     ]
-    for file, image_id in sw.upload(owner, slug, folder, names).items():
+    uploaded = sw.upload(owner, slug, folder, names)
+    for file, image_id in uploaded.items():
         m.by_file()[file].image_id = image_id
-    sw.wait_processed(owner, lib)
+    sw.wait_processed(owner, lib, sw.photo_count(uploaded))
     sw.group_people(owner, lib)
     in_album = [
         m.by_file()[f].image_id
@@ -214,7 +215,7 @@ def prepare_small(
         names.append(f'{role}-{n}.jpg')
         shutil.copyfile(p, folder / names[-1])
     ids = sw.upload(caller, slug, folder, names)
-    sw.wait_processed(caller, lib)
+    sw.wait_processed(caller, lib, sw.photo_count(ids))
     if link:
         album = create_album(caller, lib, f'ek15 {role}', list(ids.values()))
         world.ids[f'{role}_album_id'] = album
@@ -237,7 +238,7 @@ def prepare_people(
         for r in rows:
             shutil.copyfile(r['source'], folder / r['file'])
         ids = sw.upload(caller, slug, folder, [r['file'] for r in rows])
-        sw.wait_processed(caller, world.lib(role))
+        sw.wait_processed(caller, world.lib(role), sw.photo_count(ids))
         sw.group_people(caller, world.lib(role))
         world.ids[f'{role}_images'] = {
             r['file']: {

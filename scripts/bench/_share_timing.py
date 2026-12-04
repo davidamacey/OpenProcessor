@@ -49,7 +49,7 @@ def album_of_2000(run: Run) -> dict[str, Any]:
         shutil.copyfile(source, folder / names[-1])
     ids = sw.upload(owner, TIMING_SLUG, folder, names)
     lib = run.world.lib('timing')
-    sw.wait_processed(owner, lib)
+    sw.wait_processed(owner, lib, sw.photo_count(ids))
     album = prep.create_album(owner, lib, 'ek15 timing', list(ids.values()))
     return prep.make_link(owner, lib, {'target': 'album', 'album_id': album})
 
