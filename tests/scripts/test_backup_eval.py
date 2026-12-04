@@ -303,7 +303,11 @@ def test_the_compacted_tables_are_the_deltas_and_every_base_table_of_the_compact
     assert set(snapshot.COMPACTED) == (
         {'sum_deltas', CARD_TABLE} | {s.table for s in SPECS} | {c.table for c in CLUSTER_SUMMARIES}
     )
-    assert set(snapshot.COUNT_IGNORE) == set(snapshot.RESTORE_WRITES) | set(snapshot.COMPACTED)
+    assert set(snapshot.COUNT_IGNORE) == (
+        set(snapshot.RESTORE_WRITES)
+        | set(snapshot.COMPACTED)
+        | set(snapshot.ACCOUNT_RESTORE_WRITES)
+    )
 
 
 def test_a_moved_count_of_a_compacted_table_is_no_count_difference() -> None:
@@ -423,6 +427,7 @@ def test_roundtrip_backs_up_then_destroys_then_restores_then_compares(tmp_path: 
     got = rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))
     assert [(v['bar'], v['verdict']) for v in got] == [
         ('roundtrip_table_count_differences', 'pass'),
+        ('roundtrip_account_restore_writes', 'pass'),
         ('roundtrip_folded_summary_differences', 'pass'),
         ('roundtrip_person_table_hash_differences', 'pass'),
         ('roundtrip_original_hash_differences', 'pass'),

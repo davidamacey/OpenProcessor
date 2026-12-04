@@ -44,11 +44,13 @@ def ran(row: str) -> Bar:
 
 
 ROW_BARS: dict[str, tuple[Bar, ...]] = {
-    # exact counts of every table equal the manifest (the runtime and compacted tables aside), the folded summary
+    # exact counts of every table equal the manifest (the runtime and compacted tables aside; the two tables the
+    # account restore writes are held to what it documents: no sign-in flow left, one audit row added), the folded summary
     # totals equal, the person's tables equal by content hash, every uploaded original equal by SHA-256, the
     # label-and-train walk green, the readable tree equal to the originals
     'roundtrip': (
         zero('roundtrip_table_count_differences', MIN_TABLES),
+        zero('roundtrip_account_restore_writes', 1),
         zero('roundtrip_folded_summary_differences', MIN_SUMMARIES),
         zero('roundtrip_person_table_hash_differences', MIN_PERSON_GROUPS),
         zero('roundtrip_original_hash_differences', 1),

@@ -89,7 +89,7 @@ JOB = '/jobs/{job_id}'
 
 TABLES = (
     'photos', 'claims', 'entities', 'exclusion_rules', 'config_documents', 'training_runs', 'events', 'jobs',
-    'backup_runs', 'faces', 'gpu_reservations', 'sum_deltas', 'sum_timeline',
+    'backup_runs', 'faces', 'gpu_reservations', 'sum_deltas', 'sum_timeline', 'audit_events', 'auth_flows',
 )  # fmt: skip
 
 GROUPS = ('claims', 'albums', 'people', 'exclusions', 'config_documents', 'training_runs')
@@ -136,6 +136,9 @@ class World:
 
     def restore(self) -> None:
         self.live = json.loads(json.dumps(self.saved))
+        # what the account restore writes: sign-in flows emptied, one ``session_revoked`` audit row appended
+        self.live['counts']['auth_flows'] = 0
+        self.live['counts']['audit_events'] += 1
         self.tamper(self.live)
 
     def sql(self, sql: str) -> str:

@@ -54,6 +54,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         after = snapshot.take(ctx.stack)
         extra = {'target': name}
         count_diffs = snapshot.differences(manifests[name], after.counts, snapshot.COUNT_IGNORE)
+        account_diffs = snapshot.account_restore_differences(manifests[name], after.counts)
         folded_diffs = snapshot.differences(before.folded, after.folded)
         hash_diffs = snapshot.differences(before.person_hashes, after.person_hashes)
         original_diffs = snapshot.original_differences(before, after)
@@ -65,6 +66,7 @@ def row_roundtrip(ctx: Ctx) -> list[dict[str, Any]]:
         )
         rows += [
             score(bars, 'roundtrip_table_count_differences', len(count_diffs), len(manifests[name]), listed=count_diffs, **extra),
+            score(bars, 'roundtrip_account_restore_writes', len(account_diffs), len(snapshot.ACCOUNT_RESTORE_WRITES), listed=account_diffs, **extra),
             score(bars, 'roundtrip_folded_summary_differences', len(folded_diffs), len(before.folded), listed=folded_diffs, **extra),
             score(bars, 'roundtrip_person_table_hash_differences', len(hash_diffs), len(before.person_hashes), listed=hash_diffs, **extra),
             score(bars, 'roundtrip_original_hash_differences', len(original_diffs), len(before.named), orphans_before=len(before.orphans), orphans_after=len(after.orphans), **extra),

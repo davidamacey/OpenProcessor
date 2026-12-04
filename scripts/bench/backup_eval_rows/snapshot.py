@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from scripts.bench.backup_eval_rows import wire
 from scripts.bench.backup_eval_rows.stack import StackError
 from src.db import roles, vector_ddl
+from src.db.models.accounts import AuditEvent, AuthFlow
 from src.db.repos.sum_cluster_sql import CARD_TABLE, CLUSTER_SUMMARIES, PARTITION_COLUMNS
 from src.db.repos.sum_compact import SPECS
 
@@ -61,7 +62,14 @@ COMPACTED = (
     *(summary.table for summary in CLUSTER_SUMMARIES),
     CARD_TABLE,
 )
-COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED)
+# What the account restore writes on purpose (``src/services/backup/restore_accounts.py``, module docstring):
+# ``copy_live_security_state`` empties the sign-in flows (``clear_auth_flows``) and ``end_sessions`` appends one
+# ``session_revoked`` audit row (``append_restore_audit``). Left out of the plain count compare, and checked by
+# ``account_restore_differences`` instead, so the ignore cannot hide a real change.
+ACCOUNT_RESTORE_WRITES = (AuthFlow.__tablename__, AuditEvent.__tablename__)
+AUTH_FLOWS_AFTER_RESTORE = 0
+AUDIT_ROWS_ADDED_BY_RESTORE = 1
+COUNT_IGNORE = (*RESTORE_WRITES, *COMPACTED, *ACCOUNT_RESTORE_WRITES)
 # Every schema the app owns, from the app's own definitions: ``public`` plus the vector and the text schema.
 APP_SCHEMAS = ('public', vector_ddl.SCHEMA, roles.TEXT_SCHEMA)
 TABLES_SQL = (
@@ -224,6 +232,22 @@ def differences(
     """The keys (outside ``ignore``) where ``want`` and ``got`` differ, including a key only one side holds."""
     skip = set(ignore)
     return sorted(k for k in (set(want) | set(got)) - skip if want.get(k) != got.get(k))
+
+
+def account_restore_differences(manifest: Mapping[str, int], after: Mapping[str, int]) -> list[str]:
+    """The account tables whose count after a restore is not what the account restore documents: no sign-in flow
+    left, and the audit log grown by exactly the restore's own rows over the backup's manifest."""
+    flows, audit = ACCOUNT_RESTORE_WRITES
+    wrong = []
+    if after.get(flows) != AUTH_FLOWS_AFTER_RESTORE:
+        wrong.append(flows)
+    if (
+        audit not in manifest
+        or audit not in after
+        or after[audit] - manifest[audit] != AUDIT_ROWS_ADDED_BY_RESTORE
+    ):
+        wrong.append(audit)
+    return wrong
 
 
 def manifest_counts(stack: Stack) -> dict[str, int]:
