@@ -161,6 +161,31 @@ def test_heads_that_reach_the_top_edge_count_and_a_far_better_photo_still_wins()
     assert marks.best_per_month(close, [(2027, 1)], swapped)[(2027, 1)].photo_key == 2
 
 
+def test_a_large_face_the_original_cuts_counts_for_more_than_the_many_small_ones_beside_it() -> (
+    None
+):
+    shots = [_shot(1, 4, quality=0.70), _shot(2, 4, quality=0.60)]
+    crowd = tuple((0.05 + 0.1 * i, 0.1, 0.07 + 0.1 * i, 0.14) for i in range(4))
+    subjects = {
+        1: _subject((0.75, 0.2, 1.0, 0.5), *crowd),  # the main face runs off the right edge
+        2: _subject((0.4, 0.3, 0.5, 0.45), (0.6, 0.3, 0.7, 0.45)),
+    }
+    assert marks.best_per_month(shots, [(2027, 4)], subjects)[(2027, 4)].photo_key == 2
+
+
+def test_faces_pressed_against_an_edge_of_the_original_lose_to_a_near_equal_photo_with_room() -> (
+    None
+):
+    shots = [_shot(1, 1, quality=0.65), _shot(2, 1, quality=0.60)]
+    subjects = {
+        1: _subject((0.4, 0.75, 0.5, 0.95)),  # chins 5% from the bottom: no crop can add room
+        2: _subject((0.4, 0.3, 0.5, 0.5)),
+    }
+    assert marks.best_per_month(shots, [(2027, 1)], subjects)[(2027, 1)].photo_key == 2
+    far_better = [_shot(1, 1, quality=0.90), _shot(2, 1, quality=0.60)]
+    assert marks.best_per_month(far_better, [(2027, 1)], subjects)[(2027, 1)].photo_key == 1
+
+
 def test_a_photo_with_no_known_subject_is_ranked_by_quality_alone() -> None:
     shots = [_shot(1, 5, quality=0.7), _shot(2, 5, quality=0.6)]
     assert marks.best_per_month(shots, [(2027, 5)], {})[(2027, 5)].photo_key == 1
