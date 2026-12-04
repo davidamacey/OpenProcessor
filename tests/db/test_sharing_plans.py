@@ -41,6 +41,7 @@ from sqlalchemy.dialects import postgresql
 from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
+    album_shares,
     notifications,
     people_directory,
     person_links,
@@ -857,3 +858,46 @@ def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world
     found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
+
+
+def test_s4_s5_the_album_share_of_an_album_and_its_grants_read_their_indexes(read_world) -> None:
+    owner: Library = read_world['owner']
+    by_album = _scoped_plan(
+        read_world, album_shares.share_of_album_stmt(owner.project, owner.album), owner.project
+    )
+    assert 'uq_album_shares_album' in by_album or 'ix_album_shares_album_entity_key' in by_album, (
+        by_album
+    )
+    grants = _scoped_plan(read_world, album_shares.grants_of_share_stmt(owner.share), owner.project)
+    assert 'ix_share_grants_share' in grants or 'uq_share_grants_' in grants, grants
+    _no_scan(by_album + grants, 'album_shares', 'share_grants', 'user_groups')
+
+
+def test_s4_the_photos_a_person_may_take_out_of_an_album_read_primary_keys_and_the_image_index(
+    read_world,
+) -> None:
+    import uuid
+
+    owner: Library = read_world['owner']
+    ids = [
+        r[0]
+        for r in read_world['conn']
+        .execute(
+            'SELECT p.image_id FROM photos p JOIN membership_state m ON m.subject_key = p.photo_key '
+            'WHERE m.entity_key = %s LIMIT 200',
+            (read_world['album'],),
+        )
+        .fetchall()
+    ]
+    for only_mine in (False, True):
+        bound = {
+            'p': owner.project,
+            'album': read_world['album'],
+            'ids': [uuid.UUID(str(i)) for i in ids],
+        }
+        if only_mine:
+            bound.update(share=owner.share, user=owner.owner)
+        statement = album_shares.removable_stmt(SHARE_RULE, only_mine=only_mine).bindparams(**bound)
+        found = _scoped_plan(read_world, statement, owner.project)
+        assert 'uq_photos_image_id' in found, (only_mine, found)
+        _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_contributions')

@@ -456,3 +456,16 @@ _.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, r
 _.enqueue  # src/services/sharing/email/outbox.py: first caller lanes L-AL, L-AC, L-PA, L-GU (chapter 15); entry removed by the first of them
 _.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
 _.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
+_.delete_direct_grant  # src/db/repos/album_shares.py: leaving an album share by a direct grant: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.delete_grant  # src/db/repos/album_shares.py: ending one grant: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.delete_share  # src/db/repos/album_shares.py: stopping the sharing of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.ensure_share  # src/db/repos/album_shares.py: the share row of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.forget_contributions  # src/db/repos/album_shares.py: who added a photo that left the album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.grant_of_share  # src/db/repos/album_shares.py: one grant of a share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.grants_of_share  # src/db/repos/album_shares.py: the grants of a share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.holds_group_grant  # src/db/repos/album_shares.py: whether a person reaches a share through a group: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.put_exit  # src/db/repos/album_shares.py: leaving an album share held through a group: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.put_grant  # src/db/repos/album_shares.py: giving a person or a group a role: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.removable_photos  # src/db/repos/album_shares.py: the photos a person may take out of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.set_grant_role  # src/db/repos/album_shares.py: changing a grant's role: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
+_.update_settings  # src/db/repos/album_shares.py: the settings of an album share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
