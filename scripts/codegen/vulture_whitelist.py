@@ -436,3 +436,4 @@ _.partner_months  # src/services/sharing/views.py: a partner's shared photos by 
 _.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane
 _.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
 _.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
+_.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists
