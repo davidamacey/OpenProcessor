@@ -68,7 +68,7 @@ SITE_OF_PLACE: dict[str, str] = {
     'admin1:IT.16': 'Florence', 'admin1:IT.07': 'Rome', 'admin1:DE.02': 'Munich',
     'admin1:ES.56': 'Barcelona', 'admin1:GB.ENG': 'London', 'admin1:FR.11': 'Paris',
     'admin1:NL.07': 'Amsterdam', 'admin1:US.CA': 'San Francisco', 'admin1:JP.01': 'Sapporo',
-    'admin1:JP.47': 'Naha', 'admin1:PT.14': 'Faro', 'admin1:CH.BE': 'Bern', 'admin1:AT.05': 'Innsbruck',
+    'admin1:JP.47': 'Naha', 'admin1:PT.09': 'Faro', 'admin1:CH.BE': 'Bern', 'admin1:AT.05': 'Innsbruck',
     'admin1:FR.93': 'Marseille',
 }  # fmt: skip
 
@@ -629,6 +629,17 @@ def served_place_key(item: Mapping[str, Any]) -> str | None:
 
 
 PLACE_LEVELS = ('country', 'admin1', 'locality')
+UNDERSTAND_ROUTE = '/library/search/understand'
+
+
+def understood_place(api: Any, name: str) -> set[str]:
+    """The place keys the product reads ``name`` as (``GET {L}/search/understand``): a place the library serves under
+    another name (a region's common name, such as 'Algarve' for the Faro district) is held when the product understands
+    the snapshot's name as it."""
+    chips = api.get(UNDERSTAND_ROUTE, q=name).get('chips', [])
+    return {
+        key for c in chips if c.get('kind') == 'place' for key in c['filter'].get('place') or []
+    }
 
 
 def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
@@ -647,12 +658,16 @@ def live_held(api: Any, snapshot: Mapping[str, Any]) -> Held:
         meanings={m['name'] for m in snapshot['meanings']},
     )
     # the snapshot's kind is RQ1's: the product may serve a typed name at another level (its 'Tokyo' is a region)
-    served = {
-        fold(p['name'])
-        for level in PLACE_LEVELS
-        for p in paged(api, '/library/places', 'places', level=level)
+    rows = [
+        p for level in PLACE_LEVELS for p in paged(api, '/library/places', 'places', level=level)
+    ]
+    served = {fold(p['name']) for p in rows}
+    served_keys = {p['key'] for p in rows}
+    held.places = {
+        (p['kind'], p['name'])
+        for p in snapshot['places']
+        if fold(p['name']) in served or understood_place(api, p['name']) & served_keys
     }
-    held.places = {(p['kind'], p['name']) for p in snapshot['places'] if fold(p['name']) in served}
     for cam in snapshot['cameras']:
         facet = api.get(
             '/library/facets', fields=['camera_model'], camera_model=[cam['model']], limit=1

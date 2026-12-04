@@ -651,8 +651,12 @@ def test_the_languages_row_reads_no_understanding_manifest_and_runs_no_check(
 # ------------------------------------------------------------------ places and cameras as the product serves them
 
 
-def live_api(places: dict[str, list[str]], models: set[str]) -> FakeApi:
-    """A library serving ``places`` by level (the names of ``GET {L}/places?level=``) and camera models."""
+def live_api(
+    places: dict[str, list[str]], models: set[str], understands: dict[str, str] | None = None
+) -> FakeApi:
+    """A library serving ``places`` by level (the names of ``GET {L}/places?level=``), camera models, and the place
+    key ``understand`` reads a name as (``understands``)."""
+    understands = understands or {}
 
     def served_places(level: str, **_: Any) -> Any:
         rows = [{'key': f'{level}:{n}', 'name': n, 'photo_count': 3} for n in places.get(level, [])]
@@ -672,8 +676,26 @@ def live_api(places: dict[str, list[str]], models: set[str]) -> FakeApi:
             '/library/keywords': {'keywords': [], 'next_cursor': None},
             '/library/places': served_places,
             '/library/facets': facets,
+            '/library/search/understand': lambda q, **_: {
+                'chips': [{'kind': 'place', 'filter': {'place': [understands[q]]}}]
+                if q in understands
+                else []
+            },
         }
     )
+
+
+def test_a_region_the_product_understands_as_a_served_place_is_held_by_its_key() -> None:
+    """'Algarve' is served as 'Faro' (admin1:PT.09): held once the product reads the name as that key, not before."""
+    snapshot = {
+        **VOCAB,
+        'places': [{'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'}],
+        'cameras': [],
+    }
+    served = {'admin1': ['Faro']}
+    assert data.live_held(live_api(served, set()), snapshot).places == set()
+    api = live_api(served, set(), understands={'Algarve': 'admin1:Faro'})
+    assert data.live_held(api, snapshot).places == {('admin1', 'Algarve')}
 
 
 def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() -> None:
@@ -683,7 +705,7 @@ def test_a_place_is_held_when_the_places_route_serves_its_name_at_any_level() ->
             {'key': 'admin1:US.CA', 'kind': 'admin1', 'name': 'California'},
             {'key': 'admin1:FR.11', 'kind': 'admin1', 'name': 'Ile-de-France'},
             {'key': 'locality:7', 'kind': 'locality', 'name': 'Paris'},
-            {'key': 'admin1:PT.14', 'kind': 'admin1', 'name': 'Algarve'},
+            {'key': 'admin1:PT.09', 'kind': 'admin1', 'name': 'Algarve'},
             {'key': 'locality:9', 'kind': 'locality', 'name': 'Tokyo'},
         ],
         'cameras': [],

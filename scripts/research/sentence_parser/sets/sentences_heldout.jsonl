@@ -89,11 +89,11 @@
 {"id": "H089", "text": "cosy laptop last week", "chips": [{"kind": "class", "value": "laptop"}, {"kind": "date", "value": "2026-07-06..2026-07-12"}], "words": ["cosy"]}
 {"id": "H090", "text": "12 August 2020 on the Olympus", "chips": [{"kind": "date", "value": "2020-08-12..2020-08-12"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": []}
 {"id": "H091", "text": "Sony 2 years ago picnic on a hill", "chips": [{"kind": "camera_make", "value": "sony"}, {"kind": "date", "value": "2024-01-01..2024-12-31"}, {"kind": "meaning", "value": "picnic"}], "words": ["picnic", "hill"]}
-{"id": "H092", "text": "Sydney sandwich with Ilan Ramon yesterday", "chips": [{"kind": "place", "value": "locality:3048806"}, {"kind": "class", "value": "sandwich"}, {"kind": "person", "value": "P075"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}], "words": []}
+{"id": "H092", "text": "Sydney sandwich with Abiy Ahmed yesterday", "chips": [{"kind": "place", "value": "locality:3048806"}, {"kind": "class", "value": "sandwich"}, {"kind": "person", "value": "P146"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}], "words": []}
 {"id": "H093", "text": "slide with Carrie Lam", "chips": [{"kind": "meaning", "value": "slide"}, {"kind": "person", "value": "P006"}], "words": ["slide"]}
 {"id": "H094", "text": "Bavaria party", "chips": [{"kind": "place", "value": "admin1:DE.02"}, {"kind": "meaning", "value": "party"}], "words": ["party"]}
 {"id": "H095", "text": "Tokyo with Patriarch Alexius II on my iPhone", "chips": [{"kind": "place", "value": "locality:3011468"}, {"kind": "person", "value": "P041"}, {"kind": "camera_model", "value": "iphone"}], "words": []}
-{"id": "H096", "text": "my phone Algarve Summer in Rome Suman Pokhrel", "chips": [{"kind": "place", "value": "admin1:PT.14"}, {"kind": "album", "value": "A02"}, {"kind": "person", "value": "P135"}], "words": ["phone"]}
+{"id": "H096", "text": "my phone Algarve Summer in Rome Suman Pokhrel", "chips": [{"kind": "place", "value": "admin1:PT.09"}, {"kind": "album", "value": "A02"}, {"kind": "person", "value": "P135"}], "words": ["phone"]}
 {"id": "H097", "text": "gentle book shots", "chips": [{"kind": "class", "value": "book"}], "words": ["gentle", "shots"]}
 {"id": "H098", "text": "in August at Ile-de-France on the Olympus, bright meadow", "chips": [{"kind": "date", "value": "2025-08-01..2025-08-31"}, {"kind": "place", "value": "admin1:FR.11"}, {"kind": "camera_make", "value": "olympus imaging corp."}], "words": ["bright", "meadow"]}
 {"id": "H099", "text": "oven", "chips": [{"kind": "class", "value": "oven"}], "words": []}
