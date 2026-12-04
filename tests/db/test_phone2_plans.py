@@ -164,3 +164,44 @@ def test_h1_in_the_repository_is_the_statement_this_file_explains(hint_seed) -> 
         {'photos': photos},
     )
     assert 'pk_phone_hints' in found, found
+
+
+def test_h3_the_memories_that_want_a_draft_walk_the_primary_keys_in_key_order(hint_seed) -> None:
+    from src.db.repos import phone_hints
+
+    conn, project, _photos, memory = hint_seed
+    statement = (
+        phone_hints.MEMORIES_WANTING_DRAFTS.replace(':project', '%(project)s')
+        .replace(':after', '%(after)s')
+        .replace(':limit', '%(limit)s')
+    )
+    found = _plan(conn, project, statement, {'project': project, 'after': memory, 'limit': 51})
+    assert 'pk_memory_details' in found, found
+    assert 'pk_entity_state' in found, found
+    assert 'pk_memory_title_drafts' in found, found
+    assert 'Seq Scan on memory_details' not in found, found
+    assert 'Sort' not in found, found
+
+
+def test_the_draft_statements_of_the_service_use_the_keys(hint_seed) -> None:
+    import json
+
+    from src.db.repos import phone_hints
+
+    conn, project, _photos, memory = hint_seed
+    rows = [{'memory_id': str(uuid.uuid4()), 'draft': 'x', 'revision': 2}]
+    store = (
+        phone_hints.STORE_DRAFTS.replace(':project', '%(project)s')
+        .replace(':device', '%(device)s')
+        .replace('CAST(:rows AS jsonb)', '%(rows)s::jsonb')
+    )
+    found = _plan(
+        conn, project, store, {'project': project, 'device': None, 'rows': json.dumps(rows)}
+    )
+    assert 'uq_entities_entity_id' in found, found
+    assert 'Conflict Arbiter Indexes: pk_memory_title_drafts' in found, found
+    state = phone_hints.SET_DRAFT_STATE.replace(':state', '%(state)s').replace(
+        ':memory', '%(memory)s'
+    )
+    found = _plan(conn, project, state, {'state': 'used', 'memory': memory})
+    assert 'pk_memory_title_drafts' in found, found

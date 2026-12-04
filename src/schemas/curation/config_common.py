@@ -315,6 +315,8 @@ ErrorCode = Literal[
     'credential_refused',
     'device_code_invalid',
     'hints_off',
+    'title_drafts_off',
+    'title_facts_changed',
     # accounts and sign-in (src/domain/account_words.py holds the sentences)
     'not_signed_in',
     'setup_required',

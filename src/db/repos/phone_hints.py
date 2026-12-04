@@ -1,4 +1,4 @@
-"""What a phone reads in a photo (chapter 17 INTERFACE sections 4 and 7).
+"""What a phone reads in a photo and the titles it drafts for a memory (chapter 17 INTERFACE sections 4 and 7).
 
 Statements and the index each uses (plans in ``tests/db/test_phone2_plans.py``, as the application role):
 
@@ -6,6 +6,12 @@ Statements and the index each uses (plans in ``tests/db/test_phone2_plans.py``, 
   sent them are read by :data:`DEVICE_NAMES` from the primary key of ``phone_devices``.
 * H2 :data:`UPSERT_HINTS`: a batch of hints in one statement (``jsonb_to_recordset``), the primary key as the
   conflict arbiter. A batch holds each ``(photo, kind)`` once: ``ON CONFLICT DO UPDATE`` cannot change a row twice.
+* H3 :data:`MEMORIES_WANTING_DRAFTS`: the ready memories that want a draft, keyset on ``memory_details``'
+  primary key, with the draft's primary key and the memory's ``entity_state`` primary key.
+* H4 :data:`DRAFT_OF_MEMORY`: the draft of a memory, ``pk_memory_title_drafts``.
+* :data:`STORE_DRAFTS`: a batch of drafts kept only for memories whose revision is still the one the phone read
+  (``uq_entities_entity_id``, the primary key of ``entity_state`` and of ``memory_details``).
+* :data:`SET_DRAFT_STATE`: ``used`` or ``dismissed`` for an offered draft, ``pk_memory_title_drafts``.
 
 PostgreSQL 18 ``INSERT ... ON CONFLICT``: https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT
 """
@@ -40,6 +46,38 @@ UPSERT_HINTS: Final = (
     'ON CONFLICT (photo_key, kind) DO UPDATE SET device_key = EXCLUDED.device_key, '
     'model = EXCLUDED.model, payload = EXCLUDED.payload, at = EXCLUDED.at'
 )
+MEMORIES_WANTING_DRAFTS: Final = (
+    'SELECT d.entity_key, e.entity_id, d.kind, d.period_start, d.period_end, es.revision '
+    'FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+    'JOIN entity_state es ON es.entity_key = d.entity_key '
+    'LEFT JOIN memory_title_drafts t ON t.memory_entity_key = d.entity_key '
+    "WHERE d.project_id = :project AND d.stage = 'ready' AND d.entity_key > :after "
+    "AND (t.memory_entity_key IS NULL OR (t.state = 'offered' AND t.facts_revision < es.revision)) "
+    'ORDER BY d.entity_key LIMIT :limit'
+)
+DRAFT_OF_MEMORY: Final = (
+    'SELECT memory_entity_key, draft, facts_revision, state, device_key, at FROM memory_title_drafts '
+    'WHERE memory_entity_key = :memory'
+)
+STORE_DRAFTS: Final = (
+    'WITH kept AS (INSERT INTO memory_title_drafts (memory_entity_key, project_id, device_key, draft, facts_revision, state, at) '
+    "SELECT e.entity_key, :project, :device, r.draft, r.revision, 'offered', now() "
+    'FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r(memory_id uuid, draft text, revision bigint) '
+    "JOIN entities e ON e.project_id = :project AND e.entity_id = r.memory_id AND e.kind = 'memory' "
+    "JOIN memory_details d ON d.entity_key = e.entity_key AND d.stage = 'ready' "
+    'JOIN entity_state es ON es.entity_key = e.entity_key AND es.revision = r.revision '
+    'ON CONFLICT (memory_entity_key) DO UPDATE SET device_key = EXCLUDED.device_key, '
+    'draft = EXCLUDED.draft, facts_revision = EXCLUDED.facts_revision, state = EXCLUDED.state, '
+    'at = EXCLUDED.at '
+    "WHERE memory_title_drafts.state = 'offered' "
+    'OR memory_title_drafts.facts_revision < EXCLUDED.facts_revision '
+    'RETURNING memory_entity_key) '
+    'SELECT e.entity_id FROM kept k JOIN entities e ON e.entity_key = k.memory_entity_key'
+)
+SET_DRAFT_STATE: Final = (
+    'UPDATE memory_title_drafts SET state = :state '
+    "WHERE memory_entity_key = :memory AND state = 'offered' RETURNING memory_entity_key"
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +87,26 @@ class Hint:
     device_key: int | None
     model: str
     payload: Any
+    at: dt.datetime
+
+
+@dataclass(frozen=True)
+class WantingMemory:
+    entity_key: int
+    entity_id: uuid.UUID
+    kind: str
+    period_start: dt.date
+    period_end: dt.date
+    revision: int
+
+
+@dataclass(frozen=True)
+class Draft:
+    memory_entity_key: int
+    draft: str
+    facts_revision: int
+    state: str
+    device_key: int | None
     at: dt.datetime
 
 
@@ -80,3 +138,50 @@ async def upsert_hints(
             text(UPSERT_HINTS),
             {'project': project, 'device': device_key, 'rows': json.dumps(list(rows))},
         )
+
+
+async def memories_wanting_drafts(
+    session: AsyncSession, project: uuid.UUID, after: int, limit: int
+) -> list[WantingMemory]:
+    """Up to ``limit`` ready memories after the key ``after`` that have no draft, or an offered draft of an
+    older revision (H3). A used or dismissed draft is not asked for again."""
+    rows = await session.execute(
+        text(MEMORIES_WANTING_DRAFTS), {'project': project, 'after': after, 'limit': limit}
+    )
+    return [
+        WantingMemory(r.entity_key, r.entity_id, r.kind, r.period_start, r.period_end, r.revision)
+        for r in rows
+    ]
+
+
+async def draft_of(session: AsyncSession, memory_key: int) -> Draft | None:
+    """The draft of a memory (H4)."""
+    row = (await session.execute(text(DRAFT_OF_MEMORY), {'memory': memory_key})).one_or_none()
+    if row is None:
+        return None
+    return Draft(
+        row.memory_entity_key, row.draft, row.facts_revision, row.state, row.device_key, row.at
+    )
+
+
+async def store_drafts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    device_key: int,
+    rows: Sequence[Mapping[str, Any]],
+) -> set[uuid.UUID]:
+    """Keep the drafts of ``rows`` (``memory_id``, ``draft``, ``revision``) whose memory is ready and still at
+    that revision; the ids of the memories whose draft was kept."""
+    if not rows:
+        return set()
+    found = await session.execute(
+        text(STORE_DRAFTS),
+        {'project': project, 'device': device_key, 'rows': json.dumps(list(rows))},
+    )
+    return set(found.scalars())
+
+
+async def set_draft_state(session: AsyncSession, memory_key: int, state: str) -> bool:
+    """Set an offered draft to ``used`` or ``dismissed``; whether a draft was offered."""
+    found = await session.execute(text(SET_DRAFT_STATE), {'memory': memory_key, 'state': state})
+    return found.first() is not None

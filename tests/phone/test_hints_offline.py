@@ -9,6 +9,7 @@ to the title edit. The statements are checked against a real database in ``test_
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -19,7 +20,8 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_hints as repo
 from src.schemas.curation.phone import HintBatch, HintItem
 from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload
-from src.services.phone import hints
+from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
+from src.services.phone import hints, titles
 
 
 PROJECT = uuid.uuid4()
@@ -64,13 +66,15 @@ def _labels(image: str) -> HintItem:
 @pytest.fixture
 def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {'upserts': []}
-    monkeypatch.setattr(hints, 'async_session_factory', _factory)
-    monkeypatch.setattr(hints, 'project_tx', _tx)
+    for module in (hints, titles):
+        monkeypatch.setattr(module, 'async_session_factory', _factory)
+        monkeypatch.setattr(module, 'project_tx', _tx)
 
     async def device_key(*_a: Any, **_k: Any) -> int:
         return 7
 
     monkeypatch.setattr(hints.acks, 'device_key', device_key)
+    monkeypatch.setattr(titles.acks, 'device_key', device_key)
 
     async def keys(_s: Any, _p: Any, ids: list[str]) -> dict[str, int]:
         return {i: n for n, i in enumerate(sorted(ids), start=1)}
@@ -92,6 +96,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(repo, 'upsert_hints', upsert)
     monkeypatch.setenv('OP_PHONE_HINTS', '1')
+    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
     return seen
 
 
@@ -150,9 +155,118 @@ def test_hints_off_refuses_and_stores_nothing(
     assert wired['upserts'] == []
 
 
+def test_title_drafts_are_off_unless_the_setting_is_on(
+    wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS')
+    memory = str(uuid.uuid4())
+    body = TitleDraftBatch(
+        device_id=DEVICE, items=[TitleDraftItem(memory_id=memory, facts_revision=1, draft='x')]
+    )
+    with pytest.raises(RequestRejectedError) as caught:
+        _run(titles.store(PROJECT, body, None))
+    assert caught.value.detail['error'] == 'title_drafts_off'
+    with pytest.raises(RequestRejectedError) as asked:
+        _run(titles.requests(PROJECT, DEVICE, None, None))
+    assert asked.value.detail['error'] == 'title_drafts_off'
+
+
+def test_a_draft_the_database_did_not_keep_is_refused_as_facts_changed(
+    wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept_id, stale_id = uuid.uuid4(), uuid.uuid4()
+
+    async def store(_s: Any, _p: Any, _d: int, rows: Any) -> set[uuid.UUID]:
+        wired['rows'] = rows
+        return {kept_id}
+
+    monkeypatch.setattr(repo, 'store_drafts', store)
+    body = TitleDraftBatch(
+        device_id=DEVICE,
+        items=[
+            TitleDraftItem(memory_id=str(kept_id), facts_revision=4, draft='Five days in Lisbon'),
+            TitleDraftItem(memory_id=str(stale_id), facts_revision=2, draft='Old'),
+        ],
+    )
+    answer = _run(titles.store(PROJECT, body, None))
+    assert answer.stored == 1
+    assert [(r.memory_id, r.code) for r in answer.refused] == [
+        (str(stale_id), 'title_facts_changed')
+    ]
+    assert {r['revision'] for r in wired['rows']} == {4, 2}
+
+
+def test_the_facts_are_words_with_no_key_and_no_place_or_person_yet() -> None:
+    memory = repo.WantingMemory(
+        5, uuid.uuid4(), 'trip', dt.date(2026, 6, 10), dt.date(2026, 6, 14), 3
+    )
+    facts = titles.facts_of(memory).model_dump()
+    assert facts['period'] == 'June 2026'
+    assert facts['days'] == 5
+    assert not [k for k in facts if k.endswith('_key')]
+    assert (
+        titles.period_words(dt.date(2025, 12, 30), dt.date(2026, 1, 2))
+        == 'December 2025 to January 2026'
+    )
+    assert titles.period_words(dt.date(2026, 6, 28), dt.date(2026, 8, 2)) == 'June to August 2026'
+
+
+def test_using_a_draft_sets_the_title_through_the_one_title_edit_at_the_revision_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    memory = str(uuid.uuid4())
+    row = SimpleNamespace(entity_key=9, revision=4)
+    draft = repo.Draft(
+        9, 'Five days in Lisbon', 4, 'offered', 7, dt.datetime(2026, 12, 4, tzinfo=dt.UTC)
+    )
+    sent: dict[str, Any] = {}
+
+    async def offered(_p: Any, _m: str) -> Any:
+        return row, draft
+
+    async def patch(project: Any, memory_id: str, body: Any) -> None:
+        sent.update(project=project, memory_id=memory_id, body=body)
+
+    async def mark(_p: Any, _m: str, key: int, state: str) -> str:
+        sent['marked'] = (key, state)
+        return 'memory'
+
+    monkeypatch.setattr(titles, '_offered', offered)
+    monkeypatch.setattr(titles.edits, 'patch_memory', patch)
+    monkeypatch.setattr(titles, '_mark', mark)
+    assert _run(titles.use(PROJECT, memory)) == 'memory'
+    assert sent['body'].title == 'Five days in Lisbon'
+    assert sent['body'].expected_revision == 4
+    assert sent['marked'] == (9, 'used')
+
+
+def test_using_a_draft_of_an_older_revision_is_refused_and_edits_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = SimpleNamespace(entity_key=9, revision=5)
+    draft = repo.Draft(9, 'Old', 4, 'offered', 7, dt.datetime(2026, 12, 4, tzinfo=dt.UTC))
+    called: list[str] = []
+
+    async def offered(_p: Any, _m: str) -> Any:
+        return row, draft
+
+    async def patch(*_a: Any) -> None:
+        called.append('patch')
+
+    monkeypatch.setattr(titles, '_offered', offered)
+    monkeypatch.setattr(titles.edits, 'patch_memory', patch)
+    with pytest.raises(RequestRejectedError) as caught:
+        _run(titles.use(PROJECT, str(uuid.uuid4())))
+    assert caught.value.detail['error'] == 'title_facts_changed'
+    assert called == []
+
+
 def test_the_statements_are_the_shapes_the_plan_tests_explain() -> None:
     assert 'ON CONFLICT (photo_key, kind) DO UPDATE' in repo.UPSERT_HINTS
     assert (
         'WHERE photo_key = ANY(CAST(:photos AS bigint[])) ORDER BY photo_key, kind'
         in repo.HINTS_OF_PHOTOS
     )
+    assert 'OFFSET' not in repo.MEMORIES_WANTING_DRAFTS
+    assert 'LIMIT :limit' in repo.MEMORIES_WANTING_DRAFTS
+    assert 'WHERE memory_entity_key = :memory' in repo.DRAFT_OF_MEMORY

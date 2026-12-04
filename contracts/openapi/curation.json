@@ -15368,6 +15368,8 @@
               "credential_refused",
               "device_code_invalid",
               "hints_off",
+              "title_drafts_off",
+              "title_facts_changed",
               "not_signed_in",
               "setup_required",
               "session_expired",
@@ -77221,6 +77223,150 @@
         "title": "TimelineTitleCard",
         "type": "object"
       },
+      "TitleDraftAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "refused": [
+              {
+                "code": "title_facts_changed",
+                "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+                "sentence": "This memory changed after the phone read it, so the draft was not kept. The phone will draft it again."
+              }
+            ],
+            "stored": 0
+          }
+        ],
+        "properties": {
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/TitleDraftRefusal"
+            },
+            "maxItems": 50,
+            "title": "Refused",
+            "type": "array"
+          },
+          "stored": {
+            "description": "Drafts kept as offered.",
+            "minimum": 0.0,
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "refused"
+        ],
+        "title": "TitleDraftAnswer",
+        "type": "object"
+      },
+      "TitleDraftBatch": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/title_drafts``.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "draft": "Five days in Lisbon",
+                "facts_revision": 4,
+                "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TitleDraftItem"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "TitleDraftBatch",
+        "type": "object"
+      },
+      "TitleDraftItem": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "draft": "Five days in Lisbon",
+            "facts_revision": 4,
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32"
+          }
+        ],
+        "properties": {
+          "draft": {
+            "description": "One line of at most 80 characters.",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]+$",
+            "title": "Draft",
+            "type": "string"
+          },
+          "facts_revision": {
+            "minimum": 0.0,
+            "title": "Facts Revision",
+            "type": "integer"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "facts_revision",
+          "draft"
+        ],
+        "title": "TitleDraftItem",
+        "type": "object"
+      },
+      "TitleDraftRefusal": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "code": "title_facts_changed",
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "sentence": "This memory changed after the phone read it, so the draft was not kept. The phone will draft it again."
+          }
+        ],
+        "properties": {
+          "code": {
+            "const": "title_facts_changed",
+            "title": "Code",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "Served words for the code.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "code",
+          "sentence"
+        ],
+        "title": "TitleDraftRefusal",
+        "type": "object"
+      },
       "TitleDraftView": {
         "additionalProperties": false,
         "description": "A title a phone drafted: a suggestion that becomes the title only when the person uses it.",
@@ -77264,6 +77410,221 @@
           "state"
         ],
         "title": "TitleDraftView",
+        "type": "object"
+      },
+      "TitleFacts": {
+        "additionalProperties": false,
+        "description": "What the memory's template title is filled from, as served words.",
+        "examples": [
+          {
+            "days": 5,
+            "events": [
+              "city break"
+            ],
+            "kind": "trip",
+            "people": [
+              "Ana"
+            ],
+            "period": "June 2026",
+            "places": [
+              "Lisbon",
+              "Sintra"
+            ],
+            "season": "summer"
+          }
+        ],
+        "properties": {
+          "days": {
+            "description": "Days the memory spans.",
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "events": {
+            "description": "Words of the event meanings the memory matches.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period",
+              "rediscover",
+              "tradition"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "people": {
+            "description": "Only people the person named.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "People",
+            "type": "array"
+          },
+          "period": {
+            "description": "The period in served words, e.g. \"June 2026\".",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Period",
+            "type": "string"
+          },
+          "places": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Places",
+            "type": "array"
+          },
+          "season": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served word of the season; null when none.",
+            "title": "Season"
+          }
+        },
+        "required": [
+          "kind",
+          "period",
+          "days",
+          "places",
+          "people",
+          "season",
+          "events"
+        ],
+        "title": "TitleFacts",
+        "type": "object"
+      },
+      "TitleRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "facts": {
+              "days": 5,
+              "events": [
+                "city break"
+              ],
+              "kind": "trip",
+              "people": [
+                "Ana"
+              ],
+              "period": "June 2026",
+              "places": [
+                "Lisbon",
+                "Sintra"
+              ],
+              "season": "summer"
+            },
+            "facts_revision": 4,
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32"
+          }
+        ],
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/TitleFacts"
+          },
+          "facts_revision": {
+            "description": "Send back with the draft: a draft of an older revision is refused.",
+            "minimum": 0.0,
+            "title": "Facts Revision",
+            "type": "integer"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "facts_revision",
+          "facts"
+        ],
+        "title": "TitleRequest",
+        "type": "object"
+      },
+      "TitleRequests": {
+        "additionalProperties": false,
+        "description": "``GET {L}/phone/title_requests?device_id=&cursor=``: the memories that want a draft from this phone.",
+        "examples": [
+          {
+            "items": [
+              {
+                "facts": {
+                  "days": 5,
+                  "events": [
+                    "city break"
+                  ],
+                  "kind": "trip",
+                  "people": [
+                    "Ana"
+                  ],
+                  "period": "June 2026",
+                  "places": [
+                    "Lisbon",
+                    "Sintra"
+                  ],
+                  "season": "summer"
+                },
+                "facts_revision": 4,
+                "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TitleRequest"
+            },
+            "maxItems": 50,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "TitleRequests",
         "type": "object"
       },
       "Today": {
@@ -117172,6 +117533,112 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/memories/{memory_id}/title_draft/dismiss": {
+      "post": {
+        "description": "Turn the offered title draft down; the title stays. 404 for an unknown memory or no offered draft.",
+        "operationId": "dismiss_title_draft_curation_projects__project__library_memories__memory_id__title_draft_dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Title Draft",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/memories/{memory_id}/title_draft/use": {
+      "post": {
+        "description": "Make the title a phone drafted the memory's title, as the person's own edit (`memory_edit`, which undo\ntakes back). 404 for an unknown memory or no offered draft; 409 `title_facts_changed` when the memory\nchanged since the phone read it, `revision_conflict` when it changed meanwhile.",
+        "operationId": "use_title_draft_curation_projects__project__library_memories__memory_id__title_draft_use_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "memory_id",
+            "required": true,
+            "schema": {
+              "title": "Memory Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Use Title Draft",
+        "tags": [
+          "Curation",
+          "Library memories"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/memories_ranking": {
       "get": {
         "description": "Where the learned ranking stands: its state, the numbers of the last fit, the weights in force and one\nsentence for each kind of memory the person has decided five of. The ranking only changes which memories\nare shown first; it is off until the person turns it on.",
@@ -120765,6 +121232,132 @@
           }
         },
         "summary": "Phone Sync Stream",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/title_drafts": {
+      "post": {
+        "description": "Up to 50 one-line title drafts, each kept as `offered` while its memory is still at the revision the\nphone read; the others come back in `refused` as `title_facts_changed`. A draft becomes a title only\nwhen the person uses it. 409 `title_drafts_off`; 404 `device_not_found`.",
+        "operationId": "post_phone_title_drafts_curation_projects__project__library_phone_title_drafts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TitleDraftBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleDraftAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Phone Title Drafts",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/title_requests": {
+      "get": {
+        "description": "The memories that want a title draft from this phone (at most 50), each with its facts as words and\nthe revision to send back with the draft. 409 `title_drafts_off`; 404 `device_not_found`.",
+        "operationId": "get_phone_title_requests_curation_projects__project__library_phone_title_requests_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The previous page's `next_cursor`; omit it for the first page. A cursor belongs to the sort that served it and is refused (400 `cursor_invalid`) under another.",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleRequests"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Phone Title Requests",
         "tags": [
           "Curation",
           "Phone"

@@ -68,9 +68,19 @@ from src.schemas.curation.phone import (
     VerifyAnswer,
     VerifyRequest,
 )
+from src.schemas.curation.phone_titles import TitleDraftAnswer, TitleDraftBatch, TitleRequests
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import acks, backup, config as phone_config, devices, feed, hints, media
+from src.services.phone import (
+    acks,
+    backup,
+    config as phone_config,
+    devices,
+    feed,
+    hints,
+    media,
+    titles,
+)
 
 
 TAG = 'Phone'
@@ -277,6 +287,36 @@ async def post_phone_hints(body: HintBatch, caller: CallerDep) -> HintBatchAnswe
     second opinion beside the server's own values. Photos outside the phone's view are dropped and counted.
     409 `hints_off` while the server does not keep them; 404 `device_not_found`."""
     return await hints.store(current_project_id(), body, caller.api_key_id)
+
+
+@router.get(
+    '/library/phone/title_requests',
+    response_model=TitleRequests,
+    dependencies=LIBRARY,
+    tags=[TAG],
+)
+async def get_phone_title_requests(
+    device_id: DeviceId, caller: CallerDep, cursor: CursorQ = None
+) -> TitleRequests:
+    """The memories that want a title draft from this phone (at most 50), each with its facts as words and
+    the revision to send back with the draft. 409 `title_drafts_off`; 404 `device_not_found`."""
+    try:
+        return await titles.requests(current_project_id(), device_id, cursor, caller.api_key_id)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+
+
+@router.post(
+    '/library/phone/title_drafts',
+    response_model=TitleDraftAnswer,
+    dependencies=LIBRARY,
+    tags=[TAG],
+)
+async def post_phone_title_drafts(body: TitleDraftBatch, caller: CallerDep) -> TitleDraftAnswer:
+    """Up to 50 one-line title drafts, each kept as `offered` while its memory is still at the revision the
+    phone read; the others come back in `refused` as `title_facts_changed`. A draft becomes a title only
+    when the person uses it. 409 `title_drafts_off`; 404 `device_not_found`."""
+    return await titles.store(current_project_id(), body, caller.api_key_id)
 
 
 class _FirstRange(Response):

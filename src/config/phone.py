@@ -45,6 +45,7 @@ UPLOAD_MAX_BYTES_VAR: Final = 'OP_PHONE_UPLOAD_MAX_BYTES'
 UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
 UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 HINTS_VAR: Final = 'OP_PHONE_HINTS'
+TITLE_DRAFTS_VAR: Final = 'OP_PHONE_TITLE_DRAFTS'
 DEFAULT_UPLOAD_EXPIRE_HOURS: Final = 72
 MAX_UPLOAD_EXPIRE_HOURS: Final = 24 * 365
 DEFAULT_UPLOAD_ROOT: Final = '/data/store/phone-uploads'
@@ -65,6 +66,11 @@ def tombstone_days() -> int:
 def hints_enabled() -> bool:
     """Whether the server keeps what a phone read in a photo (default on)."""
     return env_bool(HINTS_VAR, True)
+
+
+def title_drafts_enabled() -> bool:
+    """Whether the server takes title drafts from phones (default off)."""
+    return env_bool(TITLE_DRAFTS_VAR, False)
 
 
 def upload_max_bytes() -> int:
