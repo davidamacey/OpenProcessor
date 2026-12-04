@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
+from src.domain.framing import touches_edge
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -146,18 +148,26 @@ def _sim_to(chosen: Shot, pool: Sequence[Shot], matrix: np.ndarray | None) -> np
 
 
 def mmr_pick(
-    pool: Sequence[Shot], k: int, diversity: float, sharpness_weight: float = 0.0
+    pool: Sequence[Shot],
+    k: int,
+    diversity: float,
+    sharpness_weight: float = 0.0,
+    edge_cut_weight: float = 0.0,
 ) -> list[Shot]:
     """Greedy maximal marginal relevance (Carbonell and Goldstein, 1998): repeatedly the shot with the
-    highest ``(q + sharpness_weight * sharpness) * weight - diversity * max similarity to the chosen``;
-    favourites first of equal value. A weight above zero lets the sharper of two near-equal photos win."""
+    highest ``(q + sharpness_weight * sharpness) * weight - edge_cut_weight * (a face of it runs to the
+    photo's edge) - diversity * max similarity to the chosen``; favourites first of equal value. A weight
+    above zero lets the sharper of two near-equal photos win, and the one whose face its own frame does not
+    cut."""
     if k <= 0 or not pool:
         return []
     have = all(s.vector is not None for s in pool)
     matrix = np.stack([s.vector for s in pool if s.vector is not None]) if have else None
     value = np.array(
         [
-            (s.quality + sharpness_weight * s.sharpness) * s.weight + (0.01 if s.favourite else 0.0)
+            (s.quality + sharpness_weight * s.sharpness) * s.weight
+            - (edge_cut_weight if any(touches_edge(f) for f in s.faces) else 0.0)
+            + (0.01 if s.favourite else 0.0)
             for s in pool
         ]
     )
@@ -228,15 +238,18 @@ def select(
     max_chapters: int,
     important: frozenset[int] = frozenset(),
     sharpness_weight: float = 0.0,
+    edge_cut_weight: float = 0.0,
 ) -> Selection:
     """Choose up to ``total`` shots of ``pool``: chapters, a quota each, MMR inside a chapter (leaning to
-    sharp photos by ``sharpness_weight``), every important person with a shot in the pool at least once,
+    sharp photos by ``sharpness_weight`` and away from a face the photo's own frame cuts by
+    ``edge_cut_weight``), every important person with a shot in the pool at least once,
     then the cover; each pick carries its reasons."""
     chapters = chapters_of(pool, max_chapters)
     sizes = [len(c) for c in chapters]
     per = quotas(sizes, total)
     chosen = [
-        mmr_pick(c, q, diversity, sharpness_weight) for c, q in zip(chapters, per, strict=True)
+        mmr_pick(c, q, diversity, sharpness_weight, edge_cut_weight)
+        for c, q in zip(chapters, per, strict=True)
     ]
     flat = _cover_people([s for c in chosen for s in c], pool, important, total)
     where = {s.photo_key: i for i, c in enumerate(chapters) for s in c}

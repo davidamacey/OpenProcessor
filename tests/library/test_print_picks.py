@@ -284,6 +284,18 @@ def test_the_choice_for_a_print_leans_to_the_sharper_of_near_equal_photos() -> N
     assert [p.shot.photo_key for p in chosen.picks] == [2]
 
 
+def test_the_choice_for_a_print_prefers_a_photo_whose_face_the_frame_does_not_cut() -> None:
+    cut = Shot(1, START, 0.62, faces=((0.0, 0.2, 0.1, 0.4),))
+    clean = Shot(2, START + dt.timedelta(hours=5), 0.58, faces=((0.4, 0.2, 0.5, 0.4),))
+    chosen = picks._choose(Pool((cut, clean), {}), 1, MemoriesProfileBody())
+    assert [p.shot.photo_key for p in chosen.picks] == [2]
+    both = picks._choose(Pool((cut, clean), {}), 2, MemoriesProfileBody())
+    assert sorted(p.shot.photo_key for p in both.picks) == [
+        1,
+        2,
+    ]  # it is only left out when the pool allows
+
+
 def test_a_photo_carrying_a_stock_agency_mark_is_not_in_a_book_of_a_memory(
     world: World, served: dict[str, Any]
 ) -> None:
