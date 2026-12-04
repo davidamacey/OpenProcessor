@@ -33,7 +33,7 @@
 {"id": "H033", "text": "Grandpa or Yair Lapid on holiday", "chips": [{"kind": "person_any", "value": ["P158", "P116"]}, {"kind": "keyword", "value": "holiday"}], "words": []}
 {"id": "H034", "text": "Canon or Nikon at Okinawa", "chips": [{"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "place", "value": "admin1:JP.47"}], "words": []}
 {"id": "H035", "text": "spring 2020 without car", "chips": [{"kind": "date", "value": "2020-03-01..2020-05-31"}, {"kind": "rule", "value": {"match": "none", "parts": [["class", "car"]]}}], "words": []}
-{"id": "H036", "text": "Hokkaido Grandpa golden light", "chips": [{"kind": "place", "value": "admin1:JP.01"}, {"kind": "person", "value": "P158"}], "words": ["golden", "light"]}
+{"id": "H036", "text": "Hokkaido Grandpa golden light", "chips": [{"kind": "place", "value": "admin1:JP.12"}, {"kind": "person", "value": "P158"}], "words": ["golden", "light"]}
 {"id": "H037", "text": "iPhone 14 Tokyo photos from September 2023", "chips": [{"kind": "camera_model", "value": "iphone 14"}, {"kind": "place", "value": "admin1:JP.40"}, {"kind": "date", "value": "2023-09-01..2023-09-30"}], "words": []}
 {"id": "H038", "text": "carrot in Tokyo Fuji dreamy shot", "chips": [{"kind": "class", "value": "carrot"}, {"kind": "place", "value": "admin1:JP.40"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["dreamy"]}
 {"id": "H039", "text": "2 days ago United States the Canon", "chips": [{"kind": "date", "value": "2026-07-13..2026-07-13"}, {"kind": "place", "value": "country:US"}, {"kind": "camera_make", "value": "canon"}], "words": []}

@@ -37,7 +37,7 @@
 {"id": "S037", "text": "Xiaomi dinner photos, warm golden light", "chips": [{"kind": "camera_make", "value": "xiaomi"}, {"kind": "meaning", "value": "dinner"}], "words": ["dinner", "warm", "golden", "light"]}
 {"id": "S038", "text": "donut shot on my Fuji early morning", "chips": [{"kind": "class", "value": "donut"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["early", "morning"]}
 {"id": "S039", "text": "winter 2022 pictures", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}], "words": []}
-{"id": "S040", "text": "Sam in Hokkaido, Japan trip last summer", "chips": [{"kind": "person", "value": "P154"}, {"kind": "place", "value": "admin1:JP.01"}, {"kind": "album", "value": "A04"}, {"kind": "date", "value": "2025-06-01..2025-08-31"}], "words": []}
+{"id": "S040", "text": "Sam in Hokkaido, Japan trip last summer", "chips": [{"kind": "person", "value": "P154"}, {"kind": "place", "value": "admin1:JP.12"}, {"kind": "album", "value": "A04"}, {"kind": "date", "value": "2025-06-01..2025-08-31"}], "words": []}
 {"id": "S041", "text": "Frei Otto with a tv in the shot", "chips": [{"kind": "person", "value": "P029"}, {"kind": "class", "value": "tv"}], "words": []}
 {"id": "S042", "text": "things I shot in August", "chips": [{"kind": "date", "value": "2025-08-01..2025-08-31"}], "words": ["things"]}
 {"id": "S043", "text": "dinner in Thailand on the Nikon in 2008", "chips": [{"kind": "meaning", "value": "dinner"}, {"kind": "place", "value": "country:TH"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "date", "value": "2008-01-01..2008-12-31"}], "words": ["dinner"]}
@@ -85,7 +85,7 @@
 {"id": "S085", "text": "Baudouin I of Belgium", "chips": [{"kind": "person", "value": "P002"}], "words": []}
 {"id": "S086", "text": "Sam in March", "chips": [{"kind": "person", "value": "P154"}, {"kind": "date", "value": "2026-03-01..2026-03-31"}], "words": []}
 {"id": "S087", "text": "September 2023 water, quiet river", "chips": [{"kind": "date", "value": "2023-09-01..2023-09-30"}, {"kind": "meaning", "value": "water"}], "words": ["water", "quiet", "river"]}
-{"id": "S088", "text": "Hokkaido iPhone 14", "chips": [{"kind": "place", "value": "admin1:JP.01"}, {"kind": "camera_model", "value": "iphone 14"}], "words": []}
+{"id": "S088", "text": "Hokkaido iPhone 14", "chips": [{"kind": "place", "value": "admin1:JP.12"}, {"kind": "camera_model", "value": "iphone 14"}], "words": []}
 {"id": "S089", "text": "a Galaxy Sydney Alps hike", "chips": [{"kind": "camera_model", "value": "galaxy"}, {"kind": "place", "value": "locality:2147714"}, {"kind": "album", "value": "A01"}], "words": []}
 {"id": "S090", "text": "party Tuscany David de Gea my Fuji", "chips": [{"kind": "meaning", "value": "party"}, {"kind": "place", "value": "admin1:IT.16"}, {"kind": "person", "value": "P040"}, {"kind": "camera_make", "value": "fujifilm"}], "words": ["party"]}
 {"id": "S091", "text": "winter 2022 Lyon, blue sky", "chips": [{"kind": "date", "value": "2022-12-01..2023-02-28"}, {"kind": "place", "value": "locality:2996944"}], "words": ["blue", "sky"]}

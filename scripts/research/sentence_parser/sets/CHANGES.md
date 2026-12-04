@@ -25,6 +25,16 @@ A change never uses the tune sets: they were seen while tuning, so they would le
   "Prague", "Tokyo" and "New York" as the regions below, with no town alternative. "New York" is read as the state, a
   superset of the city. `rekey_places.py --region-fallback` records the rule (without the flag an unresolved name
   still stops it); `SITE_OF_PLACE` gained the three keys, planting each region's photos at the same city as before.
+- **Two region codes.** `admin1:JP.01` (Hokkaido) became `admin1:JP.12` and `admin1:AT.05` (Tyrol) became
+  `admin1:AT.07`, in the vocabulary and the set chips (and in `SITE_OF_PLACE`, which plants the photos by key). The
+  snapshot's codes were not GeoNames codes: JP.01 is the ISO 3166-2 number of Hokkaido, and AT.05 is Salzburg in
+  GeoNames. The product's gazetteer is GeoNames (`admin1CodesASCII.txt`, `fetch_geonames.py`), where Hokkaido is
+  JP.12 and Tirol is AT.07; the understand route serves those keys for the typed names. `rekey_places.py` now checks
+  every admin1 and country of the vocabulary the same way: the key served for the exact name must be of the same
+  level and country, and replaces the vocabulary's.
+- **Provence stays.** `admin1:FR.93` is right (GeoNames' code of Provence-Alpes-Côte d'Azur), but the product does not
+  read "Provence" as a place (an alias gap), so the resolver reports it unresolved and the guard test names it as the
+  one exception.
 - **Not changed.** The product also reads Berlin, Kyoto, Lisbon, Oslo, Salzburg, Vienna and Zurich as the region first,
   with the town as the alternative. Their expected chips stay the town key; those sentences are right only after one
   pick. That ranking is a product question, not a set change.
@@ -52,6 +62,8 @@ A change never uses the tune sets: they were seen while tuning, so they would le
 | locality:3055755 | locality:5391959 | San Francisco |
 | locality:3059182 | locality:3413829 | Reykjavik |
 | locality:3065162 | locality:2964574 | Dublin |
+| admin1:JP.01 | admin1:JP.12 | Hokkaido |
+| admin1:AT.05 | admin1:AT.07 | Tyrol |
 | locality:2989249 | admin1:CZ.52 | Prague (Hlavní město Praha) |
 | locality:3006717 | admin1:US.NY | New York (state) |
 | locality:3011468 | admin1:JP.40 | Tokyo (Tokyo-to) |

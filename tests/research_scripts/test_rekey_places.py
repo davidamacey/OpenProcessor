@@ -120,3 +120,55 @@ def test_rewrite_gives_a_region_key_its_kind(tmp_path: Path):
         'm': 'locality:2',
     }
     assert json.loads((tmp_path / 'sentences_tune.jsonl').read_text())['kind'] == 'locality'
+
+
+def test_a_region_takes_the_key_the_product_serves_for_its_name_in_the_same_country():
+    stack = FakeStack(
+        {},
+        {
+            'Hokkaido': [chip('place:admin1:JP.12')],
+            'Bern': [chip('place:admin1:CH.BE', 'place:locality:2661552')],
+            'Japan': [chip('place:country:JP')],
+        },
+    )
+    places = [
+        {'key': 'admin1:JP.01', 'kind': 'admin1', 'name': 'Hokkaido'},
+        {'key': 'admin1:CH.BE', 'kind': 'admin1', 'name': 'Bern'},
+        {'key': 'country:JP', 'kind': 'country', 'name': 'Japan'},
+    ]
+    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    assert problems == []
+    assert keys == {
+        'admin1:JP.01': 'admin1:JP.12',
+        'admin1:CH.BE': 'admin1:CH.BE',
+        'country:JP': 'country:JP',
+    }
+
+
+def test_a_region_the_product_does_not_read_or_reads_in_another_country_does_not_resolve():
+    stack = FakeStack({}, {'Tyrol': [chip('place:admin1:IT.17')]})
+    places = [
+        {'key': 'admin1:AT.05', 'kind': 'admin1', 'name': 'Tyrol'},
+        {'key': 'admin1:FR.93', 'kind': 'admin1', 'name': 'Provence'},
+    ]
+    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    assert keys == {}
+    assert len(problems) == 2
+
+
+def test_rewrite_changes_a_region_key_beside_a_town_key(tmp_path: Path):
+    for name in rk.SET_FILES:
+        (tmp_path / name).write_text(
+            '["admin1:JP.01", "admin1:JP.012", "locality:7", "country:JP"]\n'
+        )
+    rk.rewrite(
+        tmp_path,
+        {'admin1:JP.01': 'admin1:JP.12'},
+        {'admin1:JP.01', 'admin1:JP.012', 'locality:7', 'country:JP'},
+    )
+    assert json.loads((tmp_path / 'sentences_tune.jsonl').read_text()) == [
+        'admin1:JP.12',
+        'admin1:JP.012',
+        'locality:7',
+        'country:JP',
+    ]

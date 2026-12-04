@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-off: move the sets' locality keys to the keys the product serves now.
+"""One-off: move the sets' place keys to the keys the product serves now.
 
 The sets (``sets/``) name a town by its place key, ``locality:<GeoNames id>``
 (``src/domain/place_keys.py``). The snapshot behind ``vocabulary.json`` took its town keys from an older place
@@ -12,6 +12,11 @@ running stack, with read-only GETs, for the current key of every town in the voc
   (the chip, or an alternative of it) it must give that same key. It reads some names as the region of the same
   name first ("Berlin" is the state, the town is its alternative).
 
+A region or country of the vocabulary (``admin1:XX.code``, ``country:XX``) is checked the same way: the key
+``understand`` serves for its exact name must be of the same level and country, and replaces the vocabulary's
+(``Hokkaido`` was ``admin1:JP.01``, the ISO number; GeoNames' code, the product's, is ``admin1:JP.12``). A name
+the product does not read as a place (``Provence``) does not resolve.
+
 A name that is ambiguous, missing or answered differently by the two routes stops the script (exit 2) before it
 writes; ``--skip-unresolved`` goes on without those names and leaves their keys as they are. With
 ``--region-fallback`` a name that the library holds as no town takes instead the one region or country key the
@@ -21,7 +26,7 @@ neighbourhood towns); the vocabulary entry's key and kind change to that level.
     OP_API_KEY=... rekey_places.py --project c10-und-w13               # print the old -> new table
     OP_API_KEY=... rekey_places.py --project c10-und-w13 --apply       # rewrite the keys in the set files
 
-``--apply`` rewrites ``locality:<id>`` in the vocabulary and the four sentence and question set files; only the
+``--apply`` rewrites the place keys in the vocabulary and the four sentence and question set files; only the
 key changes (and, for a region fallback, the vocabulary entry's kind). A locality key in those files that the vocabulary does not list stops it (exit 2). The key is read from
 ``OP_API_KEY`` and never printed. Exit codes: 0 done, 2 a name did not resolve, 3 the stack answered badly.
 """
@@ -34,7 +39,6 @@ import os
 import re
 import sys
 import unicodedata
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -53,7 +57,9 @@ SET_FILES = (
     'questions_expected_heldout.jsonl',
     'questions_expected_tune.jsonl',
 )
-_LOCALITY = re.compile(r'locality:\d+')
+_PLACE_KEY = re.compile(
+    r'(?:locality:\d+|admin1:[A-Z]{2}\.[A-Za-z0-9_-]+|country:[A-Z]{2})(?![\w.-])'
+)
 _CHIP_PREFIX = 'place:'
 _REGION_LEVELS = ('admin1', 'country')
 _TIMEOUT_SECONDS = 60
@@ -87,7 +93,7 @@ class Stack:
             with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as reply:  # nosec B310  scheme checked in __init__
                 answer: dict[str, Any] = json.load(reply)
                 return answer
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        except (OSError, json.JSONDecodeError) as exc:
             msg = f'GET {path} failed: {type(exc).__name__}'
             raise StackError(msg) from exc
 
@@ -120,11 +126,13 @@ def understood_keys(stack: Stack, name: str) -> set[str]:
     return found
 
 
-def region_key(stack: Stack, name: str) -> str | None:
+def served_region_key(stack: Stack, name: str, *, with_alternatives: bool = False) -> str | None:
     """The one region or country key the understand route serves for the name typed alone, ``None`` when it
-    serves anything else (a town, a person, nothing) or lists another reading."""
+    serves anything else (a town, a person, nothing) or, unless ``with_alternatives``, lists another reading."""
     chips = stack.get('/library/search/understand', q=name)['chips']
-    if len(chips) != 1 or chips[0]['kind'] != 'place' or chips[0]['alternatives']:
+    if len(chips) != 1 or chips[0]['kind'] != 'place':
+        return None
+    if chips[0]['alternatives'] and not with_alternatives:
         return None
     key = chips[0]['chip_id'].removeprefix(_CHIP_PREFIX)
     return key if key.partition(':')[0] in _REGION_LEVELS else None
@@ -153,7 +161,7 @@ def resolve(
     for name in names:
         listed = held.get(fold(name), [])
         asked = understood_keys(stack, name)
-        regional = region_key(stack, name) if region_fallback and not listed else None
+        regional = served_region_key(stack, name) if region_fallback and not listed else None
         if regional:
             keys[name] = regional
         elif len(listed) != 1:
@@ -169,10 +177,40 @@ def resolve(
     return keys, problems
 
 
-def old_keys(sets: Path) -> dict[str, str]:
-    """name -> the key the vocabulary holds now, for every town."""
+def vocabulary_places(sets: Path) -> list[dict[str, Any]]:
+    """The places of the vocabulary: ``key``, ``kind`` (locality, admin1 or country), ``name``."""
     vocabulary = json.loads((sets / 'vocabulary.json').read_text(encoding='utf-8'))
-    return {p['name']: p['key'] for p in vocabulary['places'] if p['kind'] == 'locality'}
+    places: list[dict[str, Any]] = vocabulary['places']
+    return places
+
+
+def resolve_regions(
+    stack: Stack, regions: Iterable[dict[str, Any]]
+) -> tuple[dict[str, str], list[str]]:
+    """(old key -> served key, one line per place that has none) for the vocabulary's regions and countries.
+
+    The key the understand route serves for the exact name is the product's: it must be of the same level and
+    the same country as the vocabulary's (a stale code of the same region is the case this repairs; another
+    country's region is a different reading and stops the script)."""
+    keys: dict[str, str] = {}
+    problems: list[str] = []
+    for place in regions:
+        served = served_region_key(stack, place['name'], with_alternatives=True)
+        old = place['key']
+        if served is None:
+            problems.append(
+                f'{place["name"]!r} ({old}): understand serves no {place["kind"]} for the name'
+            )
+        elif (
+            served.partition(':')[0] != place['kind']
+            or served.partition('.')[0] != old.partition('.')[0]
+        ):
+            problems.append(
+                f"{place['name']!r}: understand serves {served}, not a key of {old}'s level and country"
+            )
+        else:
+            keys[old] = served
+    return keys, problems
 
 
 def _as_regions(vocabulary: str, new_keys: Iterable[str]) -> str:
@@ -197,11 +235,11 @@ def rewrite(sets: Path, mapping: dict[str, str], known: set[str]) -> dict[str, i
     for name in SET_FILES:
         path = sets / name
         text = path.read_text(encoding='utf-8')
-        unknown = sorted(set(_LOCALITY.findall(text)) - known)
+        unknown = sorted(set(_PLACE_KEY.findall(text)) - known)
         if unknown:
-            msg = f'{name}: locality keys the vocabulary does not list: {unknown}'
+            msg = f'{name}: place keys the vocabulary does not list: {unknown}'
             raise UnknownKeyError(msg)
-        changed, count = _LOCALITY.subn(lambda m: mapping.get(m.group(0), m.group(0)), text)
+        changed, count = _PLACE_KEY.subn(lambda m: mapping.get(m.group(0), m.group(0)), text)
         if name == 'vocabulary.json':
             changed = _as_regions(changed, mapping.values())
         if changed != text:
@@ -240,27 +278,29 @@ def main(argv: list[str] | None = None) -> int:
     if not key:
         print('OP_API_KEY is not set', file=sys.stderr)
         return 3
-    before = old_keys(args.sets)
+    places = vocabulary_places(args.sets)
+    towns = {p['name']: p['key'] for p in places if p['kind'] == 'locality'}
+    regions = [p for p in places if p['kind'] != 'locality']
     try:
-        current, problems = resolve(
-            Stack(args.base, args.project, key),
-            sorted(before),
-            region_fallback=args.region_fallback,
-        )
+        stack = Stack(args.base, args.project, key)
+        current, problems = resolve(stack, sorted(towns), region_fallback=args.region_fallback)
+        moved = {towns[name]: new for name, new in current.items()}
+        region_keys, region_problems = resolve_regions(stack, regions)
     except StackError as exc:
         print(str(exc), file=sys.stderr)
         return 3
+    moved.update(region_keys)
+    problems += region_problems
     print('old key\tnew key\tname')
-    for name in sorted(before, key=lambda n: before[n]):
-        print(f'{before[name]}\t{current.get(name, "UNRESOLVED")}\t{name}')
+    for place in sorted(places, key=lambda p: p['key']):
+        print(f'{place["key"]}\t{moved.get(place["key"], "UNRESOLVED")}\t{place["name"]}')
     if problems:
         print('not resolved:\n' + '\n'.join(problems), file=sys.stderr)
         if not args.skip_unresolved:
             return 2
     if args.apply:
-        mapping = {before[n]: current[n] for n in current}
         try:
-            counts = rewrite(args.sets, mapping, set(before.values()))
+            counts = rewrite(args.sets, moved, {p['key'] for p in places})
         except UnknownKeyError as exc:
             print(str(exc), file=sys.stderr)
             return 2

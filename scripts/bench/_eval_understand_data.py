@@ -67,8 +67,8 @@ SITE_OF_PLACE: dict[str, str] = {
     'country:CA': 'Ottawa', 'country:BR': 'Brasilia', 'country:TH': 'Bangkok', 'country:IE': 'Dublin',
     'admin1:IT.16': 'Florence', 'admin1:IT.07': 'Rome', 'admin1:DE.02': 'Munich',
     'admin1:ES.56': 'Barcelona', 'admin1:GB.ENG': 'London', 'admin1:FR.11': 'Paris',
-    'admin1:NL.07': 'Amsterdam', 'admin1:US.CA': 'San Francisco', 'admin1:JP.01': 'Sapporo',
-    'admin1:JP.47': 'Naha', 'admin1:PT.09': 'Faro', 'admin1:CH.BE': 'Bern', 'admin1:AT.05': 'Innsbruck',
+    'admin1:NL.07': 'Amsterdam', 'admin1:US.CA': 'San Francisco', 'admin1:JP.12': 'Sapporo',
+    'admin1:JP.47': 'Naha', 'admin1:PT.09': 'Faro', 'admin1:CH.BE': 'Bern', 'admin1:AT.07': 'Innsbruck',
     'admin1:FR.93': 'Marseille', 'admin1:CZ.52': 'Prague', 'admin1:JP.40': 'Tokyo', 'admin1:US.NY': 'New York',
 }  # fmt: skip
 

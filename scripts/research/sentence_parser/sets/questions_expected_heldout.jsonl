@@ -19,10 +19,10 @@
 {"id": "QH019", "chips": []}
 {"id": "QH020", "chips": [{"kind": "place", "value": "country:ES"}]}
 {"id": "QH021", "chips": [{"kind": "place", "value": "locality:2147714"}, {"kind": "text", "value": "welcome"}]}
-{"id": "QH022", "chips": [{"kind": "place", "value": "admin1:AT.05"}]}
+{"id": "QH022", "chips": [{"kind": "place", "value": "admin1:AT.07"}]}
 {"id": "QH023", "chips": [{"kind": "favourite", "value": true}, {"kind": "date", "value": "2025-08-01..2025-08-31"}]}
 {"id": "QH024", "chips": [{"kind": "date", "value": "2023-09-01..2023-09-30"}, {"kind": "keyword", "value": "street"}, {"kind": "text", "value": "exit"}]}
-{"id": "QH025", "chips": [{"kind": "place", "value": "admin1:AT.05"}, {"kind": "meaning", "value": "hiking"}]}
+{"id": "QH025", "chips": [{"kind": "place", "value": "admin1:AT.07"}, {"kind": "meaning", "value": "hiking"}]}
 {"id": "QH026", "chips": [{"kind": "text", "value": "stop"}, {"kind": "rule", "value": {"match": "any", "parts": [["person", "P156"], ["place", "country:BR"]]}}, {"kind": "place", "value": "country:CA"}]}
 {"id": "QH027", "chips": [{"kind": "text", "value": "open"}, {"kind": "place", "value": "admin1:US.NY"}, {"kind": "rule", "value": {"match": "none", "parts": [["class", "dog"]]}}]}
 {"id": "QH028", "chips": [{"kind": "rule", "value": {"match": "any", "parts": [["keyword", "cat"], ["class", "snowboard"]]}}]}
@@ -92,7 +92,7 @@
 {"id": "QH092", "chips": [{"kind": "favourite", "value": true}, {"kind": "date", "value": "2026-03-01..2026-03-31"}, {"kind": "place", "value": "locality:3128760"}, {"kind": "camera_make", "value": "canon"}]}
 {"id": "QH093", "chips": [{"kind": "place", "value": "admin1:FR.93"}, {"kind": "person", "value": "P142"}]}
 {"id": "QH094", "chips": [{"kind": "camera_make", "value": "apple"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}, {"kind": "person", "value": "P155"}]}
-{"id": "QH095", "chips": [{"kind": "place", "value": "admin1:JP.01"}, {"kind": "text", "value": "ramen"}]}
+{"id": "QH095", "chips": [{"kind": "place", "value": "admin1:JP.12"}, {"kind": "text", "value": "ramen"}]}
 {"id": "QH096", "chips": [{"kind": "text", "value": "sale"}, {"kind": "date", "value": "2020-08-12..2020-08-12"}]}
 {"id": "QH097", "chips": [{"kind": "person", "value": "P143"}, {"kind": "text", "value": "vote"}]}
 {"id": "QH098", "chips": [{"kind": "person", "value": "P157"}, {"kind": "text", "value": "happy"}]}

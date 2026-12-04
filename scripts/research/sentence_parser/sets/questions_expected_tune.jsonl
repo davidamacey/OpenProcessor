@@ -29,7 +29,7 @@
 {"id": "QT029", "chips": [{"kind": "place", "value": "locality:2657896"}, {"kind": "text", "value": "entry"}, {"kind": "person", "value": "P158"}]}
 {"id": "QT030", "chips": [{"kind": "place", "value": "locality:2761369"}, {"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}, {"kind": "text", "value": "exit"}]}
 {"id": "QT031", "chips": [{"kind": "date", "value": "2023-09-01..2023-09-30"}, {"kind": "class", "value": "bird"}]}
-{"id": "QT032", "chips": [{"kind": "date", "value": "2026-06-01..2026-08-31"}, {"kind": "place", "value": "admin1:JP.01"}, {"kind": "place", "value": "locality:3413829"}]}
+{"id": "QT032", "chips": [{"kind": "date", "value": "2026-06-01..2026-08-31"}, {"kind": "place", "value": "admin1:JP.12"}, {"kind": "place", "value": "locality:3413829"}]}
 {"id": "QT033", "chips": [{"kind": "date", "value": "2026-07-11..2026-07-12"}, {"kind": "class", "value": "bottle"}]}
 {"id": "QT034", "chips": [{"kind": "date", "value": "2021-01-01..2021-12-31"}, {"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}]}
 {"id": "QT035", "chips": [{"kind": "place", "value": "country:BR"}, {"kind": "camera_make", "value": "canon"}, {"kind": "camera_make", "value": "nikon corporation"}]}
@@ -72,7 +72,7 @@
 {"id": "QT072", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P045"}]}
 {"id": "QT073", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P003"}, {"kind": "date", "value": "2021-01-01..2021-12-31"}, {"kind": "album", "value": "A09"}]}
 {"id": "QT074", "chips": [{"kind": "place", "value": "locality:2867714"}, {"kind": "date", "value": "2008-01-01..2008-12-31"}, {"kind": "album", "value": "A04"}]}
-{"id": "QT075", "chips": [{"kind": "album", "value": "A09"}, {"kind": "place", "value": "admin1:AT.05"}]}
+{"id": "QT075", "chips": [{"kind": "album", "value": "A09"}, {"kind": "place", "value": "admin1:AT.07"}]}
 {"id": "QT076", "chips": [{"kind": "favourite", "value": true}, {"kind": "person", "value": "P069"}]}
 {"id": "QT077", "chips": [{"kind": "favourite", "value": true}, {"kind": "date", "value": "2019-01-01..2019-12-31"}, {"kind": "keyword", "value": "family"}]}
 {"id": "QT078", "chips": [{"kind": "favourite", "value": true}, {"kind": "place", "value": "country:FR"}, {"kind": "date", "value": "2026-07-14..2026-07-14"}]}

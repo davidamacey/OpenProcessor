@@ -30,29 +30,26 @@ def _places() -> list[dict]:
     return json.loads((score.SETS / 'vocabulary.json').read_text(encoding='utf-8'))['places']
 
 
-def _towns() -> list[dict]:
-    """The places the fixture names: the towns and the regions that stand for a town the library lacks."""
-    regions = _geonames()['regions']
-    return [p for p in _places() if p['kind'] == 'locality' or p['name'] in regions]
-
-
-@pytest.mark.parametrize('town', _towns(), ids=lambda p: p['name'])
-def test_a_town_is_the_geonames_key_the_product_builds_or_the_region_it_serves_for_the_name(town):
+@pytest.mark.parametrize('place', _places(), ids=lambda p: f'{p["kind"]}:{p["name"]}')
+def test_a_place_is_the_key_the_product_serves_for_its_name(place):
     known = _geonames()
-    level = parse_place_key(town['key']).level
-    assert town['kind'] == level
-    if town['name'] in known['regions']:
-        assert town['key'] == known['regions'][town['name']]
-        assert level == 'admin1'
+    level = parse_place_key(place['key']).level
+    assert place['kind'] == level
+    if place['name'] in known['not_served']:
+        # The product has no alias for "Provence" (a gap sent to the product owner), so no served key exists to
+        # compare; the key is GeoNames' admin1 code of Provence-Alpes-Cote d'Azur.
+        assert place['key'] == known['not_served'][place['name']]
+    elif level == 'locality':
+        assert place['key'] == locality_key(known['towns'][place['name']])
     else:
-        assert town['key'] == locality_key(known['towns'][town['name']])
+        assert place['key'] == known['regions'][place['name']]
 
 
 def test_every_place_of_the_vocabulary_is_checked_once():
     known = _geonames()
-    names = {p['name'] for p in _towns()}
-    assert names == set(known['towns']) | set(known['regions'])
-    assert not set(known['towns']) & set(known['regions'])
+    names = [p['name'] for p in _places()]
+    expected = [*known['towns'], *known['regions'], *known['not_served']]
+    assert sorted(names) == sorted(expected)
 
 
 @pytest.mark.parametrize('name', SET_FILES)

@@ -1,5 +1,5 @@
 {
-  "source": "GeoNames geonameid of each town, read on 2026-12-04 from the c10-und-w13 library (GET /library/places?level=locality, cross-checked against GET /library/search/understand) by scripts/research/sentence_parser/rekey_places.py; the product builds the key as locality:<geonameid> (src/domain/place_keys.py); a name the library holds as no town takes the region key the understand route serves for it (rekey_places.py --region-fallback)",
+  "source": "GeoNames geonameid of each town and the GeoNames admin1 code of each region, read on 2026-12-04 from the c10-und-w13 library (GET /library/places?level=locality for towns; GET /library/search/understand?q=<name> for regions and countries) by scripts/research/sentence_parser/rekey_places.py; the product builds the key as locality:<geonameid>, admin1:<country>.<admin1 code> or country:<ISO> (src/domain/place_keys.py). A name the library holds as no town takes the region key the understand route serves for it (rekey_places.py --region-fallback).",
   "towns": {
     "Berlin": 2950159,
     "Paris": 2988507,
@@ -24,8 +24,44 @@
     "Dublin": 2964574
   },
   "regions": {
-    "New York": "admin1:US.NY",
+    "Switzerland": "country:CH",
+    "Austria": "country:AT",
+    "Germany": "country:DE",
+    "Japan": "country:JP",
+    "Czechia": "country:CZ",
+    "The Netherlands": "country:NL",
+    "United States": "country:US",
+    "United Kingdom": "country:GB",
+    "France": "country:FR",
+    "Italy": "country:IT",
+    "Spain": "country:ES",
+    "Portugal": "country:PT",
+    "Norway": "country:NO",
+    "Greece": "country:GR",
+    "Iceland": "country:IS",
+    "Australia": "country:AU",
+    "Canada": "country:CA",
+    "Brazil": "country:BR",
+    "Thailand": "country:TH",
+    "Ireland": "country:IE",
+    "Tuscany": "admin1:IT.16",
+    "Lazio": "admin1:IT.07",
+    "Bavaria": "admin1:DE.02",
+    "Catalonia": "admin1:ES.56",
+    "England": "admin1:GB.ENG",
+    "Ile-de-France": "admin1:FR.11",
+    "North Holland": "admin1:NL.07",
+    "California": "admin1:US.CA",
+    "Hokkaido": "admin1:JP.12",
+    "Okinawa": "admin1:JP.47",
+    "Algarve": "admin1:PT.09",
+    "Bern": "admin1:CH.BE",
+    "Tyrol": "admin1:AT.07",
     "Prague": "admin1:CZ.52",
+    "New York": "admin1:US.NY",
     "Tokyo": "admin1:JP.40"
+  },
+  "not_served": {
+    "Provence": "admin1:FR.93"
   }
 }
