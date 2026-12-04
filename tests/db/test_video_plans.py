@@ -432,14 +432,100 @@ def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(wo
 
 
 def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_key(world) -> None:
+    """V10: the statement the video page and the memories run (``video_highlight_reads.spans_of``)."""
+    from src.db.repos import video_highlight_reads
+
     conn, params = world
     assert_plan(
         conn,
-        params,
-        'SELECT photo_key, start_s, end_s, score, reasons FROM video_highlights '
-        'WHERE photo_key = ANY(%(videos)s)',
+        {**params, 'project': params['p'], 'keys': params['videos']},
+        named(video_highlight_reads.SPANS_SQL),
         'video_highlights',
         'pk_video_highlights',
+    )
+
+
+def test_the_highlight_job_reads_a_videos_frames_as_one_range_of_the_unique_index(world) -> None:
+    """The statement the highlight job runs (``video_signal_reads.frames_of``)."""
+    from src.db.repos import video_signal_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo': params['video'], 'cap': 50_000},
+        _own(video_signal_reads.FRAMES_SQL),
+        'video_frames',
+        'uq_video_frames_time',
+    )
+
+
+def test_the_highlight_job_reads_a_videos_faces_by_the_photo_key_index(world) -> None:
+    """The statement the highlight job runs (``video_signal_reads.faces_by_frame``): the faces of one photo,
+    grouped by frame."""
+    from src.db.repos import video_signal_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo': params['video']},
+        _own(video_signal_reads.FACES_SQL),
+        'faces',
+        'ix_faces_photo_key',
+    )
+
+
+def test_a_highlight_is_written_and_dropped_by_the_primary_key(world) -> None:
+    """The writer's two statements (``video_highlights.SAVE_SQL`` arbitrates on the primary key; ``DROP_SQL`` is a
+    primary-key delete)."""
+    from src.db.repos import video_highlights
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'photo_key': params['video'],
+        'start_s': 1.0,
+        'end_s': 9.0,
+        'score': 0.5,
+        'reasons': ['faces'],
+        'method': 'rubric_v1',
+    }
+    assert_plan(
+        conn, bound, _own(video_highlights.SAVE_SQL), 'video_highlights', 'pk_video_highlights'
+    )
+    assert_plan(
+        conn, bound, _own(video_highlights.DROP_SQL), 'video_highlights', 'pk_video_highlights'
+    )
+
+
+def test_the_state_of_a_saved_copy_reads_the_newest_clip_job_of_the_video_by_the_recent_jobs_index(
+    world,
+) -> None:
+    """The statement the clip state and download run (``video_clip_reads.latest_job``), among a busy table of jobs."""
+    from src.db.repos import video_clip_reads
+
+    conn, params = world
+    bound = {
+        **params,
+        'project': params['p'],
+        'kind': 'library_video_clip',
+        'scope': 'a' * 32,
+        'window': video_clip_reads.WINDOW_S,
+    }
+    assert_plan(conn, bound, _own(video_clip_reads.LATEST_SQL), 'jobs', 'ix_jobs_project_recent')
+
+
+def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(world) -> None:
+    """The statement the video page runs for the folded trim (``video_trim_reads.trim_of``)."""
+    from src.db.repos import video_trim_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo_key': params['video']},
+        _own(video_trim_reads.TRIM_SQL),
+        'photo_state',
+        'pk_photo_state',
     )
 
 

@@ -117,6 +117,12 @@ class World:
     """Whether the library's view keeps the video (a hide rule or the locked folder leaves it out)."""
     captions: list[Any] = field(default_factory=list)
     """``video_captions.TrackRow`` rows the caption read answers."""
+    trim: dict[str, Any] | None = None
+    """The folded ``photo_state.trim`` of the video."""
+    highlight: Any = None
+    """The ``HighlightSpan`` the video's ``video_highlights`` row reads as."""
+    created_ok: bool = True
+    """Whether the library's created rules keep the video (a person rule leaves it out when false)."""
     calls: list[str] = field(default_factory=list)
     point_args: dict[str, Any] = field(default_factory=dict)
 
@@ -126,9 +132,11 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
     from src.db.repos import (
         library_video_reads as reads,
         video_dispatch_reads as dispatch_reads,
+        video_highlight_reads,
         video_object_reads,
+        video_trim_reads,
     )
-    from src.services.library.video import captions, detail, objects, track
+    from src.services.library.video import captions, detail, highlights, objects, track
 
     async def video_by_image_id(*_a: Any) -> dict[str, Any] | None:
         world.calls.append('video')
@@ -162,6 +170,19 @@ def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
         world.calls.append('objects')
         return world.object_tracks
 
+    async def trim_of(*_a: Any) -> dict[str, Any] | None:
+        return world.trim
+
+    async def spans_of(_s: Any, _p: Any, keys: Any) -> dict[int, Any]:
+        return {} if world.highlight is None else dict.fromkeys(keys, world.highlight)
+
+    async def created_photo_keys(_s: Any, _scope: Any, keys: Any) -> list[int]:
+        world.calls.append('created')
+        return list(keys) if world.created_ok else []
+
+    monkeypatch.setattr(video_trim_reads, 'trim_of', trim_of)
+    monkeypatch.setattr(video_highlight_reads, 'spans_of', spans_of)
+    monkeypatch.setattr(highlights, 'created_photo_keys', created_photo_keys)
     monkeypatch.setattr(objects, 'visible_photo_keys', visible_photo_keys)
     monkeypatch.setattr(video_object_reads, 'tracks_of_video', tracks_of_video)
 

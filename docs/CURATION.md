@@ -981,6 +981,32 @@ third into the video when it has none), 480 px on the long side, H.264 from the 
 A tile carries `preview_url` (`GET /curation/projects/{project}/library/videos/{image_id}/preview`, an MP4 with byte
 ranges) only once the preview is ready, and the preview counts in the cache bound like any prepared version.
 
+A person can trim a video to the part they want without touching the file.
+`PUT /curation/projects/{project}/library/videos/{image_id}/trim` keeps a span (`start_s`, `end_s`, and the
+`expected_revision` of the trim the person saw: `0` while the video has none) and answers the video with its `trim`;
+`DELETE` on the same route takes the trim off, so the video plays whole again. The span is a claim, so the original
+is never changed and Undo in the activity list brings the earlier span back. A span outside the video or shorter than
+one second answers 422 `video_trim_range`; a trim changed in another window answers 409 `revision_conflict`
+(with `current_revision`). The video's page also carries its `highlight` once the app has chosen one.
+
+Every analysed video gets a highlight: one span of 3 to 15 seconds chosen from its pictures and its sound, by a job
+(`library_video_highlight`) that runs after the analysis. Each sampled frame is scored on how sharp it is, the faces in
+it (their size, and open eyes), how much it moves, a tracked object in view and the loudness of the sound (measured
+once with ffmpeg's `ebur128` filter); the span with the best frames wins, never crosses a cut, and where the sound at
+an end is speech the end moves to the quietest moment within two seconds, so the clip does not begin or stop in the
+middle of a word. A highlight is a created output: a video a person rule leaves out of memories and renders gets no
+highlight, and one it had is dropped the next time the job runs; the page shows it only while the rules keep the
+video.
+
+A saved copy is a new file, never a change to the original. `POST /curation/projects/{project}/library/videos/{image_id}/clip`
+with `{"source": "trim"}` or `{"source": "highlight"}` starts a job (`library_video_clip`) that cuts the part the person
+kept, or the highlight, frame-accurately into H.264 and AAC with the index first (HDR is tone-mapped to SDR), from the
+graphics card's encoder when the worker proved one and with `libx264` on the CPU otherwise. The answer is the job; 409
+`clip_no_trim` or `clip_no_highlight` when there is nothing to copy. `GET .../clip` says where the copy stands (`none`,
+`waiting`, `running`, `done` with its `file_url`, or `failed`, in words) and `GET .../clip/file` downloads it. The copies
+are kept in the store's exports area, one per source: a new copy of the trim replaces the earlier one, and a copy
+counts as the video's only while the trim (or the highlight) is the span it was cut from.
+
 Every 10 minutes a job makes ahead of any request what the app is about to show: for the videos of today's featured
 pick and the best-scored highlights it makes the one version every browser plays (a remux, or an H.264 transcode with
 HDR tone-mapped to SDR; none for a file that already plays everywhere), the hover preview and the storyboard, and it

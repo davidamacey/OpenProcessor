@@ -41,6 +41,8 @@ TASK_MODULES = (
     'src.tasks.library_video_analyse',
     'src.tasks.library_video_tracks',
     'src.tasks.library_video_captions',
+    'src.tasks.library_video_clip',
+    'src.tasks.library_video_highlight',
     'src.tasks.library_video_transcript',
     'src.tasks.library_scan',
     'src.tasks.library_erasure',

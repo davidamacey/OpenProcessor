@@ -345,7 +345,10 @@ def test_the_video_analysis_router_module_is_mounted_and_holds_the_routes_of_the
             "['/library/videos/analyse', '/library/videos/{image_id}/captions/{caption_id}.vtt', "
             "'/library/videos/{image_id}/moments', '/library/photos/{image_id}/motion/playback', "
             "'/library/photos/{image_id}/motion/playback', "
-            "'/library/videos/{image_id}/people', '/library/videos/{image_id}/transcript/refresh']"
+            "'/library/videos/{image_id}/people', '/library/videos/{image_id}/transcript/refresh', "
+            "'/library/videos/{image_id}/trim', '/library/videos/{image_id}/trim', "
+            "'/library/videos/{image_id}/clip', '/library/videos/{image_id}/clip', "
+            "'/library/videos/{image_id}/clip/file']"
         ),
     ]
 

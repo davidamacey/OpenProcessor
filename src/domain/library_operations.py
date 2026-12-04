@@ -53,6 +53,7 @@ LIBRARY_OPERATION_KINDS = (
     'face_draw',
     'library_import',
     'automation_run',
+    'video_trim',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
@@ -110,6 +111,11 @@ AUTOMATION_RUN = 'automation_run'
 favourite and archive marks) carry the operation's id, so the gallery's claim walk undoes the run. ``params`` hold
 ``rule_id``, ``rule_title``, ``action_id``, ``action``, ``target`` (the album title or the keyword path) and
 ``n_photos``. The rows of ``automation_runs`` stay after an undo: the rule does not act on those photos again."""
+
+VIDEO_TRIM = 'video_trim'
+"""A person's trim of a video (``PUT {L}/videos/{image_id}/trim``): one ``video_trim`` claim carrying the
+operation's id, undone by the gallery's claim walk, which brings the earlier trim back. Taking the trim off is
+not an operation: it withdraws the live claims and says so in the claim log only."""
 
 MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
 """A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
@@ -287,6 +293,7 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     LIBRARY_IMPORT: _fixed('Brought in the details of {photos} from another library'),
     'cleanup_merge': _cleanup_merge,
     AUTOMATION_RUN: automation_sentence,
+    VIDEO_TRIM: _fixed('Trimmed a video'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no
