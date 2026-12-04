@@ -21,6 +21,9 @@
 [[ -n "${_SETUP_ACCESS_SH_LOADED:-}" ]] && return 0
 _SETUP_ACCESS_SH_LOADED=1
 
+# shellcheck source=secrets_control_plane.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+
 # valid_public_url URL: an origin, no path, no spaces: http(s)://host[:port]
 valid_public_url() {
     [[ "$1" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]]
@@ -103,7 +106,7 @@ _tls_install_supplied() {
     [[ "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" == "$(openssl pkey -in "$key" -pubout 2>/dev/null)" \
         && -n "$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null)" ]] \
         || { log_error "${cert} and ${key} are not a certificate and its own key"; return 1; }
-    mkdir -p "$tls" && chmod 700 "${root}/secrets" "$tls" || return 1
+    ensure_tls_dir "$root" || return 1
     cp -- "$cert" "${tls}/fullchain.pem" && cp -- "$key" "${tls}/privkey.pem" || return 1
     chmod 644 "${tls}/fullchain.pem" "${tls}/privkey.pem"
     rm -f "${root}/.install/self_signed_tls"
@@ -129,8 +132,9 @@ provision_lan_tls() {
         log_info "the certificate lacks an address of this computer: making it again (same authority)"
         rm -f "${tls}/fullchain.pem" "${tls}/privkey.pem"
     fi
-    mkdir -p "$tls" "$ca" "${root}/.install" || return 1
-    chmod 700 "${root}/secrets" "$tls" "$ca" || return 1
+    ensure_tls_dir "$root" || return 1
+    mkdir -p "$ca" "${root}/.install" || return 1
+    chmod 700 "$ca" || return 1
     bash "${root}/scripts/tls/make_self_signed.sh" --ca "$ca" "$tls" "$@" || { log_error "could not make the certificate"; return 1; }
     : >"$marker"
 }

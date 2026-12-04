@@ -130,6 +130,27 @@ ensure_service_key_files() {
     done
 }
 
+# ensure_tls_dir ROOT [--check] -> secrets/tls (the folder the web app and phone upload mount for the
+# certificate and key) made by the installing user at mode 700. Docker creates a missing bind source as root
+# (https://docs.docker.com/engine/storage/bind-mounts/), after which nothing here can write into it:
+# an unwritable empty folder is replaced (the parent is the user's, so rmdir works); one with files in it
+# is refused with the exact command that hands it back. With --check nothing is created or removed, so
+# the installer can refuse before it stops anything.
+ensure_tls_dir() {
+    local root="${1:-.}" tls="${1:-.}/secrets/tls"
+    if [[ -d "$tls" && ! -w "$tls" ]]; then
+        if [[ -n "$(ls -A "$tls" 2>/dev/null)" ]]; then
+            echo "error: ${tls} is not writable by this user (Docker made it root-owned) and holds files." >&2
+            echo "  Hand it back, then run this again: sudo chown -R \"\$(id -u):\$(id -g)\" ${tls}" >&2
+            return 1
+        fi
+        [[ "${2:-}" == --check ]] || rmdir "$tls" || return 1
+    fi
+    [[ "${2:-}" == --check ]] && return 0
+    ( umask 077; mkdir -p "$root/secrets" "$tls" ) || return 1
+    chmod 700 "$root/secrets" "$tls"
+}
+
 # ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp} under ROOT (and the
 # empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
@@ -163,6 +184,7 @@ ensure_control_plane_secrets() {
     _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
     ensure_storage_secret_files "$root" || return 1
     ensure_service_key_files "$root" || return 1
+    ensure_tls_dir "$root" || return 1
     ensure_backup_secrets "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then

@@ -450,11 +450,22 @@ undo_changed_install() {
     _OP_UNDO_DIR=""
     if restore_install_files "$src"; then
         log_error "the new version was not started: the files, .env and state of ${ver} were put back from ${src}, so the install is as it was before this run (files only the new release has were left in place, unused)"
-        (( stopped )) && log_error "the services of ${ver} were stopped for the GPU plan and stay stopped: ./openprocessor start starts them again"
+        (( stopped )) && restart_stopped_services "$ver"
     else
         log_error "the upgrade stopped and the files of ${ver} could not be put back automatically: ./setup-openprocessor.sh --rollback restores them from ${src}"
     fi
     return 0
+}
+
+# restart_stopped_services VERSION -- the install the rollback put back must keep running: its own compose
+# files, .env and profiles (dc reads them from the install) start the services this run stopped, from the
+# images that are already there. A start that fails says the command to run.
+restart_stopped_services() {
+    if dc up -d --no-build --remove-orphans; then
+        log_info "the services of ${1} were started again"
+    else
+        log_error "the services of ${1} were stopped for the GPU plan and could not be started again: run ./openprocessor start"
+    fi
 }
 
 # restore_install_files BACKUP [UNDO] -- every file of a backups/<timestamp>/ directory placed back over the
@@ -893,7 +904,7 @@ stop_own_services_for_gpu_plan() {
     local running
     running="$(docker ps -q --filter "label=com.docker.compose.project=${OP_PROJECT}" 2>/dev/null || true)"
     [[ -n "$running" ]] || return 0
-    log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan and the model exports, and the upgrade starts them again (if the plan is refused they stay stopped: ./openprocessor start)"
+    log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan and the model exports, and the upgrade starts them again (if it stops first, the previous version's services are started again)"
     dc --profile '*' stop || die "could not stop the running services of '${OP_PROJECT}' for the GPU plan"
     _OP_SERVICES_STOPPED=1
 }
@@ -3648,6 +3659,8 @@ do_install() {
     log_step "GPUs"
     local raw_gpus gpus=""
     if (( existing )) && [[ "$OP_NO_START" != 1 && "$OP_DRY_RUN" != 1 ]]; then
+        # Refuse a root-owned secrets/tls now: later it fails the LAN step, after the services are stopped.
+        ensure_tls_dir "$OP_DIR" --check || die "cannot use ${OP_DIR}/secrets/tls; nothing was stopped or changed beyond this run's file backup" "$EXIT_VERIFY"
         stop_own_services_for_gpu_plan
     fi
     raw_gpus="$(gpu_query || true)"

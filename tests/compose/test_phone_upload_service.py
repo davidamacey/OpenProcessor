@@ -123,7 +123,13 @@ def test_the_front_names_the_same_folder(svc: dict[str, Any]) -> None:
 
 
 def test_tls_files_are_mounted_read_only_and_served_by_tusd_itself(svc: dict[str, Any]) -> None:
-    assert '${OP_SECRETS_DIR:-./secrets}/tls:/run/secrets/op_tls:ro' in svc['volumes']
+    tls = next(
+        v for v in svc['volumes'] if isinstance(v, dict) and v['target'] == '/run/secrets/op_tls'
+    )
+    assert tls['source'] == '${OP_SECRETS_DIR:-./secrets}/tls'
+    assert tls['read_only'] is True
+    # a missing folder fails the start loudly; Docker would otherwise create it root-owned
+    assert tls['bind']['create_host_path'] is False
     script = svc['entrypoint'][2]
     assert '-tls-certificate /run/secrets/op_tls/fullchain.pem' in script
     assert '-tls-key /run/secrets/op_tls/privkey.pem' in script

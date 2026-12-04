@@ -758,7 +758,12 @@ services:
     volumes:
       - openprocessor-store:/data/store
       # fullchain.pem and privkey.pem, the files Cropwright's nginx serves with (chapter 13).
-      - ${OP_SECRETS_DIR:-./secrets}/tls:/run/secrets/op_tls:ro
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/tls
+        target: /run/secrets/op_tls
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       # tusd's own metrics page (-expose-metrics is on by default), over http or, with TLS, https.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4617/metrics || wget -q -O /dev/null --no-check-certificate https://127.0.0.1:4617/metrics"]
@@ -2087,7 +2092,12 @@ services:
     volumes:
       # fullchain.pem and privkey.pem: with both, the port speaks https only; without them it is plain
       # http (the API then refuses a non-loopback bind). The installer creates the folder.
-      - ${OP_SECRETS_DIR:-./secrets}/tls:/run/secrets/op_tls:ro
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/tls
+        target: /run/secrets/op_tls
+        read_only: true
+        bind:
+          create_host_path: false
       # The files of library videos, so nginx sends their bytes itself (X-Accel-Redirect; the API only
       # checks the request and names the file): the store holds the prepared versions and kept
       # originals, the source folder the originals read in place. Read-only, at the paths the internal
