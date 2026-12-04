@@ -33,7 +33,8 @@ prometheus::MetricFamily counter(const std::string& name, const std::string& hel
 
 }  // namespace
 
-std::vector<prometheus::MetricFamily> metric_families(const PipelineStats& stats) {
+std::vector<prometheus::MetricFamily> metric_families(const PipelineStats& stats,
+                                                      const ServiceCounts& counts) {
   std::vector<prometheus::MetricFamily> out;
   out.push_back(counter("frames_decoded_total", "Frames decoded by NVDEC.",
                         static_cast<double>(stats.frames_decoded)));
@@ -71,11 +72,23 @@ std::vector<prometheus::MetricFamily> metric_families(const PipelineStats& stats
   sample.gauge.value = static_cast<double>(stats.slots_busy);
   busy.metric.push_back(std::move(sample));
   out.push_back(std::move(busy));
+
+  prometheus::MetricFamily held =
+      family("slots_held", "Slots held by admitted calls now.", prometheus::MetricType::Gauge);
+  prometheus::ClientMetric held_sample;
+  held_sample.gauge.value = static_cast<double>(counts.slots_held);
+  held.metric.push_back(std::move(held_sample));
+  out.push_back(std::move(held));
+  out.push_back(counter("idle_releases_total",
+                        "Calls cancelled by the server for lack of client progress.",
+                        static_cast<double>(counts.idle_releases_total)));
   return out;
 }
 
-MetricsEndpoint::MetricsEndpoint(const VideoPipeline& pipeline, const std::string& listen)
-    : collectable_(std::make_shared<PipelineCollectable>(pipeline)), exposer_(listen) {
+MetricsEndpoint::MetricsEndpoint(const VideoPipeline& pipeline, ServiceCountsSource counts,
+                                 const std::string& listen)
+    : collectable_(std::make_shared<PipelineCollectable>(pipeline, std::move(counts))),
+      exposer_(listen) {
   exposer_.RegisterCollectable(collectable_);
 }
 

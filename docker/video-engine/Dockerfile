@@ -104,6 +104,7 @@ ENV VE_HOME=/opt/openprocessor/video-engine \
     VE_GRPC_PORT=50051 \
     VE_METRICS_PORT=8002 \
     VE_DRAIN_SECONDS=30 \
+    VE_IDLE_SECONDS=600 \
     HOME=/var/tmp/op-video-engine \
     CUDA_CACHE_PATH=/var/tmp/op-video-engine/cuda-cache \
     GST_REGISTRY=/var/tmp/op-video-engine/gst-registry.bin

@@ -118,4 +118,4 @@ fi
 # -----------------------------------------------------------------------------
 exec "$VE_HOME/bin/video_engine" "${common[@]}" "${roots[@]}" \
   --listen="0.0.0.0:$VE_GRPC_PORT" --metrics-listen="0.0.0.0:$VE_METRICS_PORT" \
-  --drain-seconds="$VE_DRAIN_SECONDS"
+  --drain-seconds="$VE_DRAIN_SECONDS" --idle-timeout-seconds="$VE_IDLE_SECONDS"

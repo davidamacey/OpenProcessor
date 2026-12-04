@@ -58,6 +58,10 @@ Admission: K slots, `fresh_slots` of them held for `PRIORITY_FRESH`, a `solo` re
 batch-mate, at most K requests wait and the next gets `RESOURCE_EXHAUSTED`. On SIGTERM the engine
 refuses new videos and ends each running one at its next closed window with `UNAVAILABLE` and the time
 to resume at; the compose `stop_grace_period` (45 s) is longer than the 30 s drain.
+A call ends, and its slot and pipeline are released, when its client cancels, disconnects or passes
+its deadline; as a safety net a call with no event written to its client for 600 s (`VE_IDLE_SECONDS`)
+is cancelled by the engine and logged, which also frees a handler blocked writing to a client that
+neither reads nor closes.
 
 Prometheus metrics (`op_video_engine_*`) are on 8002 inside the container, published on loopback as
 `VIDEO_ENGINE_0_METRICS_PORT` and `VIDEO_ENGINE_1_METRICS_PORT`.

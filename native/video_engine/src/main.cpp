@@ -9,6 +9,7 @@
 // window (or after --drain-seconds), then the process exits.
 #include <pthread.h>
 
+#include <chrono>
 #include <csignal>
 #include <exception>
 #include <iostream>
@@ -54,13 +55,16 @@ int serve(const Flags& flags) {
   const sigset_t stop = block_stop_signals();
   const std::unique_ptr<VideoPipeline> pipeline =
       make_pipeline(flags.pipeline, PipelineUse::kServe);
-  const MetricsEndpoint metrics(*pipeline, flags.metrics_listen);
   ServerOptions options;
   options.listen = flags.listen;
   options.slots = flags.pipeline.slots;
   options.fresh_slots = flags.fresh_slots;
   options.service.media_roots = flags.media_roots;
+  options.service.idle_timeout =
+      std::chrono::duration_cast<std::chrono::milliseconds>(flags.idle_timeout);
   EngineServer server(*pipeline, options);
+  const MetricsEndpoint metrics(
+      *pipeline, [&server] { return server.service().counts(); }, flags.metrics_listen);
   const v1::EngineStatus status = server.service().status();
   std::cerr << "video_engine: serving on " << flags.listen << ", metrics on "
             << flags.metrics_listen

@@ -221,10 +221,52 @@ TEST(Analyse, AClientThatGoesAwayStopsTheVideo) {
   call.cancel();
   EXPECT_TRUE(fixture.pipeline.wait_cancelled("v1", 5s));
   EXPECT_TRUE(fixture.wait_waiting(0));
-  for (int i = 0; i < 100 && fixture.status().slots_free() != 4U; ++i) {
-    std::this_thread::sleep_for(50ms);
+  EXPECT_TRUE(fixture.wait_slots_free(4));
+}
+
+TEST(IdleRelease, ACallWithNoProgressIsCancelledAndItsSlotFreed) {
+  ServerFixture fixture(4, 0, 300ms);
+  StreamCall call(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s));
+  EXPECT_EQ(fixture.status().slots_free(), 3U);
+  EXPECT_TRUE(fixture.pipeline.wait_cancelled("v1", 5s));
+  EXPECT_TRUE(call.ended_within(5s));
+  EXPECT_TRUE(fixture.wait_slots_free(4));
+  EXPECT_EQ(fixture.server->service().counts().idle_releases_total, 1U);
+  EXPECT_EQ(fixture.server->service().counts().slots_held, 0U);
+}
+
+TEST(IdleRelease, AClientThatKeepsReadingKeepsItsSlot) {
+  ServerFixture fixture(4, 0, 1s);
+  StreamCall call(*fixture.stub, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s));
+  for (std::uint32_t no = 0; no < 6; ++no) {
+    std::this_thread::sleep_for(250ms);
+    fixture.pipeline.sink("v1").on_window_end(window(no, no * 2.0, no * 2.0 + 2.0, false));
   }
-  EXPECT_EQ(fixture.status().slots_free(), 4U);
+  EXPECT_EQ(fixture.status().slots_free(), 3U);
+  EXPECT_TRUE(fixture.pipeline.cancelled().empty());
+  EXPECT_EQ(fixture.server->service().counts().idle_releases_total, 0U);
+  fixture.pipeline.sink("v1").on_window_end(window(6, 12.0, 14.0, true));
+  EXPECT_TRUE(call.ended_within(5s));
+  EXPECT_TRUE(call.status().ok());
+}
+
+// The client stays connected and never reads: the server's Write blocks on flow control, where no
+// IsCancelled poll reaches it, until the idle watch cancels the call.
+TEST(IdleRelease, AClientThatNeverReadsDoesNotHoldASlotForever) {
+  ServerFixture fixture(4, 0, 1s);
+  ::grpc::ClientContext context;
+  const auto reader = fixture.stub->Analyse(&context, valid_request("v1"));
+  ASSERT_TRUE(fixture.pipeline.wait_started("v1", 5s));
+  for (int i = 0; i < 48; ++i) {
+    fixture.pipeline.sink("v1").on_still(still_at(i, 1024 * 1024));
+  }
+  EXPECT_TRUE(fixture.pipeline.wait_cancelled("v1", 15s));
+  EXPECT_TRUE(fixture.wait_slots_free(4));
+  EXPECT_EQ(fixture.server->service().counts().idle_releases_total, 1U);
+  context.TryCancel();
+  EXPECT_FALSE(reader->Finish().ok());
 }
 
 TEST(Drain, EndsARunningVideoAtItsNextWindowEnd) {

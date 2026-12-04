@@ -212,6 +212,8 @@ container restarts; use `rate()` and `increase()`).
 | `op_video_engine_host_frame_bytes_total` | counter | | Decoded frame bytes that reached host memory. Always 0: a video whose decoder is not NVDEC is refused before a frame is used. |
 | `op_video_engine_refusals_total` | counter | `code` (`VIDEO_UNREADABLE`, `VIDEO_CODEC`, `VIDEO_TOO_LONG`, `VIDEO_TOO_LARGE`, `VIDEO_CORRUPT`) | Videos the engine refused. Every code is present from the start. |
 | `op_video_engine_slots_busy` | gauge | | Slots analysing a video now (of `OP_VIDEO_ENGINE_SLOTS`). |
+| `op_video_engine_slots_held` | gauge | | Slots held by admitted calls now. A value that stays above `slots_busy` while the GPU is idle is a leaked call. |
+| `op_video_engine_idle_releases_total` | counter | | Calls the engine cancelled because no event reached their client for 10 minutes (`--idle-timeout-seconds`); each one freed its slot. |
 
 **Label cardinality.** No label is per item, crop or image. `project` is the one
 label that scales with usage, so it is capped: at most
