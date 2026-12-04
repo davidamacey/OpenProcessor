@@ -20,6 +20,7 @@
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { isVideoDetail } from '$lib/library/mediaKind';
   import { projectHref } from '$lib/projectPaths';
   import { UNGROUPED_FACE } from '$lib/library/ungroupedFace';
   import {
@@ -75,6 +76,8 @@
       ),
     ),
   );
+
+  const videoWithoutFaces = $derived(isVideoDetail(photo) && photo.faces.length === 0);
 
   /** The person being named, from a face with no name yet. */
   let naming = $state<string | null>(null);
@@ -316,52 +319,55 @@
     </div>
   </section>
 
-  <section class="px-4 py-3" aria-labelledby="info-people">
-    {@render heading('info-people', 'People')}
-    {#if photo.faces.length === 0}
-      <p class="text-body text-fg-3" data-testid="info-people">
-        No people were recognised
-      </p>
-    {:else}
-      <ul class="flex flex-col gap-1" data-testid="info-people">
-        {#each photo.faces as f (f.face_id)}
-          <li class="flex flex-wrap items-center gap-x-2" data-testid="info-face">
-            {#if f.person_id && f.name}
-              <a
-                class="block min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
-                href={resolve(
-                  libraryHref(
-                    `/library/people/${encodeURIComponent(f.person_id)}`,
-                  ) as '/',
-                )}
-              >
-                {f.name}{#if ages.has(f.person_id)}<span data-testid="info-face-age">
-                    , {ages.get(f.person_id)}
-                  </span>{/if}
-              </a>
-            {:else}
-              <span class="text-body text-fg-2">Unnamed person</span>
-              {#if !f.person_id}
-                <span class="text-meta text-fg-3" data-testid="info-face-reason">
-                  {UNGROUPED_FACE}
-                </span>
-              {:else}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="pencil"
-                  data-testid="name-person"
-                  onclick={() => (naming = f.person_id)}
+  <!-- A video's people are listed, in the words of its analysis, under its player. -->
+  {#if !videoWithoutFaces}
+    <section class="px-4 py-3" aria-labelledby="info-people">
+      {@render heading('info-people', 'People')}
+      {#if photo.faces.length === 0}
+        <p class="text-body text-fg-3" data-testid="info-people">
+          No people were recognised
+        </p>
+      {:else}
+        <ul class="flex flex-col gap-1" data-testid="info-people">
+          {#each photo.faces as f (f.face_id)}
+            <li class="flex flex-wrap items-center gap-x-2" data-testid="info-face">
+              {#if f.person_id && f.name}
+                <a
+                  class="block min-h-6 py-0.5 text-body text-accent-text hover:underline touch:min-h-11 touch:py-2.5"
+                  href={resolve(
+                    libraryHref(
+                      `/library/people/${encodeURIComponent(f.person_id)}`,
+                    ) as '/',
+                  )}
                 >
-                  Name this person
-                </Button>
+                  {f.name}{#if ages.has(f.person_id)}<span data-testid="info-face-age">
+                      , {ages.get(f.person_id)}
+                    </span>{/if}
+                </a>
+              {:else}
+                <span class="text-body text-fg-2">Unnamed person</span>
+                {#if !f.person_id}
+                  <span class="text-meta text-fg-3" data-testid="info-face-reason">
+                    {UNGROUPED_FACE}
+                  </span>
+                {:else}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="pencil"
+                    data-testid="name-person"
+                    onclick={() => (naming = f.person_id)}
+                  >
+                    Name this person
+                  </Button>
+                {/if}
               {/if}
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
 
   <section class="px-4 py-3" aria-labelledby="info-albums">
     {@render heading('info-albums', 'Albums')}

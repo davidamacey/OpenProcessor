@@ -204,6 +204,19 @@ describe('the info panel people', () => {
     const panel = mountUi(InfoPanel, { photo: withAna(null) });
     expect(panel.querySelector('[data-testid=info-face-age]')).toBeNull();
   });
+
+  it('says no one was recognised in a photo with no faces', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    expect(panel.querySelector('[data-testid=info-people]')?.textContent).toContain(
+      'No people were recognised',
+    );
+  });
+
+  it('leaves the people of a video without faces to the list under the player', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...photo, media_kind: 'video' } });
+    expect(panel.querySelector('[data-testid=info-people]')).toBeNull();
+    expect(panel.textContent).not.toContain('No people were recognised');
+  });
 });
 
 describe('the info panel HDR and phone hints', () => {
