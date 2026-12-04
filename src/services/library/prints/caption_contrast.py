@@ -4,7 +4,7 @@ The layout is pure arithmetic and knows no pixel, so a caption's colour is the t
 draws the pages, each text that lies on a picture is measured against the crop file under the words
 themselves (their extent is estimated from the text, its size and its alignment: a caption box is a wide
 strip and the words fill a small part of it), cell by cell, and set in a colour that reads on all but the
-worst tenth of the cells, or on an opaque backing of just that extent when none does
+worst twentieth of the cells, or on an opaque backing of just that extent when none does
 (:func:`src.domain.print_contrast.treat_caption`). Text on no picture (the page's own paper) is left alone.
 
 Python opens no photo (``tests/library/test_no_python_pixels.py``): the cells of every caption are asked of the

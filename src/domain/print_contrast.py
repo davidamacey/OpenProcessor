@@ -5,7 +5,8 @@ The measure is the WCAG 2.x contrast ratio of two relative luminances, ``(L1 + 0
 bar is the 4.5 to 1 of its normal-size text level (https://www.w3.org/TR/WCAG22/#contrast-minimum). A photo
 under a caption is not one tone: the ratio is taken against every cell of the ground and the caption must read
 on all but the worst :data:`WORST_SHARE` of them, so a busy ground (glass, foliage, a pattern) that a mean would
-smooth into a safe grey is seen. A page has no transparency (no alpha anywhere), so the treatment is a text
+smooth into a safe grey is seen, and a ground that is dark only on average (white words over a sky that
+brightens in a corner) gets the opaque backing, the scrim, instead of passing on its median. A page has no transparency (no alpha anywhere), so the treatment is a text
 colour, else an opaque backing under the text.
 """
 
@@ -24,8 +25,9 @@ LIGHT: Final = '#ffffff'
 DARK: Final = '#111111'
 _RED, _GREEN, _BLUE = 0.2126, 0.7152, 0.0722
 _FLARE: Final = 0.05
-WORST_SHARE: Final = 0.1
-"""The share of the ground's cells a caption may fail to read on."""
+WORST_SHARE: Final = 0.05
+"""The share of the ground's cells a caption may fail to read on: a stray speck, not a bright corner (a tenth
+let white words stand on a photo whose brightest tenth read at 3.5 to 4.5, with no scrim)."""
 
 
 @dataclass(frozen=True)
