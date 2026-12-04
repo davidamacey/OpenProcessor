@@ -23,10 +23,9 @@ import re
 import secrets
 import uuid
 from typing import TYPE_CHECKING, Any, Final
-from urllib.parse import urlsplit
 
 from src.config.accounts import account_settings
-from src.db.repos import library_albums, share_directory, share_links as repo
+from src.db.repos import album_shares, library_albums, share_directory, share_links as repo
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain import export_words
@@ -69,7 +68,7 @@ from src.services.library import albums
 from src.services.library.memories.eligibility import shared_eligibility
 from src.services.library.send_to_project import resolve_photos_to_send
 from src.services.rejections import rejection
-from src.services.sharing.remote_access import host_of
+from src.services.sharing import albums as share_albums
 
 
 if TYPE_CHECKING:
@@ -96,20 +95,18 @@ class PublicAddress:
 
 
 def public_address() -> PublicAddress:
-    """The configured ``OP_PUBLIC_URL`` as links use it.
+    """The configured ``OP_PUBLIC_URL`` as links use it, classified by the one function the share dialog also
+    reads (:func:`src.services.sharing.albums.public_address`).
 
     Raises:
         RequestRejectedError: 409 ``share_public_url_missing`` when none is set, 409 ``share_needs_https`` when
             it is plain ``http`` on any host but this computer.
     """
-    origin = account_settings().public_origin
-    if origin is None:
+    origin, state, _sentence = share_albums.public_address()
+    if origin is not None:
+        return PublicAddress(origin, this_device_only=state == 'this_device_only')
+    if account_settings().public_origin is None:
         raise rejection(409, 'share_public_url_missing', LINK_NEEDS_PUBLIC_URL_WORDS)
-    parts = urlsplit(origin)
-    if parts.scheme == 'https':
-        return PublicAddress(origin, this_device_only=False)
-    if parts.scheme == 'http' and host_of(parts.hostname or '') == 'loopback':
-        return PublicAddress(origin, this_device_only=True)
     raise rejection(409, 'share_needs_https', LINK_NEEDS_HTTPS_WORDS)
 
 
@@ -364,7 +361,7 @@ async def create_link(
         if body.target == 'album':
             assert body.album_id is not None  # LinkCreate's validator
             album = await albums.album_row(session, project, body.album_id)
-            share_key = await repo.ensure_album_share(
+            share = await album_shares.ensure_share(
                 session,
                 project,
                 album.entity_key,
@@ -372,6 +369,7 @@ async def create_link(
                 allow_download=body.allow_download,
                 created_by=context.actor_user_key,
             )
+            share_key = share.share_key
         made = await repo.insert_link(
             session,
             {

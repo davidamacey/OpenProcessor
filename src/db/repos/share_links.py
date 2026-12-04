@@ -319,40 +319,6 @@ async def zips_made(
 # --- writes: a link and its photos ----------------------------------------------------------------------
 
 
-async def ensure_album_share(
-    session: AsyncSession,
-    project: uuid.UUID,
-    album_entity_key: int,
-    *,
-    details: str,
-    allow_download: bool,
-    created_by: int | None,
-) -> int:
-    """The album share of an album (``uq_album_shares_album``), made when the album has none: an album link
-    belongs to its album's share, which holds no grant until the owner adds one."""
-    made = await session.execute(
-        pg_insert(AlbumShare)
-        .values(
-            project_id=project,
-            album_entity_key=album_entity_key,
-            details=details,
-            allow_download=allow_download,
-            created_by_user_key=created_by,
-        )
-        .on_conflict_do_nothing(index_elements=['project_id', 'album_entity_key'])
-        .returning(AlbumShare.share_key)
-    )
-    key = made.scalar_one_or_none()
-    if key is not None:
-        return int(key)
-    found = await session.execute(
-        select(AlbumShare.share_key).where(
-            AlbumShare.project_id == project, AlbumShare.album_entity_key == album_entity_key
-        )
-    )
-    return int(found.scalar_one())
-
-
 async def insert_link(
     session: AsyncSession, values: Mapping[str, Any]
 ) -> tuple[int, uuid.UUID] | None:
@@ -526,7 +492,6 @@ __all__ = [
     'delete_all_sessions_sync',
     'delete_expired_sessions',
     'delete_revoked_link_sessions',
-    'ensure_album_share',
     'insert_link',
     'insert_link_photos',
     'link_by_id',
