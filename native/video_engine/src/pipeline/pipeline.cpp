@@ -585,19 +585,33 @@ void DeepStreamPipeline::run(LoopTask task, std::uint32_t slot, std::uint64_t ge
         stats_.slots_busy -= 1;
         return;
       }
-      const v1::AnalyseRequest& r = s->job.request;
-      s->bin = SlotBin::start(bin_, mux_, slot, generation, r.path(), r.rotation_deg(), r.start_s(),
-                              options_.gpu_id, this);
-      if (!s->bin) {
-        v1::Refusal refusal;
-        refusal.set_code(v1::VIDEO_UNREADABLE);
-        refusal.set_detail("the source could not be built for this file");
-        s->builder->refuse(refusal);
+      // Building the bin posts bus messages from this thread (a decoder warning, a source error)
+      // and the bus handler takes mu_: holding it here is a self-deadlock that wedged the engine
+      // (a thread dump showed this loop inside sync_state_with_parent, under run, inside on_bus's
+      // lock). The slot is running before the bin exists, so a message posted during the build
+      // finds a slot that can be refused, as one from another thread did while this call held mu_.
+      const v1::AnalyseRequest request = s->job.request;
+      s->state = Slot::State::kRunning;
+      lock.unlock();
+      std::unique_ptr<SlotBin> bin =
+          SlotBin::start(bin_, mux_, slot, generation, request.path(), request.rotation_deg(),
+                         request.start_s(), options_.gpu_id, this);
+      lock.lock();
+      // Only this loop and the pad-deleted event reset a slot, and the pad exists only from here.
+      if (!bin) {
+        if (s->state == Slot::State::kRunning) {
+          v1::Refusal refusal;
+          refusal.set_code(v1::VIDEO_UNREADABLE);
+          refusal.set_detail("the source could not be built for this file");
+          s->builder->refuse(refusal);
+        }
         s->reset();
         stats_.slots_busy -= 1;
         return;
       }
-      s->state = Slot::State::kRunning;
+      // A cancel or a refusal during the build left the slot draining and queued its kRemove,
+      // which runs after this task and finds the bin.
+      s->bin = std::move(bin);
       return;
     }
     case LoopTask::kSeek:

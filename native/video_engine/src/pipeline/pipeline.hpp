@@ -10,8 +10,8 @@
 // submit, cancel and window_delivered; the sink probe runs on the chain's streaming thread; slot
 // bins are added and removed on the GLib main loop Service Maker runs. One mutex guards the slot
 // table; sinks are called with it held, so a sink must queue and return. The main loop never calls
-// into a slot bin (remove, seek) with it held: stopping a bin waits for a streaming thread that
-// may be waiting for this mutex.
+// into a slot bin (start, remove, seek) with it held: stopping a bin waits for a streaming thread
+// that may be waiting for this mutex, and starting one posts bus messages whose handler takes it.
 #pragma once
 
 #include <gst/gst.h>
