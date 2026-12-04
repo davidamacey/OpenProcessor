@@ -58,6 +58,7 @@ LIBRARY_EXCLUSION_MINUTE = 0
 LIBRARY_STATISTICS_MINUTE = 15
 LIBRARY_AUTOMATION_INTERVAL_S = 300
 LIBRARY_ZIP_EXPIRE_MINUTE = 45
+SHARE_SWEEP_MINUTE = 20
 LIBRARY_HEALTH_MINUTE = 45
 VIDEO_TRANSCRIPT_REFRESH_AT = (3, 40)
 """The daily sweep that reads transcripts again runs at this hour and minute (server time)."""
@@ -208,6 +209,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['accounts_prune'] = _every('op.periodic.accounts_prune', ACCOUNTS_PRUNE_INTERVAL_S)
     schedule['accounts_delete'] = _every('op.periodic.accounts_delete', ACCOUNTS_DELETE_INTERVAL_S)
     schedule['share_notify'] = _every('op.periodic.share_notify', SHARE_NOTIFY_INTERVAL_S)
+    schedule['share_sweep'] = _hourly_at('op.periodic.share_sweep', SHARE_SWEEP_MINUTE)
     return schedule
 
 

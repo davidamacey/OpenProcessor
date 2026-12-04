@@ -111,7 +111,9 @@ def test_a_role_holds_what_it_holds_and_nothing_else(have: str, least: str, allo
 def test_a_route_with_no_entry_has_no_least_role_and_head_reads_as_get(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert least_role('GET', '/curation/s/{link_id}') is None
-    monkeypatch.setattr(share_roles, 'ROUTE_ROLES', {('GET', '/curation/s/{link_id}'): VISITOR})
-    assert least_role('HEAD', '/curation/s/{link_id}') == VISITOR
-    assert least_role('POST', '/curation/s/{link_id}') is None
+    assert least_role('GET', '/curation/s/{link_id}/no-such-route') is None
+    monkeypatch.setattr(
+        share_roles, 'ROUTE_ROLES', {('GET', '/curation/s/{link_id}/no-such-route'): VISITOR}
+    )
+    assert least_role('HEAD', '/curation/s/{link_id}/no-such-route') == VISITOR
+    assert least_role('POST', '/curation/s/{link_id}/no-such-route') is None

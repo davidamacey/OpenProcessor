@@ -6,27 +6,35 @@ library's owner. No route yet: each lane of chapter 15 appends its own (``INTERF
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
+from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.sharing import (
+    LinkCreate,
+    LinkEdit,
     PartnerCreate,
     PartnerEdit,
     PartnerShare,
     PartnerShares,
     PersonLinks,
+    ShareLink,
+    ShareLinkCreated,
+    ShareLinks,
     ShareOptout,
 )
 from src.services.library.scope import require_library
-from src.services.sharing import partners, people
+from src.services.sharing import links, partners, people
 
 
 router = APIRouter(prefix='/library', tags=['Sharing'], dependencies=[Depends(require_library)])
+OWNER_ONLY = [Depends(require_project_owner)]
+"""Sharing is the library owner's act (chapter 13: a library has exactly one owner)."""
 
 # --- shared people (lane L-SP): the links of a person of this library to persons of libraries shared with it ---
 
@@ -124,4 +132,66 @@ async def revoke_partner(partner_id: str, principal: PrincipalDep, request: Requ
     await partners.revoke_partner(
         current_project_id(), principal.user_key, partner_id, request_context(request)
     )
+    return Response(status_code=204)
+
+
+# --- public links (lane L-SL): the library owner makes, changes and stops them ---
+
+
+def _no_store(response: Response) -> None:
+    """An answer that holds a link address is never kept by a browser or a proxy."""
+    response.headers['Cache-Control'] = 'no-store'
+
+
+@router.post(
+    '/shares/links', status_code=201, response_model=ShareLinkCreated, dependencies=OWNER_ONLY
+)
+async def post_link(
+    body: LinkCreate, request: Request, response: Response, session: DbSessionDep
+) -> ShareLinkCreated:
+    """Make a link to an album or to chosen photos. The answer holds the address once; only its hash is kept.
+    409 `share_public_url_missing` or `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`
+    or `share_details_refused`."""
+    _no_store(response)
+    return await links.create_link(session, current_project_id(), body, request_context(request))
+
+
+@router.get('/shares/links', response_model=ShareLinks, dependencies=OWNER_ONLY)
+async def get_links(
+    session: DbSessionDep,
+    share_id: str | None = Query(default=None, description='Only the links of this album share.'),
+    after: str | None = Query(default=None, description='The page marker of the previous page.'),
+    limit: int = Query(default=links.PAGE_DEFAULT, ge=1, le=links.PAGE_MAX),
+) -> ShareLinks:
+    """The library's links, newest first, a keyset page at a time; never a key."""
+    return await links.list_links(
+        session, current_project_id(), share_id=share_id, after=after, limit=limit
+    )
+
+
+@router.patch('/shares/links/{link_id}', response_model=ShareLink, dependencies=OWNER_ONLY)
+async def patch_link(
+    link_id: str, body: LinkEdit, request: Request, session: DbSessionDep
+) -> ShareLink:
+    """Change a link. A new, changed or removed password ends every visitor session of the link."""
+    return await links.edit_link(
+        session, current_project_id(), link_id, body, request_context(request)
+    )
+
+
+@router.post(
+    '/shares/links/{link_id}/rotate', response_model=ShareLinkCreated, dependencies=OWNER_ONLY
+)
+async def rotate_link(
+    link_id: str, request: Request, response: Response, session: DbSessionDep
+) -> ShareLinkCreated:
+    """A new key: the old address stops working at once and every visitor session ends."""
+    _no_store(response)
+    return await links.rotate_link(session, current_project_id(), link_id, request_context(request))
+
+
+@router.delete('/shares/links/{link_id}', status_code=204, dependencies=OWNER_ONLY)
+async def delete_link(link_id: str, request: Request, session: DbSessionDep) -> Response:
+    """Stop a link: its next request answers 404."""
+    await links.revoke_link(session, current_project_id(), link_id, request_context(request))
     return Response(status_code=204)

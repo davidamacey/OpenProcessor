@@ -16,17 +16,18 @@ The hash the database returns is compared again with ``hmac.compare_digest`` bef
 
 from __future__ import annotations
 
+import datetime as dt
 import hmac
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from src.db.repos import share_directory as directory
+from src.db.repos import share_directory as directory, share_links
 from src.db.session import async_session_factory, deployment_tx, system_actor
+from src.domain.share_words import LINK_TOUCH_SECONDS
 from src.services.accounts import sessions
 
 
 if TYPE_CHECKING:
-    import datetime as dt
     import uuid
     from collections.abc import AsyncIterator, Sequence
 
@@ -147,3 +148,38 @@ async def end_sessions(link_key: int) -> int:
     """End every session of a link; how many there were."""
     async with _tx('link sessions end') as session:
         return await directory.delete_link_sessions(session, link_key)
+
+
+async def open_gate_session(
+    session_key: int, *, token_hash: bytes, expires_at: dt.datetime
+) -> bool:
+    """Open a visitor session at the gate under a new token once its password was accepted (the statement
+    refuses a session no longer at the gate and a link revoked or expired meanwhile)."""
+    async with _tx('link session open') as session:
+        return await share_links.open_link_session(
+            session,
+            session_key,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            now=dt.datetime.now(dt.UTC),
+        )
+
+
+async def link_title(link_key: int) -> str | None:
+    """The link's title, shown to a visitor whose session is open."""
+    async with _tx('link title') as session:
+        return await share_links.title_of(session, link_key)
+
+
+async def set_guest_name(session_key: int, name: str) -> bool:
+    """Keep the guest's name on their session."""
+    async with _tx('link guest name') as session:
+        return await share_links.set_guest_name(session, session_key, name)
+
+
+async def touch_link(link_key: int) -> None:
+    """Write the link's ``last_opened_at`` unless it was written within the last minute."""
+    async with _tx('link last opened') as session:
+        await share_links.touch_link(
+            session, link_key, dt.datetime.now(dt.UTC), dt.timedelta(seconds=LINK_TOUCH_SECONDS)
+        )

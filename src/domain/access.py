@@ -155,6 +155,9 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
     # the unsubscribe of an email (chapter 15, lane L-EM): the token in the address is the credential
     ('GET', '/curation/notifications/unsubscribe/{token}'),
     ('POST', '/curation/notifications/unsubscribe/{token}'),
+    # a link visitor has no account: the key, the address and the password travel in the body (chapter 15, lane L-SL)
+    ('POST', '/curation/s/open'),
+    ('POST', '/curation/s/{link_id}/password'),
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 
@@ -239,6 +242,13 @@ FLOW_CREATE_PER_ADDRESS: Final = '60/minute'
 is made per call, so an anonymous caller cannot grow ``auth_flows`` without bound."""
 PEOPLE_SEARCH_PER_PERSON: Final = '60/minute'
 """The people search of the share dialog (chapter 15), per signed-in person."""
+SHARE_PER_ADDRESS: Final = '30/minute'
+"""Opens of a link and password attempts, each counted per address (chapter 15)."""
+SHARE_PASSWORD_WRONG_PER_ADDRESS: Final = '10/15 minutes'
+"""Wrong passwords for one link from one address: the eleventh is locked out, even with the right password."""
+SHARE_PASSWORD_WRONG_PER_LINK: Final = '100/hour'
+"""Wrong passwords for one link from anyone: high enough that a stranger cannot lock a custom-address link for the
+person it was made for, low enough to stop a spread-out guess."""
 
 RATE_LIMITS: Final[dict[str, str]] = {
     'sign_in_account': SIGN_IN_PER_ACCOUNT,
@@ -251,4 +261,7 @@ RATE_LIMITS: Final[dict[str, str]] = {
     'failed_key_address': FAILED_KEY_PER_ADDRESS,
     'flow_create_address': FLOW_CREATE_PER_ADDRESS,
     'people_search_person': PEOPLE_SEARCH_PER_PERSON,
+    'share_address': SHARE_PER_ADDRESS,
+    'share_password_wrong': SHARE_PASSWORD_WRONG_PER_ADDRESS,
+    'share_password_link': SHARE_PASSWORD_WRONG_PER_LINK,
 }

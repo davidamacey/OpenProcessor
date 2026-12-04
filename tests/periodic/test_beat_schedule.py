@@ -63,6 +63,7 @@ EXPECTED = {
     'accounts_prune',
     'accounts_delete',
     'share_notify',
+    'share_sweep',
 }
 EVERY_HOUR = {
     'library_memories',
@@ -71,6 +72,7 @@ EVERY_HOUR = {
     'library_statistics',
     'library_zip_expire',
     'library_health',
+    'share_sweep',
     'video_transcript_refresh',
 }
 

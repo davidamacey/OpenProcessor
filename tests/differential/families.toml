@@ -227,6 +227,7 @@ slice = "C15"
 paths = [
   "/curation/server/*",
   "/curation/shared/*",
+  "/curation/s/*",
   "/curation/notifications/unsubscribe/*",
 ]
 

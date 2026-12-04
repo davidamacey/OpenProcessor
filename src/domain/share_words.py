@@ -329,3 +329,68 @@ PARTNER_REFUSAL_WORDS: Final[dict[str, str]] = {
 """The sentence of each way a request about partner shares is refused (``src.services.sharing.partners``);
 ``{partners}`` is filled with the limit by the service."""
 NO_PARTNERS_WORDS: Final = 'No library is shared with you as a partner yet.'
+
+# --- public links (lane L-SL) -------------------------------------------------------------------------------
+
+LINK_KEY_BYTES: Final = 32
+"""A link key is ``secrets.token_urlsafe(32)``: 43 characters of base64url, 256 random bits."""
+LINK_COUNT_CAP: Final = 10_000
+"""The photos of one link are counted up to this many; above it the owner's list says "counting" (null)."""
+LINK_NEEDS_PUBLIC_URL_WORDS: Final = (
+    'Links need the address this server is reached at. Ask the person who runs the server to set '
+    'OP_PUBLIC_URL, then make the link again.'
+)
+LINK_NEEDS_HTTPS_WORDS: Final = (
+    'Links beyond this computer need a secure (https) address. Ask the person who runs the server '
+    'to set an https OP_PUBLIC_URL, then make the link again.'
+)
+LINK_THIS_DEVICE_ONLY_WORDS: Final = (
+    'This address works on this computer only: nobody else can open it. Set an https address for '
+    'the server to share links with other people.'
+)
+LINK_SLUG_TAKEN_WORDS: Final = 'Another link already uses that address. Choose a different one.'
+LINK_SLUG_NEEDS_PASSWORD_WORDS: Final = (
+    'A link with your own address must have a password, because the address is not secret.'
+)
+LINK_DETAILS_REFUSED_WORDS: Final = (
+    "This library's location rule does not allow that choice for a link."
+)
+LINK_COPY_ADDRESS_WORDS: Final = (
+    'Copy this address now. It will not be shown again; make a new address if you lose it.'
+)
+LINK_SLUG_ADDRESS_WORDS: Final = 'Anyone with this address and the password can open the link. The password stays between you and them.'
+LINK_UPLOADS_ALBUM_ONLY_WORDS: Final = 'Only a link to an album can take uploads.'
+LINK_NOT_ROTATABLE_WORDS: Final = 'A link with your own address has no key to replace. Stop it and make a new one, or change its password.'
+LINK_NOT_FOUND_WORDS: Final = 'There is no such link in this library.'
+LINK_PHOTOS_NONE_WORDS: Final = 'None of those photos can be shared.'
+LINK_LEFT_OUT_WORDS: Final = (
+    '{n} of the chosen photos were left out: videos, photos in the trash, hidden or kept out by a rule, '
+    'and photos not found.'
+)
+LINK_SLUG_ADDRESS_FORM_WORDS: Final = 'A custom address has 8 to 64 letters, digits and hyphens, and starts and ends with a letter or digit.'
+LINK_TOUCH_SECONDS: Final = 60
+"""``last_opened_at`` of a link is written at most once in this many seconds."""
+LINK_PASSWORD_LOCK_WORDS: Final = 'Too many wrong passwords. Wait a while before you try again.'
+LINK_VIEW_SENTENCE: Final = 'Shared by {name}. This link works until {until}.'
+LINK_VIEW_SENTENCE_ANON: Final = 'This link works until {until}.'
+LINK_PASSWORD_WRONG_WORDS: Final = 'That password is not right.'
+LINK_ZIPS_PER_DAY: Final = 5
+LINK_ZIP_WINDOW: Final = dt.timedelta(hours=24)
+LINK_ZIP_LIMIT_WORDS: Final = 'This link has already made {n} zip files today. Try again tomorrow.'
+LINK_ZIP_TOO_BIG_WORDS: Final = (
+    'These photos are too many or too large for one zip. Download them one by one.'
+)
+LINK_ZIP_STALE_WORDS: Final = (
+    'A photo in this zip is no longer shared, so the file was withdrawn. Make a new zip.'
+)
+LINK_ZIP_KEPT_WORDS: Final = 'The file is kept for 24 hours.'
+LINK_ZIP_STATES: Final[dict[str, str]] = {
+    'queued': 'Waiting to start',
+    'running': 'Writing the zip',
+    'cancelling': 'Stopping',
+    'completed': 'Ready',
+    'completed_with_errors': 'Ready',
+    'failed': 'The zip could not be made',
+    'cancelled': 'Stopped',
+    'expired': 'No longer available',
+}
