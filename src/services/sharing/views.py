@@ -105,7 +105,7 @@ async def share_read(scope: ShareScope) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def _policy(session: AsyncSession, scope: ShareScope) -> str:
+async def policy_of(session: AsyncSession, scope: ShareScope) -> str:
     """The library's location policy, read in the share's own transaction (the cached reader of the owner's
     routes binds the library by a deployment lookup, which a share actor may not make)."""
     row = await settings_repo.get_settings(session, scope.project_id)
@@ -114,7 +114,7 @@ async def _policy(session: AsyncSession, scope: ShareScope) -> str:
 
 async def location_policy(scope: ShareScope) -> str:
     async with share_read(scope) as session:
-        return await _policy(session, scope)
+        return await policy_of(session, scope)
 
 
 def _source_kind(scope: ShareScope) -> tuple[str, dict[str, int]]:
@@ -167,7 +167,7 @@ def _author(
     return AddedBy(name=names.get(row.contributor) or PERSON_LEFT_NAME, kind='person')
 
 
-async def _owner(session: AsyncSession, scope: ShareScope) -> tuple[int | None, str]:
+async def owner_of(session: AsyncSession, scope: ShareScope) -> tuple[int | None, str]:
     owner = await owner_key_of(session, scope.project_id)
     if owner is None:
         return None, ''
@@ -243,7 +243,7 @@ async def _tiles(
 ) -> list[SharedPhoto]:
     rows = await share_reads.tiles(session, scope.project_id, keys, _contribution_share(scope))
     owner, owner_name = (
-        await _owner(session, scope) if isinstance(scope.source, AlbumSource) else (None, '')
+        await owner_of(session, scope) if isinstance(scope.source, AlbumSource) else (None, '')
     )
     contributors = {r.contributor for r in rows.values() if r.contributor is not None}
     names = await credentials.display_names(sorted(contributors)) if contributors else {}
@@ -299,7 +299,7 @@ async def photo_page(
         RequestRejectedError: the album is gone (the one 404).
     """
     async with share_read(scope) as session:
-        policy = await _policy(session, scope)
+        policy = await policy_of(session, scope)
         if isinstance(scope.source, LinkPhotos):
             keys, next_cursor, total = await _link_page(
                 session, scope, scope.source.link_key, cursor, limit
@@ -405,7 +405,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         RequestRejectedError: the photo is not in the share or not shared now (the one 404).
     """
     async with share_read(scope) as session:
-        policy = await _policy(session, scope)
+        policy = await policy_of(session, scope)
         level = place_level(scope.details, policy)
         key = await shared_photo_key(session, scope, image_id)
         (tile,) = await _tiles(session, scope, [key], base, policy)
@@ -479,7 +479,7 @@ async def shared_album(scope: ShareScope, share_id: str, *, base: str) -> Shared
     their role and every permission as a served flag."""
     async with share_read(scope) as session:
         row = await _album_row(session, scope, await _album_key(session, scope))
-        owner, owner_name = await _owner(session, scope)
+        owner, owner_name = await owner_of(session, scope)
     count = await shared_count(scope)
     del owner
     editor = role_allows(scope.role, EDITOR)

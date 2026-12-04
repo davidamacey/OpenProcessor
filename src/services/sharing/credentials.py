@@ -21,7 +21,7 @@ import hmac
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from src.db.repos import partner_shares, share_directory as directory, share_links
+from src.db.repos import partner_shares, phone_sync, share_directory as directory, share_links
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.domain.share_words import LINK_TOUCH_SECONDS, MAX_PARTNER_LIBRARIES
 from src.services.accounts import sessions
@@ -102,6 +102,15 @@ async def shares_of_person(
     """S3: the album shares a person may open, newest first, one keyset page."""
     async with _tx('shares of a person') as session:
         return await directory.shares_of_person(session, user_key, after=after, limit=limit)
+
+
+async def shared_marks(
+    person: int, after: tuple[int, int, int], horizon: int, limit: int
+) -> list[phone_sync.SharedMark]:
+    """H6: the album and member marks of every album shared with the person, across libraries (the database's
+    ``op_phone_shared_marks``, which answers only this actor and scope), one keyset page below ``horizon``."""
+    async with _tx('phone shared marks') as session:
+        return await phone_sync.shared_marks(session, person, after, horizon, limit)
 
 
 async def partner_shares_of(user_key: int) -> list[directory.PartnerRecord]:

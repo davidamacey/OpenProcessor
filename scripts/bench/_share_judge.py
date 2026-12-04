@@ -277,6 +277,10 @@ def split_unbuilt(
     return built, waiting
 
 
+PHONE_SHARED_PREFIX = '/curation/projects/{}/library/phone/shared/'
+"""The shape of the phone's routes that read an album shared with the person (class ``shared``)."""
+
+
 def table_coverage(
     catalogue: Iterable[w.Route], access: Mapping[Any, str], roles: Mapping[Any, str]
 ) -> dict[str, list[str]]:
@@ -291,7 +295,11 @@ def table_coverage(
         }
 
     acc, rol = shapes(access), shapes(roles)
-    shared = {s for s, cls in acc.items() if cls in ('shared', 'link')}
+    shared = {
+        s
+        for s, cls in acc.items()
+        if cls in ('shared', 'link') and not s[1].startswith(PHONE_SHARED_PREFIX)
+    }  # the phone's shared routes are the phone kit's rows (scripts/bench/phone_eval.py)
     return {
         'not_in_access_table': sorted(' '.join(s) for s in mine if s not in acc),
         'not_in_roles_table': sorted(' '.join(s) for s, r in mine.items() if r.cls in ('shared', 'link') and s not in rol),
