@@ -7,8 +7,8 @@
 
 # The installer-side steps below use its helpers (read_env_var, env_set, prompt_line, die,
 # wait_http, ...) and globals; they live here to keep setup-openprocessor.sh within its
-# size baseline. `openprocessor network` sources this file too and supplies the same names (env_set,
-# read_env_var, ENV_FILE) from the CLI's own helpers (scripts/lib/cli_network.sh).
+# size baseline. `openprocessor network` sources this file too (lan_ipv4_addresses, verify_cropwright) and
+# supplies the names it needs (wait_http from api_ready.sh) the same way.
 
 # _choose_lan_address -> OP_LAN_ADDRESS: the address people on the network will type (default: this computer's
 # first LAN address), asked when someone answers the prompt. It becomes OP_PUBLIC_URL.
@@ -58,50 +58,20 @@ lan_ipv4_addresses() {
         | awk '$2 !~ /^(docker|br-|veth|virbr|cni|flannel|cali|podman)/ { sub("/.*", "", $4); print $4 }'
 }
 
-# _cropwright_origin_is_ours VALUE -- an OP_PUBLIC_URL of the plain kind this tooling writes
-# (http://<ipv4>[:port] or http://localhost[:port]); a name or an https address the person set is theirs.
-_cropwright_origin_is_ours() {
-    [[ "$1" =~ ^http://([0-9]{1,3}(\.[0-9]{1,3}){3}|localhost)(:[0-9]+)?$ ]]
-}
-
-# cropwright_set_public_url BIND PORT [URL] -- the API accepts a sign-in or a write only from the origin of
-# OP_PUBLIC_URL, the loopback ports and OP_EXTRA_ORIGINS (src/core/csrf.py; the page's own Host header is not
-# trusted, because DNS rebinding forges it). A browser that opens the web app by a LAN address therefore needs
-# that address as OP_PUBLIC_URL. URL, when given, is written as is. Otherwise a LAN bind writes
-# http://<the bind address, or this computer's first LAN address>:PORT and a loopback bind puts
-# http://localhost:PORT back; both replace only an empty value or one of this plain kind, never an address
-# the person set (a name, https).
-cropwright_set_public_url() {
-    local bind="$1" port="$2" url="${3:-}" cur addr
-    cur="$(read_env_var "$ENV_FILE" OP_PUBLIC_URL 2>/dev/null || true)"
-    if [[ -z "$url" ]]; then
-        [[ -z "$cur" ]] || _cropwright_origin_is_ours "$cur" || return 0
-        if [[ "$bind" == 127.* ]]; then
-            [[ -n "$cur" ]] || return 0
-            url="http://localhost:${port}"
-        else
-            addr="$bind"
-            [[ "$bind" == 0.0.0.0 ]] && addr="$(lan_ipv4_addresses | head -n1)"
-            if [[ -z "$addr" ]]; then
-                log_warn "no LAN address found for this computer: set OP_PUBLIC_URL (the address people open) in ${ENV_FILE}, or sign-in from other computers is refused"
-                return 0
-            fi
-            url="http://${addr}:${port}"
-        fi
-    fi
-    [[ "$url" == "$cur" ]] || env_set OP_PUBLIC_URL "$url"
-}
-
 # choose_cropwright_access -- where Cropwright is published.
 choose_cropwright_access() {
     choose_cropwright_bind
 }
 
 # verify_cropwright HOST -- health checks of the cropwright tier; appends to the caller's `fails`.
+# With a certificate in secrets/tls the port speaks https only, so the checks ask https and accept the
+# certificate unchecked (the address asked is this computer's own, not a name the certificate carries).
 verify_cropwright() {
-    local h="$1"
-    wait_http "http://${h}:${OP_CROPWRIGHT_PORT}/nginx-health" 120 || fails+=("cropwright /nginx-health not 200")
-    wait_http "http://${h}:${OP_CROPWRIGHT_PORT}/" 120 || fails+=("cropwright / not 200")
+    local h="$1" scheme=http flags=-fsS root="${OP_DIR:-${PROJECT_DIR:-}}"
+    if [[ -s "${root}/secrets/tls/fullchain.pem" && -s "${root}/secrets/tls/privkey.pem" ]]; then scheme=https; flags=-fsSk; fi
+    local base="${scheme}://${h}:${OP_CROPWRIGHT_PORT}"
+    wait_http "${base}/nginx-health" 120 "" "$flags" || fails+=("cropwright /nginx-health not 200")
+    wait_http "${base}/" 120 "" "$flags" || fails+=("cropwright / not 200")
     # A public route (src/domain/access.py PUBLIC_ROUTES): every other /curation route answers 401 until someone signs in.
-    wait_http "http://${h}:${OP_CROPWRIGHT_PORT}/curation/auth/status" 60 || fails+=("cropwright cannot reach the API through its proxy (network ${OP_PROJECT}_triton_net)")
+    wait_http "${base}/curation/auth/status" 60 "" "$flags" || fails+=("cropwright cannot reach the API through its proxy (network ${OP_PROJECT}_triton_net)")
 }

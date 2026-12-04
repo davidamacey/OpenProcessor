@@ -2460,7 +2460,11 @@ setup_cropwright() {
     OP_CROPWRIGHT_PORT="$port"
     env_set OP_CROPWRIGHT_PORT "$port"
     env_set OP_CROPWRIGHT_BIND_ADDRESS "$OP_CROPWRIGHT_BIND"
-    cropwright_set_public_url "$OP_CROPWRIGHT_BIND" "$port" "${OP_LAN_ADDRESS:+http://${OP_LAN_ADDRESS}:${port}}"
+    # A backend published beyond this computer has its own consent and prompts (resolve_public_url and
+    # resolve_certificate); the web app alone on the LAN gets its certificate and https address here.
+    if [[ "$OP_DRY_RUN" != 1 ]] && is_loopback_ipv4 "$OP_BIND_ADDRESS"; then
+        configure_lan_access "$OP_DIR" "$OP_CROPWRIGHT_BIND" "$port" || die "could not set up the web app's address and certificate" "$EXIT_VERIFY"
+    fi
 
     # Check what Compose will really do with the cropwright service: the
     # published host IP must be the chosen one, and the image the pinned one.
@@ -2938,6 +2942,9 @@ Usage: setup-openprocessor.sh [options]
                           existing LAN install back
   --lan                   Cropwright on every network interface: switches an existing local-only install to the
                           LAN (a plain re-run keeps what is installed). Later: ./openprocessor network lan|local
+  --tls-cert FILE | --tls-key FILE
+                          your own certificate and its key for the LAN address (both; copied to secrets/tls,
+                          HSTS on). Without them one is made, signed by a local authority you trust once
   --yes                   confirm destructive steps (uninstall, rollback, upgrade) without a prompt
   --cpu
   --repair | --rollback | --uninstall [--purge-volumes] [--purge-data] [--remove-images]
@@ -2991,6 +2998,7 @@ parse_args() {
     local mon="${OP_WITH_MONITORING:-0}" sample="${OP_SAMPLE_DATA:-0}"
     OP_SKIP_MODELS=0; OP_NO_START=0; OP_FORCE=0; OP_PURGE_VOLUMES=0; OP_PURGE_DATA=0
     OP_REMOVE_IMAGES=0; OP_RESET_HF_TOKEN=0; OP_FORCE_EXISTING_DIR=0; OP_LOCAL_ONLY=0; OP_LAN=0
+    OP_TLS_CERT_FILE="${OP_TLS_CERT_FILE:-}"; OP_TLS_KEY_FILE="${OP_TLS_KEY_FILE:-}"
     local yes=0
 
     while [[ $# -gt 0 ]]; do
@@ -3039,6 +3047,8 @@ parse_args() {
             --force-existing-dir) OP_FORCE_EXISTING_DIR=1; shift ;;
             --local-only) OP_LOCAL_ONLY=1; shift ;;
             --lan) OP_LAN=1; shift ;;
+            --tls-cert) need_arg "$@"; OP_TLS_CERT_FILE="$2"; shift 2 ;;
+            --tls-key) need_arg "$@"; OP_TLS_KEY_FILE="$2"; shift 2 ;;
             --yes|-y) yes=1; shift ;;
             --repair) OP_ACTION="repair"; shift ;;
             --rollback) OP_ACTION="rollback"; shift ;;
@@ -4030,6 +4040,7 @@ main() {
     PINNED_IMAGES=()
     OP_CROPWRIGHT_PORT=""
     OP_CROPWRIGHT_BIND=""
+    # shellcheck disable=SC2034 # OP_LAN_ADDRESS is read by scripts/lib/setup_access.sh
     OP_LAN_ADDRESS=""
     ACTIVE_IMAGES=()
     VLM_PICK=""

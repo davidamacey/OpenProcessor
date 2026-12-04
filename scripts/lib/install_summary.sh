@@ -32,13 +32,19 @@ print_summary() {
     if _has_tier vlm; then vlmp="$(read_env_var "$ENV_FILE" VLM_PORT)"; echo "    VLM         http://${h}:${vlmp}/v1/models (${VLM_PICK})"; fi
     if _has_tier trainer; then ml="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"; echo "    MLflow      http://${h}:${ml}"; fi
     if _has_tier cropwright; then
-        echo "    Cropwright  http://${h}:${OP_CROPWRIGHT_PORT}"
+        local scheme=http
+        [[ -s "${OP_DIR}/secrets/tls/fullchain.pem" && -s "${OP_DIR}/secrets/tls/privkey.pem" ]] && scheme=https
+        echo "    Cropwright  ${scheme}://${h}:${OP_CROPWRIGHT_PORT}"
         if ! is_loopback_ipv4 "${OP_CROPWRIGHT_BIND:-127.0.0.1}"; then
             local lan="$OP_CROPWRIGHT_BIND"
-            [[ "$lan" == 0.0.0.0 ]] && lan="$(hostname -I 2>/dev/null | awk '{ print $1 }' || true)"
-            echo "    Cropwright on your LAN: http://${lan:-<this-computer-ip>}:${OP_CROPWRIGHT_PORT}"
-            log_warn "Cropwright is reachable from your LAN: sign in with an account (it is plain HTTP unless a certificate is installed)."
-            log_warn "Never port-forward it to the internet (SECURITY.md); re-run with --local-only to keep it on this computer."
+            [[ "$lan" == 0.0.0.0 ]] && lan="$(lan_ipv4_addresses | head -n1)"
+            echo "    Cropwright on your LAN: ${scheme}://${lan:-<this-computer-ip>}:${OP_CROPWRIGHT_PORT}"
+            if [[ "$scheme" == https ]]; then
+                log_warn "Cropwright is reachable from your LAN over https: sign in with an account. A browser warns until it trusts the certificate: copy ${OP_DIR}/secrets/tls-ca/ca.pem to each device and trust it once (INSTALLATION.md)."
+            else
+                log_warn "Cropwright is reachable from your LAN over plain http: sign in with an account, but a browser keeps no sign-in over http from another computer. Add a certificate (INSTALLATION.md)."
+            fi
+            log_warn "Never port-forward it to the internet (SECURITY.md); ./openprocessor network local keeps it on this computer."
         fi
     fi
     if [[ "$OP_WITH_MONITORING" == 1 ]]; then
