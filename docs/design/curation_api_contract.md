@@ -3053,6 +3053,14 @@ under `store_coarse` cells are no finer than about 1 km and the viewport is roun
 GPX file's) has a stored position, so a library of tracked videos and no located photo still has its map; `bounds` covers the
 photos and the tracks, and `n_located` and `n_without_location` count photos only.
 
+`GET {L}/map/routes` (query `LibraryMapRoutesQuery`: `bbox`, `from`, `to`) answers the GeoJSON `MapRouteCollection`
+(`application/geo+json`): the stored simplified line of each visible track in view as a `LineString` (`properties.kind`
+`track`), newest first, and for each video that has a track a `Point` at the first position of its line (`kind` `video`,
+`image_id` the video, whose page `/library/videos/<image id>` plays it beside its route). A box that meets the track's box
+selects it (`west > east` crosses the antimeridian). At most 500 tracks; `truncated` says there are more. A track an exclusion
+rule covers is left out whole; under `drop` nothing is stored and nothing is served. `MapMeta.n_tracks` counts the tracks the
+map draws.
+
 ## The `core` library routes (lane K1a, chapter 4)
 
 `/search/{image,text,face,object,ocr}` and `/query/{image/{image_id},stats}` (also under `/v1`) keep their paths and wire models

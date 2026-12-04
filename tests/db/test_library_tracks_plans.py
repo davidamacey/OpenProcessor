@@ -22,6 +22,7 @@ from sqlalchemy.engine import Engine
 
 from src.db.repos import library_files, library_track_reads, library_tracks, library_videos
 from src.db.session import async_session_factory, project_tx
+from src.domain.geo_box import GeoBox
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -128,6 +129,18 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                         time_to=None,
                         after=[end.isoformat(), track_key],
                         limit=101,
+                    ),
+                ),
+                (
+                    'map routes in a viewport',
+                    'ix_media_tracks_start',
+                    reads.map_routes(
+                        session,
+                        project,
+                        time_from=None,
+                        time_to=None,
+                        box=GeoBox(west=west - 1, south=south - 1, east=east + 1, north=north + 1),
+                        limit=501,
                     ),
                 ),
                 (

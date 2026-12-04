@@ -264,8 +264,8 @@ async def open_ledger_counts(
 
 async def videos_waiting_for_faces(session: AsyncSession, project_id: uuid.UUID) -> int:
     """The count of :data:`VIDEO_FACES_WAITING_SQL`, added to the open ``face_grouping`` rows by the
-    people coverage and the people stage so a video counts once: before its analysis by its detector row,
-    after it by its grouping row."""
+    people coverage so a video counts once: before its analysis by its detector row, after it by its
+    grouping row. The people stage's own count leaves it out: the people job never takes a video."""
     return int(
         (await session.execute(VIDEO_FACES_WAITING_SQL, {'project': project_id})).scalar_one()
     )

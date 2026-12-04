@@ -17,18 +17,34 @@ from src.db.repos import library_map_reads as reads, library_track_reads as trac
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY, snap_box
-from src.schemas.curation.map import MapCellCollection
+from src.schemas.curation.map import (
+    LibraryMapRoutesQuery,
+    MapCellCollection,
+    MapRouteCollection,
+    MapRouteFeature,
+    MapRouteLine,
+    MapRoutePoint,
+    MapRouteProperties,
+)
 from src.services.curation import map_cells
 from src.services.library import query, timeline
+from src.services.library.exclusion_filters import view_filter
+from src.services.library.metadata.tracks import parse_bound, track_card
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Mapping
+    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.geo_box import GeoBox
     from src.schemas.curation.map import MapMeta
+
+ROUTES_MAX = 500
+"""The most tracks one map request draws (at most 500 lines of at most 500 positions, and a marker for each
+video); more is `truncated`."""
 
 
 async def library_map_meta(
@@ -117,4 +133,67 @@ async def library_map_cells(
         truncated=len(cells) > map_cells.MAX_CELLS,
         located=located,
         unlocated=unlocated,
+    )
+
+
+def _route_features(row: Mapping[str, Any]) -> list[MapRouteFeature]:
+    card = track_card(row)
+    base = {
+        'track_id': card.track_id,
+        'title': card.title,
+        'start_utc': card.start_utc,
+        'end_utc': card.end_utc,
+        'image_id': card.image_id,
+    }
+    line = [(float(lon), float(lat)) for lon, lat in row['simplified']['coordinates']]
+    features = [
+        MapRouteFeature(
+            geometry=MapRouteLine(coordinates=line),
+            properties=MapRouteProperties(kind='track', **base),
+        )
+    ]
+    if card.image_id is not None:
+        features.append(
+            MapRouteFeature(
+                geometry=MapRoutePoint(coordinates=line[0]),
+                properties=MapRouteProperties(kind='video', **base),
+            )
+        )
+    return features
+
+
+async def library_map_routes(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    q: LibraryMapRoutesQuery,
+    *,
+    box: GeoBox | None,
+) -> MapRouteCollection:
+    """The tracks of the library in view as lines, and a marker for each video that has a track: the
+    stored simplified lines, newest first, at most :data:`ROUTES_MAX`. A track an exclusion rule covers
+    is left out whole; under ``drop`` nothing is stored and nothing is served.
+
+    Raises:
+        ValueError: ``from`` or ``to`` is not a UTC date or date-time.
+    """
+    time_from = parse_bound(q.time_from, end=False)
+    time_to = parse_bound(q.to, end=True)
+    async with project_tx(session, project_id):
+        scope = await query.library_scope(session, project_id)
+        if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+            return MapRouteCollection(features=[])
+        view = await view_filter(session, project_id)
+        rows = await track_reads.map_routes(
+            session,
+            project_id,
+            time_from=time_from,
+            time_to=time_to,
+            box=box,
+            limit=ROUTES_MAX + 1,
+            view=view.tracks,
+            view_params=view.params,
+        )
+    return MapRouteCollection(
+        features=[f for row in rows[:ROUTES_MAX] for f in _route_features(row)],
+        truncated=len(rows) > ROUTES_MAX,
     )

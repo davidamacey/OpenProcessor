@@ -2,7 +2,8 @@
 
 ``GET {L}/places`` lists the countries, regions and towns the photos were taken in with counts and
 covers (the place data is GeoNames, matched offline by the place job).
-``GET {L}/map`` says whether the library has a map and gives its tile settings; ``GET {L}/map/cells``
+``GET {L}/map/routes`` serves the GPS tracks in view as GeoJSON lines and the videos that have one as
+markers. ``GET {L}/map`` says whether the library has a map and gives its tile settings; ``GET {L}/map/cells``
 serves the photos the library filter keeps as a GeoJSON FeatureCollection of grid cells at a zoom
 (``application/geo+json``, RFC 7946) from the position after the edits and geotags. Both follow the
 project's ``location_policy``. Every route needs a library project (409 ``project_not_library``).
@@ -21,7 +22,13 @@ from src.core.db_session import DbSessionDep
 from src.domain.geo_box import parse_geo_box
 from src.routers.curation._common import router
 from src.schemas.curation.library_browse import Places, PlacesQuery
-from src.schemas.curation.map import LibraryMapCellsQuery, MapCellCollection, MapMeta
+from src.schemas.curation.map import (
+    LibraryMapCellsQuery,
+    LibraryMapRoutesQuery,
+    MapCellCollection,
+    MapMeta,
+    MapRouteCollection,
+)
 from src.services.curation.list_cursor import CursorError
 from src.services.library import map as library_map, place_list, timeline
 from src.services.library.scope import require_library
@@ -69,6 +76,31 @@ async def get_library_map_cells(
         collection = await library_map.library_map_cells(
             session, current_project_id(), timeline.filter_of(q), zoom=q.zoom, box=box
         )
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
+    return JSONResponse(collection.model_dump(mode='json'), media_type=GEOJSON)
+
+
+@router.get(
+    '/library/map/routes',
+    response_model=None,
+    responses={200: {'model': MapRouteCollection, 'content': {GEOJSON: {}}}},
+    tags=['Library map'],
+    dependencies=_LIBRARY,
+)
+async def get_library_map_routes(
+    session: DbSessionDep, q: Annotated[LibraryMapRoutesQuery, Query()]
+) -> Any:
+    """The GPS tracks in view (a video's own or a GPX file's) as GeoJSON LineStrings, and a Point for
+    each video that has a track, whose page plays it beside its route. At most 500 tracks, newest
+    first (`truncated`: zoom in or narrow the dates)."""
+    try:
+        box = (
+            None
+            if q.bbox is None
+            else parse_geo_box(q.bbox, 'bbox needs west,south,east,north in degrees')
+        )
+        collection = await library_map.library_map_routes(session, current_project_id(), q, box=box)
     except ValueError as exc:
         raise _bad_request(exc) from exc
     return JSONResponse(collection.model_dump(mode='json'), media_type=GEOJSON)

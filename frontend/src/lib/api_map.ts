@@ -6,7 +6,12 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
-import type { MapCellCollection, MapMeta, MapViewQuery } from '$lib/types_map';
+import type {
+  MapCellCollection,
+  MapMeta,
+  MapRouteCollection,
+  MapViewQuery,
+} from '$lib/types_map';
 
 /** `GET /map`: `available` is false under the `drop` policy or without a stored position. */
 export function getMapMeta(signal?: AbortSignal): Promise<MapMeta> {
@@ -40,6 +45,19 @@ export function getLibraryMapCells(
 ): Promise<MapCellCollection> {
   return apiFetch<MapCellCollection>(
     `${scoped()}/library/map/cells${qs({ zoom: view.zoom, bbox: view.bbox })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/map/routes`: the library's GPS tracks as lines and its videos with a track as markers,
+ *  inside `bbox` (`west,south,east,north`). 400 on a malformed box. */
+export function getLibraryMapRoutes(
+  view: MapViewQuery,
+  signal?: AbortSignal,
+): Promise<MapRouteCollection> {
+  return apiFetch<MapRouteCollection>(
+    `${scoped()}/library/map/routes${qs({ bbox: view.bbox })}`,
     {},
     signal,
   );

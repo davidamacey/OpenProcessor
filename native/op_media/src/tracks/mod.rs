@@ -10,7 +10,8 @@
 //!    altitude, the speed and the heading ([`Point`]).
 //!
 //! The points are ordered by time, a point at (0, 0) or off the globe is dropped, they are thinned
-//! to one per second and cut into segments of at most [`SEGMENT_POINTS`] points.
+//! to one per second, a fix no receiver could have reached from its neighbours is dropped, and they
+//! are cut into segments of at most [`SEGMENT_POINTS`] points.
 
 mod codec;
 mod embedded;
@@ -24,7 +25,10 @@ use serde_json::{Value, json};
 
 pub use codec::{audio_codec_string, video_bit_depth, video_codec_string};
 pub use embedded::Point;
-use embedded::{EMBEDDED_TAGS, SpeedUnit, gopro_speed_unit, read_points, thin_per_second};
+use embedded::{
+    EMBEDDED_TAGS, MAX_GOPRO_DOP, SpeedUnit, drop_jumps, gopro_speed_unit, read_points,
+    thin_per_second,
+};
 pub use streams::{AudioStream, Container, Streams, Transfer, VideoStream};
 use streams::{FIRST_PASS_TAGS, read_streams};
 use time::iso_utc;
@@ -35,8 +39,9 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// (`library_videos.tracks_reader`) and reads a file again whose stored version is not the one it
 /// expects, so change it with any change that alters which points or stream facts a file gives
 /// (`tracks@2`: fixes with no satellite lock are dropped; `tracks@3`: GoPro speeds follow the
-/// ExifTool version's unit), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
-pub const READER_VERSION: &str = "tracks@3";
+/// ExifTool version's unit; `tracks@4`: a GoPro sample with a dilution of precision above 5 and a fix
+/// no receiver could have reached from its neighbours are dropped), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@4";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.
@@ -111,7 +116,8 @@ pub async fn read_tracks(
             SpeedUnit::KilometresPerHour
         };
         let second = pool.read_embedded(path, &EMBEDDED_TAGS, bound).await?;
-        points = thin_per_second(read_points(&second, unit));
+        let max_dop = hints.gopro.then_some(MAX_GOPRO_DOP);
+        points = drop_jumps(thin_per_second(read_points(&second, unit, max_dop)));
     }
     let segments = segments_of(points)?;
     Ok(FileTracks {

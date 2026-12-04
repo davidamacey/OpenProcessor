@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.domain.geo_box import GeoBox
 from src.schemas.curation.library_organise import LibraryFilter, example
@@ -21,6 +21,11 @@ class MapMeta(BaseModel):
     n_located: int = Field(description='Images with a stored position.')
     n_without_location: int = Field(
         description='Images with no stored position, or one the location policy does not serve.'
+    )
+    n_tracks: int = Field(
+        default=0,
+        description="GPS tracks (a video's own or a GPX file's) the library map draws as lines; "
+        'always 0 on the workspace map.',
     )
     bounds: GeoBox | None = Field(
         default=None, description='The box around every stored position; null when there is none.'
@@ -96,3 +101,60 @@ class LibraryMapCellsQuery(LibraryFilter):
         default=None,
         description='west,south,east,north in degrees; west > east crosses the antimeridian.',
     )
+
+
+class MapRouteLine(BaseModel):
+    type: Literal['LineString'] = 'LineString'
+    coordinates: list[tuple[float, float]] = Field(
+        description='[longitude, latitude] positions (RFC 7946), the stored simplified line.'
+    )
+
+
+class MapRoutePoint(BaseModel):
+    type: Literal['Point'] = 'Point'
+    coordinates: tuple[float, float] = Field(description='[longitude, latitude] (RFC 7946).')
+
+
+class MapRouteProperties(BaseModel):
+    kind: Literal['track', 'video'] = Field(
+        description='`track`: the line of a track; `video`: the marker of a video that has a track, '
+        'at the first position of that track.'
+    )
+    track_id: str
+    title: str = Field(description='What to call the track, as the track list does.')
+    start_utc: str
+    end_utc: str
+    image_id: str | None = Field(
+        description='The video of the track; null for a GPX track. The page of that video plays it '
+        'beside its route.'
+    )
+
+
+class MapRouteFeature(BaseModel):
+    type: Literal['Feature'] = 'Feature'
+    geometry: MapRouteLine | MapRoutePoint
+    properties: MapRouteProperties
+
+
+class MapRouteCollection(BaseModel):
+    """A GeoJSON FeatureCollection (RFC 7946): the line of each track in view, newest first, and
+    one Point for each video that has a track. `truncated` is true when more tracks matched than the
+    response carries (zoom in or narrow the dates)."""
+
+    type: Literal['FeatureCollection'] = 'FeatureCollection'
+    features: list[MapRouteFeature]
+    truncated: bool = False
+
+
+class LibraryMapRoutesQuery(BaseModel):
+    """`GET {L}/map/routes`: the viewport and, optionally, the dates the tracks ran in."""
+
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    bbox: str | None = Field(
+        default=None,
+        description='west,south,east,north in degrees; west > east crosses the antimeridian. '
+        'Tracks whose box meets it are served.',
+    )
+    time_from: str | None = Field(default=None, alias='from', description='UTC date or date-time.')
+    to: str | None = Field(default=None, description='UTC date or date-time.')

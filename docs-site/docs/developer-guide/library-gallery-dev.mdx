@@ -27,7 +27,7 @@ names it is a 422). A library needs the installer tiers `core,cropwright` only.
 | Search | `GET {L}/search`, `GET {L}/search/suggest`, `GET {L}/facets` |
 | Albums | `GET`/`POST {L}/albums`; `GET`/`PATCH`/`DELETE {L}/albums/{album_id}`; `GET`/`POST {L}/albums/{album_id}/photos`; `POST {L}/albums/{album_id}/photos/remove`; `POST {L}/albums/{album_id}/photos/reorder` |
 | Smart albums | `GET`/`POST {L}/smart_albums`; `POST {L}/smart_albums/preview`; `GET`/`PUT`/`DELETE {L}/smart_albums/{smart_album_id}`; `GET {L}/smart_albums/{smart_album_id}/photos`; the rule grammar: `GET {L}/rules/schema` |
-| Places | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`; GPX tracks under `{L}/tracks` |
+| Places | `GET {L}/places`, `GET {L}/map`, `GET {L}/map/cells`, `GET {L}/map/routes` (tracks as lines, videos as markers); GPX tracks under `{L}/tracks` |
 | Metadata edits | `POST {L}/media/capture_time`, `POST {L}/media/location`, `POST {L}/media/keywords`, `POST {L}/media/text`; `GET {L}/media/{media_id}/metadata`; `GET`/`POST {L}/keywords`; `PATCH`/`DELETE {L}/keywords/{keyword_id}`; `GET {L}/metadata/report`; `POST {L}/photos/annotations` |
 | Sidecars | `POST {L}/sidecars/export` (202, a job; 409 `sidecars_beside_disabled`, 409 `job_busy`) |
 | Trash and undo | `POST {L}/photos/trash`, `POST {L}/photos/restore`, `GET {L}/trash`, `POST {L}/trash/empty`, `GET {L}/operations`, `POST {L}/operations/{op_id}/undo` |

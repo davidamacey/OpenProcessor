@@ -143,7 +143,17 @@ async def register_videos(
         if sizes[v.key] is None
     }
     ready = [v for v in videos if sizes[v.key] is not None]
-    rows = [new_photo(v, sizes[v.key], source) for v in ready]  # type: ignore[arg-type]  # sizes checked above
+    every = [new_photo(v, sizes[v.key], source) for v in ready]  # type: ignore[arg-type]  # sizes checked above
+    # one photo per image id: a second copy of the bytes in the call has no row of its own
+    first: dict[str, tuple[VideoToRegister, NewPhoto]] = {}
+    repeats: list[tuple[VideoToRegister, NewPhoto]] = []
+    for v, r in zip(ready, every, strict=True):
+        if r.image_id in first:
+            repeats.append((v, r))
+        else:
+            first[r.image_id] = (v, r)
+    ready = [v for v, _r in first.values()]
+    rows = [r for _v, r in first.values()]
     stored = await store_new_photos(session, project, lock_key, rows)
     keys = [stored.stored[r.image_id] for r in rows if r.image_id in stored.stored]
     kept = [(v, r) for v, r in zip(ready, rows, strict=True) if r.image_id in stored.stored]
@@ -183,6 +193,18 @@ async def register_videos(
         if r.image_id in stored.duplicate:
             answers[v.key] = Registered(v.key, 'duplicate', image_id=stored.duplicate[r.image_id])
         elif v.key not in answers:
+            answers[v.key] = Registered(v.key, 'failed', reason='not stored: taken, raced or lost')
+    for v, r in repeats:
+        holder, held = first[r.image_id]
+        outcome = answers[holder.key]
+        # the same bytes as the first copy are a duplicate of the photo it is or duplicates; the same
+        # imohash with other bytes (a sampled-hash collision) cannot be a photo of its own under that id
+        if (
+            outcome.outcome in ('registered', 'duplicate')
+            and held.content_sha256 == r.content_sha256
+        ):
+            answers[v.key] = Registered(v.key, 'duplicate', image_id=outcome.image_id)
+        else:
             answers[v.key] = Registered(v.key, 'failed', reason='not stored: taken, raced or lost')
     return [answers[v.key] for v in videos]
 

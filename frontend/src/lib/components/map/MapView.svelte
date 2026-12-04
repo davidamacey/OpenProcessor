@@ -20,8 +20,21 @@
   import 'maplibre-gl/dist/maplibre-gl.css';
   import type { MapPosition } from '$lib/map/viewUrl';
   import { viewQuery } from '$lib/map/viewport';
+  import {
+    addRouteLayers,
+    pushRoutes,
+    ROUTE_VIDEOS,
+    videoOf,
+    wireRouteHover,
+  } from '$lib/map/routeLayers';
   import type { AreaTools, LngLat } from '$lib/map/areaTools.svelte';
-  import type { GeoBox, MapCellCollection, MapMeta, MapViewQuery } from '$lib/types_map';
+  import type {
+    GeoBox,
+    MapCellCollection,
+    MapMeta,
+    MapRouteCollection,
+    MapViewQuery,
+  } from '$lib/types_map';
 
   interface Props {
     meta: MapMeta;
@@ -32,6 +45,10 @@
     oncell: (cell: { tile: string; count: number; bounds: GeoBox }) => void;
     /** A single-photo pin was clicked. */
     onpin?: (imageId: string) => void;
+    /** The GPS tracks in view, drawn as lines, and the videos with a track as markers. */
+    routes?: MapRouteCollection | null;
+    /** A video marker was clicked. */
+    onvideo?: (imageId: string) => void;
     /** Where the map opens, when the address names a place; else it fits the located photos. */
     initial?: MapPosition | null;
     /** The map stopped moving: its centre and zoom, for the address. */
@@ -48,6 +65,8 @@
     onview,
     oncell,
     onpin,
+    routes = null,
+    onvideo,
     initial = null,
     onmoved,
     selectedTile = null,
@@ -277,6 +296,7 @@
           'circle-stroke-color': '#ffffff',
         },
       });
+      addRouteLayers(map, routes);
       map.addSource('area', { type: 'geojson', data: areaShape() });
       map.addLayer({
         id: 'area-fill',
@@ -313,6 +333,7 @@
         .setText(`${count} photo${count === 1 ? '' : 's'}`)
         .addTo(map);
     });
+    wireRouteHover(map, popup);
     map.on('mouseenter', 'pins', () => {
       if (map) map.getCanvas().style.cursor = 'pointer';
     });
@@ -326,9 +347,16 @@
     });
     map.on('click', (e) => {
       if (!map || area?.drawing) return;
-      const f = map.queryRenderedFeatures(e.point, { layers: ['pins', 'cells'] })[0];
+      const f = map.queryRenderedFeatures(e.point, {
+        layers: [ROUTE_VIDEOS, 'pins', 'cells'],
+      })[0];
       if (!f) return;
       const props = f.properties ?? {};
+      if (f.layer.id === ROUTE_VIDEOS) {
+        const video = videoOf(props);
+        if (video) onvideo?.(video);
+        return;
+      }
       if (props.image_id) onpin?.(String(props.image_id));
       else
         oncell({
@@ -348,6 +376,11 @@
   $effect(() => {
     void cells;
     push();
+  });
+
+  $effect(() => {
+    void routes;
+    if (ready) pushRoutes(map, routes);
   });
 
   $effect(() => {

@@ -7,6 +7,7 @@ export function mapMeta(over: Partial<MapMeta> = {}): MapMeta {
     location_policy: 'store',
     n_located: 3,
     n_without_location: 2,
+    n_tracks: 0,
     bounds: null,
     tile_url: '/t/{z}/{x}/{y}.png',
     tile_attribution: '',

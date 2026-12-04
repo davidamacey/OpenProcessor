@@ -305,6 +305,7 @@ def serve_map(
         location_policy=policy,
         n_located=located,
         n_without_location=88,
+        n_tracks=1,
         bounds=fill('GeoBox', west=-9.5, south=38.5, east=-8.9, north=39.0),
         tile_url=TILE_HOST,
         tile_attribution='e2e tiles',
@@ -347,8 +348,37 @@ def serve_map(
         )
         return 200, body, 'application/geo+json'
 
+    def routes(request: Any, _m: Any) -> tuple[int, Any, str]:
+        seen.append(request.url)
+        line = fill('MapRouteLine', coordinates=[[-9.3, 38.6], [-9.2, 38.75], [-9.0, 38.8]])
+        props = {
+            'track_id': 'tr-1',
+            'title': 'Track from a video of June 14, 2019',
+            'start_utc': '2019-06-14T08:00:00Z',
+            'end_utc': '2019-06-14T08:05:00Z',
+            'image_id': 'video-1',
+        }
+        body = fill(
+            'MapRouteCollection',
+            features=[
+                fill(
+                    'MapRouteFeature',
+                    geometry=line,
+                    properties=fill('MapRouteProperties', kind='track', **props),
+                ),
+                fill(
+                    'MapRouteFeature',
+                    geometry=fill('MapRoutePoint', coordinates=[-9.3, 38.6]),
+                    properties=fill('MapRouteProperties', kind='video', **props),
+                ),
+            ],
+            truncated=False,
+        )
+        return 200, body, 'application/geo+json'
+
     stub.on('GET', r'/library/map$', (200, meta))
     stub.on('GET', r'/library/map/cells(\?|$)', cells)
+    stub.on('GET', r'/library/map/routes(\?|$)', routes)
     stub.page.route(
         '**/__tiles/**',
         lambda route, _r: route.fulfill(status=200, content_type='image/gif', body=TRANSPARENT_GIF),

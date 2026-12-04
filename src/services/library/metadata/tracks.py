@@ -266,7 +266,7 @@ SOURCE_LABEL: Final[dict[str, str]] = {'gpx': 'GPX file', 'video': 'Video'}
 """``TrackCard.source_label`` for each wire source kind: what a chip says about where the track came from."""
 
 
-def _card(row: Mapping[str, Any]) -> TrackCard:
+def track_card(row: Mapping[str, Any]) -> TrackCard:
     kind = WIRE_SOURCE_KIND[row['source_kind']]
     return TrackCard(
         track_id=str(row['track_id']),
@@ -315,7 +315,7 @@ async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: Track
         )
     kept, next_cursor = split_rows(rows, TRACK_SORT, query.limit, total.as_wire())
     return Tracks(
-        tracks=[_card(r) for r in kept],
+        tracks=[track_card(r) for r in kept],
         next_cursor=next_cursor,
         total=total.n,
         total_capped=total.capped,
@@ -354,7 +354,7 @@ async def track_detail(
     page = points[: query.limit]
     more = len(points) > query.limit
     return Track(
-        **_card(row).model_dump(),
+        **track_card(row).model_dump(),
         line=TrackLine(**row['simplified']),
         points=[
             TrackPoint(
@@ -477,7 +477,7 @@ async def upload_gpx(
             sentence=None,
         )
     return GpxUpload(
-        tracks=[_card(r) for r in cards],
+        tracks=[track_card(r) for r in cards],
         files=[results[i] for i in range(len(files))],
         next_cursor=None,
         total=len(cards),
