@@ -91,6 +91,7 @@
           type="text"
           inputmode="decimal"
           autocomplete="off"
+          placeholder="0"
           value={bytesToMegabytes(filter.size_min_bytes)}
           data-testid="size-min"
           onchange={(e) => setSize('size_min_bytes', e.currentTarget.value)}
@@ -103,12 +104,16 @@
           type="text"
           inputmode="decimal"
           autocomplete="off"
+          placeholder="No limit"
           value={bytesToMegabytes(filter.size_max_bytes)}
           data-testid="size-max"
           onchange={(e) => setSize('size_max_bytes', e.currentTarget.value)}
         />
       </label>
     </div>
+    <p class="mt-1 text-meta text-fg-2" data-testid="size-help">
+      Type a size and press Enter or move on; the photos narrow at once.
+    </p>
     {#if sizeError}
       <p class="mt-1 text-meta text-danger-text" role="alert" data-testid="size-error">
         {sizeError}

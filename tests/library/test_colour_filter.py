@@ -108,7 +108,11 @@ def test_the_wire_filter_refuses_an_unknown_colour_with_the_served_list() -> Non
 @pytest.mark.parametrize(
     ('n', 'capped', 'sentence'),
     [
-        (0, False, 'Every photo has its colours.'),
+        (
+            0,
+            False,
+            'Every photo has its colours. Pick a colour to find photos where it stands out.',
+        ),
         (1, False, '1 photo has no colours yet; ingest it again to give it some.'),
         (1_200, False, '1,200 photos have no colours yet; ingest them again to give them some.'),
         (
