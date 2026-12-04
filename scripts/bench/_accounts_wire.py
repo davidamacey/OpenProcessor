@@ -34,6 +34,9 @@ PROJECT_STATS: Final = f'{API}/projects/{{project}}/stats'
 UPLOAD: Final = f'{API}/projects/{{project}}/ingest/upload'  # the front's route (front_routes.json)
 LIBRARY: Final = f'{API}/projects/{{project}}/library'
 TIMELINE: Final = f'{LIBRARY}/timeline/photos'
+TIMELINE_BUCKET: Final = {
+    'bucket': 'undated'
+}  # the route needs one bucket; the kit's public photos carry no date
 EVENTS: Final = f'{API}/events'
 
 # The operations a caller with no credential may reach. The probes are the app's own.

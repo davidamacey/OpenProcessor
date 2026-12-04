@@ -297,7 +297,9 @@ class FakeAccounts:
             'name': 'Cropwright on EK16 scripted phone',
             'revoked': False,
         }
-        return httpx.Response(201, json={'secret': secret, 'key_id': self.keys[secret]['id']})
+        return httpx.Response(
+            201, json={'secret': secret, 'key': {'key_id': self.keys[secret]['id']}}
+        )
 
     def valid(self, request: httpx.Request) -> bool:
         secret = request.headers.get('authorization', '').removeprefix('Bearer ')

@@ -8,6 +8,7 @@ import shlex
 import subprocess  # nosec B404  fixed argv lists, no shell
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -101,6 +102,7 @@ JSON_UPLOAD = (
 )
 STREAM_SECONDS = 6.0
 UPLOAD_BATCH = 50
+BUILD_WAIT_TRIES = 30  # at 2 s each: a new project is ready well inside a minute
 SEARCH_QUERIES = ('car', 'person', 'a dog on the beach', 'plate')
 
 
@@ -275,6 +277,13 @@ def upload_folder(
             ('images', (p.name, p.read_bytes(), 'image/jpeg')) for p in files[i : i + UPLOAD_BATCH]
         ]
         reply = client.send('POST', path, files=batch, key=key, timeout=600)
+        for _ in range(
+            BUILD_WAIT_TRIES
+        ):  # a project made a moment ago answers 409 project_building
+            if reply.status != 409 or reply.error != 'project_building':
+                break
+            time.sleep(2.0)
+            reply = client.send('POST', path, files=batch, key=key, timeout=600)
         if reply.status != 200:
             raise RuntimeError(f'upload answered {reply.status} {reply.error}')
     return len(files)
@@ -304,7 +313,8 @@ def row_bootstrap(ctx: Ctx) -> dict[str, Any]:
         ctx.slugs['a_lib'] = ctx.options.a_libraries[0][0]
     sent = 0
     if ctx.options.b_upload_folder:
-        ctx.slugs['b_lib'] = 'b-coco-val'
+        # one slug per run: a second run on the same stack does not meet 409 slug_taken
+        ctx.slugs['b_lib'] = f'{ctx.people["b"].email.split("@")[0]}-coco-val'
         _library_tool(ctx, ctx.people['b'].key, 'create', '--kind', 'library', ctx.slugs['b_lib'])
         sent = upload_folder(
             ctx.session('b'), ctx.slugs['b_lib'], ctx.options.b_upload_folder, ctx.people['b'].key
@@ -321,9 +331,17 @@ def harvest(ctx: Ctx) -> tuple[dict[str, str], list[str]]:
     a = ctx.session('a')
     values = {'project': ctx.slugs['a_lib']}
     ids = [ctx.slugs['a_lib']]
-    page = a.send('GET', wire.TIMELINE.format(project=ctx.slugs['a_lib']), params={'limit': 200})
+    page = a.send(
+        'GET',
+        wire.TIMELINE.format(project=ctx.slugs['a_lib']),
+        params={'limit': 200, **wire.TIMELINE_BUCKET},
+    )
     ids += [str(i['image_id']) for i in (page.json() or {}).get('photos', []) if 'image_id' in i]
-    jobs = a.send('GET', f'{wire.PROJECTS}/{ctx.slugs["a_lib"]}/jobs', params={'limit': 1})
+    jobs = a.send(
+        'GET',
+        f'{wire.PROJECTS}/{ctx.slugs["a_lib"]}/jobs',
+        params={'limit': 1, **wire.TIMELINE_BUCKET},
+    )
     items = (jobs.json() or {}).get('items', [])
     if items:
         values['job_id'] = str(items[0]['id'])
@@ -354,7 +372,12 @@ def _b_searches(ctx: Ctx, b: Client) -> str:
             (f'{wire.LIBRARY}/search/understand', {'q': q}),
         ]
         calls.append((f'{wire.PROJECTS}/{{project}}/search/text', {'q': q}))
-    own = b.send('GET', wire.TIMELINE.format(project=slug), params={'limit': 1}).json() or {}
+    own = (
+        b.send(
+            'GET', wire.TIMELINE.format(project=slug), params={'limit': 1, **wire.TIMELINE_BUCKET}
+        ).json()
+        or {}
+    )
     for item in own.get('photos', [])[:1]:
         calls.append((f'{wire.LIBRARY}/search', {'example_image_id': item['image_id']}))
         calls.append(
@@ -418,11 +441,7 @@ def row_csrf(ctx: Ctx) -> dict[str, Any]:
         ('cross-site fetch metadata', {'Sec-Fetch-Site': 'cross-site'}, None),
     ]
     for method, template in sampled:
-        path = (
-            template.format_map({'project': ctx.slugs['a_lib']})
-            if '{project}' in template
-            else template
-        )
+        path = template.replace('{project}', ctx.slugs['a_lib'])
         path = re.sub(r'\{[^}]+\}', str(uuid.uuid4()), path)
         name, headers, origin = cross[len(cases) % len(cross)]
         cases.append(csrf_case(a, name=f'{name}: {method} {template}', expect='refused', method=method,

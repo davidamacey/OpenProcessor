@@ -60,7 +60,11 @@ class FakeFront:
                 r'/exclusions$',
                 lambda *_: self.json({'rule_id': 'r', 'sweep_job_id': 'job-1'}, 201),
             ),
-            ('GET', r'^/curation/jobs/', lambda *_: self.json({'status': 'completed'})),
+            (
+                'GET',
+                r'^/curation/projects/[^/]+/jobs/',
+                lambda *_: self.json({'status': 'completed'}),
+            ),
             ('POST', r'/library/albums$', lambda *_: self.json({'album_id': new('album')}, 201)),
             (
                 'POST',
