@@ -688,17 +688,36 @@ restore_point_since() {
     fail "no restore point newer than the start of the upgrade: it must take a backup first"
 }
 
+# upgrade_snapshot: the owner's setup state (the public sign-in status) and how many projects the key sees, on
+# one line in SNAPSHOT (set, not printed: `fail` must end the phase, not a subshell). An upgrade keeps both: it must not put a set-up owner back to waiting, nor lose a project.
+upgrade_snapshot() {
+    local setup projects
+    api GET "${API_PREFIX}/auth/status"; expect 200
+    setup="$(jqb '.setup_required')"
+    api GET "${API_PREFIX}/projects?include_archived=true"; expect 200
+    projects="$(jqb '.total')"
+    SNAPSHOT="setup_required=${setup} projects=${projects}"
+}
+
 ph_installer_upgrade() {
     need_install_dir
     [[ -n "$UPGRADE_VERSION" ]] || skip "pass --upgrade-version vX.Y.Z to enable the upgrade checks"
     local state="${INSTALL_DIR}/.install/state.json" recorded out rc started
     started="$(date +%s)"
+    local snapshot_before snapshot_after
+    upgrade_snapshot
+    snapshot_before="$SNAPSHOT"
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "$state" | head -n1)"
     [[ -n "$recorded" ]] || fail "no recorded version in ${state}"
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "upgrade to the recorded version ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
     api GET /health; expect 200
     ev "upgrade to the recorded version ${recorded} worked; API healthy"
+    upgrade_snapshot
+    snapshot_after="$SNAPSHOT"
+    [[ "$snapshot_before" == "$snapshot_after" ]] \
+        || fail "the upgrade changed the owner's setup state or the project count (before: ${snapshot_before}; after: ${snapshot_after})"
+    ev "the upgrade kept the owner's setup state and the project count (${snapshot_after})"
     restore_point_since "$started"
     # An install recorded as 0.6.0 cannot move to a later release in place. The recorded version is
     # restored whatever the outcome, so the later phases run on the true state.
