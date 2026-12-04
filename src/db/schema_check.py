@@ -168,7 +168,7 @@ def require_current_schema(*, finishes_swap: bool = False) -> None:
 
     ``finishes_swap`` marks a process the restore's swap needs (the backup worker, the periodic
     worker, beat). While the swap journal is open the live database is the swap's: closed to
-    connections from step 3, absent between the renames of steps 4 and 5, settled at step 6. Such a
+    connections from step 3 until the swap of step 4 commits, settled at step 6. Such a
     process then waits only for the server, through ``postgres``, and checks no revision: the
     restored database was migrated to this image's head before the journal was written, and the
     executor reopens the live name as its journal says. Waiting for the live database instead left

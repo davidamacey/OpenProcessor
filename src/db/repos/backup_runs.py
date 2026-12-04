@@ -626,9 +626,18 @@ def terminate_sessions(conn: Connection, name: str, timeout_ms: int) -> int:
     return int(conn.execute(OTHER_SESSIONS_SQL, {'name': name}).scalar_one())
 
 
-def rename_database(conn: Connection, old: str, new: str) -> None:
+def swap_databases(conn: Connection, renames: Sequence[tuple[str, str]], opened: str) -> None:
+    """Every ``(old, new)`` rename in order, then ``ALLOW_CONNECTIONS true`` on ``opened``: the caller's one
+    transaction, so a crash leaves all of it or none (a database rename and ``ALLOW_CONNECTIONS`` are catalog updates
+    PostgreSQL 18 allows in a transaction block; only ``SET TABLESPACE`` is refused there, ALTER DATABASE)."""
+    for old, new in renames:
+        conn.execute(
+            text(
+                f'ALTER DATABASE {quoted_database(conn, old)} RENAME TO {quoted_database(conn, new)}'
+            )
+        )
     conn.execute(
-        text(f'ALTER DATABASE {quoted_database(conn, old)} RENAME TO {quoted_database(conn, new)}')
+        text(f'ALTER DATABASE {quoted_database(conn, opened)} WITH ALLOW_CONNECTIONS true')
     )
 
 

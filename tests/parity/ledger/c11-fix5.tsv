@@ -1,0 +1,2 @@
+tests/backup/test_restore_swap.py::test_at_every_point_one_live_database_at_most_and_none_only_between_the_renames	gone: renamed to test_at_every_point_exactly_one_database_carries_the_live_name (steps 4 and 5 are one transaction, the live name is never absent; lane c11-fix5)
+tests/backup/test_restore_swap.py::test_the_server_refuses_a_rename_while_a_session_is_connected	gone: renamed to test_the_server_refuses_a_swap_while_a_session_is_connected_and_renames_nothing (the cluster renames only inside the one-transaction swap; lane c11-fix5)

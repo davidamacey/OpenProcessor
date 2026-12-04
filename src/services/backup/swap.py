@@ -14,9 +14,13 @@ after a crash or a stall and carries on. ``journal.step`` is the last step done;
 3. ``ALTER DATABASE <live> WITH ALLOW_CONNECTIONS false`` ("no one can connect"), then
    ``pg_terminate_backend(pid, 5000)`` of every other session, repeated a bounded number of rounds until
    ``pg_stat_activity`` shows none (PostgreSQL 18, ALTER DATABASE; functions-admin, "Server Signaling Functions").
-4. ``ALTER DATABASE <live> RENAME TO <before>``. 5. ``ALTER DATABASE <restore> RENAME TO <live>``, accepting
-   connections. Both on the cluster's ``postgres`` database as the superuser: "the current database cannot be
-   renamed".
+4. The swap, atomic: both databases closed to new connections and their sessions ended, then ONE transaction on the
+   cluster's ``postgres`` database as the superuser ("the current database cannot be renamed"): ``ALTER DATABASE
+   <live> RENAME TO <before>``, ``ALTER DATABASE <restore> RENAME TO <live>``, ``ALTER DATABASE <live> WITH
+   ALLOW_CONNECTIONS true``. PostgreSQL 18 refuses only ``SET TABLESPACE`` of ALTER DATABASE inside a transaction
+   block; a rename and ``ALLOW_CONNECTIONS`` are catalog updates (``RenameDatabase`` and ``AlterDatabase`` in
+   ``dbcommands.c``) that commit or roll back together, and a rename keeps its lock until the commit.
+5. The check: the live name is the restored database and accepts connections.
 6. The post-restore transaction (:mod:`post_restore`). 7. ``read_only``. 8. The reconcile, so restore points
    newer than the dump are listed again. 9. The files the restored database names and the store lacks.
 10. ``off``. 11. The health report of every library.
@@ -24,8 +28,34 @@ after a crash or a stall and carries on. ``journal.step`` is the last step done;
 Before step 4 a failure is taken back: the live database accepts connections again, the restore database is
 dropped (never while no live database exists), the failure is recorded in the live database and maintenance ends.
 From step 4 on the executor only goes forward: a failed step is tried ``FORWARD_TRIES`` times, then the install
-stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. At no moment do two databases
-carry the live name (PostgreSQL refuses a rename onto an existing name); none does only between the renames.
+stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. Exactly one database carries
+the live name at every moment: PostgreSQL refuses a rename onto an existing name, and the two renames commit together.
+
+What a kill leaves at each journal step, and what the next executor does (it reads the journal and ``pg_database``;
+``<before>`` present means the swap committed, whatever the journal says):
+
+====  ===========================================================  ==================================================
+step  the cluster after a kill there                               the next executor
+====  ===========================================================  ==================================================
+0     live (open), restore (open); maintenance ``read_only``       steps 1 to 3, or rolls back (live open, restore
+                                                                   dropped, a failed row, maintenance off)
+1     the same; ``offline``                                        the same
+2     the same; running work asked to stop                         the same
+3     live closed and its sessions ended, restore                  step 4, or rolls back on a failure in steps 1-3
+      (a kill inside step 4 before the commit: restore closed too) (live opened again)
+4     live = the restored database (open), before (closed); or,    step 5: nothing to rename, the live name opened if
+      killed after the commit and before the journal: the same     a hand closed it; forward from there
+      with the journal still at 3
+5     the same                                                     step 6, the post-restore transaction
+6-9   the same; the restore's row closed (6), ``read_only`` (7),   the next step; every step is idempotent (6 runs
+      reconciled (8), files put back (9)                           again in one transaction, 8 and 9 add only what
+                                                                   is missing)
+10    an undo's restored database dropped, maintenance off         nothing: the journal left with the file (the
+                                                                   health reports of 11 come with the nightly tick)
+====  ===========================================================  ==================================================
+
+A cluster with ``<before>`` and ``<restore>`` but no live name (two renames in two transactions, as an executor
+before 4 Dec did) is finished forward by step 5.
 
 The live name is ``DatabaseSettings.name`` (``OP_DB_NAME``), never a literal. This module and ``dump_restore.py`` are
 the only readers of the superuser's password file.
@@ -160,7 +190,9 @@ class Cluster(Protocol):
 
     def terminate_sessions(self, name: str) -> int: ...
 
-    def rename(self, old: str, new: str) -> None: ...
+    def swap(self, renames: Sequence[tuple[str, str]], opened: str) -> None:
+        """Every rename in order, then ``ALLOW_CONNECTIONS true`` on ``opened``: one transaction, all or nothing."""
+        ...
 
     def drop(self, name: str) -> None: ...
 
@@ -196,9 +228,13 @@ class PgCluster:
         with self._connection() as conn:
             return runs_repo.terminate_sessions(conn, name, TERMINATE_TIMEOUT_MS)
 
-    def rename(self, old: str, new: str) -> None:
+    def swap(self, renames: Sequence[tuple[str, str]], opened: str) -> None:
+        # the engine is autocommit; this connection alone runs one transaction (SQLAlchemy 2.0, "Setting
+        # Isolation Level or DBAPI Autocommit for a Connection")
         with self._connection() as conn:
-            runs_repo.rename_database(conn, old, new)
+            conn.execution_options(isolation_level='READ COMMITTED')
+            with conn.begin():
+                runs_repo.swap_databases(conn, renames, opened)
 
     def drop(self, name: str) -> None:
         with self._connection() as conn:
@@ -379,10 +415,10 @@ def _tried(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJournal
 
 def _forward(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJournal:
     if step == STEP_SET_ASIDE:
-        _set_live_aside(deps, journal)
+        _swap_in(deps, journal)
         return _advance(journal, step, 'offline')
     if step == STEP_SWITCH:
-        _switch(deps, journal)
+        _check_swapped(deps, journal)
         return _advance(journal, step, 'offline')
     if step == STEP_SETTLE:
         kept = post_restore.KeptFacts(
@@ -412,30 +448,44 @@ def _forward(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJourn
     raise SwapError(f'there is no step {step}')
 
 
-def _set_live_aside(deps: SwapDeps, journal: RestoreJournal) -> None:
+def _close(deps: SwapDeps, found: dict[str, bool], *names: str) -> None:
+    """No new session on ``names``, then none left: a rename refuses a database another session is on."""
+    for name in names:
+        if found.get(name, False):
+            deps.cluster.set_allow_connections(name, allow=False)
+    for name in names:
+        _end_sessions(deps, name)
+
+
+def _swap_in(deps: SwapDeps, journal: RestoreJournal) -> None:
+    """Step 4: both renames and the live name opened, in one transaction (a failure leaves both names as they were)."""
     found = deps.cluster.databases([deps.live, journal.before_db, journal.restore_db])
     if journal.before_db in found:
-        return
+        return  # the swap committed and the kill came before the journal moved
     if deps.live not in found or journal.restore_db not in found:
         raise SwapError(
-            f'cannot set {deps.live} aside: live {deps.live in found}, '
+            f'cannot swap in {journal.restore_db}: live {deps.live in found}, '
             f'restore {journal.restore_db in found}'
         )
-    _end_sessions(deps, deps.live)
-    deps.cluster.rename(deps.live, journal.before_db)
+    _close(deps, found, deps.live, journal.restore_db)
+    deps.cluster.swap(
+        [(deps.live, journal.before_db), (journal.restore_db, deps.live)], opened=deps.live
+    )
 
 
-def _switch(deps: SwapDeps, journal: RestoreJournal) -> None:
-    found = deps.cluster.databases([deps.live, journal.restore_db])
-    if journal.restore_db in found and deps.live not in found:
-        _end_sessions(deps, journal.restore_db)
-        deps.cluster.rename(journal.restore_db, deps.live)
-    elif deps.live not in found or journal.restore_db in found:
+def _check_swapped(deps: SwapDeps, journal: RestoreJournal) -> None:
+    """Step 5: the live name is the restored database and accepts connections."""
+    found = deps.cluster.databases([deps.live, journal.before_db, journal.restore_db])
+    if deps.live not in found and {journal.before_db, journal.restore_db} <= found.keys():
+        _close(deps, found, journal.restore_db)
+        deps.cluster.swap([(journal.restore_db, deps.live)], opened=deps.live)
+        return
+    if deps.live not in found or journal.before_db not in found or journal.restore_db in found:
         raise SwapError(
-            f'cannot switch to {journal.restore_db}: live {deps.live in found}, '
-            f'restore {journal.restore_db in found}'
+            f'the swap to {journal.restore_db} is not done: live {deps.live in found}, '
+            f'before {journal.before_db in found}, restore {journal.restore_db in found}'
         )
-    if not deps.cluster.databases([deps.live]).get(deps.live, False):
+    if not found[deps.live]:
         deps.cluster.set_allow_connections(deps.live, allow=True)
 
 

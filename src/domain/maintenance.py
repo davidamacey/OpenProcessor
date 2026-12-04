@@ -124,8 +124,8 @@ class MaintenanceFile(BaseModel):
 
 
 def mid_swap(journal: RestoreJournal | None) -> bool:
-    """True while the executor is between the renames and the post-restore transaction: going back is
-    not possible, so leaving maintenance by hand is refused."""
+    """True while the executor is between the swap of the databases and the post-restore transaction:
+    going back is not possible, so leaving maintenance by hand is refused."""
     return journal is not None and journal.step in FORWARD_ONLY_STEPS
 
 
