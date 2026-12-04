@@ -12,7 +12,7 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # once per project: ingest, group, name the people, make the albums and keywords (the routes)
     .venv/bin/python scripts/bench/library_eval_understand.py --build --project <slug> --work <dir> \\
-        --ingest-root <path of --work seen by the API> [--api http://localhost:4603]
+        --ingest-root <path of --work seen by the API> [--api http://localhost:4603] [--utility <utility_photos dir>]
 
     # the rows of the gate (section 5 of the chapter file)
     .venv/bin/python scripts/bench/library_eval_understand.py --project <slug> --work <dir> \\
@@ -29,7 +29,7 @@ library plus geotagged Commons photos, written by ``_eval_understand_data``), in
 
     # row keep_out_union (the extra ordinary photos the meanings keep out of created outputs, over one baseline):
     # reads the database as the application role, so run it where OP_DB_* and its secrets resolve. The judged
-    # utility truth (library_eval_utility.py truth) is <work>/utility_truth.json or --keep-out-truth; write
+    # utility truth is <work>/utility_truth.json (--build writes it when given --utility) or --keep-out-truth; write
     # the baseline ONCE per lane, before the first step that adds or lowers a keep-out, then score every step
     .venv/bin/python scripts/bench/library_eval_understand.py --keep-out-write-baseline --project <slug> --work <dir>
     .venv/bin/python scripts/bench/library_eval_understand.py --row keep_out_union --project <slug> --work <dir>
@@ -80,6 +80,7 @@ from scripts.bench import (
     _eval_understand_lookup as lookups,
     _eval_wire_ch9 as wire,
     identity_references as refs,
+    library_eval_utility as utility_eval,
 )
 from scripts.bench._eval_api import (
     EXIT_PRECONDITION,
@@ -1186,6 +1187,15 @@ def build_library(args: argparse.Namespace, api: Any | None = None) -> int:
     path.write_text(json.dumps(manifest))
     if failed:
         return report_ingest_failures(failed, len(manifest['photos']))
+    if (
+        args.utility
+    ):  # only now has every photo its image id, which the keep_out_union row's truth names
+        utility_eval.write_truth(
+            args.work / keep_out.TRUTH_FILE,
+            utility_eval.truth_from_understand(
+                manifest, utility_eval.utility_classes(args.utility)
+            ),
+        )
     group_people(client, JOB_TIMEOUT_SECONDS)
     report = data.name_persons(client, manifest)
     report |= {
@@ -1293,7 +1303,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help='--prepare: the curated identity_references.json (identity_references_review.py)',
     )
-    ap.add_argument('--utility', type=Path, help='the utility_photos folder')
+    ap.add_argument(
+        '--utility',
+        type=Path,
+        help='the utility_photos folder; --build with it also writes <work>/utility_truth.json',
+    )
     ap.add_argument('--fill', type=Path, help='the COCO val2017 image folder')
     ap.add_argument('--fill-annotations', type=Path, help='the COCO instances_val2017.json')
     ap.add_argument(

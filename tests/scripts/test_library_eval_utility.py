@@ -169,6 +169,32 @@ def test_truth_from_a_memories_manifest_refuses_a_series_that_does_not_match_the
         lu.truth_from_memories(manifest, ['u0.jpg', 'u1.jpg', 'u2.jpg'], {})
 
 
+def test_truth_from_an_understand_manifest_reads_the_utility_path_of_each_photo() -> None:
+    manifest = {
+        'photos': [
+            {'file': 'u00000.jpg', 'kind': 'utility', 'source_path': 'a/1.jpg', 'image_id': 'u1'},
+            {'file': '000001.jpg', 'kind': 'face', 'source_path': None, 'image_id': 'f1'},
+            {'file': 'p00000.jpg', 'kind': 'placed', 'image_id': 'p1'},
+        ]
+    }
+    photos = lu.truth_from_understand(manifest, {'a/1.jpg': frozenset({'receipt'})})
+    assert photos == [
+        ur.Photo('u1', 'a/1.jpg', 'utility', frozenset({'receipt'})),
+        ur.Photo('f1', '000001.jpg', 'face', frozenset()),
+        ur.Photo('p1', 'p00000.jpg', 'placed', frozenset()),
+    ]
+
+
+def test_truth_from_an_understand_manifest_refuses_an_unlabelled_photo_or_a_missing_id() -> None:
+    with pytest.raises(lu.EvalInputError, match=r'labels\.csv'):
+        lu.truth_from_understand(
+            {'photos': [{'file': 'u.jpg', 'kind': 'utility', 'source_path': 'x', 'image_id': 'a'}]},
+            {},
+        )
+    with pytest.raises(lu.EvalInputError, match='image_id'):
+        lu.truth_from_understand({'photos': [{'file': 'f.jpg', 'kind': 'face'}]}, {})
+
+
 def test_truth_file_round_trips(tmp_path: Path) -> None:
     photos = [
         ur.Photo('u1', 'a.jpg', 'utility', frozenset({'document', 'receipt'})),

@@ -294,7 +294,11 @@ def row_keep_out_union(
     if not truth_path.is_file():
         return [
             not_measured(
-                bars, EXTRA, f'truth missing: {truth_path} (library_eval_utility.py truth)'
+                bars,
+                EXTRA,
+                f'truth missing: {truth_path} (--build with --utility writes it; or library_eval_utility.py '
+                f'truth --utility <utility_photos dir> --understand-manifest <work>/understand_manifest.json '
+                f'--out {truth_path})',
             )
         ]
     if not baseline_path.is_file():

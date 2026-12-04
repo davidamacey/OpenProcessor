@@ -843,6 +843,46 @@ def test_the_build_waits_for_the_meanings_build(tmp_path: Path, monkeypatch: Any
     assert waited == [lu.MEANINGS_BUILD]
 
 
+def test_the_build_writes_the_utility_truth_the_keep_out_row_reads(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    manifest = {
+        'photos': [
+            {'file': 'u00000.jpg', 'kind': 'utility', 'source_path': 'a/1.jpg'},
+            {'file': '000001.jpg', 'kind': 'face', 'source_path': None},
+        ]
+    }
+    (tmp_path / 'understand_manifest.json').write_text(json.dumps(manifest))
+    utility = tmp_path / 'utility_photos'
+    utility.mkdir()
+    (utility / 'labels.csv').write_text(
+        'path,source,class,confidence,licence\na/1.jpg,x,Receipt,1,l\n'
+    )
+
+    def stamp_ids(_api: Any, photos: list[dict[str, Any]], *_a: Any) -> list[Any]:
+        for n, photo in enumerate(photos):
+            photo['image_id'] = f'id{n}'
+        return []
+
+    monkeypatch.setattr(lu.refs, 'require_stamp', lambda _m: None)
+    monkeypatch.setattr(lu, 'ingest', stamp_ids)
+    monkeypatch.setattr(lu, 'group_people', lambda *_a: None)
+    monkeypatch.setattr(lu.data, 'name_persons', lambda *_a: {})
+    monkeypatch.setattr(lu.data, 'make_albums', lambda *_a: 0)
+    monkeypatch.setattr(lu.data, 'make_keywords', lambda *_a: 0)
+    monkeypatch.setattr(lu, 'post_when_free', lambda _api, path, _b, _t: {'id': path})
+    monkeypatch.setattr(lu, 'wait_job', lambda *_a: 'succeeded')
+    args = lu.build_parser().parse_args(
+        ['--project', 'p', '--work', str(tmp_path), '--utility', str(utility), '--build']
+    )
+    assert lu.build_library(args, FakeApi({})) == 0
+    truth = json.loads((tmp_path / lu.keep_out.TRUTH_FILE).read_text())
+    assert truth['photos'] == [
+        {'image_id': 'id0', 'file': 'a/1.jpg', 'set': 'utility', 'classes': ['receipt']},
+        {'image_id': 'id1', 'file': '000001.jpg', 'set': 'face', 'classes': []},
+    ]
+
+
 def test_a_camera_is_held_when_the_model_facet_serves_the_model() -> None:
     snapshot = {**VOCAB, 'places': []}
     api = live_api({}, {'iPhone 14 Pro', 'X-T3 II'})
