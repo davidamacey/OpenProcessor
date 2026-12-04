@@ -5,8 +5,8 @@
 #
 # For each simulator (iPhone SE (3rd generation), iPhone 17, iPhone 17 Pro Max, or the one named with
 # --device) the stub-mode UI test `ScreenshotTests` takes each screen in each state at the default and the
-# largest accessibility text size, in portrait and landscape; `BackupScreenshotTests` does the same for the
-# Backup tab and its album picker.
+# largest accessibility text size, in portrait and landscape; `BrowseScreenshotTests` does the same for the
+# browse screens and `BackupScreenshotTests` for the Backup tab and its album picker.
 # Output: $OP_RESULTS_DIR/screens/<device>/<state>_<text size>_<orientation>.png, plus a count per device.
 #   --device <name>   one simulator (its Xcode device name) instead of all three
 #   --only <prefix>   only the states whose name starts with it (for example `settings`)
@@ -59,7 +59,8 @@ for device in "${DEVICES[@]}"; do
     xcodebuild test-without-building -project "$IOS_DIR/Cropwright.xcodeproj" -scheme CropwrightUITests \
     -destination "id=$udid" -derivedDataPath "$OP_DERIVED_DATA" \
     -resultBundlePath "$OP_RESULTS_DIR/screens-$tag.xcresult" \
-    -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BackupScreenshotTests \
+    -only-testing:CropwrightUITests/ScreenshotTests -only-testing:CropwrightUITests/BrowseScreenshotTests \
+    -only-testing:CropwrightUITests/BackupScreenshotTests \
     >"$OP_RESULTS_DIR/screens-$tag.log" 2>&1 || status=$?
   tail -8 "$OP_RESULTS_DIR/screens-$tag.log"
   echo "$device: $(find "$shots" -name '*.png' | wc -l | tr -d ' ') screenshots (exit $status)" \

@@ -82,9 +82,4 @@ extension CropwrightUITestCase {
     tab.tap()
     return app
   }
-
-  /// The element with this accessibility identifier, whatever its type.
-  func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-    app.descendants(matching: .any)[id].firstMatch
-  }
 }
