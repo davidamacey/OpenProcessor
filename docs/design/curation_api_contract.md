@@ -3597,3 +3597,15 @@ belongs to the person who made it: another person's group is the same 404 `not_f
 | `DELETE /curation/account/groups/{group_id}` | 204; the people and every album grant that names the group go with it |
 | `PUT /curation/account/groups/{group_id}/members` (`GroupMembers`) | `UserGroup`: the whole list; a person already in the group stays whatever their state; a new one must be active |
 | `GET /curation/account/people?q=` | `UserPicks`: at most 20 active people whose display name starts with `q` (2 to 80 characters after trimming); 422 `validation_failed` when shorter; 429 `too_many_attempts` over 60 a minute |
+
+## Partner sharing, chapter 15 (lane L-PA)
+
+The owner's routes are `member` routes of the library (`{L}` = `/curation/projects/{project}/library`) and only the
+library's owner may call them (any other person: 404 `project_not_found`).
+
+| Route | Answer |
+|---|---|
+| `GET {L}/partners` | `PartnerShares`: the library's partners, oldest first, with display name and public id |
+| `POST {L}/partners` (`PartnerCreate`) | 201 `PartnerShare`; 422 `share_self`, `share_unknown_user` (no active person with that id), `share_details_refused` (the library's location policy does not allow the choice); 409 `name_conflict` (already shared with that person), 409 `validation_failed` (100 partners); writes the audit rows `partner_added` and the `partner_added` email row in the same transaction |
+| `PATCH {L}/partners/{partner_id}` (`PartnerEdit`) | `PartnerShare`; 404 `not_found`; 422 `share_details_refused` |
+| `DELETE {L}/partners/{partner_id}` | 204; the audit row `partner_revoked`; the partner's next request is 404 `share_not_found` |

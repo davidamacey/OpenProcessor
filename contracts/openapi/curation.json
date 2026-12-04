@@ -45335,6 +45335,290 @@
         "title": "PageSize",
         "type": "object"
       },
+      "PartnerCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/partners``: a read-only view of this library for one person.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "default": true,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "details"
+        ],
+        "title": "PartnerCreate",
+        "type": "object"
+      },
+      "PartnerEdit": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/partners/{partner_id}``: only the fields sent change.",
+        "examples": [
+          {
+            "allow_download": false
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Download"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "enum": [
+                  "keep",
+                  "coarse",
+                  "drop",
+                  "strip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "title": "PartnerEdit",
+        "type": "object"
+      },
+      "PartnerLibrary": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners/{partner_id}``: a library shared with me as a partner.",
+        "examples": [
+          {
+            "allow_download": true,
+            "details": "coarse",
+            "months": [
+              {
+                "count": 312,
+                "month": 11,
+                "year": 2026
+              }
+            ],
+            "n_photos": 18400,
+            "owner_name": "Sam",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "title": "Sam",
+            "undated": 12
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "months": {
+            "description": "Newest first; dated photos only.",
+            "items": {
+              "$ref": "#/components/schemas/PartnerMonth"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "n_photos": {
+            "minimum": 0.0,
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "undated": {
+            "description": "Photos with no capture date, listed after the dated ones.",
+            "minimum": 0.0,
+            "title": "Undated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "partner_id",
+          "title",
+          "owner_name",
+          "details",
+          "allow_download",
+          "n_photos",
+          "months",
+          "undated"
+        ],
+        "title": "PartnerLibrary",
+        "type": "object"
+      },
+      "PartnerMonth": {
+        "additionalProperties": false,
+        "description": "Photos of one month of a partner's library, counted under the share's rule.",
+        "examples": [
+          {
+            "count": 312,
+            "month": 11,
+            "year": 2026
+          }
+        ],
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "count"
+        ],
+        "title": "PartnerMonth",
+        "type": "object"
+      },
+      "PartnerShare": {
+        "additionalProperties": false,
+        "description": "One partner of a library, as the owner sees it.",
+        "examples": [
+          {
+            "allow_download": true,
+            "created_at": "2026-12-01T09:30:00Z",
+            "details": "coarse",
+            "display_name": "Alex",
+            "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+            "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+          }
+        ],
+        "properties": {
+          "allow_download": {
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "details": {
+            "enum": [
+              "keep",
+              "coarse",
+              "drop",
+              "strip"
+            ],
+            "title": "Details",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partner_id",
+          "user_id",
+          "display_name",
+          "details",
+          "allow_download",
+          "created_at"
+        ],
+        "title": "PartnerShare",
+        "type": "object"
+      },
+      "PartnerShares": {
+        "additionalProperties": false,
+        "description": "``GET {L}/partners``.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "created_at": "2026-12-01T09:30:00Z",
+                "details": "coarse",
+                "display_name": "Alex",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "user_id": "9a2c4e61-7b38-4d05-b6f1-0e3a5c7d9b42"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerShare"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "partners"
+        ],
+        "title": "PartnerShares",
+        "type": "object"
+      },
       "PasskeyOptions": {
         "additionalProperties": false,
         "description": "The options of a WebAuthn ceremony (registration, sign-in or step-up).\n\n``options`` is the object the browser gives to ``navigator.credentials`` (parsed by\n``@simplewebauthn/browser``); ``flow_id`` comes back with the answer.",
@@ -69637,6 +69921,505 @@
           "data"
         ],
         "title": "SharedAlbumSetLine",
+        "type": "object"
+      },
+      "SharedPartners": {
+        "additionalProperties": false,
+        "description": "``GET {R}/partners``: the libraries shared with the signed-in person as a partner.",
+        "examples": [
+          {
+            "partners": [
+              {
+                "allow_download": true,
+                "details": "coarse",
+                "months": [
+                  {
+                    "count": 312,
+                    "month": 11,
+                    "year": 2026
+                  }
+                ],
+                "n_photos": 18400,
+                "owner_name": "Sam",
+                "partner_id": "e6a3b8d1-4c27-4590-a1f6-9b2d4e7c3a85",
+                "title": "Sam",
+                "undated": 12
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "partners": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerLibrary"
+            },
+            "maxItems": 500,
+            "title": "Partners",
+            "type": "array"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentence"
+          }
+        },
+        "required": [
+          "partners",
+          "sentence"
+        ],
+        "title": "SharedPartners",
+        "type": "object"
+      },
+      "SharedPerson": {
+        "additionalProperties": false,
+        "description": "A person named on a photo: the recipient's own name for a linked person, nothing else.",
+        "examples": [
+          {
+            "name": "Mum"
+          }
+        ],
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SharedPerson",
+        "type": "object"
+      },
+      "SharedPhoto": {
+        "additionalProperties": false,
+        "description": "One photo of a share, as a tile. Every URL is under the share's own prefix and is filled by the\nbackend. There is no field for text lines, box texts, face boxes, favourites, picks, notes or\nratings, and none for a media kind: a share holds photos only.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+            "can_remove": false,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "alt",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove"
+        ],
+        "title": "SharedPhoto",
+        "type": "object"
+      },
+      "SharedPhotoDetail": {
+        "additionalProperties": false,
+        "description": "One photo with the details its share's choice allows (INTERFACE section 10). Each optional field\nis filled only when the choice serves it and the photo has it.",
+        "examples": [
+          {
+            "added_by": {
+              "kind": "guest",
+              "name": "Grandma"
+            },
+            "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+            "camera": "Canon EOS R6",
+            "can_comment": true,
+            "can_download": true,
+            "can_remove": false,
+            "comment_max_length": 2000,
+            "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+            "exposure": "1/250 s, f/8, ISO 100",
+            "file_name": "IMG_0042.JPG",
+            "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+            "height": 3024,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lens": "RF24-105mm F4 L IS USM",
+            "liked_by_me": false,
+            "people": [
+              {
+                "name": "Mum"
+              }
+            ],
+            "place": "Lisbon, Portugal",
+            "position": [
+              38.72,
+              -9.14
+            ],
+            "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "taken": "2019-06-02T10:15:00",
+            "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "width": 4032
+          }
+        ],
+        "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AddedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a link or a partner share."
+          },
+          "alt": {
+            "description": "The picture in words: its date and town as the share lets them be told.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "camera": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera"
+          },
+          "can_comment": {
+            "title": "Can Comment",
+            "type": "boolean"
+          },
+          "can_download": {
+            "title": "Can Download",
+            "type": "boolean"
+          },
+          "can_remove": {
+            "description": "Whether the signed-in person may remove this photo.",
+            "title": "Can Remove",
+            "type": "boolean"
+          },
+          "comment_max_length": {
+            "description": "The longest comment the share takes.",
+            "minimum": 1.0,
+            "title": "Comment Max Length",
+            "type": "integer"
+          },
+          "download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the share allows no download.",
+            "title": "Download Url"
+          },
+          "exposure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exposure"
+          },
+          "file_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only under `keep`.",
+            "title": "File Name"
+          },
+          "full_url": {
+            "title": "Full Url",
+            "type": "string"
+          },
+          "height": {
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lens": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens"
+          },
+          "liked_by_me": {
+            "description": "Whether the signed-in person likes this photo.",
+            "title": "Liked By Me",
+            "type": "boolean"
+          },
+          "people": {
+            "description": "Only for a signed-in recipient: their own names of linked people.",
+            "items": {
+              "$ref": "#/components/schemas/SharedPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`keep` the full name, `coarse` town and above.",
+            "title": "Place"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[latitude, longitude]; `keep` as stored, `coarse` to 2 decimals.",
+            "title": "Position"
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the `strip` choice, and for an undated photo.",
+            "title": "Taken"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "width": {
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "width",
+          "height",
+          "alt",
+          "thumbnail_url",
+          "preview_url",
+          "full_url",
+          "download_url",
+          "taken",
+          "added_by",
+          "can_remove",
+          "place",
+          "position",
+          "camera",
+          "lens",
+          "exposure",
+          "file_name",
+          "people",
+          "can_download",
+          "can_comment",
+          "liked_by_me",
+          "comment_max_length"
+        ],
+        "title": "SharedPhotoDetail",
+        "type": "object"
+      },
+      "SharedPhotos": {
+        "additionalProperties": false,
+        "description": "A page of a share's photos in the share's own order; the totals are counted under the share's rule.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "added_by": {
+                  "kind": "guest",
+                  "name": "Grandma"
+                },
+                "alt": "Photo of June 2, 2019 at 10:15:00 AM in Lisbon",
+                "can_remove": false,
+                "download_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/download",
+                "full_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/full",
+                "height": 3024,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "preview_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+                "taken": "2019-06-02T10:15:00",
+                "thumbnail_url": "/curation/shared/albums/7c1e9a40-3b52-4d68-9e07-5a2f8b1c4d30/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "width": 4032
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos"
+        ],
+        "title": "SharedPhotos",
         "type": "object"
       },
       "SidecarExportRequest": {
@@ -113009,6 +113792,205 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/partners": {
+      "get": {
+        "description": "The people this library is shared with as a partner, oldest first.",
+        "operationId": "list_partners_curation_projects__project__library_partners_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShares"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partners",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "post": {
+        "description": "Share the whole library with one person, read-only: every photo shown under the details choice and\nnothing hidden, archived, trashed, unprocessed or kept out. 422 `share_self`, `share_unknown_user` or\n`share_details_refused`; 409 when it is already shared with that person.",
+        "operationId": "create_partner_curation_projects__project__library_partners_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Partner",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/partners/{partner_id}": {
+      "delete": {
+        "description": "Stop sharing the library with this person; their next request is refused.",
+        "operationId": "revoke_partner_curation_projects__project__library_partners__partner_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Partner",
+        "tags": [
+          "Sharing"
+        ]
+      },
+      "patch": {
+        "description": "Change the details choice or the download switch of a partner share.",
+        "operationId": "edit_partner_curation_projects__project__library_partners__partner_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerShare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Partner",
+        "tags": [
+          "Sharing"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people": {
       "get": {
         "description": "The people with at least one photo, most photos first (or by name, or most recently changed).\nA person whose faces were all moved away is not listed; its id still answers.",
@@ -146952,6 +147934,397 @@
         "tags": [
           "Sharing: shared with me",
           "Sharing: activity"
+        ]
+      }
+    },
+    "/curation/shared/partners": {
+      "get": {
+        "description": "The libraries shared whole with the signed-in person, each with its owner, its shared photo count\nand its months. A share that is not live is not listed.",
+        "operationId": "list_partner_libraries_curation_shared_partners_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPartners"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Partner Libraries",
+        "tags": [
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}": {
+      "get": {
+        "description": "One library shared with me: title, the owner's name, how many photos it shows and how many per month.",
+        "operationId": "get_partner_library_curation_shared_partners__partner_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerLibrary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Library",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos": {
+      "get": {
+        "description": "The library's shared photos in the order they were taken (dated, then undated), a page at a time.",
+        "operationId": "list_partner_photos_curation_shared_partners__partner_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partner Photos",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}": {
+      "get": {
+        "description": "One photo with exactly the details the share's choice allows; no favourite, pick, note or person.",
+        "operationId": "get_partner_photo_curation_shared_partners__partner_id__photos__image_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPhotoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/download": {
+      "get": {
+        "description": "The photo as a file, only when the share allows downloads (404 otherwise).",
+        "operationId": "download_partner_photo_curation_shared_partners__partner_id__photos__image_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Partner Photo",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/full": {
+      "get": {
+        "description": "The whole frame up to 8192 pixels, without details.",
+        "operationId": "get_partner_full_curation_shared_partners__partner_id__photos__image_id__full_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Full",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/preview": {
+      "get": {
+        "description": "The photo at 1600 pixels on its long side, without details.",
+        "operationId": "get_partner_preview_curation_shared_partners__partner_id__photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Preview",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
+        ]
+      }
+    },
+    "/curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail": {
+      "get": {
+        "description": "The photo at 256 or 512 pixels on its long side, without details.",
+        "operationId": "get_partner_thumbnail_curation_shared_partners__partner_id__photos__image_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 256,
+              "enum": [
+                256,
+                512
+              ],
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Partner Thumbnail",
+        "tags": [
+          "Sharing: shared with me",
+          "Sharing: shared with me"
         ]
       }
     },

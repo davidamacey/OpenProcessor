@@ -29,12 +29,22 @@ _ALBUM_RANK: Final[dict[str, int]] = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
 
 _ALBUM: Final = '/curation/shared/albums/{share_id}'
 
+_PARTNER: Final = '/curation/shared/partners/{partner_id}'
+
 ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
     {
         # activity (lane L-AC): a viewer may read, comment, like, and delete their own line
         ('GET', f'{_ALBUM}/activity'): VIEWER,
         ('POST', f'{_ALBUM}/activity'): VIEWER,
         ('DELETE', f'{_ALBUM}/activity/{{activity_id}}'): VIEWER,
+        # lane L-PA: a partner reads one library, read-only
+        ('GET', _PARTNER): PARTNER,
+        ('GET', f'{_PARTNER}/photos'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/thumbnail'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/preview'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/full'): PARTNER,
+        ('GET', f'{_PARTNER}/photos/{{image_id}}/download'): PARTNER,
     }
 )
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane

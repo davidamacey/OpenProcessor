@@ -2615,3 +2615,22 @@ through it. A group holds up to 200 people, you can have up to 100 groups, and t
 To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
 with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
 a full address and never lists everyone. It is limited to 60 searches a minute per person.
+
+## Sharing a whole library with a partner
+
+The owner of a library can give one person a read-only view of all of it. `POST {L}/partners` takes the person (their
+public id from the people search), the details choice and whether downloads are allowed; only the library's owner can do it,
+and a person who is not the owner is told the library does not exist. The person must have an active account and cannot be
+yourself. A library has at most one share per person and at most 100 partners. The details choice is one of the four of an
+album share (everything, blur the place, no place, only the picture) and the library's location policy narrows it: a choice
+the policy does not allow is refused. `PATCH {L}/partners/{partner_id}` changes the choice or the download switch and
+`DELETE {L}/partners/{partner_id}` ends the share; the person's next request is refused. A new partner gets one email
+when the server can send mail.
+
+What the partner sees is every photo of the library that is shown, in the order it was taken (photos with no date after the
+dated ones): never a photo that is archived, hidden, in the trash, not processed yet, kept out of the library by a rule, or a
+video. There is no favourite, pick, note, text line or person in what they see, and every picture link is under the share's
+own address, never the owner's. Counts and months are counted by the same rule as the photos. The partner's side is
+`GET /curation/shared/partners` (the libraries shared with them), `GET /curation/shared/partners/{partner_id}` (title, owner,
+photo count, months), `.../photos` (a page at a time), `.../photos/{image_id}` and its `thumbnail`, `preview`, `full` and
+`download` (only when downloads are allowed).

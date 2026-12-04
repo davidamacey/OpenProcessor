@@ -6,17 +6,24 @@ library's owner. No route yet: each lane of chapter 15 appends its own (``INTERF
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project_id
-from src.core.auth import request_context
+from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
 from src.routers.curation.library_people import FACES_ON
 from src.schemas.curation.config_common import JobRefWire
-from src.schemas.curation.sharing import PersonLinks, ShareOptout
+from src.schemas.curation.sharing import (
+    PartnerCreate,
+    PartnerEdit,
+    PartnerShare,
+    PartnerShares,
+    PersonLinks,
+    ShareOptout,
+)
 from src.services.library.scope import require_library
-from src.services.sharing import people
+from src.services.sharing import partners, people
 
 
 router = APIRouter(prefix='/library', tags=['Sharing'], dependencies=[Depends(require_library)])
@@ -82,3 +89,39 @@ async def _decide(request: Request, person_id: str, link_id: str, to_state: str)
     project = current_project_id()
     await people.decide_link(project, person_id, link_id, to_state, request_context(request))
     return await people.person_links(project, person_id, base_curation_config().api_prefix)
+
+
+# --- partner sharing (lane L-PA): a read-only view of the whole library for one person; the owner only ---
+
+
+@router.get('/partners', response_model=PartnerShares)
+async def list_partners(principal: PrincipalDep) -> PartnerShares:
+    """The people this library is shared with as a partner, oldest first."""
+    return await partners.list_partners(current_project_id(), principal.user_key)
+
+
+@router.post('/partners', response_model=PartnerShare, status_code=201)
+async def create_partner(
+    body: PartnerCreate, principal: PrincipalDep, request: Request
+) -> PartnerShare:
+    """Share the whole library with one person, read-only: every photo shown under the details choice and
+    nothing hidden, archived, trashed, unprocessed or kept out. 422 `share_self`, `share_unknown_user` or
+    `share_details_refused`; 409 when it is already shared with that person."""
+    return await partners.create_partner(
+        current_project_id(), principal.user_key, body, request_context(request)
+    )
+
+
+@router.patch('/partners/{partner_id}', response_model=PartnerShare)
+async def edit_partner(partner_id: str, body: PartnerEdit, principal: PrincipalDep) -> PartnerShare:
+    """Change the details choice or the download switch of a partner share."""
+    return await partners.edit_partner(current_project_id(), principal.user_key, partner_id, body)
+
+
+@router.delete('/partners/{partner_id}', status_code=204)
+async def revoke_partner(partner_id: str, principal: PrincipalDep, request: Request) -> Response:
+    """Stop sharing the library with this person; their next request is refused."""
+    await partners.revoke_partner(
+        current_project_id(), principal.user_key, partner_id, request_context(request)
+    )
+    return Response(status_code=204)

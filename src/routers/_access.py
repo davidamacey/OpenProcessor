@@ -90,6 +90,8 @@ _USER = {
     **_routes('user', 'PATCH', '/curation/account/groups/{group_id}'),
     **_routes('user', 'DELETE', '/curation/account/groups/{group_id}'),
     **_routes('user', 'PUT', '/curation/account/groups/{group_id}/members'),
+    # chapter 15's libraries shared with me as a partner (lane L-PA): the list reads no single share
+    **_routes('user', 'GET', '/curation/shared/partners'),
 }
 
 _ADMIN = {
@@ -213,6 +215,18 @@ _SHARED = {
     **_routes('shared', 'GET', '/curation/shared/albums/{share_id}/activity'),
     **_routes('shared', 'POST', '/curation/shared/albums/{share_id}/activity'),
     **_routes('shared', 'DELETE', '/curation/shared/albums/{share_id}/activity/{activity_id}'),
+    # chapter 15's partner library and its pictures (lane L-PA): the guard finds the share live
+    **_routes(
+        'shared',
+        'GET',
+        '/curation/shared/partners/{partner_id}',
+        '/curation/shared/partners/{partner_id}/photos',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/thumbnail',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/preview',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/full',
+        '/curation/shared/partners/{partner_id}/photos/{image_id}/download',
+    ),
 }
 
 _INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
