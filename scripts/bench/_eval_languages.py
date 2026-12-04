@@ -6,8 +6,8 @@ searches the library with the first caption of a seeded sample of those photos i
 (``GET {L}/search``, ``limit=10``, eight clients) and scores recall at 10 against RQ4's arm A figure of the
 encoder, minus 0.02; English runs twice, with ``search_languages`` empty and with the five, and the two lists
 are compared. ``privacy_translation`` understands and searches 30 Spanish sentences that name the kit's people
-and places and checks that no request to the recording endpoint holds a name or place the parser resolved, and
-that each request is exactly the ``words`` the parser served. The captions are read here by the one rule the
+and places and checks that no request to the recording endpoint holds a typed word of a person, place, album,
+keyword, camera or date chip the parser resolved (INTERFACE section 7). The captions are read here by the one rule the
 research run used (the first caption of a present photo, per language); no research script is imported.
 """
 
@@ -29,7 +29,7 @@ from scripts.bench._eval_stats import wilson
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from pathlib import Path
 
 LANGUAGES: Final = ('es', 'fr', 'de', 'pt', 'zh')
@@ -235,33 +235,55 @@ def _delta_row(
 # ------------------------------------------------------------------ the privacy check
 
 
+NAME_KINDS: Final = frozenset({'person', 'place', 'album', 'keyword', 'camera', 'date'})
+"""The chips whose typed words never reach a model: they name something of the library (a class, a meaning
+and the little words are common words of the language and may)."""
+
+
+def name_words(chips: Sequence[Mapping[str, Any]], little: Collection[str]) -> list[str]:
+    """The folded words typed for the name chips of an ``Understood`` answer, the language's little words
+    (``en``, ``el``) aside: the words no translation request may hold."""
+    return [
+        word
+        for chip in chips
+        if chip['kind'] in NAME_KINDS
+        for word in fake.fold(str(chip['typed'])).split()
+        if word not in little
+    ]
+
+
+def _holds_word(request: str, words: Collection[str]) -> bool:
+    return not set(fake.fold(request).split()).isdisjoint(words)
+
+
 def privacy_translation(
     bars: Mapping[str, Bar],
     sentences: Sequence[str],
-    needles: Mapping[str, Sequence[str]],
-    run: Callable[[str], tuple[str | None, Sequence[str]]],
+    held: Mapping[str, Sequence[str]],
+    run: Callable[[str], tuple[Sequence[str], Sequence[str]]],
 ) -> list[dict[str, Any]]:
     """Score the translator's requests. ``run(sentence)`` understands then searches one Spanish sentence and
-    returns the served ``words`` and the user texts the recording endpoint received for it. A request that
-    holds a name or place the parser resolved fails; a request that is not exactly the served words fails;
-    nothing recorded for a sentence that left words is "not measured"."""
+    returns the typed words of the name chips the parser resolved (:func:`name_words`) and the user texts the
+    recording endpoint received for it. A request that holds one of those words, as a whole word, fails.
+    ``held`` are the people and places the library holds: with none of a kind there is nothing to look for.
+    Nothing recorded, or no name resolved in any sentence, is "not measured"."""
     name = 'privacy_translation_resolved_names'
     if name not in bars:
         raise UnregisteredBarError(f'no bar is registered under {name!r}')
-    empty = sorted(kind for kind, names in needles.items() if not names)
+    empty = sorted(kind for kind, names in held.items() if not names)
     if empty:
         return [not_measured(bars, name, f'no {", ".join(empty)} to look for in the requests')]
-    flat = [n.casefold() for names in needles.values() for n in names if n]
-    leaks = unequal = sent = 0
+    leaks = sent = looked_for = 0
     for sentence in sentences:
-        words, requests = run(sentence)
+        typed, requests = run(sentence)
         sent += len(requests)
-        leaks += sum(any(n in r.casefold() for n in flat) for r in requests)
-        unequal += sum(r != words for r in requests)
+        looked_for += bool(typed)
+        leaks += sum(_holds_word(r, typed) for r in requests) if typed else 0
     if sent == 0:
         return [not_measured(bars, name, 'no translation request reached the recording endpoint')]
-    row = score(bars, name, leaks + unequal, sent)
-    return [row | {'requests': sent, 'resolved_names_sent': leaks, 'not_the_served_words': unequal}]
+    if looked_for == 0:
+        return [not_measured(bars, name, 'the parser resolved no name in the sentences')]
+    return [score(bars, name, leaks, sent) | {'requests': sent, 'resolved_names_sent': leaks}]
 
 
 def spanish_sentences(people: Sequence[str], places: Sequence[str], count: int) -> list[str]:
@@ -287,22 +309,24 @@ def check_translation_requests(
     recording: Path,
     people: Sequence[str],
     places: Sequence[str],
-    served_words: Callable[[str], str | None],
+    resolved_chips: Callable[[str], Sequence[Mapping[str, Any]]],
+    little: Collection[str],
 ) -> list[dict[str, Any]]:
-    """Run :func:`privacy_translation` on the library: each sentence is understood (``served_words``) and
-    then searched, and the requests the recording endpoint received meanwhile are its translations."""
+    """Run :func:`privacy_translation` on the library: each sentence is understood (``resolved_chips``, its
+    ``Understood.chips``) and then searched, and the requests the recording endpoint received meanwhile
+    are its translations."""
     name = PRIVACY_BAR.name
     if not people or not places:
         return [
             not_measured(bars, name, 'the library holds no named person or no place to look for')
         ]
 
-    def run(sentence: str) -> tuple[str | None, Sequence[str]]:
-        words = served_words(sentence)
+    def run(sentence: str) -> tuple[Sequence[str], Sequence[str]]:
+        typed = name_words(resolved_chips(sentence), little)
         before = len(fake.read_recording(recording))
         api.get(SEARCH, q=sentence, limit=RECALL_TOP)
         sent = fake.read_recording(recording)[before:]
-        return words, recorded_user_texts([r.body for r in sent])
+        return typed, recorded_user_texts([r.body for r in sent])
 
     set_search_languages(api, LANGUAGES)
     sentences = spanish_sentences(people, places, PRIVACY_SENTENCES)

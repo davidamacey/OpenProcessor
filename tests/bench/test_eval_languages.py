@@ -157,37 +157,62 @@ def test_an_unregistered_bar_is_refused_before_anything_is_scored(tmp_path: Path
         el.row_languages(FakeApi(answers), without, manifest, captions, sample=4)
 
 
-NEEDLES = {'person': ['Ana Silva'], 'place': ['Lisboa']}
+HELD = {'person': ['Ana Silva'], 'place': ['Lisboa']}
 
 
-def test_a_request_that_is_the_served_words_and_names_nothing_passes() -> None:
-    rows = el.privacy_translation(PRIVACY, ['s1', 's2'], NEEDLES, lambda _s: ('playa', ['playa']))
+def test_a_request_that_holds_no_typed_word_of_a_name_chip_passes_whatever_it_says() -> None:
+    # the rule is "no typed word of a name chip reaches a model"; the request is the sentence as typed
+    # without the names, so it need not equal the parser's leftover words
+    rows = el.privacy_translation(
+        PRIVACY, ['s1', 's2'], HELD, lambda _s: (['ana'], ['playa y mar'])
+    )
     assert rows[0]['verdict'] == 'pass'
     assert rows[0]['requests'] == 2
 
 
-def test_a_request_that_holds_a_resolved_name_fails() -> None:
+def test_a_request_that_leaks_a_persons_name_fails() -> None:
     rows = el.privacy_translation(
-        PRIVACY, ['s1'], NEEDLES, lambda _s: ('Ana Silva playa', ['Ana Silva playa'])
+        PRIVACY, ['s1'], HELD, lambda _s: (['ana', 'silva'], ['Ana con la playa'])
     )
     assert rows[0]['verdict'] == 'fail'
     assert rows[0]['resolved_names_sent'] == 1
 
 
-def test_a_request_that_is_not_the_served_words_fails() -> None:
-    rows = el.privacy_translation(PRIVACY, ['s1'], NEEDLES, lambda _s: ('playa', ['playa y mar']))
-    assert rows[0]['verdict'] == 'fail'
-    assert rows[0]['not_the_served_words'] == 1
+def test_a_typed_word_is_found_as_a_whole_word_only() -> None:
+    rows = el.privacy_translation(
+        PRIVACY, ['s1'], HELD, lambda _s: (['ana'], ['banana en la playa'])
+    )
+    assert rows[0]['verdict'] == 'pass'
 
 
-def test_no_request_recorded_or_nothing_to_look_for_is_not_measured() -> None:
+def test_the_typed_words_of_a_name_chip_are_read_without_the_little_words() -> None:
+    chips = [
+        {'kind': 'place', 'typed': 'en Lisboa'},
+        {'kind': 'person', 'typed': 'Ana Silva'},
+        {'kind': 'class', 'typed': 'un gato'},
+        {'kind': 'date', 'typed': 'el verano pasado'},
+    ]
+    assert el.name_words(chips, {'en', 'el', 'un'}) == [
+        'lisboa',
+        'ana',
+        'silva',
+        'verano',
+        'pasado',
+    ]
+
+
+def test_no_request_recorded_or_nothing_resolved_or_nothing_held_is_not_measured() -> None:
     assert (
-        el.privacy_translation(PRIVACY, ['s1'], NEEDLES, lambda _s: ('playa', []))[0]['verdict']
+        el.privacy_translation(PRIVACY, ['s1'], HELD, lambda _s: (['ana'], []))[0]['verdict']
+        == 'not_measured'
+    )
+    assert (
+        el.privacy_translation(PRIVACY, ['s1'], HELD, lambda _s: ([], ['playa']))[0]['verdict']
         == 'not_measured'
     )
     assert (
         el.privacy_translation(
-            PRIVACY, ['s1'], {'person': [], 'place': ['x']}, lambda _s: (None, [])
+            PRIVACY, ['s1'], {'person': [], 'place': ['x']}, lambda _s: (['x'], ['y'])
         )[0]['verdict']
         == 'not_measured'
     )

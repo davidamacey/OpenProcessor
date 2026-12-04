@@ -965,7 +965,8 @@ def _privacy_translation(ctx: Ctx, bars: Mapping[str, Bar]) -> list[dict[str, An
         ctx.recording,
         [p['name'] for p in paged(ctx.api, '/library/people', 'people', named=True)],
         [n for _, n in ctx.manifest['held']['places']],
-        lambda sentence: fetch_understood(ctx.api, sentence)['words'],
+        lambda sentence: fetch_understood(ctx.api, sentence)['chips'],
+        set(json.loads((_REPO_ROOT / 'examples/understand/es.json').read_text())['little_words']),
     )
 
 
