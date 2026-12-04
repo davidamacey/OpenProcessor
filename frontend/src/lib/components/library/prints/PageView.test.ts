@@ -78,6 +78,14 @@ describe('PageView', () => {
     expect(el(root, 'page-shape').style.backgroundColor).toBe('rgb(240, 240, 240)');
   });
 
+  it('draws the texts of a decorative view as a picture: no words for a control around it to show', () => {
+    const root = mountUi(PageView, { page: page(), width: 64, decorative: true });
+    const text = el(root, 'page-text');
+    expect(text.textContent!.trim()).toBe('');
+    expect(text.getAttribute('data-picture-text')).toBe('Alfama at dusk');
+    expect(text.className).toContain('after:content-[attr(data-picture-text)]');
+  });
+
   it('shows the photo so that the served crop fills the slot', () => {
     const root = mountUi(PageView, {
       page: page({
