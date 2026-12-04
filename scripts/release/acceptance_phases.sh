@@ -565,7 +565,7 @@ ph_metrics() {
 
 # After ingest: when the GPU decode route took images, Triton's stage counters exist
 # and the CPU fallbacks stay under the bound. Absent counters skip this part only.
-# cpu_host (the host stage) and the engine's own host decodes (cpu_small, cpu_not_jpeg, ...) are policy, not fallbacks.
+# cpu_host (the host stage) and the engine's own host decodes (cpu_small, cpu_not_jpeg, cpu_over_cap, ...) are policy, not fallbacks.
 check_gpu_route() {
     local gpu fb tot pct tm="$FRAME_ENGINE_METRICS_URL"
     if ! grep -q '^op_decode_route_total{.*path="ingest"' "$BODY"; then
