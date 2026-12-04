@@ -432,14 +432,30 @@ def test_statement_8_the_caption_tracks_of_a_video_are_read_by_the_unique_key(wo
 
 
 def test_statement_10_the_highlight_of_a_page_of_videos_is_read_by_the_primary_key(world) -> None:
+    """V10: the statement the video page and the memories run (``video_highlight_reads.spans_of``)."""
+    from src.db.repos import video_highlight_reads
+
     conn, params = world
     assert_plan(
         conn,
-        params,
-        'SELECT photo_key, start_s, end_s, score, reasons FROM video_highlights '
-        'WHERE photo_key = ANY(%(videos)s)',
+        {**params, 'project': params['p'], 'keys': params['videos']},
+        named(video_highlight_reads.SPANS_SQL),
         'video_highlights',
         'pk_video_highlights',
+    )
+
+
+def test_the_trim_of_a_video_is_read_from_its_photo_state_by_the_primary_key(world) -> None:
+    """The statement the video page runs for the folded trim (``video_trim_reads.trim_of``)."""
+    from src.db.repos import video_trim_reads
+
+    conn, params = world
+    assert_plan(
+        conn,
+        {**params, 'project': params['p'], 'photo_key': params['video']},
+        _own(video_trim_reads.TRIM_SQL),
+        'photo_state',
+        'pk_photo_state',
     )
 
 

@@ -8,6 +8,7 @@ Chapter 14 adds its routes here, each by the lane that builds it (``INTERFACE.md
 - ``GET  {L}/videos/{image_id}/moments``      ``VideoMoments``
 - ``GET  {L}/videos/{image_id}/people``       ``VideoPeople``
 - ``PUT  {L}/videos/{image_id}/trim``         ``VideoTrimEdit`` in, ``VideoDetail`` out
+- ``DELETE {L}/videos/{image_id}/trim``       ``VideoDetail`` out: the video plays whole again
 - ``POST {L}/videos/{image_id}/clip``         ``VideoClipRequest`` in, ``JobRefWire`` out (202)
 - ``GET  {L}/videos/{image_id}/clip``         ``VideoClipState``
 - ``GET  {L}/photos/{image_id}/motion/playback``  ``MotionPlayback``: how to play a Live or motion photo's clip
@@ -36,11 +37,17 @@ from src.routers.curation._search_params import (
 )
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_organise import LibrarySelection
-from src.schemas.curation.library_video import MotionPlayback, PlaybackQuery, PlaybackRequest
-from src.schemas.curation.library_video_analysis import VideoMoments, VideoPeople
+from src.schemas.curation.library_video import (
+    MotionPlayback,
+    PlaybackQuery,
+    PlaybackRequest,
+    VideoDetail,
+)
+from src.schemas.curation.library_video_analysis import VideoMoments, VideoPeople, VideoTrimEdit
 from src.services.library import search
 from src.services.library.scope import require_library
-from src.services.library.video import captions, motion_play, reanalyse, transcript_link
+from src.services.library.video import captions, motion_play, reanalyse, transcript_link, trims
+from src.services.library.video.detail import read_detail_for_route
 from src.services.library.video.people import read_video_people
 
 
@@ -181,3 +188,40 @@ async def refresh_transcript(image_id: str) -> JobRefWire:
     sound is being sent or transcribed, and 409 `transcript_off`, `transcript_not_connected` or
     `transcript_no_audio` (with the served words) when there is nothing to do."""
     return await transcript_link.refresh(current_project_id(), wire_uuid('video', image_id))
+
+
+async def _detail_or_missing(session: DbSessionDep, image_id: str) -> VideoDetail:
+    found = await read_detail_for_route(session, current_project_id(), wire_uuid('video', image_id))
+    if found is None:
+        raise missing('video', image_id)
+    return found
+
+
+@router.put(
+    '/library/videos/{image_id}/trim',
+    response_model=VideoDetail,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def put_video_trim(image_id: str, body: VideoTrimEdit, session: DbSessionDep) -> VideoDetail:
+    """Keep this part of the video; the original is never changed. The answer is the video with its trim.
+    404 for a video this library does not show; 422 `video_trim_range` for a part outside the video or under a
+    second; 409 `revision_conflict` when the trim changed since it was read (`expected_revision` is `0` while
+    the video has none)."""
+    if not await trims.set_trim(current_project_id(), wire_uuid('video', image_id), body):
+        raise missing('video', image_id)
+    return await _detail_or_missing(session, image_id)
+
+
+@router.delete(
+    '/library/videos/{image_id}/trim',
+    response_model=VideoDetail,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def delete_video_trim(image_id: str, session: DbSessionDep) -> VideoDetail:
+    """Take the trim off, so the video plays whole again; a video with no trim is answered as it is. 404 for a
+    video this library does not show."""
+    if not await trims.clear_trim(current_project_id(), wire_uuid('video', image_id)):
+        raise missing('video', image_id)
+    return await _detail_or_missing(session, image_id)

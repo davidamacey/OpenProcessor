@@ -10,9 +10,15 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
+from src.config.media import MediaSettings
 from src.config.project_context import project_api_base
 from src.config.video_engine import analysis_enabled
-from src.db.repos import library_video_reads as reads, video_dispatch_reads as dispatch_reads
+from src.db.repos import (
+    library_video_reads as reads,
+    video_dispatch_reads as dispatch_reads,
+    video_trim_reads,
+)
+from src.db.session import project_tx
 from src.domain import video_words
 from src.domain.video_analysis import WINDOW_MAX_S, analysis_state, windows_of
 from src.domain.video_codec import ProbeSpec, codec_label, display_size, facts_of_row, probe_specs
@@ -20,10 +26,11 @@ from src.domain.video_track_time import iso_utc
 from src.schemas.curation.library_video import ProbeAudio, ProbeType, ProbeVideo, VideoDetail
 from src.schemas.curation.library_video_analysis import VideoAnalysis
 from src.services.library.query import library_scope
-from src.services.library.video import captions, storyboard_files
+from src.services.library.video import captions, highlights, storyboard_files
 from src.services.library.video.objects import objects_of_video
 from src.services.library.video.track import choose_track
 from src.services.library.video.transcript_link import read_transcript, with_speakers
+from src.services.library.video.trims import trim_wire
 
 
 if TYPE_CHECKING:
@@ -89,7 +96,8 @@ async def read_video_detail(
     video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
-    policy = (await library_scope(session, project_id)).location_policy or 'store'
+    scope = await library_scope(session, project_id)
+    policy = scope.location_policy or 'store'
     choice = await choose_track(session, project_id, video, policy)
     facts = facts_of_row(video)
     size = display_size(facts)
@@ -118,6 +126,22 @@ async def read_video_detail(
         if storyboard_files.recorded(video['storyboard']) is None
         else f'{project_api_base()}/library/videos/{image_id}/storyboard.vtt',
         transcript=transcript,
+        trim=trim_wire(await video_trim_reads.trim_of(session, project_id, video['photo_key'])),
+        highlight=await highlights.highlight_view(session, project_id, scope, video['photo_key']),
     )
     named = await with_speakers(session, video['photo_key'], detail.captions)
     return detail.model_copy(update={'captions': named})
+
+
+async def read_detail_for_route(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
+) -> VideoDetail | None:
+    """:func:`read_video_detail` in its own ``project_tx``, with the server's transcode setting: what a route
+    that changes a video answers with."""
+    async with project_tx(session, project_id):
+        return await read_video_detail(
+            session,
+            project_id,
+            image_id,
+            transcode_on=MediaSettings.from_env().transcode == 'nvenc',
+        )

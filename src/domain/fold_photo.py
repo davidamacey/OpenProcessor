@@ -12,7 +12,8 @@ the number of the photo's ``photo`` and ``media`` claims plus the withdraws nami
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
 blocked it) folds from ``None``: no time, so the undated bucket. ``utility_by_metadata`` is the rule of the
 file (:mod:`src.domain.utility_metadata`) over the facts the writer loads: it changes only when the file name, the
-size, the camera or the software does. ``media_kind`` is the photo's own (``photos.media_kind``, carried in the
+size, the camera or the software does. ``trim`` is the newest live ``video_trim`` claim's span with the trim's
+revision (:func:`trim_revision`). ``media_kind`` is the photo's own (``photos.media_kind``, carried in the
 file facts): no claim changes it, and a rebuild reads it again.
 """
 
@@ -31,6 +32,7 @@ from src.domain.claim_payloads import (
     PickSet,
     StackPickSet,
     TextSet,
+    VideoTrimSet,
 )
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts, PhotoStateRow
 from src.domain.utility_metadata import utility_by_metadata
@@ -76,6 +78,22 @@ def _locked_at(live: Sequence[Claim]) -> Claim | None:
 def _trashed_at(live: Sequence[Claim]) -> Claim | None:
     newest = deciding(c for c in live if c.kind in (ClaimKind.TRASHED, ClaimKind.UNTRASHED))
     return newest if newest is not None and newest.kind is ClaimKind.TRASHED else None
+
+
+def trim_revision(claims: Sequence[Claim]) -> int:
+    """The trim's revision: ``0`` while no ``video_trim`` claim is live, else the number of the photo's
+    ``video_trim`` claims plus the withdraws that name one. It only grows while a trim stands, so an edit made
+    against an older view is refused whether it set the trim or took it off."""
+    trims = {c.claim_id for c in claims if c.kind is ClaimKind.VIDEO_TRIM}
+    withdrawn = {c.withdraws_claim_id for c in claims if c.withdraws_claim_id in trims}
+    return len(trims) + len(withdrawn) if trims - withdrawn else 0
+
+
+def _trim(live: Sequence[Claim], claims: Sequence[Claim]) -> dict[str, float | int] | None:
+    kept = _newest(live, ClaimKind.VIDEO_TRIM, VideoTrimSet, lambda _p: True)
+    if kept is None:
+        return None
+    return {'start_s': kept.start_s, 'end_s': kept.end_s, 'revision': trim_revision(claims)}
 
 
 def _text(stored: str | None) -> str | None:
@@ -139,4 +157,5 @@ def fold_photo(
         media_kind='photo' if file is None else file.media_kind,
         locked=locked is not None,
         locked_at=None if locked is None else locked.at,
+        trim=_trim(live, claims),
     )

@@ -60,5 +60,5 @@ async def test_the_existing_kinds_still_work_and_an_unknown_kind_is_refused(pg_e
         'exclusion_rule_delete', 'exclusion_decide', 'locked_move', 'memory_timeline_edit', 'stack_edit',
         'memory_edit', 'memory_photos_remove', 'memory_photos_add', 'entity_note', 'sidecar_import',
         'smart_album_take_out', 'face_draw', 'library_import', 'automation_run', 'cleanup_merge',
-        'quarantine_restore',
+        'quarantine_restore', 'video_trim',
     }  # fmt: skip

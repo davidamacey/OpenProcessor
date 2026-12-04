@@ -77,6 +77,9 @@ class PhotoStateRow:
     """The newest live ``locked_set`` claim says the photo is in the person's locked folder."""
     locked_at: dt.datetime | None = None
     """The time of that claim."""
+    trim: dict[str, float | int] | None = None
+    """The span a person kept of a video: ``start_s``, ``end_s`` and the trim's ``revision`` (the number of its
+    ``video_trim`` claims and their withdraws); ``None``: no live trim claim."""
 
 
 @dataclass(frozen=True)

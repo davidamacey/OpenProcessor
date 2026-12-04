@@ -82147,6 +82147,40 @@
         "title": "VideoTrim",
         "type": "object"
       },
+      "VideoTrimEdit": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/videos/{image_id}/trim``: keep this span. 422 `video_trim_range` outside the\nduration or shorter than the minimum; 409 on a revision mismatch.",
+        "examples": [
+          {
+            "end_s": 18.5,
+            "expected_revision": 2,
+            "start_s": 3.0
+          }
+        ],
+        "properties": {
+          "end_s": {
+            "title": "End S",
+            "type": "number"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "start_s": {
+            "minimum": 0.0,
+            "title": "Start S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_s",
+          "end_s",
+          "expected_revision"
+        ],
+        "title": "VideoTrimEdit",
+        "type": "object"
+      },
       "Videos": {
         "additionalProperties": false,
         "examples": [
@@ -131762,6 +131796,120 @@
           }
         },
         "summary": "Refresh Transcript",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{image_id}/trim": {
+      "delete": {
+        "description": "Take the trim off, so the video plays whole again; a video with no trim is answered as it is. 404 for a\nvideo this library does not show.",
+        "operationId": "delete_video_trim_curation_projects__project__library_videos__image_id__trim_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Video Trim",
+        "tags": [
+          "Curation",
+          "Library video analysis"
+        ]
+      },
+      "put": {
+        "description": "Keep this part of the video; the original is never changed. The answer is the video with its trim.\n404 for a video this library does not show; 422 `video_trim_range` for a part outside the video or under a\nsecond; 409 `revision_conflict` when the trim changed since it was read (`expected_revision` is `0` while\nthe video has none).",
+        "operationId": "put_video_trim_curation_projects__project__library_videos__image_id__trim_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoTrimEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Video Trim",
         "tags": [
           "Curation",
           "Library video analysis"

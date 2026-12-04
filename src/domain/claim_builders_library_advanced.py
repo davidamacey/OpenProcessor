@@ -22,6 +22,7 @@ from src.domain.claim_payloads import (
     PersonBirthDateSet,
     PersonPinnedSet,
     StackPickSet,
+    VideoTrimSet,
 )
 from src.domain.claims import ClaimDraft, Subject
 
@@ -81,6 +82,15 @@ def stack_pick_cleared(photo_key: int, *, op_id: str | None) -> ClaimDraft:
     """A person chose another photo as the top of the stack: this one, picked before, is not any
     more. Withdrawing the claim (the undo of the pick) makes the earlier pick stand again."""
     return _photo_draft(ClaimKind.STACK_PICK_SET, photo_key, StackPickSet(group_id=None), op_id)
+
+
+def video_trim_set(
+    photo_key: int, *, start_s: float, end_s: float, op_id: str | None
+) -> ClaimDraft:
+    """A person keeps this span of a video; the file is never changed. The newest live claim wins."""
+    return _photo_draft(
+        ClaimKind.VIDEO_TRIM, photo_key, VideoTrimSet(start_s=start_s, end_s=end_s), op_id
+    )
 
 
 def memory_state_set(entity_key: int, *, state: MemoryState, op_id: str | None) -> ClaimDraft:

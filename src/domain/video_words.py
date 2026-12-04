@@ -76,6 +76,20 @@ CLIP_STATE_WORDS: Final[dict[str, str]] = {
     'failed': 'The copy could not be saved.',
 }
 
+TRIM_RANGE_WORDS: Final = (
+    'The part to keep must lie inside the video and be at least one second long.'
+)
+TRIM_BUSY_WORDS: Final = 'This video was trimmed in another window. Reload it and try again.'
+
+HIGHLIGHT_REASON_WORDS: Final[dict[str, str]] = {
+    'faces': 'A face in view',
+    'sharp': 'Sharp pictures',
+    'motion': 'Something is happening',
+    'objects': 'Something you can name is in view',
+    'sound': 'Clear sound',
+}
+"""One sentence per reason code ``domain.video_highlight`` stores in ``video_highlights.reasons``."""
+
 STORAGE_KIND_WORDS: Final[dict[str, str]] = {
     'photos': 'Photos',
     'videos': 'Videos',
@@ -152,6 +166,19 @@ def backlog_words(done: int, total: int, eta_s: int | None) -> str:
 def span_words(start_s: float, end_s: float) -> str:
     """A stretch of a video as clock words: ``0:12 to 0:20``."""
     return f'{format_duration(start_s)} to {format_duration(end_s)}'
+
+
+def trim_words(start_s: float, end_s: float) -> str:
+    """What a trim says: ``Keeps 0:03 to 0:18.``"""
+    return f'Keeps {span_words(start_s, end_s)}.'
+
+
+def highlight_words(start_s: float, end_s: float) -> str:
+    """What a highlight says: ``The best 8 seconds, from 1:11.``"""
+    seconds = max(1, round(end_s - start_s))
+    return (
+        f'The best {seconds} second{"" if seconds == 1 else "s"}, from {format_duration(start_s)}.'
+    )
 
 
 def object_words(class_name: str, seen: int) -> str:
