@@ -92,6 +92,23 @@ async fn an_upload_from_a_foreign_origin_gets_the_csrf_403_and_no_byte_is_stored
 }
 
 #[tokio::test]
+async fn a_cross_site_upload_with_the_right_origin_gets_the_csrf_403_and_no_byte_is_stored() {
+    bounded("a_cross_site_upload_with_the_right_origin", async {
+        let (control, front) = locked().await;
+        let headers = [
+            ("cookie", SESSION),
+            ("origin", ORIGIN_OK),
+            ("sec-fetch-site", "cross-site"),
+        ];
+        let answer = post_as(&front, &upload_path("p311"), &headers, form()).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+        assert_eq!(error_code(&answer), "csrf_origin_mismatch");
+        nothing_was_kept(&control, 311);
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn an_upload_to_another_persons_project_gets_the_404_of_a_missing_one() {
     bounded("an_upload_to_another_persons_project", async {
         let (control, front) = locked().await;
