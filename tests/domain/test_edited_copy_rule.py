@@ -6,6 +6,9 @@ software) is never a pair, and an edit of burst frame k joins frame k, never fra
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from src.domain import edited_copies as rule
@@ -68,3 +71,24 @@ def test_nothing_at_or_above_the_cut_is_no_original() -> None:
 
 def test_a_tie_goes_to_the_lowest_key() -> None:
     assert rule.best_original([(7, 0.92), (5, 0.92)], 0.90) == (5, 0.92)
+
+
+MEASUREMENT = Path(__file__).resolve().parents[2] / 'docs' / 'benchmarks' / 'edited_copy_cut.json'
+
+
+def test_every_measured_encoder_ships_its_cut_and_only_those() -> None:
+    encoders = json.loads(MEASUREMENT.read_text())['encoders']
+    measured = {name: rec['cut'] for name, rec in encoders.items() if rec['cut'] is not None}
+    assert 'pe' in measured
+    assert dict(rule.EDITED_COPY_CUT_BY_ENCODER) == measured
+
+
+@pytest.mark.parametrize('encoder', ['pe'])
+def test_the_shipped_cut_keeps_the_measured_pairs_over_the_bar(encoder: str) -> None:
+    record = json.loads(MEASUREMENT.read_text())
+    measured = record['encoders'][encoder]
+    cut = rule.edited_copy_cut(encoder)
+    bar = record['bars']['pairs_stacked_at_least']
+    for name in ('edit_pair', 'edit_vs_own_frame'):
+        values = measured[name]
+        assert sum(v >= cut for v in values) >= bar * len(values), name
