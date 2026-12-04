@@ -92,12 +92,22 @@ def _redacted(value: Any, depth: int) -> Any:
     return value
 
 
+_EXCEPTION_KEYS = frozenset({'exc_info', 'stack_info'})
+"""Keys that hold an exception triple or a stack: ``format_exc_info`` reads the tuple as it is (a list is
+not an exception triple, so it falls back to ``sys.exc_info()``, which is empty outside an ``except``
+block and drops the traceback). Their rendered text is scrubbed by :func:`redact_error_text`."""
+
+
 def redact_identity_text(
     _logger: Any, _method: str, event_dict: structlog.typing.EventDict
 ) -> structlog.typing.EventDict:
     """Mask the value of every key that holds a reading, at any depth of the event, so a reading
-    never reaches a log line (sink S7 of text on an object). Counts, codes and ids pass."""
-    return {k: REDACTED if k in REDACTED_KEYS else _redacted(v, 1) for k, v in event_dict.items()}
+    never reaches a log line (sink S7 of text on an object). Counts, codes and ids pass; an
+    exception triple is passed on whole."""
+    return {
+        k: REDACTED if k in REDACTED_KEYS else v if k in _EXCEPTION_KEYS else _redacted(v, 1)
+        for k, v in event_dict.items()
+    }
 
 
 def redact_error_text(
