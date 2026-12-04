@@ -55,7 +55,7 @@ from src.services.curation.image_facts import stored_file_name
 from src.services.jobs.bound import bound_job_project
 from src.services.library.job_scratch import STORE_ERRORS, scratch_folder
 from src.services.library.memories.eligibility import EligibilityError, eligibility
-from src.services.library.prints import render_document, stale, sweep
+from src.services.library.prints import caption_contrast, render_document, stale, sweep
 from src.services.library.prints.export_report import report_of
 from src.services.library.render.crops import CropFetch, CutWant, NewCut, cut_files
 from src.services.library.render.render_job import derived_of_row
@@ -284,6 +284,7 @@ async def _pdf(
         created=dt.datetime.now(dt.UTC),
         sizes=sizes,
     )
+    await asyncio.to_thread(caption_contrast.apply, document, inputs)
     listing = folder / 'document.json'
     await asyncio.to_thread(listing.write_text, json.dumps(document), 'utf-8')
     try:

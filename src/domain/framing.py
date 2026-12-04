@@ -58,6 +58,10 @@ FACE_MARGIN: Final = 0.05
 """Room kept around the grown faces, as a fraction of the rectangle's side."""
 GROW_UP: Final = 0.4
 GROW_SIDE: Final = 0.2
+HEAD_HEIGHT: Final = 0.25
+"""The share of a person box's height that is the head."""
+HEAD_INSET: Final = 0.25
+"""The share of a person box's width left out on each side of the head."""
 CENTRE_MAX: Final = 0.05
 """Across a matched cut the subject centre moves at most this much of the frame width."""
 HEIGHT_RATIO: Final = (0.85, 1.18)
@@ -174,16 +178,47 @@ def _origins(
     return (lo, hi) if lo <= hi + _EPS else None
 
 
-def _place(lo: float, hi: float, size: float, subject: tuple[float, float]) -> float:
-    """The origin in ``[lo, hi]`` that holds most of ``subject``; ties go to the one that puts the
-    subject's centre nearest a third line of the rectangle, then to the lower origin."""
-    centre = (subject[0] + subject[1]) / 2
-    guesses = (lo, hi, subject[0], subject[1] - size, centre - size / 3, centre - 2 * size / 3)
+def person_head(person: Sequence[float]) -> Rect:
+    """Where the head of a person box is: its top ``HEAD_HEIGHT`` and its middle half, for a person the
+    detector found and no face box stands on (masked, turned away, or too soft to be stored)."""
+    x0, y0, x1, y1 = person
+    inset = HEAD_INSET * (x1 - x0)
+    return (x0 + inset, y0, x1 - inset, y0 + HEAD_HEIGHT * (y1 - y0))
 
-    def score(o: float) -> tuple[float, float, float]:
+
+def _place(
+    lo: float,
+    hi: float,
+    size: float,
+    subject: tuple[float, float],
+    avoid: Sequence[tuple[float, float]] = (),
+) -> float:
+    """The origin in ``[lo, hi]`` that cuts through the fewest ``avoid`` intervals (the heads no crop
+    holds), then holds most of ``subject``; ties go to the one that puts the subject's centre nearest a
+    third line of the rectangle, then to the lower origin."""
+    centre = (subject[0] + subject[1]) / 2
+    edges = [e for a in avoid for e in (a[1], a[0] - size)]
+    guesses = (
+        lo,
+        hi,
+        subject[0],
+        subject[1] - size,
+        centre - size / 3,
+        centre - 2 * size / 3,
+        *edges,
+    )
+
+    def cut(o: float) -> int:
+        return sum(
+            1
+            for a in avoid
+            if o + _EPS < a[1] and a[0] < o + size - _EPS and not (o <= a[0] and a[1] <= o + size)
+        )
+
+    def score(o: float) -> tuple[int, float, float, float]:
         covered = max(0.0, min(o + size, subject[1]) - max(o, subject[0]))
         third = min(abs((centre - o) / size - 1 / 3), abs((centre - o) / size - 2 / 3))
-        return (-round(covered, 9), round(third, 9), o)
+        return (cut(o), -round(covered, 9), round(third, 9), o)
 
     return min((min(max(g, lo), hi) for g in guesses), key=score)
 
@@ -217,11 +252,18 @@ def _rect_in(crop: Rect, zoom: float, face: Rect | None, subject: Rect) -> Rect:
 def _with_persons(
     face: Rect | None, persons: Sequence[Rect], cw: float, ch: float, keep: Rect
 ) -> Rect | None:
-    """The faces' grown union widened, largest person first, by every person box that a crop of
+    """The faces' grown union widened, first by the head of every person (largest first) and then by every
+    person box, largest first, that a crop of
     ``cw`` by ``ch`` can still hold together with it (a person the detector found without a face box:
     masked, turned away). A person that does not fit with what is already held is left cut; a face is
     never given up for one."""
     held = face
+    for person in sorted(persons, key=lambda p: _area(person_head(p)), reverse=True):
+        wider = _union([held, person_head(person)]) if held is not None else person_head(person)
+        xs = _origins(0.0, 1.0, cw, (wider[0], wider[2]), (keep[0], keep[2]))
+        ys = _origins(0.0, 1.0, ch, (wider[1], wider[3]), (keep[1], keep[3]))
+        if xs is not None and ys is not None:
+            held = wider
     for person in sorted(persons, key=_area, reverse=True):
         wider = person if held is None else _union([held, person])
         xs = _origins(0.0, 1.0, cw, (wider[0], wider[2]), (keep[0], keep[2]))
@@ -250,7 +292,9 @@ def frame_to_aspect(
         xs = _origins(0.0, 1.0, cw, (held[0], held[2]), (keep[0], keep[2])) or xs
         ys = _origins(0.0, 1.0, ch, (held[1], held[3]), (keep[1], keep[3])) or ys
     aim = subject_box(subject)
-    x0, y0 = _place(*xs, cw, (aim[0], aim[2])), _place(*ys, ch, (aim[1], aim[3]))
+    heads = [person_head(p) for p in subject.persons]
+    x0 = _place(*xs, cw, (aim[0], aim[2]), [(h[0], h[2]) for h in heads])
+    y0 = _place(*ys, ch, (aim[1], aim[3]), [(h[1], h[3]) for h in heads])
     return _tidy((x0, y0, x0 + cw, y0 + ch))
 
 

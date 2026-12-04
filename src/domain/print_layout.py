@@ -67,8 +67,9 @@ PAGE_COST: Final = 0.5
 """A fixed cost per page, so the book does not grow without need."""
 REPEAT_COST: Final = 0.15
 """The cost of using the template of the page before."""
-WHOLE_PENALTY: Final = 0.25
-"""Added to the empty share of a slot that shows its photo whole."""
+WHOLE_PENALTY: Final = 3.0
+"""Added to the empty share of a slot that shows its photo whole: more than a page costs, so a photo that
+no slot shape can fill gets a page whose template matches it before it is left on a white matte."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""
@@ -702,6 +703,22 @@ def _by_role(templates: Sequence[Template], role: str) -> Template:
     raise PrintTemplateError(msg)
 
 
+def without_repeats(words: dict[str, str | None], heading: str) -> dict[str, str | None]:
+    """``words`` with every line that says what the ``heading`` line already says left out (ignoring case
+    and spaces): a title page of a day does not print the day three times."""
+    seen = {_plain(words.get(heading))}
+    out = {heading: words.get(heading)}
+    for role, text in words.items():
+        if role != heading:
+            out[role] = None if _plain(text) in seen else text
+            seen.add(_plain(text))
+    return out
+
+
+def _plain(text: str | None) -> str:
+    return ' '.join((text or '').casefold().split())
+
+
 def _specs(
     photos: Sequence[BookPhoto],
     plan: list[tuple[int, Template]],
@@ -714,13 +731,17 @@ def _specs(
     if covers:
         cover = options.cover_photo or photos[0]
         specs.append(_Spec(_by_role(templates, 'cover'), (cover,), {'title': options.title}))
-    words = {'title': options.title, 'subtitle': options.subtitle, 'date': options.period}
+    words = without_repeats(
+        {'title': options.title, 'subtitle': options.subtitle, 'date': options.period}, 'title'
+    )
     specs.append(_Spec(_by_role(templates, 'title'), (), words))
     for start, template in plan:
         photo = photos[start]
         chapter = photo.chapter
         if chapter is not None and (start == 0 or photos[start - 1].chapter != chapter):
-            words = {'chapter': chapter.title, 'caption': chapter.caption}
+            words = without_repeats(
+                {'chapter': chapter.title, 'caption': chapter.caption}, 'chapter'
+            )
             specs.append(_Spec(_by_role(templates, 'chapter'), (), words))
         specs.append(_Spec(template, tuple(photos[start : start + template.n_photos])))
     if covers:

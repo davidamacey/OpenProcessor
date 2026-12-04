@@ -41,6 +41,7 @@ from src.domain.print_layout import (
     Template,
     load_templates,
     shorten_text,
+    without_repeats,
 )
 from src.domain.print_words import calendar_period_words
 
@@ -432,7 +433,7 @@ def _cover_page(
     builder = PageBuilder(page_id, template, page_frame(profile, page_size, 'single'))
     if photo is not None:
         builder.add_photo(0, photo)
-    words = {'title': title, 'subtitle': period}
+    words = without_repeats({'title': title, 'subtitle': period}, 'title')
     for index, spec in enumerate(template.texts):
         builder.add_text(index, words.get(spec.role))
     return builder.page(), builder.warnings

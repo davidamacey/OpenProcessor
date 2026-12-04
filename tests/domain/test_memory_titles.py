@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -16,6 +17,7 @@ from src.domain.memory_titles import (
     VARIANTS,
     TitleTableError,
     choose_variant,
+    day_line,
     fill_title,
     join_list,
     load_templates,
@@ -254,3 +256,7 @@ def test_the_years_of_a_memory_are_listed_or_given_as_a_range() -> None:
 def test_every_memory_kind_says_what_it_is_made_from() -> None:
     for kind in get_args(MemoryKind):
         assert why_line(kind, EN).endswith('.'), kind
+
+
+def test_a_day_is_written_in_the_tables_own_date_style() -> None:
+    assert day_line(dt.date(2020, 12, 13), EN) == 'December 13, 2020'

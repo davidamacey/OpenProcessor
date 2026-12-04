@@ -318,6 +318,23 @@ def test_a_contact_sheet_shows_every_photo_once_in_order_and_pages_by_ceil(
     assert {p.template_id for p in out.pages} == {'sheet_page'}
 
 
+@pytest.mark.parametrize('columns', [3, 4, 6])
+@pytest.mark.parametrize('extra', [1, 3, 9])
+def test_the_last_two_sheets_share_the_photos_so_the_last_is_never_mostly_empty(
+    columns: int, extra: int
+) -> None:
+    _p, _n, _d, full = _sheet(1000, columns)
+    per_page = len(full.pages[0].slots)
+    n = 2 * per_page + extra
+    photos, _names, _dates, out = _sheet(n, columns)
+    counts = [len(p.slots) for p in out.pages]
+    assert counts[:-2] == [per_page]
+    assert sum(counts) == n
+    assert abs(counts[-1] - counts[-2]) <= 1
+    assert counts[-1] >= per_page / 2
+    assert [s.photo_key for p in out.pages for s in p.slots] == [p.photo_key for p in photos]
+
+
 def test_each_photo_is_whole_in_its_cell_and_the_cells_are_equal() -> None:
     _p, _n, _d, out = _sheet(40, 4)
     widths = [s.box_mm[2] - s.box_mm[0] for p in out.pages for s in p.slots]

@@ -362,6 +362,17 @@ def _cells(builder: PageBuilder, columns: int, text_lines: int, header_bottom: f
     return _Cells(columns, rows, cell_w, picture_h, text_h, line_h, gap, x0, top)
 
 
+def _page_sizes(count: int, per_page: int) -> list[int]:
+    """How many photos each sheet holds: full sheets, and the last two share what is left between
+    them (the photos of one full sheet and the remainder), so the last sheet is never a few thumbnails
+    on an empty page."""
+    pages = math.ceil(count / per_page)
+    if pages < 2:
+        return [count]
+    rest = count - per_page * (pages - 2)
+    return [per_page] * (pages - 2) + [math.ceil(rest / 2), rest // 2]
+
+
 def layout_contact_sheet(
     photos: Sequence[BookPhoto],
     profile: Profile,
@@ -394,16 +405,17 @@ def layout_contact_sheet(
     header_bottom = max(frame.live_box(t.box)[3] for t in base.texts)
     cells = _cells(probe, columns, (file_names is not None) + (dates is not None), header_bottom)
     per_page = columns * cells.rows
-    total = math.ceil(len(photos) / per_page)
+    sizes = _page_sizes(len(photos), per_page)
+    total = len(sizes)
     pages = []
-    for number in range(1, total + 1):
+    first = 0
+    for number, size in enumerate(sizes, start=1):
         builder = PageBuilder(f'page-{number:04d}', base, frame)
         builder.add_text(0, title)
         builder.add_text(1, page_number_words(number, total))
-        for local, index in enumerate(
-            range(per_page * (number - 1), min(len(photos), per_page * number))
-        ):
+        for local, index in enumerate(range(first, first + size)):
             _add_cell(builder, cells, local, photos[index], index, file_names, dates)
+        first += size
         pages.append(builder.page())
     return PagesLayout(tuple(pages), ())
 

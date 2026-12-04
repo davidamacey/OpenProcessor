@@ -96,7 +96,7 @@ def _year_of_shots(dim: int, per_month: int = 2) -> list[Shot]:
 def test_a_month_with_photos_gets_the_best_of_that_month_and_twelve_photos_are_distinct(
     dim: int,
 ) -> None:
-    got = marks.best_per_month(_year_of_shots(dim), marks.months_of(2027, 1))
+    got = marks.best_per_month(_year_of_shots(dim), marks.months_of(2027, 1), {})
     assert len(got) == 12
     assert len({s.photo_key for s in got.values()}) == 12
     for (_year, month), shot in got.items():
@@ -107,7 +107,7 @@ def test_a_month_with_photos_gets_the_best_of_that_month_and_twelve_photos_are_d
 def test_a_month_without_a_photo_takes_the_next_best_unused_one_never_a_photo_twice() -> None:
     shots = [_shot(1, 1, quality=0.9), _shot(2, 1, quality=0.3), _shot(3, 7, quality=0.6)]
     shots += [_shot(4, 7, quality=0.8), _shot(5, 7, quality=0.7)]
-    got = marks.best_per_month(shots, marks.months_of(2027, 1))
+    got = marks.best_per_month(shots, marks.months_of(2027, 1), {})
     assert got[(2027, 1)].photo_key == 1
     assert got[(2027, 7)].photo_key == 4
     own = {(2027, 1), (2027, 7)}
@@ -126,11 +126,48 @@ def test_a_favourite_wins_a_tie_and_a_less_weighted_photo_loses() -> None:
         _shot(2, 3, quality=0.7, favourite=True),
         _shot(3, 3, quality=0.72, weight=0.2),
     ]
-    assert marks.best_per_month(shots, [(2027, 3)])[(2027, 3)].photo_key == 2
+    assert marks.best_per_month(shots, [(2027, 3)], {})[(2027, 3)].photo_key == 2
+
+
+def _subject(*faces: tuple[float, float, float, float]) -> PhotoSubject:
+    return PhotoSubject(4000, 3000, faces=faces)
+
+
+def test_a_photo_whose_faces_touch_the_edge_of_the_original_loses_to_a_near_equal_one_without() -> (
+    None
+):
+    shots = [_shot(1, 3, quality=0.80), _shot(2, 3, quality=0.72), _shot(3, 3, quality=0.60)]
+    subjects = {
+        1: _subject(
+            (0.45, 0.3, 0.55, 0.45), (0.0, 0.3, 0.06, 0.4)
+        ),  # a crowd face at the left edge
+        2: _subject((0.4, 0.3, 0.5, 0.45), (0.6, 0.3, 0.7, 0.45)),
+        3: _subject(),
+    }
+    got = marks.best_per_month(shots, [(2027, 3)], subjects)
+    assert got[(2027, 3)].photo_key == 2
+
+
+def test_heads_that_reach_the_top_edge_count_and_a_far_better_photo_still_wins() -> None:
+    shots = [_shot(1, 1, quality=0.95), _shot(2, 1, quality=0.5)]
+    subjects = {
+        1: _subject((0.4, 0.2, 0.5, 0.3)),
+        2: _subject((0.4, 0.01, 0.5, 0.1)),  # hair above the face is cut by the top edge
+    }
+    assert marks.best_per_month(shots, [(2027, 1)], subjects)[(2027, 1)].photo_key == 1
+    swapped = {1: subjects[2], 2: subjects[1]}
+    assert marks.best_per_month(shots, [(2027, 1)], swapped)[(2027, 1)].photo_key == 1
+    close = [_shot(1, 1, quality=0.6), _shot(2, 1, quality=0.5)]
+    assert marks.best_per_month(close, [(2027, 1)], swapped)[(2027, 1)].photo_key == 2
+
+
+def test_a_photo_with_no_known_subject_is_ranked_by_quality_alone() -> None:
+    shots = [_shot(1, 5, quality=0.7), _shot(2, 5, quality=0.6)]
+    assert marks.best_per_month(shots, [(2027, 5)], {})[(2027, 5)].photo_key == 1
 
 
 def test_no_photo_gives_no_month_photo() -> None:
-    assert marks.best_per_month([], marks.months_of(2027, 1)) == {}
+    assert marks.best_per_month([], marks.months_of(2027, 1), {}) == {}
 
 
 def test_the_twelve_months_start_at_the_asked_month_and_run_into_the_next_year() -> None:
@@ -192,7 +229,11 @@ def calendar_world(monkeypatch: pytest.MonkeyPatch) -> Calendar:
         w.asked.append({'months': list(months), 'excluded': set(excluded)})
         return [r for r in w.people if r.month in months and r.person_key not in set(excluded)]
 
+    async def photo_subjects(*_a: Any) -> dict[int, PhotoSubject]:
+        return {}
+
     patch(marks, 'project_tx', tx)
+    patch(marks, 'photo_subjects', photo_subjects)
     patch(marks, 'eligible_shots', eligible_shots)
     patch(marks, 'picks_of_shots', picks_of_shots)
     patch(marks.library_settings, 'read_values', read_values)

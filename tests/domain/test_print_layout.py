@@ -548,6 +548,34 @@ def test_the_title_and_chapter_pages_carry_their_words() -> None:
     assert cover.slots[0].photo_key == 1
 
 
+def test_a_wide_group_photo_is_not_left_whole_in_a_portrait_slot_while_a_page_can_fill_it() -> None:
+    wide = PhotoSubject(
+        6000, 4000, faces=((0.2, 0.45, 0.27, 0.55), (0.7, 0.4, 0.76, 0.5), (0.45, 0.5, 0.5, 0.58))
+    )
+    tall = PhotoSubject(4000, 6000, faces=((0.35, 0.2, 0.65, 0.4),))
+    photos = [pl.BookPhoto(i + 1, wide if i % 5 == 4 else tall) for i in range(60)]
+    for profile in ('office', 'prodigi_book', 'shop_bleed'):
+        book = pl.layout_book(photos, CAT.profile(profile), A4, _opts())
+        shown = [s for p in book.pages for s in p.slots if s.fit == 'whole']
+        assert not shown, (profile, len(shown))
+
+
+def test_a_line_that_repeats_the_title_is_dropped_from_the_title_and_chapter_pages() -> None:
+    photos = _photos(40, seed=6, chapters=(20, 20))
+    opts = pl.BookOptions(
+        title='December 22, 2020', subtitle='December 22, 2020', period='December 22, 2020'
+    )
+    book = pl.layout_book(photos, CAT.profile('office'), A4, opts)
+    assert {t.role: t.text for t in book.pages[0].texts} == {'title': 'December 22, 2020'}
+    same = [dataclasses.replace(p, chapter=pl.Chapter(0, 'June', 'june')) for p in photos]
+    chapter = [
+        p
+        for p in pl.layout_book(same, CAT.profile('office'), A4, _opts()).pages
+        if p.role == 'chapter'
+    ]
+    assert {t.role: t.text for t in chapter[0].texts} == {'chapter': 'June'}
+
+
 def test_the_ladder_side_and_level_of_every_slot_follow_its_pixels_and_inches() -> None:
     book = _book(70, 'lulu_interior', seed=31)
     levels = set()
