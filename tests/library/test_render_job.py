@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -26,7 +27,7 @@ from src.config.project_context import current_project
 from src.db.repos import music_tracks, renders
 from src.db.repos.photos import PhotoRow
 from src.domain.job_failure import JobFailedError
-from src.domain.memory_timeline import EndCard, Motion, Shot, Timeline, TitleCard
+from src.domain.memory_timeline import EndCard, Motion, Shot, ShotClip, Timeline, TitleCard
 from src.services.curation.derived_files import DerivedBusyError
 from src.services.library.memories.eligibility import Eligibility, EligibilityError
 from src.services.library.render import render_job
@@ -84,6 +85,9 @@ class FakeStore:
     def local_path_for(self, key: str, *, write: bool = False) -> Path:
         return self.root / key
 
+    def remote(self, _root: str) -> bool:
+        return False
+
     def reserve_path(self, key: str) -> Path:
         path = self.root / key
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,6 +120,8 @@ class World:
         self.progress: list[tuple[int, str | None, dict[str, Any]]] = []
         self.track: music_tracks.TrackFile | None = None
         self.busy = False
+        self.cut: list[int] = []
+        self.videos: set[str] = set()
         self.runs: list[list[str]] = []
         self.run_results: list[ffmpeg.RunResult] = []
         self.real_ffmpeg = True
@@ -129,13 +135,13 @@ class World:
             ).save(self.pictures / f'{name}.png')
 
 
-def _photo(image_id: str) -> PhotoRow:
+def _photo(image_id: str, *, video: bool = False) -> PhotoRow:
     return PhotoRow(
         PHOTO_KEYS[image_id],
         image_id,
         b'\x00' * 16,
         None,
-        f'source/{image_id}.jpg',
+        f'source/{image_id}.{"mov" if video else "jpg"}',
         1000,
         1600,
         900,
@@ -192,11 +198,12 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
         yield None
 
     async def load_photos(_s: Any, _p: Any, keys: Any) -> list[PhotoRow]:
-        return [_photo(i) for i, k in PHOTO_KEYS.items() if k in set(keys)]
+        return [_photo(i, video=i in state.videos) for i, k in PHOTO_KEYS.items() if k in set(keys)]
 
     async def shot_files(wants: list[Any], _preset: str, _fetch: Any = None) -> list[Path]:
         if state.busy:
             raise DerivedBusyError('busy')
+        state.cut.append(len(wants))
         return [state.pictures / f'{"abc"[i % 3]}.png' for i, _ in enumerate(wants)]
 
     for name, fn in (
@@ -415,3 +422,61 @@ def test_a_photo_row_becomes_the_derived_photo_the_engine_reads(tmp_path: Path) 
     assert got.image_path == str(tmp_path / f'source/{IDS[0]}.jpg')
     assert got.storage_key == f'source/{IDS[0]}.jpg'
     assert got.content is None  # a photo with no content hash yet
+
+
+def _with_a_clip(world: World, *, clip_of: str | None = None) -> Path:
+    """The second shot of the timeline plays a span of a video (its file is made in the faked store)."""
+    world.videos = {IDS[1]}
+    video = world.store.root / f'source/{IDS[1]}.mov'
+    video.parent.mkdir(parents=True, exist_ok=True)
+    made = subprocess.run(
+        [
+            'ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=4',
+            '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=4', '-c:v', 'libx264',
+            '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(video),
+        ],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert made.returncode == 0, made.stderr
+    first, second, third = world.timeline.items
+    clip = ShotClip(clip_of or IDS[1], 1.0, 2.0, True)
+    world.timeline = Timeline(
+        preset=world.timeline.preset,
+        fps=world.timeline.fps,
+        music=None,
+        title_card=world.timeline.title_card,
+        items=(first, replace(second, clip=clip), third),
+        end_card=world.timeline.end_card,
+    )
+    return video
+
+
+def test_a_clip_shot_reads_its_video_and_the_engine_cuts_only_the_stills(world: World) -> None:
+    _with_a_clip(world)
+    result = _run_job(world)
+    assert world.cut == [2]  # the two stills; nothing is asked of the engine for the clip
+    [argv] = world.runs
+    at = argv.index('-ss')
+    assert argv[at + 1 : at + 4] == ['1', '-t', '1']
+    assert argv[argv.index(f'{world.store.root}/source/{IDS[1]}.mov') - 1] == '-i'
+    assert world.members == [11, 12, 13]  # the video's photo is the clip's member row
+    assert result['shots'] == 3
+    assert not world.failed
+
+
+def test_a_clip_that_names_another_video_than_its_shot_fails_the_render(world: World) -> None:
+    _with_a_clip(world, clip_of=IDS[2])
+    with pytest.raises(JobFailedError) as caught:
+        _run_job(world)
+    assert caught.value.code == 'photo_unreadable'
+    assert world.runs == []
+
+
+def test_a_clip_whose_video_is_no_longer_eligible_is_dropped_like_a_photo(world: World) -> None:
+    _with_a_clip(world)
+    world.eligible = {11, 13}
+    world.run_results = [ffmpeg.RunResult(0, '', False, False)]
+    result = _run_job(world)
+    assert world.members == [11, 13]
+    assert result['shots'] == 2
+    assert world.cut == [2]
