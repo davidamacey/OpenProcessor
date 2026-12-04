@@ -531,3 +531,22 @@ def test_frame_cut_counts_only_the_cut_subjects_the_crop_shows() -> None:
     assert framing.frame_cut(subject)
     assert framing.frame_cut(subject, (0.0, 0.0, 0.7, 1.0))
     assert not framing.frame_cut(subject, (0.1, 0.0, 0.8, 1.0))
+
+
+def test_a_crop_limit_keeps_the_cut_face_when_dropping_it_would_crop_more_than_allowed() -> None:
+    """A collage may crop at most ``MAX_CROP`` (8%) of a photo; leaving out an edge face that needs a 10% crop
+    breaks that limit, so the plain crop stands (w20 gate: a collage cell cropped 10% to drop an edge face)."""
+    main = (0.4, 0.3, 0.55, 0.6)
+    edge = (0.0, 0.5, 0.05, 0.65)
+    subject = PhotoSubject(6000, 4000, faces=(main, edge))
+    free = framing.frame_to_aspect(subject, 1.5, drop_cuts=True)
+    assert free is not None
+    assert (free[2] - free[0]) * (free[3] - free[1]) < 0.92  # the drop crops > 8%
+    capped = framing.frame_to_aspect(subject, 1.5, drop_cuts=True, crop_limit=0.08)
+    assert capped == framing.frame_to_aspect(subject, 1.5)
+
+
+def test_a_crop_limit_still_allows_a_drop_that_stays_within_it() -> None:
+    subject = PhotoSubject(6000, 4000, faces=(MAIN_FACE, EDGE_FACE))
+    unlimited = framing.frame_to_aspect(subject, 1.0, drop_cuts=True)
+    assert framing.frame_to_aspect(subject, 1.0, drop_cuts=True, crop_limit=1.0) == unlimited

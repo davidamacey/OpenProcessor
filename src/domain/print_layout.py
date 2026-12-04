@@ -430,7 +430,9 @@ def is_letterboxed(photo_aspect: float, placed: Placed) -> bool:
     return abs(photo_aspect - slot_aspect) > ASPECT_TOLERANCE * slot_aspect
 
 
-def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Placed:
+def place_photo(
+    photo: BookPhoto, frame: PageFrame, slot: TemplateSlot, crop_limit: float | None = None
+) -> Placed:
     """The crop of ``photo`` for ``slot`` (``frame_to_aspect`` on the slot's aspect, faces kept in the
     safe part), or the whole photo inside the safe part of the slot when no crop of that shape holds
     every grown face or when the crop leaves out more than ``ANIMAL_LOST_MAX`` of an animal box
@@ -440,7 +442,9 @@ def place_photo(photo: BookPhoto, frame: PageFrame, slot: TemplateSlot) -> Place
     crop out)."""
     box = slot_box(frame, slot)
     aspect = (box[2] - box[0]) / (box[3] - box[1])
-    crop = frame_to_aspect(photo.subject, aspect, keep=keep_of(frame, box), drop_cuts=True)
+    crop = frame_to_aspect(
+        photo.subject, aspect, keep=keep_of(frame, box), drop_cuts=True, crop_limit=crop_limit
+    )
     if crop is not None:
         clipped = animals_clipped(photo.subject, crop, ANIMAL_LOST_MAX, FRAME_CUT_LOST_MAX)
         if clipped is not None:
@@ -711,8 +715,12 @@ def shorten_text(text: str, max_chars: int) -> tuple[str, bool]:
 class PageBuilder:
     """One page: slots from the photos, texts from the words, with faces kept clear of the texts."""
 
-    def __init__(self, page_id: str, template: Template, frame: PageFrame) -> None:
+    def __init__(
+        self, page_id: str, template: Template, frame: PageFrame, crop_limit: float | None = None
+    ) -> None:
         self.page_id = page_id
+        self.crop_limit = crop_limit
+        """The most of a photo a slot crop may leave out (a collage's ``MAX_CROP``); ``None``: no limit."""
         self.template = template
         self.frame = frame
         self.slots: list[Slot] = []
@@ -723,7 +731,7 @@ class PageBuilder:
 
     def add_photo(self, index: int, photo: BookPhoto, locked: bool = False) -> None:
         tslot = self.template.slots[index]
-        placed = place_photo(photo, self.frame, tslot)
+        placed = place_photo(photo, self.frame, tslot, self.crop_limit)
         ppi, level, asked = resolution_of(photo, placed)
         slot_id = f'{self.page_id}-s{index}'
         self.slots.append(

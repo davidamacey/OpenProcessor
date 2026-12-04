@@ -301,7 +301,9 @@ def layout_collage(
         )
         for b in boxes
     )
-    builder = PageBuilder('page-0001', dataclasses.replace(base, slots=slots), frame)
+    builder = PageBuilder(
+        'page-0001', dataclasses.replace(base, slots=slots), frame, crop_limit=MAX_CROP
+    )
     for index, photo in enumerate(photos):
         builder.add_photo(index, photo)
     page = builder.page()
