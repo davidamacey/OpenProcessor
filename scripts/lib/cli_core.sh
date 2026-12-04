@@ -184,8 +184,11 @@ cmd_faces() {
 # user setup-link | reset-link EMAIL: print a one-time setup link (72 hours) for the install owner, or for
 # the person with that email, through scripts.admin.users in the API image. The owner's first link comes
 # only from here; the link is shown once.
+# user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL: look at people, stop or
+# restore one, or end their sessions, through the same script. No password is ever asked for or passed here:
+# a person sets theirs on the page a setup link opens.
 cmd_user() {
-    local usage="usage: openprocessor user service-keys [--rotate] [--service NAME]... | setup-link | reset-link EMAIL"
+    local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
     local sub="${1:-}"
     case "$sub" in
         service-keys) shift; _user_service_keys "$usage" "$@" ;;
@@ -198,6 +201,20 @@ cmd_user() {
             shift
             if (( $# != 1 )); then log_error "reset-link takes one email; $usage"; return 2; fi
             dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users reset-link "$1"
+            ;;
+        list)
+            shift
+            local -a filter=()
+            if (( $# )); then
+                if [[ "$1" != "--state" || $# != 2 ]]; then log_error "list takes only --state STATE; $usage"; return 2; fi
+                filter=("$1" "$2")
+            fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users list "${filter[@]}"
+            ;;
+        disable | enable | sessions-revoke)
+            shift
+            if (( $# != 1 )); then log_error "${sub} takes one email; $usage"; return 2; fi
+            dc run --rm --no-deps -T -w /app api-py python -m scripts.admin.users "$sub" "$1"
             ;;
         *) log_error "$usage"; return 2 ;;
     esac
@@ -525,6 +542,19 @@ Text on objects (OP_IDENTITY_TEXT_MAX_MODE):
                       text on objects of one project; --yes needs that project's mode off and
                       an active region profile that marks identity text (the library workers
                       must be running; other projects keep their own mode)
+
+People and sign-in (run on the server's terminal; the stack must be up):
+  user list [--state STATE]
+                      List people: email, name, role, state, last sign-in
+  user disable EMAIL | enable EMAIL
+                      Stop a person's way in (ends their sessions and keys) or restore it
+  user sessions-revoke EMAIL
+                      End every session of a person
+  user setup-link | reset-link EMAIL
+                      Print a one-time link (72 hours) to set a password: the install owner's
+                      (setup-link), or for any person including the owner (reset-link)
+  user service-keys [--rotate] [--service NAME]...
+                      Make or rotate the API keys of the services that call the API
 
 Library backup (restic; what is and is not copied: INSTALLATION.md):
   backup init         Make the default backup place and print the recovery sheet (safe to repeat)

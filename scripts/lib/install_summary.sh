@@ -50,12 +50,12 @@ print_summary() {
     [[ -z "$public_url" ]] || echo "    Share links ${public_url} (share links are built from this address)"
     echo ""
     if ! is_loopback_ipv4 "$OP_BIND_ADDRESS"; then
-        log_warn "SECURITY: services are published on ${OP_BIND_ADDRESS} with NO authentication. See SECURITY.md."
+        log_warn "SECURITY: services are published on ${OP_BIND_ADDRESS} beyond this computer. The API needs a sign-in; the side services do not. See SECURITY.md."
     elif _has_tier cropwright && ! is_loopback_ipv4 "${OP_CROPWRIGHT_BIND:-127.0.0.1}"; then
         echo "  Security: every OpenProcessor API port is bound to ${OP_BIND_ADDRESS}; Cropwright is the exception (your LAN, above)."
-        echo "            The API has no auth; use a reverse proxy before exposing it."
+        echo "            People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     else
-        echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. The API has no auth; use a reverse proxy before exposing it."
+        echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     fi
     failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2>/dev/null || true)"
     if [[ -n "$failed" ]]; then

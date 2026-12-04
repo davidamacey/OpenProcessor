@@ -122,6 +122,7 @@ const sidebars: SidebarsConfig = {
         'operations/storage',
         'operations/upgrade-and-backup',
         'operations/library-backup-restore',
+        'operations/accounts-and-sign-in',
       ],
     },
     {
@@ -145,6 +146,7 @@ const sidebars: SidebarsConfig = {
         'developer-guide/library-understand-dev',
         'developer-guide/library-prints-dev',
         'developer-guide/library-backup-dev',
+        'developer-guide/accounts-dev',
         'developer-guide/plate-text-dev',
         'developer-guide/send-to-project-dev',
         'developer-guide/restart-after-update',

@@ -150,12 +150,42 @@ credential written into `OP_VLM_URL` is dropped, never served or logged.
 Put the API behind your own network controls, as the rest of this document
 already says.
 
-None of this is a bug to be reported — it's the current, deliberate
-state of the project, tracked internally as follow-up work.
-Authentication is explicitly out of scope for this release: this is a
-local tool meant to run on a trusted machine or private network behind
-your own reverse proxy / auth layer, not to be exposed to a network you
-don't trust.
+None of this is a bug to be reported; it is the current, deliberate state of the project.
+Accounts and sign-in keep one household's people apart from each other, but this is still
+a tool for a trusted machine or private network, not for the open internet; the limits are
+listed under [What accounts do and do not protect](#what-accounts-do-and-do-not-protect).
+
+## What accounts do and do not protect
+
+Every person has an account, an administrator can add and disable people, and the install owner is the
+first account (the installer prints its one-time setup link; `./openprocessor user setup-link` makes another).
+The threat model is a household or small team on a private network: people who may be curious about each
+other's photos, a visitor's phone on the LAN, a lost or shared device. It is not a hostile network.
+Written plainly, so nobody is surprised:
+
+- **An administrator can reset a person's credentials.** An administrator makes a person's setup link, which
+  signs the person in once they set a password. The install owner's link comes only from the server's terminal.
+- **Anyone with shell access to the server can read every file.** The database, the photos, the key files
+  under `secrets/` and the backups are ordinary files. Accounts do not protect against the person who runs the
+  machine.
+- **The locked folder is an access gate, not encryption.** Its PIN decides who the server shows the photos to;
+  nothing on disk is encrypted with it.
+- **Plain `http://<lan>:4603` carries keys in clear.** A password, a session cookie or an API key sent over
+  plain HTTP can be read by anyone on the path. Use the HTTPS address (`secrets/tls`, or your reverse proxy).
+  The `https_required` guard refuses only the routes that take a secret; it cannot encrypt anything else.
+- **`/ready` shows the state of the server's dependencies to anyone who can reach the port.** The probes
+  `/live`, `/ready`, `/health` and `/metrics` are public by design.
+- **The compose network's internal calls are plain HTTP** between containers on the same host.
+- **The gateway sub-paths** (Grafana, Prometheus, MLflow behind Cropwright) need an administrator's sign-in,
+  and that person can read and change what those tools hold.
+- **The built-in library and the inference routes that store results belong to the install owner.** Other
+  people get their own libraries.
+- **Passwords** can be the only way in (owner choice); passkeys and single sign-on are offered, and an
+  administrator can require a passkey for a person. A 72-hour setup link and 14-day idle / 90-day absolute
+  session lifetimes are recorded exceptions.
+
+The level the design aims at is OWASP ASVS 5.0 level 2. Every requirement, whether it is met, and each
+exception with its reason is in [docs/research/accounts_asvs_l2.md](docs/research/accounts_asvs_l2.md).
 
 ## Sharing and remote access
 

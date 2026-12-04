@@ -1,0 +1,30 @@
+---
+sidebar_position: 18
+title: Accounts, principals and route classes (developers)
+---
+
+# Accounts, principals and route classes, for developers
+
+**Principal.** `authenticate` (`src/core/auth.py`) is the one global dependency of the app. It reads a session
+cookie or an `Authorization: Bearer op_<prefix>_<secret>` key and sets a `Principal` (kind `user`, `job` or
+`service`; role; scopes; the project a key is limited to) on `request.state` and as the database actor. A route
+nobody classified is closed. Handlers read the principal through the helper dependencies (`require_admin`,
+`require_scope`, `require_session`, `require_reauth`).
+
+**Route classes.** Every route is in exactly one class of `ROUTE_ACCESS` (`src/routers/_access.py`; the closed
+list is `ROUTE_CLASSES` in `src/domain/access.py`): `public`, `session`, `member`, `user`, `inference`, `admin`,
+`internal`, `link` and `shared`. `tests/auth/test_route_access.py` walks the table and fails on a route in none.
+
+**Actors.** The database actor is the signed-in person, or the system for a worker and for the terminal. Row
+policies read it, so a query without an actor sees nothing. `bind_script_actor` (`src/services/projects/script_binding.py`)
+binds the system actor for a script; the audit row of a terminal act has no actor user (`AuditContext()`).
+
+**The terminal.** `scripts/admin/users.py` (`python -m scripts.admin.users`) and `scripts/admin/service_keys.py`
+call the product's own services (`setup_links`, `admin`, `service_keys`); they hold no SQL. `./openprocessor user ...`
+(`scripts/lib/cli_core.sh`) runs them in the API image. The CLI never takes a password on its argv; a person sets
+one on the setup page. Tests: `tests/auth/test_terminal_links.py`, `tests/auth/test_terminal_people.py` (the entry
+over an in-memory world) and `tests/installer/test_cli_user.py` (the shell side).
+
+**The installer.** `scripts/lib/setup_access.sh` asks for `OP_PUBLIC_URL` on a published bind, picks the HSTS
+setting from the certificate in `secrets/tls`, and prints the owner's link while `GET /curation/auth/status`
+answers `setup_required: true`.

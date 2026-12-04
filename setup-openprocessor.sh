@@ -1916,9 +1916,9 @@ require_bind_consent() {
     log_warn "$LINK_REACH_SENTENCE"
     if [[ "$OP_UNATTENDED" == 1 ]] || ! tty_usable; then
         [[ "${OP_ALLOW_PUBLIC_BIND:-0}" == 1 ]] && return 0
-        die "binding to ${addr} exposes unauthenticated services; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"
+        die "binding to ${addr} publishes every service beyond this computer; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"
     fi
-    log_warn "Binding to ${addr} publishes every service with NO authentication."
+    log_warn "Binding to ${addr} publishes every service beyond this computer. The API asks people to sign in; Triton, the monitoring tools and the other side services have no login."
     log_warn "Docker-published ports bypass ufw/firewalld."
     log_warn "Put a reverse proxy with auth in front (see SECURITY.md)."
     prompt_line reply "Type 'expose' to continue: " "OP_ALLOW_PUBLIC_BIND=1"
@@ -3594,6 +3594,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/install_summary.sh"
     # shellcheck source=scripts/lib/api_ready.sh
     source "${OP_DIR}/scripts/lib/api_ready.sh"
+    # shellcheck source=scripts/lib/setup_access.sh
+    source "${OP_DIR}/scripts/lib/setup_access.sh"
     refuse_retired_env "$ENV_FILE"
 
     _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
@@ -3632,6 +3634,7 @@ do_install() {
     # --- consent ------------------------------------------------------------
     require_bind_consent "$OP_BIND_ADDRESS"
     env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
+    resolve_public_url
     storage_resolve "$existing"
     upload_direct_resolve
     # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
@@ -3820,6 +3823,7 @@ do_install() {
         setup_cropwright
     fi
     set_loopback_ports
+    resolve_certificate
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
@@ -3969,6 +3973,9 @@ do_install() {
     fi
     state_write
     print_summary "$(_health_host)"
+    if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        print_owner_setup_link "$(_health_host)"
+    fi
     if [[ "$OP_DRY_RUN" == 1 ]]; then
         dry_run_report
         log_info "dry-run finished: nothing was written, pulled, started or removed"
