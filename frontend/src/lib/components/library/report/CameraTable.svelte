@@ -3,6 +3,7 @@
    * One row per camera: how many photos and videos, the dates it covers, where its times came
    * from and which UTC offsets were found (a camera clock set to the wrong zone shows here).
    */
+  import ShowMore from '$components/library/ShowMore.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { CameraRow } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
@@ -19,6 +20,12 @@
     timeSourceLabels: Record<string, string>;
     offsetLabels: Record<string, string>;
   } = $props();
+
+  const PAGE = 25;
+  let shown = $state(PAGE);
+  // The busiest cameras first, so the rows a person sees before "Show more" are the ones that matter.
+  const ranked = $derived([...cameras].sort((a, b) => b.photos - a.photos));
+  const visible = $derived(ranked.slice(0, shown));
 
   const columns: Column<CameraRow>[] = [
     { id: 'camera', label: 'Camera', value: cameraName, full: cameraName },
@@ -50,7 +57,7 @@
 
 <DataTable
   {columns}
-  rows={cameras}
+  rows={visible}
   rowKey={(r) => `${r.make}|${r.model}|${r.serial_suffix}`}
   label="Cameras in the library"
   stack
@@ -80,3 +87,14 @@
     {/if}
   {/snippet}
 </DataTable>
+{#if cameras.length > shown}
+  <ShowMore
+    shown={visible.length}
+    total={cameras.length}
+    capped={false}
+    unknown={false}
+    noun="cameras"
+    testid="cameras-more"
+    onmore={() => (shown += PAGE)}
+  />
+{/if}

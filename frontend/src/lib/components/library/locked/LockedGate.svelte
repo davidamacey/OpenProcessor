@@ -147,11 +147,11 @@
       <EmptyState
         icon="lock"
         title="Set a PIN first"
-        description="The locked folder opens with a PIN of your own. Set one in your account, then come back."
+        description="Set it in your account settings, then come back here."
       >
         {#snippet action()}
           <a class="btn btn-primary" href="{resolve('/account')}?tab=locked-folder">
-            Set a PIN
+            Open account settings
           </a>
         {/snippet}
       </EmptyState>

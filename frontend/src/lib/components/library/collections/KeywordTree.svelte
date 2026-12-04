@@ -239,8 +239,8 @@
           <input
             class="input w-64 max-w-full"
             type="search"
-            aria-label="Filter keywords"
-            placeholder="Filter keywords"
+            aria-label="Filter keywords by name"
+            placeholder="Type part of a keyword"
             bind:value={query}
             data-testid="keywords-filter"
           />
@@ -287,7 +287,7 @@
               title={k.path}
               data-testid="keyword-link"
             >
-              {k.name}
+              <span class="truncate">{k.name}</span>
             </a>
             <span
               class="px-2 text-meta text-fg-2 tabular-nums"
