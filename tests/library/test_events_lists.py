@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
+from sqlalchemy import event
 
 from src.core.exceptions import RequestRejectedError
 from src.schemas.curation.library_create import EventsQuery
@@ -86,6 +87,34 @@ def test_a_page_of_one_continues_with_the_cursor_and_ends(w: PeopleWorld) -> Non
     assert len(seen) == len(set(seen)) == 3
     with pytest.raises(CursorError):
         _list(w, cursor='garbage')
+
+
+def _statements(w: PeopleWorld, **q: Any) -> list[str]:
+    seen: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        seen.append(statement)
+
+    async def read(session: Any) -> Any:
+        engine = session.get_bind()
+        event.listen(engine, 'before_cursor_execute', record)
+        try:
+            return await event_lists.list_events(session, w.project, EventsQuery(**q))
+        finally:
+            event.remove(engine, 'before_cursor_execute', record)
+
+    with w.bound():
+        w.run(read)
+    return seen
+
+
+def test_the_list_runs_the_same_statements_for_one_event_or_for_all_of_them(
+    w: PeopleWorld,
+) -> None:
+    # No statement per event: the count and the covers are one grouped read for the page.
+    one, three = _statements(w, limit=1), _statements(w, limit=3)
+    assert len(one) == len(three)
+    assert len(three) <= 14
 
 
 def test_the_kind_narrows_the_list_and_a_filter_narrows_the_photos_it_counts(

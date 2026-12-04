@@ -7,7 +7,12 @@
 import type { ProjectKind } from '$lib/types';
 
 export type ProjectPanel =
-  'pack-test' | 'profile-test' | 'open-vocab-test' | 'dataset-import' | 'clustering';
+  | 'pack-test'
+  | 'profile-test'
+  | 'open-vocab-test'
+  | 'dataset-import'
+  | 'clustering'
+  | 'dashboard';
 
 const WORKSPACE_ONLY_PANELS: ReadonlySet<ProjectPanel> = new Set([
   'pack-test',
@@ -15,6 +20,9 @@ const WORKSPACE_ONLY_PANELS: ReadonlySet<ProjectPanel> = new Set([
   'open-vocab-test',
   'dataset-import',
   'clustering',
+  // The dashboard section is not a library's (`$lib/projectPaths`), but a switch to a library moves
+  // the active project before the dashboard that was open is gone: its reads must stop then.
+  'dashboard',
 ]);
 
 /** Whether a project of `kind` has `panel`. */
