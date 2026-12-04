@@ -407,3 +407,25 @@ def test_a_face_branch_that_ran_and_found_none_deletes_the_old_machine_faces() -
 
     assert plan is not None
     assert plan.delete_keys == (3,)
+
+
+@pytest.mark.asyncio
+async def test_a_photo_repointed_to_another_key_meanwhile_is_not_given_the_new_pixels(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    svc, _engine = _service(tmp_path, A, B)
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    edited = _file(photo_front, 'a.jpg', B, NOW_NS)
+    [resolved] = await svc.resolve_files([edited])
+    # the source scan moved the photo to b.jpg (its file was renamed) before this group's lock
+    record_rows.photos[first.image_id] = dataclasses.replace(
+        record_rows.photos[first.image_id], storage_key='source/lib/b.jpg'
+    )
+
+    [late] = await svc.ingest_photos([PhotoJob(edited, '/lib/a.jpg', resolved=resolved)])
+
+    assert resolved.identity is PathIdentity.REFRESH
+    assert (late.status, late.error_kind) == ('failed', ERROR_KIND_CHANGED_MEANWHILE)
+    assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(
+        ContentRef.of_bytes(A).sha256
+    ), 'the photo that moved keeps its own pixels'

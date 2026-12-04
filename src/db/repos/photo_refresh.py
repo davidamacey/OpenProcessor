@@ -84,6 +84,15 @@ class PhotoFace:
 
 
 @dataclass(frozen=True)
+class Reread:
+    """A photo as the refresh reads it again under its lock: its stored columns and the key it holds now (a source scan
+    may have repointed it to the file it moved to since the ingest resolved it)."""
+
+    stored: StoredAtKey
+    storage_key: str
+
+
+@dataclass(frozen=True)
 class IngestedFile:
     """One ``done`` row of a folder source's ingest queue: the file's key (path, then the version) and the photo
     it made, as the 32 hex digits of the wire id."""
@@ -95,24 +104,24 @@ class IngestedFile:
 
 
 def reread_statement(project_id: uuid.UUID, photo_keys: Sequence[int]) -> Any:
-    """The photos by primary key (``pk_photos``), the columns of :class:`StoredAtKey`."""
-    return select(*STORED_COLUMNS).where(
+    """The photos by primary key (``pk_photos``), the columns of :class:`StoredAtKey` and the key they hold."""
+    return select(*STORED_COLUMNS, Photo.storage_key).where(
         Photo.project_id == project_id, any_of(Photo.photo_key, photo_keys)
     )
 
 
 async def reread_for_refresh(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
-) -> dict[int, StoredAtKey]:
+) -> dict[int, Reread]:
     """The photos as they are now, by primary key, in one read (a photo that is gone is absent). The caller holds
     their locks, so what this reads is what the refresh then overwrites; the refresh compares it with what it
-    resolved (same key, still present, same ``content_sha256`` and ``source_version``) and gives up on a photo as
+    resolved (same storage key, still present, same ``content_sha256`` and ``source_version``) and gives up on a photo as
     ``changed_meanwhile`` otherwise."""
     keys = sorted(set(photo_keys))
     if not keys:
         return {}
     rows = await session.execute(reread_statement(project_id, keys))
-    return {r.photo_key: stored_of_row(r) for r in rows}
+    return {r.photo_key: Reread(stored_of_row(r), r.storage_key) for r in rows}
 
 
 UPDATE_CONTENTS_SQL = text(

@@ -48,6 +48,7 @@ from src.db.repos.photos import (
     Repoint,
     keys_still_held,
     load_photos,
+    lock_storage_keys,
     photos_by_sha256,
     repoint_photos,
     set_source_state,
@@ -319,6 +320,11 @@ async def apply_repoints(
     photo still holds (another frame of the file) keeps its sidecar.
     """
     target = {pk: move for move in moves for pk in move.photo_keys}
+    # the folder-key locks first, as an ingest takes them (before the photo locks): an ingest of an edited file that
+    # holds the old key and this repoint take turns, and the ingest re-reads the photo's key under its photo lock
+    await lock_storage_keys(
+        session, project_id, sorted({k for m in moves for k in (m.old_key, m.new_key)})
+    )
     rows = await _locked_current(
         session, project_id, {pk: move.old_key for pk, move in target.items()}, prefixes
     )

@@ -36,6 +36,7 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import (
     PhotoContent,
     PhotoFace,
+    Reread,
     clear_refreshed,
     delete_faces,
     faces_of_photos,
@@ -130,13 +131,18 @@ def refresh_of(row: NewPhoto, resolved: StoredAtKey) -> Refresh:
     )
 
 
-def _unchanged(now: StoredAtKey | None, resolved: StoredAtKey) -> bool:
+def _unchanged(now: Reread | None, row: Refresh) -> bool:
+    """Whether the photo is still what the ingest resolved: at the same key (a source scan repoints a photo whose file
+    was renamed, and the new pixels at the old name are another photo's), present, with the same content and
+    version."""
+    resolved = row.resolved
     return (
         now is not None
-        and now.source_state == 'present'
-        and now.image_id == resolved.image_id
-        and now.content_sha256 == resolved.content_sha256
-        and now.source_version == resolved.source_version
+        and now.storage_key == row.storage_key
+        and now.stored.source_state == 'present'
+        and now.stored.image_id == resolved.image_id
+        and now.stored.content_sha256 == resolved.content_sha256
+        and now.stored.source_version == resolved.source_version
     )
 
 
@@ -206,7 +212,7 @@ async def refresh_rows(
     now = await reread_for_refresh(session, project, [r.resolved.photo_key for r in rows])
     live: list[Refresh] = []
     for row in rows:
-        if _unchanged(now.get(row.resolved.photo_key), row.resolved) and all(
+        if _unchanged(now.get(row.resolved.photo_key), row) and all(
             row.resolved.photo_key != r.resolved.photo_key for r in live
         ):
             live.append(row)
@@ -223,7 +229,7 @@ async def refresh_rows(
     await resolve_for_photos(session, project, CONTENT_FINDING_KINDS, keys)
     await mark_checked(session, project, keys)
     if is_library():
-        kinds = {k: now[k].media_kind for k in keys}
+        kinds = {k: now[k].stored.media_kind for k in keys}
         await record_ledger(session, project, await pending_face_work(session, kinds))
     outcome.refreshed = {r.image_id: r.resolved.photo_key for r in live}
     return outcome

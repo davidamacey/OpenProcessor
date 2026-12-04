@@ -136,7 +136,10 @@ async def test_a_content_write_that_reaches_fewer_photos_is_an_error_not_a_refre
 @pytest.mark.asyncio
 async def test_the_reread_is_one_read_of_the_stored_columns_by_primary_key() -> None:
     statement = repo.reread_statement(PROJECT, [9, 7])
-    assert [c.name for c in statement.selected_columns] == [c.name for c in STORED_COLUMNS]
+    assert [c.name for c in statement.selected_columns] == [
+        *(c.name for c in STORED_COLUMNS),
+        'storage_key',
+    ]
     assert 'photos.photo_key = ANY' in _sql(statement)
     session = _Session()
     assert await repo.reread_for_refresh(_db(session), PROJECT, []) == {}

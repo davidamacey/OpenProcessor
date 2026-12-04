@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
+from src.db.repos.photo_refresh import Reread
 from src.domain.embedding_spaces import Role, Target
 from src.domain.item_geometry import crop_revision
 from src.routers.curation import ingest as ingest_route
@@ -248,12 +249,14 @@ class Record:
         self.calls.append(('lock_photos', sorted(set(keys))))
         return sorted(set(keys))
 
-    async def reread_for_refresh(
-        self, _s: Any, _p: Any, keys: Sequence[int]
-    ) -> dict[int, StoredAtKey]:
+    async def reread_for_refresh(self, _s: Any, _p: Any, keys: Sequence[int]) -> dict[int, Reread]:
         self.calls.append(('reread_for_refresh', sorted(set(keys))))
         by_key = {key: image_id for image_id, key in self.photo_keys.items()}
-        return {k: self._stored(by_key[k]) for k in sorted(set(keys)) if k in by_key}
+        return {
+            k: Reread(self._stored(by_key[k]), self.photos[by_key[k]].storage_key)
+            for k in sorted(set(keys))
+            if k in by_key
+        }
 
     async def clear_refreshed(
         self, _s: Any, _p: Any, keys: Sequence[int], kinds: Iterable[str]
