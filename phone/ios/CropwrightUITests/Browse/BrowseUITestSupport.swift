@@ -10,7 +10,7 @@ extension CropwrightUITestCase {
     ["-stub", scenario, "-stub-stage", "register", "-stub-start", "tabs"] + extra
   }
 
-  /// Any element with this text as its label or identifier.
+  /// Any element with this text as its label or identifier (Backup tests pass identifiers, browse tests labels).
   func element(_ app: XCUIApplication, _ text: String) -> XCUIElement {
     app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", text, text))
       .firstMatch
