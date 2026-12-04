@@ -8,7 +8,6 @@
    * the server's.
    */
   import { untrack } from 'svelte';
-  import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -273,6 +272,7 @@
 <PageShell width="full" data-testid="memory-page">
   <PageHeader
     title={memory?.title ?? 'Memory'}
+    back={{ label: 'All memories', href: libraryHref('/library/memories') }}
     titleLoading={status === 'loading'}
     description={memory ? memoryLine(memory) : undefined}
     describing={status === 'loading'}
@@ -291,12 +291,6 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      <a
-        class="btn touch:min-h-11"
-        href={resolve(libraryHref('/library/memories') as '/')}
-      >
-        All memories
-      </a>
       {#if memory && status === 'ready'}
         {#if memory.stage === STAGE_DRAFT}
           <Button

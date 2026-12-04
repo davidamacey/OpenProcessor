@@ -38,4 +38,19 @@ describe('memoryLine', () => {
       /^Photos from 2020 and 2024, Sep 10\s?[–-]\s?13, 40\u00a0photos$/,
     );
   });
+
+  it('leaves the dates out when the title already names them', () => {
+    const base = {
+      subtitle: null,
+      recurring: false,
+      period_start: '2020-12-22',
+      period_end: '2020-12-22',
+      photo_count: 24,
+    };
+    expect(memoryLine({ ...base, title: 'December 22, 2020' })).toBe('24 photos');
+    expect(memoryLine({ ...base, title: 'Salt air' })).toContain('Dec 22, 2020');
+    expect(
+      memoryLine({ ...base, title: 'Trip, December 2020', subtitle: '5 days' }),
+    ).toContain('5 days, ');
+  });
 });

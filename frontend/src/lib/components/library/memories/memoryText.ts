@@ -25,13 +25,19 @@ export function yearsAgo(n: number): string {
 }
 
 /** The served subtitle (which years, how many days) before the dates and count, as the card and
- *  the page both print it. */
+ *  the page both print it; the dates are left out when the title already holds them. */
 export function memoryLine(memory: {
+  title?: string;
   subtitle: string | null;
   period_start: string;
   period_end: string;
   photo_count: number;
   recurring: boolean;
 }): string {
+  // A title that already names the date ("December 22, 2020", "All of December 2020") is the date
+  // once: the line then holds the count alone.
+  if (!memory.subtitle && memory.title?.includes(memory.period_start.slice(0, 4))) {
+    return plural(memory.photo_count, 'photo');
+  }
   return [memory.subtitle, cardDetail(memory)].filter(Boolean).join(', ');
 }
