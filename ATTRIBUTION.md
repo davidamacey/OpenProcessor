@@ -459,7 +459,6 @@ licences. Researched in `docs/research/decoders_and_linear_light.md`.
 |---|---|---|---|
 | `jxl-oxide` (https://github.com/tirr-c/jxl-oxide) | 0.12.6 | MIT OR Apache-2.0 | JPEG XL (`jxl.rs`) |
 | `jpeg2k` (https://github.com/Neopallium/jpeg2k) over `openjp2` (a Rust port of OpenJPEG) | 0.11.0, 0.7.2 | MIT/Apache-2.0; BSD-2-Clause | JPEG 2000 (`jp2.rs`) |
-| `psd` (https://github.com/chinedufn/psd) | 0.3.5 | MIT/Apache-2.0 (both licence files ship in the crate) | the composite image of an 8-bit RGB or grey Photoshop file (`psd.rs`) |
 | `resvg` and `usvg` (https://github.com/linebender/resvg), `tiny-skia` | 0.50.0, 0.12.0 | Apache-2.0 OR MIT; BSD-3-Clause | SVG, drawn once, no text, no external references (`svg.rs`) |
 
 ### Little CMS (colour step of `native/frame_engine`)

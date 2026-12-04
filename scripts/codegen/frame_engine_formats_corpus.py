@@ -3,7 +3,8 @@
 
 Each picture is a small seeded gradient written in the format by an encoder that is not the
 engine's decoder (Pillow 13's libavif and OpenJPEG, Pillow's MPO writer, a PSD writer of the
-Adobe specification's raw-compression layout below), together with the pixels the encoder was
+Adobe specification's raw-compression layout below, and ImageMagick's ``convert`` for the
+layered PSD it writes from a PNG), together with the pixels the encoder was
 given or Pillow decodes back (``.rgb``, interleaved RGB). ``tests/golden_formats.rs`` holds the
 engine to them. The JPEG XL files are not written here: the libjxl test data (CC-BY-4.0,
 ``jxl/blending/cropped_traffic_light.jxl`` and its reference PNG ``..._frame-0.png``) is fetched
@@ -22,7 +23,9 @@ import hashlib
 import io
 import json
 import struct
+import subprocess  # nosec B404  ImageMagick writes one PSD case, a fixed argv list
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +35,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'native' / 'frame_engine' / 'tests' / 'golden' / 'formats'
 SIZE = (48, 32)
+CONVERT_TIMEOUT_SECONDS = 60
 SVG_HEAD = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
 
 
@@ -66,6 +70,19 @@ def psd_with_icc(pixels: np.ndarray, icc: bytes) -> bytes:
     base = psd(pixels)
     head = base[:26] + struct.pack('>I', 0)
     return head + struct.pack('>I', len(block)) + block + base[26 + 8 :]
+
+
+def magick_psd(pixels: np.ndarray) -> bytes:
+    """The PSD ImageMagick's ``convert`` writes from a PNG of ``pixels``: one layer whose channels are
+    ZIP-compressed (the PNG's compression carried over) and a PackBits composite, the layout of the
+    chapter 9 kit's public sample."""
+    with tempfile.TemporaryDirectory() as tmp:
+        png, out = Path(tmp) / 'in.png', Path(tmp) / 'out.psd'
+        Image.fromarray(pixels).save(png)
+        subprocess.run(  # nosec B603 B607  fixed argv list, no shell, paths made here
+            ['convert', str(png), str(out)], check=True, timeout=CONVERT_TIMEOUT_SECONDS
+        )
+        return out.read_bytes()
 
 
 def save(im: Image.Image, fmt: str, **kw: object) -> bytes:
@@ -158,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     add('psd_cmyk', psd(np.dstack([rgb, grey]), mode=4), None, ext='psd')
     add('psd_rgb16', psd(rgb, depth=16), None, ext='psd')
     add('psd_psb', psd(rgb, version=2), None, ext='psb')
+    add('psd_magick', magick_psd(rgb), rgb, ext='psd', source='ImageMagick 6.9.12 convert of a PNG')
     # MPO: Pillow's writer, two frames; the first is the picture.
     second = np.flipud(rgb).copy()
     mpo = save(

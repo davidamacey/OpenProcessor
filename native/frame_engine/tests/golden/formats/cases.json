@@ -103,6 +103,19 @@
   "expect": "decoder"
  },
  {
+  "name": "psd_magick",
+  "file": "psd_magick.psd",
+  "sha256": "ed1b7354d4d9c6951690a40319ecd2c1b7bd9cf21b9456c00a339e3b0a77a939",
+  "expect": "ok",
+  "size": [
+   48,
+   32
+  ],
+  "pixels": "psd_magick.rgb",
+  "levels": 0,
+  "source": "ImageMagick 6.9.12 convert of a PNG"
+ },
+ {
   "name": "mpo_rgb",
   "file": "mpo_rgb.mpo",
   "sha256": "6ac0ae5a4ff46de31ee18948b47f8d5d3d24c3e3ffe3261b3ab8f346e9d7a3d1",
@@ -185,6 +198,12 @@
   "name": "truncated_psd_grey",
   "file": "truncated_psd_grey.psd",
   "sha256": "b64033098550e26c97153c5161425c745fcc2fadd02e46700824d8b39f016987",
+  "expect": "decoder"
+ },
+ {
+  "name": "truncated_psd_magick",
+  "file": "truncated_psd_magick.psd",
+  "sha256": "5bef80e5b5c7898b1ee6a600ff457b51c5ee4d74a60f68c2df770a0f285a0155",
   "expect": "decoder"
  },
  {
