@@ -222,7 +222,8 @@ def served_keys(understood: Mapping[str, Any], names: Matcher) -> list[Key]:
                 ('date', f'{(f.get("taken_from") or "")[:10]}..{(f.get("taken_to") or "")[:10]}')
             )
         elif kind == 'person' and f.get('person_any'):
-            members.append(fold(chip['label']))
+            # one chip holds every person of the "or" (its label joins their names): read them by id
+            members.extend(fold(names.person.get(v, v)) for v in f['person_any'])
         elif kind == 'place':
             keys.append((kind, fold(data.place_name(chip['label'], data.served_place_key(chip)))))
         elif kind in ('person', 'album', 'meaning'):

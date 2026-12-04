@@ -77,7 +77,10 @@ def answer(
 
 
 def names() -> lu.Matcher:
-    return lu.Matcher(make_of={'iphone 14 pro': 'apple', 'x t3': 'fujifilm'})
+    return lu.Matcher(
+        person={'u1': 'Anna', 'u2': 'Tina Fey'},
+        make_of={'iphone 14 pro': 'apple', 'x t3': 'fujifilm'},
+    )
 
 
 ITALY = chip('place', 'Italy', 'in Italy', {'place': ['country:IT']}, 'place:country:IT')
@@ -163,6 +166,21 @@ def test_two_person_chips_with_person_any_are_one_any_of_key() -> None:
     assert not same(
         want, answer([ANNA, chip('person', 'Tina Fey', 'Tina Fey', {'person': ['u2']})])
     )
+
+
+def test_one_person_any_chip_naming_both_people_is_the_any_of_key() -> None:
+    # the product serves "Anna or Tina Fey" as one chip whose filter holds both ids (w9 H032, H033)
+    both = chip(
+        'person',
+        'Anna or Tina Fey',
+        'Anna or Tina Fey',
+        {'person_any': ['u1', 'u2']},
+        'person:u1,u2',
+    )
+    want = {'id': 'A', 'chips': [{'kind': 'person_any', 'value': ['P1', 'P2']}], 'words': []}
+    assert same(want, answer([both]))
+    one = chip('person', 'Anna', 'Anna', {'person_any': ['u1']}, 'person:u1')
+    assert not same(want, answer([one]))
 
 
 def test_camera_chips_follow_the_briefs_prefix_rule() -> None:
