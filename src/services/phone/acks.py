@@ -14,7 +14,13 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast
 
-from src.db.models.phone import MARK_ALBUM, MARK_ALBUM_MEMBER, MARK_PHOTO
+from src.db.models.phone import (
+    CHECKPOINT_SHARED_ALBUM,
+    CHECKPOINT_SHARED_ALBUM_MEMBER,
+    MARK_ALBUM,
+    MARK_ALBUM_MEMBER,
+    MARK_PHOTO,
+)
 from src.db.repos import phone_sync
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_words
@@ -33,8 +39,11 @@ KINDS: Final[dict[str, int]] = {
     'photo.v1': MARK_PHOTO,
     'album.v1': MARK_ALBUM,
     'album_member.v1': MARK_ALBUM_MEMBER,
+    'shared_album.v1': CHECKPOINT_SHARED_ALBUM,
+    'shared_album_member.v1': CHECKPOINT_SHARED_ALBUM_MEMBER,
 }
-"""Every feed kind served, with the mark kind it reads (``phone_sync_marks.kind``)."""
+"""Every feed kind served, with its position in ``phone_sync_checkpoints.kind``: the first three are the
+mark kinds they read (``phone_sync_marks.kind``); the shared kinds read marks 2 and 3 of other libraries."""
 NAMES: Final[dict[int, str]] = {number: name for name, number in KINDS.items()}
 _ACK = re.compile(r'^([a-z_]+\.v[0-9]+):([0-9]+):([0-9]+):([0-9]+)$')
 _MAX_BIGINT: Final = 2**63 - 1

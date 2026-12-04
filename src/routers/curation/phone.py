@@ -50,6 +50,8 @@ from src.routers.curation._common import router
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._range_send import first_range_scope
+from src.routers.curation.sharing._pictures import send_download, send_picture
+from src.routers.curation.sharing.scopes import AlbumScopeDep
 from src.schemas.curation.phone import (
     BackupCheckAnswer,
     BackupCheckRequest,
@@ -77,8 +79,10 @@ MAX_PAGE = 100
 DEFAULT_PAGE = 50
 
 
-async def _opened(body: SyncStreamRequest) -> feed.Opened:
-    return await feed.open_stream(current_project_id(), body, None)
+async def _opened(body: SyncStreamRequest, request: Request) -> feed.Opened:
+    principal: Any = getattr(request.state, 'principal', None)
+    person = None if principal is None else principal.user_key
+    return await feed.open_stream(current_project_id(), body, None, person)
 
 
 @router.post('/library/phone/sync/stream', tags=[TAG], dependencies=LIBRARY)
@@ -367,6 +371,56 @@ async def get_phone_member(
     only while the photo is in the phone's view."""
     await _in_view(session, image_id)
     return _one_range(await library_photos.get_member_file(image_id, role, 0))
+
+
+@router.get(
+    '/library/phone/shared/{share_id}/photos/{image_id}/thumbnail',
+    response_class=Response,
+    dependencies=LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_shared_thumbnail(
+    image_id: str,
+    scope: AlbumScopeDep,
+    size: Annotated[Literal[256, 512], Query()] = 256,
+    c: CacheKeyQ = None,
+) -> Response:
+    """A photo of an album shared with the person at 256 or 512 pixels, the share's own picture (never the
+    owner's route), only while the photo is shared now (410 `photo_withheld` otherwise)."""
+    del c  # a cache key for the client: the picture is named by the photo
+    await media.require_shared(scope, image_id)
+    return await send_picture(scope, image_id, 'thumbnail', size=size)
+
+
+@router.get(
+    '/library/phone/shared/{share_id}/photos/{image_id}/preview',
+    response_class=Response,
+    dependencies=LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_shared_preview(
+    image_id: str, scope: AlbumScopeDep, c: CacheKeyQ = None
+) -> Response:
+    """The 1600 px preview of a photo of an album shared with the person, only while it is shared now."""
+    del c  # a cache key for the client: the picture is named by the photo
+    await media.require_shared(scope, image_id)
+    return await send_picture(scope, image_id, 'preview')
+
+
+@router.get(
+    '/library/phone/shared/{share_id}/photos/{image_id}/download',
+    response_class=Response,
+    dependencies=LIBRARY,
+    tags=[TAG],
+    responses=_WITHHELD,
+)
+async def get_phone_shared_download(image_id: str, scope: AlbumScopeDep) -> Response:
+    """A photo of an album shared with the person as a file, only when the share allows downloads (404
+    otherwise): the original for `keep`, a stripped copy for any other choice."""
+    await media.require_shared(scope, image_id)
+    return await send_download(scope, image_id)
 
 
 __all__ = ['TAG', 'phone_sync_ack', 'phone_sync_reset', 'phone_sync_stream', 'router']

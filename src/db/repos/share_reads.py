@@ -144,6 +144,36 @@ async def photo_in_share(
     return None if found is None else int(found.photo_key)
 
 
+_PHOTOS_IN_ALBUM = (
+    'SELECT s.photo_key FROM photo_state s {join} '
+    'WHERE s.project_id = :p AND s.photo_key = ANY(:keys){rule}'
+)
+
+
+def photos_in_album_stmt(where_shared: Sequence[str]) -> Any:
+    """S9 for a set of photos of an album share."""
+    return text(
+        _PHOTOS_IN_ALBUM.format(join=JOINS['album'], rule=_rule(where_shared))  # nosec B608  constant text; every value is bound
+    ).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def photos_in_album(
+    session: AsyncSession,
+    project: uuid.UUID,
+    album: int,
+    keys: Sequence[int],
+    where_shared: Sequence[str],
+    params: Mapping[str, Any],
+) -> set[int]:
+    """Which of ``keys`` are members of the album and pass the rule now: S9 for a set, by the primary keys
+    of ``photo_state`` and ``membership_state``."""
+    if not keys:
+        return set()
+    bound = {**params, 'album': album, 'p': project, 'keys': sorted(set(keys))}
+    found = await session.execute(photos_in_album_stmt(where_shared), bound)
+    return {int(k) for k in found.scalars()}
+
+
 # --- the album behind a link --------------------------------------------------------------------------
 _ALBUM_OF_SHARE = text('SELECT album_entity_key FROM album_shares WHERE share_key = :share')
 

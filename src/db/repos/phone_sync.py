@@ -80,6 +80,13 @@ class Mark:
 
 
 @dataclass(frozen=True)
+class SharedMark(Mark):
+    """A mark of an album another person shares, with the library that owns it."""
+
+    project_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class PhotoExtras:
     """What a ``photo.v1`` row reads besides the tile reader's statement."""
 
@@ -315,6 +322,68 @@ async def members(
         )
         for r in rows
     }
+
+
+# --- H6 and S6: the shared albums' marks and the file names of a page ----------------------------------
+
+H6_SHARED_MARKS: Final = (
+    'SELECT project_id, kind, key1, key2, wire1, wire2, deleted, sync_xid::text AS sync_xid '
+    'FROM op_phone_shared_marks(:person, CAST(:xid AS xid8), :key1, :key2, CAST(:horizon AS xid8), :limit)'
+)
+"""The marks of kinds 2 and 3 of every album the person may read, across libraries, after the cursor and
+below the horizon, in the order ``(sync_xid, key1, key2)``: ``SECURITY DEFINER`` function of revision 0048
+(``src/db/phone_marks.py``), which answers only the system actor in deployment scope and judges each share
+with ``op_share_role``. Read through :func:`src.services.sharing.credentials.shared_marks`."""
+S6_FILE_NAMES: Final = (
+    'SELECT photo_key, source_identifier, storage_key FROM photos '
+    'WHERE photo_key = ANY(CAST(:keys AS bigint[])) AND project_id = :project'
+)
+"""``photos`` by its primary key: what a ``keep`` share's file name is made from."""
+
+
+async def shared_marks(
+    session: AsyncSession,
+    person: int,
+    after: tuple[int, int, int],
+    horizon_xid: int,
+    limit: int,
+) -> list[SharedMark]:
+    rows = await session.execute(
+        text(H6_SHARED_MARKS),
+        {
+            'person': person,
+            'xid': str(after[0]),
+            'key1': after[1],
+            'key2': after[2],
+            'horizon': str(horizon_xid),
+            'limit': limit,
+        },
+    )
+    return [
+        SharedMark(
+            int(r.kind),
+            int(r.key1),
+            int(r.key2),
+            r.wire1,
+            r.wire2,
+            bool(r.deleted),
+            int(r.sync_xid),
+            r.project_id,
+        )
+        for r in rows
+    ]
+
+
+async def file_name_parts(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, tuple[str | None, str]]:
+    """``(source_identifier, storage_key)`` of each photo of ``keys``, in one read."""
+    if not keys:
+        return {}
+    rows = await session.execute(
+        text(S6_FILE_NAMES), {'keys': sorted(set(keys)), 'project': project}
+    )
+    return {int(r.photo_key): (r.source_identifier, r.storage_key) for r in rows}
 
 
 # --- S8: the retention prune ---------------------------------------------------------------------------

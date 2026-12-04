@@ -29,7 +29,6 @@ table's (``src/db/repos/events.py``). FastAPI streams the generator route as ``a
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -38,7 +37,7 @@ from src.config import phone as settings
 from src.db.models.phone import MARK_ALBUM, MARK_ALBUM_MEMBER, MARK_PHOTO
 from src.db.repos import library_albums, phone_sync
 from src.db.session import async_session_factory, project_tx
-from src.domain.video_track_time import iso_utc
+from src.domain import phone_words
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.phone import (
     AlbumDeleteLine,
@@ -62,11 +61,15 @@ from src.schemas.curation.phone import (
 from src.services.library import albums, query
 from src.services.library.exclusion_filters import view_filter_of
 from src.services.library.tiles import keyed_tiles_for
-from src.services.phone import acks
+from src.services.phone import acks, shared
 from src.services.phone.view import IN_VIEW, PHONE_VIEW_PREFIX, phone_view_keys
+from src.services.phone.wire_time import instant
+from src.services.rejections import rejection
+from src.services.sharing import credentials
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 
@@ -88,6 +91,7 @@ type Line = (
     | AlbumDeleteLine
     | AlbumMemberLine
     | AlbumMemberDeleteLine
+    | shared.SharedLine
     | ResetLine
     | CompleteLine
 )
@@ -103,6 +107,8 @@ class Opened:
     horizon: int
     reset: ResetReason | None
     page_size: int
+    person: int | None = None
+    """The signed-in person: the shared kinds are read for them."""
 
 
 def reset_reason(
@@ -127,15 +133,21 @@ def reset_reason(
 
 
 async def open_stream(
-    project: uuid.UUID, request: SyncStreamRequest, credential: uuid.UUID | None
+    project: uuid.UUID,
+    request: SyncStreamRequest,
+    credential: uuid.UUID | None,
+    person: int | None = None,
 ) -> Opened:
     """Check the request and read where the stream starts, in one short transaction.
 
     Raises:
-        RequestRejectedError: 422 ``sync_type_unknown``, 404 ``device_not_found``.
+        RequestRejectedError: 422 ``sync_type_unknown``, 404 ``device_not_found``, 401
+            ``credential_refused`` for a shared kind asked with no person to read it for.
         sqlalchemy.exc.TimeoutError: the pool has no connection (the app answers 503)."""
     kinds = tuple(acks.kind_names(request.kinds))
     numbers = {kind: acks.kind_number(kind) for kind in kinds}
+    if person is None and any(shared.is_shared(kind) for kind in kinds):
+        raise rejection(401, 'credential_refused', phone_words.REFUSAL_WORDS['credential_refused'])
     async with async_session_factory()() as session, project_tx(session, project):
         device_key = await acks.device_key(session, project, request.device_id, credential)
         horizon = await phone_sync.horizon(session)
@@ -146,41 +158,65 @@ async def open_stream(
             await phone_sync.drop_checkpoints(session, device_key)
     held = {c.kind: c.position for c in stored}
     starts = {kind: held.get(number, START) for kind, number in numbers.items()}
-    return Opened(project, kinds, starts, horizon.horizon, reason, settings.sync_page())
+    return Opened(project, kinds, starts, horizon.horizon, reason, settings.sync_page(), person)
 
 
 async def lines(opened: Opened) -> AsyncIterator[Line]:
     """The stream's lines. A page's session is closed before its lines are yielded; a client that
-    hangs up ends the stream, which is not an error."""
+    hangs up ends the stream, which is not an error. When a shared kind is asked, the snapshot of the
+    shares readable now is the first line (:mod:`src.services.phone.shared`)."""
     if opened.reset is not None:
         yield ResetLine(type='sync.reset.v1', data=ResetData(reason=opened.reset))
         return
     try:
+        readable: shared.Readable = {}
+        if opened.person is not None and any(shared.is_shared(k) for k in opened.kinds):
+            readable = await shared.readable_shares(opened.person)
+            yield shared.snapshot_line(readable)
         for kind in opened.kinds:
-            after = opened.starts[kind]
-            while True:
-                async with (
-                    async_session_factory()() as session,
-                    project_tx(session, opened.project),
-                ):
-                    marks = await phone_sync.page(
-                        session,
-                        opened.project,
-                        acks.KINDS[kind],
-                        after,
-                        opened.horizon,
-                        opened.page_size,
-                    )
-                    built = await _page_lines(session, opened.project, kind, marks)
-                for line in built:
-                    yield line
-                if len(marks) < opened.page_size:
-                    break
-                after = marks[-1].position
+            pages = (
+                _shared_pages(opened, kind, readable)
+                if shared.is_shared(kind)
+                else _library_pages(opened, kind)
+            )
+            async for line in pages:
+                yield line
         yield complete_line(opened.kinds, opened.horizon)
     except (asyncio.CancelledError, GeneratorExit):
         logger.debug('phone feed stream closed by the client project=%s', opened.project)
         raise
+
+
+async def _library_pages(opened: Opened, kind: FeedKind) -> AsyncIterator[Line]:
+    after = opened.starts[kind]
+    while True:
+        async with async_session_factory()() as session, project_tx(session, opened.project):
+            marks = await phone_sync.page(
+                session, opened.project, acks.KINDS[kind], after, opened.horizon, opened.page_size
+            )
+            built = await _page_lines(session, opened.project, kind, marks)
+        for line in built:
+            yield line
+        if len(marks) < opened.page_size:
+            return
+        after = marks[-1].position
+
+
+async def _shared_pages(
+    opened: Opened, kind: FeedKind, readable: shared.Readable
+) -> AsyncIterator[Line]:
+    """The marks of the albums shared with the person, across libraries: a page holds the marks of both
+    shared kinds, so a page with no line of this kind is still a page (the cursor moves by the marks read)."""
+    person = opened.person
+    assert person is not None  # open_stream refuses a shared kind without one
+    after = opened.starts[kind]
+    while True:
+        marks = await credentials.shared_marks(person, after, opened.horizon, opened.page_size)
+        for line in await shared.page_lines(person, kind, marks, readable):
+            yield line
+        if len(marks) < opened.page_size:
+            return
+        after = marks[-1].position
 
 
 def complete_line(kinds: Sequence[FeedKind], horizon: int) -> CompleteLine:
@@ -245,12 +281,6 @@ def decide_photo(
     return PhotoLine(type='photo.v1', data=photo_row(tile, extra), ack=ack)
 
 
-def _instant(moment: dt.datetime | None) -> str | None:
-    if moment is None:
-        return None
-    return iso_utc(moment if moment.tzinfo is not None else moment.replace(tzinfo=dt.UTC))
-
-
 def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
     """A ``photo.v1`` row: the tile reader's fields (one meaning on the web and on the phone) and what
     the tile does not carry. A video's kind and length come from the tile (chapter 14); ``hdr_kind`` is
@@ -260,7 +290,7 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         aspect=tile.aspect,
         thumbhash=tile.thumbhash,
         taken_local=tile.taken_local,
-        taken_utc=_instant(extra.taken_utc),
+        taken_utc=instant(extra.taken_utc),
         favourite=tile.favourite,
         in_timeline='archived' not in tile.badges,
         media=_media(tile),
@@ -271,7 +301,7 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         alt=tile.alt,
         hdr_kind=None,
         content_etag=extra.content_etag,
-        updated=_instant(extra.updated_at) or '',
+        updated=instant(extra.updated_at) or '',
     )
 
 
@@ -330,7 +360,7 @@ def decide_album(kind: str, mark: phone_sync.Mark, found: _Albums) -> AlbumLine 
             cover_image_id=row.cover,
             count=found.counts.get(mark.key1, 0),
             sort=albums.wire_of(row).sort,
-            updated=_instant(updated) or '',
+            updated=instant(updated) or '',
         ),
         ack=ack,
     )

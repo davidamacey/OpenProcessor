@@ -15,16 +15,21 @@ from typing import TYPE_CHECKING
 from src.core.exceptions import RequestRejectedError
 from src.db.session import project_tx
 from src.domain import phone_words as words
+from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.config_common import error_body
 from src.services.curation.image_serving import find_photo
 from src.services.library import query
 from src.services.phone import view
+from src.services.sharing import views as share_views
+from src.services.sharing.refusals import not_found
 
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.sharing.guard import ShareScope
 
 
 def withheld() -> RequestRejectedError:
@@ -47,3 +52,22 @@ async def require_in_view(session: AsyncSession, project: uuid.UUID, image_id: s
         visible = await view.phone_view_keys(session, scope, [found.photo_key])
     if found.photo_key not in visible:
         raise withheld()
+
+
+async def require_shared(scope: ShareScope, image_id: str) -> None:
+    """Return when the photo is in the shared album and shared now (chapter 15's ``where_shared`` under the
+    share's rules), asked on every request like :func:`require_in_view`.
+
+    Raises:
+        RequestRejectedError: 404 ``share_not_found`` for an id that is no photo id, 410 ``photo_withheld``
+            for a photo the owner's rules, archive, trash or block rule, or an unshare, keep from this
+            share.
+    """
+    try:
+        to_uuid(image_id)
+    except WireIdError:
+        raise not_found('malformed_image_id') from None
+    try:
+        await share_views.photo_key_of(scope, image_id)
+    except RequestRejectedError:
+        raise withheld() from None

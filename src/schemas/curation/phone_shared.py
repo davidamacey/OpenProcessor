@@ -12,16 +12,16 @@ Lines of these rows are in ``phone`` (the feed's union lists every line type onc
 
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import Final
 
 from pydantic import Field
 
 from src.schemas.curation.library_browse import AlbumSort
 from src.schemas.curation.library_organise import ALBUM_ID, IMAGE_ID, collect_wire_models
+from src.schemas.curation.sharing import ShareDetails
 from src.schemas.curation.wire_base import LibraryResponse, example
 
 
-SharedDetails = Literal['keep', 'coarse', 'drop', 'strip']
 MAX_SHARED_ALBUMS: Final = 10_000
 SHARE_ID = '0d7f4b9a-6c3e-4a1b-9e58-2b6a8c1d4f70'
 
@@ -49,7 +49,7 @@ class SharedAlbumRow(LibraryResponse):
     count: int = Field(ge=0, description='Photos of the album that are shared now.')
     sort: AlbumSort
     shared_by: str | None = Field(description="The sharer's name as the share shows it; else null.")
-    details: SharedDetails = Field(
+    details: ShareDetails = Field(
         description="The share's details choice; fixes which fields are set."
     )
     allow_download: bool = Field(description='False: the app offers no download of an original.')
