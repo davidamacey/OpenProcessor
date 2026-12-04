@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.config.video_engine import VideoEngineSettings
 from src.services.jobs.bound import bound_job_project
@@ -14,7 +14,9 @@ from src.tasks.runtime.context import JobResult
 if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext, Paused, Yield
 
-__all__ = ['ENGINE_CLIENT', 'run_job']
+PHOTO_ENGINE_CLIENT: Final = 'photo_engine'
+
+__all__ = ['ENGINE_CLIENT', 'PHOTO_ENGINE_CLIENT', 'run_job']
 
 
 async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
@@ -26,7 +28,9 @@ async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
     if VideoEngineSettings.from_env().analyse == 'off':
         return JobResult({'skipped': 'video analysis is off on this server'})
     async with bound_job_project(ctx) as project:
-        ports = await open_ports(ctx, project, await ctx.client(ENGINE_CLIENT))
+        ports = await open_ports(
+            ctx, project, await ctx.client(ENGINE_CLIENT), await ctx.client(PHOTO_ENGINE_CLIENT)
+        )
         if ports is None:
             return JobResult({'skipped': 'the video is gone'})
         return await analyse(ctx, ports, priority=str(ctx.params.get('priority', 'backlog')))

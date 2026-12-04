@@ -573,7 +573,7 @@ void DeepStreamPipeline::schedule(LoopTask task, std::uint32_t slot, std::uint64
 }
 
 void DeepStreamPipeline::run(LoopTask task, std::uint32_t slot, std::uint64_t generation) {
-  std::lock_guard<std::mutex> lock(mu_);
+  std::unique_lock<std::mutex> lock(mu_);
   Slot* s = live_slot(slot, generation);
   if (s == nullptr) {
     return;
@@ -602,12 +602,22 @@ void DeepStreamPipeline::run(LoopTask task, std::uint32_t slot, std::uint64_t ge
     }
     case LoopTask::kSeek:
       if (s->state == Slot::State::kRunning && s->bin) {
-        s->bin->seek();
+        // Not under mu_ (see kRemove). The bin outlives this call: only kRemove, run later on this
+        // same loop, and the pad-deleted event that follows it, take it out of the slot.
+        SlotBin* bin = s->bin.get();
+        lock.unlock();
+        bin->seek();
       }
       return;
     case LoopTask::kRemove:
       if (s->state == Slot::State::kDraining && s->bin) {
-        s->bin->remove();
+        // Stopping a bin waits for its streaming thread, and that thread can be waiting for mu_
+        // (the gate's on_decoder_refused, the bus handler, or the batch it pushed into the mux and
+        // the sink probe's on_batch behind it). Holding mu_ here wedged the whole engine at the
+        // first cancel of a video with batches in flight: every later call blocked on mu_.
+        const std::unique_ptr<SlotBin> bin = std::move(s->bin);
+        lock.unlock();
+        bin->remove();
         schedule(LoopTask::kForceFree, slot, generation, kForceFreeAfterS);
       }
       return;

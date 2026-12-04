@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
     from pathlib import Path
 
+    from src.clients.triton_pool_core import AsyncTritonPool
     from src.clients.video_engine import EngineApi
     from src.db.repos.embedding_spaces import SpaceRow
     from src.tasks.runtime.context import JobContext
@@ -309,8 +310,11 @@ async def _follow_ups(
     return {'queued': queued, 'busy': busy, 'not_registered': missing}
 
 
-async def open_ports(ctx: JobContext, project: uuid.UUID, engine: EngineApi) -> Ports | None:
-    """The ports of this delivery's video, or ``None`` when the video is not there."""
+async def open_ports(
+    ctx: JobContext, project: uuid.UUID, engine: EngineApi, photo_engine: AsyncTritonPool
+) -> Ports | None:
+    """The ports of this delivery's video (its stills go to ``photo_engine``), or ``None`` when the video is not
+    there."""
     from src.clients.storage.roots import build_rooted_store
 
     image_id = uuid.UUID(str(ctx.params['image_id']))
@@ -325,6 +329,7 @@ async def open_ports(ctx: JobContext, project: uuid.UUID, engine: EngineApi) -> 
         return None
     analyser = analyse_stills.StillAnalyser(
         db.values,
+        pool=photo_engine,
         video_image_id=image_id,
         photo_key=facts.photo_key,
         face_analyser=db.face_analyser,
@@ -341,7 +346,9 @@ async def open_ports(ctx: JobContext, project: uuid.UUID, engine: EngineApi) -> 
                 yield path
 
     async def poster(jpeg: bytes) -> analyse_stills.PosterResult | None:
-        return await analyse_stills.poster(jpeg, project_key=project_key, image_id=image_id)
+        return await analyse_stills.poster(
+            jpeg, pool=photo_engine, project_key=project_key, image_id=image_id
+        )
 
     return Ports(
         engine=engine,

@@ -37,6 +37,7 @@ from src.utils.upstream_errors import UpstreamError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.clients.triton_pool_core import AsyncTritonPool
     from src.domain.processing_plan import Branch
     from src.domain.quality_signals import QualityValues
     from src.domain.video_track_join import Box
@@ -93,17 +94,20 @@ class StillFailure:
 
 
 class StillAnalyser:
-    """Analyses the stills of one video with one plan and the analysers of one library."""
+    """Analyses the stills of one video with one plan and the analysers of one library, through ``pool`` (the
+    photo engine's pool of this job's event loop: a worker has no app lifespan to hold one)."""
 
     def __init__(
         self,
         values: LibraryValues,
         *,
+        pool: AsyncTritonPool,
         video_image_id: uuid.UUID,
         photo_key: int,
         face_analyser: int,
         text_analyser: int,
     ) -> None:
+        self._pool = pool
         self._plan = still_plan(values)
         self._faces_on = faces_on(values)
         self._video = video_image_id
@@ -117,7 +121,9 @@ class StillAnalyser:
             PhotoEngineDownError: never from one still; :func:`raise_if_down` reads the window's failures.
         """
         try:
-            eng = await engine_inference.run(jpeg, self._plan, deadline_s=STILL_DEADLINE_S)
+            eng = await engine_inference.run(
+                jpeg, self._plan, pool=self._pool, deadline_s=STILL_DEADLINE_S
+            )
             vector = engine_inference.frame_vector(eng).tolist()
         except EngineUnavailableError as exc:
             return StillFailure(f'engine_unavailable: {exc}')
@@ -158,13 +164,16 @@ class PosterResult:
 
 
 async def poster(
-    jpeg: bytes, *, project_key: int, image_id: uuid.UUID, deadline_s: float = STILL_DEADLINE_S
+    jpeg: bytes,
+    *,
+    pool: AsyncTritonPool,
+    project_key: int,
+    image_id: uuid.UUID,
+    deadline_s: float = STILL_DEADLINE_S,
 ) -> PosterResult | None:
     """The poster still through the photo engine with the three renditions written under the video's id (the
     miss path of a thumbnail reads them back), its vector and its signals; ``None`` when the engine refused
     the picture."""
-    from src.app.resources import get_frame_engine_pool
-
     derived = wire.DerivedSpec(
         project_key=project_key,
         image_id=image_id.hex,
@@ -172,7 +181,7 @@ async def poster(
     )
     plan = engine_inference.engine_plan(['embed_frame', 'signals'])
     answer = await call_engine(
-        get_frame_engine_pool(),
+        pool,
         jpeg,
         plan,
         caller='video_poster',
