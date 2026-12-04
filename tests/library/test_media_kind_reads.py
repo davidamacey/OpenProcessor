@@ -935,6 +935,13 @@ _put(
     'photo_facts',
 )
 _put(
+    _repo('library_memory_title_facts'),
+    'both',
+    'the eligible photos of a memory (one eligibility builder)',
+    '_MEMBERS',
+    'places_sql',
+)
+_put(
     _repo('library_memory_views'),
     'both',
     'the eligible photos of a memory (one eligibility builder)',

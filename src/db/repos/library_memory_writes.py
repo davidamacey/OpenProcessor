@@ -242,9 +242,13 @@ _SUBJECT_GONE = (
 # a person (or a render) touched each. ``ix_memory_details_period`` reads the project's memories; the rest by key.
 ORPHANS_SQL = text(
     'SELECT d.entity_key, d.period_start, d.period_end, m.photo_key, '
-    f"(s.state = 'suggested' AND {_NO_CLAIM_NO_RENDER}) AS untouched "  # nosec B608  constant fragment; values are bound
+    "(s.state = 'suggested' AND cl.hit IS NULL AND rn.hit IS NULL) AS untouched "
     'FROM memory_details d JOIN entity_state s ON s.entity_key = d.entity_key '
     'JOIN memory_member_details m ON m.entity_key = d.entity_key '
+    # LIMIT 1 keeps each probe a lateral index probe by the memory's key: as a NOT EXISTS in the select list
+    # the planner may read the whole of ``renders`` into a hash instead.
+    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM claims c WHERE c.subject_entity_key = d.entity_key LIMIT 1) cl ON true '
+    'LEFT JOIN LATERAL (SELECT 1 AS hit FROM renders r WHERE r.memory_entity_key = d.entity_key LIMIT 1) rn ON true '
     f"WHERE d.project_id = :project AND d.kind = :kind AND {_SUBJECT_GONE} AND s.state <> 'dismissed'"  # nosec B608  constant fragment; values are bound
 )
 

@@ -73,10 +73,15 @@ def _nodes(plan: dict[str, Any]):
         yield from _nodes(child)
 
 
-@pytest.mark.parametrize('after', [None, (dt.datetime(2026, 1, 1, tzinfo=dt.UTC), 'f/5.jpg')])
+def _cursor_in_the_data() -> tuple[dt.datetime, str]:
+    """The key of row 5,000 of 10,000 (rows are ``g`` seconds old): a page from the middle of the failures."""
+    return dt.datetime.now(dt.UTC) - dt.timedelta(seconds=5_000), 'f/5000.jpg'
+
+
+@pytest.mark.parametrize('after', [None, 'cursor'])
 def test_a_page_of_failures_reads_the_source_by_index(seeded, after) -> None:
     conn, project, source = seeded
-    plan = _plan(conn, project, source, after)
+    plan = _plan(conn, project, source, _cursor_in_the_data() if after else None)
     nodes = list(_nodes(plan[0]['Plan']))
     scans = [n for n in nodes if n.get('Relation Name') == 'ingest_source_files']
     assert scans, plan

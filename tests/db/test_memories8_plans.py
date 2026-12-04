@@ -394,9 +394,18 @@ def test_o1_the_orphans_of_a_kind_read_the_period_index_and_probe_claims_and_ren
     ``ix_memory_details_period``, their claims and renders by the memory's key, never whole."""
     conn, base = planner
     present = [f'kind:{g}' for g in range(1, MEMORIES + 1) if g % 6 == 4 and g % 400 != 4]
-    found = explain(
-        conn, _bound(ORPHANS_SQL.text), {'project': base['p'], 'kind': 'event', 'present': present}
-    )
+    # The neighbour holds as many rows as the project, so a sequential scan of the 40,000 memories is as cheap as
+    # the index read of the project's 20,000 and the planner takes it; with the scan off the plan shows what
+    # serves the project's range once other projects hold the table (the precedent: test_sidecar_marks_plans).
+    conn.execute('SET enable_seqscan = off')
+    try:
+        found = explain(
+            conn,
+            _bound(ORPHANS_SQL.text),
+            {'project': base['p'], 'kind': 'event', 'present': present},
+        )
+    finally:
+        conn.execute('RESET enable_seqscan')
     assert 'ix_memory_details_period' in found, found
     assert 'ix_claims_entity' in found, found
     assert 'ix_renders_memory' in found, found

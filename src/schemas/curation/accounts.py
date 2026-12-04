@@ -772,6 +772,8 @@ class AuditPage(LibraryResponse):
         events=[sample(AuditEventView)],
         kind_options=[{'value': 'sign_in', 'label': 'Signed in'}],
         next_cursor=None,
+        total=1,
+        total_capped=False,
     )
 
     events: list[AuditEventView]

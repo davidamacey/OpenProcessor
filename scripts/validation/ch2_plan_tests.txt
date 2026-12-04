@@ -36,6 +36,7 @@ tests/db/test_rerun_plans.py
 tests/db/test_item_text_words.py
 tests/db/test_region_row_pages.py
 tests/db/test_ingest_record_plans.py
+tests/db/test_ingest_source_errors_plans.py
 tests/db/test_label_op_reads_plans.py
 tests/db/test_policy_preview_plans.py
 tests/db/test_item_provenance_plans.py
