@@ -212,7 +212,7 @@ def sync_once(
                 http.drop_acks(device_id, kinds)
                 restarted = True
                 break
-            if line['type'] == 'photo.delete.v1':
+            if line['type'] == 'photo.delete.v2':
                 run.deleted.add(line['data']['image_id'])
             if is_repeat(store, line):
                 run.repeats_after_ack += 1

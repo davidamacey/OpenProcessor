@@ -92,7 +92,7 @@ def test_lines_apply_exactly_as_they_say_and_a_reset_clears_everything() -> None
             },
         ]
     )
-    s.apply_page([{'type': 'photo.delete.v1', 'data': {'image_id': 'a'}, 'ack': 'photo.v2:4:1:0'}])
+    s.apply_page([{'type': 'photo.delete.v2', 'data': {'image_id': 'a'}, 'ack': 'photo.v2:4:1:0'}])
     assert s.photos() == {}
     assert s.members() == {'x': ['a']}  # nothing cascades: the feed must say it
     odd = s.apply_page([{'type': 'future.v9', 'data': {}}])
@@ -147,14 +147,13 @@ def test_diff_members_compares_an_album_as_a_set_of_photos() -> None:
 def test_a_full_sync_equals_the_servers_view_and_posts_acks_after_each_stored_page() -> None:
     server = world()
     http, store, device = phone(server)
+    horizon = server.xid + 1
     run = api.sync_once(http, store, device, page_lines=5)
     assert run.complete
     assert run.resets == 0
     assert run.pages >= 3
     assert api.compare_store(http, store).differences == 0
-    assert (
-        server.checkpoints[device]['photo.v2'][0] == server.xid + 1
-    )  # the completion ack moved it to the horizon
+    assert server.checkpoints[device]['photo.v2'][0] == horizon  # the completion ack moved it there
     assert all(a for a in server.acks_received)
 
 

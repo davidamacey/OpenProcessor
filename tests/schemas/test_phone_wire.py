@@ -225,10 +225,12 @@ def test_the_kinds_list_holds_one_to_eight() -> None:
 
 
 def test_an_unknown_kind_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        wire.SyncStreamRequest.model_validate(
-            {**_example(wire.SyncStreamRequest), 'kinds': ['photo.v9']}
-        )
+    """The service refuses it, not the schema: a schema enum would answer the framework's ``validation_failed``; the app is told ``sync_type_unknown``
+    (``tests/phone/test_sync_offline.py``)."""
+    asked = wire.SyncStreamRequest.model_validate(
+        {**_example(wire.SyncStreamRequest), 'kinds': ['photo.v9']}
+    )
+    assert asked.kinds == ['photo.v9']
 
 
 def test_a_device_id_is_a_uuid() -> None:

@@ -466,3 +466,24 @@ def test_a_rule_write_that_cannot_queue_the_job_is_logged_not_raised(monkeypatch
     monkeypatch.setattr(marks_job, 'start_job', refuse)
     change = marks_job.change(uuid.uuid4(), None)
     asyncio.run(marks_job.start_rule_marks(object(), PROJECT, [change]))  # type: ignore[arg-type]
+
+
+def test_a_stream_or_a_reset_naming_an_unknown_kind_is_the_served_422_sync_type_unknown() -> None:
+    import pytest
+
+    from src.core.exceptions import RequestRejectedError
+    from src.schemas.curation.phone import SyncResetRequest, SyncStreamRequest
+    from src.services.phone import acks, feed
+
+    device = str(uuid.uuid4())
+    stream = SyncStreamRequest.model_validate({'device_id': device, 'kinds': ['photo.v99']})
+    reset = SyncResetRequest.model_validate({'device_id': device, 'kinds': ['photo.v99']})
+    with pytest.raises(RequestRejectedError) as opened:
+        asyncio.run(feed.open_stream(PROJECT, stream, None))
+    with pytest.raises(RequestRejectedError) as dropped:
+        asyncio.run(acks.drop_acks(PROJECT, reset, None))
+    for caught in (opened, dropped):
+        assert (caught.value.status_code, caught.value.detail['error']) == (
+            422,
+            'sync_type_unknown',
+        )

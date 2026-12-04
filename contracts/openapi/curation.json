@@ -76091,13 +76091,6 @@
           },
           "kinds": {
             "items": {
-              "enum": [
-                "photo.v2",
-                "album.v1",
-                "album_member.v1",
-                "shared_album.v1",
-                "shared_album_member.v1"
-              ],
               "type": "string"
             },
             "maxItems": 8,
@@ -76134,15 +76127,8 @@
             "type": "string"
           },
           "kinds": {
-            "description": "In the order the app wants them.",
+            "description": "In the order the app wants them. A kind the server does not serve (`PhoneConfig.feed_kinds`) is refused 422 `sync_type_unknown`.",
             "items": {
-              "enum": [
-                "photo.v2",
-                "album.v1",
-                "album_member.v1",
-                "shared_album.v1",
-                "shared_album_member.v1"
-              ],
               "type": "string"
             },
             "maxItems": 8,
