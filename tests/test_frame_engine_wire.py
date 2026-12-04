@@ -188,6 +188,43 @@ def test_the_faces_plan_parses_and_round_trips() -> None:
     )
 
 
+def test_faces_regions_parse_round_trip_and_are_not_written_when_empty() -> None:
+    regions = [[0.5, 0.25, 0.75, 0.75], [0, 0, 1, 1]]
+    plan = wire.parse_plan(_plan(branches=['faces', 'face_embed'], detector=None, embed=None,
+                                 crops='none', faces={**FACES, 'regions': regions}),
+                           has_boxes=False)  # fmt: skip
+    assert plan.faces is not None
+    assert plan.faces.regions == ((0.5, 0.25, 0.75, 0.75), (0.0, 0.0, 1.0, 1.0))
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    assert '"regions": [[0.5, 0.25, 0.75, 0.75], [0.0, 0.0, 1.0, 1.0]]' in plan.to_json()
+    bare = wire.parse_plan(_plan(branches=['faces'], detector=None, embed=None, crops='none',
+                                 faces={**FACES, 'regions': []}), has_boxes=False)  # fmt: skip
+    assert bare.faces is not None
+    assert bare.faces.regions == ()
+    assert 'regions' not in bare.to_json()
+
+
+@pytest.mark.parametrize(
+    'regions',
+    [
+        [[0.1, 0.1, 0.2]],
+        [[0.2, 0.1, 0.1, 0.3]],
+        [[0.1, 0.3, 0.2, 0.3]],
+        [[0.1, 0.1, 1.2, 0.3]],
+        [[0.1, 0.1, True, 0.3]],
+        [[0.1, 0.1, 0.2, 0.3]] * (wire.MAX_FACE_REGIONS + 1),
+        [0.1, 0.1, 0.2, 0.3],
+        'all',
+    ],
+)
+def test_bad_faces_regions_are_refused(regions: object) -> None:
+    text = _plan(branches=['faces'], detector=None, embed=None, crops='none',
+                 faces={**FACES, 'regions': regions})  # fmt: skip
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(text, has_boxes=False)
+    assert (caught.value.fault, caught.value.detail) == ('bad_field', 'faces.regions')
+
+
 @pytest.mark.parametrize(
     ('faces', 'branches', 'fault'),
     [

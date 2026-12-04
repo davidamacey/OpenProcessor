@@ -197,8 +197,9 @@ def crop_embed_spec() -> wire.CropEmbedSpec:
     return crop_spec_of(_use('crop'))
 
 
-def face_spec(confidence: float) -> wire.FaceSpec:
-    """One whole-frame SCRFD pass (the old route's), ArcFace on the aligned faces."""
+def face_spec(confidence: float, regions: Sequence[Sequence[float]] = ()) -> wire.FaceSpec:
+    """One whole-frame SCRFD pass (the old route's), ArcFace on the aligned faces; with ``regions``
+    (boxes a person drew) a pass over each and its template face (:class:`wire.FaceSpec`)."""
     return wire.FaceSpec(
         detector=FRAME_ENGINE_FACE_DETECTOR,
         input_size=FACE_INPUT_SIZE,
@@ -207,6 +208,7 @@ def face_spec(confidence: float) -> wire.FaceSpec:
         score_min=confidence,
         nms=FACE_NMS,
         max_faces=MAX_FACES,
+        regions=tuple((r[0], r[1], r[2], r[3]) for r in regions),
     )
 
 
@@ -244,6 +246,7 @@ def engine_plan(
     *,
     detector: wire.DetectorSpec | None = None,
     face_confidence: float = FACE_CONFIDENCE,
+    face_regions: Sequence[Sequence[float]] = (),
     has_boxes: bool = False,
     crop_embed: wire.CropEmbedSpec | None = None,
 ) -> wire.EnginePlan:
@@ -272,7 +275,7 @@ def engine_plan(
         detector=detector,
         embed=frame_embed_spec() if 'embed_frame' in chosen else None,
         crop_embed=(crop_embed or crop_embed_spec()) if 'embed_crops' in chosen else None,
-        faces=face_spec(face_confidence) if 'faces' in chosen else None,
+        faces=face_spec(face_confidence, face_regions) if 'faces' in chosen else None,
         ocr=ocr_spec() if 'ocr' in chosen else None,
     )
 
@@ -531,16 +534,21 @@ def _quality(boxes: np.ndarray, height: int, width: int) -> np.ndarray:
     return quality
 
 
-def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
+def face_result(eng: Engine, *, embedded: bool, regions: int = 0) -> dict[str, Any]:
     """The faces as the old face client gave them: ``num_faces``, normalized ``face_boxes``,
     ``face_scores``, ``face_landmarks`` (flat 10), ``face_quality``, ``face_sharpness`` (the Laplacian
     variance of the face box, 0.0 under 2 pixels on a side), ``orig_shape`` (height, width)
-    and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized)."""
+    and, with ``embedded``, ``face_embeddings`` (ArcFace, 512, L2-normalized). ``face_regions`` names
+    for each face the plan's region whose template face it is, -1 for a detected face: with
+    ``regions`` boxes in the plan the engine's last ``regions`` rows are those template faces."""
     eng.require('faces', *(('face_embed',) if embedded else ()))
     out = eng.outputs
     boxes = np.asarray(out[wire.FACE_BOXES], np.float32).reshape(-1, 4)
     landmarks = np.asarray(out[wire.FACE_LANDMARKS], np.float32).reshape(-1, 10)
     scores = np.asarray(out[wire.FACE_SCORES], np.float32).reshape(-1)
+    region_of = np.full(len(boxes), -1, np.int64)
+    if regions:
+        region_of[len(boxes) - regions :] = np.arange(regions)
     keep = np.ones(len(boxes), np.bool_)
     vectors = np.empty((0, 512), np.float32)
     if embedded:
@@ -548,6 +556,7 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
         vectors = unit_rows(np.asarray(out[wire.FACE_EMBEDDINGS], np.float32).reshape(-1, 512))
     blur = np.asarray(out[wire.FACE_BLUR_SUMS], np.int64).reshape(-1, 3)
     boxes, landmarks, scores, blur = boxes[keep], landmarks[keep], scores[keep], blur[keep]
+    region_of = region_of[keep]
     w, h = eng.width, eng.height
     # SCRFD regresses boxes that run past the frame; a stored box outside [0, 1] cannot be cut, so
     # it is clipped here like the object boxes (`inverse_letterbox_coords`) and a face with no
@@ -555,7 +564,7 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
     norm = np.clip(boxes / np.array([w, h, w, h], np.float32), 0.0, 1.0)
     inside = (norm[:, 2] > norm[:, 0]) & (norm[:, 3] > norm[:, 1])
     boxes, norm, landmarks = boxes[inside], norm[inside], landmarks[inside]
-    scores, blur = scores[inside], blur[inside]
+    scores, blur, region_of = scores[inside], blur[inside], region_of[inside]
     if embedded:
         vectors = vectors[inside]
     result: dict[str, Any] = {
@@ -567,6 +576,7 @@ def face_result(eng: Engine, *, embedded: bool) -> dict[str, Any]:
         'face_quality': _quality(boxes, h, w).tolist(),
         'face_sharpness': face_sharpness(blur, boxes, w, h),
         'orig_shape': (h, w),
+        'face_regions': region_of.tolist(),
     }
     if embedded:
         result['face_embeddings'] = vectors.tolist()
@@ -651,10 +661,16 @@ async def detect(data: Photo, model_name: str | None = None) -> dict[str, Any]:
 
 
 async def detect_faces(
-    data: Photo, confidence: float = FACE_CONFIDENCE, *, embed: bool = True
+    data: Photo,
+    confidence: float = FACE_CONFIDENCE,
+    *,
+    embed: bool = True,
+    regions: Sequence[Sequence[float]] = (),
 ) -> dict[str, Any]:
     """``/faces/*`` and the face searches: faces with landmarks and quality, and (``embed``) one
-    ArcFace vector each.
+    ArcFace vector each. With ``regions`` (normalized boxes a person drew) the engine also looks
+    inside each box and adds its template face; every face then names its ``region`` (the index
+    of the box whose template face it is, ``None`` for a detected face).
 
     Raises:
         RequestRejectedError: 400, the engine cannot decode the picture.
@@ -664,12 +680,11 @@ async def detect_faces(
 
     branches: list[Branch] = ['faces', 'face_embed'] if embed else ['faces']
     try:
-        eng = await run(
-            data, engine_plan(branches, face_confidence=confidence), deadline_s=REQUEST_DEADLINE_S
-        )
+        plan = engine_plan(branches, face_confidence=confidence, face_regions=regions)
+        eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
     except ImageRejectedError as exc:
         raise RequestRejectedError(400, 'Failed to decode image') from exc
-    result = face_result(eng, embedded=embed)
+    result = face_result(eng, embedded=embed, regions=len(regions))
     faces = [
         {
             'box': result['face_boxes'][i],
@@ -679,6 +694,9 @@ async def detect_faces(
         }
         for i in range(result['num_faces'])
     ]
+    if regions:
+        for face, region in zip(faces, result['face_regions'], strict=True):
+            face['region'] = None if region < 0 else region
     return {
         'status': 'success',
         'num_faces': result['num_faces'],

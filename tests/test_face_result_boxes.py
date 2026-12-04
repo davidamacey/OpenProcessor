@@ -48,3 +48,12 @@ def test_a_face_wholly_outside_the_frame_is_dropped_with_its_row_in_every_list()
     )
     assert got['face_scores'] == pytest.approx([0.9, 0.5])
     assert got['face_embeddings'][1][2] == 1.0
+
+
+def test_the_last_rows_of_a_plan_with_regions_are_named_as_its_template_faces() -> None:
+    boxes = [[10.0, 10.0, 90.0, 90.0], [820.0, 10.0, 900.0, 90.0], [100.0, 100.0, 200.0, 200.0]]
+    boxes += [[300.0, 100.0, 400.0, 200.0], [500.0, 100.0, 600.0, 200.0]]
+    got = engine_inference.face_result(_engine(boxes), embedded=True, regions=2)
+    assert got['face_regions'] == [-1, -1, 0, 1], 'the face outside the frame drops its row'
+    plain = engine_inference.face_result(_engine(boxes), embedded=True)
+    assert plain['face_regions'] == [-1, -1, -1, -1]

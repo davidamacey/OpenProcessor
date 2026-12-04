@@ -50,6 +50,7 @@ from src.domain.frame_engine_detectors import (
     ExtraDetectorSpec,
     RegionDetectorSpec,
 )
+from src.domain.frame_engine_faces import MAX_FACE_REGIONS, FaceSpec, Region, face_regions
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
 
@@ -434,27 +435,6 @@ class CropEmbedSpec:
 
 
 @dataclass(frozen=True)
-class FaceSpec:
-    """The ``faces`` and ``face_embed`` branches: a SCRFD build (uint8 input ``images``, the nine
-    stride outputs) at ``input_size``, an ArcFace build (uint8 input ``images``) called in chunks
-    of ``batch`` aligned faces. ``coarse`` adds a pass of the whole frame in that square (0: none);
-    ``tile_side`` adds tiles of the frame scaled to that longer side with ``overlap`` input pixels
-    shared (0: none). ``score_min`` and ``nms`` are the detector thresholds; ``max_faces`` caps the
-    faces kept per photo (the rest are counted in ``face_overflow``)."""
-
-    detector: str
-    input_size: int
-    recogniser: str
-    batch: int
-    score_min: float
-    nms: float
-    max_faces: int
-    coarse: int = 0
-    tile_side: int = 0
-    overlap: int = 0
-
-
-@dataclass(frozen=True)
 class OcrSpec:
     """The ``ocr`` branch: a detector build (uint8 BGR ``x``, normalisation in the graph, map
     ``fetch_name_0``) and a recogniser build (uint8 BGR ``x``, arg-max in the graph, ``indices`` and
@@ -557,6 +537,8 @@ class EnginePlan:
                 'tile_side': f.tile_side,
                 'overlap': f.overlap,
             }
+            if f.regions:
+                body['faces']['regions'] = [list(r) for r in f.regions]
         if self.ocr is not None:
             body['ocr'] = {k: v for k, v in asdict(self.ocr).items() if v is not None}
         if self.derivatives:
@@ -725,8 +707,15 @@ def _crop_embed(raw: Any) -> CropEmbedSpec:
 
 _FACE_FIELDS = frozenset(
     {'detector', 'input_size', 'recogniser', 'batch', 'score_min', 'nms', 'max_faces', 'coarse',
-     'tile_side', 'overlap'}
+     'tile_side', 'overlap', 'regions'}
 )  # fmt: skip
+
+
+def _regions(raw: Any) -> tuple[Region, ...]:
+    regions = face_regions(raw)
+    if regions is None:
+        raise EnginePlanError('bad_field', 'faces.regions')
+    return regions
 
 
 def _faces(raw: Any) -> FaceSpec:
@@ -748,6 +737,7 @@ def _faces(raw: Any) -> FaceSpec:
         coarse=coarse,
         tile_side=_int(f.get('tile_side', 0), 'faces.tile_side', 0, 65_535),
         overlap=_int(f.get('overlap', 0), 'faces.overlap', 0, net - 1),
+        regions=_regions(f.get('regions', [])),
     )
 
 
@@ -977,6 +967,7 @@ __all__ = [
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
     'MAX_DETECTORS',
+    'MAX_FACE_REGIONS',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',

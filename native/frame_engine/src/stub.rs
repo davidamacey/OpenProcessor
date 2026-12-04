@@ -57,6 +57,7 @@ use crate::admission::Overload;
 use crate::branches::crops;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
+use crate::branches::faces::region;
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
 use crate::photo::derived_files::{DerivedRequest, DerivedStore, WriteError};
@@ -218,47 +219,74 @@ fn colour_tensor(frame: (u32, u32)) -> Tensor {
     }
 }
 
-/// The two faces, in frame pixels inside the frame, five landmarks inside each box, and the
-/// `[pixels, sum, squares]` rows of their rectangles.
-fn face_tensor(name: &str) -> Option<Tensor> {
+/// The stub's faces: two in frame pixels inside the frame, five landmarks around each centre, at
+/// 0.9; then, as the engine answers `faces.regions`, one template face per region at 0
+/// (`branches/faces/region.rs`).
+fn stub_faces(plan: &EnginePlan, frame: (u32, u32)) -> Vec<(f32, [f32; 4], [f32; 10])> {
     let boxes = [[8.0_f32, 8.0, 40.0, 40.0], [48.0, 16.0, 88.0, 56.0]];
-    let d = DETECTIONS as i64;
+    let mut faces: Vec<(f32, [f32; 4], [f32; 10])> = boxes
+        .iter()
+        .map(|&[x1, y1, x2, y2]| {
+            let (cx, cy) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
+            let points = [
+                cx - 4.0,
+                cy - 4.0,
+                cx + 4.0,
+                cy - 4.0,
+                cx,
+                cy,
+                cx - 3.0,
+                cy + 6.0,
+                cx + 3.0,
+                cy + 6.0,
+            ];
+            (0.9, [x1, y1, x2, y2], points)
+        })
+        .collect();
+    let regions = plan
+        .faces
+        .as_ref()
+        .map_or(&[][..], |f| f.regions.as_slice());
+    for r in regions {
+        let (b, points) = region::template_face(r, i64::from(frame.0), i64::from(frame.1));
+        faces.push((0.0, b, points));
+    }
+    faces
+}
+
+/// The face tensors of the stub's faces, and the `[pixels, sum, squares]` rows of their boxes.
+fn face_tensor(name: &str, plan: &EnginePlan, frame: (u32, u32)) -> Option<Tensor> {
+    let faces = stub_faces(plan, frame);
+    let n = faces.len();
+    let d = n as i64;
     Some(match name {
         "face_boxes" => Tensor::Fp32 {
             shape: vec![d, 4],
-            data: boxes.concat(),
+            data: faces.iter().flat_map(|f| f.1).collect(),
         },
         "face_landmarks" => Tensor::Fp32 {
             shape: vec![d, 10],
-            data: boxes
-                .iter()
-                .flat_map(|[x1, y1, x2, y2]| {
-                    let (cx, cy) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
-                    [
-                        cx - 4.0,
-                        cy - 4.0,
-                        cx + 4.0,
-                        cy - 4.0,
-                        cx,
-                        cy,
-                        cx - 3.0,
-                        cy + 6.0,
-                        cx + 3.0,
-                        cy + 6.0,
-                    ]
-                })
-                .collect(),
+            data: faces.iter().flat_map(|f| f.2).collect(),
+        },
+        "face_scores" => Tensor::Fp32 {
+            shape: vec![d],
+            data: faces.iter().map(|f| f.0).collect(),
         },
         "face_blur_sums" => Tensor::Int64 {
             shape: vec![d, 3],
-            data: boxes
+            data: faces
                 .iter()
-                .flat_map(|[x1, y1, x2, y2]| {
+                .flat_map(|(_, [x1, y1, x2, y2], _)| {
                     let pixels = ((x2 - x1) * (y2 - y1)) as i64;
                     let [s, q] = sums_of(pixels);
                     [pixels, s, q]
                 })
                 .collect(),
+        },
+        "face_embeddings" => embeddings(n, FACE_DIM),
+        "face_embedded" => Tensor::Bool {
+            shape: vec![d],
+            data: vec![true; n],
         },
         _ => return None,
     })
@@ -305,7 +333,7 @@ fn tensor(
     if let Some(t) = det
         .and_then(|det| detect_tensor(name, det, frame))
         .or_else(|| given.and_then(|rects| given_blur_tensor(name, rects, frame)))
-        .or_else(|| face_tensor(name))
+        .or_else(|| face_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
     {
         return t;
@@ -325,15 +353,9 @@ fn tensor(
                 .map(|r| Bytes::from([b"\xff\xd8".as_slice(), r.to_string().as_bytes()].concat()))
                 .collect(),
         ),
-        "face_scores" => fp32(&[d], 0.9),
         "face_overflow" | "ocr_overflow" => Tensor::Int32 {
             shape: vec![1],
             data: vec![0],
-        },
-        "face_embeddings" => embeddings(DETECTIONS, FACE_DIM),
-        "face_embedded" => Tensor::Bool {
-            shape: vec![d],
-            data: vec![true; DETECTIONS],
         },
         "ocr_quads" => ocr_quads(frame),
         "ocr_texts" => bytes(&[b"STOP".as_slice(), "caf\u{e9}".as_bytes()]),
