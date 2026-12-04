@@ -15,7 +15,10 @@
 //! time is `SampleTime + (the fix's time - the first fix's time)`.
 //!
 //! A GoPro sample also carries `GPSF`, ExifTool's `GPSMeasureMode`: 0 means the camera had no
-//! satellite lock, and the fixes of that sample are dropped (see [`read_points`]).
+//! satellite lock, and the fixes of that sample are dropped (see [`read_points`]). It also carries
+//! `GPSP`, ExifTool's `GPSHPositioningError`: the dilution of precision, and a GoPro sample with a
+//! value above [`MAX_GOPRO_DOP`] is dropped too. A fix that cannot be reached from its neighbours at
+//! any speed a camera moves at is a glitch and is dropped by [`drop_jumps`].
 
 use std::collections::BTreeMap;
 
@@ -25,8 +28,9 @@ use super::time::parse_gps_time;
 use crate::exiftool::Tags;
 
 /// The tags of the second pass.
-pub(super) const EMBEDDED_TAGS: [&str; 11] = [
+pub(super) const EMBEDDED_TAGS: [&str; 12] = [
     "GPSMeasureMode",
+    "GPSHPositioningError",
     "SampleTime",
     "SampleDuration",
     "GPSDateTime",
@@ -244,20 +248,111 @@ fn has_lock(mode: f64) -> bool {
 /// sticky doesn't need to be re-transmitted if it is not changing" (the gpmf-parser README): a
 /// sample that does not carry it keeps the last value of an earlier sample. Until the first value
 /// the clip has said nothing about a lock, and a format with no such tag (a camm or a subtitle
-/// track) never does; both keep their fixes.
-pub(super) fn read_points(tags: &Tags, unit: SpeedUnit) -> Vec<Point> {
+/// track) never does; both keep their fixes. `GPSP` is sticky the same way: with `max_dop` set (a
+/// GoPro clip) a sample whose last value is above it gives no fix either.
+pub(super) fn read_points(tags: &Tags, unit: SpeedUnit, max_dop: Option<f64>) -> Vec<Point> {
     let mut mode: Option<f64> = None;
+    let mut dop: Option<f64> = None;
     let mut points: Vec<Point> = Vec::new();
     for doc in documents(tags).values() {
         if let Some(own) = doc.numbers("GPSMeasureMode").into_iter().flatten().last() {
             mode = Some(own);
         }
-        if mode.is_none_or(has_lock) {
+        if let Some(own) = doc
+            .numbers("GPSHPositioningError")
+            .into_iter()
+            .flatten()
+            .last()
+        {
+            dop = Some(own);
+        }
+        let precise = max_dop.is_none_or(|limit| dop.is_none_or(|d| d <= limit));
+        if mode.is_none_or(has_lock) && precise {
             points.extend(fixes(doc, unit));
         }
     }
     points.sort_by(|a, b| a.t_utc.total_cmp(&b.t_utc));
     points
+}
+
+/// The largest dilution of precision of a GoPro sample whose fixes are kept. GoPro's gpmf-parser
+/// README lists `GPSP` as "GPS Precision - Dilution of Precision (DOP x100)" and says "under 500 is
+/// good" (<https://github.com/gopro/gpmf-parser>); ExifTool divides it by 100 into
+/// `GPSHPositioningError` (<https://exiftool.org/TagNames/GoPro.html>), so the limit is 5.0.
+pub(super) const MAX_GOPRO_DOP: f64 = 5.0;
+
+/// The fastest a camera is taken to move between two neighbouring fixes, in metres per second. A
+/// GPS receiver stops reporting a position above 1,000 knots (515 m/s) under the CoCom limits that
+/// the Wassenaar Arrangement's export rules for GNSS receivers set, so no receiver's own track
+/// holds a faster move: a step that implies more is a wrong fix, not a journey.
+const MAX_SPEED_MPS: f64 = 515.0;
+/// The shortest time a step is taken to last, so two fixes of one instant at two places are a jump.
+const MIN_STEP_S: f64 = 0.001;
+/// The mean radius of the Earth in metres (IUGG), for the great-circle distance.
+const EARTH_RADIUS_M: f64 = 6_371_008.8;
+
+/// The great-circle distance of two fixes in metres (haversine).
+fn distance_m(a: &Point, b: &Point) -> f64 {
+    let (la, lb) = (a.lat.to_radians(), b.lat.to_radians());
+    let half = ((la - lb) / 2.0).sin().powi(2)
+        + la.cos() * lb.cos() * ((a.lon - b.lon).to_radians() / 2.0).sin().powi(2);
+    2.0 * EARTH_RADIUS_M * half.min(1.0).sqrt().asin()
+}
+
+fn reachable(from: &Point, to: &Point) -> bool {
+    let seconds = (to.t_utc - from.t_utc).abs().max(MIN_STEP_S);
+    distance_m(from, to) / seconds <= MAX_SPEED_MPS
+}
+
+/// The median of `values`, which are not empty.
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
+/// The points that can follow one another at a speed a receiver reports, in time order.
+///
+/// A wrong fix (a multipath jump, a position held from another place) is far from both neighbours.
+/// The walk starts from the fix nearest the median position of the track, which belongs to the
+/// bulk of it however many wrong fixes there are at either end, and goes both ways keeping a fix
+/// only when it is reachable from the last one kept, so a run of wrong fixes is dropped whole and
+/// the walk resumes at the first fix that fits again. `points` are in time order.
+pub(super) fn drop_jumps(points: Vec<Point>) -> Vec<Point> {
+    if points.len() < 3 {
+        return points;
+    }
+    let centre = (
+        median(points.iter().map(|p| p.lat).collect()),
+        median(points.iter().map(|p| p.lon).collect()),
+    );
+    let Some(seed) = (0..points.len()).min_by(|&i, &j| {
+        let off =
+            |k: usize| (points[k].lat - centre.0).powi(2) + (points[k].lon - centre.1).powi(2);
+        off(i).total_cmp(&off(j))
+    }) else {
+        return points;
+    };
+    let mut keep = vec![false; points.len()];
+    keep[seed] = true;
+    let mut last = seed;
+    for i in seed + 1..points.len() {
+        if reachable(&points[last], &points[i]) {
+            keep[i] = true;
+            last = i;
+        }
+    }
+    last = seed;
+    for i in (0..seed).rev() {
+        if reachable(&points[last], &points[i]) {
+            keep[i] = true;
+            last = i;
+        }
+    }
+    points
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(p, kept)| kept.then_some(p))
+        .collect()
 }
 
 /// One point per second: the first of each second, then the last point of all (which is kept even
@@ -324,7 +419,7 @@ mod tests {
             "Doc1:Copy2:GPSLongitude": 3.0,
             "Doc1:GPSDateTime": "2023:10:10 12:00:00.000"
         }));
-        let lats: Vec<f64> = read_points(&t, SpeedUnit::KilometresPerHour)
+        let lats: Vec<f64> = read_points(&t, SpeedUnit::KilometresPerHour, None)
             .iter()
             .map(|p| p.lat)
             .collect();
@@ -347,7 +442,7 @@ mod tests {
         t.insert("Doc1:GPSDateTime".into(), json!("2023:10:10 12:00:00.000"));
         t.insert("Doc1:SampleTime".into(), json!(8.0));
         t.insert("Doc1:SampleDuration".into(), json!(1.0));
-        let points = read_points(&t, SpeedUnit::MetresPerSecond);
+        let points = read_points(&t, SpeedUnit::MetresPerSecond, None);
         let media: Vec<_> = points.iter().map(|p| p.t_media_s).collect();
         assert_eq!(media, [Some(8.0), Some(8.25), Some(8.5), Some(8.75)]);
         assert_eq!(points[3].t_utc - points[0].t_utc, 0.75);
@@ -364,7 +459,7 @@ mod tests {
             "Doc1:GPSDateTime": "2023:10:10 12:00:00.4Z",
             "Doc1:SampleTime": 3.0
         }));
-        let p = read_points(&t, SpeedUnit::KilometresPerHour);
+        let p = read_points(&t, SpeedUnit::KilometresPerHour, None);
         assert_eq!(p[1].t_media_s, Some(3.4));
         assert!((p[1].t_utc - p[0].t_utc - 0.4).abs() < 1e-6);
     }
@@ -376,7 +471,7 @@ mod tests {
             "Doc1:GPSDateTime": "2023:10:10 12:00:00Z",
             "Doc2:GPSLatitude": 11.0, "Doc2:GPSLongitude": 21.0
         }));
-        let p = read_points(&t, SpeedUnit::KilometresPerHour);
+        let p = read_points(&t, SpeedUnit::KilometresPerHour, None);
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].t_media_s, None);
     }
@@ -388,7 +483,7 @@ mod tests {
             "Doc2:GPSLatitude": 91.0, "Doc2:GPSLongitude": 5.0, "Doc2:GPSDateTime": "2023:10:10 12:00:01Z",
             "Doc3:GPSLatitude": 0.0, "Doc3:GPSLongitude": 5.0, "Doc3:GPSDateTime": "2023:10:10 12:00:02Z"
         }));
-        let p = read_points(&t, SpeedUnit::KilometresPerHour);
+        let p = read_points(&t, SpeedUnit::KilometresPerHour, None);
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].lon, 5.0);
     }
@@ -425,7 +520,7 @@ mod tests {
     }
 
     fn lats(t: &Tags) -> Vec<f64> {
-        read_points(t, SpeedUnit::MetresPerSecond)
+        read_points(t, SpeedUnit::MetresPerSecond, None)
             .iter()
             .map(|p| p.lat)
             .collect()
@@ -441,7 +536,7 @@ mod tests {
     #[test]
     fn a_clip_with_no_locked_sample_has_no_fix_at_all() {
         let t = samples(&[Some(0), Some(0), Some(0)]);
-        assert!(read_points(&t, SpeedUnit::MetresPerSecond).is_empty());
+        assert!(read_points(&t, SpeedUnit::MetresPerSecond, None).is_empty());
     }
 
     #[test]
@@ -482,6 +577,107 @@ mod tests {
         let by_new = speed_mps(3.6, None, gopro_speed_unit((13, 25)));
         let by_old = speed_mps(1.0, None, gopro_speed_unit((12, 76)));
         assert!((by_new - by_old).abs() < 1e-12);
+    }
+
+    fn fix(t: f64, lat: f64, lon: f64) -> Point {
+        Point {
+            t_utc: t,
+            t_media_s: None,
+            lat,
+            lon,
+            alt_m: None,
+            speed_mps: None,
+            heading_deg: None,
+        }
+    }
+
+    /// A walk north at about 1.1 m/s: one fix a second, 0.00001 degrees of latitude each.
+    fn walk(seconds: u32) -> Vec<Point> {
+        (0..seconds)
+            .map(|i| fix(f64::from(i), 47.0 + f64::from(i) * 1e-5, 8.0))
+            .collect()
+    }
+
+    fn times(points: &[Point]) -> Vec<f64> {
+        points.iter().map(|p| p.t_utc).collect()
+    }
+
+    #[test]
+    fn a_fix_33_degrees_of_longitude_away_between_two_neighbours_is_dropped() {
+        let mut points = walk(10);
+        points[5].lon += 33.0;
+        let kept = drop_jumps(points);
+        assert_eq!(times(&kept), [0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]);
+        assert!(kept.iter().all(|p| (p.lon - 8.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_run_of_wrong_fixes_is_dropped_whole_and_the_walk_resumes_where_it_fits() {
+        let mut points = walk(12);
+        for p in &mut points[4..8] {
+            p.lon += 12.5;
+        }
+        assert_eq!(
+            times(&drop_jumps(points)),
+            [0.0, 1.0, 2.0, 3.0, 8.0, 9.0, 10.0, 11.0]
+        );
+    }
+
+    #[test]
+    fn a_wrong_first_or_last_fix_is_dropped_and_the_rest_stays() {
+        let mut points = walk(8);
+        points[0].lat += 20.0;
+        points[7].lon -= 40.0;
+        assert_eq!(times(&drop_jumps(points)), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    }
+
+    #[test]
+    fn a_wrong_run_at_the_start_does_not_take_the_track_with_it() {
+        let mut points = walk(20);
+        for p in &mut points[..6] {
+            p.lon += 33.0;
+        }
+        let kept = drop_jumps(points);
+        assert_eq!(kept.len(), 14);
+        assert!(kept.iter().all(|p| (p.lon - 8.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn a_long_move_over_a_long_gap_is_a_journey_and_stays() {
+        // 100 km in an hour is 28 m/s: the camera was switched off while the car drove
+        let mut points = walk(3);
+        points.extend((0..3).map(|i| fix(3600.0 + f64::from(i), 47.9, 8.0)));
+        assert_eq!(drop_jumps(points).len(), 6);
+    }
+
+    #[test]
+    fn two_fixes_of_one_instant_at_two_places_are_a_jump() {
+        let mut points = walk(6);
+        points.push(fix(5.0, 47.5, 8.0));
+        points.sort_by(|a, b| a.t_utc.total_cmp(&b.t_utc));
+        assert_eq!(drop_jumps(points).len(), 6);
+    }
+
+    #[test]
+    fn a_track_of_one_or_two_fixes_is_left_alone() {
+        assert_eq!(drop_jumps(Vec::new()).len(), 0);
+        assert_eq!(drop_jumps(walk(2)).len(), 2);
+    }
+
+    #[test]
+    fn a_gopro_sample_with_a_dilution_of_precision_above_5_gives_no_fix() {
+        // GPSP 999 is a DOP of 9.99 (ExifTool prints GPSHPositioningError = GPSP / 100); the value
+        // is sticky like GPSF, so the third sample keeps the last one it was given
+        let mut t = samples(&[Some(3), Some(3), Some(3), Some(3)]);
+        t.insert("Doc1:GPSHPositioningError".into(), json!(1.2));
+        t.insert("Doc2:Copy1:GPSHPositioningError".into(), json!(9.99));
+        t.insert("Doc4:Copy3:GPSHPositioningError".into(), json!(4.99));
+        let got: Vec<f64> = read_points(&t, SpeedUnit::MetresPerSecond, Some(MAX_GOPRO_DOP))
+            .iter()
+            .map(|p| p.lat)
+            .collect();
+        assert_eq!(got, [10.0, 13.0]);
+        assert_eq!(lats(&t), [10.0, 11.0, 12.0, 13.0]);
     }
 
     #[test]
