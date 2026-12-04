@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 WATCH_SECONDS = 0.2
 RESTORE_PREFIX = f'{wire.DB_NAME}_restore_'
 RULE_POLL_SECONDS = 15.0
+XID_KEYWORD = 'ek11-restored'
 RULE_FILTER = {
     'match': 'all',
     'rules': [{'field': 'taken_at', 'op': 'between', 'value': ['1900-01-01', '2100-01-01']}],
@@ -168,16 +169,20 @@ def row_xid(ctx: Ctx) -> list[dict[str, Any]]:
     """A rule triggered by ``ingested`` acts on the restored photos within one tick of the rules' beat."""
     bars = bars_for('xid')
     rule_id = str(uuid.uuid4())
+    keyword = f'{XID_KEYWORD}-{ctx.run_stamp}'  # a library that an earlier run tagged previews 0 photos for a repeat
     body = {
         'title': 'ek11 restored photos',
         'enabled': True,
         'trigger': {'kind': 'ingested'},
         'filter': RULE_FILTER,
-        'actions': [{'kind': 'add_keyword', 'keyword': 'ek11-restored'}],
+        'actions': [{'kind': 'add_keyword', 'keyword': keyword}],
     }
     preview = ctx.papi.post(cx.path(wire.AUTOMATION_PREVIEW, rule_id=rule_id), body)
     if not preview['n_photos']:
-        refuse('the xid row needs photos the rule filter matches: the library has none')
+        refuse(
+            f'the xid row needs photos the rule filter matches and that do not carry keyword {keyword!r}: '
+            'the preview is 0 photos'
+        )
     ctx.papi.put(cx.path(wire.AUTOMATION, rule_id=rule_id), body)
     try:
 
@@ -198,4 +203,4 @@ def row_xid(ctx: Ctx) -> list[dict[str, Any]]:
             hit = 0
     finally:
         ctx.papi.put(cx.path(wire.AUTOMATION, rule_id=rule_id), {**body, 'enabled': False})
-    return [score(bars, 'xid_rule_acted_within_tick', hit, 1)]
+    return [score(bars, 'xid_rule_acted_within_tick', hit, 1, keyword=keyword)]

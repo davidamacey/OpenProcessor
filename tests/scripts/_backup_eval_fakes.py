@@ -505,10 +505,23 @@ def clean_step(step: int) -> dict[str, int]:
     return {'polls': 5, 'violations': 0, 'off_open': 0, 'killed_at_step': 1, 'finished': 1}
 
 
-def xid_papi(preview: int, runs: list[list[int]]) -> FakeApi:
+def xid_papi(preview: int, runs: list[list[int]], taken: set[str] | None = None) -> FakeApi:
+    """``taken``: keywords already on every matching photo; the preview of a rule adding one of them is 0 photos."""
+    taken = set() if taken is None else taken
     api = FakeApi()
-    api.on('POST', wire.AUTOMATION_PREVIEW, lambda _b, rule_id: {'n_photos': preview})
-    api.on('PUT', wire.AUTOMATION, lambda _b, rule_id: {})
+    api.on(
+        'POST',
+        wire.AUTOMATION_PREVIEW,
+        lambda body, rule_id: {
+            'n_photos': 0 if body['actions'][0]['keyword'] in taken else preview
+        },
+    )
+
+    def put(body: dict[str, Any], rule_id: str) -> dict[str, Any]:
+        taken.add(body['actions'][0]['keyword'])
+        return {}
+
+    api.on('PUT', wire.AUTOMATION, put)
     answers = iter(runs)
     api.on(
         'GET',

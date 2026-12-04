@@ -1024,6 +1024,26 @@ def test_a_rule_that_acts_on_the_restored_photos_passes_and_is_switched_off_afte
     assert puts[-1]['enabled'] is False
 
 
+def test_a_second_run_on_the_same_library_adds_a_keyword_no_photo_carries_yet(
+    tmp_path: Path,
+) -> None:
+    taken: set[str] = set()
+    keywords = []
+    for stamp in (1_000_000, 1_000_001):
+        ctx = make_ctx(
+            make_stack(tmp_path),
+            tmp_path,
+            papi=xid_papi(40, [[12]], taken),
+            xid_tick_seconds=600,
+        )
+        ctx.run_stamp = stamp
+        got = rows_crash.row_xid(ctx)
+        assert [v['verdict'] for v in got] == ['pass']
+        keywords.append(got[0]['keyword'])
+    assert len(set(keywords)) == 2
+    assert all(k.startswith('ek11-restored-') for k in keywords)
+
+
 def test_a_rule_that_never_acts_within_the_tick_fails(tmp_path: Path) -> None:
     ctx = make_ctx(make_stack(tmp_path), tmp_path, papi=xid_papi(40, []), xid_tick_seconds=60)
     assert rows_crash.row_xid(ctx)[0]['verdict'] == 'fail'
