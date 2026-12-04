@@ -347,14 +347,13 @@ def test_check_names_reports_what_the_contract_lacks() -> None:
 
 def test_check_names_reads_the_models_file_beside_the_routes_file() -> None:
     root = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi'
-    missing = ve_names.check_names(
-        json.loads((root / 'curation.json').read_text()),
-        json.loads((root / 'library_models.json').read_text()),
-    )
-    owed_fields = {
-        'VideoAnalysis.poster_t_s'
-    }  # no wire model has it yet (PhotoDetail.motion is on the wire now)
-    assert {m for m in missing if not m.startswith('/')} == owed_fields
+    contract = json.loads((root / 'curation.json').read_text())
+    models = json.loads((root / 'library_models.json').read_text())
+    assert [m for m in ve_names.check_names(contract, models) if not m.startswith('/')] == []
+    routes_only = {'paths': contract['paths']}
+    owed = ve_names.check_names(routes_only)
+    assert any(m.startswith('VideoAnalysis.') for m in owed)
+    assert [m for m in ve_names.check_names(routes_only, models) if not m.startswith('/')] == []
 
 
 @pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='needs the ffmpeg CLI on the PATH')
