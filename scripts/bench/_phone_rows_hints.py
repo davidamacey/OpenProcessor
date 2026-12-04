@@ -9,7 +9,7 @@ and ``POST {L}/operations/{op_id}/undo``.
 Part one: 100 photos that already have server text and server labels receive hints of the four kinds; the server's
 values of those photos are read before and after, and every one must be unchanged, with the hints served beside
 them (device, model, payload as sent). A hint for a photo outside the phone's view is dropped and counted, and the
-library search never finds a photo by its hint text. Part two (``--drafts on``): a draft is a suggestion until
+library search for the hint text answers the same photos before and after (a hint is never searched). Part two (``--drafts on``): a draft is a suggestion until
 "Use this title"; a stale revision is refused; undo brings back the template title; a dismissed draft changes
 nothing. With ``--drafts off`` (the install runs ``OP_PHONE_TITLE_DRAFTS`` off) nothing is stored.
 """
@@ -117,10 +117,19 @@ def hints_not_beside(
     return bad
 
 
-def found_by_hint(tiles: Sequence[Mapping[str, Any]], image_ids: Sequence[str]) -> int:
-    """Photos of the hinted set that a search for the hint text returned."""
+def changed_by_hints(
+    before: Sequence[Mapping[str, Any]],
+    after: Sequence[Mapping[str, Any]],
+    image_ids: Sequence[str],
+) -> int:
+    """Photos of the hinted set that the search for the hint text returns now and did not before the
+    hints were sent (or the reverse). The search is by meaning as well as by words and returns its best
+    ``limit`` photos for any text, so a hinted photo can be among them by chance; only a change caused by
+    the hints counts."""
     wanted = set(image_ids)
-    return sum(1 for t in tiles if t.get('image_id') in wanted)
+    was = {t.get('image_id') for t in before} & wanted
+    now = {t.get('image_id') for t in after} & wanted
+    return len(was ^ now)
 
 
 def outside_ids(real_id: str, held: set[str], count: int) -> list[str]:
@@ -233,10 +242,11 @@ def row_hints(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     ids = list(with_values)
     _, device = new_phone(http, DEVICE_NAME)
     before = {i: detail_of(http, i) or {} for i in ids}
+    searched_before = search_tiles(http, HINT_TEXT)
     outside = outside_ids(ids[0], set(view), OUTSIDE_PHOTOS) if ids else []
     stored, dropped, sentence = post_hints(http, device, hint_items(ids) + hint_items(outside))
     after = {i: detail_of(http, i) or {} for i in ids}
-    tiles = search_tiles(http, f'{HINT_TEXT}')
+    searched_after = search_tiles(http, HINT_TEXT)
     out = [
         score(bars, 'hints_server_values_changed', changed_server_values(before, after), len(ids)),
         score(bars, 'hints_not_served_beside', hints_not_beside(after, ids, DEVICE_NAME), len(ids)),
@@ -250,14 +260,21 @@ def row_hints(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
             max(len(outside), 1),
         ),
     ]
-    if tiles is None:
+    if searched_before is None or searched_after is None:
         out.append(
             not_measured(
                 bars, 'hints_found_by_search', 'GET {L}/search did not answer (no text model)'
             )
         )
     else:
-        out.append(score(bars, 'hints_found_by_search', found_by_hint(tiles, ids), len(ids)))
+        out.append(
+            score(
+                bars,
+                'hints_found_by_search',
+                changed_by_hints(searched_before, searched_after, ids),
+                len(ids),
+            )
+        )
     return out + draft_rows(kit, bars, device, mode)
 
 

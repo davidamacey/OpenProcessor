@@ -380,8 +380,11 @@ def test_hints_are_beside_only_when_all_four_are_served_with_device_model_and_pa
 
 
 def test_a_search_that_finds_a_hinted_photo_by_its_hint_text_is_counted() -> None:
-    assert hints_rows.found_by_hint([{'image_id': 'a'}, {'image_id': 'z'}], ['a', 'b']) == 1
-    assert hints_rows.found_by_hint([], ['a']) == 0
+    tile = [{'image_id': 'a'}, {'image_id': 'z'}]
+    assert hints_rows.changed_by_hints([], tile, ['a', 'b']) == 1
+    assert hints_rows.changed_by_hints(tile, [], ['a', 'b']) == 1
+    assert hints_rows.changed_by_hints(tile, tile, ['a', 'b']) == 0
+    assert hints_rows.changed_by_hints([], [], ['a']) == 0
 
 
 def test_ids_outside_the_view_are_unique_shaped_like_a_real_one_and_never_held() -> None:
@@ -452,6 +455,7 @@ class HintsLibrary(FakePhoneServer):
         self.drafts_off = False
         self.override_server_values = False
         self.search_finds_hints = False
+        self.by_meaning = 0  # photos any text finds by meaning, hints or not
         self.title_set_on_offer = False
         self.store_stale = False
         self.undo_does_nothing = False
@@ -504,7 +508,10 @@ class HintsLibrary(FakePhoneServer):
                 200, json={'stored': stored, 'dropped': dropped, 'dropped_sentence': sentence}
             )
         if path == '/search':
-            hits = [{'image_id': i} for i in self.details] if self.search_finds_hints else []
+            found = list(self.details)[: self.by_meaning]
+            if self.search_finds_hints:
+                found += [i for i, d in self.details.items() if d['phone_hints'] and i not in found]
+            hits = [{'image_id': i} for i in found]
             return httpx.Response(200, json={'photos': hits})
         return None
 
@@ -611,6 +618,14 @@ def test_the_hints_row_fails_each_planted_bug_on_its_own_bar(
     setattr(server, switch, True)
     verdicts = run_hints(server, tmp_path, monkeypatch)
     assert verdicts[bar] == 'fail', verdicts
+
+
+def test_photos_the_search_returns_by_meaning_alone_are_not_a_hint_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = HintsLibrary()
+    server.by_meaning = 12
+    assert run_hints(server, tmp_path, monkeypatch)['hints_found_by_search'] == 'pass'
 
 
 def test_with_drafts_off_the_row_passes_a_server_that_refuses_and_fails_one_that_stores(

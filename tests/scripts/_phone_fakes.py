@@ -45,6 +45,9 @@ class FakePhoneServer:
         self.devices: set[str] = set()
         self.acks_received: list[list[str]] = []
         self.hidden: set[str] = set()
+        self.collapsed: set[str] = (
+            set()
+        )  # on the feed, not on the timeline: under the top of a stack
         self.always_reset = False
         self.pinned_horizon: int | None = (
             None  # a transaction that has run a long time holds xmin back
@@ -166,11 +169,12 @@ class FakePhoneServer:
                 for xid, k1, k2, line, data in rows
                 if (xid, k1, k2) > floor
             ]
+        each = [f'{k}:{horizon}:0:0' for k in body['kinds']]
         out.append(
             {
                 'type': 'sync.complete.v1',
-                'data': {'horizon': str(horizon)},
-                'acks': [f'{k}:{horizon}:0:0' for k in body['kinds']],
+                'data': {'horizon': str(horizon), 'acks': each},
+                'ack': each[0],
             }
         )
         return httpx.Response(200, content=''.join(json.dumps(x) + '\n' for x in out))
@@ -202,7 +206,9 @@ class FakePhoneServer:
                 },
             )
         if path == '/timeline/photos':
-            tiles = [r for r in self.visible().values() if r['in_timeline']]
+            tiles = [
+                r for i, r in self.visible().items() if r['in_timeline'] and i not in self.collapsed
+            ]
             return httpx.Response(200, json={**page, 'bucket': params['bucket'], 'photos': tiles})
         if path == '/albums':
             return httpx.Response(

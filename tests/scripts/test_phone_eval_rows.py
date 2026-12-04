@@ -25,6 +25,7 @@ from scripts.bench import (
     _phone_rows_shared as shared_rows,
     _phone_rows_sync as sync_rows,
     _phone_rows_upload as upload_rows,
+    _phone_store as store_mod,
     phone_eval,
 )
 from tests.scripts._phone_fakes_library import FakeLibrary
@@ -158,6 +159,22 @@ def test_a_feed_that_forgets_its_checkpoints_fails_the_cut_and_double_ack_bars(
     assert got['feed_double_ack_changes'] == 'fail'
 
 
+def test_the_double_ack_posts_the_ack_of_every_kind_twice(tmp_path: Path) -> None:
+    server = library()
+    kit = make_kit(server, tmp_path)
+    http, store, device = kit.http, store_mod.PhoneStore(), api.new_device_id()
+    http.register(device)
+    api.sync_once(http, store, device)
+    assert sorted(store.book.seen) == sorted(store_mod.KINDS)
+    server.acks_received.clear()
+    got = sync_rows.feed_double_ack(relaxed('feed'), http, store, device)
+    assert got['verdict'] == 'pass'
+    assert got['n'] == len(store_mod.KINDS)
+    first, second = server.acks_received[:2]  # the third is the next stream's own completion
+    assert first == second
+    assert len(first) == len(store_mod.KINDS)
+
+
 def test_the_floor_case_resets_once_and_fails_when_the_prune_sets_no_floor(tmp_path: Path) -> None:
     ok = library()
     got = by_bar(sync_rows.row_feed(make_kit(ok, tmp_path, prune_cmd='true'), relaxed('feed')))
@@ -211,6 +228,35 @@ def test_the_exclusion_row_passes_when_every_covered_photo_is_withheld_and_comes
         held['n'] == 6 + 5 + 10 + 10
     )  # the person's photos, 5 newly assigned, 10 hidden, 10 trashed
     assert next(v for v in verdicts if v['bar'] == 'exclusion_stayed_out')['n'] == 20
+
+
+def test_the_exclusion_row_waits_for_the_photos_of_a_deleted_rule_to_come_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr(sync_rows.time, 'sleep', waits.append)
+    server = library()
+    server.restore_lag = 2
+    got = by_bar(sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion')))
+    assert set(got.values()) == {'pass'}, got
+    assert len(waits) == 2
+
+
+def test_the_wait_for_the_return_is_bounded_and_a_rule_that_never_returns_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock['now'] += seconds
+
+    monkeypatch.setattr(sync_rows.time, 'sleep', sleep)
+    monkeypatch.setattr(sync_rows.time, 'monotonic', lambda: clock['now'])
+    server = library()
+    server.restore_lag = 10_000
+    got = by_bar(sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion')))
+    assert got['exclusion_not_returned'] == 'fail'
+    assert clock['now'] >= sync_rows.RETURN_WAIT_S
 
 
 def test_a_phone_media_route_that_serves_bytes_for_a_withheld_photo_fails_the_row(

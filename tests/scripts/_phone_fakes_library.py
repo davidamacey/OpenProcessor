@@ -37,6 +37,9 @@ class FakeLibrary(FakePhoneServer):
         self.has_people = True
         self.prune_sets_floor = True  # stands in for the operator's prune command
         self.erased: set[str] = set()
+        self.restore_lag = 0  # feed reads that pass before a deleted rule's photos come back
+        self.restoring: list[str] = []
+        self.lag_left = 0
 
     def set_hidden(self, image_id: str, hidden: bool) -> None:
         if not hidden:
@@ -45,6 +48,18 @@ class FakeLibrary(FakePhoneServer):
             self.hidden.add(image_id)  # the library hides it; the feed says nothing
         else:
             self.hide(image_id)
+
+    def restore(self) -> None:
+        for image_id in self.restoring:
+            self.set_hidden(image_id, False)
+        self.restoring = []
+
+    def stream(self, body: dict[str, Any]) -> httpx.Response:
+        if self.restoring:
+            if self.lag_left <= 0:
+                self.restore()
+            self.lag_left -= 1
+        return super().stream(body)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix('/curation/projects/p/library')
@@ -98,10 +113,13 @@ class FakeLibrary(FakePhoneServer):
                 self.set_hidden(image_id, True)
             return httpx.Response(201, json={'rule': {'rule_id': RULE}, 'sweep_job_id': None})
         if path == f'/exclusions/{RULE}' and method == 'DELETE':
-            for image_id in self.rule or ():
-                if image_id not in self.trashed and image_id not in self.by_hand:
-                    self.set_hidden(image_id, False)
+            self.restoring = [
+                i for i in self.rule or () if i not in self.trashed and i not in self.by_hand
+            ]
+            self.lag_left = self.restore_lag
             self.rule = None
+            if not self.restore_lag:
+                self.restore()
             return httpx.Response(200, json={'op_id': 'op'})
         return None
 

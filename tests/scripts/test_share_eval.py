@@ -1139,6 +1139,39 @@ def test_the_photo_count_leaves_out_videos_and_counts_a_duplicate_once() -> None
     assert sw.photo_count(uploaded) == 2
 
 
+def _identity_front(faces_of: dict[str, list[dict[str, Any]]]) -> Caller:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'faces': faces_of[request.url.path.rsplit('/', 1)[-1]]})
+
+    return stub_front(handler)
+
+
+def _identity(n: int) -> planted.Manifest:
+    items = [
+        planted.Item(file=f'f{i}.jpg', source='s', kind='person_block', image_id=f'i{i}')
+        for i in range(n)
+    ]
+    return planted.Manifest(seed=1, items=items)
+
+
+def test_a_photo_with_extra_unassigned_faces_still_votes_for_its_one_assigned_person() -> None:
+    faces: dict[str, list[dict[str, Any]]] = {
+        'i0': [{'person_id': 'p1'}, {'person_id': None}, {'person_id': None}],
+        'i1': [{'person_id': 'p1'}, {'person_id': None}],
+        'i2': [{'person_id': 'p1'}],
+        'i3': [{'person_id': 'p2'}, {'person_id': 'p3'}],
+    }
+    assert (
+        sw.person_of_identity(_identity_front(faces), '/lib', _identity(4), 'person_block') == 'p1'
+    )
+
+
+def test_a_photo_showing_two_assigned_people_does_not_vote() -> None:
+    faces = {f'i{i}': [{'person_id': 'p1'}, {'person_id': 'p2'}] for i in range(4)}
+    with pytest.raises(SystemExit):
+        sw.person_of_identity(_identity_front(faces), '/lib', _identity(4), 'person_block')
+
+
 def test_a_plain_http_base_is_refused() -> None:
     with pytest.raises(SystemExit):
         share_eval.main(

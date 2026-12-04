@@ -19,7 +19,8 @@ BARS: Final[dict[str, str]] = {
     'bootstrap': 'the owner sets up from the link, B is made by the admin routes, the public libraries are loaded',
     'anonymous': (
         'every operation of contracts/openapi/*.json with no credential answers 401 not_signed_in except the public '
-        'list; /live, /ready, /health answer 200 and /metrics 404 on the public port'
+        'list and the core routes the app origin does not proxy (404 not_served_here there, 401 on the API port); '
+        '/live and /ready answer 200, /health and /metrics 404 at the app origin'
     ),
     'isolation': (
         "B calls every operation with A's ids: only 404 project_not_found (403 on admin routes); "

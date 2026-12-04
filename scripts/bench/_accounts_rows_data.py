@@ -25,9 +25,10 @@ from scripts.bench._accounts_rows_access import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from scripts.bench._accounts_ctx import Ctx
+    from scripts.bench._accounts_ctx import Ctx, Person
     from scripts.bench._accounts_http import Client
 
+SOURCE_ROOTS_SET = 204
 KEY_TICK_SECONDS = 120.0
 TICK_POLL_SECONDS = 5.0
 IMAGE_SUFFIXES = ('.jpg', '.jpeg', '.png')
@@ -191,18 +192,36 @@ def row_quota(ctx: Ctx) -> dict[str, Any]:
         'quota_bytes': quota, 'over_status': over.status, 'over_error': over.error,
         'kept_after_413': None if before is None or after_over is None else after_over - before,
         'parallel_usage': usage, 'usage': usage, 'uploaded_sum': size + accepted,
-        'folder_counted': _folder_counted(ctx, person.key, client, slug),
+        'folder_counted': _folder_counted(ctx, person, client, slug),
         'erase_lowered': _erase_lowers(client, slug),
     }  # fmt: skip
     return judge.judge_quota(o)
 
 
-def _folder_counted(ctx: Ctx, key: str, client: Client, slug: str) -> bool | None:
+def grant_source_roots(ctx: Ctx, person: Person) -> bool:
+    """Let ``person`` ingest from every folder the install offers (``PUT /admin/users/{id}/source_roots``, a
+    step-up route of the owner); ``False`` when the install offers none, so a folder ingest cannot be tried."""
+    owner = ctx.session('a')
+    offered = owner.send('GET', wire.ADMIN_SOURCE_ROOTS)
+    roots = [r['root_name'] for r in (offered.json() or {}).get('roots', [])]
+    if not roots:
+        return False
+    reauth(owner, ctx.people['a'])
+    path = wire.USER_SOURCE_ROOTS.format(user_id=person.user_id)
+    granted = owner.send('PUT', path, json={'root_names': roots})
+    if granted.status != SOURCE_ROOTS_SET:
+        raise RuntimeError(
+            f'the source folders of {person.name} answered {granted.status} {granted.error}'
+        )
+    return True
+
+
+def _folder_counted(ctx: Ctx, person: Person, client: Client, slug: str) -> bool | None:
     folder = ctx.options.extra.get('quota_folder')
-    if not folder:
+    if not folder or not grant_source_roots(ctx, person):
         return None
     before = _usage(client)
-    _library_tool(ctx, key, 'run', '--project', slug, '--folder', str(folder))
+    _library_tool(ctx, person.key, 'run', '--project', slug, '--folder', str(folder))
     return _usage(client) != before
 
 

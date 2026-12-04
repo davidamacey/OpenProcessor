@@ -4,11 +4,14 @@ It applies to every request whose method is not GET, HEAD or OPTIONS and that ei
 cookie or is a public sign-in POST (a cross-site form that signs a victim into the attacker's account is
 login CSRF). In order:
 
-1. ``Origin`` present: allowed only when it is one of the allowed origins, whatever ``Sec-Fetch-Site``
+1. ``Sec-Fetch-Site: cross-site``: refused whatever ``Origin`` says (OWASP "Fetch Metadata headers": a
+   browser that says the request is cross-site is believed; only a non-browser client can forge an
+   Origin beside it).
+2. ``Origin`` present: allowed only when it is one of the allowed origins, whatever else ``Sec-Fetch-Site``
    says; ``Origin: null`` is never allowed.
-2. ``Origin`` absent: allowed only when ``Sec-Fetch-Site`` is ``same-origin`` or ``none``; ``same-site``
-   and ``cross-site`` are refused.
-3. Neither header: refused.
+3. ``Origin`` absent: allowed only when ``Sec-Fetch-Site`` is ``same-origin`` or ``none``; ``same-site``
+   is refused.
+4. Neither header: refused (an older client sends no ``Sec-Fetch-Site``, so the Origin rule alone judges it).
 
 A request with no cookie and a key in ``Authorization`` is exempt (a browser never attaches one by
 itself), and so is every safe method. ``scripts/codegen/csrf_cases.py`` writes the case file the Rust
@@ -25,6 +28,7 @@ if TYPE_CHECKING:
 
 SAFE_METHODS: Final = frozenset({'GET', 'HEAD', 'OPTIONS'})
 SAME_ORIGIN_VALUES: Final = frozenset({'same-origin', 'none'})
+CROSS_SITE: Final = 'cross-site'
 PUBLIC_AUTH_POST_PREFIX: Final = '/curation/auth/'
 PUBLIC_LINK_POSTS: Final = frozenset({'/curation/s/open', '/curation/s/{link_id}/password'})
 """The two public routes of a link's visitor: a cross-site form that opens a link or gives a password for the
@@ -41,9 +45,12 @@ def csrf_allowed(
     origin: str | None, sec_fetch_site: str | None, allowed_origins: Collection[str]
 ) -> bool:
     """Whether a request that the rule judges may proceed."""
+    site = None if sec_fetch_site is None else sec_fetch_site.lower()
+    if site == CROSS_SITE:
+        return False
     if origin is not None:
         return origin in allowed_origins
-    return sec_fetch_site is not None and sec_fetch_site.lower() in SAME_ORIGIN_VALUES
+    return site in SAME_ORIGIN_VALUES
 
 
 def request_allowed(

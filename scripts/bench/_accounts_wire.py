@@ -29,6 +29,8 @@ OIDC_CALLBACK: Final = f'{AUTH}/oidc/callback'
 ACCOUNT_SESSIONS: Final = f'{ACCOUNT}/sessions'
 ACCOUNT_KEYS: Final = f'{ACCOUNT}/api_keys'
 ADMIN_USERS: Final = f'{ADMIN}/users'
+ADMIN_SOURCE_ROOTS: Final = f'{ADMIN}/source_roots'
+USER_SOURCE_ROOTS: Final = f'{ADMIN_USERS}/{{user_id}}/source_roots'
 PROJECTS: Final = f'{API}/projects'
 PROJECT_STATS: Final = f'{API}/projects/{{project}}/stats'
 UPLOAD: Final = f'{API}/projects/{{project}}/ingest/upload'  # the front's route (front_routes.json)
@@ -62,6 +64,22 @@ PUBLIC_OPS: Final = frozenset(
 )
 PROBES: Final = ('/live', '/ready', '/health')
 METRICS: Final = '/metrics'
+NOT_SERVED_HERE: Final = 'not_served_here'
+NOT_PROXIED: Final = frozenset(
+    {
+        'v1', 'metrics', 'health', 'clusters', 'analyze', 'detect', 'embed', 'faces', 'search', 'ocr',
+        'query', 'connection_pool_info', 'ingest', 'models',
+    }
+)  # fmt: skip
+"""The first path segments the app origin does not proxy: ``frontend/nginx.conf`` answers each with a JSON 404
+``not_served_here`` (the core inference API and ``/metrics`` belong to the API port). A test holds this set to the
+regular expressions of that file."""
+
+
+def not_proxied(path: str) -> bool:
+    """Whether the app origin answers ``path`` with 404 ``not_served_here`` (a route of the API port only)."""
+    return path.lstrip('/').split('/', 1)[0].split('?', 1)[0] in NOT_PROXIED
+
 
 # Refusal codes the rows look for (the body is {"detail": {"error": <code>, ...}}).
 ACCOUNT_PASSWORD: Final = f'{ACCOUNT}/password'
@@ -102,6 +120,7 @@ REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'AdminUserPatch': ('state', 'role', 'quota_bytes', 'require_passkey'),
     'PinSet': ('pin',),
     'PinUnlock': ('pin',),
+    'SourceRootGrant': ('root_names',),
 }
 
 # The audit kinds a person's account can show, closed (the kit counts the rows of each).

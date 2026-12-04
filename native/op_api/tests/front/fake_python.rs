@@ -4,7 +4,7 @@
 //! with them.
 //!
 //! With [`Control::locked`] set the fake authenticates as Python does for these routes: the cookie
-//! must be [`SESSION`], an `Origin` must be [`ORIGIN_OK`], and a slug that starts with `other` is a
+//! must be [`SESSION`], an `Origin` must be [`ORIGIN_OK`], `Sec-Fetch-Site` must not be `cross-site`, and a slug that starts with `other` is a
 //! project of another person (404, the answer of a missing one).
 
 use std::net::SocketAddr;
@@ -111,10 +111,14 @@ fn unauthenticated(headers: &HeaderMap) -> Option<Response> {
     if cookie != Some(SESSION) {
         return refuse(StatusCode::UNAUTHORIZED, "not_signed_in");
     }
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"));
     match headers.get("origin").map(|v| v.to_str().unwrap_or("")) {
         Some(origin) if origin != ORIGIN_OK => {
             refuse(StatusCode::FORBIDDEN, "csrf_origin_mismatch")
         }
+        _ if cross_site => refuse(StatusCode::FORBIDDEN, "csrf_origin_mismatch"),
         _ => None,
     }
 }

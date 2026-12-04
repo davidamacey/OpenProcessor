@@ -26,7 +26,7 @@ from scripts.bench._accounts_rows_access import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from scripts.bench._accounts_ctx import Ctx
 
@@ -34,6 +34,8 @@ LOCALHOST_URL = 'http://localhost:4603'  # the front on loopback: plain HTTP, a 
 SIGN_INS = 100
 CONCURRENT_SIGN_INS = 20
 TIMELINE_READS = 60
+TOO_MANY_REQUESTS = 429
+RETRY_AFTER_BOUND_S = 120.0  # the longest the kit waits out a 429 before the next row
 LIMIT_TRIES = 6
 PIN_TRIES = 5
 POLL_SECONDS = 3.0
@@ -214,6 +216,34 @@ def _timed(fn: Any) -> tuple[float, Any]:
     return (time.perf_counter() - start) * 1000, out
 
 
+def retry_after_s(reply: Any) -> float:
+    """The ``Retry-After`` of a 429 in seconds (a number of seconds, RFC 9110 section 10.2.3); one second when
+    the header is missing or is a date."""
+    value = str(reply.headers.get('retry-after', '')).strip()
+    return float(value) if value.isdigit() and int(value) > 0 else 1.0
+
+
+def wait_out_limit(
+    send: Callable[[], Any],
+    *,
+    bound_s: float = RETRY_AFTER_BOUND_S,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> float:
+    """Call ``send`` until its answer is no longer a 429, waiting each answer's ``Retry-After``, so the next
+    row does not meet the limiter this one filled. Gives up at ``bound_s``; returns the seconds waited."""
+    start = clock()
+    while True:
+        reply = send()
+        if reply.status != TOO_MANY_REQUESTS:
+            break
+        wait = retry_after_s(reply)
+        if clock() - start + wait > bound_s:
+            break
+        sleep(wait)
+    return clock() - start
+
+
 def row_timing(ctx: Ctx) -> dict[str, Any]:
     person = add_person(ctx, 't1')
     sign_in = [
@@ -244,6 +274,7 @@ def row_timing(ctx: Ctx) -> dict[str, Any]:
             pool.submit(hammer)
         loaded = [read() for _ in range(TIMELINE_READS)]
         stop.set()
+    wait_out_limit(lambda: ctx.new_client().send('POST', wire.LOGIN, json=creds(ctx, 't1')))
     return judge.judge_timing(
         [ms for ms, _ in sign_in],
         base,

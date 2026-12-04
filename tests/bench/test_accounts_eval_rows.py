@@ -9,7 +9,9 @@ from __future__ import annotations
 import base64
 import json
 import re
+import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -25,15 +27,20 @@ from scripts.bench import (
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_http import Client
+from scripts.bench._accounts_ctx import Person
+from scripts.bench._accounts_http import Client, Reply
+from scripts.bench._accounts_rows_creds import retry_after_s, wait_out_limit
+from scripts.bench._accounts_rows_data import grant_source_roots
 from scripts.bench._accounts_stack import Stack, StackError
 
 
 REPO = Path(__file__).resolve().parents[2]
 
 
-def obs(method: str, path: str, status: int, error: str | None = None) -> dict[str, Any]:
-    return {'method': method, 'path': path, 'status': status, 'error': error}
+def obs(
+    method: str, path: str, status: int, error: str | None = None, code: str | None = None
+) -> dict[str, Any]:
+    return {'method': method, 'path': path, 'status': status, 'error': error, 'code': code}
 
 
 # --- the contract helpers ------------------------------------------------------------------------------------
@@ -127,14 +134,14 @@ def test_anonymous_passes_when_every_route_but_the_public_list_answers_401() -> 
     ]
     out = judge.judge_anonymous(rows, placeholders=3)
     assert out['verdict'] == 'pass'
-    assert out['measured']['not_401'] == []
+    assert out['measured']['unexpected'] == []
 
 
 def test_anonymous_fails_on_a_route_that_answers_without_a_credential() -> None:
     rows = [obs('GET', '/curation/projects', 200), obs('GET', '/curation/projects/x/stats', 404)]
     out = judge.judge_anonymous(rows, placeholders=0)
     assert out['verdict'] == 'fail'
-    assert len(out['measured']['not_401']) == 2
+    assert len(out['measured']['unexpected']) == 2
 
 
 def test_anonymous_fails_when_a_401_carries_another_code() -> None:
@@ -147,6 +154,45 @@ def test_anonymous_fails_on_a_public_route_that_errors() -> None:
     assert out['verdict'] == 'fail'
 
 
+def test_a_core_route_the_front_does_not_proxy_is_404_not_served_here_at_the_origin() -> None:
+    rows = [
+        obs('POST', '/detect', 404, code='not_served_here'),
+        obs('GET', '/v1/search/face', 404, code='not_served_here'),
+        obs('GET', '/curation/projects', 401, 'not_signed_in'),
+    ]
+    assert judge.judge_anonymous(rows, placeholders=0)['verdict'] == 'pass'
+    for wrong in (obs('POST', '/detect', 401, 'not_signed_in'), obs('POST', '/detect', 404)):
+        assert judge.judge_anonymous([wrong], placeholders=0)['verdict'] == 'fail'
+
+
+def test_a_curation_route_answering_not_served_here_is_a_failure() -> None:
+    rows = [obs('GET', '/curation/projects', 404, code='not_served_here')]
+    assert judge.judge_anonymous(rows, placeholders=0)['verdict'] == 'fail'
+
+
+def test_the_not_proxied_set_is_the_namespaces_of_the_nginx_edge() -> None:
+    conf = (Path(__file__).resolve().parents[2] / 'frontend' / 'nginx.conf').read_text('utf-8')
+    found = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\)\|\^__API_PREFIX__\$', conf)
+    assert found
+    core = set(found.group(1).split('|'))
+    ingest = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\) \{\s*if \(\$http_sec_fetch_mode', conf)
+    assert ingest
+    assert core | set(ingest.group(1).split('|')) == wire.NOT_PROXIED
+    assert wire.not_proxied('/detect')
+    assert wire.not_proxied('/v1/analyze')
+    assert not wire.not_proxied('/curation/projects')
+    assert not wire.not_proxied('/live')
+
+
+def test_the_api_port_answers_401_to_the_not_proxied_operations() -> None:
+    rows = [obs('POST', '/detect', 401, 'not_signed_in'), obs('GET', '/search', 200)]
+    out = judge.judge_api_port(rows)
+    assert out['verdict'] == 'fail'
+    assert out['measured']['wrong'] == ['GET /search -> 200']
+    assert judge.judge_api_port(rows[:1])['verdict'] == 'pass'
+    assert judge.judge_api_port([])['verdict'] == 'not_measured'
+
+
 def test_the_public_list_is_the_interface_list() -> None:
     assert ('GET', '/curation/auth/oidc/callback') in wire.PUBLIC_OPS
     assert ('POST', '/curation/auth/setup/{token}/password') in wire.PUBLIC_OPS
@@ -154,10 +200,11 @@ def test_the_public_list_is_the_interface_list() -> None:
 
 
 def test_probes_answer_without_a_credential_and_metrics_is_404_on_the_public_port() -> None:
-    good = {'/live': 200, '/ready': 200, '/health': 200, '/metrics': 404}
+    good = {'/live': 200, '/ready': 200, '/health': 404, '/metrics': 404}
     assert judge.judge_probes(good)['verdict'] == 'pass'
     assert judge.judge_probes({**good, '/metrics': 200})['verdict'] == 'fail'
     assert judge.judge_probes({**good, '/ready': 401})['verdict'] == 'fail'
+    assert judge.judge_probes({**good, '/health': 200})['verdict'] == 'fail'
 
 
 # --- isolation ----------------------------------------------------------------------------------------------
@@ -1042,3 +1089,101 @@ def test_the_file_route_is_the_one_with_only_project_and_image_placeholders(tmp_
     ]
     assert _file_status(ctx, front(handler), 'img-1') == 200
     assert paths == ['/curation/projects/lib-a/library/photos/img-1/original']
+
+
+# --- the limiter after the timing row ----------------------------------------------------------------------
+
+
+def _reply(status: int, retry_after: str | None = None) -> Reply:
+    headers = httpx.Headers({'retry-after': retry_after} if retry_after else {})
+    return Reply(status, headers, '')
+
+
+def test_the_wait_after_the_timing_row_honours_each_retry_after_and_stops_at_a_free_answer() -> (
+    None
+):
+    answers = iter([_reply(429, '4'), _reply(429, '2'), _reply(200)])
+    waits: list[float] = []
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        clock['now'] += seconds
+
+    waited = wait_out_limit(lambda: next(answers), sleep=sleep, clock=lambda: clock['now'])
+    assert waits == [4.0, 2.0]
+    assert waited == 6.0
+
+
+def test_the_wait_is_bounded_and_a_missing_retry_after_is_one_second() -> None:
+    assert retry_after_s(_reply(429)) == 1.0
+    assert retry_after_s(_reply(429, 'Wed, 21 Oct 2026 07:28:00 GMT')) == 1.0
+    clock = {'now': 0.0}
+
+    def sleep(seconds: float) -> None:
+        clock['now'] += seconds
+
+    calls: list[int] = []
+
+    def always_limited() -> Reply:
+        calls.append(1)
+        return _reply(429, '30')
+
+    wait_out_limit(always_limited, bound_s=70, sleep=sleep, clock=lambda: clock['now'])
+    assert clock['now'] == 60.0
+    assert len(calls) == 3
+
+
+# --- the library tool's failure ----------------------------------------------------------------------------
+
+
+def test_a_failing_library_tool_names_its_stderr_and_hides_the_key() -> None:
+    done = subprocess.CompletedProcess(
+        ['x'],
+        2,
+        stdout='loading\n',
+        stderr='Traceback ...\nValueError: op_abcd1234_SECRETSECRETSECRETSE',
+    )
+    text = access.tool_failure(
+        ['run', '--project', 'lib'], done, 'op_abcd1234_SECRETSECRETSECRETSE'
+    )
+    assert 'exited 2' in text
+    assert 'ValueError' in text
+    assert 'SECRETSECRET' not in text
+    assert '<key>' in text
+
+
+# --- the quota person's source folders -----------------------------------------------------------------------
+
+
+def _quota_ctx(roots: list[str], seen: list[httpx.Request]) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith('/admin/source_roots'):
+            return httpx.Response(
+                200,
+                json={'roots': [{'root_name': r, 'label': r, 'granted_count': 0} for r in roots]},
+            )
+        return httpx.Response(204)
+
+    owner = Person('a', 'a@example.test', 'pw-a')
+    return SimpleNamespace(session=lambda _name: front(handler), people={'a': owner})
+
+
+def test_the_quota_person_is_granted_every_offered_source_folder_after_a_step_up() -> None:
+    seen: list[httpx.Request] = []
+    person = Person('q1', 'q1@example.test', 'pw', user_id='u-1')
+    assert grant_source_roots(_quota_ctx(['family', 'work'], seen), person) is True
+    assert [(r.method, r.url.path) for r in seen] == [
+        ('GET', '/curation/admin/source_roots'),
+        ('POST', '/curation/auth/reauth'),
+        ('PUT', '/curation/admin/users/u-1/source_roots'),
+    ]
+    assert json.loads(seen[-1].content) == {'root_names': ['family', 'work']}
+
+
+def test_an_install_that_offers_no_source_folder_leaves_the_folder_step_unmeasured() -> None:
+    seen: list[httpx.Request] = []
+    person = Person('q1', 'q1@example.test', 'pw', user_id='u-1')
+    assert grant_source_roots(_quota_ctx([], seen), person) is False
+    assert len(seen) == 1

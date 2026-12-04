@@ -157,6 +157,35 @@ def test_a_full_sync_equals_the_servers_view_and_posts_acks_after_each_stored_pa
     assert all(a for a in server.acks_received)
 
 
+def test_a_stack_member_under_its_top_is_on_the_feed_and_not_on_the_timeline_by_design() -> None:
+    server = world(5)
+    server.add_photo('top', stack_id='s1')
+    server.add_photo('copy', stack_id='s1')
+    server.collapsed.add('copy')
+    http, store, device = phone(server)
+    assert api.sync_once(http, store, device, page_lines=5).complete
+    assert api.compare_store(http, store).differences == 0
+
+
+def test_a_stack_with_no_member_on_the_timeline_is_a_photo_lost() -> None:
+    server = world(5)
+    server.add_photo('top', stack_id='s1')
+    server.add_photo('copy', stack_id='s1')
+    server.collapsed.update({'top', 'copy'})
+    http, store, device = phone(server)
+    assert api.sync_once(http, store, device, page_lines=5).complete
+    assert api.compare_store(http, store).photos.extra == ['copy', 'top']
+
+
+def test_a_photo_in_no_stack_that_the_timeline_lacks_is_still_extra() -> None:
+    server = world(5)
+    server.add_photo('lone')
+    server.collapsed.add('lone')
+    http, store, device = phone(server)
+    assert api.sync_once(http, store, device, page_lines=5).complete
+    assert api.compare_store(http, store).photos.extra == ['lone']
+
+
 def test_a_second_sync_reads_nothing_new() -> None:
     server = world()
     http, store, device = phone(server)

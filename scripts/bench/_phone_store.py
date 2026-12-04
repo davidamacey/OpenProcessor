@@ -60,9 +60,9 @@ def parse_ack(text: str) -> Ack:
 
 
 def acks_of(line: Mapping[str, Any]) -> list[str]:
-    """The ack strings a line carries: ``ack`` (one) or ``acks`` (the completion line names one per kind)."""
+    """The ack strings a line carries: ``ack`` (one) and ``data.acks`` (the completion line names one per kind)."""
     found = [line['ack']] if line.get('ack') else []
-    return [*found, *line.get('acks', [])]
+    return [*found, *(line.get('data') or {}).get('acks', [])]
 
 
 @dataclass
