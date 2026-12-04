@@ -155,9 +155,10 @@ async def _read_plan(ctx: PageContext, index: int, page: SourcePage) -> _Seen:
     async with async_session_factory()() as session, project_tx(session, tid):
         held = await photos_by_sha256(session, tid, shas)
         combined = await combined_origins(session, tid, [k for k, _ in held.values()])
-        taken = await photo_keys_by_image_id(
-            session, tid, [p.image_id for p in page.photos if p.content_sha256 not in held]
-        )
+        fresh = [p for p in page.photos if p.content_sha256 not in held]
+        taken = await photo_keys_by_image_id(session, tid, [p.image_id for p in fresh])
+        retried = [page_plan.taken_content_id(p) for p in fresh if p.image_id in taken]
+        taken |= await photo_keys_by_image_id(session, tid, retried)
     plan = page_plan.split_page(
         page.photos,
         held=held,
@@ -605,7 +606,7 @@ class _Writer:
                 if p.negative
                 else (),
                 origin_project_slug=self.slug,
-                origin_image_id=p.image_id,
+                origin_image_id=self.plan.origins.get(p.image_id, p.image_id),
             )
             for p, tkey in photos
         ]
