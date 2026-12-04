@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, insert, select, tuple_
+from sqlalchemy import ColumnElement, func, insert, literal, select, tuple_
 from sqlalchemy.orm import aliased
 
 from src.db.models.accounts import AuditEvent, User
@@ -94,14 +94,57 @@ async def page(
         .order_by(AuditEvent.at.desc(), AuditEvent.event_key.desc())
         .limit(limit + 1)
     )
-    if subject_user_key is not None:
-        stmt = stmt.where(AuditEvent.subject_user_key == subject_user_key)
-    if kind is not None:
-        stmt = stmt.where(AuditEvent.kind == kind)
-    if at_or_after is not None:
-        stmt = stmt.where(AuditEvent.at >= at_or_after)
-    if before is not None:
-        stmt = stmt.where(AuditEvent.at < before)
+    stmt = stmt.where(
+        *_conditions(
+            subject_user_key=subject_user_key, kind=kind, at_or_after=at_or_after, before=before
+        )
+    )
     if after is not None:
         stmt = stmt.where(tuple_(AuditEvent.at, AuditEvent.event_key) < tuple_(*after))
     return [AuditRow(**row._mapping) for row in (await session.execute(stmt)).all()]
+
+
+def _conditions(
+    *,
+    subject_user_key: int | None,
+    kind: str | None,
+    at_or_after: dt.datetime | None,
+    before: dt.datetime | None,
+) -> list[ColumnElement[bool]]:
+    """The log's filters as conditions; the same four narrow the page and its count."""
+    found: list[ColumnElement[bool]] = []
+    if subject_user_key is not None:
+        found.append(AuditEvent.subject_user_key == subject_user_key)
+    if kind is not None:
+        found.append(AuditEvent.kind == kind)
+    if at_or_after is not None:
+        found.append(AuditEvent.at >= at_or_after)
+    if before is not None:
+        found.append(AuditEvent.at < before)
+    return found
+
+
+async def count_capped(
+    session: AsyncSession,
+    *,
+    subject_user_key: int | None = None,
+    kind: str | None = None,
+    at_or_after: dt.datetime | None = None,
+    before: dt.datetime | None = None,
+    cap: int,
+) -> int:
+    """How many rows the filters match, never reading more than ``cap`` (the same indexes as :func:`page`)."""
+    inner = (
+        select(literal(1))
+        .select_from(AuditEvent)
+        .where(
+            *_conditions(
+                subject_user_key=subject_user_key, kind=kind, at_or_after=at_or_after, before=before
+            )
+        )
+        .limit(cap)
+    )
+    counted = (
+        await session.execute(select(func.count()).select_from(inner.subquery()))
+    ).scalar_one()
+    return int(counted)

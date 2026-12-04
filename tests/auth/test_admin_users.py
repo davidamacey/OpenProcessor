@@ -539,6 +539,26 @@ def test_an_administrator_lists_and_ends_a_persons_sessions(
 
 
 @pytest.mark.real_auth
+def test_the_first_page_of_the_audit_log_serves_the_total_and_later_pages_do_not(
+    client: TestClient, world: World, rworld: AdminWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = _admin(client, world, display_name='Anna')
+    ben = world.add_user(display_name='Ben')
+    client.patch(f'/curation/admin/users/{ben.id}', json={'role': 'admin'}, headers=headers)
+    first = client.get('/curation/admin/audit?limit=1', headers=headers).json()
+    everything = client.get('/curation/admin/audit?limit=200', headers=headers).json()
+    assert first['total'] == len(everything['events'])
+    assert first['total_capped'] is False
+    later = client.get(
+        f'/curation/admin/audit?limit=1&cursor={first["next_cursor"]}', headers=headers
+    ).json()
+    assert later['total'] is None
+    monkeypatch.setattr(admin, 'AUDIT_COUNT_CAP', 1)
+    capped = client.get('/curation/admin/audit?limit=1', headers=headers).json()
+    assert (capped['total'], capped['total_capped']) == (1, True)
+
+
+@pytest.mark.real_auth
 def test_the_audit_log_filters_by_kind_person_and_time_and_names_people_as_they_are_now(
     client: TestClient, world: World, rworld: AdminWorld
 ) -> None:

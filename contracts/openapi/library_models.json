@@ -2499,12 +2499,33 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The first page of the administrator's log: how many rows the filters match, counted up to a cap; null on later pages and in a person's own activity.",
+            "title": "Total"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "True when the log has at least `total` rows: shown as \"10,000+\".",
+            "title": "Total Capped",
+            "type": "boolean"
           }
         },
         "required": [
           "events",
           "kind_options",
-          "next_cursor"
+          "next_cursor",
+          "total",
+          "total_capped"
         ],
         "title": "AuditPage",
         "type": "object"

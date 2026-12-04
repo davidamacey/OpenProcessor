@@ -318,6 +318,7 @@ export interface NearDupGroupPage {
   items: NearDupGroupSummary[];
   next_cursor: string | null;
   empty_reason: string | null;
+  empty_title: string | null;
 }
 
 export interface NearDupGroupSummary {

@@ -266,20 +266,29 @@ async def revoke_user_sessions(user_id: uuid.UUID, request: Request) -> Response
 async def audit_log(q: Annotated[AuditQuery, Query()]) -> AuditPage:
     """The audit log, newest first, filtered by kind, person and time."""
     when = (_when(q.from_, 'from'), _when(q.to, 'to'))
+    person = None if q.user_id is None else _uuid(q.user_id)
+    total: tuple[int, bool] | None = None
     try:
         found = await admin.list_audit(
             kind=q.kind,
-            user_id=None if q.user_id is None else _uuid(q.user_id),
+            user_id=person,
             at_or_after=when[0],
             before=when[1],
             cursor=q.cursor,
             limit=q.limit,
         )
+        if q.cursor is None:
+            total = await admin.count_audit(
+                kind=q.kind, user_id=person, at_or_after=when[0], before=when[1]
+            )
     except admin.PersonNotFoundError:
         raise _not_found() from None
     except CursorError as exc:
         raise cursor_refused(exc) from exc
-    return audit_page(found, name_subject=True)
+    view = audit_page(found, name_subject=True)
+    if total is None:
+        return view
+    return view.model_copy(update={'total': total[0], 'total_capped': total[1]})
 
 
 def _uuid(value: str) -> uuid.UUID:

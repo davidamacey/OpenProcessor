@@ -233,4 +233,5 @@ async def test_a_level_with_no_run_says_to_build_it(project, spaces: None) -> No
             session, project, level='item', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
-    assert page.empty_reason == 'no item-level run yet: build it to find near-duplicates'
+    assert page.empty_reason == 'Duplicate items have not been searched for yet.'
+    assert page.empty_title == 'Duplicate items not searched yet'

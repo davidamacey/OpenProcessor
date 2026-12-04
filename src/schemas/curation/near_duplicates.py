@@ -168,6 +168,11 @@ class NearDupGroupPage(BaseModel):
     empty_reason: str | None = Field(
         description='Why a first page is empty (the cut and the number scored), else null.'
     )
+    empty_title: str | None = Field(
+        default=None,
+        description='The heading of the empty state when no run has been made yet ("Duplicates not '
+        'searched yet"); null otherwise, when the screen says nothing was found.',
+    )
 
 
 class NearDupPin(BaseModel):

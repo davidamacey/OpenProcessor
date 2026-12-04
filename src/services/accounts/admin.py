@@ -490,6 +490,31 @@ async def list_audit(
     return cut(rows, limit, AUDIT_SORT, lambda r: (r.at, r.event_key))
 
 
+AUDIT_COUNT_CAP = 10_000
+"""The log is counted up to this many rows; a log with more is shown as "10,000+"."""
+
+
+async def count_audit(
+    *,
+    kind: str | None,
+    user_id: uuid.UUID | None,
+    at_or_after: dt.datetime | None,
+    before: dt.datetime | None,
+) -> tuple[int, bool]:
+    """How many rows of the log the filters match, capped at :data:`AUDIT_COUNT_CAP`, and whether it was capped."""
+    async with credential_tx('admin audit') as session:
+        subject = None if user_id is None else (await load_by_public_id(session, user_id)).user_key
+        counted = await audit_events.count_capped(
+            session,
+            subject_user_key=subject,
+            kind=kind,
+            at_or_after=at_or_after,
+            before=before,
+            cap=AUDIT_COUNT_CAP,
+        )
+    return counted, counted >= AUDIT_COUNT_CAP
+
+
 async def load_by_public_id(session: AsyncSession, public_id: uuid.UUID) -> UserRecord:
     """A person by public id, or :class:`PersonNotFoundError`."""
     row = await accounts.person_by_id(session, public_id)
