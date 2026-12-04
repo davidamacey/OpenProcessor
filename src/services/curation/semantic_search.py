@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients.pe_encoder import _l2_normalize
-from src.config.project_context import current_project_id, run_in_executor_bound
+from src.config.project_context import current_project_id, project_api_base, run_in_executor_bound
 from src.core.logging import get_logger
 from src.db.queries.item_filter import (
     PENDING_REVIEW,
@@ -50,6 +50,7 @@ from src.domain.embedding_spaces import ResolvedSpace, Target
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.search_target import SearchTarget
+from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.semantic_search_run import (
     QueryVector,
     VectorFor,
@@ -367,7 +368,7 @@ async def semantic_similar_search(
             flt,
             without_item=subject.item_key if exclude_self and not own_box else None,
         )
-        return await run_search(
+        page_of = await run_search(
             session,
             project_id,
             spaces=spaces,
@@ -379,6 +380,8 @@ async def semantic_similar_search(
             target=target,
             excluded_key=subject.box_key if own_box else None,
         )
+    source = crop_thumbnail_url(project_api_base(), crop_id, subject.cache_key, subject.revision)
+    return {**page_of, 'source_thumbnail_url': source}
 
 
 __all__ = ['SemanticSearchDisabledError', 'semantic_similar_search', 'semantic_text_search']

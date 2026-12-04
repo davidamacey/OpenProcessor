@@ -191,10 +191,13 @@ def test_search_similar_happy_path(app_client: _Client):
         'unembedded_in_scope',
         'space',
         'fuse',
+        'source_thumbnail_url',
     }
     assert body['items'][0]['semantic_score'] == pytest.approx(0.9)
+    assert f'/crops/{CROP}/thumbnail?v=5&c=abcdefabcdef' in body['source_thumbnail_url']
     text = app_client.get(TEXT, params={'q': 'truck'}).json()
-    assert set(text) == set(body)  # the same envelope
+    # the same envelope, and the source picture only a search from a crop has
+    assert set(text) == set(body) - {'source_thumbnail_url'}
 
 
 def test_search_similar_unknown_crop_404(app_client: _Client):
@@ -261,14 +264,14 @@ def test_search_text_item_target_omits_the_matched_box(app_client: _Client):
 
 
 def test_search_similar_unknown_box_404(app_client: _Client):
-    app_client.calls.subject = Subject(1, None)
+    app_client.calls.subject = Subject(1, None, 'abcdefabcdef', 5)
     resp = app_client.get(SIMILAR, params={'crop_id': CROP, 'box_id': 'b9'})
     assert resp.status_code == 404
     assert resp.json()['detail']['error'] == 'box_not_found'
 
 
 def test_search_similar_box_without_vector_409(app_client: _Client):
-    app_client.calls.subject = Subject(1, 9)
+    app_client.calls.subject = Subject(1, 9, 'abcdefabcdef', 5)
     resp = app_client.get(SIMILAR, params={'crop_id': CROP, 'box_id': 'b1', 'target': 'box'})
     assert resp.status_code == 409
     assert resp.json()['detail']['error'] == 'box_not_embedded'

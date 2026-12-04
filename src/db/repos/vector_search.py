@@ -32,7 +32,9 @@ from typing import TYPE_CHECKING, Protocol
 from sqlalchemy import text
 
 from src.db.vector_names import checked_table
+from src.domain.derived_keys import cache_key
 from src.domain.embedding_spaces import Target
+from src.domain.item_geometry import crop_revision
 
 
 if TYPE_CHECKING:
@@ -109,6 +111,10 @@ class Subject:
 
     item_key: int
     box_key: int | None
+    cache_key: str
+    """The content cache key of the item's photo (``c=`` of its served urls)."""
+    revision: int
+    """The digest of the item's box (``v=`` of its served crop url)."""
 
 
 def _from(target: Target) -> tuple[str, str]:
@@ -357,15 +363,22 @@ async def subject_of(
             text(
                 'SELECT s.item_key, '
                 '(SELECT bs.box_key FROM box_state bs '
-                ' WHERE bs.item_key = s.item_key AND bs.box_id = CAST(:box_id AS text)) AS box_key '
-                'FROM item_state s WHERE s.project_id = :project AND s.crop_id = :crop'
+                ' WHERE bs.item_key = s.item_key AND bs.box_id = CAST(:box_id AS text)) AS box_key, '
+                's.bbox, ph.content_sha256, ph.imohash '
+                'FROM item_state s JOIN photos ph ON ph.photo_key = s.photo_key '
+                'WHERE s.project_id = :project AND s.crop_id = :crop'
             ),
             {'project': project_id, 'crop': crop_id, 'box_id': box_id},
         )
     ).one_or_none()
     if row is None:
         return None
-    return Subject(int(row.item_key), None if row.box_key is None else int(row.box_key))
+    return Subject(
+        int(row.item_key),
+        None if row.box_key is None else int(row.box_key),
+        cache_key(row.content_sha256, row.imohash),
+        crop_revision(row.bbox),
+    )
 
 
 async def stored_vector(session: AsyncSession, table: str, subject_key: int) -> str | None:

@@ -33,7 +33,7 @@ async def _similar(**kwargs: Any) -> dict[str, Any]:
 
 def _calls(monkeypatch: pytest.MonkeyPatch, *, box: bool = False) -> search_fakes.SearchCalls:
     calls = search_fakes.install(monkeypatch)
-    calls.subject = Subject(ITEM_KEY, BOX_KEY if box else None)
+    calls.subject = Subject(ITEM_KEY, BOX_KEY if box else None, 'abcdefabcdef', 5)
     return calls
 
 
@@ -52,6 +52,17 @@ async def test_similar_uses_the_stored_vector_as_the_query(monkeypatch: pytest.M
     assert calls.vectors == ['[0.5,0.5,0.0,0.0]']
     assert [i['crop_id'] for i in result['items']] == ['crop-7']
     assert calls.asked_subject == [(uuid.UUID(CROP), None)]
+
+
+@pytest.mark.asyncio
+async def test_similar_serves_the_source_thumbnail_with_the_content_cache_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _calls(monkeypatch)
+    calls.stored[ITEM_KEY] = '[1.0]'
+    monkeypatch.setattr(semantic_search, 'project_api_base', lambda: '/p')
+    result = await _similar()
+    assert result['source_thumbnail_url'] == f'/p/crops/{CROP}/thumbnail?v=5&c=abcdefabcdef'
 
 
 @pytest.mark.asyncio

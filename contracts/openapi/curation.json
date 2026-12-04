@@ -68777,6 +68777,11 @@
             "title": "Page Size",
             "type": "integer"
           },
+          "source_thumbnail_url": {
+            "description": "The source crop's served thumbnail, with its `c` cache key.",
+            "title": "Source Thumbnail Url",
+            "type": "string"
+          },
           "space": {
             "description": "The space key searched (the target primary unless named).",
             "title": "Space",
@@ -68798,7 +68803,8 @@
           "page",
           "page_size",
           "space",
-          "unembedded_in_scope"
+          "unembedded_in_scope",
+          "source_thumbnail_url"
         ],
         "title": "SearchSimilarResponse",
         "type": "object"
