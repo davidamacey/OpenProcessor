@@ -64,7 +64,7 @@ PARTIAL_INDEXES = {
     'uq_jobs_one_active', 'uq_jobs_idempotency',
     'ix_jobs_live', 'ix_jobs_queued', 'ix_jobs_interrupted', 'ix_events_cursor_global',
     'ix_dataset_import_images_pending', 'ix_ingest_source_files_pending', 'uq_holdout_current',
-    'uq_promotions_live', 'uq_upgrade_step_done',
+    'uq_promotions_live', 'uq_upgrade_step_done', 'ix_ingest_source_files_failed',
 }  # fmt: skip
 
 PLAIN_INDEXES = {
