@@ -98,16 +98,24 @@ class ProjectsStore {
     }
   }
 
-  /** The list is one served page, so the default project may fall past it: read it by slug. */
-  async #ensureDefault(): Promise<void> {
-    const slug = this.defaultSlug;
-    if (!slug || this.list.some((p) => p.slug === slug)) return;
+  /** The list is one served page, so a project can fall past it: this reads it by slug and lists
+   *  it (`adopt`), so a lookup in `list` finds it afterwards. `null` when the server does not
+   *  serve that slug. A refresh drops it again if it is still past the page; ask again then. */
+  async ensure(slug: string): Promise<ProjectSummary | null> {
+    const listed = this.list.find((p) => p.slug === slug);
+    if (listed) return listed;
     try {
       const { resources: _resources, error: _error, ...summary } = await getProject(slug);
-      this.list = [...this.list, summary];
+      this.adopt(summary);
+      return summary;
     } catch {
-      // the default is then simply not offered; `defaultProject` falls back to the first listed
+      return null;
     }
+  }
+
+  /** The default project may fall past the first page: read it by slug. */
+  async #ensureDefault(): Promise<void> {
+    if (this.defaultSlug) await this.ensure(this.defaultSlug);
   }
 
   /** Boot entry point, called once from the root layout's `load()`.

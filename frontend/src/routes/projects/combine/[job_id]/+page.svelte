@@ -48,6 +48,9 @@
 
   const served = $derived(job.job);
   const target = $derived(served?.target ?? null);
+  $effect(() => {
+    if (target) void projectsStore.ensure(target);
+  });
   const targetProject = $derived(
     target ? (projectsStore.list.find((p) => p.slug === target) ?? null) : null,
   );

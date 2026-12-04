@@ -94,7 +94,9 @@ describe('/ and the legacy bare paths', () => {
         call(rootLoad, { url: new URL(`http://x/?${query}`) }),
       );
       expect(r).toEqual({ location: '/p/default/dashboard', status: 307 });
-      expect(fetchMock).not.toHaveBeenCalled();
+      // an unlisted library is read by its slug (it may sit past the served page); nothing is posted
+      const urls = fetchMock.mock.calls.map(([u]) => String(u));
+      expect(urls.every((u) => /\/projects\/nowhere$/.test(u))).toBe(true);
     },
   );
 

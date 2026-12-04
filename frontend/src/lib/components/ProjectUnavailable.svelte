@@ -32,7 +32,12 @@
   // fresh, and re-run the route load as soon as the server calls it selectable.
   $effect(() => {
     if (!building) return;
-    const id = setInterval(() => void projectsStore.refresh(), POLL_MS);
+    const slug = resolution.kind === 'unavailable' ? resolution.project.slug : '';
+    // The project may sit past the served first page: read it by slug after each refresh.
+    const id = setInterval(
+      () => void projectsStore.refresh().then(() => projectsStore.ensure(slug)),
+      POLL_MS,
+    );
     return () => clearInterval(id);
   });
   $effect(() => {

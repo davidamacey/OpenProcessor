@@ -12,6 +12,6 @@ import { projectsStore } from '$stores/projects.svelte';
 export async function handleProjectEvent(event: ProjectEvent): Promise<void> {
   await projectsStore.refresh();
   if (event.type !== 'project.paused' && event.type !== 'project.resumed') return;
-  const target = projectsStore.list.find((p) => p.slug === event.target);
+  const target = event.target ? await projectsStore.ensure(event.target) : null;
   if (target) await projectPauseStore.load(target);
 }

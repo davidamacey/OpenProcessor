@@ -17,6 +17,9 @@ import type { PageLoad } from './$types';
 export const load: PageLoad = async ({ parent, url }) => {
   const { projectsError } = await parent();
   if (projectsError) return;
+  // The list is one served page: the library the state names may sit past it.
+  const back = signInReturnOf(url);
+  if (back) await projectsStore.ensure(back.slug);
   const signedIn = await calendarSignInTarget(url, projectsStore.list);
   if (signedIn) redirect(307, signedIn);
   const target = projectsStore.defaultProject;

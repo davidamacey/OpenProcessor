@@ -63,6 +63,25 @@ describe('ProjectUnavailable', () => {
     expect(invalidateAll).toHaveBeenCalled();
   });
 
+  it('reads a building project past the served first page by its slug', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = String(url).endsWith('/projects/wip')
+          ? { ...READY, resources: {} }
+          : testProjectsResponse([]);
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+    render(BUILDING.status, false);
+    await vi.advanceTimersByTimeAsync(3500);
+    flushSync();
+    expect(invalidateAll).toHaveBeenCalled();
+  });
+
   it('does not poll for a project that is not building', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
