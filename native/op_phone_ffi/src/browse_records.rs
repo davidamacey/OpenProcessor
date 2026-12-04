@@ -93,6 +93,8 @@ pub struct Photo {
     pub updated: String,
     /// How the file carries HDR; `None` until the server has read the file.
     pub hdr_kind: Option<PhotoHdr>,
+    /// Names the bytes of the photo's files; a new value means they were replaced.
+    pub content_etag: Option<String>,
 }
 
 impl From<PhotoRow> for Photo {
@@ -113,6 +115,7 @@ impl From<PhotoRow> for Photo {
             alt: row.alt,
             updated: row.updated,
             hdr_kind: row.hdr_kind.map(Into::into),
+            content_etag: row.content_etag,
         }
     }
 }

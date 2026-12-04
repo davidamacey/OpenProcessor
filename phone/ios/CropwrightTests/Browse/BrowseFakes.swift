@@ -8,7 +8,7 @@ func samplePhoto(_ imageId: String, taken: String? = "2026-03-10T09:00:00", favo
   Photo(
     imageId: imageId, aspect: 1.5, thumbhash: nil, takenLocal: taken, takenUtc: nil, favourite: favourite,
     inTimeline: true, media: .photo, durationS: nil, stackId: nil, stackPick: nil, badges: [],
-    alt: "Photo " + imageId, updated: "2026-03-10T09:00:00Z", hdrKind: nil)
+    alt: "Photo " + imageId, updated: "2026-03-10T09:00:00Z", hdrKind: nil, contentEtag: nil)
 }
 
 /// A library in memory that reads like the core's store: months newest first with the undated last, photos

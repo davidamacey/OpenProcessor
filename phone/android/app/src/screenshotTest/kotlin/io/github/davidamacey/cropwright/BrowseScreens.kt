@@ -58,6 +58,7 @@ private fun photo(
     alt = "Photo $n",
     updated = "2026-11-02T10:00:00Z",
     hdrKind = hdr,
+    contentEtag = null,
 )
 
 private fun section(
