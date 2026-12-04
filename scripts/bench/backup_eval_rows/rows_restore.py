@@ -196,7 +196,9 @@ def start_training(ctx: Ctx) -> str:
 
 
 def training_status(ctx: Ctx, job_id: str) -> str:
-    return str(ctx.api.get(cx.path(wire.JOB, job_id=job_id))['status'])
+    """The run's status from the workspace project's own job route (``GET /curation/projects/<slug>/jobs/<id>``):
+    the deployment route ``GET /curation/jobs/<id>`` answers 404 ``job_not_found`` for a project's job."""
+    return str(ctx.wapi.get(cx.path(wire.JOB, job_id=job_id))['status'])
 
 
 def wait_training_running(ctx: Ctx, job_id: str) -> None:

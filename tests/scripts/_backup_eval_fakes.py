@@ -211,20 +211,19 @@ class World:
         api = FakeApi()
         api.on('GET', wire.BACKUP, lambda _p: self.overview())
         api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
-        api.on(
-            'GET',
-            JOB,
-            lambda _p, job_id: {
-                'status': self.job_status(job_id),
-                'progress': {'stage': self.job_stage(job_id)},
-            },
-        )
+        api.on('GET', JOB, lambda _p, job_id: self.global_job(job_id))
         api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [self.run_row(target_id)]})
         api.on('POST', wire.TARGET_RUN, self.run_target)
         return api
 
     def overview(self) -> dict[str, Any]:
         return {'targets': [{'target_id': 't-local', 'name': 'local', 'state': 'ok'}]}
+
+    def global_job(self, job_id: str) -> dict[str, Any]:
+        return {
+            'status': self.job_status(job_id),
+            'progress': {'stage': self.job_stage(job_id)},
+        }
 
     def job_status(self, job_id: str) -> str:
         return 'completed'
@@ -328,6 +327,15 @@ class Rollback(World):
     def overview(self) -> dict[str, Any]:
         return {**super().overview(), 'kept_database': {'name': 'x'} if self.kept else None}
 
+    def global_job(self, job_id: str) -> dict[str, Any]:
+        if (
+            job_id == 'train1'
+        ):  # the deployment route answers 404 for a project's job (GET /curation/jobs/{id})
+            request = httpx.Request('GET', f'http://front/curation/jobs/{job_id}')
+            response = httpx.Response(404, json={'error': 'job_not_found'}, request=request)
+            raise httpx.HTTPStatusError('job_not_found', request=request, response=response)
+        return super().global_job(job_id)
+
     def job_status(self, job_id: str) -> str:
         if job_id != 'train1':
             return 'completed'
@@ -394,6 +402,9 @@ class Rollback(World):
                 'next_cursor': None,
             },
         )
+        api.on(
+            'GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)}
+        )  # the project's job route
         api.on('POST', wire.TRASH, self.trash)
         api.on('POST', wire.ALBUMS, lambda _b: {})
         api.on('POST', wire.TRAIN_START, self.train_start)
