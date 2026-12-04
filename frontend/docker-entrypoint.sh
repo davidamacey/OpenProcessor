@@ -153,6 +153,11 @@ mkdir -p "$EDGE_DIR"
 rm -f "$EDGE_DIR"/listen.conf "$EDGE_DIR"/real-ip.conf "$EDGE_DIR"/hsts.conf "$EDGE_DIR"/csp.conf
 
 # A certificate and its key are both mounted, or neither: half a pair is a mistake, not a plain install.
+# A folder this user cannot read hides a pair that may be there: refuse, never fall back to plain http.
+if [ -d "$TLS_SRC" ] && { [ ! -r "$TLS_SRC" ] || [ ! -x "$TLS_SRC" ]; }; then
+  echo "[entrypoint] $TLS_SRC is not readable by uid $(id -u): make secrets/tls mode 755 on the host and its files 644" >&2
+  exit 1
+fi
 TLS_ON=0
 if [ -s "$TLS_SRC/fullchain.pem" ] && [ -s "$TLS_SRC/privkey.pem" ]; then
   TLS_ON=1

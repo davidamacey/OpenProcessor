@@ -53,6 +53,13 @@ describe('the listener', () => {
     expect(conf).not.toMatch(/\b(RC4|3DES|CBC|MD5|NULL|aNULL|eNULL)\b/);
   });
 
+  it('refuses to start when it cannot read the certificate folder, instead of serving plain http', () => {
+    const r = render({}, { ...TLS, tlsMode: 0o000 });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('is not readable by uid');
+    expect(r.edge.listen).toBeNull();
+  });
+
   it('turns a plain request to the TLS port into a redirect to the same host and port', () => {
     expect(tlsConf).toContain('error_page 497 =301 https://$http_host$request_uri;');
     // nginx listens on 8080 in the container: $server_port would name a port the browser cannot reach

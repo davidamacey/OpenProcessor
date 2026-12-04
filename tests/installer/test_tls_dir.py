@@ -10,6 +10,7 @@ stopped. Docker documents that a bind mount of a missing host path creates it as
 from __future__ import annotations
 
 import os
+import stat
 from typing import TYPE_CHECKING
 
 from installer_harness import PROJECT
@@ -57,6 +58,10 @@ def test_a_fresh_install_makes_every_bind_source_as_the_user(shimmed: Shimmed) -
         folder = shimmed.root / 'inst' / 'secrets' / name
         assert folder.is_dir(), name
         assert folder.stat().st_uid == os.getuid(), name
+    # The containers read secrets/tls as their own users (nginx is uid 101): at 700 nginx saw no
+    # certificate and served plain http while the API expected https, so sign-in failed.
+    assert stat.S_IMODE((shimmed.root / 'inst' / 'secrets' / 'tls').stat().st_mode) == 0o755
+    assert stat.S_IMODE((shimmed.root / 'inst' / 'secrets').stat().st_mode) == 0o700
 
 
 def test_an_unwritable_empty_tls_folder_is_replaced(
@@ -73,6 +78,7 @@ def test_an_unwritable_empty_tls_folder_is_replaced(
     done = _lan_upgrade(shimmed)
     assert done.returncode == 0, (done.stderr + done.stdout)[-2000:]
     assert os.access(tls, os.W_OK)
+    assert stat.S_IMODE(tls.stat().st_mode) == 0o755
     assert (tls / 'fullchain.pem').is_file()
 
 
