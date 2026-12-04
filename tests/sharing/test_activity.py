@@ -386,8 +386,7 @@ def test_a_comment_is_201_and_a_like_is_201_then_200_when_it_was_already_there(
     'body',
     [
         {},
-        {'body': ''},
-        {'body': 'a' * (MAX_COMMENT + 1)},
+        {'body': 'a' * (4 * MAX_COMMENT + 1)},
         {'body': 'x', 'extra': 1},
         {'image_id': 1},
     ],
@@ -397,6 +396,18 @@ def test_a_body_that_is_neither_a_comment_nor_a_like_is_refused_before_the_servi
 ) -> None:
     assert client.post(f'{BASE}/activity', json=body).status_code == 422
     assert client.state.calls == []  # type: ignore[attr-defined]
+
+
+def test_the_length_of_a_comment_is_the_services_to_judge_not_the_wire_models(
+    client: TestClient,
+) -> None:
+    decomposed = 'e\u0301' * 1_000 + 'a'  # 2,001 code points, 1,001 after NFC
+    assert client.post(f'{BASE}/activity', json={'body': decomposed}).status_code == 201
+    assert client.post(f'{BASE}/activity', json={'body': ''}).status_code == 201
+    assert [c[0] for c in client.state.calls] == ['comment', 'comment']  # type: ignore[attr-defined]
+    assert (
+        activity.clean_comment(decomposed) == 'e\u0301'.replace('e\u0301', '\u00e9') * 1_000 + 'a'
+    )
 
 
 def test_delete_is_204_and_the_list_passes_the_cursor_and_refuses_a_foreign_one(

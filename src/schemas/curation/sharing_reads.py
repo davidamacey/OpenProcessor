@@ -30,6 +30,7 @@ from src.schemas.curation.sharing import (
     ADDED_AT,
     LINK_ID,
     MAX_COMMENT,
+    MAX_COMMENT_INPUT,
     MAX_COPY_PHOTOS,
     MAX_GRANTS,
     MAX_TITLE,
@@ -368,7 +369,10 @@ class CommentCreate(LibraryWire):
 
     model_config = example(body='What a day!', image_id=IMAGE_ID)
 
-    body: str = Field(min_length=1, max_length=MAX_COMMENT)
+    body: str = Field(
+        max_length=MAX_COMMENT_INPUT,
+        description=f'The comment; the service refuses what is not 1 to {MAX_COMMENT} characters after NFC.',
+    )
     image_id: str | None = Field(default=None, description='Null comments on the album.')
 
 

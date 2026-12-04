@@ -243,7 +243,6 @@ def test_opening_a_link_sends_a_key_or_a_slug_never_both() -> None:
 @pytest.mark.parametrize(
     ('model', 'field', 'limit'),
     [
-        (wire.CommentCreate, 'body', 2_000),
         (wire.GuestName, 'name', 40),
         (wire.GroupEdit, 'name', 80),
         (wire.GroupCreate, 'name', 80),
@@ -256,6 +255,15 @@ def test_a_text_input_is_bounded(model: type[BaseModel], field: str, limit: int)
     for bad in ('', 'x' * (limit + 1)):
         with pytest.raises(ValidationError):
             model.model_validate({**base, field: bad})
+
+
+def test_a_comment_body_is_bounded_only_against_abuse_the_service_owns_the_length() -> None:
+    base = _example(wire.CommentCreate)
+    for fine in ('', 'x', 'x' * 2_001, 'x' * sharing.MAX_COMMENT_INPUT):
+        wire.CommentCreate.model_validate({**base, 'body': fine})
+    with pytest.raises(ValidationError):
+        wire.CommentCreate.model_validate({**base, 'body': 'x' * (sharing.MAX_COMMENT_INPUT + 1)})
+    assert sharing.MAX_COMMENT_INPUT == 4 * sharing.MAX_COMMENT
 
 
 @pytest.mark.parametrize(

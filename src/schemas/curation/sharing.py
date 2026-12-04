@@ -59,6 +59,9 @@ MAX_GRANTS = 500
 MAX_GROUP_MEMBERS = 200
 MAX_LINK_PHOTOS = 2_000
 MAX_COMMENT = 2_000
+MAX_COMMENT_INPUT = 4 * MAX_COMMENT
+"""Raw code points the wire accepts for a comment, against abuse only: the 1 to ``MAX_COMMENT`` rule is the service's
+(``clean_comment``), counted after NFC, so a decomposed text that normalises within it is not refused here."""
 MAX_GUEST_NAME = 40
 MAX_GROUP_NAME = 80
 MAX_TITLE = 200
