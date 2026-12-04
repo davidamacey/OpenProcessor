@@ -452,14 +452,16 @@ def frame_to_aspect(
 
     ``drop_cuts`` (a printed page, which shows a photo large and still) first tries a crop that leaves out
     the background faces, animals and unfaced people the photo's own frame cuts (``background_cuts``): the plain crop at
-    each of ``DROP_SCALES``, largest first, with the main subjects held and no cut box shown. When none
+    each of ``DROP_SCALES``, largest first, with the main subjects held and no cut box shown (a cut face is
+    cleared with its hair and ears, as ``grow_face`` grows it). When none
     does, the plain crop stands. ``crop_limit`` (a collage's ``MAX_CROP``) is the most of the photo a crop
     may leave out: a drop crop that takes more is not used."""
     if drop_cuts and (cuts := background_cuts(subject)):
         kept = _without(subject, cuts)
+        clear = [grow_face(c) if c in subject.faces else c for c in cuts]
         for scale in DROP_SCALES:
-            crop = _frame(kept, aspect, keep, scale, cuts[:MAX_DROPPED])
-            if crop is None or any(shown_share(c, crop) > SHOWN_SHARE for c in cuts):
+            crop = _frame(kept, aspect, keep, scale, clear[:MAX_DROPPED])
+            if crop is None or any(shown_share(c, crop) > SHOWN_SHARE for c in clear):
                 continue
             if crop_limit is not None and 1.0 - _area(crop) > crop_limit + _EPS:
                 continue

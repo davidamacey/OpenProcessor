@@ -591,3 +591,15 @@ def test_a_cut_person_is_left_in_when_dropping_it_would_zoom_past_the_floor() ->
     wide_person = (0.7, 0.2, 1.0, 0.9)  # its head reaches in too far for any crop above the floor
     subject = PhotoSubject(6000, 4000, faces=(main,), persons=(wide_person,))
     assert framing.frame_to_aspect(subject, 1.5, drop_cuts=True) == (0.0, 0.0, 1.0, 1.0)
+
+
+def test_a_dropped_face_leaves_none_of_its_hair_or_ears_in_the_crop() -> None:
+    """The crop clears the grown face, not its tight box: an ear outside the box would show as a sliver at the
+    crop's edge (w20 calendar: an ear trimmed at the edge)."""
+    main = (0.4, 0.3, 0.55, 0.6)
+    edge = (0.91, 0.5, 1.0, 0.65)
+    subject = PhotoSubject(6000, 4000, faces=(main, edge))
+    crop = framing.frame_to_aspect(subject, 1.5, drop_cuts=True)
+    assert crop is not None
+    assert not _shows(crop, edge)
+    assert framing.shown_share(grow_face(edge), crop) <= framing.SHOWN_SHARE
