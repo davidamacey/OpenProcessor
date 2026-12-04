@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * One document in the list: its cover, title and a line of facts (the served kind label, the
+   * One document in the list: its cover, title and a line of facts (the served kind label, profile and page size, the
    * page and photo counts and when it was made, so documents with one title tell apart), as a link to its editor. A document still being laid out, one whose layout
    * failed and the state of its newest export are marked on the cover.
    */
@@ -31,10 +31,10 @@
   <CollectionCard
     href={libraryHref(`/library/prints/${encodeURIComponent(print.print_id)}`)}
     title={print.title}
-    detail="{kindLabel}, {plural(print.page_count, 'page')}, {plural(
-      print.photo_count,
-      'photo',
-    )}, made {formatInstant(print.created_at)}"
+    detail="{kindLabel}, {print.profile_title}, {print.page_size_title}, {plural(
+      print.page_count,
+      'page',
+    )}, {plural(print.photo_count, 'photo')}, made {formatInstant(print.created_at)}"
     coverUrl={print.cover_url}
     icon={kindIcon(print.kind)}
     testid="print-link"

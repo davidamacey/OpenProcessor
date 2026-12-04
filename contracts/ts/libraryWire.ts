@@ -3264,6 +3264,8 @@ export interface PrintCard {
   state: string;
   page_count: number;
   photo_count: number;
+  profile_title: string;
+  page_size_title: string;
   cover_url: string | null;
   output_status: string | null;
   created_at: string;

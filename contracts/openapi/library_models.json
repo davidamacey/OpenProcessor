@@ -29460,8 +29460,10 @@
             "kind": "book",
             "output_status": "done",
             "page_count": 24,
+            "page_size_title": "210 x 210 mm",
             "photo_count": 60,
             "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+            "profile_title": "Prodigi photo book",
             "state": "draft",
             "title": "Summer in Lisbon",
             "updated_at": "2026-12-04T10:15:00Z"
@@ -29518,6 +29520,11 @@
             "title": "Page Count",
             "type": "integer"
           },
+          "page_size_title": {
+            "description": "The document's page size, by its served name.",
+            "title": "Page Size Title",
+            "type": "string"
+          },
           "photo_count": {
             "description": "The photos the pages hold.",
             "minimum": 0,
@@ -29526,6 +29533,11 @@
           },
           "print_id": {
             "title": "Print Id",
+            "type": "string"
+          },
+          "profile_title": {
+            "description": "The document's print profile, by its served name.",
+            "title": "Profile Title",
             "type": "string"
           },
           "state": {
@@ -29553,6 +29565,8 @@
           "state",
           "page_count",
           "photo_count",
+          "profile_title",
+          "page_size_title",
           "cover_url",
           "output_status",
           "created_at",
@@ -31647,8 +31661,10 @@
                 "kind": "book",
                 "output_status": "done",
                 "page_count": 24,
+                "page_size_title": "210 x 210 mm",
                 "photo_count": 60,
                 "print_id": "01934f2e-7b1c-7a3d-8e52-4c0d9a6b1f10",
+                "profile_title": "Prodigi photo book",
                 "state": "draft",
                 "title": "Summer in Lisbon",
                 "updated_at": "2026-12-04T10:15:00Z"

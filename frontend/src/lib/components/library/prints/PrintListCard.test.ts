@@ -10,6 +10,8 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
   state: 'draft',
   page_count: 24,
   photo_count: 60,
+  profile_title: 'Prodigi photo book',
+  page_size_title: '210 x 210 mm',
   cover_url: null,
   output_status: null,
   created_at: '2026-12-01T10:00:00Z',
@@ -21,10 +23,12 @@ const marks = (): string =>
   document.querySelector('[data-testid="print-card-marks"]')?.textContent ?? '';
 
 describe('PrintListCard', () => {
-  it('tells documents apart by kind, pages, photos and the day made', () => {
+  it('tells documents apart by kind, profile, page size, pages, photos and the day made', () => {
     const el = mountUi(PrintListCard, { print: card(), kindLabel: 'Photo book' });
     const line = el.querySelector('p.text-meta')!.textContent!;
-    expect(line).toContain('Photo book, 24 pages, 60 photos, made ');
+    expect(line).toContain(
+      'Photo book, Prodigi photo book, 210 x 210 mm, 24 pages, 60 photos, made ',
+    );
     expect(line).toContain('2026');
   });
 

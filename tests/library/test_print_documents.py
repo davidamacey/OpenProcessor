@@ -28,10 +28,26 @@ from src.domain.print_words import RESOLUTION_WORDS, profile_summary
 from src.schemas.curation.library_prints import PrintCreate, PrintKind
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.memories.eligibility import Eligibility
-from src.services.library.prints import documents, layout_job, picks
+from src.services.library.prints import documents, layout_job, picks, served
 from src.services.library.prints.calendar_marks import CalendarMarks, DayMark
 from src.services.library.prints.captions import PhotoWords, PrintWords
 from src.services.library.prints.picks import PrintPick
+
+
+# --- the list card -------------------------------------------------------------------------------------
+
+
+def test_a_list_card_names_its_profile_and_page_size_from_the_catalogue() -> None:
+    catalogue = load_catalogue()
+    profile = catalogue.profiles[0]
+    size = catalogue.page_size(profile.page_size_ids[0])
+    row = repo_module.CardRow(
+        1, 'p1', 'book', 'Summer', 'draft', 24, None, None,
+        dt.datetime(2026, 12, 4, tzinfo=dt.UTC), dt.datetime(2026, 12, 4, tzinfo=dt.UTC), 60, None,
+        profile.profile_id, size.page_size_id,
+    )  # fmt: skip
+    card = served.served_card(row, None, '/api')
+    assert (card.profile_title, card.page_size_title) == (profile.title, size.title)
 
 
 # --- the profiles and templates -----------------------------------------------------------------------
@@ -1007,6 +1023,8 @@ def _card(key: int, cover: int | None) -> Any:
         output_status=None,
         output_file_deleted_at=None,
         n_photos=5,
+        profile_id='office',
+        page_size_id='a4_portrait',
         created_at=TAKEN,
         updated_at=TAKEN,
     )
