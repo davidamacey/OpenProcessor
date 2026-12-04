@@ -1925,8 +1925,8 @@ a coordinate. `taken_local` has no zone; `taken_utc` is set only when the UTC of
 `409 revision_conflict` on a stale `expected_revision`. A policy that keeps less than the old one (or
 the same again) starts `source_backfill` with `{"steps": ["location_purge"]}`; if one is running the
 policy is saved and the answer is `409 job_busy` with the call that starts the purge later.
-`POST /source_backfill/runs` takes an optional body `{"steps": ["content" | "capture" | "location_purge"]}`;
-omitted, all three run in that order.
+`POST /source_backfill/runs` takes an optional body `{"steps": ["capture" | "location_purge" | "source_version"]}`;
+omitted, all three run in that order. `source_version` records each folder file's version so a later edit in place is recognised.
 
 ### Map
 

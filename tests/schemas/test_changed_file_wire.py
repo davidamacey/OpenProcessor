@@ -88,3 +88,12 @@ def test_phone_photo_row_carries_content_etag() -> None:
     fields = PhotoRow.model_fields
     assert 'content_etag' in fields
     assert fields['content_etag'].is_required() is False
+
+
+def test_source_backfill_accepts_the_source_version_step() -> None:
+    from src.schemas.curation.source_backfill import SourceBackfillRequest
+
+    body = SourceBackfillRequest(steps=['source_version'])
+    assert body.steps == ['source_version']
+    with pytest.raises(ValueError, match='steps'):
+        SourceBackfillRequest(steps=['nonsense'])

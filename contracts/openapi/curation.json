@@ -73309,7 +73309,8 @@
                 "items": {
                   "enum": [
                     "capture",
-                    "location_purge"
+                    "location_purge",
+                    "source_version"
                   ],
                   "type": "string"
                 },
@@ -73320,7 +73321,7 @@
                 "type": "null"
               }
             ],
-            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy. Omitted: both, in that order.",
+            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy; `source_version`: record each folder file's version so a later edit is recognised. Omitted: all three, in that order.",
             "title": "Steps"
           }
         },
