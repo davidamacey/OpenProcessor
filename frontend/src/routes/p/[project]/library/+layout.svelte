@@ -55,10 +55,11 @@
     <!-- Every screen starts at the pane's left edge: a narrow page (a form, a list) and a wide one
          (a photo grid) share one left edge, where centring each in a wide pane made it jump.
          The pane scrolls, so a keyboard reaches it (axe scrollable-region-focusable): it takes focus
-         and has a name, which also lets arrow keys scroll a screen with nothing else to focus. -->
+         and has a name, which also lets arrow keys scroll a screen with nothing else to focus. It is
+         positioned so a screen's hidden (`sr-only`, absolute) labels clip inside it instead of widening the page. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
-      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [&_[data-page-width]]:mx-0"
+      class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto [&_[data-page-width]]:mx-0"
       role="region"
       aria-label="Library screen"
       tabindex="0"
