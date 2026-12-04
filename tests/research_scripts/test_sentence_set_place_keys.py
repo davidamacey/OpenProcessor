@@ -35,11 +35,7 @@ def test_a_place_is_the_key_the_product_serves_for_its_name(place):
     known = _geonames()
     level = parse_place_key(place['key']).level
     assert place['kind'] == level
-    if place['name'] in known['not_served']:
-        # The product has no alias for "Provence" (a gap sent to the product owner), so no served key exists to
-        # compare; the key is GeoNames' admin1 code of Provence-Alpes-Cote d'Azur.
-        assert place['key'] == known['not_served'][place['name']]
-    elif level == 'locality':
+    if level == 'locality':
         assert place['key'] == locality_key(known['towns'][place['name']])
     else:
         assert place['key'] == known['regions'][place['name']]
@@ -48,7 +44,7 @@ def test_a_place_is_the_key_the_product_serves_for_its_name(place):
 def test_every_place_of_the_vocabulary_is_checked_once():
     known = _geonames()
     names = [p['name'] for p in _places()]
-    expected = [*known['towns'], *known['regions'], *known['not_served']]
+    expected = [*known['towns'], *known['regions']]
     assert sorted(names) == sorted(expected)
 
 

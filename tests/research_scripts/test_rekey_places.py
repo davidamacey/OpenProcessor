@@ -145,6 +145,14 @@ def test_a_region_takes_the_key_the_product_serves_for_its_name_in_the_same_coun
     }
 
 
+def test_a_region_read_first_as_its_same_named_town_resolves_through_the_alternative():
+    # town-first ranking (lane c10-town): "Bern" is the town, the canton is its alternative
+    stack = FakeStack({}, {'Bern': [chip('place:locality:2661552', 'place:admin1:CH.BE')]})
+    places = [{'key': 'admin1:CH.BE', 'kind': 'admin1', 'name': 'Bern'}]
+    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    assert (keys, problems) == ({'admin1:CH.BE': 'admin1:CH.BE'}, [])
+
+
 def test_a_region_the_product_does_not_read_or_reads_in_another_country_does_not_resolve():
     stack = FakeStack({}, {'Tyrol': [chip('place:admin1:IT.17')]})
     places = [
