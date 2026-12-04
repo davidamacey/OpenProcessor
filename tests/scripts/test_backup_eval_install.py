@@ -77,6 +77,19 @@ def test_a_fresh_install_adds_the_s3_place_by_the_worker_before_it_restores_from
     assert _index(commands, 'backup init') < add < _index(commands, 'backup restore')
 
 
+def test_the_walk_command_gets_its_own_target_and_stamp_for_every_target(tmp_path: Path) -> None:
+    world = TwoPlaces()
+    ctx = world.ctx(tmp_path, walk_cmd='walk.sh --project acc-{n} --workdir /w/{n}/{target}')
+    ctx.targets['s3'] = S3
+    ctx.selected = ['local', 's3']
+    rows_restore.row_roundtrip(ctx)
+    stamp = ctx.run_stamp
+    assert [c for c in world.calls if c[0] == 'walk.sh'] == [
+        ['walk.sh', '--project', f'acc-{stamp}-0', '--workdir', f'/w/{stamp}-0/local'],
+        ['walk.sh', '--project', f'acc-{stamp}-1', '--workdir', f'/w/{stamp}-1/s3'],
+    ]
+
+
 def test_the_local_place_is_not_added_again_it_is_the_one_init_makes(tmp_path: Path) -> None:
     world = World()
     rows_restore.row_roundtrip(world.ctx(tmp_path, walk_cmd='walk.sh --go'))

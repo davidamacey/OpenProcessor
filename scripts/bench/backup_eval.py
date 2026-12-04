@@ -4,6 +4,10 @@
     .venv/bin/python scripts/bench/backup_eval.py --compose-project op-ch11-gate --work <dir> \\
         --op-project <slug> --row roundtrip --target local --target s3 --walk-cmd '<label-and-train walk>' ...
 
+``--walk-cmd`` runs once per target: ``{target}`` in it is the target's name and ``{n}`` a stamp unique to this run
+and target, for the walk's project slug and work folder (a deleted project's slug is retired, a work folder is not
+reused).
+
 One command per row of ``chapters/11_backup.md`` section 5. Every bar is in ``bars.ROW_BARS``, written before
 anything is scored (``--bars`` prints them). The stack runs under ``--compose-project`` only: the live project name
 ``openprocessor`` is refused, and so is a running project this kit did not start unless ``--claim`` says the gate
@@ -103,7 +107,11 @@ def build_parser() -> argparse.ArgumentParser:
         '--claim', action='store_true', help='the gate runbook started the project for this run'
     )
     parser.add_argument(
-        '--walk-cmd', default='', help='the label-and-train walk command (roundtrip row)'
+        '--walk-cmd',
+        default='',
+        help='the label-and-train walk command (roundtrip row), run once per target; {target} is the '
+        "target's name and {n} a stamp unique to the run and the target (use it in the project slug and "
+        'work folder: a deleted project slug is retired and a work folder is not reused)',
     )
     parser.add_argument(
         '--workspace-project',
