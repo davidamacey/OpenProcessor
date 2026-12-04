@@ -100,7 +100,11 @@ def test_the_state_volume_mounters_are_exactly_the_python_services() -> None:
     engines = {name for name in mounting if name.startswith('video-engine-')}
     assert engines == {'video-engine-0', 'video-engine-1'}
     assert all(mounts(_services()[name])['/var/lib/openprocessor']['read_only'] for name in engines)
-    assert mounting - engines == set(PYTHON_SERVICES)
+    # The export worker runs Python but never touches the store; it reads a promoted run's best.onnx at
+    # the trainer's recorded checkpoint path, so it mounts the state volume read-only.
+    assert 'model-export-worker' in mounting
+    assert mounts(_services()['model-export-worker'])['/var/lib/openprocessor']['read_only']
+    assert mounting - engines - {'model-export-worker'} == set(PYTHON_SERVICES)
 
 
 @pytest.mark.parametrize('name', ['api', 'frame-engine'])
