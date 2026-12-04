@@ -1254,12 +1254,15 @@ def test_s4_the_photos_a_person_may_take_out_of_an_album_read_primary_keys_and_t
         _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_contributions')
 
 
-GUEST_PHOTOS = 20_000
+GUEST_PHOTOS = 2_000
+"""The most a link takes (``LINK_UPLOAD_FILES_MAX``, enforced by the counted update of S16): a link of more
+photos cannot exist, and beside the table's 20,000 other rows a bigger one made the planner walk ``photo_key``."""
+LIBRARY_PHOTOS = 30_000
 
 
 @pytest.fixture(scope='module')
 def upload_world(world):
-    """A link whose guests added 20,000 photos, among the contributions of a household's other albums."""
+    """A link whose guests added the 2,000 photos a link takes, among the contributions of a household's other albums."""
     conn, lib = world['conn'], world['lib']
     conn.execute('SET session_replication_role = replica')
     conn.execute(
@@ -1268,7 +1271,15 @@ def upload_world(world):
         (lib.share, lib.project, world['link'], GUEST_PHOTOS),
     )
     conn.execute('RESET session_replication_role')
-    analyse(conn, 'share_contributions')
+    photos = bulk_photos(conn, lib.project, LIBRARY_PHOTOS)
+    conn.execute(
+        'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
+        "SELECT photo_key, project_id, now() - mod(photo_key, 8000) * interval '1 hour', 1, now() "
+        'FROM photos WHERE photo_key = ANY(%s)',
+        (photos,),
+    )
+    world['photos'] = photos[:3]
+    analyse(conn, 'share_contributions', 'photo_state')
     return world
 
 
@@ -1299,7 +1310,11 @@ def test_the_counted_update_of_a_links_uploads_and_its_reads_use_the_primary_key
         share_uploads.album_of_link_stmt(lib.project, key),
     ):
         found = _scoped_plan(upload_world, statement, lib.project)
-        assert 'share_links_pkey' in found or 'pk_share_links' in found, found
+        # one row by its key: the primary key, or ``ix_share_links_recent`` whose (project_id, link_key)
+        # equals both bound values
+        assert any(
+            n in found for n in ('pk_share_links', 'share_links_pkey', 'ix_share_links_recent')
+        ), found
         _no_scan(found, 'share_links', 'album_shares')
 
 
@@ -1307,7 +1322,14 @@ def test_the_photos_that_pass_the_share_rule_are_read_by_the_primary_key_of_phot
     upload_world,
 ) -> None:
     lib: Library = upload_world['lib']
-    statement = share_uploads.passing_stmt(SHARE_RULE).bindparams(p=lib.project, keys=[1, 2, 3])
+    statement = share_uploads.passing_stmt(SHARE_RULE).bindparams(
+        p=lib.project, keys=upload_world['photos']
+    )
     found = _scoped_plan(upload_world, statement, lib.project)
-    assert 'photo_state_pkey' in found or 'pk_photo_state' in found, found
+    # a row by its key: the primary key, or ``ix_photo_state_added`` whose (project_id, photo_key) equals
+    # both bound values; never the timeline index, which would skip across the photos' dates
+    assert any(
+        n in found for n in ('pk_photo_state', 'photo_state_pkey', 'ix_photo_state_added')
+    ), found
+    assert 'ix_photo_state_taken' not in found, found
     _no_scan(found, 'photo_state')
