@@ -805,13 +805,12 @@ def test_the_config_serves_the_limits_the_kinds_and_every_refusal_sentence(
     assert body['upload_max_bytes'] == 1_000_000
     assert (body['check_max_items'], body['verify_max_items']) == (1000, 500)
     assert body['feed_kinds'] == [
-        'photo.v1',
         'photo.v2',
         'album.v1',
         'album_member.v1',
         'shared_album.v1',
         'shared_album_member.v1',
-    ]  # chapter 17 added photo.v2 and the shared-album kinds to FeedKind
+    ]  # chapter 17: photo.v2 replaced photo.v1; the shared-album kinds follow
     assert body['refusals'] == words.REFUSAL_WORDS
     assert body['cache_cap_default_bytes'] > 0
 

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from src.schemas.curation.phone import FeedKind, SyncAckRequest, SyncResetRequest
 
 KINDS: Final[dict[str, int]] = {
-    'photo.v1': MARK_PHOTO,
+    'photo.v2': MARK_PHOTO,
     'album.v1': MARK_ALBUM,
     'album_member.v1': MARK_ALBUM_MEMBER,
     'shared_album.v1': CHECKPOINT_SHARED_ALBUM,

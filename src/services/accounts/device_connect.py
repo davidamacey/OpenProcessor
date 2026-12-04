@@ -38,18 +38,18 @@ from sqlalchemy.exc import DBAPIError
 from src.db.repos import phone_connect as repo
 from src.db.session import actor_refusal, async_session_factory, deployment_tx, system_actor
 from src.domain import phone_words
-from src.services.accounts import api_keys, rate_limits
+from src.services.accounts import api_keys, audit, rate_limits
 from src.services.accounts.credentials import person_tx
 from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import AsyncIterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.core.exceptions import RequestRejectedError
-    from src.services.accounts import audit
 
 CODE_TTL: Final = dt.timedelta(minutes=5)
 CODE_BYTES: Final = 32
@@ -173,6 +173,19 @@ async def redeem_code(code: str, verifier: str, context: audit.AuditContext) -> 
         context=context,
     )
     spent = await _spend(code, verifier, context)
+    actor = dataclasses.replace(context, actor_user_key=spent.user_key)
+
+    async def connected(session: AsyncSession, key_id: uuid.UUID) -> None:
+        # the device's name and the key's public id only: never the code, the verifier or the secret
+        await audit.record_in(
+            session,
+            'device_connected',
+            'ok',
+            actor,
+            subject_user_key=spent.user_key,
+            detail={'device': spent.device_name, 'key_id': str(key_id)},
+        )
+
     try:
         return await api_keys.create_key(
             spent.user_key,
@@ -181,7 +194,8 @@ async def redeem_code(code: str, verifier: str, context: audit.AuditContext) -> 
             scopes=list(DEVICE_KEY_SCOPES),
             project_id=None,
             expires_at=None,
-            context=dataclasses.replace(context, actor_user_key=spent.user_key),
+            context=actor,
+            within=connected,
         )
     except api_keys.KeyRequestError:
         raise invalid_code() from None

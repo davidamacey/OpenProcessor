@@ -10,7 +10,7 @@ of ``src/routers/curation/_event_streams.py``).
 
 What a line carries is decided at read, under the rules in force when the page is read
 (:func:`decide_photo`, :func:`decide_album`, :func:`decide_member`): a mark of a photo the phone may not
-see (:func:`~src.services.phone.view.phone_view_keys`), or that is gone, is ``photo.delete.v1``; an album
+see (:func:`~src.services.phone.view.phone_view_keys`), or that is gone, is ``photo.delete.v2``; an album
 member whose photo the phone may not see, or whose album is hidden, named by a hide rule or gone, is
 ``album_member.delete.v1``; such an album is ``album.delete.v1``. So a rule written a moment ago already
 applies, before the marking job has run.
@@ -21,7 +21,9 @@ a horizon) never resets it, and a row of a transaction still running at the hori
 A stream starts with ``sync.reset.v1`` and nothing else when the request asks, when a checkpoint is ahead
 of this cluster's counter, below the library's floor, or of a kind no longer served; the device's
 checkpoints are dropped with that answer, so the app's next stream starts from the beginning and is not a
-reset again. The design is Immich's Sync v2 (https://immich.app/blog/sync-v2); the cursor is the events
+reset again. ``photo.v1`` is no longer served (a request that names it is 422): a checkpoint of mark kind 1
+is the same row for v1 and v2, so the server cannot tell a v1 device's from a v2 one's; an app that
+stored ``photo.v1`` rows asks for ``reset`` on its first ``photo.v2`` stream. The design is Immich's Sync v2 (https://immich.app/blog/sync-v2); the cursor is the events
 table's (``src/db/repos/events.py``). FastAPI streams the generator route as ``application/jsonl``
 (https://fastapi.tiangolo.com/tutorial/stream-json-lines/).
 """
@@ -51,10 +53,10 @@ from src.schemas.curation.phone import (
     CompleteData,
     CompleteLine,
     Media,
-    PhotoDeleteLine,
     PhotoGone,
-    PhotoLine,
     PhotoRow,
+    PhotoV2DeleteLine,
+    PhotoV2Line,
     ResetData,
     ResetLine,
 )
@@ -85,8 +87,8 @@ START: Final = (0, 0, 0)
 """The position before every mark: a kind the device has no checkpoint of starts here."""
 
 type Line = (
-    PhotoLine
-    | PhotoDeleteLine
+    PhotoV2Line
+    | PhotoV2DeleteLine
     | AlbumLine
     | AlbumDeleteLine
     | AlbumMemberLine
@@ -276,23 +278,23 @@ def decide_photo(
     kept: Collection[int],
     tiles: Mapping[int, PhotoTile],
     extras: Mapping[int, phone_sync.PhotoExtras],
-) -> PhotoLine | PhotoDeleteLine:
+) -> PhotoV2Line | PhotoV2DeleteLine:
     """A photo mark on the wire: its row when the phone may see it, else a delete line that carries
     only the wire id the mark kept."""
     ack = acks.format_ack(kind, mark.position)
     tile = tiles.get(mark.key1)
     extra = extras.get(mark.key1)
     if mark.deleted or mark.key1 not in kept or tile is None or extra is None:
-        return PhotoDeleteLine(
-            type='photo.delete.v1', data=PhotoGone(image_id=to_wire(mark.wire1)), ack=ack
+        return PhotoV2DeleteLine(
+            type='photo.delete.v2', data=PhotoGone(image_id=to_wire(mark.wire1)), ack=ack
         )
-    return PhotoLine(type='photo.v1', data=photo_row(tile, extra), ack=ack)
+    return PhotoV2Line(type='photo.v2', data=photo_row(tile, extra), ack=ack)
 
 
 def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
-    """A ``photo.v1`` row: the tile reader's fields (one meaning on the web and on the phone) and what
+    """A ``photo.v2`` row: the tile reader's fields (one meaning on the web and on the phone) and what
     the tile does not carry. A video's kind and length come from the tile (chapter 14); ``hdr_kind`` is
-    null, "not read yet" in chapter 17's contract, until a lane reads it from the file."""
+    null, "not read yet", until the capture reader has read the file."""
     return PhotoRow(
         image_id=tile.image_id,
         aspect=tile.aspect,
@@ -307,7 +309,7 @@ def photo_row(tile: PhotoTile, extra: phone_sync.PhotoExtras) -> PhotoRow:
         stack_pick=tile.pick,
         badges=tile.badges,
         alt=tile.alt,
-        hdr_kind=None,
+        hdr_kind=extra.hdr_kind,
         content_etag=extra.content_etag,
         updated=instant(extra.updated_at) or '',
     )

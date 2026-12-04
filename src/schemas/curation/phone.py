@@ -10,8 +10,8 @@ them come in later lanes.
 a line that carries no known ``type`` is refused, never guessed. The union is not a class, so
 ``contracts/json/phone_lines.json`` carries its schema.
 
-Chapter 17 adds ``photo.v2`` (the row gains ``hdr_kind``), the shared-album lines, and the hint models. The
-v2 line types sit beside the v1 ones: the feed still serves v1 until the lane that switches it deletes them.
+Chapter 17 changes the photo line to ``photo.v2`` (the row gains ``hdr_kind``; ``photo.v1`` is gone), and adds
+the shared-album lines and the hint models.
 The hint payloads and ``PhotoHint`` are in ``phone_hints``, the title drafts in ``phone_titles`` and the
 shared rows in ``phone_shared`` (this file would pass the size cap otherwise).
 
@@ -52,7 +52,6 @@ from src.schemas.curation.phone_shared import (
 
 
 FeedKind = Literal[
-    'photo.v1',
     'photo.v2',
     'album.v1',
     'album_member.v1',
@@ -92,8 +91,7 @@ DEVICE_ID = '6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
 SHA256_HEX = 'b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9'
 CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
 VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'
-PHOTO_ACK = 'photo.v1:7330213:1882:0'
-PHOTO_V2_ACK = 'photo.v2:7330213:1882:0'
+PHOTO_ACK = 'photo.v2:7330213:1882:0'
 
 
 # --- the feed ---------------------------------------------------------------------------
@@ -103,7 +101,7 @@ class SyncStreamRequest(LibraryWire):
     """``POST {L}/phone/sync/stream``: answers one ``SyncLine`` per line (``application/jsonl``)."""
 
     model_config = example(
-        device_id=DEVICE_ID, kinds=['photo.v1', 'album.v1', 'album_member.v1'], reset=False
+        device_id=DEVICE_ID, kinds=['photo.v2', 'album.v1', 'album_member.v1'], reset=False
     )
 
     device_id: DeviceId
@@ -234,7 +232,7 @@ class CompleteData(LibraryResponse):
 
     model_config = example(
         horizon='7330300',
-        acks=['photo.v1:7330300:0:0', 'album.v1:7330300:0:0', 'album_member.v1:7330300:0:0'],
+        acks=['photo.v2:7330300:0:0', 'album.v1:7330300:0:0', 'album_member.v1:7330300:0:0'],
     )
 
     horizon: str = Field(pattern=r'^[0-9]+$', description='A transaction id, as text.')
@@ -245,28 +243,10 @@ class CompleteData(LibraryResponse):
     )
 
 
-class PhotoLine(LibraryResponse):
-    model_config = example(type='photo.v1', data=sample(PhotoRow), ack=PHOTO_ACK)
-
-    type: Literal['photo.v1']
-    data: PhotoRow
-    ack: Ack
-
-
-class PhotoDeleteLine(LibraryResponse):
-    model_config = example(
-        type='photo.delete.v1', data=sample(PhotoGone), ack='photo.v1:7330215:1901:0'
-    )
-
-    type: Literal['photo.delete.v1']
-    data: PhotoGone
-    ack: Ack
-
-
 class PhotoV2Line(LibraryResponse):
-    """``photo.v2``: the row of ``photo.v1`` with ``hdr_kind``."""
+    """``photo.v2``: a photo of the phone's view, with its ``hdr_kind``."""
 
-    model_config = example(type='photo.v2', data=sample(PhotoRow), ack=PHOTO_V2_ACK)
+    model_config = example(type='photo.v2', data=sample(PhotoRow), ack=PHOTO_ACK)
 
     type: Literal['photo.v2']
     data: PhotoRow
@@ -397,7 +377,7 @@ class CompleteLine(LibraryResponse):
     kind's, as every line has one; ``data.acks`` has one for each kind."""
 
     model_config = example(
-        type='sync.complete.v1', data=sample(CompleteData), ack='photo.v1:7330300:0:0'
+        type='sync.complete.v1', data=sample(CompleteData), ack='photo.v2:7330300:0:0'
     )
 
     type: Literal['sync.complete.v1']
@@ -406,9 +386,7 @@ class CompleteLine(LibraryResponse):
 
 
 SyncLine = Annotated[
-    PhotoLine
-    | PhotoDeleteLine
-    | AlbumLine
+    AlbumLine
     | AlbumDeleteLine
     | AlbumMemberLine
     | AlbumMemberDeleteLine
@@ -430,7 +408,7 @@ class SyncAckRequest(LibraryWire):
     """``POST {L}/phone/sync/ack``: the last ack of each kind the app has stored; answers 204."""
 
     model_config = example(
-        device_id=DEVICE_ID, acks=['photo.v1:7330300:0:0', 'album.v1:7330300:0:0']
+        device_id=DEVICE_ID, acks=['photo.v2:7330300:0:0', 'album.v1:7330300:0:0']
     )
 
     device_id: DeviceId
@@ -440,7 +418,7 @@ class SyncAckRequest(LibraryWire):
 class SyncResetRequest(LibraryWire):
     """``DELETE {L}/phone/sync/ack``: the app drops its checkpoints of these kinds; answers 204."""
 
-    model_config = example(device_id=DEVICE_ID, kinds=['photo.v1'])
+    model_config = example(device_id=DEVICE_ID, kinds=['photo.v2'])
 
     device_id: DeviceId
     kinds: list[FeedKind] = Field(min_length=1, max_length=MAX_FEED_KINDS)
@@ -457,7 +435,7 @@ class PhoneConfig(LibraryResponse):
         upload_max_bytes=419_430_400,
         check_max_items=MAX_CHECK_ITEMS,
         verify_max_items=MAX_VERIFY_ITEMS,
-        feed_kinds=['photo.v1', 'album.v1', 'album_member.v1'],
+        feed_kinds=['photo.v2', 'album.v1', 'album_member.v1'],
         page_size=1000,
         cache_cap_default_bytes=2_000_000_000,
         refusals={'photo_withheld': 'This photo is not available to phones.'},

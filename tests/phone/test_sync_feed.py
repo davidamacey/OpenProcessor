@@ -24,7 +24,7 @@ from src.services.phone import acks, feed, prune
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 TIMEOUT_S = 60
-PHOTOS = ['photo.v1']
+PHOTOS = ['photo.v2']
 
 
 def _helpers() -> Any:
@@ -88,7 +88,7 @@ def _seen(lines: list[Any]) -> dict[str, str]:
     """The phone's store after applying ``lines``: image id -> the last line type about it."""
     out: dict[str, str] = {}
     for line in lines:
-        if line.type in ('photo.v1', 'photo.delete.v1'):
+        if line.type in ('photo.v2', 'photo.delete.v2'):
             out[line.data.image_id] = line.type
     return out
 
@@ -109,11 +109,11 @@ def test_a_three_page_stream_cut_at_every_line_and_resumed_loses_and_repeats_not
     body = [(x.type, x.ack) for x in whole[:-1]]
     assert len(body) == 6
     assert _seen(whole) == {
-        _image(pg, p): 'photo.delete.v1' if p == photos[1] else 'photo.v1' for p in photos
+        _image(pg, p): 'photo.delete.v2' if p == photos[1] else 'photo.v2' for p in photos
     }
     for cut in range(1, len(body) + 1):
         _run(
-            acks.drop_acks(project, SyncResetRequest(device_id=device_id, kinds=['photo.v1']), None)
+            acks.drop_acks(project, SyncResetRequest(device_id=device_id, kinds=['photo.v2']), None)
         )
         first = stream(project, device_id, stop_after=cut)
         ack(project, device_id, first[-1].ack)
@@ -312,7 +312,7 @@ def test_a_photo_processed_after_its_upload_arrives_while_a_person_rule_exists(p
     helpers._rule(pg, project, 'person', {'entity_key': 1})
     device_id = _device(pg, project)
     first = stream(project, device_id)
-    assert _seen(first) == {_image(pg, photo): 'photo.delete.v1'}
+    assert _seen(first) == {_image(pg, photo): 'photo.delete.v2'}
     ack_complete(project, device_id, first)
     analyser = helpers._analyser(pg)
     sql(
@@ -323,7 +323,30 @@ def test_a_photo_processed_after_its_upload_arrives_while_a_person_rule_exists(p
         project,
         analyser,
     )
-    assert _seen(stream(project, device_id)) == {_image(pg, photo): 'photo.v1'}
+    assert _seen(stream(project, device_id)) == {_image(pg, photo): 'photo.v2'}
+
+
+def test_a_photo_row_serves_the_hdr_kind_of_its_capture_row_and_null_before_it_is_read(
+    pg: Any,
+) -> None:
+    helpers = _helpers()
+    project = helpers._library(pg)
+    read, unread = helpers._photos(project, 2)
+    sql(
+        pg,
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, hdr_kind) '
+        "VALUES (%s, %s, %s, 'ok', 'gain_map')",
+        read,
+        project,
+        helpers._analyser(pg),
+    )
+    device_id = _device(pg, project)
+    rows = {
+        line.data.image_id: line.data.hdr_kind
+        for line in stream(project, device_id)
+        if line.type == 'photo.v2'
+    }
+    assert rows == {_image(pg, read): 'gain_map', _image(pg, unread): None}
 
 
 def test_the_stream_answers_at_the_horizon_with_every_kind_acked(pg: Any) -> None:
@@ -331,7 +354,7 @@ def test_the_stream_answers_at_the_horizon_with_every_kind_acked(pg: Any) -> Non
     project = helpers._library(pg)
     helpers._photos(project, 1)
     device_id = _device(pg, project)
-    kinds = ['photo.v1', 'album.v1', 'album_member.v1']
+    kinds = ['photo.v2', 'album.v1', 'album_member.v1']
     lines = stream(project, device_id, kinds)
     done = lines[-1]
     assert done.data.acks == [f'{k}:{done.data.horizon}:0:0' for k in kinds]

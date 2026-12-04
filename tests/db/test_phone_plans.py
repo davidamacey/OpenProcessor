@@ -205,6 +205,12 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     ) as conn:
         project = library_seed.seed_library_query(conn)
         conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+        # H5: the capture rows whose hdr_kind the feed reads
+        conn.execute(
+            'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, hdr_kind) '
+            "SELECT photo_key, project_id, %s, 'ok', 'none' FROM photos WHERE project_id = %s",
+            (library_seed.analyser(conn), project),
+        )
         # the triggers of revision 0039 marked every photo and member the seed wrote; the planned marks
         # (their transaction ids and tombstones) replace them
         conn.execute('DELETE FROM phone_sync_marks WHERE project_id = %s', (project,))
@@ -246,7 +252,14 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
                 '1.0, %(project)s FROM g',
                 {'project': project, 'run': run[0]},
             )
-        analyse(conn, 'phone_sync_marks', 'near_dup_runs', 'near_dup_groups', 'near_dup_members')
+        analyse(
+            conn,
+            'phone_sync_marks',
+            'near_dup_runs',
+            'near_dup_groups',
+            'near_dup_members',
+            'photo_capture',
+        )
         conn.near_dup_runs = runs  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
         yield conn, project
 
@@ -303,6 +316,8 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     assert 'Seq Scan on near_dup_members' not in extras, extras
     assert 'pk_photos' in extras, extras  # content_etag: the photo row by primary key
     assert 'Seq Scan on photos' not in extras, extras
+    assert 'pk_photo_capture' in extras, extras  # H5: hdr_kind, the capture row by primary key
+    assert 'Seq Scan on photo_capture' not in extras, extras
 
 
 def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) -> None:

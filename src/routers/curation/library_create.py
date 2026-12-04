@@ -47,6 +47,7 @@ from src.services.curation.list_cursor import CursorError
 from src.services.library import memory_music, music_tracks, renders, timelines
 from src.services.library.memories import detail, edits, featured, from_prompt, job, refresh
 from src.services.library.scope import require_library
+from src.services.phone import titles as title_drafts
 from src.services.record.human import RevisionConflictError
 
 
@@ -99,6 +100,33 @@ async def patch_memory(memory_id: str, body: MemoryPatch) -> Memory:
         return await edits.patch_memory(current_project_id(), memory_id, body)
     except RevisionConflictError as exc:
         raise revision_conflict_error(memory_id, exc.actual) from exc
+
+
+@router.post(
+    '/library/memories/{memory_id}/title_draft/use',
+    response_model=Memory,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def use_title_draft(memory_id: str) -> Memory:
+    """Make the title a phone drafted the memory's title, as the person's own edit (`memory_edit`, which undo
+    takes back). 404 for an unknown memory or no offered draft; 409 `title_facts_changed` when the memory
+    changed since the phone read it, `revision_conflict` when it changed meanwhile."""
+    try:
+        return await title_drafts.use(current_project_id(), memory_id)
+    except RevisionConflictError as exc:
+        raise revision_conflict_error(memory_id, exc.actual) from exc
+
+
+@router.post(
+    '/library/memories/{memory_id}/title_draft/dismiss',
+    response_model=Memory,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def dismiss_title_draft(memory_id: str) -> Memory:
+    """Turn the offered title draft down; the title stays. 404 for an unknown memory or no offered draft."""
+    return await title_drafts.dismiss(current_project_id(), memory_id)
 
 
 @router.post(

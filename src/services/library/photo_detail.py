@@ -50,6 +50,7 @@ from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, preview_url, stored_file_name
 from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
+from src.services.phone.hints import served_hints
 
 
 if TYPE_CHECKING:
@@ -333,6 +334,7 @@ async def read_photo_detail(
         has_text_lines=has_text_lines,
         panorama=base['projection'],
         motion=await motion_of(session, photo_key),
+        phone_hints=await served_hints(session, photo_key),
     )
 
 

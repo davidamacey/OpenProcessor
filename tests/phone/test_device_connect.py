@@ -235,3 +235,7 @@ def test_no_code_verifier_or_secret_reaches_a_log_line_or_an_audit_row(
         assert hidden not in logged
         assert hidden not in stored
     assert any(kind == 'api_key_created' for kind, _detail in rows)
+    connected = [detail for kind, detail in rows if kind == 'device_connected']
+    assert len(connected) == 1
+    assert json.loads(connected[0]).keys() == {'device', 'key_id'}
+    assert str(made.key.id) in connected[0]

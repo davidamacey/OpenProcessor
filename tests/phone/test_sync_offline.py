@@ -87,9 +87,9 @@ def test_no_keys_reads_nothing() -> None:
 def test_an_ack_reads_back_as_the_kind_and_position_it_was_written_from() -> None:
     from src.services.phone import acks
 
-    text = acks.format_ack('photo.v1', (7330213, 1882, 0))
-    assert text == 'photo.v1:7330213:1882:0'
-    assert acks.parse_ack(text) == acks.Ack('photo.v1', (7330213, 1882, 0))
+    text = acks.format_ack('photo.v2', (7330213, 1882, 0))
+    assert text == 'photo.v2:7330213:1882:0'
+    assert acks.parse_ack(text) == acks.Ack('photo.v2', (7330213, 1882, 0))
 
 
 def test_a_malformed_or_out_of_range_ack_is_refused() -> None:
@@ -97,7 +97,7 @@ def test_a_malformed_or_out_of_range_ack_is_refused() -> None:
 
     from src.services.phone import acks
 
-    for bad in ('photo.v1:1:2', 'photo:1:2:3', 'photo.v1:-1:2:3', f'photo.v1:1:{2**63}:0'):
+    for bad in ('photo.v2:1:2', 'photo:1:2:3', 'photo.v2:-1:2:3', f'photo.v2:1:{2**63}:0'):
         with pytest.raises(acks.AckError):
             acks.parse_ack(bad)
 
@@ -108,24 +108,24 @@ def test_an_unknown_kind_or_version_is_422_sync_type_unknown() -> None:
     from src.core.exceptions import RequestRejectedError
     from src.services.phone import acks
 
-    for kind in ('photo.v2', 'person.v1'):
+    for kind in ('photo.v1', 'person.v1'):
         with pytest.raises(RequestRejectedError) as caught:
             acks.kind_number(kind)
         assert caught.value.status_code == 422
         assert caught.value.detail['error'] == 'sync_type_unknown'
-    assert [acks.kind_number(k) for k in ('photo.v1', 'album.v1', 'album_member.v1')] == [1, 2, 3]
+    assert [acks.kind_number(k) for k in ('photo.v2', 'album.v1', 'album_member.v1')] == [1, 2, 3]
 
 
 def test_the_last_ack_of_each_kind_is_the_furthest_position_whatever_the_order() -> None:
     from src.services.phone import acks
 
     sent = [
-        acks.parse_ack('photo.v1:9:1:0'),
+        acks.parse_ack('photo.v2:9:1:0'),
         acks.parse_ack('album.v1:4:2:0'),
-        acks.parse_ack('photo.v1:9:0:0'),
-        acks.parse_ack('photo.v1:8:99:0'),
+        acks.parse_ack('photo.v2:9:0:0'),
+        acks.parse_ack('photo.v2:8:99:0'),
     ]
-    assert acks.latest(sent) == {'photo.v1': (9, 1, 0), 'album.v1': (4, 2, 0)}
+    assert acks.latest(sent) == {'photo.v2': (9, 1, 0), 'album.v1': (4, 2, 0)}
 
 
 # --- the decision of each mark (INTERFACE section 5 items 4 and 5) -----------------------------------
@@ -169,15 +169,35 @@ def _extras() -> Any:
         dt.datetime(2026, 11, 30, 9, 14, 2, tzinfo=dt.UTC),
         uuid.UUID(int=0xE1),
         None,
+        'gain_map',
     )
+
+
+def test_the_row_serves_the_hdr_kind_the_extras_read_gave_and_null_when_not_read() -> None:
+    import dataclasses
+
+    from src.services.phone import feed
+
+    extras = _extras()
+    assert feed.photo_row(_tile(7), extras).hdr_kind == 'gain_map'
+    unread = dataclasses.replace(extras, hdr_kind=None)
+    assert feed.photo_row(_tile(7), unread).hdr_kind is None
+
+
+def test_the_extras_statement_reads_hdr_kind_by_the_capture_primary_key() -> None:
+    from src.db.repos import phone_sync
+
+    sql = phone_sync.S2_EXTRAS
+    assert 'c.hdr_kind' in sql
+    assert 'LEFT JOIN photo_capture c ON c.photo_key = s.photo_key' in sql
 
 
 def test_a_photo_in_view_is_its_row_with_the_tile_s_fields() -> None:
     from src.services.phone import feed
 
-    line = feed.decide_photo('photo.v1', _mark(1, 7), {7}, {7: _tile(7, 'live')}, {7: _extras()})
-    assert line.type == 'photo.v1'
-    assert line.ack == 'photo.v1:10:7:0'
+    line = feed.decide_photo('photo.v2', _mark(1, 7), {7}, {7: _tile(7, 'live')}, {7: _extras()})
+    assert line.type == 'photo.v2'
+    assert line.ack == 'photo.v2:10:7:0'
     row = line.data
     assert (row.favourite, row.in_timeline, row.media, row.stack_pick) == (
         True,
@@ -190,24 +210,27 @@ def test_a_photo_in_view_is_its_row_with_the_tile_s_fields() -> None:
     assert row.stack_id == uuid.UUID(int=0xE1).hex
 
 
-def test_a_video_in_view_is_a_video_row_with_its_length_and_no_hdr_reading_yet() -> None:
-    """Chapter 14 joined: the tile's ``media_kind`` and ``duration_s`` reach the row; ``hdr_kind``
-    (chapter 17's field) stays null until a lane reads it from the file."""
+def test_a_video_in_view_is_a_video_row_with_its_length() -> None:
+    """Chapter 14 joined: the tile's ``media_kind`` and ``duration_s`` reach the row."""
     from src.services.phone import feed
 
     tile = _tile(8).model_copy(update={'media_kind': 'video', 'duration_s': 12.5})
-    line = feed.decide_photo('photo.v1', _mark(1, 8), {8}, {8: tile}, {8: _extras()})
-    assert line.type == 'photo.v1'
-    assert (line.data.media, line.data.duration_s, line.data.hdr_kind) == ('video', 12.5, None)
+    line = feed.decide_photo('photo.v2', _mark(1, 8), {8}, {8: tile}, {8: _extras()})
+    assert line.type == 'photo.v2'
+    assert (line.data.media, line.data.duration_s, line.data.hdr_kind) == (
+        'video',
+        12.5,
+        'gain_map',
+    )
 
 
 def test_an_archived_photo_stays_on_the_phone_out_of_the_timeline() -> None:
     from src.services.phone import feed
 
     line = feed.decide_photo(
-        'photo.v1', _mark(1, 7), {7}, {7: _tile(7, 'archived')}, {7: _extras()}
+        'photo.v2', _mark(1, 7), {7}, {7: _tile(7, 'archived')}, {7: _extras()}
     )
-    assert line.type == 'photo.v1'
+    assert line.type == 'photo.v2'
     assert line.data.in_timeline is False
 
 
@@ -216,10 +239,10 @@ def test_a_photo_out_of_view_or_gone_is_a_delete_line_with_only_its_wire_id() ->
 
     tiles, extras = {7: _tile(7)}, {7: _extras()}
     for mark, kept in ((_mark(1, 7), set()), (_mark(1, 7, deleted=True), {7}), (_mark(1, 8), {8})):
-        line = feed.decide_photo('photo.v1', mark, kept, tiles, extras)
-        assert line.type == 'photo.delete.v1'
+        line = feed.decide_photo('photo.v2', mark, kept, tiles, extras)
+        assert line.type == 'photo.delete.v2'
         assert line.data.model_dump() == {'image_id': mark.wire1.hex}
-        assert line.ack == f'photo.v1:10:{mark.key1}:0'
+        assert line.ack == f'photo.v2:10:{mark.key1}:0'
 
 
 def test_an_album_member_is_a_line_only_when_its_album_shows_and_its_photo_is_in_view() -> None:
@@ -287,9 +310,9 @@ def test_the_reset_cases_and_a_caught_up_device_that_is_not_one() -> None:
 def test_the_complete_line_acks_every_kind_at_the_horizon() -> None:
     from src.services.phone import feed
 
-    line = feed.complete_line(['photo.v1', 'album.v1'], 7330300)
-    assert line.data.acks == ['photo.v1:7330300:0:0', 'album.v1:7330300:0:0']
-    assert line.ack == 'photo.v1:7330300:0:0'
+    line = feed.complete_line(['photo.v2', 'album.v1'], 7330300)
+    assert line.data.acks == ['photo.v2:7330300:0:0', 'album.v1:7330300:0:0']
+    assert line.ack == 'photo.v2:7330300:0:0'
     assert line.data.horizon == '7330300'
 
 
@@ -360,7 +383,7 @@ def _read(opened: Any, factory: _Factory, stop_after: int | None = None) -> list
 def _opened(start: tuple[int, int, int], horizon: int, page_size: int) -> Any:
     from src.services.phone import feed
 
-    return feed.Opened(PROJECT, ('photo.v1',), {'photo.v1': start}, horizon, None, page_size)
+    return feed.Opened(PROJECT, ('photo.v2',), {'photo.v2': start}, horizon, None, page_size)
 
 
 def test_a_three_page_stream_cut_at_every_line_and_resumed_from_the_last_ack_loses_and_repeats_nothing(
@@ -382,7 +405,7 @@ def test_a_three_page_stream_cut_at_every_line_and_resumed_from_the_last_ack_los
         rest = _read(_opened(resumed_at, 800, 3), factory)
         assert [(x.type, x.ack) for x in first + rest[:-1]] == expected
     kinds = {line.type for line in whole[:-1]}
-    assert kinds == {'photo.v1', 'photo.delete.v1'}
+    assert kinds == {'photo.v2', 'photo.delete.v2'}
 
 
 # --- the marking job's tests (INTERFACE section 5 item 7) ----------------------------------------------

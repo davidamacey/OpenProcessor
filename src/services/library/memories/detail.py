@@ -23,6 +23,7 @@ from src.db.repos import (
     library_memory_views as views,
     library_memory_writes as writes,
     memory_surfaced,
+    phone_hints as drafts,
     photo_reads,
 )
 from src.db.session import project_tx
@@ -39,6 +40,7 @@ from src.schemas.curation.library_create import (
     MemoryKindCount,
     MemoryPhoto,
     ReasonItem,
+    TitleDraftView,
 )
 from src.schemas.curation.library_today import MemoryCandidate, MemoryCandidates
 from src.services.curation.image_facts import picture_thumbnail_url
@@ -261,6 +263,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
         n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)
+        title_draft = await draft_view(session, row.entity_key, row.revision)
     meanings = await meaning_answers.of_photos(session, project, [m.photo_key for m in members])
     by_chapter: dict[int, list[MemoryPhoto]] = {c.idx: [] for c in stored}
     last = max(by_chapter, default=0)
@@ -301,6 +304,27 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
             'facts': [f.model_dump() for f in facts],
             'n_added': n_added,
             'score_terms': row.score_terms,
+            'title_draft': None if title_draft is None else title_draft.model_dump(),
+        }
+    )
+
+
+async def draft_view(
+    session: AsyncSession, memory_key: int, revision: int
+) -> TitleDraftView | None:
+    """The draft the memory's detail serves: an offered draft only while it is of the memory's revision
+    (the session is inside the project's ``project_tx``)."""
+    found = await drafts.draft_of(session, memory_key)
+    if found is None or (found.state == 'offered' and found.facts_revision != revision):
+        return None
+    names = await drafts.device_names(
+        session, [] if found.device_key is None else [found.device_key]
+    )
+    return TitleDraftView.model_validate(
+        {
+            'text': found.draft,
+            'device': None if found.device_key is None else names.get(found.device_key),
+            'state': found.state,
         }
     )
 

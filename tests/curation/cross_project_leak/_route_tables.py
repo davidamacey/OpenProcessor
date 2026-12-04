@@ -682,13 +682,35 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         }
     },
     ('POST', '/library/phone/sync/stream'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v2']}
     },
     ('POST', '/library/phone/sync/ack'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'acks': ['photo.v1:1:0:0']}
+        'json': {'device_id': p['sync_device_id'], 'acks': ['photo.v2:1:0:0']}
     },
     ('DELETE', '/library/phone/sync/ack'): lambda p: {
-        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v1']}
+        'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v2']}
+    },
+    ('POST', '/library/phone/hints'): lambda p: {
+        'json': {
+            'device_id': p['sync_device_id'],
+            'items': [
+                {
+                    'image_id': p['member_image_id'],
+                    'kind': 'labels',
+                    'model': 'Vision, iOS 26.1',
+                    'payload': {'labels': [{'label': 'beach', 'confidence': 0.9}]},
+                }
+            ],
+        }
+    },
+    ('GET', '/library/phone/title_requests'): lambda p: {
+        'params': {'device_id': p['sync_device_id']}
+    },
+    ('POST', '/library/phone/title_drafts'): lambda p: {
+        'json': {
+            'device_id': p['sync_device_id'],
+            'items': [{'memory_id': p['memory_id'], 'facts_revision': 1, 'draft': 'Sweep title'}],
+        }
     },
     ('POST', '/library/phone/backup/check'): lambda p: {
         'json': {
@@ -768,6 +790,9 @@ queues too. A new print document queues its layout job the same way: the relayou
 LIBRARY_ACTORS: dict[tuple[str, str], str] = {
     ('PUT', '/library/phone/devices/{device_id}'): PHONE,
     ('DELETE', '/library/phone/devices/{device_id}'): PHONE,
+    ('POST', '/library/phone/hints'): PHONE,
+    ('GET', '/library/phone/title_requests'): PHONE,
+    ('POST', '/library/phone/title_drafts'): PHONE,
     ('POST', '/library/phone/backup/check'): PHONE,
     ('POST', '/library/phone/backup/verify'): PHONE,
     ('GET', '/library/locked/photos'): UNLOCKED,
@@ -782,6 +807,26 @@ LIBRARY_PATHS: dict[tuple[str, str], dict[str, str]] = {
 """Path parameters that take another value of the world than their name says: the trash route takes the first
 photo before these routes run, and the world's look-up is of the second."""
 LIBRARY_REFUSED: dict[tuple[str, str], tuple[int, str, str]] = {
+    ('GET', '/library/phone/title_requests'): (
+        409,
+        'title_drafts_off',
+        'the world leaves OP_PHONE_TITLE_DRAFTS off, its default; the drafts are in tests/phone/test_title_drafts.py',
+    ),
+    ('POST', '/library/phone/title_drafts'): (
+        409,
+        'title_drafts_off',
+        'the world leaves OP_PHONE_TITLE_DRAFTS off, its default; the drafts are in tests/phone/test_title_drafts.py',
+    ),
+    ('POST', '/library/memories/{memory_id}/title_draft/use'): (
+        404,
+        'has no title draft on offer',
+        'no phone drafted a title for the world memory; the use of a draft is in tests/phone/test_title_drafts.py',
+    ),
+    ('POST', '/library/memories/{memory_id}/title_draft/dismiss'): (
+        404,
+        'has no title draft on offer',
+        'no phone drafted a title for the world memory; the dismissal is in tests/phone/test_title_drafts.py',
+    ),
     ('POST', '/library/photos/{image_id}/lookup'): (
         409,
         'vlm_not_configured',
@@ -858,6 +903,9 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ),
     ('POST', '/library/queues/{queue}/pause'): (
         'the hold is deployment-wide (a row with no project), which no library owns'
+    ),
+    ('POST', '/library/phone/hints'): (
+        'writes a phone_hints row, which the witness does not count; the hints are in tests/phone/test_hints.py'
     ),
     ('POST', '/library/phone/backup/check'): 'planning only: which of the files the library holds',
     ('POST', '/library/phone/backup/verify'): 'a read: whether each stored copy is safe',

@@ -24,7 +24,9 @@ from src.services.curation.list_cursor import CursorError, decode_cursor_state, 
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Callable, Iterable
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.api_key_records import OwnedLibrary
 
@@ -106,10 +108,13 @@ async def create_key(
     project_id: str | None,
     expires_at: str | None,
     context: audit.AuditContext,
+    within: Callable[[AsyncSession, uuid.UUID], Awaitable[None]] | None = None,
 ) -> CreatedKey:
     """Make a key for the person. ``allowed_scopes`` is what their role may hand out (the router passes
-    it; ``events.publish`` is never in it). Raises :class:`KeyRequestError` for a request that cannot be
-    met, among them a library the person does not own (``library_not_found``)."""
+    it; ``events.publish`` is never in it). ``within`` is awaited with the key's id inside the same
+    transaction, after the key and its audit row are written, so a further row commits or rolls back with
+    the key. Raises :class:`KeyRequestError` for a request that cannot be met, among them a library the
+    person does not own (``library_not_found``)."""
     now = utc_now()
     if not set(scopes) <= set(allowed_scopes):
         raise KeyRequestError('scope_not_allowed')
@@ -146,6 +151,8 @@ async def create_key(
             project_id=wanted,
             detail={'key_id': str(key_id), 'scopes': scopes, 'expires': expiry is not None},
         )
+        if within is not None:
+            await within(session, key_id)
     row = KeyRow(
         key_key=key_key,
         id=key_id,

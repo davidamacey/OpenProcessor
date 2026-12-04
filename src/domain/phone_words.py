@@ -101,6 +101,7 @@ HINT_KIND_WORDS: Final[dict[HintKind, str]] = {
 }
 # Title drafts: each code is also a member of ``ErrorCode`` once the route that refuses with it is built.
 FEATURE_REFUSAL_WORDS: Final[dict[str, str]] = {
+    'hints_off': 'This server does not keep what phones read in photos.',
     'title_drafts_off': 'This server does not take title drafts from phones.',
     'title_facts_changed': (
         'This memory changed after the phone read it, so the draft was not kept. '
