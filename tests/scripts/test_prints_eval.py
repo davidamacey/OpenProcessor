@@ -619,6 +619,13 @@ def test_the_book_is_made_from_the_memory_that_holds_the_planted_person_not_a_la
 
 
 @needs_font
+def test_an_earlier_file_the_exclusions_sweep_already_took_counts_as_gone(tmp_path: Path) -> None:
+    """The exclusion's sweep (the row waits for it) may take the stale file first: 410 swept serves nothing too."""
+    k, _api = _kit(tmp_path, file_swept=True)
+    assert _by(rows_eligibility.row_eligibility(k))['eligibility_file_gone']['k'] == 0
+
+
+@needs_font
 def test_a_memory_with_a_few_photos_of_one_person_is_enough_for_the_eligibility_row(
     tmp_path: Path,
 ) -> None:

@@ -25,7 +25,9 @@ PERSON_IN_MEMORY_MIN = (
 )
 HTTP_GONE = 410
 STALE_EXPORT_CODE = 'print_stale_slots'
-STALE_FILE_CODE = 'print_output_stale'
+# the earlier file serves nothing: 410 stale while its sweep is queued, or 410 swept once the exclusion's own sweep
+# (which the row waits for) has taken it
+GONE_FILE_CODES = ('print_output_stale', 'print_output_swept')
 
 
 def person_in_memory(kit: Kit) -> tuple[str, str, str] | None:
@@ -87,7 +89,9 @@ def row_eligibility(kit: Kit) -> list[dict[str, Any]]:
         and kit.api.get(f'/library/prints/{print_id}/output')['output_id'] == first['output_id']
     )
     gone = kit.api.request('GET', f'/library/prints/{print_id}/output/file')
-    file_ok = gone.status_code == HTTP_GONE and error_code(gone) == STALE_FILE_CODE
+    file_ok = gone.status_code == HTTP_GONE and error_code(gone) in GONE_FILE_CODES
+    if not file_ok:
+        print(f'eligibility: the earlier file answered {gone.status_code} {error_code(gone)!r}')
     relaid = kit.api.post(f'/library/prints/{print_id}/relayout', {'keep_edited': False})
     wait_job(kit.api, relaid['id'], JOB_TIMEOUT)
     after = kit.api.get(f'/library/prints/{print_id}')
