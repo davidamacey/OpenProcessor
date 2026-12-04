@@ -120,6 +120,7 @@ class World:
         self.tree_links = 1
         self.calls: list[list[str]] = []
         self.on_run: Callable[[str], None] | None = None
+        self.events: list[str] = []
         self.db_snapshot = 'dbsnap'
         self.files_snapshots = ['f1', 'f2']
 
@@ -221,6 +222,7 @@ class World:
         return {'run_id': 'r1'}
 
     def run_target(self, _body: Any, target_id: str) -> dict[str, Any]:
+        self.events.append('backup')
         if self.on_run:
             self.on_run(target_id)
         else:
@@ -290,7 +292,9 @@ class Rollback(World):
         self.before: dict[str, Any] = {}
         self.trash_after: list[str] = []
         self.albums_after: list[str] = []
-        self.train_status = 'interrupted'
+        self.train_status = 'interrupted'  # what the restored row reads
+        self.train_phase = 'running'  # what the live run reads until the restore
+        self.train_ends_at_backup = False
         self.kept_dbs: list[str] = []
         self.restores = 0
         self.restore_points = 1
@@ -310,7 +314,14 @@ class Rollback(World):
         return {**super().overview(), 'kept_database': {'name': 'x'} if self.kept else None}
 
     def job_status(self, job_id: str) -> str:
-        return self.train_status if job_id == 'train1' else 'completed'
+        if job_id != 'train1':
+            return 'completed'
+        if self.restores:
+            return self.train_status
+        if self.train_ends_at_backup and 'backup' in self.events:
+            return 'completed'
+        self.events.append(f'train_{self.train_phase}')
+        return self.train_phase
 
     def points(self) -> list[dict[str, Any]]:
         first = {'run_id': 'r1', 'confirm_phrase': 'RESTORE 2026-11-30'}
@@ -335,6 +346,10 @@ class Rollback(World):
     def discard(self, _body: Any) -> dict[str, Any]:
         self.kept = False
         return {wire.JOB_ID: 'job1'}
+
+    def train_start(self, _body: Any) -> dict[str, Any]:
+        self.events.append('train_start')
+        return {'job_id': 'train1'}
 
     def export_yolo(self, _body: Any) -> dict[str, Any]:
         if self.export_refused:
@@ -361,7 +376,7 @@ class Rollback(World):
         )
         api.on('POST', wire.TRASH, lambda _b: {})
         api.on('POST', wire.ALBUMS, lambda _b: {})
-        api.on('POST', wire.TRAIN_START, lambda _b: {'job_id': 'train1'})
+        api.on('POST', wire.TRAIN_START, self.train_start)
         api.on(
             'GET',
             wire.EXPORT_DATASETS,

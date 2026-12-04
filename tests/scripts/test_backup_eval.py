@@ -583,6 +583,45 @@ def test_each_planted_fault_fails_only_its_own_rollback_bar(
     assert [b for b, v in got.items() if v == 'fail'] == [bar]
 
 
+def test_the_training_run_is_running_when_the_restore_point_is_taken(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    # a run started after the point has no row in the restored database: only one running at the point is
+    # `interrupted` by the restore (src/services/backup/post_restore.py)
+    world = Rollback()
+    rows_restore.row_rollback(world.ctx(tmp_path))
+    assert world.events.index('train_start') < world.events.index('train_running')
+    assert world.events.index('train_running') < world.events.index('backup')
+
+
+def test_a_training_run_that_ended_before_the_point_was_taken_is_not_a_measure(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_ends_at_backup = True
+    with pytest.raises(stk.StackError, match='ended before the backup point'):
+        rows_restore.row_rollback(world.ctx(tmp_path))
+
+
+def test_a_training_run_that_never_starts_ends_at_the_bound(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_phase = 'queued'
+    with pytest.raises(stk.StackError, match='training run to start'):
+        rows_restore.row_rollback(world.ctx(tmp_path, job_seconds=30))
+    assert 'backup' not in world.events
+
+
+def test_a_training_run_that_failed_to_start_is_not_a_measure(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.train_phase = 'failed'
+    with pytest.raises(stk.StackError, match='ended failed'):
+        rows_restore.row_rollback(world.ctx(tmp_path))
+
+
 def export_posts(ctx: Any) -> list[Any]:
     return [b for m, p, b in ctx.papi.calls if m == 'POST' and p == wire.EXPORT_YOLO]
 

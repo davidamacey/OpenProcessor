@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.bench._eval_api import paged, refuse
+from scripts.bench._eval_api import JOB_POLL_SECONDS, TERMINAL, paged, refuse
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_wire_ch9 import first_filtered
 from scripts.bench.backup_eval_rows import context as cx, probe as probing, snapshot, wire
@@ -193,8 +193,34 @@ def start_training(ctx: Ctx) -> str:
     return str(body['job_id'])
 
 
+def training_status(ctx: Ctx, job_id: str) -> str:
+    return str(ctx.api.get(cx.path(wire.JOB, job_id=job_id))['status'])
+
+
+def wait_training_running(ctx: Ctx, job_id: str) -> None:
+    """Wait (bounded) until the run is ``running``; a run that ended first is no measure of the restore."""
+
+    def running() -> bool | None:
+        status = training_status(ctx, job_id)
+        if status in TERMINAL:
+            raise StackError(f'the training run ended {status} before the backup point was taken')
+        return True if status == 'running' else None
+
+    poll(
+        ctx.stack.clock,
+        running,
+        ctx.options.job_seconds,
+        'the training run to start',
+        JOB_POLL_SECONDS,
+    )
+
+
 def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
-    """After a backup: trash 20 photos, add an album, start a training run; restore from the point under a probe."""
+    """A training run is running when the backup point is taken; then trash 20 photos, add an album, restore.
+
+    The restore stops a run that was ``running`` at the point (``src/services/backup/post_restore.py``); a run
+    started after the point has no row in the restored database, so the run starts first.
+    """
     if not ctx.selected:
         refuse('the rollback row needs --target')
     if ctx.wapi is None:
@@ -204,19 +230,22 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
         )
     bars = bars_for('rollback')
     name = ctx.selected[0]
-    ensure_export(ctx)
-    cx.back_up(ctx, name)
-    manifest = snapshot.manifest_counts(ctx.stack)
-    tid = cx.target_id(ctx, name)
-    point = cx.newest_point(ctx, tid)
     photos = first_filtered(ctx.papi, {}, RESTORE_TRASHED)
     if len(photos) < RESTORE_TRASHED:
         refuse(
             f'the rollback row needs {RESTORE_TRASHED} photos to trash, the library lists {len(photos)}'
         )
+    ensure_export(ctx)
+    train_job = start_training(ctx)
+    wait_training_running(ctx, train_job)
+    cx.back_up(ctx, name)
+    if training_status(ctx, train_job) in TERMINAL:
+        raise StackError('the training run ended before the backup point was taken')
+    manifest = snapshot.manifest_counts(ctx.stack)
+    tid = cx.target_id(ctx, name)
+    point = cx.newest_point(ctx, tid)
     ctx.papi.post(wire.TRASH, {'selection': {'image_ids': photos}})
     ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})
-    train_job = start_training(ctx)
     ctx.shared['rollback'] = {
         'name': name,
         'tid': tid,
@@ -234,7 +263,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     diffs = snapshot.differences(manifest, after, snapshot.RESTORE_WRITES)
     still_trashed = len(set(photos) & trashed_ids(ctx))
     album_left = int(ALBUM_TITLE in album_titles(ctx))
-    interrupted = ctx.api.get(cx.path(wire.JOB, job_id=train_job))['status'] == 'interrupted'
+    interrupted = training_status(ctx, train_job) == 'interrupted'
     return [
         score(bars, 'rollback_read_only_writes_accepted', verdict['writes_accepted'], verdict['checked_write']),
         score(bars, 'rollback_offline_requests_served', verdict['served'], verdict['checked_offline']),
