@@ -10,14 +10,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.project_context import project_api_base
 from src.config.video_engine import analysis_enabled
 from src.db.repos import (
     library_video_reads as reads,
     video_dispatch_reads as dispatch_reads,
     video_people_reads as people_reads,
 )
+from src.db.repos.photo_reads import pin_pictures
 from src.domain.video_analysis import shown_span
 from src.domain.video_words import span_words
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video_analysis import (
     MAX_PEOPLE_PER_VIDEO,
     MAX_SPANS_PER_VIDEO,
@@ -25,8 +28,9 @@ from src.schemas.curation.library_video_analysis import (
     VideoPerson,
     VideoPersonSpan,
 )
+from src.services.curation.image_facts import face_thumbnail_url
 from src.services.library.exclusion_filters import people_filter
-from src.services.library.people.listing import face_thumbnail_url, person_wire
+from src.services.library.people.listing import person_wire
 from src.services.library.video.detail import build_analysis
 
 
@@ -42,13 +46,13 @@ def _span(track: people_reads.TrackSpan) -> VideoPersonSpan:
     return VideoPersonSpan(start_s=start_s, end_s=end_s, words=span_words(start_s, end_s))
 
 
-def _cover_url(spans: list[people_reads.TrackSpan]) -> str | None:
+def _cover_url(spans: list[people_reads.TrackSpan], key: str) -> str | None:
     """The face tile of a person in this video: the exemplar of their best track (the highest quality, the
     earliest track on a tie), cut from this video's still."""
     if not spans:
         return None
     best = min(spans, key=lambda s: (-(s.quality if s.quality is not None else -1.0), s.start_s))
-    return face_thumbnail_url(best.exemplar_face_id)
+    return face_thumbnail_url(project_api_base(), to_wire(best.exemplar_face_id), key)
 
 
 async def read_video_people(
@@ -62,6 +66,7 @@ async def read_video_people(
     spans = await people_reads.person_spans(
         session, video['photo_key'], cap=MAX_SPANS_PER_VIDEO * MAX_PEOPLE_PER_VIDEO
     )
+    video_key = (await pin_pictures(session, [video['photo_key']]))[video['photo_key']].cache_key
     view = await people_filter(session, project)
     cards = {
         p.entity_key: p
@@ -72,7 +77,7 @@ async def read_video_people(
         VideoPerson(
             person_id=person_wire(card.person_id),
             name=card.name,
-            cover_url=_cover_url([s for s in spans if s.person_key == key]),
+            cover_url=_cover_url([s for s in spans if s.person_key == key], video_key),
             spans=[_span(s) for s in spans if s.person_key == key][:MAX_SPANS_PER_VIDEO],
         )
         for key, card in cards.items()

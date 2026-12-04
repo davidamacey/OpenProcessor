@@ -31,6 +31,7 @@ from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms,
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
 from src.db.repos.video_face_tracks import UNHELD_FACES
+from src.domain.derived_keys import cache_key
 from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
@@ -85,16 +86,21 @@ SUGGESTION_SORT = sort_spec(
 _STATES = bindparam('states', type_=ARRAY(Text()))
 _CARD = (
     'e.entity_key, en.entity_id, e.name, e.hidden, e.member_count, e.revision, e.state, '
-    'e.merged_into, COALESCE(cv.face_id, any_face.face_id) AS cover_face_id'
+    'e.merged_into, COALESCE(cv.face_id, any_face.face_id) AS cover_face_id, '
+    'CASE WHEN cv.face_id IS NOT NULL THEN cv.content_sha256 ELSE any_face.content_sha256 END '
+    'AS cover_sha256, '
+    'CASE WHEN cv.face_id IS NOT NULL THEN cv.imohash ELSE any_face.imohash END AS cover_imohash'
 )
 _COVER = """
 LEFT JOIN LATERAL (
-  SELECT f.face_id FROM faces f JOIN face_state fs ON fs.face_key = f.face_key
+  SELECT f.face_id, ph.content_sha256, ph.imohash FROM faces f JOIN face_state fs ON fs.face_key = f.face_key
+  JOIN photos ph ON ph.photo_key = f.photo_key
   WHERE f.photo_key = e.cover_photo_key AND fs.person_entity_key = e.entity_key
     AND fs.person_state = ANY(:states) ORDER BY f.face_key LIMIT 1
 ) cv ON TRUE
 LEFT JOIN LATERAL (
-  SELECT f.face_id FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+  SELECT f.face_id, ph.content_sha256, ph.imohash FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+  JOIN photos ph ON ph.photo_key = f.photo_key
   WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:states) LIMIT 1
 ) any_face ON TRUE"""
 # The live end of each merge chain: one primary-key lookup per hop (entity_state) for the whole set,
@@ -161,7 +167,7 @@ _FACE_FOR_CROP = text(
     'LEFT JOIN video_frames vf ON vf.video_frame_key = f.video_frame_key '
     'WHERE f.project_id = :p AND f.face_id = :id'
 )
-_FACE_CARD = 'fs.face_key, f.face_id, ph.image_id, fs.assign_score AS score, fs.person_state AS state, f.quality'
+_FACE_CARD = 'fs.face_key, f.face_id, ph.image_id, ph.content_sha256, ph.imohash, fs.assign_score AS score, fs.person_state AS state, f.quality'
 
 
 @dataclass(frozen=True)
@@ -174,6 +180,8 @@ class PersonRow:
     revision: int
     state: str
     cover_face_id: uuid.UUID | None
+    cover_key: str | None
+    """The content cache key of the cover face's photo (``c=`` of its url); ``None`` without a cover."""
     pinned: bool = False
 
 
@@ -199,7 +207,9 @@ def person_row(m: Mapping[Any, Any]) -> PersonRow:
     """The :class:`PersonRow` of a row that selected the card columns."""
     return PersonRow(
         m['entity_key'], m['entity_id'], m['name'], m['hidden'], m['member_count'], m['revision'],
-        m['state'], m['cover_face_id'], bool(m['pinned']),
+        m['state'], m['cover_face_id'],
+        None if m['cover_face_id'] is None else cache_key(m['cover_sha256'], m['cover_imohash']),
+        bool(m['pinned']),
     )  # fmt: skip
 
 

@@ -26,6 +26,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.schemas.curation.library_today import BirthDate
 from src.services.accounts import locked_access
+from src.services.curation.image_facts import face_thumbnail_url
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
 from src.services.library import settings
 from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, people_filter
@@ -46,11 +47,6 @@ def person_wire(person_id: uuid.UUID) -> str:
     return str(person_id)
 
 
-def face_thumbnail_url(face_id: uuid.UUID) -> str:
-    """The route that serves a face's crop, under the bound project."""
-    return f'{project_api_base()}/library/faces/{to_wire(face_id)}/thumbnail'
-
-
 def _state(row: reads.PersonRow) -> str:
     if row.hidden:
         return STATE_HIDDEN
@@ -63,7 +59,11 @@ def card_of(row: reads.PersonRow) -> PersonCard:
         name=row.name,
         hidden=row.hidden,
         photo_count=row.photo_count,
-        cover_url=None if row.cover_face_id is None else face_thumbnail_url(row.cover_face_id),
+        cover_url=(
+            None
+            if row.cover_face_id is None or row.cover_key is None
+            else face_thumbnail_url(project_api_base(), to_wire(row.cover_face_id), row.cover_key)
+        ),
         pinned=row.pinned,
     )
 

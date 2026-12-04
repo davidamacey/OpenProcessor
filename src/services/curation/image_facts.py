@@ -54,6 +54,12 @@ def preview_url(prefix: str, image_id: str, key: str) -> str:
     return f'{prefix}/library/photos/{image_id}/preview?c={key}'
 
 
+def face_thumbnail_url(prefix: str, face_id: str, key: str) -> str:
+    """``GET /library/faces/{id}/thumbnail`` of a face, with the cache key of its photo's content (the
+    crop is cut from that photo)."""
+    return f'{prefix}/library/faces/{face_id}/thumbnail?c={key}'
+
+
 def picture_thumbnail_url(prefix: str, picture: PictureRef) -> str:
     """:func:`thumbnail_url` of a photo read as a :class:`~src.db.repos.photo_reads.PictureRef`
     (a cover, a neighbour)."""
