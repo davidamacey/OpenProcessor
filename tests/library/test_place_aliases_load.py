@@ -142,8 +142,8 @@ def _store(monkeypatch: pytest.MonkeyPatch, loaded: set[tuple[str, str, str]]) -
         async def __aexit__(self, *exc: object) -> None:
             return None
 
-    async def regions(tx: object) -> set[tuple[str, str]]:
-        return {('PT', '09'), ('FR', '93')}
+    async def regions(tx: object, pairs: list[tuple[str, str]]) -> dict[tuple[str, str], str]:
+        return {pair: 'Name' for pair in pairs if pair in {('PT', '09'), ('FR', '93')}}
 
     async def curated(tx: object) -> set[tuple[str, str, str]]:
         return store.loaded
@@ -153,7 +153,7 @@ def _store(monkeypatch: pytest.MonkeyPatch, loaded: set[tuple[str, str, str]]) -
 
     monkeypatch.setattr(load, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(load, 'deployment_tx', lambda session, why: _Tx())
-    monkeypatch.setattr(load.repo, 'loaded_regions', regions)
+    monkeypatch.setattr(load.reads, 'admin1_names', regions)
     monkeypatch.setattr(load.repo, 'curated_aliases_loaded', curated)
     monkeypatch.setattr(load.repo, 'replace_curated_aliases', replace)
     return store

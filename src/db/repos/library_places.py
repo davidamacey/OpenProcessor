@@ -176,9 +176,6 @@ _UPSERT_CURATED = text(
 _CURATED_LOADED = text(
     "SELECT country_code, admin1_code, name FROM geo_place_aliases WHERE source = 'curated'"
 )
-_REGIONS_LOADED = text(
-    'SELECT DISTINCT country_code, admin1_code FROM geo_places WHERE admin1_code IS NOT NULL'
-)
 _DELETE_CURATED = text("DELETE FROM geo_place_aliases WHERE source = 'curated'")
 _SEED = text(
     """
@@ -363,11 +360,6 @@ async def curated_aliases_loaded(session: AsyncSession) -> set[tuple[str, str, s
     """The ``(country, admin1 code, name)`` of every curated alias now loaded."""
     result = await session.execute(_CURATED_LOADED)
     return {(c, a, n) for c, a, n in result.all()}
-
-
-async def loaded_regions(session: AsyncSession) -> set[tuple[str, str]]:
-    """The ``(country, admin1 code)`` of every first-level region the loaded towns belong to."""
-    return {(c, a) for c, a in (await session.execute(_REGIONS_LOADED)).all()}
 
 
 async def replace_curated_aliases(session: AsyncSession, rows: Sequence[AliasRow]) -> None:

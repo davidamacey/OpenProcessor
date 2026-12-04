@@ -183,3 +183,13 @@ def test_the_first_level_names_are_one_statement_over_the_page(planner) -> None:
         ),
     )
     assert 'geo_places' in plan, plan
+
+
+def test_the_loaded_curated_aliases_read_scans_only_the_alias_table(planner) -> None:
+    """The curated-alias refresh (``places install``): one read of the small alias table by source, and the
+    region check reuses ``_ADMIN1_NAMES`` (planned above) for the pairs the file names, so it adds no scan."""
+    conn, project = planner
+    plan = explain(conn, (str(library_places._CURATED_LOADED), {}), project)
+    assert 'geo_place_aliases' in plan, plan
+    for table in LARGE:
+        assert f'Seq Scan on {table}' not in plan, plan
