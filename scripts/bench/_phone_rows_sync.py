@@ -247,7 +247,7 @@ def unassigned_face_photos(
 def row_exclusion(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     """Make a hide rule for a person, assign the person's face on 5 photos, hide 10 and trash 10: all of them
     arrive as delete lines and answer 410 on every phone media route; deleting the rule brings back only what
-    only the rule held."""
+    only the rule held. The confirm of the 5 faces is undone at the end."""
     http = kit.http
     store, device = new_phone(http)
     sync_once(http, store, device)
@@ -271,9 +271,29 @@ def row_exclusion(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
                 f'only {len(faces)} photos with a free face were found',
             )
         ]
-    http.send(
+    confirmed = http.send(
         'POST', f'/people/{person}/faces/confirm', json={'face_ids': list(faces.values())}
-    ).raise_for_status()
+    )
+    confirmed.raise_for_status()
+    try:
+        return _exclusion_bars(kit, bars, store, device, person, ruled, faces, before)
+    finally:
+        # The faces are strangers to the person: left confirmed they would put other people into a real person of
+        # the shared library (P15-8), so the row takes its own confirm back.
+        http.send('POST', f'/operations/{confirmed.json()["op_id"]}/undo').raise_for_status()
+
+
+def _exclusion_bars(
+    kit: Kit,
+    bars: Mapping[str, Bar],
+    store: PhoneStore,
+    device: str,
+    person: str,
+    ruled: set[str],
+    faces: Mapping[str, str],
+    before: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    http = kit.http
     spare = [i for i in before if i not in ruled and i not in faces]
     hidden, trashed = spare[:HIDDEN_PHOTOS], spare[HIDDEN_PHOTOS : HIDDEN_PHOTOS + TRASHED_PHOTOS]
     http.send(

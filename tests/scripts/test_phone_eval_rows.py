@@ -259,6 +259,16 @@ def test_the_wait_for_the_return_is_bounded_and_a_rule_that_never_returns_fails(
     assert clock['now'] >= sync_rows.RETURN_WAIT_S
 
 
+def test_the_exclusion_row_leaves_the_librarys_people_as_it_found_them(tmp_path: Path) -> None:
+    """The row confirms free faces into the biggest person to cover more photos; left there they put strangers into a
+    real person (finding P15-8: 5 crowd faces of ``person_hide`` photos sat in the ``person_block`` person)."""
+    server = library()
+    people_before, free_before = set(server.person_photos), dict(server.free_faces)
+    sync_rows.row_exclusion(make_kit(server, tmp_path), relaxed('exclusion'))
+    assert server.person_photos == people_before
+    assert server.free_faces == free_before
+
+
 def test_a_phone_media_route_that_serves_bytes_for_a_withheld_photo_fails_the_row(
     tmp_path: Path,
 ) -> None:

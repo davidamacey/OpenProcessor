@@ -40,6 +40,9 @@ class FakeLibrary(FakePhoneServer):
         self.restore_lag = 0  # feed reads that pass before a deleted rule's photos come back
         self.restoring: list[str] = []
         self.lag_left = 0
+        self.confirms: dict[
+            str, dict[str, str]
+        ] = {}  # op_id -> {image_id: face_id} of a live confirm
 
     def set_hidden(self, image_id: str, hidden: bool) -> None:
         if not hidden:
@@ -82,10 +85,19 @@ class FakeLibrary(FakePhoneServer):
             return httpx.Response(200, json={'photos': tiles, 'next_cursor': None})
         if re.fullmatch(r'/people/(.+)/faces/confirm', path):
             by_face = {f: i for i, f in self.free_faces.items()}
+            given: dict[str, str] = {}
             for face in body['face_ids']:
                 self.person_photos.add(by_face[face])
+                given[by_face[face]] = face
                 self.free_faces.pop(by_face[face])
-            return httpx.Response(200, json={'n_faces': len(body['face_ids'])})
+            op_id = f'op-confirm-{len(self.confirms)}'
+            self.confirms[op_id] = given
+            return httpx.Response(200, json={'n_faces': len(body['face_ids']), 'op_id': op_id})
+        if (m := re.fullmatch(r'/operations/(op-confirm-\d+)/undo', path)) and method == 'POST':
+            for image_id, face in self.confirms.pop(m.group(1)).items():
+                self.person_photos.discard(image_id)
+                self.free_faces[image_id] = face
+            return httpx.Response(200, json={'n_faces': 1})
         return None
 
     def photos_route(self, path: str, method: str, body: dict[str, Any]) -> httpx.Response | None:
