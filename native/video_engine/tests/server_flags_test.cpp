@@ -42,6 +42,7 @@ TEST(Flags, ServeWithItsDefaults) {
   EXPECT_EQ(flags.pipeline.slots, 16U);
   EXPECT_EQ(flags.fresh_slots, 2U);
   EXPECT_EQ(flags.drain.count(), 30);
+  EXPECT_EQ(flags.idle_timeout.count(), 600);
   ASSERT_EQ(flags.media_roots.size(), 2U);
   EXPECT_EQ(flags.media_roots[1], "/data/source");
   EXPECT_EQ(flags.pipeline.detector_precision, "fp16");
@@ -61,6 +62,14 @@ TEST(Flags, TheNumbersAreRead) {
   EXPECT_EQ(flags.pipeline.slots, 8U);
   EXPECT_EQ(flags.fresh_slots, 1U);
   EXPECT_EQ(flags.drain.count(), 5);
+}
+
+TEST(Flags, TheIdleTimeoutIsReadAndAtLeastOneSecond) {
+  EXPECT_EQ(flags_of(parse_flags(serving_args({"--idle-timeout-seconds=90"}))).idle_timeout.count(),
+            90);
+  EXPECT_NE(refusal_of(parse_flags(serving_args({"--idle-timeout-seconds=0"})))
+                .find("--idle-timeout-seconds"),
+            std::string::npos);
 }
 
 TEST(Flags, BuildEnginesNeedsNoMediaRoot) {

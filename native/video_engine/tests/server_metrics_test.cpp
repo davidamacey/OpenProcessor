@@ -13,9 +13,11 @@ namespace {
 using namespace op::video_engine;
 using namespace op::video_engine::testing;
 
-std::string text_of(const PipelineStats& stats) {
-  return prometheus::TextSerializer().Serialize(metric_families(stats));
+std::string text_of(const PipelineStats& stats, const ServiceCounts& counts = {}) {
+  return prometheus::TextSerializer().Serialize(metric_families(stats, counts));
 }
+
+ServiceCounts no_counts() { return {}; }
 
 bool has_line(const std::string& text, const std::string& line) {
   return text.find("\n" + line + "\n") != std::string::npos ||
@@ -33,7 +35,7 @@ TEST(Metrics, ExportsTheSeriesTheInterfaceNames) {
   stats.media_seconds = 61.5;
   stats.windows = 7;
   stats.refusals[v1::VIDEO_CODEC] = 4;
-  const std::string text = text_of(stats);
+  const std::string text = text_of(stats, ServiceCounts{5, 2});
   EXPECT_TRUE(has_line(text, "op_video_engine_frames_decoded_total 1000")) << text;
   EXPECT_TRUE(has_line(text, "op_video_engine_frames_inferred_total 500"));
   EXPECT_TRUE(has_line(text, "op_video_engine_stills_total 40"));
@@ -42,6 +44,9 @@ TEST(Metrics, ExportsTheSeriesTheInterfaceNames) {
   EXPECT_TRUE(has_line(text, "op_video_engine_media_seconds_total 61.5"));
   EXPECT_TRUE(has_line(text, "op_video_engine_windows_total 7"));
   EXPECT_TRUE(has_line(text, "op_video_engine_slots_busy 3"));
+  EXPECT_TRUE(has_line(text, "op_video_engine_slots_held 5"));
+  EXPECT_TRUE(has_line(text, "op_video_engine_idle_releases_total 2"));
+  EXPECT_NE(text.find("# TYPE op_video_engine_slots_held gauge"), std::string::npos);
   EXPECT_NE(text.find("# TYPE op_video_engine_slots_busy gauge"), std::string::npos);
   EXPECT_NE(text.find("# TYPE op_video_engine_stills_total counter"), std::string::npos);
 }
@@ -67,7 +72,7 @@ TEST(Metrics, ARefusalCountShowsUnderItsCode) {
 
 TEST(Metrics, TheCollectableReadsThePipelineAtEachScrape) {
   FakePipeline pipeline;
-  const PipelineCollectable collectable(pipeline);
+  const PipelineCollectable collectable(pipeline, no_counts);
   PipelineStats stats;
   stats.windows = 1;
   pipeline.set_stats(stats);
@@ -120,7 +125,7 @@ TEST(Metrics, TheEndpointServesTheSeriesOverHttp) {
   stats.stills = 12;
   pipeline.set_stats(stats);
   const int port = free_port();
-  const MetricsEndpoint endpoint(pipeline, "127.0.0.1:" + std::to_string(port));
+  const MetricsEndpoint endpoint(pipeline, no_counts, "127.0.0.1:" + std::to_string(port));
   const std::string reply = http_get(port, "/metrics");
   EXPECT_NE(reply.find("200 OK"), std::string::npos) << reply;
   EXPECT_TRUE(has_line(reply, "op_video_engine_stills_total 12")) << reply;
@@ -129,8 +134,8 @@ TEST(Metrics, TheEndpointServesTheSeriesOverHttp) {
 TEST(Metrics, ATakenPortFailsTheStart) {
   FakePipeline pipeline;
   const int port = free_port();
-  const MetricsEndpoint first(pipeline, "127.0.0.1:" + std::to_string(port));
-  EXPECT_ANY_THROW(MetricsEndpoint(pipeline, "127.0.0.1:" + std::to_string(port)));
+  const MetricsEndpoint first(pipeline, no_counts, "127.0.0.1:" + std::to_string(port));
+  EXPECT_ANY_THROW(MetricsEndpoint(pipeline, no_counts, "127.0.0.1:" + std::to_string(port)));
 }
 
 }  // namespace

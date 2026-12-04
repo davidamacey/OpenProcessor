@@ -34,13 +34,27 @@ class SlotLease {
   return ::grpc::Status(code, why);
 }
 
+// Why the call ended without a finish: the idle watch cancelled it, or the client went away.
+::grpc::Status call_gone(const IdleWatch::Entry& watch) {
+  return watch.fired() ? refused(::grpc::StatusCode::DEADLINE_EXCEEDED,
+                                 "no progress to the client; the slot was released")
+                       : refused(::grpc::StatusCode::CANCELLED, "the client went away");
+}
+
 }  // namespace
 
 EngineService::EngineService(VideoPipeline& pipeline, Admission& admission, ServiceOptions options)
-    : pipeline_(pipeline), admission_(admission), options_(std::move(options)) {}
+    : pipeline_(pipeline),
+      admission_(admission),
+      options_(std::move(options)),
+      idle_watch_(options_.idle_timeout) {}
 
 v1::EngineStatus EngineService::status() const {
   return build_engine_status(pipeline_.facts(), admission_.snapshot(), draining_.load());
+}
+
+ServiceCounts EngineService::counts() const {
+  return ServiceCounts{admission_.snapshot().running, idle_watch_.released()};
 }
 
 ::grpc::Status EngineService::Status(::grpc::ServerContext* /*context*/,
@@ -84,6 +98,7 @@ v1::EngineStatus EngineService::status() const {
       return refused(::grpc::StatusCode::UNAVAILABLE, "the engine is draining");
   }
   const SlotLease lease(admission_, ref);
+  IdleWatch::Entry watch(idle_watch_, context, ref);
   if (admission_.cancelled(ref)) {
     return refused(::grpc::StatusCode::CANCELLED, "cancelled before the video started");
   }
@@ -105,11 +120,11 @@ v1::EngineStatus EngineService::status() const {
     case SubmitResult::kNotReady:
       return refused(::grpc::StatusCode::UNAVAILABLE, "the pipeline is not ready");
   }
-  return stream(context, ref, queue, writer);
+  return stream(context, watch, ref, queue, writer);
 }
 
-::grpc::Status EngineService::stream(::grpc::ServerContext* context, const std::string& video_ref,
-                                     EventQueue& queue,
+::grpc::Status EngineService::stream(::grpc::ServerContext* context, IdleWatch::Entry& watch,
+                                     const std::string& video_ref, EventQueue& queue,
                                      ::grpc::ServerWriter<v1::AnalyseEvent>* writer) {
   for (;;) {
     if (admission_.cancelled(video_ref)) {
@@ -118,7 +133,7 @@ v1::EngineStatus EngineService::status() const {
     }
     if (context->IsCancelled()) {
       pipeline_.cancel(video_ref);
-      return refused(::grpc::StatusCode::CANCELLED, "the client went away");
+      return call_gone(watch);
     }
     if (force_stop_.load()) {
       pipeline_.cancel(video_ref);
@@ -140,8 +155,9 @@ v1::EngineStatus EngineService::status() const {
     const double window_end_s = window ? event.window_end().end_s() : 0.0;
     if (!writer->Write(event)) {
       pipeline_.cancel(video_ref);
-      return refused(::grpc::StatusCode::CANCELLED, "the client went away");
+      return call_gone(watch);
     }
+    watch.progress();
     if (finished) {
       return ::grpc::Status::OK;
     }

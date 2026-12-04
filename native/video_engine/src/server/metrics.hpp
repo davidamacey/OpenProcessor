@@ -9,34 +9,46 @@
 #include <prometheus/exposer.h>
 #include <prometheus/metric_family.h>
 
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pipeline/engine.hpp"
+#include "server/service.hpp"
 
 namespace op::video_engine {
 
 // The families for one reading of the pipeline's totals: counters frames_decoded, frames_inferred,
 // stills, decode_errors, host_frame_bytes, media_seconds, windows, refusals{code} (every code of
-// the contract, zero included) and the gauge slots_busy, each named op_video_engine_<name>[_total].
-[[nodiscard]] std::vector<prometheus::MetricFamily> metric_families(const PipelineStats& stats);
+// the contract, zero included), the gauges slots_busy (the pipeline's slots) and slots_held (the
+// service's admitted calls; a value that stays above slots_busy with the GPU idle is a leak) and
+// the counter idle_releases (calls cancelled for lack of client progress), each named
+// op_video_engine_<name>[_total].
+[[nodiscard]] std::vector<prometheus::MetricFamily> metric_families(const PipelineStats& stats,
+                                                                    const ServiceCounts& counts);
+
+using ServiceCountsSource = std::function<ServiceCounts()>;
 
 class PipelineCollectable final : public prometheus::Collectable {
  public:
-  explicit PipelineCollectable(const VideoPipeline& pipeline) : pipeline_(pipeline) {}
+  PipelineCollectable(const VideoPipeline& pipeline, ServiceCountsSource counts)
+      : pipeline_(pipeline), counts_(std::move(counts)) {}
   [[nodiscard]] std::vector<prometheus::MetricFamily> Collect() const override {
-    return metric_families(pipeline_.stats());
+    return metric_families(pipeline_.stats(), counts_());
   }
 
  private:
   const VideoPipeline& pipeline_;
+  ServiceCountsSource counts_;
 };
 
 // Serves /metrics on `listen` ("host:port") for as long as it lives. Throws when the port is taken.
 class MetricsEndpoint {
  public:
-  MetricsEndpoint(const VideoPipeline& pipeline, const std::string& listen);
+  MetricsEndpoint(const VideoPipeline& pipeline, ServiceCountsSource counts,
+                  const std::string& listen);
 
  private:
   std::shared_ptr<PipelineCollectable> collectable_;

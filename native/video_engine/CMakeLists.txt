@@ -137,6 +137,7 @@ if(OP_VE_PIPELINE)
 
   # -- the server (lane L-VE1b): admission, service, status, metrics ------------------------------
   add_library(op_video_server STATIC src/server/admission.cpp src/server/event_queue.cpp
+            src/server/idle_watch.cpp
             src/server/request_check.cpp src/server/server.cpp src/server/service.cpp
             src/server/status.cpp src/server/metrics.cpp src/server/flags.cpp
             src/server/probe.cpp)

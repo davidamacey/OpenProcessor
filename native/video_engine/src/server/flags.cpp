@@ -16,6 +16,7 @@ enum Opt : int {
   kFreshSlots,
   kMediaRoot,
   kDrainSeconds,
+  kIdleTimeoutSeconds,
   kConfigDir,
   kModelsDir,
   kEngineDir,
@@ -37,6 +38,7 @@ const option kOptions[] = {
     {"fresh-slots", required_argument, nullptr, kFreshSlots},
     {"media-root", required_argument, nullptr, kMediaRoot},
     {"drain-seconds", required_argument, nullptr, kDrainSeconds},
+    {"idle-timeout-seconds", required_argument, nullptr, kIdleTimeoutSeconds},
     {"config-dir", required_argument, nullptr, kConfigDir},
     {"models-dir", required_argument, nullptr, kModelsDir},
     {"engine-dir", required_argument, nullptr, kEngineDir},
@@ -67,6 +69,7 @@ std::string usage() {
          "  --fresh-slots N           slots held for fresh videos (2)\n"
          "  --media-root DIR          a folder requests may read from (repeat; at least one)\n"
          "  --drain-seconds N         grace for running videos on SIGTERM (30)\n"
+         "  --idle-timeout-seconds N  free a call with no progress to its client after N s (600)\n"
          "  --config-dir DIR --models-dir DIR --engine-dir DIR --parser-lib FILE\n"
          "  --detector-precision fp16|int8   --face-path P|F|none (P)\n"
          "  --probe-address ADDR --probe-timeout-ms N   for --probe\n";
@@ -134,6 +137,7 @@ std::variant<Flags, std::string> parse_flags(const std::vector<std::string>& arg
       case kSlots:
       case kFreshSlots:
       case kDrainSeconds:
+      case kIdleTimeoutSeconds:
       case kProbeTimeoutMs:
         if (!to_uint(value, number)) {
           return "not a whole number: " + value;
@@ -144,6 +148,8 @@ std::variant<Flags, std::string> parse_flags(const std::vector<std::string>& arg
           flags.fresh_slots = number;
         } else if (code == kDrainSeconds) {
           flags.drain = std::chrono::seconds(number);
+        } else if (code == kIdleTimeoutSeconds) {
+          flags.idle_timeout = std::chrono::seconds(number);
         } else {
           flags.probe_timeout = std::chrono::milliseconds(number);
         }
@@ -164,6 +170,9 @@ std::variant<Flags, std::string> parse_flags(const std::vector<std::string>& arg
   }
   if (flags.pipeline.slots == 0 || flags.fresh_slots > flags.pipeline.slots) {
     return "--slots must be at least 1 and not below --fresh-slots";
+  }
+  if (flags.idle_timeout.count() < 1) {
+    return "--idle-timeout-seconds must be at least 1";
   }
   if (flags.pipeline.face_path != "P" && flags.pipeline.face_path != "F" &&
       flags.pipeline.face_path != "none") {

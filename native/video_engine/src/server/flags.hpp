@@ -35,6 +35,8 @@ struct Flags {
   std::uint32_t fresh_slots = 2;
   std::vector<std::string> media_roots;
   std::chrono::seconds drain{30};
+  // A running call with no event written to its client for this long is cancelled (slot freed).
+  std::chrono::seconds idle_timeout{600};
   StartOptions pipeline;
   std::string probe_address = "127.0.0.1:50051";
   std::chrono::milliseconds probe_timeout{3000};

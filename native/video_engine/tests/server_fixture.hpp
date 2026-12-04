@@ -101,7 +101,8 @@ struct ServerFixture {
   std::unique_ptr<v1::VideoEngine::Stub> stub;
   std::shared_ptr<::grpc::Channel> channel;
 
-  explicit ServerFixture(std::uint32_t slots = 4, std::uint32_t fresh_slots = 0) {
+  explicit ServerFixture(std::uint32_t slots = 4, std::uint32_t fresh_slots = 0,
+                         std::chrono::milliseconds idle_timeout = ServiceOptions{}.idle_timeout) {
     pipeline.set_facts(ready_facts());
     ServerOptions options;
     options.listen = "127.0.0.1:0";
@@ -109,6 +110,7 @@ struct ServerFixture {
     options.fresh_slots = fresh_slots;
     options.service.media_roots = {"/data/store", "/data/source/"};
     options.service.slot_wait = 400ms;
+    options.service.idle_timeout = idle_timeout;
     server = std::make_unique<EngineServer>(pipeline, options);
     ::grpc::ChannelArguments args;
     args.SetMaxReceiveMessageSize(kMaxMessageBytes);
@@ -125,6 +127,17 @@ struct ServerFixture {
     const ::grpc::Status result = stub->Status(&context, v1::StatusRequest(), &reply);
     EXPECT_TRUE(result.ok()) << result.error_message();
     return reply;
+  }
+
+  // Waits (bounded) until every one of the engine's slots is free again.
+  bool wait_slots_free(std::uint32_t slots) {
+    for (int i = 0; i < 200; ++i) {
+      if (status().slots_free() == slots) {
+        return true;
+      }
+      std::this_thread::sleep_for(50ms);
+    }
+    return false;
   }
 
   // Waits (bounded) until `waiting` requests are in the line.
