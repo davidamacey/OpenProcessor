@@ -178,10 +178,8 @@ export interface SubBoxCapability {
   maxScoreField?: WireField;
   setCompleteField?: WireField;
   revisionField?: WireField;
-  /** Server-side crop of one box, used as the gallery card image. The
-   *  box id is required: the backend 422s a region thumbnail without one. */
+  /** The gallery card image's shape; the picture is the box's served `thumbnailUrl`. */
   thumbnail?: {
-    path: (cropId: string, boxId: string, size: number) => string;
     aspect: string;
     defaultSize: number;
   };

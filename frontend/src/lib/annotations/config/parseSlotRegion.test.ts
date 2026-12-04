@@ -56,14 +56,6 @@ describe('parseSlotConfig — subBox', () => {
     expectRejected(parseSlotConfig(s), /revisionField/);
   });
 
-  it('13d. the thumbnail path template may use {boxId}', () => {
-    const r = parseSlotConfig(fullSlot());
-    expect(r.errors).toEqual([]);
-    expect(r.slot!.capabilities.subBox!.thumbnail!.path('c/1', 'b 2', 160)).toBe(
-      '/crops/c%2F1/region_thumbnail?box_id=b%202&size=160',
-    );
-  });
-
   it('14. storedFrame: "image" rejected', () => {
     const s = fullSlot();
     (s.capabilities as any).subBox.storedFrame = 'image';
@@ -90,33 +82,6 @@ describe('parseSlotConfig — subBox', () => {
     const s = fullSlot();
     const r = parseSlotConfig(s);
     expect(r.slot!.capabilities.subBox!.ring).toEqual(RING_PRESETS.default);
-  });
-
-  it('18. absolute-URL thumbnail path rejected', () => {
-    const s = fullSlot();
-    (s.capabilities as any).subBox.thumbnail.path = 'https://evil.example/x';
-    expectRejected(parseSlotConfig(s), /thumbnail\.path/);
-  });
-
-  it('19. path-traversal thumbnail path rejected', () => {
-    const s = fullSlot();
-    (s.capabilities as any).subBox.thumbnail.path = '/crops/../../etc/passwd';
-    expectRejected(parseSlotConfig(s), /thumbnail\.path/);
-  });
-
-  it('20. placeholder-as-expression rejected, names the placeholder', () => {
-    const s = fullSlot();
-    (s.capabilities as any).subBox.thumbnail.path = '/crops/{cropId.toUpperCase()}/t';
-    const r = parseSlotConfig(s);
-    expect(r.slot).toBeUndefined();
-    expect(r.errors.some((e) => e.includes('cropId.toUpperCase()'))).toBe(true);
-  });
-
-  it('21. non-allow-listed placeholder rejected with "not in the allow-list"', () => {
-    const s = fullSlot();
-    (s.capabilities as any).subBox.thumbnail.path = '/crops/{userId}/t';
-    const r = parseSlotConfig(s);
-    expect(r.errors.some((e) => /not in the allow-list/.test(e))).toBe(true);
   });
 
   it('22. malicious aspect string rejected', () => {

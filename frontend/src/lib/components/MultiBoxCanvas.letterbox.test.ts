@@ -22,7 +22,7 @@ function render(onadd: (b: BBoxNormLike) => void) {
   instance = mount(MultiBoxCanvas, {
     target,
     props: {
-      cropId: 'c_1',
+      thumbnailUrl: '/curation/projects/p/crops/c_1/thumbnail?v=1&c=abc123def456',
       boxes: [
         { box: { cx: 0.5, cy: 0.5, w: 0.2, h: 0.2 }, state: 'accepted', label: 'b' },
       ],

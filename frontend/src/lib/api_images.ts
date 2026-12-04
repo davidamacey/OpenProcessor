@@ -3,7 +3,7 @@
  * served counts and boxes), one image with its items and served boxes, and the URL of its pixels.
  * Types in `$lib/types_images`.
  */
-import { apiBase, apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type { Crop } from '$lib/types';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
@@ -38,12 +38,28 @@ export async function getImage(
 }
 
 /**
- * The clean source pixels of an image, shrunk to ~`maxDim`px on the longest
- * side so a review view does not pull 2+ MB per open. Nothing is drawn on
- * them: `SourceImageOverlay` draws the served boxes.
+ * A served picture URL (it carries the `c` cache key) with size parameters added or replaced.
+ * The URL itself is never built here: it always comes from the wire, so an edited photo's new
+ * `c` reaches the browser and the old cached picture is not shown.
  */
-export function getImageFileUrl(imageId: string, maxDim: number = 1280): string {
-  return `${apiBase}${scoped()}/images/${encodeURIComponent(imageId)}/file?max_dim=${maxDim}`;
+export function sizedPictureUrl(
+  served: string,
+  params: Record<string, string | number>,
+): string {
+  const [path = '', query = ''] = served.split('?', 2);
+  const u = new URLSearchParams(query);
+  for (const [k, v] of Object.entries(params)) u.set(k, String(v));
+  const q = u.toString();
+  return resolveApiUrl(q ? `${path}?${q}` : path);
+}
+
+/**
+ * The clean source pixels of an image from its served `file_url`, shrunk to ~`maxDim`px on the
+ * longest side so a review view does not pull 2+ MB per open. Nothing is drawn on them:
+ * `SourceImageOverlay` draws the served boxes.
+ */
+export function getImageFileUrl(fileUrl: string, maxDim: number = 1280): string {
+  return sizedPictureUrl(fileUrl, { max_dim: maxDim });
 }
 
 /**
@@ -88,7 +104,7 @@ export function locateImage(
   );
 }
 
-/** The thumbnail of an image, `size` pixels on the longest edge (32 to 512). */
-export function getImageThumbUrl(imageId: string, size: number = 160): string {
-  return `${apiBase}${scoped()}/images/${encodeURIComponent(imageId)}/thumbnail?size=${size}`;
+/** The served thumbnail of an image, `size` pixels on the longest edge (32 to 512). */
+export function getImageThumbUrl(thumbnailUrl: string, size: number = 160): string {
+  return sizedPictureUrl(thumbnailUrl, { size });
 }

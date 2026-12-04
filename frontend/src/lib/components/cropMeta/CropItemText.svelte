@@ -27,7 +27,7 @@
         class="relative mb-2 aspect-square w-full overflow-hidden rounded bg-surface-1"
       >
         <img
-          src={getThumbUrl(crop.id, 320)}
+          src={getThumbUrl(crop.thumbnail_url, 320)}
           alt="item text overlay"
           class="h-full w-full object-contain"
         />

@@ -29,7 +29,7 @@ const FILMSTRIP_AFTER = 12;
 
 /** A page of the list the editor was opened from; `listImages` returns this shape. */
 export interface FilmstripPage {
-  items: { image_id: string }[];
+  items: { image_id: string; thumbnail_url: string }[];
 }
 
 export interface EditorDeps {
@@ -75,8 +75,10 @@ export interface ObjectRow {
 }
 
 export interface Filmstrip {
+  /** The image right before this one; the locate answer serves no thumbnail for it. */
   before: string | null;
-  after: string[];
+  /** The images after it, each with its served thumbnail. */
+  after: { id: string; thumbnailUrl: string }[];
   /** 0-based position in the list and its size; null when the image is not in it. */
   index: number | null;
   total: number;
@@ -202,7 +204,9 @@ export function createEditorController(deps: EditorDeps) {
       const page = await deps.fetchPage(where.cursor_after, abort.signal);
       filmstrip = {
         before: where.previous_image_id,
-        after: page.items.slice(0, FILMSTRIP_AFTER).map((i) => i.image_id),
+        after: page.items
+          .slice(0, FILMSTRIP_AFTER)
+          .map((i) => ({ id: i.image_id, thumbnailUrl: i.thumbnail_url })),
         index: where.index,
         total: where.total,
         message: null,
@@ -350,7 +354,7 @@ export function createEditorController(deps: EditorDeps) {
   // -- walking the list ------------------------------------------------------
 
   function nextImage(): void {
-    const id = filmstrip?.after[0];
+    const id = filmstrip?.after[0]?.id;
     if (id) deps.navigate(id);
   }
   function prevImage(): void {

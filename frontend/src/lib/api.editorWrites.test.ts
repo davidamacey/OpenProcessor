@@ -2,7 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_PREFIX } from '$lib/api';
 import { patchItemGeometry, undoItemGeometry } from '$lib/api_cropWrites';
-import { createImageItem, getImageThumbUrl, locateImage } from '$lib/api_images';
+import {
+  createImageItem,
+  getImageFileUrl,
+  getImageThumbUrl,
+  locateImage,
+} from '$lib/api_images';
 import { makeItem } from './test/makeItem';
 
 function stubFetch(body: unknown) {
@@ -113,9 +118,21 @@ describe('locateImage', () => {
 });
 
 describe('getImageThumbUrl', () => {
-  it('points at the image thumbnail route with the size', () => {
-    expect(getImageThumbUrl('img 1', 96)).toBe(
-      `${API_PREFIX}/images/img%201/thumbnail?size=96`,
+  it('takes the served URL, keeps its c cache key and sets the size', () => {
+    const served = `${API_PREFIX}/projects/p/images/img-1/thumbnail?c=abc123def456`;
+    expect(getImageThumbUrl(served, 96)).toBe(`${served}&size=96`);
+  });
+
+  it('replaces a size the served URL already has', () => {
+    const served = `${API_PREFIX}/projects/p/images/img-1/thumbnail?size=360&c=k`;
+    expect(getImageThumbUrl(served, 96)).toBe(
+      `${API_PREFIX}/projects/p/images/img-1/thumbnail?size=96&c=k`,
+    );
+  });
+
+  it('builds no URL from an id', () => {
+    expect(getImageFileUrl(`${API_PREFIX}/projects/p/images/i/file?c=k`, 640)).toBe(
+      `${API_PREFIX}/projects/p/images/i/file?c=k&max_dim=640`,
     );
   });
 });

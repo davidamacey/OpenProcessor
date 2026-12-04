@@ -75,7 +75,7 @@
     queue.items.slice(Math.max(0, loader.cursor - 6), loader.cursor + 10).map((c) => ({
       id: c.id,
       label: c.display_name,
-      thumbUrl: getThumbUrl(c.id, 112),
+      thumbUrl: getThumbUrl(c.thumbnail_url, 112),
     })),
   );
 

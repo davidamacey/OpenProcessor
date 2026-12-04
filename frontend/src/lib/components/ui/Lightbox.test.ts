@@ -3,10 +3,12 @@ import { flushSync, tick } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 
 vi.mock('$lib/api_images', () => ({
-  getImage: vi
-    .fn()
-    .mockResolvedValue({ image: { width: 40, height: 30 }, boxes: [], detectors: [] }),
-  getImageFileUrl: (id: string, max: number) => `/file/${id}?max_dim=${max}`,
+  getImage: vi.fn().mockResolvedValue({
+    image: { width: 40, height: 30, file_url: '/f/x/file?c=k' },
+    boxes: [],
+    detectors: [],
+  }),
+  getImageFileUrl: (url: string, max: number) => `${url}&max_dim=${max}`,
 }));
 
 import Lightbox from './Lightbox.svelte';
@@ -26,7 +28,9 @@ describe('Lightbox', () => {
     expect(d.getAttribute('role')).toBe('dialog');
     expect(d.getAttribute('aria-label')).toBe('cat.jpg');
     await tick();
-    expect(d.querySelector('img')?.getAttribute('src')).toBe('/file/img-1?max_dim=2048');
+    expect(d.querySelector('img')?.getAttribute('src')).toBe(
+      '/f/x/file?c=k&max_dim=2048',
+    );
   });
 
   it('Escape closes it', () => {

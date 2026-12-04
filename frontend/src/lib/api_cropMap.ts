@@ -414,6 +414,7 @@ export function mapRawCrop(c: RawCrop): Crop {
     ...mapCropMeasures(c),
     cluster: c.cluster ?? null,
     source: c.source ?? null,
+    thumbnail_url: c.thumbnail_url,
     item_text_lines: asItemTextLines(c.item_text_lines),
     embedding_states: c.embedding_states ?? {},
     ...mapCropImport(c),

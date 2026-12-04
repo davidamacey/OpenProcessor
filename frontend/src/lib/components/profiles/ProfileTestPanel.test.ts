@@ -78,7 +78,12 @@ function serve(response: () => Response) {
       }
       if (u.endsWith('/images/img_1')) {
         return json({
-          image: { image_id: 'img_1', width: 100, height: 100 },
+          image: {
+            image_id: 'img_1',
+            width: 100,
+            height: 100,
+            file_url: '/f/x/file?c=k',
+          },
           items: [
             {
               crop_id: 'c_123',

@@ -6,7 +6,7 @@ import type { Crop } from '$lib/types';
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$lib/api_cropRead', () => ({
   getCropHistory: vi.fn(async () => ({ crop_id: 'c1', entries: [] })),
-  getThumbUrl: (id: string) => `/thumb/${id}`,
+  getThumbUrl: (url?: string) => url,
 }));
 vi.mock('$lib/api_images', () => ({
   getImage: vi.fn(async () => ({ image: null, items: [] })),

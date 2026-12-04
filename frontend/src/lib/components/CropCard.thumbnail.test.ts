@@ -18,6 +18,7 @@ beforeEach(() => {
     props: {
       crop: {
         id: 'c1',
+        thumbnail_url: '/curation/projects/p/crops/c1/thumbnail?v=1&c=abc123def456',
         class_id: 3,
         class_name: 'widget_a',
         label_source: 'model_x',

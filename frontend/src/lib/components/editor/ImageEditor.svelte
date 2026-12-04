@@ -139,7 +139,7 @@
         <div class="min-h-[40vh] min-w-0 flex-1">
           <EditorCanvas
             bind:this={canvas}
-            imageUrl={(d) => getImageFileUrl(id, d)}
+            imageUrl={(d) => getImageFileUrl(c.image!.image.file_url, d)}
             width={c.image.image.width}
             height={c.image.image.height}
             boxes={c.boxes}
@@ -214,14 +214,16 @@
         <div class="shrink-0 border-t border-line p-2">
           <Filmstrip
             tiles={[
-              ...(c.filmstrip.before ? [c.filmstrip.before] : []),
-              id,
+              ...(c.filmstrip.before
+                ? [{ id: c.filmstrip.before, thumbnailUrl: undefined }]
+                : []),
+              { id, thumbnailUrl: c.image.image.file_url },
               ...c.filmstrip.after,
-            ].map((other) => ({
-              id: other,
-              label: other === id ? 'This image' : `Open image ${other}`,
-              thumbUrl: getImageThumbUrl(other, 96),
-              href: editorHref(other, query),
+            ].map((tile) => ({
+              id: tile.id,
+              label: tile.id === id ? 'This image' : `Open image ${tile.id}`,
+              thumbUrl: tile.thumbnailUrl && getImageThumbUrl(tile.thumbnailUrl, 96),
+              href: editorHref(tile.id, query),
             }))}
             focusedId={id}
             navLabel="Images in this list"

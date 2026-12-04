@@ -12,7 +12,7 @@ import { imageBox, imageDetail } from '$lib/test/fixtures/imageDetail';
 vi.mock('$lib/api', () => ({ activeProjectKey: vi.fn(() => 'default') }));
 vi.mock('$lib/api_images', () => ({
   getImage: vi.fn(),
-  getImageFileUrl: (id: string) => `/image/${id}`,
+  getImageFileUrl: (url: string) => url,
 }));
 
 const { activeProjectKey } = await import('$lib/api');

@@ -35,7 +35,8 @@
   }
 
   interface Props {
-    cropId: string;
+    /** The item's served `thumbnail_url` (it carries the `c` cache key); drawn at `thumbSize`. */
+    thumbnailUrl: string | undefined;
     boxes: CanvasBox[];
     selectedIndex: number | null;
     thumbSize?: number;
@@ -57,7 +58,7 @@
   }
 
   let {
-    cropId,
+    thumbnailUrl,
     boxes,
     selectedIndex,
     thumbSize = 512,
@@ -242,7 +243,7 @@
     data-testid="multibox-canvas"
   >
     <img
-      src={getThumbUrl(cropId, thumbSize)}
+      src={getThumbUrl(thumbnailUrl, thumbSize)}
       alt="crop preview"
       draggable="false"
       class="pointer-events-none block h-full w-full object-fill"

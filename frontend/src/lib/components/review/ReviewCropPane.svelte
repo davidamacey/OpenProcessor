@@ -185,7 +185,7 @@
            in scan). -->
       <MultiBoxCanvas
         bind:this={edit.slotCanvas}
-        cropId={current.id}
+        thumbnailUrl={current.thumbnail_url}
         boxes={toCanvasBoxes(multiBox.boxes, activeSlot!.label.title, lockedBoxIds)}
         selectedIndex={multiBox.selectedIndex}
         busy={multiBox.busy}

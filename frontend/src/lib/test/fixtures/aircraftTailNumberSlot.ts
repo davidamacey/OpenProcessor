@@ -29,8 +29,6 @@ export const aircraftTailNumberSlot: SlotSpec = {
       storedFrame: 'parent',
       scoreField: 'tail_score',
       thumbnail: {
-        path: (id, _boxId, s) =>
-          `/crops/${encodeURIComponent(id)}/tail_thumbnail?size=${s}`,
         aspect: '1 / 2',
         defaultSize: 192,
       },

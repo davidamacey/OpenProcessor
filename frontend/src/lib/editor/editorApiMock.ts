@@ -28,8 +28,8 @@ export const editorImagesModule = () => ({
   getImage: editorApi.getImage,
   locateImage: editorApi.locateImage,
   listImages: editorApi.listImages,
-  getImageFileUrl: (id: string, d: number) => `/files/${id}?d=${d}`,
-  getImageThumbUrl: (id: string) => `/thumbs/${id}`,
+  getImageFileUrl: (url: string, d: number) => `${url}&max_dim=${d}`,
+  getImageThumbUrl: (url: string) => `${url}&size=96`,
 });
 
 export const editorWritesModule = () => ({

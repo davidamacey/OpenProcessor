@@ -3,6 +3,7 @@
  * text search, and the thumbnail URL.
  */
 import { apiBase, apiFetch, qs, scoped } from '$lib/api';
+import { sizedPictureUrl } from '$lib/api_images';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
 import type {
   Crop,
@@ -278,14 +279,15 @@ export async function getPreviewBox(
 }
 
 /**
- * URL for a crop thumbnail. Defaults to 160px — small enough to load
- * fast for fast grid scanning of thousands of crops, large enough that
- * subject details (color, shape, fine texture) remain readable.
- * Server-side aspect-correct rendering preserves the bbox proportions.
- *
- * Pass a larger ``size`` (256-512) for click-to-inspect / focused review
- * where rendering quality matters more than transfer speed.
+ * The crop thumbnail at `size`, from the served `thumbnail_url` (it carries the `c` cache key,
+ * so an edited photo is fetched again). Defaults to 160px: small enough for fast grid scanning
+ * of thousands of crops, large enough that colour, shape and texture stay readable. Pass 256-512
+ * for click-to-inspect and focused review. The server renders aspect-correct, keeping the box's
+ * proportions. An item the wire served no thumbnail for has no picture (undefined).
  */
-export function getThumbUrl(cropId: string, size: number = 160): string {
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/thumbnail?size=${size}`;
+export function getThumbUrl(
+  thumbnailUrl: string | undefined,
+  size: number = 160,
+): string | undefined {
+  return thumbnailUrl === undefined ? undefined : sizedPictureUrl(thumbnailUrl, { size });
 }

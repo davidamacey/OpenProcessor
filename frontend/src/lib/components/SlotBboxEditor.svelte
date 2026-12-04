@@ -129,7 +129,7 @@
 
   <MultiBoxCanvas
     bind:this={multiBoxCanvasEl}
-    cropId={crop.id}
+    thumbnailUrl={crop.thumbnail_url}
     boxes={toCanvasBoxes(multiBox.boxes, activeSlot.label.title, lockedBoxIds)}
     selectedIndex={multiBox.selectedIndex}
     busy={multiBox.busy}

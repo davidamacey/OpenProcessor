@@ -160,7 +160,7 @@
         {#each recent as crop (crop.id)}
           <li class="rounded-md border border-line bg-surface-1">
             <img
-              src={getThumbUrl(crop.id)}
+              src={getThumbUrl(crop.thumbnail_url)}
               alt="crop"
               loading="lazy"
               class="aspect-square w-full rounded-t-md object-contain"

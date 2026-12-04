@@ -53,7 +53,7 @@
     <div class="flex items-center gap-3">
       <div class="text-meta text-fg-3">Crop</div>
       <img
-        src={getThumbUrl(crop.id, 192)}
+        src={getThumbUrl(crop.thumbnail_url, 192)}
         alt="crop"
         loading="lazy"
         class="h-24 w-24 rounded border border-line bg-surface-1 object-contain"

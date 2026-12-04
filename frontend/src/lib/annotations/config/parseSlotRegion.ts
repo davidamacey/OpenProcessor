@@ -1,8 +1,7 @@
 /** `capabilities.subBox` parser: thumbnail, ring, editor and the box fields. */
 
 import type { SubBoxCapability, SubBoxRing } from '../types';
-import { PATH_PLACEHOLDERS, RING_CLASS_ALLOWLIST, RING_PRESETS } from './allowLists';
-import { validatePathTemplate, renderPathTemplate } from './templatePath';
+import { RING_CLASS_ALLOWLIST, RING_PRESETS } from './allowLists';
 import { hasForbiddenKey, isPlainObject, isWireField } from './parseCommon';
 
 /* ------------------------------------------------------------------ */
@@ -18,13 +17,6 @@ function parseThumbnail(
   if (!isPlainObject(raw) || hasForbiddenKey(raw)) {
     errors.push(
       `slot "${key}": capabilities.subBox.thumbnail must be an object — skipped`,
-    );
-    return null;
-  }
-  const pathResult = validatePathTemplate(raw.path, PATH_PLACEHOLDERS);
-  if (!pathResult.template) {
-    errors.push(
-      `slot "${key}": capabilities.subBox.thumbnail.path — ${pathResult.error} — skipped`,
     );
     return null;
   }
@@ -47,13 +39,7 @@ function parseThumbnail(
     );
     return null;
   }
-  const template = pathResult.template;
-  return {
-    path: (cropId: string, boxId: string, size: number) =>
-      renderPathTemplate(template, { cropId, boxId, size }),
-    aspect,
-    defaultSize,
-  };
+  return { aspect, defaultSize };
 }
 
 function parseRing(raw: unknown, key: string, errors: string[]): SubBoxRing | null {
