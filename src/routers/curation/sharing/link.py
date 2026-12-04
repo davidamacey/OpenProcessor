@@ -24,6 +24,7 @@ from src.domain.share_words import (
     LINK_PASSWORD_WRONG_WORDS,
     link_cookie_name,
 )
+from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.sharing import _pictures
 from src.routers.curation.sharing.scopes import LinkScopeDep, link_scope
@@ -155,17 +156,29 @@ async def get_link_thumbnail(
     size: Annotated[
         int, Query(ge=32, le=512, description='Longest edge, 256 or 512 served.')
     ] = 256,
+    c: CacheKeyQ = None,
 ) -> Response:
+    del c  # a cache key for the client: the picture is named by the photo
     return await _pictures.send_picture(scope, image_id, 'thumbnail', size=size)
 
 
 @visitor_router.get('/photos/{image_id}/preview', response_class=Response)
-async def get_link_preview(image_id: str, scope: LinkScopeDep) -> Response:
+async def get_link_preview(
+    image_id: str,
+    scope: LinkScopeDep,
+    c: CacheKeyQ = None,
+) -> Response:
+    del c  # a cache key for the client: the picture is named by the photo
     return await _pictures.send_picture(scope, image_id, 'preview')
 
 
 @visitor_router.get('/photos/{image_id}/full', response_class=Response)
-async def get_link_full(image_id: str, scope: LinkScopeDep) -> Response:
+async def get_link_full(
+    image_id: str,
+    scope: LinkScopeDep,
+    c: CacheKeyQ = None,
+) -> Response:
+    del c  # a cache key for the client: the picture is named by the photo
     return await _pictures.send_picture(scope, image_id, 'full')
 
 

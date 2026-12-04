@@ -26753,6 +26753,7 @@
                 "location",
                 "raw"
               ],
+              "content_etag": "3f9a1c04d2b7",
               "duration_s": null,
               "favourite": false,
               "hdr_kind": "gain_map",
@@ -26962,8 +26963,12 @@
             "after_kinds": [
               "photo"
             ],
+            "after_thumbnail_urls": [
+              "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail?c=3f9a1c04d2b7"
+            ],
             "before": [],
             "before_kinds": [],
+            "before_thumbnail_urls": [],
             "position": 0,
             "total": 412,
             "total_capped": false,
@@ -26991,6 +26996,14 @@
             "title": "After Kinds",
             "type": "array"
           },
+          "after_thumbnail_urls": {
+            "description": "The served thumbnail url of each id of `after`, same order, with the content cache key; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "After Thumbnail Urls",
+            "type": "array"
+          },
           "before": {
             "description": "Up to `reach` photo ids before the photo in the list, nearest first.",
             "items": {
@@ -27009,6 +27022,14 @@
               "type": "string"
             },
             "title": "Before Kinds",
+            "type": "array"
+          },
+          "before_thumbnail_urls": {
+            "description": "The served thumbnail url of each id of `before`, same order, with the content cache key; empty when not served.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Before Thumbnail Urls",
             "type": "array"
           },
           "position": {
@@ -27043,6 +27064,8 @@
           "after",
           "before_kinds",
           "after_kinds",
+          "before_thumbnail_urls",
+          "after_thumbnail_urls",
           "position",
           "total",
           "total_capped",
@@ -27111,6 +27134,7 @@
               "location",
               "raw"
             ],
+            "content_etag": "3f9a1c04d2b7",
             "duration_s": null,
             "favourite": false,
             "hdr_kind": "gain_map",
@@ -27152,6 +27176,19 @@
             },
             "title": "Badges",
             "type": "array"
+          },
+          "content_etag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An opaque entity tag of the photo content: when it differs from the one the app holds, the pictures are new and the app downloads the files again.",
+            "title": "Content Etag"
           },
           "duration_s": {
             "anyOf": [
@@ -27283,6 +27320,7 @@
           "badges",
           "alt",
           "hdr_kind",
+          "content_etag",
           "updated"
         ],
         "title": "PhotoRow",
@@ -27783,6 +27821,7 @@
                 "location",
                 "raw"
               ],
+              "content_etag": "3f9a1c04d2b7",
               "duration_s": null,
               "favourite": false,
               "hdr_kind": "gain_map",
