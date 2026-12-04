@@ -7,12 +7,23 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench import _print_eval_rows_eligibility as rows_eligibility
-from tests.scripts.prints_eval_fakes import _kit, needs_font
+from scripts.bench import (
+    _print_eval_rows_book as rows_book,
+    _print_eval_rows_calendar as rows_calendar,
+    _print_eval_rows_eligibility as rows_eligibility,
+    _print_eval_rows_files as rows_files,
+    _print_eval_rows_layout as rows_layout,
+)
+from scripts.bench._eval_api import EXIT_PRECONDITION
+from tests.scripts.prints_eval_fakes import _by, _calendar_kit, _kit, needs_font
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+    from scripts.bench._print_eval_kit import Kit
+    from tests.scripts.prints_eval_fakes import FakePrints
 
 
 # ------------------------------------------------------------------ the eligibility row cleans up after itself
@@ -43,3 +54,68 @@ def test_the_eligibility_row_removes_its_rule_when_a_step_fails(
         rows_eligibility.row_eligibility(k)
     assert api.rules == {}
     assert [c.row for c in k.cases.all()] == []
+
+
+# ------------------------------------------------------------------ rows refuse to run over a person's rule
+
+
+def person_rule(
+    api: FakePrints, person_id: str, *, level: str = 'block', enabled: bool = True
+) -> str:
+    rule_id = f'old{len(api.rules)}'
+    api.rules[rule_id] = {
+        'rule_id': rule_id, 'subject_kind': 'person', 'subject': {'person_id': person_id},
+        'level': level, 'enabled': enabled,
+    }  # fmt: skip
+    return rule_id
+
+
+@pytest.mark.parametrize(
+    'row',
+    [
+        rows_book.row_book,
+        rows_book.row_book_sources,
+        rows_layout.row_profiles,
+        rows_files.row_prints,
+        rows_files.row_sheets,
+    ],
+)
+def test_a_row_that_counts_photos_refuses_over_a_left_out_person(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], row: Callable[[Kit], Any]
+) -> None:
+    k, api = _kit(tmp_path)
+    rule_id = person_rule(api, 'p3')
+    with pytest.raises(SystemExit) as stop:
+        row(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    err = capsys.readouterr().err
+    assert rule_id in err
+    assert f'DELETE /library/exclusions/{rule_id}' in err
+    assert api.documents == {}
+
+
+@needs_font
+def test_the_calendar_refuses_over_a_rule_on_a_planted_person_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    k, api = _calendar_kit(tmp_path)
+    rule_id = person_rule(api, 'p0', level='hide')
+    with pytest.raises(SystemExit) as stop:
+        rows_calendar.row_calendar(k)
+    assert stop.value.code == EXIT_PRECONDITION
+    assert rule_id in capsys.readouterr().err
+    assert api.people['p0']['name'] is None
+    assert api.documents == {}
+
+
+@needs_font
+@pytest.mark.parametrize(
+    ('person', 'level', 'enabled'),
+    [('p5', 'block', True), ('p0', 'show_less', True), ('p0', 'block', False)],
+)
+def test_a_rule_that_leaves_no_planted_person_out_does_not_stop_the_calendar(
+    tmp_path: Path, person: str, level: str, enabled: bool
+) -> None:
+    k, api = _calendar_kit(tmp_path)
+    person_rule(api, person, level=level, enabled=enabled)
+    assert _by(rows_calendar.row_calendar(k))['calendar_grid']['k'] == 0

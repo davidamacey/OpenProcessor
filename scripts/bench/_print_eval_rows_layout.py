@@ -150,6 +150,7 @@ def structure_faults(document: dict[str, Any], profile: dict[str, Any]) -> list[
 
 def row_profiles(kit: Kit) -> list[dict[str, Any]]:
     """One book per served profile from the kit's album: the boxes in millimetres and the structure the profile asks."""
+    kit.refuse_left_out_people()
     catalogue = kit.api.get('/library/prints/profiles')
     sizes = {s['page_size_id']: s for s in catalogue['page_sizes']}
     _album, order = kit.album()

@@ -32,6 +32,8 @@ JOB_TIMEOUT = 1800.0
 EXPORT_TIMEOUT = 2400.0
 HTTP_UNPROCESSABLE = 422
 BOOK_MEMORIES = 3  # per library: the largest memories
+# the levels at which a person rule leaves that person out of every created output (src/domain/library_visibility.py)
+LEFT_OUT_LEVELS = ('block', 'hide')
 # the print ladder of INTERFACE section 3 fact 4 (a crop's long side); L-LO owns the constant in the product
 PRINT_LADDER = (1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200, 8192)
 
@@ -379,6 +381,28 @@ class Kit:
             ],
             texts=page_texts(document),
         )
+
+    def refuse_left_out_people(self, person_ids: set[str] | None = None) -> None:
+        """Stop the run when an enabled person rule leaves a person out of the documents about to be made.
+
+        A created output (book, calendar, sheet, print) leaves out every person a ``block`` or ``hide`` rule names, so
+        a row run over such a rule would count photos and birthdays that are missing by the rule, not by a fault.
+        ``person_ids`` narrows the check to the people the row plants or counts; ``None`` means any person.
+        """
+        found = [
+            r
+            for r in self.api.get('/library/exclusions')['rules']
+            if r['subject_kind'] == 'person'
+            and r['enabled']
+            and r['level'] in LEFT_OUT_LEVELS
+            and (person_ids is None or r['subject']['person_id'] in person_ids)
+        ]
+        if found:
+            commands = ', '.join(f'DELETE /library/exclusions/{r["rule_id"]}' for r in found)
+            refuse(
+                f'{len(found)} person rule(s) leave people out of every document this row makes, so its counts would '
+                f'be wrong: remove them first ({commands})'
+            )
 
     def photo(self, image_id: str) -> dict[str, Any]:
         """One photo as served (``GET {L}/photos/{image_id}``), read once."""

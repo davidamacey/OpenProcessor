@@ -163,6 +163,7 @@ def sharp_photos(kit: Kit, order: list[str]) -> list[str]:
 
 def row_prints(kit: Kit) -> list[dict[str, Any]]:
     """Six high-resolution photos at every served print size: pixels, aspect, sRGB, 300 ppi, no EXIF or GPS, the zip's count."""
+    kit.refuse_left_out_people()
     _album, order = kit.album()
     photos = sharp_photos(kit, order)
     catalogue = kit.api.get('/library/prints/profiles')
@@ -238,6 +239,7 @@ def collage_numbers(kit: Kit, document: dict[str, Any]) -> tuple[float, int, int
 
 def row_sheets(kit: Kit) -> list[dict[str, Any]]:
     """A contact sheet of the album and a collage of 24 photos."""
+    kit.refuse_left_out_people()
     _album, order = kit.album()
     profile = kit.profile()
     sheet_body = kit.body(
