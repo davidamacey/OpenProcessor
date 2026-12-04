@@ -79,6 +79,23 @@ describe('the access log of the Google sign-in redirect', () => {
     expect(request('/curation/auth/status')).toBe('/curation/auth/status');
   });
 
+  it('hides the token of the setup page and of an unsubscribe link too', () => {
+    expect(request('/setup/SECRET-token_1')).toBe('/setup/***');
+    expect(request('/curation/notifications/unsubscribe/SECRET')).toBe(
+      '/curation/notifications/unsubscribe/***',
+    );
+    expect(request('/setup')).toBe('/setup');
+  });
+
+  it('hides the token in the referrer of the assets the setup page loads', () => {
+    expect(referer('https://photos.example.test:5184/setup/SECRET-token_1')).toBe(
+      'https://photos.example.test:5184/setup/***',
+    );
+    expect(referer('http://127.0.0.1:5184/setup/SECRET?x=1')).toBe(
+      'http://127.0.0.1:5184/setup/***',
+    );
+  });
+
   it('never logs the query of a referrer (the assets of the callback page carry its address)', () => {
     expect(referer('http://127.0.0.1:5184/?code=4%2F0AUTH&state=s')).toBe(
       'http://127.0.0.1:5184/',

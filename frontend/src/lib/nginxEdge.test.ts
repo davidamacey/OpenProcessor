@@ -273,10 +273,10 @@ describe('the access log', () => {
     const map = nginxConf.match(
       /map \$request_uri \$logged_request_uri \{\n([\s\S]*?)\n\}/,
     )![1]!;
-    expect(map).toContain('/auth/setup/)[^/?]+');
+    expect(map).toContain('/(?:setup|unsubscribe)/)[^/?]+');
     expect(map).toContain('"${setup_head}***${setup_tail}"');
     // the rule that drops a sign-in code stays, after it
-    expect(map.indexOf('auth/setup/')).toBeLessThan(map.indexOf('code='));
+    expect(map.indexOf('(?:setup|unsubscribe)/')).toBeLessThan(map.indexOf('code='));
     expect(nginxConf).toContain(
       '\'"$request_method $logged_request_uri $server_protocol"',
     );
