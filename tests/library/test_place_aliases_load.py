@@ -19,6 +19,7 @@ ADMIN1_CODES = (
     'PT.09\tFaro\tFaro\t2268337\n'
     'PT.14\tLisboa\tLisboa\t2267056\n'
     'US.CA\tCalifornia\tCalifornia\t5332921\n'
+    "FR.93\tProvence-Alpes-Cote d'Azur\tProvence-Alpes-Cote d'Azur\t2985244\n"
 )
 IDS = load.parse_admin1_ids(ADMIN1_CODES)
 LANGUAGES = load.alias_languages()
@@ -30,7 +31,12 @@ def _alt(geonameid: int, language: str, name: str, *, historic: str = '', short:
 
 
 def test_the_admin1_file_gives_each_geoname_id_its_country_and_code() -> None:
-    assert IDS == {2268337: ('PT', '09'), 2267056: ('PT', '14'), 5332921: ('US', 'CA')}
+    assert IDS == {
+        2268337: ('PT', '09'),
+        2267056: ('PT', '14'),
+        5332921: ('US', 'CA'),
+        2985244: ('FR', '93'),
+    }
 
 
 def test_an_alternate_name_of_a_region_is_kept_with_its_country_and_code() -> None:

@@ -88,10 +88,10 @@ def _fake_reads(monkeypatch: pytest.MonkeyPatch, made: list[Candidate]) -> None:
     async def kept(*_a: Any, **_k: Any) -> list[frozenset[int]]:
         return []
 
-    async def pool(_s: Any, _p: Any, c: Candidate, *_a: Any) -> shots.Pool:
+    async def pool(_s: Any, _p: Any, c: Candidate, *_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
         taken = dt.datetime(2015, 1, 1, tzinfo=dt.UTC)
         base = 1000 * (c.entity_key or 0)
-        return shots.Pool(tuple(Shot(base + k, taken, 0.5) for k in range(c.n_eligible)), {})
+        return shots.Pool(tuple(Shot(base + k, taken, 0.5) for k in range(c.n_eligible)), {}), {}
 
     monkeypatch.setattr(builder, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(builder, 'project_tx', lambda *_a: contextlib.nullcontext())
@@ -196,8 +196,8 @@ def test_a_twin_is_neither_written_nor_counted(monkeypatch: pytest.MonkeyPatch) 
         subjects=frozenset({'event:9'}),
     )
 
-    async def pool(*_a: Any) -> shots.Pool:
-        return shots.Pool(tuple(Shot(k, NOW, 0.5) for k in range(10, 20)), {})
+    async def pool(*_a: Any) -> tuple[shots.Pool, dict[int, Any]]:
+        return shots.Pool(tuple(Shot(k, NOW, 0.5) for k in range(10, 20)), {}), {}
 
     async def no_write(*_a: Any, **_k: Any) -> int:
         raise AssertionError('a twin is never written')

@@ -1029,6 +1029,36 @@ _put(
     '_FACE_FROM',
     '_FRAME_FROM',
 )
+_put(
+    _repo('memory_clip_reads'),
+    'video_aware',
+    'L-MV: a memory clip is read from the videos only (media_kind video and a known container)',
+    'VIDEOS_SQL',
+)
+_put(
+    _repo('video_trim_reads'),
+    'video_aware',
+    'L-VTR: the folded trim of a video, read by its key',
+    'TRIM_SQL',
+)
+_put(
+    _repo('phone_sync'),
+    'both',
+    "a read by key: a keep share's file name comes from a photo's or a video's source alike (chapter 17)",
+    'S6_FILE_NAMES',
+)
+_put(
+    _repo('share_reads'),
+    'both',
+    "an album share serves its photos and videos alike, under the share's own rule (chapter 17)",
+    '_PHOTOS_IN_ALBUM',
+)
+_put(
+    _repo('share_uploads'),
+    'both',
+    "a shared album's rule passes a video as it passes a photo (chapter 15)",
+    '_PASSING',
+)
 
 
 def _units(path: Path) -> dict[str, str]:
