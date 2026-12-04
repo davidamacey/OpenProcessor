@@ -151,4 +151,6 @@ def test_the_rate_limits_are_the_interface_strings() -> None:
         'share_address': '30/minute',
         'share_password_wrong': '10/15 minutes',
         'share_password_link': '100/hour',
+        'device_token_address': '30/minute',
+        'device_code_wrong': '10/15 minutes',
     }

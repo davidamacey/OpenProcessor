@@ -268,6 +268,8 @@ _SESSION = {
     **_routes('session', 'GET', '/curation/account/passkeys'),
     **_routes('session', 'PATCH', '/curation/account/passkeys/{passkey_id}'),
     **_routes('session', 'DELETE', '/curation/account/passkeys/{passkey_id}'),
+    # chapter 16's device connect (lane L-DC): a signed-in, freshly confirmed person hands a phone its one-time code
+    **_routes('session', 'POST', '/curation/account/devices/connect'),
     # chapter 15's email choices (lane L-EM)
     **_routes('session', 'GET', '/curation/account/notifications'),
     **_routes('session', 'PUT', '/curation/account/notifications'),
