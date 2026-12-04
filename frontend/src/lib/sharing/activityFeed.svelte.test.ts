@@ -26,7 +26,7 @@ const item = (over: Record<string, unknown> = {}) => ({
 });
 const page = (items: unknown[], over: Record<string, unknown> = {}) => ({
   items,
-  next_after: null,
+  next_cursor: null,
   comments_enabled: true,
   ...over,
 });
@@ -39,7 +39,7 @@ afterEach(() => {
 describe('ActivityFeed', () => {
   it('reads the first page, then the next one after the served cursor', async () => {
     vi.mocked(getShareActivity)
-      .mockResolvedValueOnce(page([item()], { next_after: 'c1' }) as never)
+      .mockResolvedValueOnce(page([item()], { next_cursor: 'c1' }) as never)
       .mockResolvedValueOnce(page([item({ activity_id: 'a2' })]) as never);
     const feed = new ActivityFeed('s1');
     await feed.load();

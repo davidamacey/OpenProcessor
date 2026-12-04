@@ -162,11 +162,11 @@ def serve_loop(stub, status: str) -> None:
     serve_clusters_page(stub)
     stub.on('GET', r'/assist/loops(\?|$)', {'loops': [loop_state(status)]})
     stub.on('GET', r'/assist/loops/loop_abc123$', loop_state(status))
-    stub.on('GET', r'/assist/loops/loop_abc123/nodes(\?|$)', {'nodes': [NODE], 'next_after': None})
+    stub.on('GET', r'/assist/loops/loop_abc123/nodes(\?|$)', {'nodes': [NODE], 'next_cursor': None})
     stub.on(
         'GET',
         r'/assist/loops/loop_abc123/nodes/r1/members(\?|$)',
-        {'crop_ids': ['c1', 'c2'], 'next_after': None},
+        {'crop_ids': ['c1', 'c2'], 'next_cursor': None},
     )
     stub.on('GET', r'/crops/[^/]+/thumbnail', (200, b'', 'image/png'))
 

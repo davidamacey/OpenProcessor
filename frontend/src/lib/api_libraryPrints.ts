@@ -50,7 +50,7 @@ export function getPrint(printId: string, signal?: AbortSignal): Promise<PrintDo
 /** `GET {L}/prints`: the documents, newest first, paged by the served cursor. */
 export function listPrints(cursor: string | null, signal?: AbortSignal): Promise<Prints> {
   return apiFetch<Prints>(
-    `${scoped()}/library/prints${qs({ after: cursor, limit: PRINTS_LIMIT })}`,
+    `${scoped()}/library/prints${qs({ cursor, limit: PRINTS_LIMIT })}`,
     {},
     signal,
   );
@@ -77,7 +77,7 @@ export function getPrintCandidates(
   signal?: AbortSignal,
 ): Promise<PrintCandidates> {
   return apiFetch<PrintCandidates>(
-    `${scoped()}/library/prints/${id(printId)}/candidates${qs({ page_id: pageId, slot_id: slotId, after: cursor })}`,
+    `${scoped()}/library/prints/${id(printId)}/candidates${qs({ page_id: pageId, slot_id: slotId, cursor })}`,
     {},
     signal,
   );

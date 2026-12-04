@@ -31,17 +31,17 @@ function capture(body: unknown = {}) {
 describe('label ops wrappers', () => {
   it('lists with the limit as a query parameter', async () => {
     setScopedPrefix(PROJECT);
-    const last = capture({ items: [], limit: 20, retention: 200, next_after: null });
+    const last = capture({ items: [], limit: 20, retention: 200, next_cursor: null });
     await getLabelOps({ limit: 20 });
     expect(last()).toMatchObject({ url: `${PROJECT}/label_ops?limit=20`, method: 'GET' });
   });
 
-  it('pages with the previous next_after as after', async () => {
+  it('pages with the previous next_cursor as cursor', async () => {
     setScopedPrefix(PROJECT);
-    const last = capture({ items: [], limit: 20, retention: 200, next_after: null });
-    await getLabelOps({ limit: 20, after: '01a1b00f-8d37-77d2-a545-50e87fe15f52' });
+    const last = capture({ items: [], limit: 20, retention: 200, next_cursor: null });
+    await getLabelOps({ limit: 20, cursor: '01a1b00f-8d37-77d2-a545-50e87fe15f52' });
     expect(last()).toMatchObject({
-      url: `${PROJECT}/label_ops?limit=20&after=01a1b00f-8d37-77d2-a545-50e87fe15f52`,
+      url: `${PROJECT}/label_ops?limit=20&cursor=01a1b00f-8d37-77d2-a545-50e87fe15f52`,
       method: 'GET',
     });
   });

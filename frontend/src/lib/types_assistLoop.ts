@@ -205,14 +205,14 @@ export interface LoopNode {
 
 export interface LoopNodePage {
   nodes: LoopNode[];
-  next_after: string | null;
+  next_cursor: string | null;
 }
 
 export interface LoopMembersPage {
   crop_ids: string[];
   /** The served thumbnail of each `crop_ids` entry, in order, with its `c` cache key; null for an item that is gone. */
   thumbnail_urls: (string | null)[];
-  next_after: string | null;
+  next_cursor: string | null;
 }
 
 export interface LoopRollbackResponse {

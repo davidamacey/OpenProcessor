@@ -258,10 +258,10 @@ class FakePrints:
         return self.documents[path.rsplit('/', 1)[1]]
 
     def _prints_page(self, params: dict[str, Any]) -> dict[str, Any]:
-        """``GET {L}/prints`` as the route pages it: by ``after`` (a ``cursor`` is not its name and is ignored), plus the
+        """``GET {L}/prints`` as the route pages it: by ``cursor``, plus the
         ``padding`` fault's extra documents so the list runs past one page."""
         ids = [f'pad{n}' for n in range(self.faults.get('padding', 0))] + list(self.documents)
-        start = int(params.get('after') or 0)
+        start = int(params.get('cursor') or 0)
         size = int(params.get('limit', PRINTS_LIST_MAX))
         page = ids[start : start + size]
         more = start + size < len(ids)

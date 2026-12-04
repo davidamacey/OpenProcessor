@@ -19,7 +19,7 @@
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let links = $state.raw<ShareLink[]>([]);
-  let nextAfter = $state<string | null>(null);
+  let nextCursor = $state<string | null>(null);
   let moreBusy = $state(false);
   let moreError = $state<unknown>(null);
   let ctrl = new AbortController();
@@ -33,7 +33,7 @@
       const page = await listLinks({}, signal);
       if (signal.aborted) return;
       links = page.links;
-      nextAfter = page.next_after;
+      nextCursor = page.next_cursor;
       status = 'ready';
     } catch (e) {
       if (signal.aborted) return;
@@ -43,13 +43,13 @@
   }
 
   async function more(): Promise<void> {
-    if (moreBusy || nextAfter === null) return;
+    if (moreBusy || nextCursor === null) return;
     moreBusy = true;
     moreError = null;
     try {
-      const page = await listLinks({ after: nextAfter }, ctrl.signal);
+      const page = await listLinks({ cursor: nextCursor }, ctrl.signal);
       links = [...links, ...page.links];
-      nextAfter = page.next_after;
+      nextCursor = page.next_cursor;
     } catch (e) {
       if (!ctrl.signal.aborted) moreError = e;
     } finally {
@@ -97,7 +97,7 @@
           onretry={() => void more()}
         />
       {/if}
-      {#if nextAfter !== null}
+      {#if nextCursor !== null}
         <div class="flex justify-center py-4">
           <Button loading={moreBusy} data-testid="links-more" onclick={() => void more()}>
             Show more links

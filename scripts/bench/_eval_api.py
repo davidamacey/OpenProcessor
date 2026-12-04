@@ -339,14 +339,13 @@ def paged(
     *,
     limit: int = 100,
     max_pages: int = MAX_PAGES,
-    cursor_param: str = 'cursor',
     **params: Any,
 ) -> Iterator[dict[str, Any]]:
     """The rows under ``key`` of every page of a cursor list; the first request carries no cursor. The next page is
-    asked by the route's own query name for the cursor (``cursor_param``: ``cursor`` on most lists, ``after`` on some)."""
+    asked with ``cursor``."""
     cursor: str | None = None
     for _ in range(max_pages):
-        extra = {cursor_param: cursor} if cursor else {}
+        extra = {'cursor': cursor} if cursor else {}
         body = api.get(path, limit=limit, **params, **extra)
         yield from body[key]
         cursor = body.get('next_cursor')

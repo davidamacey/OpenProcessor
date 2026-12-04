@@ -43,21 +43,21 @@ const button = (name: string) =>
 describe('LinksPage', () => {
   it('pages the links by the served keyset', async () => {
     vi.mocked(api.listLinks)
-      .mockResolvedValueOnce({ links: [shareLink({ link_id: 'l1' })], next_after: 'k1' })
+      .mockResolvedValueOnce({ links: [shareLink({ link_id: 'l1' })], next_cursor: 'k1' })
       .mockResolvedValueOnce({
         links: [shareLink({ link_id: 'l2', title: 'Second' })],
-        next_after: null,
+        next_cursor: null,
       });
     mountUi(LinksPage);
     await vi.waitFor(() => expect(all('link-row')).toHaveLength(1));
     q('links-more')!.click();
     await vi.waitFor(() => expect(all('link-row')).toHaveLength(2));
-    expect(api.listLinks).toHaveBeenLastCalledWith({ after: 'k1' }, expect.anything());
+    expect(api.listLinks).toHaveBeenLastCalledWith({ cursor: 'k1' }, expect.anything());
     expect(q('links-more')).toBeNull();
   });
 
   it('says why there are no links and where to make one', async () => {
-    vi.mocked(api.listLinks).mockResolvedValue({ links: [], next_after: null });
+    vi.mocked(api.listLinks).mockResolvedValue({ links: [], next_cursor: null });
     mountUi(LinksPage);
     await vi.waitFor(() => expect(q('empty-state')).not.toBeNull());
     expect(q('empty-state')!.textContent).toContain('No links yet');

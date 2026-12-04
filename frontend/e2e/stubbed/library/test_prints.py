@@ -68,7 +68,7 @@ def test_a_long_list_pages_by_the_served_cursor(stub, page, app_url):
     expect(page.get_by_test_id('print-card')).to_have_count(5)
     page.get_by_test_id('more-prints').click()
     expect(page.get_by_test_id('print-card')).to_have_count(10)
-    assert data.list_requests[1]['after'] == ['5']
+    assert data.list_requests[1]['cursor'] == ['5']
 
 
 def test_a_book_is_made_from_a_memory_and_opens_in_the_editor(stub, page, app_url):

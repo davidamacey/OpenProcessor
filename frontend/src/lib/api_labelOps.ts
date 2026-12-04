@@ -13,13 +13,13 @@ import type {
   LabelOpUndoResponse,
 } from '$lib/types_labelOps';
 
-/** `GET /label_ops`, newest first; `after` is the previous page's `next_after`. */
+/** `GET /label_ops`, newest first; `cursor` is the previous page's `next_cursor`. */
 export function getLabelOps(
-  params: { limit: number; after?: string | null },
+  params: { limit: number; cursor?: string | null },
   signal?: AbortSignal,
 ): Promise<LabelOpList> {
   return apiFetch<LabelOpList>(
-    `${scoped()}/label_ops${qs({ limit: params.limit, after: params.after })}`,
+    `${scoped()}/label_ops${qs({ limit: params.limit, cursor: params.cursor })}`,
     {},
     signal,
   );

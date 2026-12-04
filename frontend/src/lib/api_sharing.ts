@@ -142,13 +142,13 @@ export function createLink(body: LinkCreate): Promise<ShareLinkCreated> {
 
 /** `GET {L}/shares/links`: a keyset page, newest first; `shareId` narrows it to one album. */
 export function listLinks(
-  query: { shareId?: string | null; after?: string | null; limit?: number },
+  query: { shareId?: string | null; cursor?: string | null; limit?: number },
   signal?: AbortSignal,
 ): Promise<ShareLinks> {
   return apiFetch<ShareLinks>(
     `${scoped()}/library/shares/links${qs({
       share_id: query.shareId,
-      after: query.after,
+      cursor: query.cursor,
       limit: query.limit,
     })}`,
     {},
@@ -518,11 +518,11 @@ export function leaveSharedAlbum(shareId: string): Promise<void> {
 /** `GET {R}/albums/{share_id}/activity` */
 export function getShareActivity(
   shareId: string,
-  after: string | null,
+  cursor: string | null,
   signal?: AbortSignal,
 ): Promise<ShareActivity> {
   return apiFetch<ShareActivity>(
-    `${globalApi()}/shared/albums/${id(shareId)}/activity${qs({ after })}`,
+    `${globalApi()}/shared/albums/${id(shareId)}/activity${qs({ cursor })}`,
     {},
     signal,
     GLOBAL,

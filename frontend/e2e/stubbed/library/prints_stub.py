@@ -539,7 +539,7 @@ def serve_prints(stub: Any, data: Prints | None = None, **kw: Any) -> Prints:
     def list_prints(request: Any, _m: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
         data.list_requests.append(query)
-        start = int(query.get('after', ['0'])[0])
+        start = int(query.get('cursor', ['0'])[0])
         ids = data.order[::-1]
         end = start + data.page_size if data.page_size else len(ids)
         rows = [card_of(data.docs[i], n) for n, i in enumerate(ids[start:end], start)]

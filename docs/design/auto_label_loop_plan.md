@@ -455,8 +455,8 @@ All in `src/schemas/curation/assist_loop.py` (`extra='forbid'` on requests), rou
 | `POST {P}/assist/loops` | Body `AssistLoopRequest`; `dry_run: true` (default) returns the plan and writes nothing; `false` claims the project slot and writes the trigger; 409 `assist_loop_busy`, `vlm_not_configured`, `clustering_running` (an auto-label job is live), `vlm_external_*`; 422 `invalid_request`, `no_class_names`, `no_roots` |
 | `GET {P}/assist/loops?active=&limit=20` | Newest first, `AssistLoopList` |
 | `GET {P}/assist/loops/{loop_id}` | `AssistLoopState` |
-| `GET {P}/assist/loops/{loop_id}/nodes?level=&decision=&after=&limit=100` | Paged `LoopNode` rows |
-| `GET {P}/assist/loops/{loop_id}/nodes/{path}/members?after=&limit=500` | Member crop ids of a node (review: open as a selection) |
+| `GET {P}/assist/loops/{loop_id}/nodes?level=&decision=&cursor=&limit=100` | Paged `LoopNode` rows |
+| `GET {P}/assist/loops/{loop_id}/nodes/{path}/members?cursor=&limit=500` | Member crop ids of a node (review: open as a selection) |
 | `POST {P}/assist/loops/{loop_id}/cancel` / `/resume` | Signals |
 | `POST {P}/assist/loops/{loop_id}/rollback` | Body `{node_paths: list[str] or null, dry_run: true}`; `LoopRollbackResponse` |
 

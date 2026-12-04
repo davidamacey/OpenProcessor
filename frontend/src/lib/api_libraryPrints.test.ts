@@ -56,13 +56,13 @@ describe('print routes: start a document', () => {
 });
 
 describe('print routes: the list', () => {
-  it('pages the documents by the served cursor, named after, at the bounded page size', async () => {
+  it('pages the documents by the served cursor, named cursor, at the bounded page size', async () => {
     await listPrints(null);
     await listPrints('c2');
     expect(call(0).url.pathname).toBe(`${L}/prints`);
-    expect(call(0).url.searchParams.has('after')).toBe(false);
+    expect(call(0).url.searchParams.has('cursor')).toBe(false);
     expect(call(0).url.searchParams.get('limit')).toBe(String(PRINTS_LIMIT));
-    expect(call(1).url.searchParams.get('after')).toBe('c2');
+    expect(call(1).url.searchParams.get('cursor')).toBe('c2');
   });
 });
 
@@ -86,8 +86,8 @@ describe('print routes: editing', () => {
     expect(call(0).url.pathname).toBe(`${L}/prints/p1/candidates`);
     expect(call(0).url.searchParams.get('page_id')).toBe('pg 1');
     expect(call(0).url.searchParams.get('slot_id')).toBe('s1');
-    expect(call(0).url.searchParams.has('after')).toBe(false);
-    expect(call(1).url.searchParams.get('after')).toBe('c2');
+    expect(call(0).url.searchParams.has('cursor')).toBe(false);
+    expect(call(1).url.searchParams.get('cursor')).toBe('c2');
   });
 });
 

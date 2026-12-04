@@ -219,7 +219,7 @@ describe('AssistLoopPanel', () => {
               items_propagated: 0,
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );
@@ -239,7 +239,7 @@ describe('AssistLoopPanel', () => {
               reason_message: null,
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );
@@ -259,7 +259,7 @@ describe('AssistLoopPanel', () => {
               ],
             }),
           ],
-          next_after: null,
+          next_cursor: null,
         }),
       }),
     );

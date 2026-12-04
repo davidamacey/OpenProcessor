@@ -32,15 +32,15 @@ same `op_id`.
 
 ```bash
 curl -s "$API/curation/projects/cars/label_ops?limit=20&undoable=true"
-curl -s "$API/curation/projects/cars/label_ops?limit=50&after=$NEXT"   # older page
+curl -s "$API/curation/projects/cars/label_ops?limit=50&cursor=$NEXT"   # older page
 ```
 
 Newest first (`limit` 1 to 50, default 20; `undoable=true` keeps only undoable ones). Per
 operation: `kind` (`label` or `move`), `class_name`, `selected`, `count`,
 `current` (items still carrying this label), `status`, `undone`, `undoable`, `last_undo`. An
 operation is undoable while `current` is above zero and it is not being written or undone.
-`next_after` is the last `op_id` of the page while older ones exist, else `null`; pass it as
-`after` (a malformed value is `422 invalid_request`).
+`next_cursor` is an opaque token while older operations exist, else `null`; pass it as
+`cursor` (a token this list did not serve is `400 cursor_invalid`).
 
 ## Undo (dry run first)
 

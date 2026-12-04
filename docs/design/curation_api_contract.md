@@ -1102,7 +1102,7 @@ wins.
 
 | Method | Path | Body | Response | Errors |
 |---|---|---|---|---|
-| GET | `/label_ops` | query `limit` (1 to 50, default 20), `undoable`, `after` (the previous page's `next_after`; exclusive) | `LabelOpList`: `{items[], limit, retention, next_after}`, newest first by `op_id`; `next_after` is the page's last `op_id` while an older operation exists, else `null`. Each `LabelOp`: `op_id`, `kind` (`label` or `move`), `at`, `finished_at`, `class_name` (the name written; class ids are never served), `target_cluster_id`, `target_kind` (`class` or `candidate`), `label_source`, `target` (`crop_ids` or `selection`), `selected`, `count`, `current` (items still carrying the label), `status`, `undone`, `undoable`, `last_undo` | `422` for `limit` above 50; `422 invalid_request` for an `after` that is not an operation id |
+| GET | `/label_ops` | query `limit` (1 to 50, default 20), `undoable`, `cursor` (the previous page's `next_cursor`; an opaque token) | `LabelOpList`: `{items[], limit, retention, next_cursor}`, newest first by `op_id`; `next_cursor` is the token of the page's last `op_id` while an older operation exists, else `null`. Each `LabelOp`: `op_id`, `kind` (`label` or `move`), `at`, `finished_at`, `class_name` (the name written; class ids are never served), `target_cluster_id`, `target_kind` (`class` or `candidate`), `label_source`, `target` (`crop_ids` or `selection`), `selected`, `count`, `current` (items still carrying the label), `status`, `undone`, `undoable`, `last_undo` | `422` for `limit` above 50; `400 cursor_invalid` for a cursor this list did not serve |
 | POST | `/label_ops/{op_id}/undo` | `{dry_run}` (default `true`) | `LabelOpUndoResponse`: `{op_id, dry_run, status, matched, restored, already_undone, kept_changed, kept_holdout, kept_stale_class}` | `404 label_op_not_found`; `409 already_undone`, `label_op_busy` (another undo is running in the project), `label_op_in_progress` (the operation is still being written) |
 
 - `status` is `writing`, `interrupted` (the writer died; its items are found through the tag),
@@ -1797,8 +1797,8 @@ writes a cluster field.
 | POST | `/assist/loops` | `AssistLoopRequest` | `AssistLoopState`; `dry_run` (the default) sizes the loop and writes nothing |
 | GET | `/assist/loops` | `active` (bool, default false), `limit` (1 to 100, default 20) | `{loops: AssistLoopState[]}`, newest first; `active=true` keeps `queued` and `running` |
 | GET | `/assist/loops/{loop_id}` | | `AssistLoopState`; `404 not_found` for an unknown id |
-| GET | `/assist/loops/{loop_id}/nodes` | `level`, `decision`, `after`, `limit` (1 to 500, default 100) | `{nodes: LoopNode[], next_after}` by level then path |
-| GET | `/assist/loops/{loop_id}/nodes/{node_path}/members` | `after`, `limit` (1 to 5000, default 500) | `{crop_ids, next_after}` in id order |
+| GET | `/assist/loops/{loop_id}/nodes` | `level`, `decision`, `cursor`, `limit` (1 to 500, default 100) | `{nodes: LoopNode[], next_cursor}` by level then path |
+| GET | `/assist/loops/{loop_id}/nodes/{node_path}/members` | `cursor`, `limit` (1 to 5000, default 500) | `{crop_ids, next_cursor}` in id order |
 | POST | `/assist/loops/{loop_id}/pause` | | `AssistLoopState`; the loop yields at the next slice boundary (`pausing`, then `paused`) |
 | PATCH | `/assist/loops/{loop_id}/budget` | `AssistLoopBudgetEdit` (`limits[]`) | `AssistLoopState`; raises or lowers live budget limits |
 | POST | `/assist/loops/{loop_id}/cancel` | | `AssistLoopState`; the loop stops after the requests in flight, what it wrote stays |
@@ -3652,7 +3652,7 @@ before any database statement, and a person's session is never read there.
 | Route | Answer |
 |---|---|
 | `POST /curation/projects/{project}/library/shares/links` (`LinkCreate`) | 201 `ShareLinkCreated` (the address, once; `Cache-Control: no-store`); 409 `share_public_url_missing`, `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`, `share_details_refused`, `validation_failed` (nothing shareable, a form the model refuses) |
-| `GET /curation/projects/{project}/library/shares/links?share_id=&after=&limit=` | `ShareLinks`, a keyset page, newest first (`ix_share_links_recent`, or `ix_share_links_share` for one album share); 422 `cursor_invalid` for a marker this list did not serve; 404 for an unknown album share |
+| `GET /curation/projects/{project}/library/shares/links?share_id=&cursor=&limit=` | `ShareLinks`, a keyset page, newest first (`ix_share_links_recent`, or `ix_share_links_share` for one album share); 422 `cursor_invalid` for a marker this list did not serve; 404 for an unknown album share |
 | `PATCH /curation/projects/{project}/library/shares/links/{link_id}` (`LinkEdit`) | `ShareLink`; a set, changed or removed password ends every session of the link; 404 `not_found` for an unknown or revoked link |
 | `POST /curation/projects/{project}/library/shares/links/{link_id}/rotate` | `ShareLinkCreated`; a new key, the old one dead at once; 422 `validation_failed` for a custom-address link |
 | `DELETE /curation/projects/{project}/library/shares/links/{link_id}` | 204; sessions deleted in the same transaction |

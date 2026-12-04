@@ -466,7 +466,7 @@ A contributor or editor can also copy photos they already have in their own libr
 
 People an album is shared with talk about it: `POST /curation/shared/albums/{share_id}/activity` adds a comment (`body`, and `image_id` for one photo; 201) or a like (`image_id` only; 201, and 200 with the existing like when the person already liked that photo). Any role may do both, a viewer too. A comment is 1 to 2,000 characters in Unicode NFC. Control characters other than line breaks and the characters that turn the direction of text (embeddings, overrides, isolates) are refused with 422 `share_comment_refused` and a sentence; everything else, markup included, is kept as plain text and served as a plain string, so no markup is ever produced by the server. While the owner has comments off the same code answers 403 and the old comments stay. A comment or like on a photo that is not in the album or is not shared now (hidden, archived, trashed, kept out, not processed, a video) is the one 404 of every share. The album's owner gets one `comment_added` email row for each comment (never for their own); it holds ids, not the text.
 
-`GET /curation/shared/albums/{share_id}/activity?after=` lists what happened, newest first, 50 lines a page (`next_after` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
+`GET /curation/shared/albums/{share_id}/activity?cursor=` lists what happened, newest first, 50 lines a page (`next_cursor` is the cursor of the next page): comments, likes and "Sam added 12 photos" (one line for each person and day, from who added what). A line about a photo is left out while that photo is not shared now, and is back when the photo is. Each line carries its served sentence, the author (a person who left is served as "A person who left"), the photo's tile under the share's own address, and `can_delete`. The page also says whether comments are on, the sentence to show when they are off, and the longest comment.
 
 `DELETE /curation/shared/albums/{share_id}/activity/{activity_id}` deletes a comment or a like: the author deletes their own and the library's owner any. Anyone else, and a line that does not exist, get the one 404. The owner moderates from their own side with `DELETE /curation/projects/{project}/library/albums/{album_id}/share/activity/{activity_id}` (204, 404 for a line that is not there). A photo that is erased takes its comments and likes with it.
 
@@ -2549,7 +2549,7 @@ layout the profile cannot hold ends `failed` with the reason as a served warning
 print size the library does not have), `print_kind_not_in_profile`, `print_source_empty` and `print_source_too_large` (more than
 5,000 photos), and with 404 for a memory or album the library does not hold.
 
-`GET {L}/prints` lists the documents newest first, 50 a page, by a cursor (`after`, the `next_cursor` of the page before); a card
+`GET {L}/prints` lists the documents newest first, 50 a page, by a cursor (`cursor`, the `next_cursor` of the page before); a card
 carries its page count, its state, the state of its newest export and a cover only while that photo may still be printed. `GET
 {L}/prints/{print_id}` serves the document: its pages in millimetres from the top-left of the trim box, each photo's crop, resolution
 level and the sentence for it, the texts, the warnings and the newest output. The created-output rule is applied at every read, by the
@@ -2574,7 +2574,7 @@ at its new revision; the member rows are rewritten by set in the same transactio
 `laying_out` and the job answers 202 with its reference. With `keep_edited` a locked slot keeps its photo (put back in time order if
 the choice left it out, dropped if it may no longer be printed) and its crop when its new place is the same box, and an edited text
 keeps its words; the rest is the new layout. A `failed` document is retried the same way; 409 `print_laying_out` while a layout runs.
-`GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&after=&limit=` lists the photos that could fill a slot: those of the source that
+`GET {L}/prints/{print_id}/candidates?page_id=&slot_id=&cursor=&limit=` lists the photos that could fill a slot: those of the source that
 the shorter rule lets be printed and that are not on that page, newest first, paged by a keyset on the time taken and the photo (never
 an offset; a ranking by quality is not a keyset order and is not offered), each with the resolution it would print at in that place.
 

@@ -56,7 +56,7 @@ const CASES: [string, string[]][] = [
       limit: true,
       retention: true,
       single_retention: true,
-      next_after: true,
+      next_cursor: true,
     }),
   ],
   [
@@ -107,8 +107,8 @@ describe('label operations contract', () => {
     expect(LABEL_OPS_PAGE_SIZE).toBeLessThanOrEqual(limit.schema.maximum!);
   });
 
-  it('the list route takes the after cursor', () => {
+  it('the list route takes the cursor', () => {
     const get = doc.paths['/curation/projects/{project}/label_ops']!.get!;
-    expect(get.parameters!.map((p) => p.name)).toContain('after');
+    expect(get.parameters!.map((p) => p.name)).toContain('cursor');
   });
 });
