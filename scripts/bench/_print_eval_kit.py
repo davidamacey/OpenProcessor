@@ -39,13 +39,16 @@ PRINT_LADDER = (1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200
 CURATION_CONTRACT = Path(__file__).resolve().parents[2] / 'contracts' / 'openapi' / 'curation.json'
 
 
+CONTRACT_PROJECT_ROOT = '/curation/projects/{project}'
+"""The root of the curation contract's path keys (a JSON key of the contract, not a url: requests use the
+configured API prefix)."""
 CURSOR_PARAMS = ('cursor', 'after')  # the names the contract's lists take a next_cursor by
 
 
 def route_page_limit(path: str) -> int:
     """The ``limit`` maximum the contract gives ``GET {L}<path>``; a page larger than it is refused with 422."""
     paths = json.loads(CURATION_CONTRACT.read_text())['paths']
-    operation = paths[f'/curation/projects/{{project}}{path}']['get']
+    operation = paths[CONTRACT_PROJECT_ROOT + path]['get']
     limit = next(p for p in operation['parameters'] if p['name'] == 'limit')
     return int(limit['schema']['maximum'])
 
@@ -54,7 +57,7 @@ def route_cursor_param(path: str) -> str:
     """The query name ``GET {L}<path>`` takes the previous page's ``next_cursor`` by in the contract (``cursor`` or
     ``after``); a list that names neither stops the run."""
     paths = json.loads(CURATION_CONTRACT.read_text())['paths']
-    names = {p['name'] for p in paths[f'/curation/projects/{{project}}{path}']['get']['parameters']}
+    names = {p['name'] for p in paths[CONTRACT_PROJECT_ROOT + path]['get']['parameters']}
     for name in CURSOR_PARAMS:
         if name in names:
             return name
