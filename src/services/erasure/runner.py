@@ -131,6 +131,18 @@ class ClipPhotos(PhotoKeys):
 
 
 @dataclass(frozen=True)
+class SupersededPhotos(PhotoKeys):
+    """The older photos at a folder file's key that the same-path repair removes: the file holds one photo
+    now (the kept one), so these go as rows with their derived files, and leave no tombstone (the file is
+    still in the library), no quarantine move and no sidecar entry (the exported sidecar is named by the
+    key, which the kept photo holds too). The user's file is never touched."""
+
+
+def _without_sidecars(entries: list[str]) -> list[str]:
+    return [e for e in entries if not e.startswith(f'{files.SIDECAR}:')]
+
+
+@dataclass(frozen=True)
 class ErasureResult:
     """The served answer of a job, summed over its rows; ``TrashEmptyJobResult`` is built from it."""
 
@@ -202,12 +214,18 @@ async def _chunk_keys(
 
 
 async def _erase_rows(
-    session: AsyncSession, project: ProjectRow, keys: list[int], *, tombstone: bool = True
+    session: AsyncSession,
+    project: ProjectRow,
+    keys: list[int],
+    *,
+    tombstone: bool = True,
+    shares_key: bool = False,
 ) -> tuple[repo.ChunkRows, list[str], media_rows.VideosOfChunk]:
     """Steps (c) to (h) of a chunk whose photos are locked: the rows go, the file entries are
     returned for the pending list, and the videos among the photos with their embedded points. A photo whose original sits in a source folder leaves a tombstone
     (owner ruling M13) so a rescan does not bring it back; an import undo leaves none. With the
-    library's ``quarantine`` setting on, such a photo's original is also moved aside, never deleted."""
+    library's ``quarantine`` setting on, such a photo's original is also moved aside, never deleted.
+    ``shares_key``: the photos' storage keys are also held by a photo that stays, so no sidecar entry is made."""
     quarantine = tombstone and (await read_values(session, project.id)).quarantine
     if tombstone:
         await erased_originals.record(
@@ -245,7 +263,7 @@ async def _erase_rows(
         held_elsewhere=held,
         transcripts=transcripts,
     )
-    return rows, [*links, *entries], videos
+    return rows, [*links, *(_without_sidecars(entries) if shares_key else entries)], videos
 
 
 async def _held_elsewhere(
@@ -294,7 +312,8 @@ async def _photo_chunk(
             session,
             project,
             keys,
-            tombstone=not isinstance(subject, ImportPhotos | ClipPhotos),
+            tombstone=not isinstance(subject, ImportPhotos | ClipPhotos | SupersededPhotos),
+            shares_key=isinstance(subject, SupersededPhotos),
         )
         for name, n in (
             ('photos', len(rows.photo_keys)),
