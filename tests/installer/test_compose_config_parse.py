@@ -53,8 +53,11 @@ def real_config(tmp_path: Path) -> str:
 
 
 def parse(fn: str, text: str) -> list[str]:
+    # the config is on stdin: one argument of a command is capped at 128 KiB (MAX_ARG_STRLEN), and the real
+    # config of this stack is about that size. A function's argument inside bash has no such cap.
     result = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {fn} "$1"', '_', text],
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {fn} "$(cat)"'],
+        input=text,
         check=True,
         capture_output=True,
         text=True,
