@@ -44,6 +44,7 @@ def plant_birthdays(kit: Kit) -> list[tuple[str, int, int]]:
     dates = kit.plan['birth_dates']
     if len(people) < len(dates):
         refuse(f'the library holds {len(people)} people, the five birth dates need {len(dates)}')
+    kit.refuse_left_out_people({p['person_id'] for p in people[: len(dates)]})
     planted = []
     for person, (month, day, year), first in zip(people, dates, PLANTED_FIRST_NAMES, strict=False):
         card = kit.api.get(f'/library/people/{person["person_id"]}')

@@ -28,6 +28,31 @@ def recorded(kit: Kit, media: str | None = None) -> list[Case]:
     return found
 
 
+def current_documents(
+    kit: Kit, row: str, media: str | None = None
+) -> list[tuple[Case, dict[str, Any]]]:
+    """``(case, its document as served now)`` for every recorded output whose file is of the document's current revision.
+
+    A document relaid after its file was exported (a person excluded, an edit) no longer matches that file: the case
+    is named as skipped and not scored, since the difference is the case's age and not a fault of the product.
+    """
+    found: list[tuple[Case, dict[str, Any]]] = []
+    for case in recorded(kit, media):
+        document = kit.api.get(f'/library/prints/{case.print_id}')
+        if case.extra.get('layout_revision') == document['revision']:
+            found.append((case, document))
+        else:
+            print(
+                f'{row}: stale case skipped: {case.row}/{case.label} ({case.print_id}), file of revision '
+                f'{case.extra.get("layout_revision")}, document at {document["revision"]}'
+            )
+    if not found:
+        refuse(
+            'every recorded output is older than its document: run the rows that make them again'
+        )
+    return found
+
+
 # ------------------------------------------------------------------ faces
 
 
@@ -35,8 +60,7 @@ def row_faces(kit: Kit) -> list[dict[str, Any]]:
     """Every grown face of every placed photo of every recorded document: cut by an edge, the bleed, the gutter or a text?"""
     placed = cut = 0
     reasons: dict[str, int] = {}
-    for case in recorded(kit):
-        document = kit.api.get(f'/library/prints/{case.print_id}')
+    for _case, document in current_documents(kit, 'faces'):
         for page, slot in placed_slots(document):
             photo = kit.photo(slot['image_id'])
             aspect = photo['width'] / photo['height']
@@ -62,8 +86,7 @@ def crop_pixels(photo: dict[str, Any], slot: dict[str, Any]) -> tuple[float, flo
 def row_resolution(kit: Kit) -> list[dict[str, Any]]:
     """The served ppi of each slot against the ppi measured in the PDF, no image enlarged, every soft or low slot listed."""
     slots_n = mismatched = enlarged = unlisted = 0
-    for case in recorded(kit, 'pdf'):
-        document = kit.api.get(f'/library/prints/{case.print_id}')
+    for case, document in current_documents(kit, 'resolution', 'pdf'):
         slots = placed_slots(document)
         measured = rules.measured_ppis(Path(case.file))
         pixels = rules.image_pixels(Path(case.file))
@@ -150,6 +173,7 @@ def structure_faults(document: dict[str, Any], profile: dict[str, Any]) -> list[
 
 def row_profiles(kit: Kit) -> list[dict[str, Any]]:
     """One book per served profile from the kit's album: the boxes in millimetres and the structure the profile asks."""
+    kit.refuse_left_out_people()
     catalogue = kit.api.get('/library/prints/profiles')
     sizes = {s['page_size_id']: s for s in catalogue['page_sizes']}
     _album, order = kit.album()

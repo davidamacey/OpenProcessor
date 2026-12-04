@@ -34,9 +34,12 @@ from tests.scripts.prints_eval_fakes import (
     PROFILE,
     SHOP,
     FakePrints,
+    _by,
     _by_bar,
+    _calendar_kit,
     _cut,
     _kit,
+    _made,
     _original,
     needs_font,
 )
@@ -386,13 +389,6 @@ def test_a_photo_set_whole_places_its_face_by_the_photo_not_the_crop() -> None:
 # ------------------------------------------------------------------ the rows faces, resolution and profiles
 
 
-def _made(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
-    """A kit that has made the three source books (the documents the rows below read)."""
-    k, api = _kit(tmp_path, **faults)
-    rows_book.row_book_sources(k)
-    return k, api
-
-
 @needs_font
 def test_faces_placed_clear_of_every_edge_are_not_cut(tmp_path: Path) -> None:
     k, _api = _made(tmp_path, faces=True)
@@ -520,18 +516,6 @@ def test_the_boxes_of_a_pdf_are_read_in_millimetres(tmp_path: Path) -> None:
 
 
 # ------------------------------------------------------------------ the row calendar
-
-
-def _calendar_kit(tmp_path: Path, **faults: Any) -> tuple[kit_mod.Kit, FakePrints]:
-    """A kit whose plan holds the five birth dates."""
-    k, api = _kit(tmp_path, **faults)
-    plan = {'year': 2025, 'album_files': [], 'birth_dates': [list(d) for d in kit.BIRTH_DATES]}
-    (tmp_path / 'plan.json').write_text(json.dumps(plan))
-    return k, api
-
-
-def _by(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {r['bar']: r for r in rows}
 
 
 def test_the_reference_grid_is_the_standard_librarys_padded_to_six_rows() -> None:

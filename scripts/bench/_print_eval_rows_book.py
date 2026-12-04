@@ -52,6 +52,7 @@ def titles_present(document: dict[str, Any], title: str, chapters: list[str]) ->
 
 def row_book(kit: Kit) -> list[dict[str, Any]]:
     """Books of the three largest memories: the 8 rules, the page range, the titles, and the Disk bar."""
+    kit.refuse_left_out_people()
     memories = sorted(mem.memories_with_photos(kit.api), key=lambda m: -len(m['photos']))
     memories = memories[:BOOK_MEMORIES]
     kit.cases.drop_row('book')
@@ -163,6 +164,7 @@ def too_few_refused(kit: Kit, image_ids: list[str]) -> bool:
 
 def row_book_sources(kit: Kit) -> list[dict[str, Any]]:
     """Books from the album of 300, the busiest year and a selection: the rules, no near copy twice, the source's order."""
+    kit.refuse_left_out_people()
     album_id, album_order = kit.album()
     year = kit.plan['year']
     selection = album_order[:SELECTION_PHOTOS]
