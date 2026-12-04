@@ -741,6 +741,29 @@ def test_a_grainy_photo_gets_a_small_slot_and_a_sharp_one_a_big_slot() -> None:
     assert all(_share_of_page(book, k) <= 0.5 for k in grainy)
 
 
+def _share_with(photo_at: int, change: typing.Callable[[pl.BookPhoto], pl.BookPhoto]) -> float:
+    """The page share the photo at index ``photo_at`` of 12 plain photos gets once ``change`` is applied."""
+    photos = _plain_photos(12)
+    photos[photo_at] = change(photos[photo_at])
+    book = pl.layout_book(photos, CAT.profile('office'), A4, _opts())
+    return _share_of_page(book, photos[photo_at].photo_key)
+
+
+def test_a_photo_with_a_stored_sharpness_of_three_tenths_does_not_get_a_big_slot() -> None:
+    for at in (2, 5, 8):
+        assert _share_with(at, lambda p: p) > 0.4  # a sharp photo gets a half page
+        assert _share_with(at, lambda p: dataclasses.replace(p, sharpness=0.3)) < 0.3
+
+
+def test_a_photo_whose_face_is_cut_by_its_own_frame_goes_small_beside_clean_photos() -> None:
+    def cut_face(photo: pl.BookPhoto) -> pl.BookPhoto:
+        subject = dataclasses.replace(photo.subject, faces=((0.0, 0.3, 0.1, 0.45),))
+        return dataclasses.replace(photo, subject=subject)
+
+    for at in (2, 5, 8):
+        assert _share_with(at, cut_face) < 0.3
+
+
 def test_a_photo_too_small_for_a_big_slot_is_given_a_smaller_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

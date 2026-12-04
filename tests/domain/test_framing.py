@@ -429,3 +429,12 @@ def test_a_far_off_animal_does_not_steer_the_crop() -> None:
 def test_a_photo_of_an_animal_alone_is_aimed_at_the_animal() -> None:
     cat = (0.1, 0.3, 0.3, 0.8)
     assert subject_box(PhotoSubject(100, 100, animals=(cat,))) == cat
+
+
+def test_a_face_or_a_big_animal_on_the_photos_own_edge_is_cut_by_its_frame() -> None:
+    assert framing.frame_cut(PhotoSubject(6000, 4000, faces=((0.0, 0.2, 0.1, 0.4),)))
+    assert framing.frame_cut(PhotoSubject(6000, 4000, faces=((0.9, 0.2, 1.0, 0.4),)))
+    assert framing.frame_cut(PhotoSubject(6000, 4000, animals=((0.3, 0.4, 0.8, 1.0),)))
+    assert not framing.frame_cut(PhotoSubject(6000, 4000, faces=((0.3, 0.2, 0.4, 0.4),)))
+    assert not framing.frame_cut(PhotoSubject(6000, 4000, animals=((0.0, 0.0, 0.05, 0.05),)))
+    assert not framing.frame_cut(PhotoSubject(6000, 4000, persons=((0.0, 0.0, 0.5, 1.0),)))

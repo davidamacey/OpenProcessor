@@ -72,6 +72,10 @@ SAME_RECT: Final = 1e-6
 """Two rectangles this close, on every side, are the same (a client may round what it saves)."""
 ANIMAL_MIN_AREA: Final = 0.01
 """An animal box smaller than this share of the photo (a bird far off) does not steer the crop."""
+EDGE_TOUCH: Final = 0.005
+"""A box with a side this close to the photo's edge is cut by the photo's own frame: a detector clips its
+boxes to the photo, so a subject the frame cuts has a box that runs to the edge (a guess; the chapter 12
+gate counts the pages whose cut face is the original frame's)."""
 EDGE_SNAP: Final = 0.01
 """A crop that would start or end within this share of the photo of an edge a face reaches runs to that edge."""
 _EPS: Final = 1e-9
@@ -349,6 +353,18 @@ def animal_losses(subject: PhotoSubject, crop: Rect) -> tuple[float, ...]:
         if lost > _EPS:
             out.append(lost)
     return tuple(out)
+
+
+def touches_edge(box: Sequence[float]) -> bool:
+    """Whether a box runs to a side of the photo."""
+    return min(box[0], box[1], 1.0 - box[2], 1.0 - box[3]) <= EDGE_TOUCH
+
+
+def frame_cut(subject: PhotoSubject) -> bool:
+    """Whether the photo's own frame cuts a face or an animal (of ``ANIMAL_MIN_AREA`` and up): no crop of it
+    can show that subject whole, so a page does not give the photo a big slot."""
+    animals = (a for a in subject.animals if _area(a) >= ANIMAL_MIN_AREA)
+    return any(touches_edge(b) for b in (*subject.faces, *animals))
 
 
 def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:

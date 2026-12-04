@@ -31,7 +31,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from src.domain.framing import animal_losses, frame_to_aspect, grow_face
+from src.domain.framing import animal_losses, frame_cut, frame_to_aspect, grow_face
 from src.domain.memory_scoring import UNMEASURED
 from src.domain.memory_timeline import FULL_FRAME
 from src.domain.print_geometry import (
@@ -81,12 +81,18 @@ share of a close-up's box than a tail or a hoof is) is not used, and the photo i
 The chapter 12 gate checks it: no animal page rated cut, and few pages shown whole."""
 NEUTRAL_SHARPNESS: Final = UNMEASURED
 """What a photo never measured has: it is neither blamed nor praised."""
-SOFT_COST: Final = 3.0
+SOFT_COST: Final = 6.0
 """Per share of the page a photo below ``NEUTRAL_SHARPNESS`` fills, times how far below it is, doubled: a
-fully blurred photo on a whole page costs this much, so the programme gives soft photos small slots."""
+fully blurred photo on a whole page costs this much. A guess from the layout tests: at 3 a photo of stored
+sharpness 0.3 still kept a half page; at 6 it goes to a small slot and a photo of 0.4 keeps its slot. The
+gate checks it by the pages the judges call weak."""
 RESOLUTION_COST: Final = 3.0
 """Per share of the page a slot fills, times the share of ``PPI_OK`` it falls short of: a photo too small
 for a big slot costs this much on a whole page, so it goes to a slot it can fill."""
+FRAME_CUT_COST: Final = 3.0
+"""Per share of the page a photo fills whose own frame cuts a face or an animal (``frame_cut``): the same
+as a fully blurred one, so such a photo goes to a small slot beside clean photos. A guess; the gate counts
+the pages whose cut face is the original frame's (6 of the 8 fair pages of w13)."""
 MAX_PER_PAGE: Final = 4
 SAFE_TEXT_MIN_PT_SCALE_MM: Final = 210.0
 """Template font sizes are for a page this wide; they scale with the page's short side."""
@@ -429,14 +435,15 @@ def resolution_of(photo: BookPhoto, placed: Placed) -> tuple[float, Level, int]:
 
 
 def quality_cost(photo: BookPhoto, placed: Placed, frame: PageFrame) -> float:
-    """What a photo's softness and small size cost in its slot, scaled by the share of the page the slot
-    covers: a blurred or low-resolution photo is cheap in a small slot and dear in a big one."""
+    """What a photo's softness, small size and a subject its own frame cuts cost in its slot, scaled by the
+    share of the page the slot covers: such a photo is cheap in a small slot and dear in a big one."""
     share = (placed.box[2] - placed.box[0]) * (placed.box[3] - placed.box[1])
     share /= frame.trim_w_mm * frame.trim_h_mm
     soft = max(0.0, NEUTRAL_SHARPNESS - photo.sharpness) / NEUTRAL_SHARPNESS
     ppi = resolution_of(photo, placed)[0]
     short = max(0.0, 1.0 - ppi / PPI_OK)
-    return share * (SOFT_COST * soft + RESOLUTION_COST * short)
+    cut = FRAME_CUT_COST if frame_cut(photo.subject) else 0.0
+    return share * (SOFT_COST * soft + RESOLUTION_COST * short + cut)
 
 
 # --- the page programme ---------------------------------------------------------------------
@@ -505,8 +512,9 @@ class BookPlanner:
         return self._placed[key]
 
     def page_cost(self, i: int, template: Template) -> float:
-        """The cost of a page of ``template`` that starts at photo ``i``: the area its crops throw away,
-        what the softness and small size of its photos cost in their slots, plus ``PAGE_COST`` (the repeat cost is added by the programme)."""
+        """The cost of a page of ``template`` that starts at photo ``i``: the area its crops throw away, what
+        the softness, small size and cut subjects of its photos cost in their slots, plus ``PAGE_COST`` (the
+        repeat cost is added by the programme)."""
         key = (i, template.template_id)
         if key not in self._cost:
             slots = range(template.n_photos)
