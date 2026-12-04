@@ -11,6 +11,8 @@ fact 4 and section 6, "Restore" step 6):
   is gone with the truncate. Those are the four ``xid8`` columns of the schema.
 - The phones' sync (chapter 16, ``services/phone/restore.py``): marks, checkpoints and floors move to the same
   horizon, so every phone resets once and syncs the restored library again.
+- Every session ends (``revoked_reason`` ``restore``), so everyone signs in again, and every job key is revoked; one
+  ``session_revoked`` audit row holds the count (chapter 13, ``restore_accounts.end_sessions``).
 - Every restored ``running`` or ``cancelling`` job belongs to a worker of the other moment: its lease ends now and
   the reaper's rule a (``jobs_reaper.lose_expired``) makes it ``interrupted`` (or ``cancelled``), so a late write
   fenced by its lease changes nothing.
@@ -28,6 +30,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import backup_runs as runs_repo, jobs_reaper, share_links
+from src.services.backup.restore_accounts import end_sessions
 from src.services.phone.restore import settle_phone_sync
 
 
@@ -70,6 +73,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
     photos, claims = runs_repo.settle_added_xids(session, settled)
     settle_phone_sync(session, settled)
     share_links.delete_all_sessions_sync(session)
+    end_sessions(session, run_id)
     runs_repo.expire_live_leases(session)
     stopped = 0
     while True:
