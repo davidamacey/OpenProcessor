@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 
 from scripts.bench import (
@@ -208,6 +209,37 @@ def test_people_split_gives_each_side_the_same_identities() -> None:
     assert not {r['source'] for r in s.a} & {r['source'] for r in s.b}
     assert len(s.never_share) == planted.PEOPLE_NEVER_SHARE
     assert set(s.never_share) <= set(s.identities())
+
+
+def _commons_root(tmp: Path) -> Path:
+    """A ``commons_faces`` folder of five labelled photos: one clean face, a crowd, a weak detection, a tiny
+    face, and none."""
+    root = tmp / 'commons_faces'
+    root.mkdir()
+    names = ['clean', 'crowd', 'weak', 'tiny', 'empty']
+    paths = [f'images/{n}.jpg' for n in names]
+    (root / 'labels.jsonl').write_text(
+        '\n'.join(json.dumps({'path': p, 'identity': 'Ada'}) for p in paths) + '\n'
+    )
+    # photo index per face, box as fractions of the photo, 1000 x 1000 px photos
+    face_img = np.array([0, 1, 1, 1, 2, 3])
+    big, small = [0.1, 0.1, 0.4, 0.4], [0.1, 0.1, 0.12, 0.12]
+    np.savez(
+        root / 'commons_faces.npz',
+        files=np.array(paths),
+        width=np.full(5, 1000, np.int32),
+        height=np.full(5, 1000, np.int32),
+        face_img=face_img,
+        box=np.array([big, big, big, big, big, small], np.float32),
+        score=np.array([0.9, 0.9, 0.9, 0.9, 0.5, 0.9], np.float32),
+    )
+    return root
+
+
+def test_planted_faces_are_photos_whose_only_face_is_the_labelled_one(tmp_path: Path) -> None:
+    rows = planted.commons_face_rows(_commons_root(tmp_path))
+    assert [Path(r['path']).name for r in rows] == ['clean.jpg']
+    assert rows[0]['identity'] == 'Ada'
 
 
 # ------------------------------------------------------------------ the caller keeps a Secure cookie over http

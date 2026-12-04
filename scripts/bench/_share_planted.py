@@ -20,7 +20,10 @@ from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import numpy as np
+
 from scripts.bench import _share_wire as w
+from src.domain.person_identity import passes_gate
 
 
 if TYPE_CHECKING:
@@ -136,12 +139,7 @@ class Sources:
             {**g, 'file': str(geo_dir / g['file'])}
             for g in json.loads((geo_dir / 'MANIFEST.json').read_text())
         ]
-        faces = [
-            {'path': str(root / 'commons_faces' / r['path']), 'identity': r['identity']}
-            for r in map(
-                json.loads, (root / 'commons_faces' / 'labels.jsonl').read_text().splitlines()
-            )
-        ]
+        faces = commons_face_rows(root / 'commons_faces')
         plates = []
         for txt in sorted((root / 'openalpr_endtoend' / 'endtoend').glob('*/*.txt')):
             first = txt.read_text().splitlines()[:1]
@@ -150,6 +148,36 @@ class Sources:
                 plates.append((str(jpg), first[0].split('\t')[-1].strip()))
         videos = [str(root / 'video_testset_public' / v) for v in VIDEOS]
         return cls(coco, geo, faces, plates, videos)
+
+
+def commons_face_rows(folder: Path) -> list[dict[str, str]]:
+    """The labelled photos of ``commons_faces`` that hold exactly one detected face, and that face passes the
+    product's quality gate.
+
+    A Commons label is the depicts statement of the whole photo, and most of those photos hold several people
+    (a crowd photo holds up to 38 faces), so only a photo with one gated face has a ground truth for the face
+    in it; with any other photo "this photo is identity X" says nothing about the faces a grouping finds.
+    ``commons_faces.npz`` is the stored detection of the same folder.
+    """
+    with np.load(folder / 'commons_faces.npz', allow_pickle=False) as z:
+        files, face_img = [str(f) for f in z['files']], z['face_img']
+        box, score = z['box'], z['score']
+        width, height = z['width'], z['height']
+    count = np.bincount(face_img, minlength=len(files))
+    clean = set()
+    for i, n in enumerate(count):
+        if n != 1:
+            continue
+        r = int(np.flatnonzero(face_img == i)[0])
+        side = round(max((box[r, 2] - box[r, 0]) * width[i], (box[r, 3] - box[r, 1]) * height[i]))
+        if passes_gate(float(score[r]), side):
+            clean.add(files[i])
+    rows = map(json.loads, (folder / 'labels.jsonl').read_text().splitlines())
+    return [
+        {'path': str(folder / r['path']), 'identity': r['identity']}
+        for r in rows
+        if r['path'] in clean
+    ]
 
 
 def _identities(faces: Sequence[dict[str, str]], at_least: int) -> dict[str, list[str]]:
