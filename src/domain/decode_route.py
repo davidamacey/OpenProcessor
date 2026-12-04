@@ -25,6 +25,7 @@ CPU_REASONS: tuple[str, ...] = (
     'progressive',
     'truncated',
     'small',
+    'over_cap',
 )
 
 #: What the engine answers instead of ``ok``: it decoded nothing.

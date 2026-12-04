@@ -263,10 +263,11 @@ fn content_of_a_switched_off_decoder_is_refused_whatever_the_file_is_named() {
 
 #[test]
 fn every_decode_route_of_the_contract_is_one_the_source_decides() {
-    let decide = |image: &Bytes, lo: f64| {
+    // `hi` is the cap the route compares the header with; the host admission keeps its own
+    let decide = |image: &Bytes, lo: f64, hi: f64| {
         source::decide(
             image,
-            route(image, lo, 100.0),
+            route(image, lo, hi),
             100.0,
             &op_config::formats::decoders_of_setting(None).unwrap(),
             &[],
@@ -276,14 +277,16 @@ fn every_decode_route_of_the_contract_is_one_the_source_decides() {
     };
     for name in &contract().decode_routes {
         let got = match name.as_str() {
-            "gpu" => decide(&jpeg(1000, 750, 1), 0.0),
-            "cpu_not_jpeg" => decide(&corpus("png_rgb.png"), 0.0),
-            "cpu_precision" => decide(&twelve_bit_jpeg(), 0.0),
-            "cpu_components" => decide(&corpus("jpeg_cmyk.jpg"), 0.0),
-            "cpu_progressive" => decide(&corpus("jpeg_progressive.jpg"), 0.0),
-            "cpu_truncated" => decide(&corpus("damaged_truncated_no_eoi_gpu.jpg"), 0.0),
-            "cpu_small" => decide(&corpus("jpeg_baseline_420_small.jpg"), 1.0),
-            "none" => decide(&corpus("damaged_soi_only.jpg"), 0.0)
+            "gpu" => decide(&jpeg(1000, 750, 1), 0.0, 100.0),
+            "cpu_not_jpeg" => decide(&corpus("png_rgb.png"), 0.0, 100.0),
+            "cpu_precision" => decide(&twelve_bit_jpeg(), 0.0, 100.0),
+            "cpu_components" => decide(&corpus("jpeg_cmyk.jpg"), 0.0, 100.0),
+            "cpu_progressive" => decide(&corpus("jpeg_progressive.jpg"), 0.0, 100.0),
+            "cpu_truncated" => decide(&corpus("damaged_truncated_no_eoi_gpu.jpg"), 0.0, 100.0),
+            "cpu_small" => decide(&corpus("jpeg_baseline_420_small.jpg"), 1.0, 100.0),
+            // a cap of 0.0001 MP (100 pixels) is below the small file's header
+            "cpu_over_cap" => decide(&corpus("jpeg_baseline_420_small.jpg"), 0.0, 0.0001),
+            "none" => decide(&corpus("damaged_soi_only.jpg"), 0.0, 100.0)
                 .map_err(|_| ())
                 .err()
                 .map(|()| "none".to_owned())

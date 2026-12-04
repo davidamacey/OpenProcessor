@@ -103,6 +103,8 @@ pub enum CpuReason {
     Truncated,
     /// Too small for the GPU to be worth it.
     Small,
+    /// A baseline JPEG larger than the frame cap, decoded reduced on the host.
+    OverCap,
 }
 
 /// `decode_route`: which decoder produced the pixels (`decode_routes` of the contract).
@@ -118,7 +120,7 @@ pub enum DecodeRoute {
 
 impl DecodeRoute {
     /// Every route, with the name the engine writes.
-    pub const ALL: [(DecodeRoute, &'static str); 8] = [
+    pub const ALL: [(DecodeRoute, &'static str); 9] = [
         (DecodeRoute::Gpu, "gpu"),
         (DecodeRoute::Cpu(CpuReason::NotJpeg), "cpu_not_jpeg"),
         (DecodeRoute::Cpu(CpuReason::Precision), "cpu_precision"),
@@ -126,6 +128,7 @@ impl DecodeRoute {
         (DecodeRoute::Cpu(CpuReason::Progressive), "cpu_progressive"),
         (DecodeRoute::Cpu(CpuReason::Truncated), "cpu_truncated"),
         (DecodeRoute::Cpu(CpuReason::Small), "cpu_small"),
+        (DecodeRoute::Cpu(CpuReason::OverCap), "cpu_over_cap"),
         (DecodeRoute::None, "none"),
     ];
 
