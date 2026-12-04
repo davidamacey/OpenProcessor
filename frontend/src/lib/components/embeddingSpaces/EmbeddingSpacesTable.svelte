@@ -77,6 +77,7 @@
     rowKey={(s) => s.space_key}
     label="{targetLabel} spaces"
     maxHeightClass="max-h-none"
+    stackUntil="7xl"
   >
     {#snippet cell(s, col)}
       {@const run = st.runOf(s)}

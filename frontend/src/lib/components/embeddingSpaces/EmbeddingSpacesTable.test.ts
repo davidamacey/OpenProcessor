@@ -52,4 +52,11 @@ describe('EmbeddingSpacesTable', () => {
     expect(el.querySelector('[data-testid="build-note"]')).toBeNull();
     expect(el.textContent).not.toContain('No build yet');
   });
+
+  it('stacks until the container is 80rem wide, so no column is clipped beside the nav', () => {
+    const el = render([space()]);
+    const table = el.querySelector('table')!;
+    expect(table.className).toContain('@max-7xl:block');
+    expect(table.className).not.toContain('@max-4xl:block');
+  });
 });
