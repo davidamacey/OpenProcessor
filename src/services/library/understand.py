@@ -90,8 +90,10 @@ async def _places(
     project_id: uuid.UUID,
     by_key: Mapping[str, Sequence[str]],
     view: search_reads.SuggestView,
+    served: Mapping[str, Any],
 ) -> dict[str, list[qs.Reading]]:
-    """Countries (by name, kept to those the library holds), first-level regions and towns."""
+    """Countries (by name, kept to those the library holds), first-level regions and towns. A region the
+    sentence named by one of its aliases is labelled with the alias, then the region in brackets."""
     wanted = {c for candidates in by_key.values() for c in candidates}
     codes = {code: qs.folded(name) for code, name in COUNTRY_NAMES.items()}
     asked = [code for code, name in codes.items() if name in wanted]
@@ -106,7 +108,15 @@ async def _places(
     for r in regions:
         key = admin1_key(r.country, r.admin1_code)
         label = f'{r.name}, {country_name(r.country)}'
-        found.append((r.keys, qs.Reading('place', key, label, r.photos, {'place': [key]})))
+        aliases = dict(r.aliases)
+        for hit in r.keys:
+            shown = (
+                str(served['place_alias']).format(alias=aliases[hit], region=label)
+                if hit in aliases
+                else label
+            )
+            reading = qs.Reading('place', key, shown, r.photos, {'place': [key]})
+            found.append(((hit,), reading))
     for t in towns:
         key = locality_key(t.geonames_id)
         found.append((t.keys, qs.Reading('place', key, t.name, t.photos, {'place': [key]})))
@@ -121,6 +131,7 @@ async def _vocabulary(
     by_key: Mapping[str, Sequence[str]],
     view: search_reads.SuggestView,
     hidden_classes: Sequence[str],
+    served: Mapping[str, Any],
 ) -> dict[str, dict[str, list[qs.Reading]]]:
     """The people, places, albums, keywords and classes of the library the candidates ``by_key`` hit."""
     names = list(by_key)
@@ -150,7 +161,7 @@ async def _vocabulary(
     ]
     return {
         'person': _keyed(people, by_key),
-        'place': await _places(session, project_id, by_key, view),
+        'place': await _places(session, project_id, by_key, view, served),
         'album': _keyed(albums, by_key),
         'keyword': _keyed(keywords, by_key),
         'class': _keyed(classes, by_key),
@@ -291,7 +302,11 @@ def _sentence_language(
 
 
 async def _read_names(
-    session: AsyncSession, project_id: uuid.UUID, sentence: str, words: qs.Words
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    sentence: str,
+    words: qs.Words,
+    served: Mapping[str, Any],
 ) -> tuple[search_reads.SuggestView, dict[str, dict[str, list[qs.Reading]]]]:
     """The view rule and the vocabulary the runs of ``sentence`` hit, with the plural forms of ``words``."""
     by_key = await _by_key(session, qs.candidate_names(sentence, words))
@@ -300,7 +315,7 @@ async def _read_names(
         sorted(view_rows.hidden_persons), view_rows.where, view_rows.params
     )
     names_by_kind = await _vocabulary(
-        session, project_id, by_key, view, sorted(view_rows.hidden_classes)
+        session, project_id, by_key, view, sorted(view_rows.hidden_classes), served
     )
     return view, names_by_kind
 
@@ -322,7 +337,7 @@ async def _parsed(
         values = await settings.read_values(session, project_id)
         served = _served(values.language)
         words = qs.load_words(language or ENGLISH)
-        view, names_by_kind = await _read_names(session, project_id, q.q, words)
+        view, names_by_kind = await _read_names(session, project_id, q.q, words, served)
         pairs = await reads.camera_pairs(session, project_id)
         ctx = qs.Context(
             settings.day_of(values),
@@ -338,7 +353,7 @@ async def _parsed(
             if language != ENGLISH:
                 words = qs.load_words(language)
                 ctx = replace(ctx, words=words)
-                view, names_by_kind = await _read_names(session, project_id, q.q, words)
+                view, names_by_kind = await _read_names(session, project_id, q.q, words, served)
         vocab = qs.Vocabulary(
             names_by_kind, pairs, _meaning_reader(loaded, language or ENGLISH, values.language)
         )
