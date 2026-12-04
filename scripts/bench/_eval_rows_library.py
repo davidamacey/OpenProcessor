@@ -40,6 +40,9 @@ SCAN_OK = ('completed', 'completed_with_errors')
 LISTED_NAMES_MAX = 40  # a folder with at most this many photos is also checked name by name
 EDIT_CLASSES = ('edit_pair', 'edit_vs_own_frame')
 CUT_SHARE = 0.95
+PHOTO_EXTENSIONS = frozenset(
+    ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff', 'avif', 'heic', 'jp2', 'j2k', 'mpo')
+)  # a set's photos are written by Pillow in these formats
 
 
 # ------------------------------------------------------------------ folders
@@ -140,10 +143,15 @@ def stack_index(api: Api) -> dict[str, tuple[str, set[str]]]:
     return index
 
 
+def is_photo(entry: dict[str, Any]) -> bool:
+    """A manifest entry that is an image file (a set also lists its own order and truth files)."""
+    return entry['path'].rsplit('.', 1)[-1].lower() in PHOTO_EXTENSIONS
+
+
 def ingested_ids(
-    run: Run, name: str, keep: Callable[[dict[str, Any]], bool] = lambda _f: True
+    run: Run, name: str, keep: Callable[[dict[str, Any]], bool] = is_photo
 ) -> dict[str, str]:
-    """Ingest the files of set ``name`` that ``keep`` accepts; the answer maps a file's stem to its image id."""
+    """Ingest the image files of set ``name`` that ``keep`` accepts; the answer maps a file's stem to its image id."""
     manifest = read_manifest(run.work, name)
     photos = [{'file': f['path']} for f in manifest['files'] if keep(f)]
     failed = ingest(run.api, photos, f'{run.root}/{name}', f'completeness-{name}')

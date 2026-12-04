@@ -200,6 +200,27 @@ def test_text_finds_a_word_in_a_line_that_covers_half_of_its_box(tmp_path: Path)
     assert (out[0]['k'], out[0]['n']) == (1, 3)  # only OPEN of the three labelled words
 
 
+def test_text_ingests_the_photos_only_not_the_sets_order_file(tmp_path: Path) -> None:
+    body = json.loads(json.dumps(TEXT))
+    body['paths'] = ['order.json', *body['paths']]  # the set lists its kit-made order file too
+    api = FakeApi()
+    api.on(
+        'POST',
+        '/ingest/image',
+        lambda b: (
+            {'status': 'failed'}
+            if b['path'].endswith('.json')
+            else {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1][:-4]}
+        ),
+    )
+    api.on('GET', wire.TEXT_LINES, lambda _p, key: {'image_id': key, 'lines': []})
+    out = intake.row_text(make_run(api, tmp_path, ('text', body)), relaxed('text'))
+    posted = [c[2]['path'] for c in api.calls if c[1] == '/ingest/image']
+    assert len(posted) == 2
+    assert not any(p.endswith('.json') for p in posted)
+    assert out[0]['n'] == 3
+
+
 # ---- the format samples
 
 
