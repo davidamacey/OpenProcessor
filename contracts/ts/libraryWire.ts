@@ -4004,7 +4004,7 @@ export interface SetupPasswordRequest {
 
 export interface ShareActivity {
   items: ShareActivityItem[];
-  next_after: string | null;
+  next_cursor: string | null;
   comments_enabled: boolean;
   comments_off_sentence: string | null;
   comment_max_length: number;
@@ -4079,7 +4079,7 @@ export interface ShareLinkCreated {
 
 export interface ShareLinks {
   links: ShareLink[];
-  next_after: string | null;
+  next_cursor: string | null;
 }
 
 export interface ShareOptout {

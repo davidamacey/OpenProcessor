@@ -14,6 +14,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
+from src.routers.curation._cursor_params import CursorQ
 from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
 from src.schemas.curation.config_common import JobRefWire
@@ -239,12 +240,12 @@ async def post_link(
 async def get_links(
     session: DbSessionDep,
     share_id: str | None = Query(default=None, description='Only the links of this album share.'),
-    after: str | None = Query(default=None, description='The page marker of the previous page.'),
+    cursor: CursorQ = None,
     limit: int = Query(default=links.PAGE_DEFAULT, ge=1, le=links.PAGE_MAX),
 ) -> ShareLinks:
     """The library's links, newest first, a keyset page at a time; never a key."""
     return await links.list_links(
-        session, current_project_id(), share_id=share_id, after=after, limit=limit
+        session, current_project_id(), share_id=share_id, after=cursor, limit=limit
     )
 
 

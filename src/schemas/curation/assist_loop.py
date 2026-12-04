@@ -382,7 +382,7 @@ class LoopNode(BaseModel):
 
 class LoopNodePage(BaseModel):
     nodes: list[LoopNode]
-    next_after: str | None = Field(default=None, description='Pass as `after` for the next page.')
+    next_cursor: str | None = Field(default=None, description='Pass as `cursor` for the next page.')
 
 
 class LoopMembersPage(BaseModel):
@@ -391,7 +391,7 @@ class LoopMembersPage(BaseModel):
         description='The served thumbnail of each `crop_ids` entry, in order, with its `c` cache '
         'key; null for an item that is gone.'
     )
-    next_after: str | None = None
+    next_cursor: str | None = None
 
 
 class LoopRollbackRequest(BaseModel):

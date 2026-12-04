@@ -360,7 +360,7 @@ def test_the_history_lists_an_exclude_and_a_restore_and_counts_what_they_wrote(
     left = asyncio.run(exclude_items(seeded.crops[:2], reason='left_out_of_training'))
     back = asyncio.run(restore_items(seeded.crops[:1], target='selection'))
 
-    served = asyncio.run(list_label_ops(limit=10, undoable_only=True, after=None))['items']
+    served = asyncio.run(list_label_ops(limit=10, undoable_only=True, cursor=None))['items']
 
     by_id = {op['op_id']: op for op in served}
     assert [op['op_id'] for op in served] == [back.op_id, left.op_id], 'newest first'
@@ -373,7 +373,7 @@ def test_the_history_lists_an_exclude_and_a_restore_and_counts_what_they_wrote(
 
     assert back.op_id is not None
     asyncio.run(undo.restore_op(back.op_id))
-    after = asyncio.run(list_label_ops(limit=10, undoable_only=True, after=None))['items']
+    after = asyncio.run(list_label_ops(limit=10, undoable_only=True, cursor=None))['items']
     assert [op['op_id'] for op in after] == [left.op_id], 'an undone operation is not undoable'
 
 

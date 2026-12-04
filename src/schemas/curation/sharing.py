@@ -444,11 +444,11 @@ class ShareLink(LibraryResponse):
 class ShareLinks(LibraryResponse):
     """``GET {L}/shares/links``: a keyset page, newest first."""
 
-    model_config = example(links=[sample(ShareLink)], next_after=None)
+    model_config = example(links=[sample(ShareLink)], next_cursor=None)
 
     links: list[ShareLink]
-    next_after: str | None = Field(
-        description='Pass as `after` for the next page; null at the end.'
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page; null at the end.'
     )
 
 

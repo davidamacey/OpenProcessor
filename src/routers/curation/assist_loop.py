@@ -13,6 +13,7 @@ from fastapi import Header, Query
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
+from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.schemas.curation.assist_loop import (
     AssistLoopBudgetEdit,
     AssistLoopList,
@@ -26,6 +27,7 @@ from src.schemas.curation.assist_loop import (
 )
 from src.services.curation.assist_loop import service
 from src.services.curation.assist_loop.prepare import prepare_loop
+from src.services.curation.list_cursor import CursorError
 
 
 @router.post('/assist/loops', response_model=AssistLoopState)
@@ -74,14 +76,17 @@ async def list_assist_loop_nodes(
     session: DbSessionDep,
     level: Annotated[int | None, Query(ge=0)] = None,
     decision: Annotated[LoopDecision | None, Query()] = None,
-    after: Annotated[str | None, Query(description='`next_after` of the previous page.')] = None,
+    cursor: CursorQ = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> LoopNodePage:
     """The nodes of the loop's tree by level then path, with each node's vote distribution
     and decision (`review_*`, `stale` and `unvisited` nodes are the ones left for review)."""
-    return await service.node_page(
-        session, loop_id, level=level, decision=decision, after=after, limit=limit
-    )
+    try:
+        return await service.node_page(
+            session, loop_id, level=level, decision=decision, cursor=cursor, limit=limit
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
 
 
 @router.get('/assist/loops/{loop_id}/nodes/{node_path}/members', response_model=LoopMembersPage)
@@ -89,12 +94,15 @@ async def list_assist_loop_node_members(
     loop_id: str,
     node_path: str,
     session: DbSessionDep,
-    after: Annotated[str | None, Query(description='`next_after` of the previous page.')] = None,
+    cursor: CursorQ = None,
     limit: Annotated[int, Query(ge=1, le=5000)] = 500,
 ) -> LoopMembersPage:
     """The crop ids pinned in a node at the snapshot, in id order: every member, including
     ones the lock rule keeps out of the loop."""
-    return await service.member_page(session, loop_id, node_path, after=after, limit=limit)
+    try:
+        return await service.member_page(session, loop_id, node_path, cursor=cursor, limit=limit)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
 
 
 @router.post('/assist/loops/{loop_id}/cancel', response_model=AssistLoopState)

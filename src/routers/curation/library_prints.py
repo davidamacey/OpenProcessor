@@ -17,6 +17,7 @@ from src.core.db_session import DbSessionDep
 from src.core.store_response import store_response
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.routers.curation._cursor_params import CursorQ
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_prints import (
     PrintCandidates,
@@ -82,16 +83,14 @@ async def create_print(session: DbSessionDep, body: PrintCreate) -> PrintStarted
 @router.get('/library/prints', response_model=Prints, tags=[TAG], dependencies=LIBRARY)
 async def list_prints(
     session: DbSessionDep,
-    after: Annotated[
-        str | None, Query(description='The `next_cursor` of the previous page.')
-    ] = None,
+    cursor: CursorQ = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 50,
 ) -> Prints:
     """The documents, newest first, 50 a page by a keyset cursor. A card carries its page count, its state
     (`laying_out`, `draft`, `failed`), the state of its newest export and a cover while that photo may
     still be printed."""
     try:
-        return await documents.list_prints(session, current_project_id(), after, limit)
+        return await documents.list_prints(session, current_project_id(), cursor, limit)
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
 
@@ -149,9 +148,7 @@ async def get_print_candidates(
     print_id: str,
     page_id: Annotated[str, Query(description='The page of the slot to fill.')],
     slot_id: Annotated[str, Query(description='The photo place to fill.')],
-    after: Annotated[
-        str | None, Query(description='The `next_cursor` of the previous page.')
-    ] = None,
+    cursor: CursorQ = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 50,
 ) -> PrintCandidates:
     """The photos of the document's source that may be printed and are not on this page, newest first, a page
@@ -161,7 +158,7 @@ async def get_print_candidates(
     document, page or place that is not there."""
     try:
         return await edits.candidates(
-            session, current_project_id(), print_id, page_id, slot_id, after, limit
+            session, current_project_id(), print_id, page_id, slot_id, cursor, limit
         )
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc

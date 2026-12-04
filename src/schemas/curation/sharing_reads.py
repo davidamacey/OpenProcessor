@@ -464,15 +464,15 @@ class ShareActivity(LibraryResponse):
 
     model_config = example(
         items=[sample(ShareActivityItem)],
-        next_after=None,
+        next_cursor=None,
         comments_enabled=True,
         comments_off_sentence=None,
         comment_max_length=MAX_COMMENT,
     )
 
     items: list[ShareActivityItem]
-    next_after: str | None = Field(
-        description='Pass as `after` for the next page; null at the end.'
+    next_cursor: str | None = Field(
+        description='Pass as `cursor` for the next page; null at the end.'
     )
     comments_enabled: bool = Field(
         description='False: new comments are refused, old ones stay visible.'

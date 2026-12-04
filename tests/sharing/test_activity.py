@@ -338,7 +338,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             raise CursorError('cursor is not one this route served')
         return activity.ShareActivity(
             items=[item],
-            next_after=None,
+            next_cursor=None,
             comments_enabled=True,
             comments_off_sentence=None,
             comment_max_length=MAX_COMMENT,
@@ -423,7 +423,7 @@ def test_delete_is_204_and_the_list_passes_the_cursor_and_refuses_a_foreign_one(
     assert client.get(f'{BASE}/activity').json()['comment_max_length'] == MAX_COMMENT
     page = client.state.calls[-1][1]  # type: ignore[attr-defined]
     assert (page['person'], page['after'], page['limit']) == (ME, None, 50)
-    bad = client.get(f'{BASE}/activity', params={'after': 'garbage'})
+    bad = client.get(f'{BASE}/activity', params={'cursor': 'garbage'})
     assert (bad.status_code, bad.json()['detail']['error']) == (400, 'cursor_invalid')
 
 
@@ -743,9 +743,9 @@ async def test_the_list_holds_comments_likes_and_photos_added_by_author_and_day_
     while True:
         page = await _page(shared, folks.bob[0], limit=2, after=after)
         seen.extend(page.items)
-        if page.next_after is None:
+        if page.next_cursor is None:
             break
-        after = page.next_after
+        after = page.next_cursor
     assert [i.kind for i in seen].count('photos_added') == 2
     counts = sorted(i.n_photos for i in seen if i.kind == 'photos_added')
     assert counts == [1, 2]  # one on the 2nd, two on the 1st (the hidden one is not counted)
