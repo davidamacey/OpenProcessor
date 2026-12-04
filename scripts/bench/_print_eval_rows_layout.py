@@ -7,7 +7,7 @@ from typing import Any
 
 from scripts.bench import _print_rules as rules
 from scripts.bench._eval_api import refuse
-from scripts.bench._print_eval_geometry import cut_reasons, safe_rect
+from scripts.bench._print_eval_geometry import cut_reasons, dropped_at_edge, safe_rect
 from scripts.bench._print_eval_kit import Case, Kit, RowError, findings_line, placed_slots, verdict
 
 
@@ -58,7 +58,7 @@ def current_documents(
 
 def row_faces(kit: Kit) -> list[dict[str, Any]]:
     """Every grown face of every placed photo of every recorded document: cut by an edge, the bleed, the gutter or a text?"""
-    placed = cut = 0
+    placed = cut = dropped = 0
     reasons: dict[str, int] = {}
     for _case, document in current_documents(kit, 'faces'):
         for page, slot in placed_slots(document):
@@ -66,11 +66,15 @@ def row_faces(kit: Kit) -> list[dict[str, Any]]:
             aspect = photo['width'] / photo['height']
             for face in photo['faces']:
                 placed += 1
+                dropped += dropped_at_edge(face['box'], slot, page, aspect)
                 why = cut_reasons(face['box'], slot, page, aspect)
                 cut += bool(why)
                 for reason in why:
                     reasons[reason] = reasons.get(reason, 0) + 1
-    print(f'faces: {placed} placed, {cut} cut, by reason {reasons}')
+    print(
+        f'faces: {placed} placed, {cut} cut, by reason {reasons}, '
+        f"{dropped} dropped at the original's edge"
+    )
     return [verdict('faces_cut', cut, placed)]
 
 
