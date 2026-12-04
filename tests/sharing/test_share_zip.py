@@ -135,6 +135,16 @@ async def test_the_result_keeps_the_photos_asked_for_beside_the_zips_key(
 
 
 @pytest.mark.asyncio
+async def test_the_result_names_the_photos_the_zip_holds_not_those_asked_for(
+    world: SimpleNamespace,
+) -> None:
+    world.front.fail = {world.files[1].storage_key}
+    result = res(await share_zip.run_share_zip(_ctx('strip')))  # type: ignore[arg-type]
+    assert result['photo_keys'] == [2, 3]
+    assert result['n_photos'] == 2
+
+
+@pytest.mark.asyncio
 async def test_a_zip_copy_of_a_photo_that_could_not_be_made_is_never_the_original(
     world: SimpleNamespace,
 ) -> None:

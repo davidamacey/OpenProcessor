@@ -83,6 +83,7 @@ class ZipRefusedError(RuntimeError):
 @dataclass
 class _Tally:
     packed: list[dict[str, Any]] = field(default_factory=list)
+    packed_keys: list[int] = field(default_factory=list)
     left_out: list[dict[str, str]] = field(default_factory=list)
 
 
@@ -236,6 +237,7 @@ def _write_slice(
         if sidecar_key is not None:
             entry['sidecar'] = _add_sidecar(writer, store, names, plan.name, sidecar_key)
         tally.packed.append(entry)
+        tally.packed_keys.append(plan.photo_key)
 
 
 def _size_of(store: RootedStore, key: str, plan: _Plan, choice: str) -> int:
@@ -363,5 +365,11 @@ async def _write_zip(
             await asyncio.to_thread(writer.close)
         await _discard(store, part, work_dir)
         raise
-    result = zip_export.result_of(final, size, len(tally.packed), len(tally.left_out))
+    result = zip_export.result_of(
+        final,
+        size,
+        len(tally.packed),
+        len(tally.left_out),
+        photo_keys=tally.packed_keys if share else None,
+    )
     return JobResult(result, with_errors=bool(tally.left_out))

@@ -328,6 +328,17 @@ def expire_files(project_key: int, now_s: float, *, store: RootedStore | None = 
     return removed
 
 
-def result_of(key: str, size: int, n_photos: int, left_out: int) -> dict[str, Any]:
-    """What a finished job keeps: the zip's key and size, the photos in it and those left out."""
-    return {'key': key, 'size_bytes': size, 'n_photos': n_photos, 'left_out': left_out}
+def result_of(
+    key: str, size: int, n_photos: int, left_out: int, *, photo_keys: Sequence[int] | None = None
+) -> dict[str, Any]:
+    """What a finished job keeps: the zip's key and size, the photos in it and those left out. A share's zip
+    also keeps the keys of the photos it holds (``photo_keys``), which its withdrawal rule reads."""
+    result: dict[str, Any] = {
+        'key': key,
+        'size_bytes': size,
+        'n_photos': n_photos,
+        'left_out': left_out,
+    }
+    if photo_keys is not None:
+        result['photo_keys'] = list(photo_keys)
+    return result
