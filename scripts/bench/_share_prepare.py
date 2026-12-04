@@ -289,6 +289,7 @@ def run_prepare(
     front: Caller, work: Path, *, owner_email: str, owner_password: str, setup_link: str | None, seed: int,
     sources: planted.Sources | None = None,
     data_root: Path | None = None,
+    library_suffix: str = '',
 ) -> sw.World:  # fmt: skip
     work.mkdir(parents=True, exist_ok=True)
     if sources is None:
@@ -296,7 +297,9 @@ def run_prepare(
             refuse('--prepare needs --data-root (the public data sets)')
         sources = planted.Sources.load(data_root)
     src = sources
-    world = sw.World(projects=dict(sw.PROJECT_SLUGS))
+    world = sw.World(
+        projects={role: slug + library_suffix for role, slug in sw.PROJECT_SLUGS.items()}
+    )
     owner = (
         sw.redeem(front, 'owner', setup_link, owner_password)
         if setup_link

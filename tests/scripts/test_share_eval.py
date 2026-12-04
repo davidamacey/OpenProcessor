@@ -1177,3 +1177,19 @@ def test_a_plain_http_base_is_refused() -> None:
         share_eval.main(
             ['--row', 'authz', '--work', '/nonexistent-ek', '--base', 'http://front.test']
         )
+
+
+def test_a_library_suffix_makes_new_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prepare, 'write_exif_time', lambda p, t: None)
+    monkeypatch.setattr(prepare, 'write_marker', lambda p, s: None)
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    fake = FakeFront()
+    front = Caller('front', 'https://front.test', ORIGIN, transport=fake.transport())
+    world = prepare.run_prepare(
+        front, tmp_path / 'work', owner_email='owner@example.test', owner_password='pw-' + 'x' * 20,
+        setup_link=None, seed=0, sources=sources(tmp_path), library_suffix='-w20',
+    )  # fmt: skip
+    assert set(world.projects.values()) == {s + '-w20' for s in sw.PROJECT_SLUGS.values()}
+    assert set(fake.projects) == set(world.projects.values())
