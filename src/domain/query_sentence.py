@@ -103,6 +103,7 @@ __all__ = [
     'warm_dates',
     'without_little_words',
     'without_names',
+    'words_for_model',
 ]
 
 
@@ -266,6 +267,8 @@ class ParsedChip:
     readings: tuple[Reading, ...]
     typed: str
     alternatives: tuple[Reading, ...] = ()
+    spans: tuple[tuple[int, int], ...] = ()
+    """The token spans of the sentence the chip took (its own, then the second date or album folded in)."""
 
     @property
     def kind(self) -> str:
@@ -457,6 +460,7 @@ def _assemble(
                 tuple(p.reading for p in parts),
                 said,
                 parts[0].alternatives if shape == 'one' else (),
+                ((lo, hi), *extra),
             )
             claimed[lo:hi] = [True] * (hi - lo)
             if chip.chip_id in drop:
@@ -477,6 +481,26 @@ def _assemble(
                     used[neg] = True
     left = [t for i, t in first_of_word(tokens) if not used[i] and words[i] not in ctx.words.little]
     return Parsed(tuple(chips), tuple(t.typed for t in left))
+
+
+_COMMON_KINDS: Final = frozenset({'class', 'meaning'})
+"""The chips that name a word of the language, not something of the library: a model may read them."""
+
+
+def words_for_model(text: str, parsed: Parsed) -> str | None:
+    """``text`` as typed without the words of every chip that names something of the library (a person, a
+    place, an album, a keyword, a camera, a date): what a model may read of a search (INTERFACE section 7: a
+    name the parser resolved never reaches a model; the words it did not resolve go as typed). The little words
+    and the words of a class or a meaning stay, so a translator reads a sentence, not a list of words (run
+    RQ4 measured its recall on the whole caption); ``None`` when nothing is left."""
+    tokens = split(text)
+    hidden = [False] * len(tokens)
+    for chip in parsed.chips:
+        if all(r.chip_kind in _COMMON_KINDS for r in chip.readings):
+            continue
+        for lo, hi in chip.spans:
+            hidden[lo:hi] = [True] * (hi - lo)
+    return join_words(t.typed for i, t in first_of_word(tokens) if not hidden[i]) or None
 
 
 def parse(

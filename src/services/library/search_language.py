@@ -2,10 +2,11 @@
 them, and the English the text tower encodes.
 
 An English search, or one with no language chosen, goes through here untouched and calls no model. Any
-other search first runs the understand step on its words and sends **only the words the parser left**
-to the library's active vision endpoint, as text: a person, place, album, keyword, camera or date the
-parser resolved never reaches a model. Words it did not resolve (an unknown nickname, a person under a
-hide rule, a place no photo in view holds) are sent as typed.
+other search first runs the understand step on its words and sends **the sentence as typed without what
+the parser resolved** to the library's active vision endpoint, as text: a person, place, album, keyword,
+camera or date the parser resolved never reaches a model. Words it did not resolve (an unknown nickname, a
+person under a hide rule, a place no photo in view holds) are sent as typed, and so are the little words
+and the words of a class or meaning, so the model translates a sentence rather than a list of words.
 
 The call is a bounded awaited call inside the search request (one deadline for the gate and the call, one
 attempt, at most :data:`TRANSLATE_CONCURRENCY` at once per process), not a job: it is shorter than the
@@ -151,8 +152,8 @@ async def _translated(
     values: settings.LibraryValues,
     typed: SearchText,
 ) -> SearchText:
-    """``typed`` with the English of the words the parser left, or with the note that says why not.
-    Order: the setting, the gate (both before the cache, on every search), the parser's leftover, the
+    """``typed`` with the English of what a model may read of it, or with the note that says why not.
+    Order: the setting, the gate (both before the cache, on every search), the words a model may read, the
     cache, then the bounded call."""
 
     def untranslated(key: str) -> SearchText:
@@ -169,12 +170,12 @@ async def _translated(
         return untranslated('failed')
     if labeler is None:
         return untranslated(str(refused))
-    understood = await understand.understand_in(
+    readable = await understand.model_words_in(
         session, project_id, UnderstandQuery(q=typed.words), typed.language
     )
-    if understood.words is None:
+    if readable is None:
         return typed
-    leftover = _cut(understood.words)
+    leftover = _cut(readable)
     key = (
         'translation',
         project_id,

@@ -321,6 +321,18 @@ def test_photos_after_an_everyday_word_make_is_a_camera_cue():
     assert parsed('apple picking last autumn', vocab).chips[0].chip_id == 'class:apple'
 
 
+def test_a_model_reads_the_sentence_as_typed_without_the_names_the_parser_resolved():
+    # the translator of a search in another language: a resolved person, place or date never reaches it,
+    # while the little words and the words of a class or meaning stay, so it translates a sentence (w9 R4)
+    text = 'Anna with a cat at the beach in Italy last summer'
+    assert qs.words_for_model(text, parsed(text)) == 'with a cat at the beach'
+    dropped = parsed(text, drop=['person:p-anna'])
+    assert qs.words_for_model(text, dropped) == 'Anna with a cat at the beach'
+    assert qs.words_for_model('Anna in Italy', parsed('Anna in Italy')) is None
+    either = 'Anna or Ben at the beach'
+    assert qs.words_for_model(either, parsed(either)) == 'at the beach'
+
+
 # ------------------------------------------------------------------ or, not, without
 
 
