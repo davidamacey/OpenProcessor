@@ -6,6 +6,8 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from scripts.bench import (
     _eval_rows_intake as intake,
     _eval_run_ch9 as run_mod,
@@ -13,6 +15,7 @@ from scripts.bench import (
     _eval_wire_ch9 as wire,
     library_eval_completeness as kit,
 )
+from scripts.bench._eval_api import EXIT_PRECONDITION
 from tests.scripts._completeness_fakes import FakeApi
 
 
@@ -111,34 +114,74 @@ def test_faces_drawn_counts_vectors_and_faces_that_stay_with_their_person(tmp_pa
 # ------------------------------------------------------------------ regions
 
 
-def test_regions_counts_the_names_read_after_the_photo_run_with_no_route_call(
-    tmp_path: Path,
-) -> None:
+def regions_world(tmp_path: Path) -> tuple[FakeApi, dict[str, Any], run_mod.Run]:
+    """Face names are read from files only when the library's setting is on and a photo run (a folder source's
+    run) read the photos; nothing else puts a name on a face."""
     body = {
         'paths': ['photos/a.jpg', 'photos/b.jpg', 'photos/c.jpg', 'photos/d.jpg'],
         'names': {'a.jpg': 'Ana', 'b.jpg': 'Ben', 'c.jpg': 'Cleo', 'd.jpg': 'Dan'},
     }
     api = FakeApi()
     ingest_route(api)
+    state: dict[str, Any] = {'setting': False, 'revision': 4, 'ran': False, 'folder': None}
     served: dict[str, list[str | None]] = {
         'I-a': ['Ana'],
         'I-b': ['Ben'],
         'I-c': [None],
         'I-d': ['Dana'],
     }  # c unnamed, d misspelt
-    api.on(
-        'GET',
-        wire.PHOTO,
-        lambda _p, key: {
+
+    def patch(b: dict[str, Any]) -> dict[str, Any]:
+        assert b['expected_revision'] == state['revision']  # the route needs the revision it read
+        state['setting'] = b['face_regions_import']
+        state['revision'] += 1
+        return {'face_regions_import': state['setting'], 'revision': state['revision']}
+
+    def source(b: dict[str, Any]) -> dict[str, Any]:
+        state['folder'] = b['folder']
+        return {'source_id': 's1'}
+
+    def run_source(_b: dict[str, Any], sid: str) -> dict[str, Any]:
+        state['ran'] = True
+        return {'run_id': 'r1'}
+
+    def photo(_p: dict[str, Any], key: str) -> dict[str, Any]:
+        read = state['setting'] and state['ran']
+        return {
             'faces': [
-                {'face_id': 'f', 'box': [0, 0, 1, 1], 'person_id': 'x', 'name': n}
+                {'face_id': 'f', 'box': [0, 0, 1, 1], 'person_id': 'x', 'name': n if read else None}
                 for n in served[key]
             ]
-        },
-    )
-    out = intake.row_regions(make_run(api, tmp_path, ('regions', body)), relaxed('regions'))
+        }
+
+    api.on('GET', '/library/settings', lambda _p: {'revision': state['revision']})
+    api.on('PATCH', '/library/settings', patch)
+    api.on('GET', '/ingest/sources', lambda _p: {'items': []})
+    api.on('POST', '/ingest/sources', source)
+    api.on('POST', '/ingest/sources/{sid}/run', run_source)
+    api.on('GET', '/ingest/bulk/{rid}', lambda _p, rid: {'status': 'completed', 'progress': {}})
+    api.on('GET', wire.PHOTO, photo)
+    return api, state, make_run(api, tmp_path, ('regions', body))
+
+
+def test_regions_counts_the_names_read_after_the_photo_run_with_no_route_call(
+    tmp_path: Path,
+) -> None:
+    api, state, run = regions_world(tmp_path)
+    out = intake.row_regions(run, relaxed('regions'))
     assert (out[0]['k'], out[0]['n']) == (2, 4)
+    assert state['setting'] is True
+    assert state['folder'] == '/data/regions/photos'  # the API's path of the set's photos
     assert not [p for p in api.paths('POST') if 'import_regions' in p]  # no import route was called
+
+
+def test_regions_stops_when_the_photo_run_stored_nothing(tmp_path: Path) -> None:
+    api, _state, run = regions_world(tmp_path)
+    api.on('GET', '/ingest/bulk/{rid}', lambda _p, rid: {'status': 'failed', 'progress': {}})
+    api._routes.reverse()  # the later handler answers first
+    with pytest.raises(SystemExit) as stopped:
+        intake.row_regions(run, relaxed('regions'))
+    assert stopped.value.code == EXIT_PRECONDITION
 
 
 # ------------------------------------------------------------------ places
@@ -198,6 +241,27 @@ def test_text_finds_a_word_in_a_line_that_covers_half_of_its_box(tmp_path: Path)
         make_run(api, tmp_path, ('text', json.loads(json.dumps(TEXT)))), relaxed('text')
     )
     assert (out[0]['k'], out[0]['n']) == (1, 3)  # only OPEN of the three labelled words
+
+
+def test_text_ingests_the_photos_only_not_the_sets_order_file(tmp_path: Path) -> None:
+    body = json.loads(json.dumps(TEXT))
+    body['paths'] = ['order.json', *body['paths']]  # the set lists its kit-made order file too
+    api = FakeApi()
+    api.on(
+        'POST',
+        '/ingest/image',
+        lambda b: (
+            {'status': 'failed'}
+            if b['path'].endswith('.json')
+            else {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1][:-4]}
+        ),
+    )
+    api.on('GET', wire.TEXT_LINES, lambda _p, key: {'image_id': key, 'lines': []})
+    out = intake.row_text(make_run(api, tmp_path, ('text', body)), relaxed('text'))
+    posted = [c[2]['path'] for c in api.calls if c[1] == '/ingest/image']
+    assert len(posted) == 2
+    assert not any(p.endswith('.json') for p in posted)
+    assert out[0]['n'] == 3
 
 
 # ---- the format samples

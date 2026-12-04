@@ -518,6 +518,16 @@ def pg_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     yield from _database_copy(request)
 
 
+@pytest.fixture(scope='module')
+def pg_module_own(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
+    """A fresh copy of the migrated template for ONE module, never the gate's seeded database.
+
+    For a frame that writes rows with keys it picks itself (``base + g``): the module's ``pg`` is shared with
+    the fixtures that draw keys from the identity sequences, and whichever the worker builds second collides
+    with the first (``pk_photo_state``), so the order xdist hands a worker its tests decides the run."""
+    yield from _database_copy(request)
+
+
 def _database_copy(request: pytest.FixtureRequest) -> Iterator[PgDatabase]:
     server, template, secrets = request.getfixturevalue('_pg_template')
     worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')

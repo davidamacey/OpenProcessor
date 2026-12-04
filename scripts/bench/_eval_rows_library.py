@@ -10,7 +10,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _eval_wire_ch9 as wire
-from scripts.bench._eval_api import ingest, paged, refuse, scan_folder_source, wait_job
+from scripts.bench._eval_api import (
+    ingest,
+    paged,
+    post_when_free,
+    refuse,
+    register_folder_source,
+    scan_folder_source,
+    set_library_setting,
+    wait_job,
+)
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import apply_faults, read_manifest, repair_faults
 
@@ -33,6 +42,13 @@ SCAN_OK = ('completed', 'completed_with_errors')
 LISTED_NAMES_MAX = 40  # a folder with at most this many photos is also checked name by name
 EDIT_CLASSES = ('edit_pair', 'edit_vs_own_frame')
 CUT_SHARE = 0.95
+HEALTH_SET = 'health'
+HEALTH_PHOTOS = 'photos'  # the set's folder the library watches (the faults are planted in it)
+HEALTH_SOURCE = 'completeness-health'
+HEALTH_SHARE = 1.0  # the nightly check covers 0.05 of the photos; the row needs every one checked
+PHOTO_EXTENSIONS = frozenset(
+    ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff', 'avif', 'heic', 'jp2', 'j2k', 'mpo')
+)  # a set's photos are written by Pillow in these formats
 
 
 # ------------------------------------------------------------------ folders
@@ -49,6 +65,16 @@ def served_tree(api: Api, start: str) -> dict[str, int]:
             if node['has_children']:
                 pending.append(node['path'])
     return seen
+
+
+def scan_set_photos(run: Run, set_name: str, folder: str, source: str) -> None:
+    """Read the photos of ``<set>/<folder>`` into the library as a folder source: a photo run, which is what starts
+    the jobs that follow a run (face names from files). A run that ended without storing them stops the row."""
+    scan = scan_folder_source(run.api, source, f'{run.root}/{set_name}/{folder}', run.timeout)
+    if scan['status'] not in SCAN_OK:
+        refuse(
+            f'the scan of the {set_name} set ended {scan["status"]}: {scan.get("error") or scan["progress"]}'
+        )
 
 
 def scan_folders_set(run: Run) -> str:
@@ -108,13 +134,15 @@ def row_folders(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 def row_saved_search(
     run: Run, bars: Mapping[str, Bar], queries: Sequence[str] = SAVED_QUERIES
 ) -> list[dict[str, Any]]:
-    """A search saved and opened again lists the same first 50 photos in the same order (this library's encoder)."""
+    """A search saved and opened again (``/library/search?smart_album=<id>``, how the product serves it) lists the same first 50 photos in the same order (this library's encoder)."""
     same = 0
     for q in queries:
         found = wire.first_ids(run.api, wire.SEARCH, SAVED_FIRST, q=q)
         saved = run.api.post(wire.SEARCH_SAVE, {'title': f'kit eval {q}', 'q': q})
-        path = wire.format_path(wire.SMART_ALBUM_PHOTOS, key=saved['smart_album_id'])
-        same += wire.first_ids(run.api, path, SAVED_FIRST) == found
+        reopened = wire.first_ids(
+            run.api, wire.SEARCH, SAVED_FIRST, smart_album=saved['smart_album_id']
+        )
+        same += reopened == found
     return [score(bars, 'saved_search_same_first_50', same, len(queries), project=run.project)]
 
 
@@ -131,16 +159,36 @@ def stack_index(api: Api) -> dict[str, tuple[str, set[str]]]:
     return index
 
 
+def is_photo(entry: dict[str, Any]) -> bool:
+    """A manifest entry that is an image file (a set also lists its own order and truth files)."""
+    return entry['path'].rsplit('.', 1)[-1].lower() in PHOTO_EXTENSIONS
+
+
 def ingested_ids(
-    run: Run, name: str, keep: Callable[[dict[str, Any]], bool] = lambda _f: True
+    run: Run, name: str, keep: Callable[[dict[str, Any]], bool] = is_photo
 ) -> dict[str, str]:
-    """Ingest the files of set ``name`` that ``keep`` accepts; the answer maps a file's stem to its image id."""
+    """Ingest the image files of set ``name`` that ``keep`` accepts; the answer maps a file's stem to its image id."""
     manifest = read_manifest(run.work, name)
     photos = [{'file': f['path']} for f in manifest['files'] if keep(f)]
     failed = ingest(run.api, photos, f'{run.root}/{name}', f'completeness-{name}')
     if failed:
         refuse(f'{len(failed)} photos of the {name} set did not ingest: {failed[0]}')
     return {p['file'].rsplit('/', 1)[-1].rsplit('.', 1)[0]: p['image_id'] for p in photos}
+
+
+def stem(name: str) -> str:
+    return name.rsplit('/', 1)[-1].rsplit('.', 1)[0]
+
+
+def build_near_copies(run: Run) -> None:
+    """Start the product's near-copy and edited-copy run and wait for it (``POST /near_duplicates/runs``).
+
+    A photo ingested one at a time starts no build, so the stacks the row reads do not exist until this
+    run ends; a run that did not complete stops the row (``refuse``)."""
+    ref = post_when_free(run.api, wire.NEAR_DUP_RUNS, wire.NEAR_DUP_BODY, run.timeout)
+    status = wait_job(run.api, ref['job_id'], run.timeout)
+    if status != 'completed':
+        refuse(f'the near-copy run ended {status}: no stack can be read')
 
 
 def row_edited(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
@@ -151,8 +199,16 @@ def row_edited(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     not an edit. A near-copy stack that holds frame k passes.
     """
     truth = read_manifest(run.work, 'edited')['truth']
-    ids = ingested_ids(run, 'edited')
+    by_stem = ingested_ids(run, 'edited')
+    build_near_copies(run)
     index = stack_index(run.api)
+
+    names = {
+        *(n for p in truth['pairs'] for n in (p['original'], p['edit'])),
+        *(f['file'] for b in truth['bursts'] for f in b['frames']),
+        *(e['edit'] for e in truth['burst_edits']),
+    }
+    ids = {n: by_stem[stem(n)] for n in names}
     edit_ids = {ids[p['edit']] for p in truth['pairs']} | {
         ids[e['edit']] for e in truth['burst_edits']
     }
@@ -210,7 +266,9 @@ def health_findings(api: Api) -> list[dict[str, Any]]:
 
 
 def run_health(run: Run) -> list[dict[str, Any]]:
-    """Start a health run, wait for it and read the report."""
+    """The product's re-run: read the watched folder again (the source scan records unknown and missing files and
+    resolves the ones that are fixed), then start a health run (checksums), wait for it and read the report."""
+    scan_set_photos(run, HEALTH_SET, HEALTH_PHOTOS, HEALTH_SOURCE)
     ref = run.api.post(wire.HEALTH_RUN, {})
     status = wait_job(run.api, ref['id'], run.timeout)
     if status != 'completed':
@@ -229,6 +287,8 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     a repaired fault is marked resolved."""
     set_dir = run.work.under('health')
     plan = read_manifest(run.work, 'health')['truth']['plan']
+    set_library_setting(run.api, 'health_check_share', HEALTH_SHARE)
+    register_folder_source(run.api, HEALTH_SOURCE, f'{run.root}/{HEALTH_SET}/{HEALTH_PHOTOS}')
     ids = ingested_ids(run, 'health')
     originals = {p.name: p.read_bytes() for p in (set_dir / 'photos').iterdir()}
     apply_faults(set_dir, plan)

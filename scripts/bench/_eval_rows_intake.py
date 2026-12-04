@@ -11,7 +11,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _eval_rows_library as library_rows, _eval_wire_ch9 as wire
-from scripts.bench._eval_api import group_people, ingest, refuse
+from scripts.bench._eval_api import group_people, ingest, refuse, set_library_setting
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench._eval_sets_ch9 import read_manifest
 from scripts.library._import_common import Report, UploadError
@@ -29,6 +29,8 @@ NEAR_WORD = 'near '  # the place line a point within 100 m adds (the point's dis
 IMPORT_BATCH_MAX = 500
 SOURCE_CHANGES = 10
 TAKEOUT_SET = 'takeout'
+REGIONS_PHOTOS = 'photos'  # the set's folder of photos (``make_regions``)
+REGIONS_SOURCE = 'completeness-regions'
 LOCATION_TOLERANCE = 1e-4
 
 
@@ -84,8 +86,13 @@ def row_faces_drawn(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
 
 
 def row_regions(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
-    """Photos with written face regions, read into this library: the names that came out with no route call."""
+    """Photos with written face regions, read into this library: the names that came out with no route call.
+
+    The library setting that reads regions is off by default; the row turns it on for its own project and then
+    reads the photos in as a photo run (a folder source's run), as the product's flow does."""
     names = read_manifest(run.work, 'regions')['truth']['names']
+    set_library_setting(run.api, 'face_regions_import', True)  # off by default
+    library_rows.scan_set_photos(run, 'regions', REGIONS_PHOTOS, REGIONS_SOURCE)
     ids = library_rows.ingested_ids(run, 'regions')
     found = 0
     for file, name in names.items():

@@ -56,6 +56,10 @@ class Api(Reader, Protocol):
     def post(self, path: str, body: dict[str, Any]) -> Any: ...
 
 
+class PatchApi(Api, Protocol):
+    def patch(self, path: str, body: dict[str, Any]) -> Any: ...
+
+
 class HttpApi:
     """The project's routes over HTTP; every call has a timeout and a failed status raises.
 
@@ -275,15 +279,27 @@ def run_job(api: Api, path: str, body: dict[str, Any], timeout: float) -> str:
     return wait_job(api, ref['id'], max(deadline - time.monotonic(), JOB_POLL_SECONDS))
 
 
+def register_folder_source(api: Api, name: str, folder: str) -> dict[str, Any]:
+    """The folder source over ``folder`` (a path the API reads), made as ``name`` when none watches it yet."""
+    listed = api.get('/ingest/sources')['items']
+    source = next((s for s in listed if s.get('folder') == folder), None)
+    if source is None:
+        source = api.post('/ingest/sources', {'name': name, 'backend': 'folder', 'folder': folder})
+    return dict(source)
+
+
+def set_library_setting(api: PatchApi, name: str, value: Any) -> None:
+    """Set one library setting through its route (``PATCH /library/settings`` needs the revision just read)."""
+    revision = api.get('/library/settings')['revision']
+    api.patch('/library/settings', {name: value, 'expected_revision': revision})
+
+
 def scan_folder_source(api: Api, name: str, folder: str, timeout: float) -> dict[str, Any]:
     """Register the folder source ``name`` over ``folder`` (a path the API reads; found again by its folder),
     run it and wait for its bulk run to end; the run's answer (``status``, ``progress``).
 
     ``timeout`` bounds the wait; a run still live at the deadline stops the run (``refuse``)."""
-    listed = api.get('/ingest/sources')['items']
-    source = next((s for s in listed if s.get('folder') == folder), None)
-    if source is None:
-        source = api.post('/ingest/sources', {'name': name, 'backend': 'folder', 'folder': folder})
+    source = register_folder_source(api, name, folder)
     started = api.post(f'/ingest/sources/{source["source_id"]}/run', {})
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:

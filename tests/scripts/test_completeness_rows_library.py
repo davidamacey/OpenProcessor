@@ -254,24 +254,19 @@ def test_folders_row_with_too_few_folders_is_too_few(tmp_path: Path) -> None:
 
 
 def saved_world(same: bool) -> FakeApi:
+    """A saved search is served by the search route with ``smart_album=<id>``; the album's photos route needs a
+    timeline ``bucket`` and answers 400 for a saved search, so a row that opens it there raises."""
     api = FakeApi()
-    api.on(
-        'GET',
-        wire.SEARCH,
-        lambda p: {
-            'photos': [{'image_id': f'{p["q"]}{i}'} for i in range(60)],
-            'next_cursor': None,
-        },
-    )
-    api.on('POST', wire.SEARCH_SAVE, lambda b: {'smart_album_id': b['q']})
 
-    def opened(p: dict[str, Any], key: str) -> dict[str, Any]:
+    def search(p: dict[str, Any]) -> dict[str, Any]:
+        key = p.get('smart_album') or p['q']
         ids = [f'{key}{i}' for i in range(60)]
-        if not same and key == 'cat':
+        if not same and p.get('smart_album') == 'cat':
             ids[3], ids[4] = ids[4], ids[3]  # the order moved: not the same first 50
         return {'photos': [{'image_id': i} for i in ids], 'next_cursor': None}
 
-    api.on('GET', wire.SMART_ALBUM_PHOTOS, opened)
+    api.on('GET', wire.SEARCH, search)
+    api.on('POST', wire.SEARCH_SAVE, lambda b: {'smart_album_id': b['q']})
     return api
 
 
@@ -301,6 +296,19 @@ BURST_EDITS = [
 ]
 
 
+def named(name: str) -> str:
+    """A manifest names a photo by its file name; the library's ids are keyed by the stem."""
+    return f'{name}.jpg'
+
+
+def edited_truth() -> dict[str, Any]:
+    return {
+        'pairs': [{k: named(v) for k, v in p.items()} for p in PAIRS],
+        'bursts': [{'frames': [{'file': named(f['file'])} for f in b['frames']]} for b in BURSTS],
+        'burst_edits': [{k: named(v) for k, v in e.items()} for e in BURST_EDITS],
+    }
+
+
 def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> Any:
     files = [
         *(x for p in PAIRS for x in (p['original'], p['edit'])),
@@ -311,7 +319,7 @@ def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> An
         json.dumps(
             {
                 'files': [{'path': f'photos/{f}.jpg'} for f in files],
-                'truth': {'pairs': PAIRS, 'bursts': BURSTS, 'burst_edits': BURST_EDITS},
+                'truth': edited_truth(),
             }
         ).encode(),
         'edited',
@@ -323,14 +331,28 @@ def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> An
         '/ingest/image',
         lambda b: {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1][:-4]},
     )
-    api.on(
-        'GET',
-        wire.STACKS,
-        lambda _p: {
+    built: list[bool] = []
+    api.built = built  # type: ignore[attr-defined]  # the near-copy run has ended once this is set
+
+    def start_run(body: dict[str, Any]) -> dict[str, Any]:
+        assert body == wire.NEAR_DUP_BODY
+        return {'job_id': 'nd-1', 'kind': 'near_dup_score'}
+
+    def job(_p: dict[str, Any], key: str) -> dict[str, Any]:
+        assert key == 'nd-1'
+        built.append(True)
+        return {'status': 'completed'}
+
+    def listed(_p: dict[str, Any]) -> dict[str, Any]:
+        assert built, 'stacks were read before the near-copy run ended'
+        return {
             'stacks': [{'group_id': g, 'reason': r} for g, (r, _m) in stacks.items()],
             'next_cursor': None,
-        },
-    )
+        }
+
+    api.on('POST', '/near_duplicates/runs', start_run)
+    api.on('GET', '/jobs/{key}', job)
+    api.on('GET', wire.STACKS, listed)
     api.on(
         'GET',
         wire.STACK,
@@ -431,12 +453,39 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         return {'id': 'job-1'}
 
     api = FakeApi()
-    api.on(
-        'POST',
-        '/ingest/image',
-        lambda b: {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1]},
-    )
-    api.on('POST', wire.HEALTH_RUN, scan)
+    state: dict[str, Any] = {'share': 0.05, 'revision': 1, 'sources': [], 'scanned': 0}
+
+    def ingest_one(b: dict[str, Any]) -> dict[str, Any]:
+        assert state['sources'], 'the folder source must be registered before the ingest'
+        return {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1]}
+
+    def patch(b: dict[str, Any]) -> dict[str, Any]:
+        assert b['expected_revision'] == state['revision']
+        state['share'] = b['health_check_share']
+        state['revision'] += 1
+        return {}
+
+    def add_source(b: dict[str, Any]) -> dict[str, Any]:
+        state['sources'].append({'source_id': 's1', 'folder': b['folder'], 'name': b['name']})
+        return state['sources'][0]
+
+    def run_scan(_b: dict[str, Any], sid: str) -> dict[str, Any]:
+        state['scanned'] += 1
+        scan({})  # unknown and missing files are the source scan's findings
+        return {'run_id': 'r1'}
+
+    def health_job(_b: dict[str, Any]) -> dict[str, Any]:
+        assert state['share'] == 1.0, 'the nightly share of 0.05 would leave photos unchecked'
+        return {'id': 'job-1'}
+
+    api.on('POST', '/ingest/image', ingest_one)
+    api.on('GET', '/library/settings', lambda _p: {'revision': state['revision']})
+    api.on('PATCH', '/library/settings', patch)
+    api.on('GET', '/ingest/sources', lambda _p: {'items': state['sources']})
+    api.on('POST', '/ingest/sources', add_source)
+    api.on('POST', '/ingest/sources/{sid}/run', run_scan)
+    api.on('GET', '/ingest/bulk/{rid}', lambda _p, rid: {'status': 'completed', 'progress': {}})
+    api.on('POST', wire.HEALTH_RUN, health_job)
     api.on('GET', '/jobs/{key}', lambda _p, key: {'status': 'completed'})
     api.on(
         'GET',
@@ -462,12 +511,26 @@ def test_the_health_row_reports_each_planted_fault_once_and_not_the_repeat(tmp_p
     assert (by['health_faults_resolved']['k'], by['health_faults_resolved']['n']) == (3, 3)
 
 
+def test_the_health_row_sets_the_share_and_watches_the_planted_folder(tmp_path: Path) -> None:
+    api, run, _plan = health_world(tmp_path)
+    rows.row_health(run, relaxed('health'))
+    patched = [c for c in api.calls if c[0] == 'PATCH']
+    assert [c[2]['health_check_share'] for c in patched] == [1.0]
+    assert (
+        api.paths('POST').count('/ingest/sources') == 1
+    )  # one source, over the set's photos folder
+    assert (
+        api.paths('POST').count('/ingest/sources/s1/run') == 3
+    )  # after the faults, again, after the repair
+
+
 def test_the_health_row_fails_when_the_repeat_is_reported_unknown(tmp_path: Path) -> None:
     api, run, _plan = health_world(tmp_path)
-    report = api._routes[3][2]
-    api._routes[3] = (
+    at = next(i for i, r in enumerate(api._routes) if r[1].pattern.endswith('health_report'))
+    report = api._routes[at][2]
+    api._routes[at] = (
         'GET',
-        api._routes[3][1],
+        api._routes[at][1],
         lambda p: {
             'findings': [
                 *report(p)['findings'],

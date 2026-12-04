@@ -305,3 +305,29 @@ def test_the_format_samples_open_as_the_format_they_are_named_for(tmp_path: Path
         .endswith(media.INSP_TRAILER)
     )
     assert set(m['truth']['made_by']) == set(exts)
+
+
+def test_live_detections_post_the_image_field_with_the_key_and_read_the_boxes(
+    tmp_path: Path,
+) -> None:
+    photo = tmp_path / 'a.jpg'
+    photo.write_bytes(b'\xff\xd8jpeg')
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        field = re.search(rb'name="(\w+)"; filename=', request.content)
+        if request.headers.get('authorization') != 'Bearer K' or not field:
+            return httpx.Response(401)
+        if field.group(1) != b'image':  # the route's form field (contracts/openapi/core.json)
+            return httpx.Response(422)
+        return httpx.Response(200, json={'faces': [{'box': [0.1, 0.1, 0.2, 0.2]}]})
+
+    found = pt.live_detections(
+        'http://api.test',
+        [{'file': 'a.jpg', 'path': str(photo)}],
+        {'Authorization': 'Bearer K'},
+        transport=httpx.MockTransport(handler),
+    )
+    assert found == {'a.jpg': [[0.1, 0.1, 0.2, 0.2]]}
+    assert [r.url.path for r in seen] == ['/faces/detect']
