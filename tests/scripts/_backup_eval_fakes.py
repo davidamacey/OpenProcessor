@@ -207,7 +207,14 @@ class World:
         api = FakeApi()
         api.on('GET', wire.BACKUP, lambda _p: self.overview())
         api.on('GET', wire.MAINTENANCE, lambda _p: {'level': 'off'})
-        api.on('GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)})
+        api.on(
+            'GET',
+            JOB,
+            lambda _p, job_id: {
+                'status': self.job_status(job_id),
+                'progress': {'stage': self.job_stage(job_id)},
+            },
+        )
         api.on('GET', wire.TARGET_RUNS, lambda _p, target_id: {'runs': [self.run_row(target_id)]})
         api.on('POST', wire.TARGET_RUN, self.run_target)
         return api
@@ -217,6 +224,9 @@ class World:
 
     def job_status(self, job_id: str) -> str:
         return 'completed'
+
+    def job_stage(self, job_id: str) -> str | None:
+        return None
 
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {'run_id': 'r1'}
@@ -498,6 +508,10 @@ class Repo(Rollback):
         self.listing = ''
         self.run_extra: dict[str, Any] = {}
         self.running_polls = 0
+        self.job_polls = 0
+        self.finishing_after: int | None = (
+            None  # polls of job1 before its progress says `finishing`
+        )
         self.confirmed: list[int] = []
 
     def exec(self, rest: list[str]) -> stk.Result:
@@ -548,10 +562,17 @@ class Repo(Rollback):
         return {}
 
     def job_status(self, job_id: str) -> str:
+        if job_id == 'job1':
+            self.job_polls += 1
         if job_id == 'job1' and self.running_polls:
             self.running_polls -= 1
             return 'running'
         return super().job_status(job_id)
+
+    def job_stage(self, job_id: str) -> str | None:
+        if job_id == 'job1' and self.finishing_after is not None:
+            return 'finishing' if self.job_polls >= self.finishing_after else 'database'
+        return None
 
     def run_row(self, target_id: str) -> dict[str, Any]:
         return {
@@ -590,6 +611,7 @@ def bracket_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Repo
         api: Any, files: list[tuple[str, Path]], source: str
     ) -> dict[str, tuple[str | None, str | None]]:
         seen.append(files[0][0])
+        world.events.append('upload')
         return {files[0][0]: (f'img-{len(seen)}', None)}
 
     monkeypatch.setattr(rows_repo, 'ingest_files', upload)
@@ -603,11 +625,25 @@ def expected_shas(tmp_path: Path, count: int) -> list[str]:
     return [rows_repo.tiny_jpeg(folder / f'b{i:05d}.jpg', i) for i in range(1, count + 1)]
 
 
+BRACKET_RUN_UPLOADS = 24  # one per poll of the job while it reads `running` (see ``bracket_world``)
+BRACKET_TOTAL = rows_repo.BRACKET_LEAD + BRACKET_RUN_UPLOADS
+
+
 def run_bracket(
-    world: Repo, ctx: cx.Ctx, tmp_path: Path, *, drop: set[str], unreported: bool
+    world: Repo,
+    ctx: cx.Ctx,
+    tmp_path: Path,
+    *,
+    drop: set[str],
+    unreported: bool,
+    total: int = BRACKET_TOTAL,
 ) -> dict[str, str]:
-    shas = expected_shas(tmp_path, 24)
-    erased = {shas[i - 1] for i in range(1, 25) if i % rows_repo.ERASE_EVERY == 0}
+    shas = expected_shas(tmp_path, total)
+    erased = {
+        shas[i - 1]
+        for i in range(rows_repo.BRACKET_LEAD + 1, total + 1)
+        if i % rows_repo.ERASE_EVERY == 0
+    }
     world.dump_text = (
         'COPY public.photos (photo_key, content_sha256, storage_key) FROM stdin;\n'
         + ''.join(f'{i}\t{s}\tk{i}\n' for i, s in enumerate(shas))

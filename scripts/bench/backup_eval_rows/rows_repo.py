@@ -17,12 +17,13 @@ from PIL import Image
 from scripts.bench._eval_api import TERMINAL, refuse
 from scripts.bench._eval_run_ch9 import score
 from scripts.bench.backup_eval_rows import context as cx, wire
-from scripts.bench.backup_eval_rows.bars import bars_for
+from scripts.bench.backup_eval_rows.bars import BRACKET_UPLOADS, bars_for
 from scripts.bench.backup_eval_rows.stack import StackError
 from scripts.library._import_common import ingest_files
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from scripts.bench.backup_eval_rows.context import Ctx
@@ -42,6 +43,10 @@ FLIP_SCRIPT = (
     'print(pack)\n'
 )
 ERASE_EVERY = 5
+BRACKET_LEAD = BRACKET_UPLOADS  # uploads made before the backup is asked for, so the run meets a library mid-write
+DUMP_DONE_STAGE = (
+    'finishing'  # the job's progress stage once the dump is done (src/services/backup/runs.py)
+)
 UPLOAD_PACE_SECONDS = 1.0
 BRACKET_SOURCE = 'backup-eval-bracket'
 SNAPSHOT_FILE = 'openprocessor.dump'
@@ -190,35 +195,67 @@ def tiny_jpeg(path: Path, seed: int) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def upload_during_run(ctx: Ctx, ref: dict[str, Any]) -> tuple[set[str], set[str]]:
-    """One upload a second until the job ends; every fifth is erased (trashed, then the trash emptied)."""
+def upload_one(ctx: Ctx, folder: Path, seed: int, erase: bool) -> tuple[str, bool] | None:
+    """Upload photo ``seed``; the SHA-256 of its bytes and whether it was erased (trashed, trash emptied).
+
+    ``None`` when the library refused it (no image id). The erase needs the count the person saw: read it first
+    (a dry run), then confirm it.
+    """
+    file = folder / f'b{seed:05d}.jpg'
+    sha = tiny_jpeg(file, seed)
+    image_id, _ = ingest_files(ctx.papi, [(file.name, file)], BRACKET_SOURCE)[file.name]
+    if not image_id:
+        return None
+    if not erase:
+        return sha, False
+    ctx.papi.post(wire.TRASH, {'selection': {'image_ids': [image_id]}})
+    dry = ctx.papi.post(wire.TRASH_EMPTY, {'dry_run': True})
+    count = int(dry['n_photos']) + int(dry.get('n_videos', 0)) + int(dry.get('n_tracks', 0))
+    ctx.papi.post(wire.TRASH_EMPTY, {'confirm_count': count})
+    return sha, True
+
+
+def dump_is_done(ctx: Ctx, job_id: str) -> bool:
+    """The job is over, or its served progress says the dump step is done (``progress.stage``)."""
+    job = ctx.api.get(cx.path(wire.JOB, job_id=job_id))
+    return job['status'] in TERMINAL or (job.get('progress') or {}).get('stage') == DUMP_DONE_STAGE
+
+
+def write_during_backup(
+    ctx: Ctx, start_run: Callable[[], dict[str, Any]]
+) -> tuple[set[str], set[str], dict[str, Any]]:
+    """Upload every second from before the backup is asked for until the job's dump step is done.
+
+    The first ``BRACKET_LEAD`` uploads come before ``start_run`` (a backup that ends at once still has writes to be
+    judged on); every ``ERASE_EVERY``-th upload after that is erased inside the run. Returns the uploaded and the
+    erased keys and the job the backup answered with.
+    """
     folder = ctx.work / 'bracket'
     folder.mkdir(parents=True, exist_ok=True)
     uploaded: set[str] = set()
     erased: set[str] = set()
     clock = ctx.stack.clock
-    deadline = clock.monotonic() + ctx.options.job_seconds
     seed = 0
-    while ctx.api.get(cx.path(wire.JOB, job_id=str(ref[wire.JOB_ID])))['status'] not in TERMINAL:
+    for _ in range(BRACKET_LEAD):
+        seed += 1
+        made = upload_one(ctx, folder, seed, erase=False)
+        if made:
+            uploaded.add(made[0])
+        clock.sleep(UPLOAD_PACE_SECONDS)
+    ref = start_run()
+    job_id = str(ref[wire.JOB_ID])
+    deadline = clock.monotonic() + ctx.options.job_seconds
+    while not dump_is_done(ctx, job_id):
         if clock.monotonic() >= deadline:
             raise StackError('the backup job outlived its bound while uploads went on')
         seed += 1
-        file = folder / f'b{seed:05d}.jpg'
-        sha = tiny_jpeg(file, seed)
-        image_id, _ = ingest_files(ctx.papi, [(file.name, file)], BRACKET_SOURCE)[file.name]
-        if image_id:
-            uploaded.add(sha)
-            if seed % ERASE_EVERY == 0:
-                ctx.papi.post(wire.TRASH, {'selection': {'image_ids': [image_id]}})
-                # the route needs the count the person saw: read it first (a dry run), then confirm it
-                dry = ctx.papi.post(wire.TRASH_EMPTY, {'dry_run': True})
-                count = (
-                    int(dry['n_photos']) + int(dry.get('n_videos', 0)) + int(dry.get('n_tracks', 0))
-                )
-                ctx.papi.post(wire.TRASH_EMPTY, {'confirm_count': count})
-                erased.add(sha)
+        made = upload_one(ctx, folder, seed, erase=seed % ERASE_EVERY == 0)
+        if made:
+            uploaded.add(made[0])
+            if made[1]:
+                erased.add(made[0])
         clock.sleep(UPLOAD_PACE_SECONDS)
-    return uploaded, erased
+    return uploaded, erased, ref
 
 
 def row_bracket(ctx: Ctx) -> list[dict[str, Any]]:
@@ -229,8 +266,9 @@ def row_bracket(ctx: Ctx) -> list[dict[str, Any]]:
     name = ctx.selected[0]
     spec = ctx.target(name)
     tid = cx.target_id(ctx, name)
-    ref = ctx.api.post(cx.path(wire.TARGET_RUN, target_id=tid), {})
-    uploaded, erased = upload_during_run(ctx, ref)
+    uploaded, erased, ref = write_during_backup(
+        ctx, lambda: ctx.api.post(cx.path(wire.TARGET_RUN, target_id=tid), {})
+    )
     cx.finish_job(ctx, ref)
     run = cx.newest_run(ctx, tid)
     db_snapshot, files_snapshots = cx.run_snapshots(ctx.stack, str(run[wire.RUN_ID]))

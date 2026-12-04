@@ -37,6 +37,7 @@ from scripts.bench.backup_eval_rows import (
     wire,
 )
 from tests.scripts._backup_eval_fakes import (
+    BRACKET_TOTAL,
     GROUPS,
     LIVE,
     MAINT,
@@ -1085,11 +1086,43 @@ def test_every_uploaded_key_in_the_dump_is_in_a_file_pass(
     assert set(world.confirmed) == {3}
 
 
+def test_writes_begin_before_the_backup_is_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    run_bracket(world, ctx, tmp_path, drop=set(), unreported=False)
+    assert world.events[: rows_repo.BRACKET_LEAD] == ['upload'] * rows_repo.BRACKET_LEAD
+    assert world.events[rows_repo.BRACKET_LEAD] == 'backup'
+
+
+def test_a_backup_that_ends_at_once_is_still_judged_on_the_writes_made_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    world.running_polls = 0  # the job is done at its first look: nothing is uploaded while it runs
+    got = run_bracket(
+        world, ctx, tmp_path, drop=set(), unreported=False, total=rows_repo.BRACKET_LEAD
+    )
+    assert got['bracket_dump_keys_missing_from_files'] == 'pass'  # judged, not "too few"
+
+
+def test_the_writes_go_on_until_the_job_says_the_dump_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, ctx = bracket_world(tmp_path, monkeypatch)
+    world.running_polls = 10  # the job still reads `running` at the tenth look ...
+    world.finishing_after = 10  # ... where its progress already says the dump is done
+    run_bracket(
+        world, ctx, tmp_path, drop=set(), unreported=False, total=rows_repo.BRACKET_LEAD + 9
+    )
+    assert world.events.count('upload') == rows_repo.BRACKET_LEAD + 9
+
+
 def test_a_key_missing_from_both_passes_fails_unless_it_was_erased_and_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world, ctx = bracket_world(tmp_path, monkeypatch)
-    shas = expected_shas(tmp_path, 24)
+    shas = expected_shas(tmp_path, BRACKET_TOTAL)
     got = run_bracket(
         world, ctx, tmp_path, drop={shas[0]}, unreported=False
     )  # an ordinary key lost
@@ -1100,7 +1133,9 @@ def test_an_erased_key_missing_from_the_files_must_be_named_by_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world, ctx = bracket_world(tmp_path, monkeypatch)
-    erased = expected_shas(tmp_path, 24)[rows_repo.ERASE_EVERY - 1]
+    erased = expected_shas(tmp_path, BRACKET_TOTAL)[
+        rows_repo.BRACKET_LEAD + rows_repo.ERASE_EVERY - 1
+    ]
     named = run_bracket(world, ctx, tmp_path, drop={erased}, unreported=False)
     assert (
         named['bracket_dump_keys_missing_from_files'],
