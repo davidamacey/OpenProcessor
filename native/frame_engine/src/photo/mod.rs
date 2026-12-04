@@ -129,7 +129,8 @@ fn never_fits_text(need: u64, budget: u64) -> String {
 pub struct PhotoSettings {
     /// Smallest image, in megapixels, that goes to the GPU decoder; smaller ones decode on the host.
     pub min_megapixels: f64,
-    /// Largest image, in megapixels, that is decoded at all; a larger one answers `huge`.
+    /// Largest frame, in megapixels, the flow holds: a larger photo is decoded once, reduced, to
+    /// fit (only one past the ceiling of `crate::scale` answers `huge`).
     pub max_megapixels: f64,
     /// The decoder libraries left switched on by `OP_UPLOAD_ACCEPTED_EXTENSIONS`; content read by
     /// another one answers `decoder`.

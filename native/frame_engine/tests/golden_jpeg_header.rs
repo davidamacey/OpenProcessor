@@ -129,6 +129,7 @@ fn every_case_reads_and_routes_as_python_does() {
         "cpu:components",
         "cpu:progressive",
         "cpu:small",
+        "cpu:over_cap",
         "refused:corrupt",
         "refused:huge",
     ] {
