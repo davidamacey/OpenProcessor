@@ -1,22 +1,26 @@
 # Large photo decode plan: every valid photo above 100 MP imports
 
-Status: plan, not built. Written 2026-12-04 against `int/consolidate` at `3e91324d4`. Planner: read only,
-no code changed. Owner decisions needed: **none** (the defaults below follow the documented library
-limits and are named so they can be changed later).
+Status: plan, not built. Revised 2026-12-04 after an independent review (answers in section 18), against
+`int/consolidate` at `f5725c081`. Planner: read only, no code changed. Owner decisions needed: **none**.
+The defaults below follow the documented library limits and are named so they can be changed later.
 
 ## 1. The user's job and the defect
 
 A person imports photos from a modern phone or camera. Some have 100 to 200 megapixels or more:
-Samsung's 200 MP mode (12000 x 16000, JPEG), Panasonic high-resolution mode (16736 x 11168, 187 MP JPEG),
-Fujifilm GFX100 HEIF (11648 x 8736, 101.8 MP, just over today's cap), pixel-shift TIFFs (23296 x 17472,
-407 MP), stitched panoramas. Every valid photo must import with its thumbnails, embeddings, faces, text,
-signals and colours, and its original must stay untouched.
+- Samsung's 200 MP mode (12000 x 16000, JPEG);
+- Panasonic high-resolution mode (16736 x 11168, 187 MP JPEG);
+- Fujifilm GFX100 HEIF (11648 x 8736, 101.8 MP, just over today's cap);
+- pixel-shift TIFFs (23296 x 17472, 407 MP);
+- stitched panoramas.
 
-Today the frame engine refuses any photo above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` (100) as `huge`; ingest
+Every valid photo must import with its thumbnails, embeddings, faces, text, signals and colours, and its
+original must stay untouched.
+
+Today the frame engine refuses any photo above `OP_FRAME_ENGINE_MAX_MEGAPIXELS` (100) as `huge`. Ingest
 stores it as `decode_failed` with "it has more pixels than the engine accepts"
-(`src/services/curation/ingest_gpu_decode.py:119-123`). In the ch9 places set two valid geotagged JPEGs
-failed this way (`.claude/tmp/op-combined/source/ch9r2c/geo2k/`). Both are **progressive** JPEGs,
-4:2:0, with an ICC profile and no orientation tag (read with Pillow, 2026-12-04):
+(`src/services/curation/ingest_gpu_decode.py:119-123`). In the ch9 places test set (`geo2k`), two valid
+geotagged JPEGs failed this way. Both are **progressive** JPEGs, 4:2:0, with an ICC profile and no
+orientation tag (read with Pillow on 2026-12-04):
 
 | File | Size | MP | Route today | Where refused |
 |---|---|---|---|---|
@@ -26,258 +30,384 @@ failed this way (`.claude/tmp/op-combined/source/ch9r2c/geo2k/`). Both are **pro
 ## 2. Why the cap exists (keep the protection, change the answer)
 
 - **Origin.** `edb30be266` (2026-10-12, "GPU front end that decodes each photo once on the GPU") added
-  `MAX_MEGAPIXELS=100` to the Triton GPU front end's `route()`: a photo above it returned `huge` and
+  `MAX_MEGAPIXELS=100` to the Triton GPU front end's `route()`. A photo above it returned `huge` and
   **took the API's CPU path** (Pillow). Pillow's own bomb guard then refused only above
   `2 x Image.MAX_IMAGE_PIXELS` = 178.96 MP. So 100 MP was a *GPU route gate*, never a refusal.
-- **Regression.** When the API stopped decoding (2026-11-15, CHANGELOG "Ingest runs one photo at a time
-  from the frame engine ... the API no longer decodes photos"; native host route `248ddb64b`) the
-  fallback went away and `huge` became a hard refusal. The host route ported the gate unchanged
-  (`native/frame_engine/src/host/mod.rs:221-237`: past 2 x Pillow's limit, and past
-  `max_megapixels`), and `jpeg_header::route` refuses a baseline JPEG above it
-  (`native/frame_engine/src/jpeg_header.rs:337-345`).
-- **What it protects (still true, keep it).**
-  1. *GPU memory.* nvJPEG's per-lane device buffers only grow to the largest photo a lane decoded and sit
-     outside `OP_FRAME_ENGINE_POOL_MIB` (`native/gpu_frame/src/budget.rs:7-18`). Measured
-     5,305,587,712 B over 24 lanes at a 26 MP largest photo, i.e. about 8.1 MiB per megapixel per lane
-     (`native/frame_engine/src/lane_budget.rs:7-20`). A 150 MP photo on nvJPEG would pin about 1.19 GiB
-     per lane, about 28.5 GiB over 24 lanes, for good.
+- **Regression.** The API stopped decoding on 2026-11-15 (CHANGELOG: "the API no longer decodes photos";
+  native host route `248ddb64b`). The fallback went away and `huge` became a hard refusal.
+  - The host route ported the gate unchanged: past 2 x Pillow's limit, and past `max_megapixels`
+    (`native/frame_engine/src/host/mod.rs:221-237`).
+  - `jpeg_header::route` refuses a baseline JPEG above the cap (`native/frame_engine/src/jpeg_header.rs:337-345`).
+- **What it protects. These are still true, so keep them:**
+  1. *GPU memory.* nvJPEG's per-lane device buffers only grow to the largest photo a lane has decoded.
+     They sit outside `OP_FRAME_ENGINE_POOL_MIB` (`native/gpu_frame/src/budget.rs:7-18`).
+     - Measured: 5,305,587,712 B over 24 lanes with a 26 MP largest photo, about 8.1 MiB per megapixel
+       per lane (`native/frame_engine/src/lane_budget.rs:7-20`).
+     - A 150 MP photo on nvJPEG would pin about 1.19 GiB per lane, about 28.5 GiB over 24 lanes, for good.
   2. *The frame budget.* `minimal`, `small` and `standard` write `OP_FRAME_ENGINE_BUDGET_MIB` 630 and a
-     pool cap of 727 MiB, sized to hold exactly one 100 MP frame (CHANGELOG, "A photo the frame engine
-     can never hold fails alone"; commit `3108fc43c`). A 150 MP frame (450 MB RGB plus resample scratch)
-     answers `over_budget` there.
-  3. *Decompression bombs.* A 45-byte PNG can claim 60000 x 60000 (`tests/golden/host/huge_png_bomb.png`).
+     pool cap of 727 MiB. That is sized to hold exactly one 100 MP frame (commit `3108fc43c`;
+     `setup-openprocessor.sh` `_frame_engine_sizes_for_profile`).
+  3. *Decompression bombs.* A 45-byte PNG can claim 60000 x 60000
+     (`native/frame_engine/tests/golden/host/huge_png_bomb.png`).
 
-**Rule kept:** no frame larger than the cap ever reaches the card or the frame budget. **Rule changed:**
-a photo larger than the cap is decoded *reduced* to fit under it, once, instead of being refused. A
-separate absolute ceiling still refuses bombs.
+**Rule kept:** no frame larger than the cap ever reaches the card or the frame budget.
+
+**Rule changed:** a photo larger than the cap is decoded once, *reduced* to fit under it, instead of being
+refused. A separate absolute ceiling still refuses bombs.
 
 ## 3. Prior art and documentation consulted
 
-- **libjpeg-turbo / TurboJPEG 3** (vendored source in `turbojpeg-sys` 1.2.0, libjpeg-turbo 3.1.0; the
-  engine image links 3.1.2): `tj3SetScalingFactor` decodes at any supported factor, "generally limited to
-  multiples of 1/8"; scaled size is `TJSCALED(dim, sf)` = ceil(dim x num / denom); `TJPARAM_FASTDCT` is
-  ignored when scaling (bindings.rs doc of `tj3SetScalingFactor`). README: IDCT scaling supports
-  1/8 ... 7/8 (and up to 2/1); only 1/4 and 1/2 are SIMD-accelerated (`jddctmgr.c` also has a SIMD 6x6).
-  `TJPARAM_MAXPIXELS` "return[s] an error if the number of pixels in the source image exceeds the specified
-  limit. This allows security-critical applications to guard against excessive memory consumption"
-  (`int`, so up to 2^31 - 1). `TJPARAM_MAXMEMORY` caps intermediate buffers "used with progressive JPEG
-  ... decompression" in MB; with `jmemnobs.c` an allocation past it fails with `JERR_NO_BACKING_STORE`
-  instead of allocating. A progressive (multi-scan) decode keeps a whole-image coefficient buffer:
-  `jdcoefct.c:835-860` (`need_full_buffer`, per component `jround_up(width_in_blocks, h_samp)` x
-  `jround_up(height_in_blocks, v_samp)` blocks of 64 `JCOEF` = 128 bytes). Docs:
-  <https://libjpeg-turbo.org/Documentation/Documentation>.
-- **nvJPEG** (<https://docs.nvidia.com/cuda/nvjpeg/index.html>): `nvjpegDecodeParamsSetScaleFactor`
-  "is currently supported only when nvJPEG decoder handle is created using NVJPEG_BACKEND_HARDWARE"
-  (factors 1/2, 1/4, 1/8). The hardware decoder exists on A100, A30, Hopper, Ada, Blackwell, Jetson Thor
-  (section 1.5); the RTX A6000 and RTX 3080 Ti (GA102) have none, and the engine uses `GPU_HYBRID` then
-  `HYBRID` (`native/gpu_frame/src/nvjpeg.rs`). `nvjpegDecodeParamsSetROI` "is not supported when the
-  nvJPEG decoder handle is created using NVJPEG_BACKEND_HARDWARE"; on other backends it decodes a
-  full-resolution window, so reducing a whole frame by ROI tiles would re-run Huffman per tile and still
-  hold the full image's buffers on the card. The docs state no decode dimension limit. CHANGELOG already
-  records "nvJPEG's reduced-scale decode needs the hardware backend of the A100 and H100 class".
-  Conclusion: no GPU reduced decode on our cards; reduced decodes run on the host route.
-- **libvips** (<https://www.libvips.org/API/current/ctor.Image.jpegload.html>,
-  `how-it-opens-files.html`, `ctor.Image.thumbnail.html`): `jpegload shrink` 1, 2, 4, 8 "during load ...
-  very much faster than decompressing the whole image and then shrinking later"; `thumbnail` uses
-  "any shrink-on-load features available in the image load library" first (it names JPEG); formats
-  without it are fully decompressed ("unavoidable for many file formats"), large ones to a temporary disc
-  file; sequential access keeps "a small cache of the most recent 100 or so lines".
-- **Immich** (upstream immich-app/immich at `a51a43856`, read only):
-  `server/src/repositories/media.repository.ts:253-257` opens every image with sharp
-  `limitInputPixels: false, unlimited: true` (no pixel cap, no bomb guard);
-  `decodeImage` (`:170-173`) decodes the source to a raw full-resolution bitmap and only then resizes
-  (`transform`, `:243-250`, in linear light), so this checkout does not use shrink-on-load; one decode
-  feeds the preview (`media.service.ts:267-297`, `image.preview.size`) and the thumbnail. Immich imports
-  any size and pays full-size host memory; we keep its "one decode feeds every output" and do better on
-  memory by decoding reduced, and keep a bomb ceiling it lacks.
-- **Other decoders in the engine** (`native/frame_engine/Cargo.toml`): `libheif-rs` 3.0.0 over libheif
-  1.23 (no tile-decode API in the binding; `SecurityLimits` with `max_image_size_pixels`, default
-  32768^2 = 2^30, and `max_total_memory`); `jpeg2k` 0.11.0 over `openjp2` 0.7.2
-  (`DecodeParameters::reduce(r)` = "Reduce the decoded image by a factor of 2^reduce", `max_mem_alloc`);
-  `png` 0.18.1 (`Limits { bytes }`), `image` 0.25.10 (`Limits`, today `no_limits()`), `tiff` 0.11.3
-  (`Limits`, today `unlimited()`), `jxl-oxide` 0.12.6, `resvg` (SVG already rasterised at
-  `RASTER_SIDE` 1600, `host/svg.rs:34`). None of HEIC/AVIF, PNG, TIFF, WebP, GIF, BMP, PSD, JPEG XL offers
-  a DCT-style scaled decode here.
-- **Existing engine code reused, not re-written:** the host area resize, a port of OpenCV 5.0.0
-  `INTER_AREA` (`native/frame_engine/src/branches/area.rs`, `resize_area`, golden `tests/golden/area.json`);
-  the host orientation (`kernels::orient_host`); the fair count-and-bytes admission
-  (`gpu_frame::Admission`, tokio semaphore, `native/gpu_frame/src/budget.rs:222-300`). No new crate.
+- **libjpeg-turbo / TurboJPEG 3.** Read in the vendored source of `turbojpeg-sys` 1.2.0 (libjpeg-turbo
+  3.1.0); the engine image links 3.1.2 (`docker/frame-engine/Dockerfile:17`).
+  - `tj3SetScalingFactor` takes only an exact entry of the library's table (`src/turbojpeg.c:183-200`,
+    checked at `:1995-2000`, otherwise "Unsupported scaling factor"). The table, as reported by
+    `tj3GetScalingFactors`: 2/1, 15/8, 7/4, 13/8, 3/2, 11/8, 5/4, 9/8, 1/1, **7/8, 3/4, 5/8, 1/2, 3/8,
+    1/4, 1/8**.
+  - The scaled size is `TJSCALED(dim, sf)` = ceil(dim x num / denom). `TJPARAM_FASTDCT` is ignored when
+    scaling (doc of `tj3SetScalingFactor`). README: only 1/4 and 1/2 are SIMD-accelerated (`jddctmgr.c`
+    also has a SIMD 6x6).
+  - `TJPARAM_MAXPIXELS` (an `int`) refuses a source with more pixels. `TJPARAM_MAXMEMORY` (MB, `int`,
+    0 = no limit, `turbojpeg.c:791`) caps libjpeg's pool. `TJPARAM_SCANLIMIT` caps progressive scans "to
+    guard against an exploit of the progressive JPEG format" (bindings doc).
+  - Multi-scan files keep a whole-image coefficient buffer. `jdinput.c:153-154` says
+    `has_multiple_scans` is true when `comps_in_scan < num_components` *or* the file is progressive.
+    `jdcoefct.c:835-860` allocates per component `jround_up(width_in_blocks, h_samp)` x
+    `jround_up(height_in_blocks, v_samp)` blocks of 128 bytes.
+  - Every pool allocation counts against `max_memory_to_use` (`jmemmgr.c:747`, `jmemnobs.c:69-71`). Past
+    it the no-backing-store build fails with `JERR_NO_BACKING_STORE` (`jmemmgr.c:759-775`,
+    `jmemnobs.c:91`).
+  - `JPEG_MAX_DIMENSION` is 65500 (`jmorecfg.h:157`).
+  - Docs: <https://libjpeg-turbo.org/Documentation/Documentation>.
+- **nvJPEG** (<https://docs.nvidia.com/cuda/nvjpeg/index.html>).
+  - `nvjpegDecodeParamsSetScaleFactor` "is currently supported only when nvJPEG decoder handle is created
+    using NVJPEG_BACKEND_HARDWARE". The hardware decoder is on A100, A30, Hopper, Ada, Blackwell and
+    Jetson Thor (section 1.5). The RTX A6000 and RTX 3080 Ti (GA102) have none, and the engine uses
+    `GPU_HYBRID` then `HYBRID`.
+  - `nvjpegDecodeParamsSetROI` is not supported on the hardware backend. Elsewhere it decodes a
+    full-resolution window, so it cannot reduce a whole frame cheaply.
+  - The docs state no decode dimension limit.
+  - Conclusion: no GPU reduced decode on our cards. Reduced decodes run on the host route.
+- **libvips** (<https://www.libvips.org/API/current/ctor.Image.jpegload.html>, `how-it-opens-files.html`,
+  `ctor.Image.thumbnail.html`).
+  - `jpegload shrink` 1, 2, 4, 8 is "very much faster than decompressing the whole image and then
+    shrinking later".
+  - `thumbnail` uses shrink-on-load first.
+  - Formats without it are fully decompressed ("unavoidable for many file formats"), large ones to a disc
+    file.
+- **Immich** (upstream repository, commit `a51a43856`).
+  - `server/src/repositories/media.repository.ts:253-257` opens every image with sharp
+    `limitInputPixels: false, unlimited: true`: no pixel cap and no bomb guard.
+  - `decodeImage` decodes to a raw full-size bitmap and only then resizes (`:170-173`, `:243-250`). One
+    decode feeds the preview and the thumbnail (`server/src/services/media.service.ts:267-297`).
+  - We keep "one decode feeds every output", and do better on memory and bombs.
+- **Other decoders in the engine** (`native/frame_engine/Cargo.toml`):
+  - `libheif-rs` 3.0.0: no tile-decode API; `SecurityLimits::set_max_image_size_pixels` and
+    `set_max_total_memory`; the default pixel limit is 32768^2 = 2^30.
+  - `jpeg2k` 0.11.0 over `openjp2` 0.7.2: `DecodeParameters::reduce(r)`, "Reduce the decoded image by a
+    factor of 2^reduce", and `max_mem_alloc`.
+  - `png` 0.18.1 (`Limits`, `Reader::output_buffer_size`).
+  - `image` 0.25.10 (`Limits`, `ImageDecoder::total_bytes`).
+  - `tiff` 0.11.3 (`Limits`).
+  - `jxl-oxide` 0.12.6.
+  - `resvg`: SVG is already rasterised at `RASTER_SIDE` 1600 (`host/svg.rs:34`).
+  - Only JPEG and JPEG 2000 have a reduced decode.
+- **Existing engine code reused, not re-written:**
+  - the host area resize, a port of OpenCV 5.0.0 `INTER_AREA` (`native/frame_engine/src/branches/area.rs`
+    `resize_area`, golden `tests/golden/area.json`);
+  - `kernels::orient_host`;
+  - the fair count-and-bytes admission `gpu_frame::Admission` (`native/gpu_frame/src/budget.rs:222-300`;
+    `NeverFits` and `Overload` are distinct).
+  - No new crate.
 
-## 4. What each output needs as input (the frame is never the bottleneck)
+## 4. What each output needs as input
 
-All outputs are cut from the one upright frame. Under the rule below the frame of an over-cap photo is
-at least 2/8 of each side and at most 100 MP, so its long edge is at least about 10,000 px for any
-photo up to the ceiling.
+Every output is cut from the one upright frame. Under the rule below, the frame of an over-cap photo is at
+least 1/4 of each side and at most 100 MP. Its long edge is therefore about 6,700 px or more for any photo
+up to the ceiling (a 711 MP square photo at 1/4 is 6,670 px).
 
 | Output | Input it is made at | Source |
 |---|---|---|
-| Detector (YOLO11/YOLO26) | 640 x 640 letterbox | `models/*_trt/config.pbtxt` `dims: [3, 640, 640]`, `engine_builds.py:130` |
-| Faces (SCRFD) | 640 letterbox; ArcFace aligned 112 x 112 from the frame | `engine_inference.py:80`, `faces/align.rs:16` |
-| Frame and crop embeddings | 224 to 336 squares (PE, MobileCLIP) | plan `embed.size`, `crop_embed.size` (16 to 4096) |
-| Signals (blur, exposure) and colour counts | the picture at a 2,048 px long edge | `branches/signals.rs:34`; 9_lanes/INTERFACE.md item 4 |
-| Renditions | `grid_360`, `mid_720`, `preview_1600`; ThumbHash at 100 | 1_lanes/INTERFACE.md section 7; `derivatives.rs:43` |
+| Detector (YOLO11, YOLO26) | 640 x 640 letterbox | `models/*_trt/config.pbtxt` `dims: [3, 640, 640]` |
+| Faces (SCRFD) | 640 letterbox; ArcFace aligned to 112 x 112 from the frame | `src/services/engine_inference.py:80`, `branches/faces/align.rs:16` |
+| Frame and crop embeddings | squares of 224 to 336 | plan `embed.size`, `crop_embed.size` |
+| Signals (blur, exposure) and colour counts | the picture at a 2,048 px long edge | `branches/signals.rs:34` |
+| Renditions | `grid_360`, `mid_720`, `preview_1600`; ThumbHash at 100 | `src/domain/derived_keys.py` `RENDITIONS`, `branches/derivatives.rs:43` |
 | OCR detector | `det_limit` `min`, `det_side` 736, `det_max_side` 1920 | `engine_inference.py:82,222-224`, `frame_engine_wire.py:752` |
-| OCR recogniser | each line warped from the full frame to height 48, width up to 2048 | `ocr/lines.rs:15`, `ocr/mod.rs:60` |
-| Crops | from the frame, capped by `OP_FRAME_ENGINE_CROP_MAX_SIDE` | `branches/area.rs`, `crops.rs` |
-| Cut variants (editor zoom) | up to 8192 long side, never enlarged | `photo/derived_files.rs:23-27` |
+| OCR recogniser | each line warped from the frame to height 48 | `branches/ocr/lines.rs:15` |
+| Inline crops | the box at frame resolution; `OP_FRAME_ENGINE_CROP_MAX_SIDE` defaults to 0, no cap | `settings.rs:189` |
+| Cut variants (editor zoom) | up to 8192 on the long side, never enlarged | `photo/derived_files.rs:23-27` |
 
-Everything except OCR line recognition and cut variants reads far less than the reduced frame, so their
-values do not change in any way a user sees. The 1_lanes and 9_lanes INTERFACE rule "decode once, by
-content" is kept: one decode, one frame, all branches.
+The "decode once, by content" rule is kept: one decode, one frame, all branches.
 
 ## 5. The rule
 
-Definitions: `cap` = `OP_FRAME_ENGINE_MAX_MEGAPIXELS` x 10^6 pixels (default 100 MP). Its meaning
-changes from "largest photo decoded" to **"largest frame the engine holds"**.
+`cap` = `OP_FRAME_ENGINE_MAX_MEGAPIXELS` x 10^6 pixels (default 100 MP). Its meaning changes from "largest
+photo decoded" to **"largest frame the engine holds"**.
 
-1. **Hard ceiling (bomb guard), every format, from the header before any allocation:** a side over
-   **65,535** px or more than **2^30 = 1,073,741,824 pixels** answers `huge` (refused, not retried).
-   65,535 is JPEG's own side limit; 2^30 is libheif's default `max_image_size_pixels` (32768^2). It
-   replaces the ported Pillow gate (`2 x MAX_IMAGE_PIXELS`, 178.96 MP), which would refuse Samsung's
-   192 MP photo. Constants in code, not settings.
-2. **At or under the cap:** unchanged (same route, same decode, same pixels, same answers).
-3. **Above the cap and under the ceiling:** the photo is decoded at scale `s = M/8`, the largest
-   `M` in 7..1 with `TJSCALED(w, s) x TJSCALED(h, s) <= cap` (`TJSCALED(d, M/8)` = ceil(d x M / 8)),
-   on the host route, once. If no `M` fits (only possible with a lowered cap), `huge`.
-4. **Host memory for that decode** is reserved before it starts from a new host admission,
-   `OP_FRAME_ENGINE_HOST_DECODE_MIB` (default **4096**, range 256 to 1,048,576), one
-   `gpu_frame::Admission` instance, bytes only, waiting at most `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
-   A need above the whole host budget answers `over_budget` (refused); a wait that runs out answers the
-   same retryable status the frame budget answers today. Decoders get the same number as their own limit
-   (`TJPARAM_MAXMEMORY`, libheif `max_total_memory`, `png::Limits`, `image::Limits`, `tiff::Limits`,
-   `openjp2 max_mem_alloc`), so the estimate and the allocation cannot drift apart.
-5. **The answer is in the photo's pixels** (section 7): `size` is the photo's upright size; every
-   pixel-unit output is mapped from frame pixels to photo pixels by `1/s`. Nothing on the Python side
-   or in the database learns a new coordinate space.
+1. **Hard ceiling (bomb guard).** Checked from the header before any allocation:
+   - more than **2^30 = 1,073,741,824 pixels**, any format, answers `huge` (libheif's default
+     `max_image_size_pixels`);
+   - a JPEG side over **65,500** answers `huge` (`JPEG_MAX_DIMENSION`).
+
+   Other containers get no side ceiling, so a 100,000 x 5,000 panorama imports. Each decoder keeps its own
+   format limit (WebP 16,383, for example). These are constants, not settings. They replace the ported
+   Pillow gate (178.96 MP), which would refuse Samsung's 192 MP photo.
+2. **At or under the cap:** same route, same decode, same pixels, same answers. The two exceptions:
+   - host-route decodes now wait on the host budget (rule 4);
+   - a progressive JPEG with more than `TJPARAM_SCANLIMIT` 500 scans is refused as `decoder`. Real
+     encoders write tens of scans at most; libjpeg's default progressive script writes 10.
+3. **Above the cap and under the ceiling:** the photo is decoded once on the host route at scale `s`.
+   - `s` is the largest entry of `tj3GetScalingFactors` that is at most 1 and gives
+     `TJSCALED(w, s) x TJSCALED(h, s) <= cap`.
+   - The ladder is read once at start from the library and kept in lowest terms (7/8, 3/4, 5/8, 1/2,
+     3/8, 1/4, 1/8). It is never built as `M/8`: 6/8, 4/8 and 2/8 are not in the table.
+   - The same `s` and the same `TJSCALED` sizes are the target for every container.
+   - If no entry fits (only possible with a lowered cap), `huge`.
+4. **Host memory.** Every host-route decode, under or over the cap, reserves its need before it starts
+   from one new host admission (`HostDecodeBudget`, a `gpu_frame::Admission`, bytes only).
+   - The need formula is in section 6.
+   - The budget is `OP_FRAME_ENGINE_HOST_DECODE_MIB`. Default: the larger of the floor and
+     min(8192, a quarter of the memory the engine can use). That memory is the cgroup `memory.max` when
+     it is a number, else `MemAvailable` (procfs), read once at start, as `lanes` is derived from cores.
+   - The **floor** is the need of the most expensive container path for a photo of exactly `cap` pixels
+     with a file of `OP_FRAME_ENGINE_MAX_MESSAGE_MIB`. About 2.5 GiB at the defaults; the code computes it
+     from the same table.
+   - A set value below the floor refuses the start, naming the floor. So no photo that imports today can
+     be refused by the new budget.
+   - A need above the whole budget answers `over_budget` (refused), and the engine logs at warn level
+     "host decode needs N MiB, `OP_FRAME_ENGINE_HOST_DECODE_MIB` is M".
+   - A wait that runs out answers the retryable overload the frame budget answers today.
+   - The one nvJPEG-refused fallback (`engine/gpu.rs:458-461`) runs inside the lane and cannot wait. It
+     stays at scale 1, under the cap, unadmitted, as today (a stated limit in section 17).
+5. **Decoder limits equal the reserve.** Every decoder gets the photo's whole reserve as its own limit, so
+   the estimate and the allocation cannot drift apart:
+   - `TJPARAM_MAXMEMORY` = ceil(reserve / MiB), at least 1;
+   - libheif `max_total_memory`, `png::Limits.bytes`, `image::Limits.max_alloc`,
+     `tiff::Limits.decoding_buffer_size` and `intermediate_buffer_size`, openjp2 `max_mem_alloc`.
+
+   This replaces today's unlimited settings: `host/png.rs:128`, `host/formats.rs:31,110`, and the fixed
+   `4 << 30` at `host/jp2.rs:28` and `host/jxl.rs:38`. The reserve always exceeds libjpeg's own pool
+   (coefficients plus a few MB of row buffers), because it also counts the output and the file.
+6. **Order and deadline.** One deadline (`now + OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`) covers both waits.
+   - The host permit is taken first, then the frame budget permit. Host RAM held while waiting for the
+     card is cheaper than the card held idle while waiting for RAM; on the small profiles the card holds
+     one photo.
+   - No deadlock: a photo that holds both never asks for more.
+   - The host permit rides in a new `DecodeJob` field and is dropped by the lane after
+     `copy_from_host`, when the host frame `Vec` is dropped (`engine/gpu.rs:412-425`). It is not dropped
+     when `decode_checked` returns.
+7. **The answer is in the photo's pixels** (section 7). `size` is the photo's upright size. The
+   pixel-unit outputs are mapped from frame pixels to photo pixels per axis. Python and the database learn
+   no new coordinate space.
+8. **New route reason `cpu_over_cap`.** A baseline JPEG above the cap (today `Refused("huge")`) now
+   routes to the host as `cpu_over_cap`. Every other over-cap photo keeps its existing reason
+   (`cpu_progressive`, `cpu_not_jpeg`, ...). The name avoids the preview rate bucket `gpu_large`
+   (`src/services/curation/bulk_ingest/preflight_rates.py:28`).
 
 Scale for real sizes (cap 100 MP):
 
 | Photo | MP | `s` | Frame | Frame MP |
 |---|---|---|---|---|
 | 9000 x 13500 (`BcoPi0XN2y0`) | 121.5 | 7/8 | 7875 x 11813 | 93.0 |
-| 9999 x 14999 (`jxUtxAAaW8k`) | 150.0 | 6/8 | 7500 x 11250 | 84.4 |
+| 9999 x 14999 (`jxUtxAAaW8k`) | 150.0 | 3/4 | 7500 x 11250 | 84.4 |
 | 11648 x 8736 (GFX100 HEIF) | 101.8 | 7/8 | 10192 x 7644 | 77.9 |
 | 12000 x 16000 (Samsung 200 MP) | 192.0 | 5/8 | 7500 x 10000 | 75.0 |
 | 16736 x 11168 (Panasonic high-res) | 186.9 | 5/8 | 10460 x 6980 | 73.0 |
 | 23296 x 17472 (pixel-shift TIFF) | 407.0 | 3/8 | 8736 x 6552 | 57.2 |
-| 40000 x 26000 (panorama) | 1040 | 2/8 | 10000 x 6500 | 65.0 |
+| 40000 x 26000 (panorama) | 1040 | 1/4 | 10000 x 6500 | 65.0 |
 | 60000 x 60000 (bomb PNG) | 3600 | - | refused `huge` | - |
 
-Why the largest M/8 and not only 1/2, 1/4: it keeps the most detail the cap allows (the brief's rule).
-The cost is that 7/8, 5/8, 3/8 IDCTs are scalar C; Huffman decoding, which is the same at every scale,
-dominates a progressive decode, so the difference is measured in verification (section 12), not assumed.
+Why the largest entry and not only 1/2 or 1/4: it keeps the most detail the cap allows. The 7/8, 5/8 and
+3/8 IDCTs are scalar C, but Huffman decoding is the same at every scale and dominates a progressive
+decode. The difference is measured in section 14, not assumed.
 
-New route reason: a **baseline** JPEG above the cap (today `Refused("huge")`) now routes to the host as
-`cpu_large`. Every other over-cap photo keeps its existing route reason (`cpu_progressive`,
-`cpu_not_jpeg`, ...); the reduction is not a route.
+## 6. Per format: the reduced decode and the host need
 
-## 6. Per format: how the reduced decode is done
+**Need (bytes)** = encoded file length + the decode path's peak + the frame `Wf x Hf x 3`
++ another `Wf x Hf x 3` when `reorients(tag)` (`orient_host` allocates a second buffer,
+`kernels.rs:567-579`).
 
-| Container (`host/mod.rs` `Container`) | Reduced decode | Host need reserved (bytes) |
+`W x H` is the source size, `Wf x Hf` the frame. The path peaks below are upper bounds read from the code.
+
+**The lane measures them.** A test binary with a counting `#[global_allocator]` decodes one small corpus
+file per path. It asserts:
+- each estimate is at least the measured peak;
+- each estimate is at most 1.5 x the measured peak.
+
+The bytes-per-pixel constants live next to the formula in `host/need.rs`.
+
+| Container, path (`host/mod.rs` `Container`) | Reduced decode | Path peak |
 |---|---|---|
-| JPEG baseline (incl. CMYK/YCCK lenient path) | TurboJPEG `tj3SetScalingFactor(M/8)` in both `strict` and `lenient` (`host/jpeg.rs`), `TJPARAM_MAXPIXELS` = 2^30. Output is `TJSCALED` dims; then `orient_host`. Strip-based, no whole-image buffer | output `Wf x Hf x 3` (CMYK: `x 4` then `x 3`) |
-| JPEG progressive / multi-scan | same call; libjpeg keeps the whole-image coefficient buffer | coefficient bytes (formula in section 3, from the SOF sampling factors; `jpeg_header.rs` gains the per-component `h`/`v` factors) + output; `TJPARAM_MAXMEMORY` = ceil(coefficients / MiB) + 1 |
-| JPEG 2000 | `DecodeParameters::reduce(r)`, `r` = largest with `2^-r >= s`, then `area::resize_area` to the ladder size | `(W/2^r) x (H/2^r) x` sample bytes x components, + 3 B/px RGB copy, + output |
-| SVG | nothing: already rasterised at a 1600 px long side | none |
-| HEIC / HEIF / AVIF (libheif) | full decode (libheif decodes grid tiles into one image; the Rust binding has no tile API), then `resize_area` to the ladder size, then the plane copy is dropped. `SecurityLimits`: `max_image_size_pixels` 2^30, `max_total_memory` = the reserve | `W x H x 9` (YCbCr planes up to 3 B/px at 10 bit, libheif's interleaved RGB 3, the engine's copy 3) + output |
-| PNG (`png` crate), TIFF, WebP, GIF, BMP (`image`, `tiff`), PSD, JPEG XL | full decode, Pillow's mode conversion (`modes.rs`) to RGB8, then `resize_area` to the ladder size | `W x H x (decoded bytes per pixel + 3)` + output; bytes per pixel from the header where the probe reads it (PNG IHDR, TIFF `BitsPerSample` x `SamplesPerPixel`, PSD depth/channels), else the bound 8 |
+| JPEG, one scan with all components (strict or lenient) | `tj3SetScalingFactor(s)` in `strict` and `lenient` (`host/jpeg.rs`); `MAXPIXELS` 2^30; output at `TJSCALED` size. Strip-based. | 0 beyond the frame (libjpeg row buffers are inside `MAXMEMORY`) |
+| JPEG CMYK/YCCK (lenient) | same | `Wf x Hf x 4` (CMYK buffer before `cmyk_to_rgb`) |
+| JPEG progressive, or a scan with fewer components than the frame | same; whole-image coefficients | coefficients by the `jdcoefct.c` formula, from the SOF sampling factors |
+| JPEG 2000 | `reduce(r)`, `r` = largest with `2^-r >= s`, capped at the codestream's decomposition levels (COD `SPcod`); then `resize_area` to the target | `(W/2^r) x (H/2^r) x 4 x components` (openjp2 `i32` samples) + 3 B/px RGB |
+| SVG | nothing: always rasterised at 1600 | none |
+| HEIC, HEIF, AVIF (libheif) | full decode (libheif decodes grid tiles into one image; the binding has no tile API), then `resize_area` | `W x H x 9`: YCbCr planes up to 3 B/px at 10 bit, libheif's interleaved RGB 3, the engine's copy 3; measured |
+| PNG 8-bit | full decode, mode conversion (`modes.rs`), then `resize_area` | `output_buffer_size()` + `W x H x 3` |
+| PNG 16-bit | same | `output_buffer_size()` x 2 (`wide: Vec<u16>`, `host/png.rs:~175-181`) + `W x H x 3`; 19 B/px for RGBA |
+| TIFF CMYK (`tiff` crate) | same | decoded samples (8 B/px at 16 bit) + `W x H x 4` mapped + `W x H x 3` |
+| TIFF, WebP, GIF, BMP (`image` crate) | same | `ImageDecoder::total_bytes()` + `W x H x 3` (measured for a crate-side copy) |
+| PSD, JPEG XL | same | measured; bound 4 B per sample (`jxl-oxide` renders `f32`) x channels + 3 B/px |
 
 Notes:
-- Orientation is applied after the reduction (fewer pixels to move). The colour step (ICC table on the
-  card after upload) is unchanged.
-- `host::decode_checked` compares the decoded size with the *reduced* upright size from `admit`.
-- Streaming row-band shrinking for PNG/TIFF (memory = one band) is not built: over-cap PNGs are not
-  photos in practice, and a 407 MP 16-bit TIFF fits the default budget (407 x (6 + 3) MB + 172 MB =
-  3.84 GB < 4096 MiB = 4.29 GB). It is the next step if a real library hits `over_budget`.
-- Later and only on measured evidence: nvJPEG hardware-backend scaling (1/2, 1/4, 1/8) on A100-class
-  cards. Not on the A6000 or 3080 Ti.
+- `jpeg_header` gains the per-component sampling factors (SOF) and `Ns` of the first SOS, so "one scan
+  with all components" is known from the header (`jdinput.c:153-154`).
+- Orientation is applied after the reduction, so there are fewer pixels to move. The colour step (the ICC
+  table on the card after upload) is unchanged.
+- `host::decode_checked` compares the decoded size with the reduced upright size from `admit`.
+- libheif limits are set inside `heic::open()`, because `probe`, `profile` and `decode` each open a
+  context.
+- **File-read limit.** Every photo is read whole into memory. Today the largest file is
+  `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (default 256, range up to 2047; `engine/mod.rs:139-143`); a larger
+  file answers `too_large` (`photo/read/mod.rs:205`).
+  - Phone and camera JPEG and HEIF files of 100 to 200 MP are 15 to 60 MB and pass.
+  - A 407 MP 16-bit TIFF is about 2.4 GB uncompressed. It is refused at any setting; compressed (about
+    1.2 GB) it needs the setting raised, which holds that many bytes in RAM per photo in flight. That is
+    a stated limit (section 17), written in the docs and in the refusal words.
+- Not built: streaming row-band shrinking for PNG/TIFF (memory = one band). It is the next step if a
+  real library hits `over_budget`.
+- Later, and only on measured evidence: nvJPEG hardware-backend scaling on A100-class cards.
 
 ## 7. What each derived output gets, and the answer's coordinates
 
 The engine keeps computing in frame pixels internally. At one place, `ordered()` in
-`native/frame_engine/src/photo/mod.rs:579-604` (every answer passes through it), a new function
-`photo_pixels::to_photo(outputs, s)` maps the pixel-unit outputs to the photo's pixels. At `s = 1` it
-returns the tensors untouched, so every existing golden stays byte-identical.
+`native/frame_engine/src/photo/mod.rs:579-604`, a new `photo_pixels::to_photo(outputs, photo, frame)` maps
+the outputs. Every answer passes through it once (`:535`); `derived` outputs are appended after it.
+- At `photo == frame` it returns the tensors untouched, so every answer of a photo at or under the cap is
+  byte-identical.
+- Ratios are per axis on the upright sizes: `rx = photo_w / frame_w`, `ry = photo_h / frame_h`.
+  `TJSCALED` rounds up, so these differ from `1/s` by up to one frame pixel at the far edge.
 
-| Output | Mapping at scale `s` | Result for the user |
+Three classes of output; a test walks every name in `contracts/json/frame_engine_v1.json` and requires
+each to be in exactly one:
+
+| Class | Outputs | Mapping |
 |---|---|---|
-| `size` | photo upright size (from the header), not the frame's | `photos.width/height` are the real photo's |
-| `det_boxes` | unchanged (letterbox pixels) | - |
-| `letterbox`, `det_letterbox` `[scale, pad_w, pad_h]` | `scale x s`, pads unchanged: `(l - pad) / (S x s)` = frame px / `s` | Python's `inverse_letterbox_coords` and `items_for_detectors` give photo pixels and normalise by the photo size, unchanged code |
-| `face_boxes`, `face_landmarks` | `x / s` | `side_px`, `yaw_deg` (`ingest_library.py:219-221`) in photo pixels |
-| `ocr_quads` | `x / s` | text boxes in photo pixels |
-| `region_boxes`, request `boxes`, `cuts` | normalised, unchanged | - |
-| `blur_sums`, `face_blur_sums`, `quality_sums`, `colour_counts`, embeddings, scores, texts, JPEG bytes | unit-free or measured on the frame / 2,048 px picture, unchanged | blur of a box is measured on the reduced frame (slightly sharper per pixel); signals use the fixed 2,048 px picture so the library keeps one scale |
-| Renditions, ThumbHash, crops | made from the frame | identical in size; at most `1/s` less source detail, invisible at 360 to 1600 px |
-| Cut variants up to 8192 | made from the frame, never enlarged | a zoom on a reduced photo tops out at the frame (at least ~7500 px on the long side for the sizes above). The original is still served unchanged (section 9) |
+| Pixel-unit | `size` | the photo's upright size |
+| | `face_boxes`, `face_landmarks`, `ocr_quads` | x by `rx`, y by `ry` |
+| | `letterbox`, `det_letterbox` `[scale, pad_w, pad_h]` | `scale x frame_long / photo_long`; pads unchanged; a zero row stays zero |
+| | `det_boxes` | none: they are in letterbox pixels and follow the letterbox |
+| Unit-free tensors | scores, classes, `det_source`, embeddings, `crop_embedded`, `face_embedded`, `blur_sums`, `face_blur_sums`, `face_overflow`, `ocr_scores`, `ocr_char_min`, `ocr_det_scores`, `ocr_overflow`, `region_*` (normalised to the given box), `quality_sums`, `colour_counts` | unchanged |
+| Bytes | `status`, `decode_route`, `branch_status`, `detector_errors`, `ocr_texts`, `crop_jpegs`, `derivative_jpegs`, `derived_names`, `thumbhash` | unchanged |
 
-A unit test walks every output name in `contracts/json/frame_engine_v1.json` and requires it to be in
-exactly one of two lists (pixel-unit, unit-free) in `photo_pixels.rs`, so a future pixel output cannot be
-forgotten. The lane also confirms every request input is normalised (`wire/request.rs`,
-`wire/derived.rs`); none is in pixels today.
+The letterbox scale is `640 / frame_long`, so the new scale equals `640 / photo_long`. That is exactly
+the letterbox of the photo itself: the long axis is exact. On the short axis the error is under one
+frame pixel (under 1.6 photo px at 5/8). One letterbox pixel is about 23 photo px in a 15,000 px photo,
+so this is far below the detector's own precision.
 
-No new wire output (no `decode_scale`): nothing would read it. The engine counts reduced decodes in a new
-metric `op_frame_engine_reduced_decodes_total{container}` and logs `s` at debug level; host admission
-bytes in use go in `op_frame_engine_host_decode_bytes_in_use`.
+Python then:
+- normalises by the answer `size` (`engine_inference.py:560-575, 606-611`; `ingest_library.py:219-221`);
+- applies `(l - pad) / scale` (`src/utils/affine.py:60-63`).
+
+No Python code changes. Request inputs `boxes` and `cuts` are normalised (`wire/request.rs`,
+`wire/derived.rs`); none is in pixels.
+
+What the user gets:
+- `photos.width/height` are the real photo's (for example 9999 x 14999).
+- Face `side_px` and `yaw_deg` are in photo pixels.
+- Renditions and ThumbHash are the same sizes as before, with at most `1/s` less source detail; this is
+  invisible at 360 to 1600 px.
+- Inline crops are `s` times smaller on each side than an unreduced decode would give, because the crop
+  side cap defaults to 0. Crop embeddings read 224 to 336 squares and are unaffected. A person viewing a
+  crop at full size sees the frame's resolution.
+- Cut variants of up to 8192 on the long side are never enlarged. A zoom on a reduced photo tops out at
+  the frame, about 6,700 px or more on the long side.
+- `blur_sums`, `face_blur_sums`, `box_var` and `face_sharpness` (`quality_signals.py:103-119`) are
+  measured on the frame, which reads sharper per pixel. A box on a reduced photo is not comparable with
+  one on an unreduced photo of the same scene. The same is already true between a 12 MP and a 48 MP
+  photo. Signals use the fixed 2,048 px picture, so the library keeps one scale.
+- The original is served unchanged (section 9).
+
+No new wire output: nothing would read a `decode_scale`.
+
+The engine adds two metrics:
+- `op_frame_engine_reduced_decodes_total{container}`;
+- `op_frame_engine_host_decode_bytes_in_use`.
+
+Both get a row in `docs-site/docs/operations/monitoring.mdx` and a `native_only` entry with a reason in
+`native/frame_engine/tests/golden/metrics_families.json`. The engine logs `s` at debug level.
 
 ## 8. OCR at reduced scale
 
-- **Detection loses nothing.** The text detector input is capped at 1920 px on the long side whatever
-  the frame (`det_max_side`). Any frame of an over-cap photo is longer than 1920 px, so the detector sees
-  the same picture at full scale or reduced. The smallest line it finds (`db.rs` `MIN_SIZE` 3 px in the
-  map) is about 3 x 15000 / 1920 = 23 px tall in a 15,000 px photo, today and after.
-- **Recognition loses a little on small lines.** Lines are warped from the frame to a height of 48.
-  A line `H` px tall in the photo is `s x H` in the frame; it is upsampled (or less downsampled) where
-  `s x H < 48`. Affected: lines between 23 px and `48 / s` px tall: 23 to 55 px at 7/8, 23 to 64 px at
-  6/8, 23 to 77 px at 5/8. Larger lines are unaffected. At 6/8 a 40 px line is read from 30 px of source
-  instead of 40.
-- **No tiled second pass.** A second pass would re-decode line regions at full scale with TurboJPEG
-  `tj3SetCroppingRegion`. libjpeg still entropy-decodes every MCU row above the region (skipping only the
-  IDCT), so each band costs roughly half to a whole full-scale decode (1 to 3 s at 150 MP progressive) plus
-  its coefficient buffer, for a gain only on 23 to 64 px lines. That breaks "decode once" for a marginal
-  gain and is not built. A tiled *detector* pass for small text in large photos is a separate feature
-  that would help every photo over about 20 MP, at or under the cap too (today's limit is the 1920 px
-  detector input, not the decode). Not in this plan.
+- **Detection loses nothing.** The detector input is capped at 1920 px on the long side whatever the frame
+  (`det_max_side`). Every over-cap frame is longer than 1920. The smallest line found (`db.rs` `MIN_SIZE`
+  3 px in the map) is about 3 x 15000 / 1920 = 23 px tall in a 15,000 px photo, before and after.
+- **Recognition loses a little on small lines.** Lines are warped from the frame to height 48. A line `H`
+  px tall in the photo is `s x H` in the frame. Lines between 23 px and `48 / s` px are read from fewer
+  source pixels than before:
+
+  | Scale | Lines affected |
+  |---|---|
+  | 7/8 | 23 to 55 px |
+  | 3/4 | 23 to 64 px |
+  | 5/8 | 23 to 77 px |
+  | 3/8 | 23 to 128 px |
+  | 1/4 (photos over about 711 MP) | 23 to 192 px |
+
+  Larger lines are unaffected.
+- **No tiled second pass.** It would re-decode line regions at full scale with `tj3SetCroppingRegion`.
+  - libjpeg still entropy-decodes every MCU row above the region; only the IDCT is skipped. Each band
+    costs half to a whole full-scale decode (1 to 3 s at 150 MP progressive) plus its coefficient
+    buffer.
+  - The gain is limited to lines of 23 to 64 px at the common scales.
+  - It breaks "decode once" and is not built.
+  - A tiled *detector* pass for small text in large photos is a separate feature. It would help every
+    photo over about 20 MP, under the cap too, because the limit today is the 1920 px detector input, not
+    the decode.
 
 ## 9. The original and the served original
 
-- The original file is never written: folder-read originals stay under `source/<root>/<path>`, uploaded
-  ones are stored under `store/projects/<key>/originals/<xx>/<sha256>` (9_lanes/INTERFACE.md item 7). The
-  engine reads them by key and only decodes in memory.
-- Downloads serve the original bytes unchanged: `send_stored_original`
-  (`src/routers/curation/_derived_send.py:95-112`), phone `GET /library/phone/photos/{image_id}/original`,
-  sharing `_original` (`src/routers/curation/sharing/_pictures.py:132`). Verification checks the sha256.
-- `photos.width/height` record the photo's real size (section 7), so the UI, prints and statistics see
-  150 MP, not 84 MP.
+- The original file is never written.
+  - Folder-read originals stay under `source/<root>/<path>`.
+  - Uploaded ones are under `store/projects/<key>/originals/<xx>/<sha256>` (`src/services/erasure/files.py`).
+  - The engine reads them by key and decodes only in memory.
+- Downloads serve the original bytes unchanged:
+  - `send_stored_original` (`src/routers/curation/_derived_send.py:95-112`);
+  - phone `GET /library/phone/photos/{image_id}/original`;
+  - sharing `_original` (`src/routers/curation/sharing/_pictures.py:132`).
+
+  Verification checks the sha256.
+- `photos.width/height` record the photo's real size, so the UI, prints and statistics see 150 MP, not
+  84 MP.
 
 ## 10. Memory bounds and GPU limits
 
-- **GPU:** unchanged. A frame is never above the cap (100 MP x 3 B = 300 MB plus scratch), which the
-  630 MiB profile budget already holds. Frame need of `jxUtxAAaW8k`: 7500 x 11250 x 3 = 253 MB + scratch
-  `rows x widest x 12` = 11250 x 1067 x 12 = 144 MB = 397 MB. Over-cap photos never go to nvJPEG, so the
-  lane sizing (26 MP, 8.1 MiB/MP/lane) and `setup-openprocessor.sh` profile numbers stay as they are.
-- **Host, per over-cap decode** (reserved from `OP_FRAME_ENGINE_HOST_DECODE_MIB`, default 4096 MiB):
+**GPU: unchanged.**
+- A frame is never above the cap. A square 100 MP frame is 300 MB plus about 192 MB of resample scratch,
+  which the 630 MiB profile budget holds.
+- For `jxUtxAAaW8k`: 7500 x 11250 x 3 = 253 MB, plus scratch 11250 x 1067 x 12 = 144 MB, total 397 MB.
+- Over-cap photos never go to nvJPEG, so the lane sizing (26 MP, 8.1 MiB/MP/lane) and the installer's
+  profile numbers stay as they are.
 
-| Photo | Decoder working set | Output | Reserved |
-|---|---|---|---|
-| `BcoPi0XN2y0` progressive 4:2:0 | coefficients 1125 x 1688 x 128 + 2 x 563 x 844 x 128 = 365 MB | 279 MB | 0.64 GB |
-| `jxUtxAAaW8k` progressive 4:2:0 | 1250 x 1875 x 128 + 2 x 625 x 938 x 128 = 450 MB | 253 MB | 0.70 GB |
-| Samsung 200 MP baseline | strips only | 225 MB | 0.23 GB |
-| Samsung 200 MP progressive 4:4:4 | 192 MP x 6 B = 1152 MB | 225 MB | 1.38 GB |
-| GFX100 HEIF 10 bit | 101.8 MP x 9 B = 916 MB | 234 MB | 1.15 GB |
-| 407 MP 16-bit TIFF | 407 x (6 + 3) = 3663 MB | 172 MB | 3.84 GB |
-| 1 GP 8-bit PNG | 1074 x 6 = 6442 MB | 201 MB | refused `over_budget` at the default |
+**Host need per decode** (section 6 formula, upper bounds before measurement):
 
-- With 4096 MiB the engine runs several over-cap decodes at once (about six 150 MP progressive JPEGs, or one
-  407 MP TIFF) and never more than 4 GiB of decoder memory beyond today's host route. Under-cap decodes are not
-  admitted here (their behaviour is unchanged; bounding them is out of scope).
-- **Order, no deadlock:** frame budget permit (async, `photo/mod.rs` `admit`), then host permit (async,
-  same function, only for over-cap photos), carried in the decode job; the lane drops the host permit as
-  soon as `host::decode_checked` returns, before the upload. Both admissions are FIFO-fair with bounded
-  waits.
-- **Time (estimates to measure, section 12):** progressive 150 MP on one lane core 1 to 3 s; libheif
-  about 41 ms/MP (CHANGELOG) = about 4.2 s for 102 MP; area resize single-threaded about 1 to 3 s at
-  400 MP. All far inside the worker deadline (`DEADLINE_SECONDS` 120 s, `src/clients/frame_engine.py:74`).
+| Photo | File | Path peak | Frame (+ orient copy) | Need |
+|---|---|---|---|---|
+| `BcoPi0XN2y0` progressive 4:2:0 | 8 MB | coefficients 365 MB | 279 MB | 0.65 GB |
+| `jxUtxAAaW8k` progressive 4:2:0 | 14 MB | 450 MB | 253 MB | 0.72 GB |
+| Samsung 200 MP baseline, orientation 6 | ~40 MB | 0 | 225 + 225 MB | 0.49 GB |
+| Samsung 200 MP progressive 4:4:4, orientation 6 | ~40 MB | 1152 MB | 225 + 225 MB | 1.64 GB |
+| GFX100 HEIF 10 bit (arrives upright) | ~30 MB | 916 MB | 234 MB | 1.18 GB |
+| 100 MP 16-bit RGBA PNG at the cap (the floor's path) | 256 MiB (max file) | 1.9 GB | 300 + 300 MB | 2.7 GB |
+| 407 MP 16-bit TIFF, compressed, read limit raised | ~1.2 GB | 3663 MB | 172 MB | 5.0 GB: needs a budget of 5 GB or more |
+| 1 GP 8-bit PNG | over the read limit | - | - | `too_large` |
+
+Budget at the defaults:
+- On a large host: 8192 MiB. About eleven 150 MP progressive JPEGs decode at once (with the `full`
+  profile's 16 workers, `setup-openprocessor.sh` `_frame_engine_sizes_for_profile`).
+- On a 16 GB machine: the floor, about 2.5 to 2.8 GiB. The non-`full` profiles run one worker
+  (`64 727 630 1 1`), so one photo decodes at a time, as today.
+
+The budget is not a reservation of RAM; it is a ceiling on concurrent decoder memory. Before this change
+there was none.
+
+**Time (estimates, measured in section 14):**
+- progressive 150 MP on one lane core: 1 to 3 s;
+- libheif: about 41 ms/MP (CHANGELOG), about 4.2 s for 102 MP;
+- single-threaded area resize: 1 to 3 s at 400 MP.
+
+All are well inside the worker deadline (`DEADLINE_SECONDS` 120 s, `src/clients/frame_engine.py:74`).
 
 ## 11. Files
 
@@ -285,160 +415,321 @@ Rust, lane L1 (`native/`):
 
 | File | Change |
 |---|---|
-| `frame_engine/src/scale.rs` (new) | `Scale { num, den: 8 }`, `fn reduced(w, h, cap_pixels) -> Result<Scale, &'static str>` (the ladder, `TJSCALED`), `MAX_SOURCE_PIXELS = 1 << 30`, `MAX_SOURCE_SIDE = 65_535`; unit tests with the table of section 5 |
-| `frame_engine/src/lib.rs` | `mod scale; mod photo_pixels` wiring as the crate does |
-| `frame_engine/src/jpeg_header.rs` | `route`: ceiling then `Cpu("large")` instead of `Refused("huge")`; parse per-component sampling factors into `JpegHeader`; tests at :450-466 updated (10001 x 10000 -> `Cpu("large")`, 65535 x 65535 -> `Refused("huge")`) |
-| `frame_engine/src/host/mod.rs` | `admit(data, max_megapixels, host_budget_bytes)`: ceiling (replaces `MAX_IMAGE_PIXELS` gate), the scale, the host need; `Admitted` gains `photo_size`, `scale`, `host_need`; `decode(data, scale)`; module doc rewritten |
-| `frame_engine/src/host/jpeg.rs` | `tj3SetScalingFactor`, `TJPARAM_MAXPIXELS`, `TJPARAM_MAXMEMORY` in `strict` and `lenient`; output buffer from `TJSCALED` dims |
-| `frame_engine/src/host/{heic,png,formats,jp2,jxl,psd}.rs` | decoder limits from the reserve; `jp2` `reduce`; shared post-decode shrink via `branches::area::resize_area` (one helper in `host/mod.rs`, not per format) |
-| `frame_engine/src/photo/source.rs` | `Source` gains `photo_size` and `scale`; `size` stays the frame (what the lanes and budget use); need/reserve on the frame |
-| `frame_engine/src/photo/budget.rs` | `HostDecodeBudget` over `gpu_frame::Admission` (bytes only) next to `GpuBudget`; gauge |
-| `frame_engine/src/photo/mod.rs` | `admit`: `over_budget` for a host need above the host budget, the host permit; `ordered` calls `photo_pixels::to_photo` and answers `photo_size` |
-| `frame_engine/src/photo/photo_pixels.rs` (new) | the mapping of section 7 and the contract-walk test |
-| `frame_engine/src/engine/gpu.rs` | `host_frame` passes the scale; drops the host permit after decode |
-| `frame_engine/src/photo/fake.rs` | the fake lane takes the same path (it calls `decode_checked`) |
-| `frame_engine/src/settings.rs` | `host_decode_mib`, `OP_FRAME_ENGINE_HOST_DECODE_MIB` (default 4096, 256..1,048,576), refusal text tests; doc of `max_megapixels` reworded |
-| `frame_engine/src/metrics.rs` | the two metrics; `cpu_large` comes from the contract list |
-| `op_engine_client/src/answer/branches.rs` | `CpuReason::Large`, `"cpu_large"` |
-| `frame_engine/tests/golden_formats.rs` | header-only claims at :268-275 raised past the ceiling (40,000^2) so they stay `huge`; a 20,000^2 PNG claim with a 512 MiB host budget answers `over_budget` before any allocation |
-| `frame_engine/tests/golden/host/cases.json` | `huge_png_header` (20000 x 20000, 400 MP, truncated) now admitted then `decoder`; edit the case with a one-line reason; `huge_png_bomb` stays `huge` |
-| `frame_engine/src/photo/tests.rs:729`, `photo/host_tests.rs:123-124,194,277-283` | `huge` cases use a past-ceiling header; a `cpu_large` sample for the route walk |
-| `frame_engine/tests/large_photo.rs` (new) | the 150 MP test (section 12) |
-| `frame_engine/tests/golden/scaled/` (new) + `scripts/codegen/frame_engine_scaled_goldens.py` (new) | goldens (section 13) |
+| `frame_engine/src/scale.rs` (new) | `Scale { num, denom }` in lowest terms; the ladder from `tj3GetScalingFactors` (entries `<= 1/1`, largest first); `fn reduced(w, h, cap_pixels)`; `MAX_SOURCE_PIXELS = 1 << 30`, `JPEG_MAX_SIDE = 65_500`; tests: the section 5 table, every ladder entry is in the library table, ceiling edges |
+| `frame_engine/src/host/need.rs` (new) | the need formula and bytes-per-pixel table of section 6; the floor; the counting-allocator test lives in `tests/host_need.rs` (new) |
+| `frame_engine/src/lib.rs` | module wiring |
+| `frame_engine/src/jpeg_header.rs` | `route`: ceiling, then `Cpu("over_cap")` instead of `Refused("huge")`; SOF sampling factors and first SOS `Ns` into `JpegHeader`; tests at `:450-466` updated |
+| `frame_engine/src/host/mod.rs` | `admit(data, max_megapixels, file_len)` returns `Admitted { size (frame upright), stored, photo_size, scale, need, icc }`; the Pillow `MAX_IMAGE_PIXELS` gate deleted; `decode(data, scale)`; the shared post-decode shrink helper over `branches::area::resize_area`; module doc rewritten |
+| `frame_engine/src/host/jpeg.rs` | scaling, `MAXPIXELS`, `MAXMEMORY`, `SCANLIMIT` 500 in `strict` and `lenient`; output from `TJSCALED` |
+| `frame_engine/src/host/{heic,png,formats,jp2,jxl,psd}.rs` | limits from the reserve (`heic::open`); `jp2` `reduce` with the level cap; the shrink helper call; `png.rs:232` test call |
+| `frame_engine/src/photo/source.rs` | `Source` gains `photo_size`, `scale`, `host_need`; frame budget need/reserve on the frame |
+| `frame_engine/src/photo/budget.rs` | `HostDecodeBudget` over `gpu_frame::Admission`; gauge |
+| `frame_engine/src/photo/mod.rs` | `admit`: one deadline, host permit first (`over_budget` on `NeverFits`, warn log with the cause), then the frame permit; `ordered` calls `photo_pixels::to_photo` |
+| `frame_engine/src/photo/device.rs` | `DecodeJob` gains `host_hold: Option<Box<dyn Send + Sync>>` |
+| `frame_engine/src/photo/photo_pixels.rs` (new) | the mapping of section 7 and the three-class contract walk |
+| `frame_engine/src/engine/gpu.rs` | `host_frame` passes the scale and drops `host_hold` after `copy_from_host` |
+| `frame_engine/src/engine/mod.rs` | build `HostDecodeBudget` from settings |
+| `frame_engine/src/photo/fake.rs` | the fake lane takes the same path (it calls `decode_checked`) and drops `host_hold` |
+| `frame_engine/src/stub_picture.rs:96`, `frame_engine/tests/stub_picture.rs:172` | `host::decode(data, Scale::ONE)` |
+| `frame_engine/src/settings.rs` | `host_decode_mib: Option<u32>` (`OP_FRAME_ENGINE_HOST_DECODE_MIB`, 256..1,048,576, unset = derived); the range table at `:655-667`; refusal text tests; `max_megapixels` doc reworded |
+| `frame_engine/src/metrics.rs` | the two metrics; `cpu_over_cap` comes from the contract |
+| `frame_engine/tests/golden/metrics_families.json`, `tests/parity_metrics.rs` | `native_only` entries with reasons; a sample of each labelled family in `used()` |
+| `op_engine_client/src/answer/branches.rs:119` | `CpuReason::OverCap`, the `ALL` array from 8 to 9 entries |
+| `frame_engine/src/photo/host_tests.rs:123-124,194,262-293` | `huge` cases use a past-ceiling header; a `cpu_over_cap` sample for the route walk |
+| `frame_engine/src/photo/tests.rs:729` | `huge` with a past-ceiling header |
+| `frame_engine/tests/golden_host.rs:50-54`, `golden_heic.rs:57,71,112`, `host_jpeg_extraneous.rs:21-22`, `host_tiff_sinar.rs:50-51` | the new `admit` signature |
+| `frame_engine/tests/golden_formats.rs:268-275` | header-only claims raised past the ceiling (40,000^2) so they stay `huge`; a 20,000^2 PNG claim with a budget of 256 MiB answers `over_budget` before any allocation |
+| `frame_engine/tests/golden_jpeg_header.rs:123-135`, `tests/golden/jpeg_header.json` | regenerated (section 13); `cpu:over_cap` joins the seen list |
+| `frame_engine/tests/golden/host/cases.json` | regenerated size-rule fields (section 13) |
+| `frame_engine/tests/reduced_decode.rs` (new) | the lane-size tests (section 12, item 1) |
+| `frame_engine/tests/large_photo.rs` (new) | the 150 MP test, `#[ignore = "owed to the sweep: ..."]` |
+| `frame_engine/tests/golden/scaled/` (new) | goldens (section 13) |
 
-Python and contract, first commit of L1 (the shared vocabulary both lanes need):
-`src/domain/decode_route.py` (`'large'` in `CPU_REASONS`), `make contracts` (regenerates
-`contracts/json/frame_engine_v1.json` `decode_routes`), `tests/test_decode_route_vocabulary.py`.
+Scripts (L1):
+- `scripts/codegen/frame_engine_size_rule_goldens.py` (new): the size-rule oracle and golden rewriter
+  (section 13), with a `--check` mode run by a pytest test (`tests/test_native_goldens.py`).
+- `scripts/codegen/frame_engine_scaled_goldens.py` (new).
 
-Lane L2 (words and docs): `src/services/curation/ingest_gpu_decode.py:119-123` (`huge`: "it is larger
-than any photo the engine decodes (over 1,073 megapixels or a side over 65,535 pixels)"; `over_budget`:
-"it needs more memory than the engine's budget holds for one photo"), `tests/curation/test_ingest_gpu_decode.py:161,190`,
-`tests/curation/test_open_vocab_test_route.py:102` if its words move, `env.template` (reword
-`OP_FRAME_ENGINE_MAX_MEGAPIXELS`, add `OP_FRAME_ENGINE_HOST_DECODE_MIB` commented with its default),
-`docs-site/docs/operations/frame-engine.mdx`, `docs-site/docs/configuration/advanced.mdx`,
-`docs-site/docs/deployment/gpu-sizing.mdx`, `docs-site/docs/architecture/frame-engine-and-ingest.mdx`,
-`setup-openprocessor.sh:940` comment, `CHANGELOG.md` (Unreleased, Fixed: "Photos above 100 megapixels
-import"). `scripts/bench/*` mention the setting for bench runs only; leave them.
+Python and contract, in the L1 commit that adds the route (section 15):
+- `src/domain/decode_route.py` (`'over_cap'` in `CPU_REASONS`);
+- `make contracts` (`contracts/json/frame_engine_v1.json` `decode_routes`);
+- `tests/test_decode_route_vocabulary.py`.
+
+Lane L2 (words, docs, settings rows):
+- `src/services/curation/ingest_gpu_decode.py:119-123`:
+  - `huge`: "it is larger than any photo the engine decodes (over 1,073 megapixels, or a JPEG side over
+    65,500 pixels)";
+  - `over_budget`: "it needs more memory to decode than the engine's budget holds for one photo";
+  - `too_large` words name the file-size limit.
+- `tests/curation/test_ingest_gpu_decode.py:161,190`, and `tests/curation/test_open_vocab_test_route.py:102`
+  if its words move.
+- `env.template`:
+  - `:812` ("the largest the engine decodes" becomes "the largest frame the engine holds; a larger photo
+    is decoded reduced");
+  - `:829` (the cap);
+  - a commented `OP_FRAME_ENGINE_HOST_DECODE_MIB` with the derived default and the floor.
+- `docs-site/docs/operations/frame-engine.mdx` (`:47`, `:103`, `:133-136`, plus which setting to raise
+  for `over_budget` (host or frame) and for `too_large`).
+- `docs-site/docs/configuration/advanced.mdx:114`.
+- `docs-site/docs/deployment/gpu-sizing.mdx:47-52`.
+- `docs-site/docs/architecture/frame-engine-and-ingest.mdx:29`.
+- `docs-site/docs/operations/monitoring.mdx` (`op_decode_route_total` reasons, the two metrics).
+- `scripts/release/acceptance_phases.sh:568` comment (host decodes are policy).
+- `setup-openprocessor.sh:940` comment.
+- `CHANGELOG.md` Unreleased:
+  - **Fixed**: photos above 100 MP import;
+  - **Changed**: `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is the largest frame held, not a refusal limit; host
+    decodes wait on a host budget; the 500-scan limit;
+  - **Added**: `OP_FRAME_ENGINE_HOST_DECODE_MIB`.
+- No retired-env entry: the variable is new. No compose line: `env_file` passes it.
 
 ## 12. Tests (red first)
 
-Every new test is run and seen failing on the unchanged code before the fix commit.
+Every new test is run and seen failing on the unchanged code for the right reason (`Err("huge")`, a wrong
+size), not for a compile error, before the fix commit.
 
-1. **The 150 MP test (red first, the defect itself)** - `native/frame_engine/tests/large_photo.rs`, its own
-   test binary, one `#[test]` running both cases in sequence. At test time it builds, in memory, never
-   committed: a 9999 x 14999 RGB buffer filled with a cheap pattern (`(x ^ y) & 0xFF` per channel) and
-   one bright 400 x 400 square at a known normalised position; encodes it with `turbojpeg-sys`
-   `tj3Compress8` twice, progressive 4:2:0 (`TJPARAM_PROGRESSIVE`) and baseline 4:2:0, quality 80; drops
-   the RGB buffer. For each: `jpeg_header::route` + `source::decide` with the default settings admit it
-   (red today: `Err("huge")`), route `cpu_progressive` / `cpu_large`, frame 7500 x 11250, photo size
-   9999 x 14999; `host::decode_checked` returns 7500 x 11250 RGB; the square's centre in the frame divided
-   by the frame size equals its normalised position within 1 frame pixel. Peak memory about 1.2 GB,
-   a few seconds; the lane runs it once.
-2. `scale.rs`: the table of section 5 exactly, the ceiling edges (65,535 / 65,536 sides; 2^30 and
-   2^30 + 1 pixels), `huge` when no step fits a lowered cap, `s = 1` at and under the cap.
-3. `jpeg_header` route table: baseline over the cap -> `Cpu("large")`; past the ceiling -> `Refused("huge")`.
-4. `host::admit` with a tiny cap (0.01 MP) on small corpus files of every container (`tests/golden/host`,
-   `golden/heic`, `golden/formats`): a reduced frame of the ladder size, the host need from the formula,
-   and the frame decodes to that size. Over-cap HEIC/PNG/TIFF/JP2 are covered this way without large files.
-5. Host admission: a need above the host budget is `over_budget` with no decoder call; two needs that
-   together pass the budget run one after the other; the permit is released after the decode (gauge
-   returns to 0).
-6. `photo_pixels`: identity at `s = 1` (same bytes); `face_boxes`, `face_landmarks`, `ocr_quads` x `1/s`;
-   letterbox `scale x s`; the contract walk classifies every output.
-7. Flow test in `photo/host_tests.rs` (fake models): a small JPEG with cap 0.01 MP answers `ok`, `size` =
-   the photo size, `decode_route` `cpu_large`; a fake detector box maps to the same normalised box as at
-   full scale within one frame pixel.
-8. Settings: `OP_FRAME_ENGINE_HOST_DECODE_MIB` default, range and refusal texts.
-9. Python: `test_decode_route_vocabulary.py` (`cpu_large`), `test_ingest_gpu_decode.py` new words (red
-   first on the old words), `tests/native/test_native_front_contract.py` unchanged and green.
-10. All existing goldens (renditions, signals, area, host corpus except the one edited case, wire
-    answers) pass unchanged: proof that photos at or under the cap are untouched.
+1. **Lane-size reduced decode** (`tests/reduced_decode.rs`). At test time, never committed, a 4000 x 3000
+   image is made in memory: a smooth gradient plus one bright 200 x 200 square at a known normalised
+   position. It is encoded with `turbojpeg-sys` `tj3Compress8` as progressive 4:2:0 and as baseline
+   4:2:0, quality 80, and once more with EXIF orientation 6.
+   - Each file goes through `jpeg_header::route`, `source::decide` and `host::decode_checked` with
+     `OP_FRAME_ENGINE_MAX_MEGAPIXELS` set to 10, 7, 5, 2, 1 and 0.5. That gives scales 7/8, 3/4, 5/8,
+     3/8, 1/4 and 1/8.
+   - Assert: the route (`cpu_progressive` or `cpu_over_cap`); the frame size equals `TJSCALED`; the photo
+     size is 4000 x 3000 (3000 x 4000 when rotated); the square's centre lands at its normalised
+     position within one frame pixel; the coefficient estimate and `MAXMEMORY` pass.
+   - Red today: `Err("huge")`. Each case runs in well under a second.
+2. **The 150 MP test** (`tests/large_photo.rs`, `#[ignore = "owed to the sweep: about 1.5 GB and
+   seconds"]`). Same construction at 9999 x 14999, progressive and baseline. It expects frame
+   7500 x 11250 at 3/4 and photo size 9999 x 14999.
+   - Run by the coordinator's wave: `cargo test -p frame_engine --release --test large_photo -- --ignored`.
+   - Pass rule: both decode; the square within one frame pixel; peak RSS recorded.
+   - Listed as "Owed" in the lane report.
+3. `scale.rs`: the section 5 table; every ladder entry in the library table; ceiling edges (2^30 and
+   2^30 + 1 pixels; a JPEG side of 65,500 and 65,501; a 100,000 x 5,000 PNG admitted); `huge` when no
+   entry fits a lowered cap; scale 1 at and under the cap.
+4. `jpeg_header`: baseline over the cap gives `Cpu("over_cap")`; past the ceiling gives `Refused("huge")`;
+   `Ns` and sampling factors read from SOF and SOS (one non-interleaved baseline file, one interleaved).
+5. `host::admit` with a tiny cap (0.01 MP) on small files of every container (`tests/golden/host`,
+   `golden/heic`, `golden/formats`): the frame has the ladder size and decodes to it. JPEG 2000 includes
+   a one-level codestream whose `r` is capped. This covers over-cap HEIC, PNG, TIFF and JP2 without large
+   files.
+6. Host need (`tests/host_need.rs`, counting allocator): estimate >= measured peak and <= 1.5 x, per path.
+   - `MAXMEMORY` test: a small progressive JPEG with the limit at its reserve decodes; at the coefficient
+     estimate minus 64 KiB it fails closed as `decoder`.
+7. Host admission:
+   - a need above the budget is `over_budget` with no decoder call and the warn log;
+   - two needs that together pass the budget run one after the other;
+   - `NeverFits` and a timed-out wait stay distinct (refused or retryable);
+   - the permit is released only after the upload (gauge back to 0), and orientation 6 reserves the
+     second frame;
+   - the host permit is taken before the frame permit, under one deadline.
+8. Settings: `OP_FRAME_ENGINE_HOST_DECODE_MIB` unset gives the derived value; below the floor is refused
+   naming the floor; out of range is refused.
+9. `photo_pixels`: identity at `photo == frame` (same bytes); per-axis mapping; the letterbox long axis is
+   exact; the three-class contract walk.
+10. Flow test in `photo/host_tests.rs` (fake models): a small JPEG with cap 0.01 MP answers `ok`; `size` is
+    the photo size; `decode_route` is `cpu_over_cap`; a fake detector box maps to the same normalised box
+    as at full scale within one frame pixel.
+11. Python:
+    - `test_decode_route_vocabulary.py` (`cpu_over_cap`);
+    - `test_ingest_gpu_decode.py` new words (red first on the old words);
+    - `tests/native/test_native_front_contract.py` unchanged and green.
+12. Every existing golden not regenerated in section 13 passes unchanged: renditions, signals, area, wire
+    answers, and the rest of the host corpus. That shows photos at or under the cap are untouched.
 
 ## 13. Goldens
 
-- New `scripts/codegen/frame_engine_scaled_goldens.py` (header, `--help`) writes
-  `native/frame_engine/tests/golden/scaled/`: three small JPEGs made with Pillow (96 x 64 baseline 4:2:0
-  with EXIF orientation 6; 80 x 60 progressive 4:4:4; 64 x 48 grey) and, for scales 1/2 and 1/4, the RGB
-  Pillow produces with `Image.draft('RGB', ...)` (libjpeg `scale_denom`, accurate DCT, fancy upsampling,
-  TurboJPEG's defaults too) then `ImageOps.exif_transpose`. The engine's reduced decode must equal them
-  byte for byte; if the Pillow wheel's libjpeg-turbo and the engine's differ in a scaled IDCT, a maximum
-  difference of 1 is allowed with the versions recorded in the JSON.
-- For 7/8, 3/4, 5/8, 3/8 (which Pillow's `draft` cannot make) the golden holds the `TJSCALED` sizes and a
-  PSNR floor of 38 dB against `resize_area` of the full decode.
-- Non-JPEG reduced frames are `resize_area` of the full decode, already held to OpenCV by
-  `tests/golden/area.json`; the test asserts the composition, not new pixels.
-- `golden/host/cases.json`: the one edited case (section 11).
+- **Size-rule goldens, regenerated by a script.** The generator of `tests/golden/jpeg_header.json`
+  (`scripts/codegen/frame_engine_goldens.py`) and the host corpus generator were deleted with the Python
+  engine.
+  - **New** `scripts/codegen/frame_engine_size_rule_goldens.py` (header, `--help`, about 80 lines,
+    standard library only). It is an independent oracle of section 5's size rule: the ladder table,
+    `TJSCALED`, the ceiling, `over_cap`.
+  - It rewrites only the size-rule fields:
+    - the `route` of every `jpeg_header.json` case, from the header fields the JSON already holds;
+    - the `status`/`route` of host `cases.json` entries, from the PNG IHDR or other header size.
+  - It leaves every other field alone.
+  - `--check` fails on any difference and is run by a test in `tests/test_native_goldens.py`.
+  - Effect today:
+    - the 11 `refused:huge` cases of `jpeg_header.json` become `cpu:over_cap`;
+    - it adds two genuine `refused:huge` cases (a 65,000 x 20,000 header, 1.3 GP, and a JPEG side of
+      65,501);
+    - `huge_png_header` (20000 x 20000, 400 MP, a header only) becomes admitted, then `decoder` when the
+      decode finds no data;
+    - `huge_png_bomb` (3.6 GP) stays `huge`.
+  - The two JSONs are otherwise frozen. Say so in their `generator` field.
+- **Scaled JPEG pixels:** new `scripts/codegen/frame_engine_scaled_goldens.py` (header, `--help`) writes
+  `native/frame_engine/tests/golden/scaled/`.
+  - Inputs: three small JPEGs made with Pillow: 96 x 64 baseline 4:2:0 with EXIF orientation 6; 80 x 60
+    progressive 4:4:4; 64 x 48 grey.
+  - For scales 1/2 and 1/4: Pillow's `Image.draft('RGB', ...)` then `ImageOps.exif_transpose`.
+  - **First the lane checks on one file that this equals TurboJPEG's scaled decode at default settings,
+    and records the result in the JSON.** Pillow's draft passes `decoderconfig = (scale, 0)`
+    (`PIL/JpegImagePlugin.py:474`, Pillow 13.0.0), and what its C decoder does with the DCT method and
+    upsampling there is not visible in the wheel.
+  - If it is equal, the golden is byte for byte. If not, the golden is Pillow's full decode resized by
+    area with a PSNR floor of 38 dB, the rule used for 7/8, 3/4, 5/8 and 3/8, which `draft` cannot make.
+  - A passing exact check is never weakened.
+- Non-JPEG reduced frames are `resize_area` of the full decode, which `tests/golden/area.json` already
+  holds to OpenCV. The test asserts the composition, not new pixels.
 
 ## 14. Verification on the stack (coordinator's wave, not a lane)
 
-On the integration stack that owns `.claude/tmp/op-combined/` (always `docker compose -p <that name>`,
-GPUs per the host rules), after the wave's suites are green:
+On the integration stack that holds the ch9 places set. Always `docker compose -p <that stack's name>`,
+GPUs per the host rules. After the wave's suites are green:
 
-1. Rebuild the frame engine image once from the merged tree; restart the engine.
-2. Re-ingest the two failed files into a scratch library project (copy them into a fresh source folder
-   under `.claude/tmp/`), plus two generated at run time into the same folder and deleted after:
-   a 12000 x 16000 baseline JPEG (Samsung size) and a 12000 x 10000 PNG (non-JPEG path).
-3. Check for each: ingest status ok; `photos.width/height` equal the file's (9000 x 13500,
-   9999 x 14999, 12000 x 16000, 12000 x 10000); `decode_route` `cpu_progressive`, `cpu_progressive`,
-   `cpu_large`, `cpu_not_jpeg`; grid, mid and preview renditions and ThumbHash exist; a frame vector,
-   signals and colour rows exist; place rows from GPS exist for the two geotagged files; faces and text
-   rows exist when the picture has any; `op_frame_engine_reduced_decodes_total` rose by 4; the engine log
-   names scales 7/8, 6/8, 5/8, 7/8 (the PNG: 120 MP -> 7/8 = 10500 x 8750 = 91.9 MP).
+1. Rebuild the frame engine image once from the merged tree and restart the engine. Run the owed
+   `large_photo` test (section 12, item 2).
+2. Re-ingest into a scratch library project, from a fresh source folder in the repo's scratch area:
+   - the two failed files;
+   - a 12000 x 16000 baseline JPEG with orientation 6 (Samsung size), generated at run time;
+   - a 12000 x 10000 PNG, generated at run time. It is compressible, so under the 256 MiB read limit;
+     check its size first.
+
+   Delete the generated files afterwards.
+3. For each photo, check:
+   - ingest status ok;
+   - `photos.width/height` are the upright file size: 9000 x 13500, 9999 x 14999, 16000 x 12000 (the
+     Samsung-size file is stored 12000 x 16000 with orientation 6), and 12000 x 10000;
+   - `decode_route`: `cpu_progressive`, `cpu_progressive`, `cpu_over_cap`, `cpu_not_jpeg`;
+   - the grid, mid and preview renditions and the ThumbHash exist;
+   - a frame vector, signals and colour rows exist;
+   - place rows exist for the two geotagged files;
+   - face and text rows exist when the picture has any;
+   - `op_frame_engine_reduced_decodes_total` rose by 4;
+   - the engine log names scales 7/8, 3/4, 5/8, 7/8 (the PNG: 120 MP at 7/8 is 10500 x 8750 = 91.9 MP).
 4. The served original's sha256 equals the source file's (download route).
-5. `preview_1600` of each against a Pillow `thumbnail` of the original: PSNR at least 35 dB; look at
-   the two real previews.
-6. Record per photo the engine `DECODE` stage seconds and the engine container's peak RSS
-   (`docker stats` over the ingest); expect under 3 s and under 1.5 GB above idle for the 150 MP file.
-   Re-run a baseline 150 MP decode at 1/2 once to record the scalar-IDCT cost of 6/8 versus 4/8; this is a
-   number for the record, it does not change the rule unless 6/8 is more than twice as slow.
-7. Re-ingest a handful of ordinary photos from the same set: answers byte-identical to before (route,
-   size, renditions' bytes).
+5. Compare each `preview_1600` with a Pillow `thumbnail` of the original: PSNR at least 35 dB. Look at the
+   two real previews.
+6. Record per photo the engine `DECODE` stage seconds and the engine container's peak RSS (`docker stats`
+   over the ingest). Expect under 3 s and under 1.5 GB above idle for the 150 MP file.
+   - Decode a baseline 150 MP file at 1/2 once, to record the scalar-IDCT cost of 3/4 against 1/2.
+   - This is a number for the record. It does not change the rule unless 3/4 is more than twice as slow.
+7. Re-ingest a handful of ordinary photos from the same set. Their answers are byte-identical to before
+   (route, size, rendition bytes).
 
 ## 15. Lanes and order
 
-Lane rules: `artifacts_local/plan_hub/chapters/LANE_RULES.md`. Each lane in its own worktree under
-`.claude/worktrees/`, light checks only (unit and contract tests, the 150 MP test once, hooks on touched
-files), one commit per concern, hooks on.
+Lane rules: each lane works in its own worktree and runs light checks only: unit and contract tests, the
+lane-size reduced-decode tests, and hooks on touched files. One commit per concern, hooks on, every commit
+green.
 
-- **L1 engine (Sonnet, effort high; unsafe FFI and memory bounds).** Base: the integration branch.
-  Commits in order:
-  1. vocabulary: `decode_route.py` `large`, `make contracts`, `op_engine_client` `CpuReason::Large`,
-     metrics label (the shared interface; L2 may branch from here);
-  2. `large_photo.rs` red test (commit the failing test only if the lane's hook policy allows a red
-     commit; otherwise keep it unstaged and show the red run in the report);
-  3. `scale.rs` + ceiling in `jpeg_header::route` and `host::admit`;
-  4. TurboJPEG scaled decode + limits;
-  5. other containers: shrink helper, decoder limits, `jp2` `reduce`;
-  6. host admission + setting;
-  7. `photo_pixels` answer mapping;
-  8. goldens script and goldens, edited host case, test updates.
-  Report: the red then green runs, the measured time and peak of test 1, any deviation asked first.
-- **L2 words and docs (Sonnet, effort medium).** Branches from L1 commit 1 (it names
-  `OP_FRAME_ENGINE_HOST_DECODE_MIB`, which the docs check accepts only once code reads it; if L1 commit 6
-  is not merged yet, L2's docs commit waits for it, or L2 rebases onto L1 after commit 6). Python words +
-  tests, env.template, the four docs-site pages, installer comment, CHANGELOG.
-- **Coordinator:** review and merge L1 then L2 (`--no-ff`), one wave: `cargo test` for the workspace,
-  offline pytest, `pre-commit run --all-files`, `make contracts-check`, then section 14 on the stack.
-  Reds go back to one lane.
+**L1 engine** (Sonnet, effort high: unsafe FFI and memory bounds). Base: the integration branch. Commits
+in order, each green:
+1. `scale.rs` (ladder from `tj3GetScalingFactors`, ceiling constants) with its tests.
+2. The route, with its vocabulary in the same commit:
+   - `jpeg_header::route` gives `Cpu("over_cap")` and the ceiling; SOF/SOS fields;
+   - `decode_route.py` `over_cap` and `make contracts`;
+   - `CpuReason::OverCap` and `DecodeRoute::ALL` 9;
+   - the `cpu_over_cap` sample in the route walk (`host_tests.rs:262-293`), built from a small
+     over-cap header with a tiny cap;
+   - the size-rule goldens script and the regenerated `jpeg_header.json`.
+
+   **L2 branches from this commit.**
+3. The red reduced-decode tests (`tests/reduced_decode.rs`), committed together with the TurboJPEG scaled
+   decode that makes them green: scaling, `MAXPIXELS`, `MAXMEMORY`, `SCANLIMIT`. The red run is shown in
+   the report.
+4. Host need table and counting-allocator test, plus the other containers: the shrink helper, decoder
+   limits, `jp2` `reduce`, libheif limits in `open()`.
+5. Host admission and the setting: derived default, floor, permit order, `host_hold`, `over_budget` and
+   the warn log.
+6. `photo_pixels` answer mapping and the contract walk.
+7. Scaled goldens, host `cases.json` regenerated, the remaining test updates, metrics and their parity
+   entries.
+8. `large_photo.rs` (`#[ignore]`, owed to the wave).
+
+Report: red then green runs, the Pillow-draft equality result, any deviation asked about first.
+
+**L2 words and docs** (Sonnet, effort medium). Branches from L1 commit 2. Its docs commit names
+`OP_FRAME_ENGINE_HOST_DECODE_MIB`, which the docs check accepts only once code reads it, so that commit
+waits for L1 commit 5. L2 then rebases onto it.
+
+**Coordinator.** Review and merge L1, then L2 (`--no-ff`). Run one wave:
+- `cargo test` for the workspace, plus the owed `large_photo` test;
+- the offline pytest;
+- `pre-commit run --all-files`;
+- `make contracts-check`;
+- then section 14 on the stack.
+
+Reds go back to one lane.
 
 ## 16. Standards applied and how they are checked
 
-- Rust (`rules/rust.md`): fmt, clippy, cargo-deny in hooks; no new crate (reuse `turbojpeg-sys`,
-  `jpeg2k`, `area.rs`, `gpu_frame::Admission`); every `unsafe` block has a SAFETY note (existing pattern
-  in `host/jpeg.rs`).
-- Python: ruff, mypy hooks; wire contract regenerated in the same commit (pre-commit contract-drift hook).
-- Fail closed: ceiling and host budget refuse before any allocation; decoder limits mirror the reserve.
-- No dead code or shims: the Pillow `MAX_IMAGE_PIXELS` gate and its comments are deleted, not kept
-  beside the ceiling.
-- Docs vs code: `scripts/docs/check_docs_vs_code.py` (routes, `OP_*` names, links) in L2.
-- Database: no schema change; `photos.decode_route` is `text` with no check list
+- Rust: fmt, clippy and cargo-deny in the hooks. No new crate: reuse `turbojpeg-sys`, `jpeg2k`,
+  `area.rs`, `gpu_frame::Admission`, `procfs`. Every `unsafe` block has a SAFETY note (the existing
+  pattern in `host/jpeg.rs`).
+- Python: ruff and mypy hooks. The wire contract is regenerated in the same commit as the route (the
+  contract-drift hook).
+- Fail closed:
+  - the ceiling and the host budget refuse before any allocation;
+  - decoder limits equal the reserve;
+  - a host budget set below the floor refuses the start.
+- No dead code and no shims: the Pillow `MAX_IMAGE_PIXELS` gate and its comments are deleted, not kept
+  beside the ceiling. Both new metrics have a docs row.
+- Docs against code: `scripts/docs/check_docs_vs_code.py` (routes, `OP_*` names, links) in L2.
+- Database: no schema change. `photos.decode_route` is `text` with no check list
   (`native/op_db/schema/head.sql:3938`).
-- Review question for the merge: is every pixel-unit output mapped (the contract walk), and does any
-  photo at or under the cap answer differently (it must not).
+- Review questions for the merge:
+  - Is every output in exactly one class of the contract walk?
+  - Does any photo at or under the cap answer differently? It must not, except by waiting.
+  - Does every decoder limit come from the reserve?
 
-## 17. Out of scope
+## 17. Stated limits and out of scope
 
-- A tiled OCR detector pass for small text in large photos (section 8).
-- Bounding host memory of under-cap host decodes (unchanged behaviour).
+- Files larger than `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` (default 256, at most 2047) answer `too_large`.
+  This covers uncompressed pixel-shift TIFFs and gigapixel PNGs. Raising the setting holds that many bytes
+  per photo in flight. Reading files by key without the message limit is a separate change.
+- The nvJPEG-refused fallback (`engine/gpu.rs:458-461`) decodes on the host at scale 1 without the host
+  budget, as today. It is rare (phone DNG previews) and always under the cap.
+- A tiled OCR detector pass for small text (section 8).
+- Streaming row-band decode for PNG and TIFF (section 6).
 - nvJPEG hardware-backend scaling on A100-class cards.
-- Streaming row-band decode for PNG/TIFF (section 6), unless a real library hits `over_budget`.
+
+## 18. Review answers
+
+The review had 24 findings: 2 blocking, 15 should-fix, 7 notes. All are fixed except where noted.
+
+1. Blocking, TurboJPEG fractions: fixed. The ladder comes from `tj3GetScalingFactors` in lowest terms;
+   3/4, 1/2 and 1/4 are used, never 6/8 (sections 3, 5, 11).
+2. Blocking, `MAXMEMORY`: fixed. One number, the whole reserve in MiB (at least 1), for every decoder
+   (section 5.5). The "+1" rule is gone; a fail-closed test is added (section 12.6).
+3. Non-interleaved baseline: fixed. SOS `Ns` is read, and the coefficient path is used when it is short
+   (section 6).
+4. Orientation copy and permit lifetime: fixed. The orientation copy is in the need, and the permit is
+   dropped after `copy_from_host` (sections 5.6, 6).
+5. Under-cap host decodes: fixed. Every host-route decode is admitted. The floor keeps every photo that
+   imports today importable; only the nvJPEG-refused fallback is exempt, as a stated limit.
+6. Permit order and carrier: fixed. Host first, one deadline, `DecodeJob.host_hold`, `photo/device.rs`
+   in the table.
+7. `jpeg_header.json` goldens: fixed. They are regenerated by a new size-rule oracle script with
+   `--check` (section 13). There are 11 `refused:huge` cases, not 17.
+8. Missing call sites and tests: fixed. All the listed files are in section 11.
+9. L1 commit 1 red: fixed. The vocabulary lands with the route, the `ALL` array and the route-walk
+   sample (section 15, commit 2).
+10. 150 MP test in a lane: fixed. A lane-size test with the cap lowered through the setting covers all six
+    scales; the 150 MP test is `#[ignore]`, owed to the wave; a gradient replaces the XOR pattern.
+11. Side ceiling: fixed. 65,500 for JPEG only, no side ceiling for other containers.
+12. Non-JPEG need under-counted: fixed. 16-bit PNG and CMYK TIFF copies are counted, and the estimates
+    are measured with a counting allocator (bounds 1.0 to 1.5 x).
+13. File-read limit: fixed as a stated limit, in the docs and the refusal words (sections 6, 17).
+    Disagree only with raising the default here: that is a separate change with its own RAM cost.
+14. Mapping table: fixed. Crop row corrected, three classes, per-axis ratios, the letterbox long axis
+    exact, the blur comparability sentence.
+15. Fixed 4096 MiB default: fixed. Derived from cgroup or available memory, capped at 8192, floored at
+    the cap-size need.
+16. Standards items: fixed. CHANGELOG Changed and Added, `env.template:812`, the settings range table and
+    tests, `monitoring.mdx`, no retired env.
+17. Pillow draft: fixed. The lane checks equality first and records it, then falls back to the PSNR rule
+    without weakening a passing check.
+18. libheif and openjp2: fixed. Limits set in `heic::open()`, `reduce` capped at the codestream's levels
+    with a one-level test, and the existing limits listed.
+19. `over_budget` words: fixed. A warn log names the setting, the docs say which setting to raise, and a
+    test keeps `NeverFits` and a timeout distinct.
+20. Frame long-edge claim: fixed. "About 6,700 px or more"; OCR line ranges include 3/8 and 1/4.
+21. Wrong citation and stale base: fixed. `engine_builds.py` dropped; the base is now `f5725c081`.
+22. `cpu_large` name: partly agree. Renamed to `cpu_over_cap`, not `cpu_reduced`: progressive and
+    non-JPEG over-cap photos keep their own reasons, so the reason names why nvJPEG was skipped, not the
+    reduction.
+23. `SCANLIMIT`: fixed. 500 on every host JPEG decode, listed as a Changed entry.
+24. Metrics with no reader: fixed. `monitoring.mdx` rows and `metrics_families.json` entries.
