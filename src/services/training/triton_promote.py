@@ -1,27 +1,24 @@
-"""Promote a trained YOLO26 checkpoint into the Triton model repo.
+"""Promote a trained YOLO26 run into the Triton model repo as a TensorRT engine.
 
-The workflow:
+The shipped Triton image carries the TensorRT backend only (``Dockerfile.triton``: "Every model of
+the product is a TensorRT plan, and no engine is built in this container (they are built in the
+export image)"), so a promote builds the engine first and serves the plan:
 
-1. The user clicks "Promote to Triton" on a finished training run in
-   the labeler frontend's train page.
-2. Frontend calls ``POST {api_prefix}/train/promote/{job_id}``.
-3. The ``promote`` job calls :func:`promote_yolo26_to_triton` here.
-4. We read ``status.json`` for the run's ONNX export (the trainer
-   produces ``best.onnx`` alongside ``best.pt`` during the
-   ``exporting`` state).
-5. Copy the ONNX into the Triton model repo at
-   ``models/<triton_name>/1/model.onnx``.
-6. Store the ``models`` and ``promotions`` rows, then write ``config.pbtxt``
-   (rendered by :mod:`src.services.training.yolo_triton_config`) and
-   ``labels.txt`` from the stored labels.
-7. POST ``/v2/repository/models/<triton_name>/load`` to make the model
-   active immediately.
+1. ``POST {api_prefix}/train/promote/{job_id}`` validates and queues a ``promote`` job on the
+   ``gpu_export`` queue; the model-export worker (export image: TensorRT, ModelOpt) runs it.
+2. The run's ``best.onnx`` (next to ``best.pt``) must carry the NMS-free ``[300, 6]`` head.
+3. The injected :class:`EngineBuilder` (``export/promote_tasks.py``: ``export/yolo_trt_build.py``
+   in a subprocess) builds the FP16, uint8-input plan into a scratch directory, outside the
+   repository.
+4. Only then is ``models/<triton_name>/<version>/model.plan`` placed, the ``models`` and
+   ``promotions`` rows stored, and ``config.pbtxt`` (the fused-detector config,
+   ``src/domain/fused_detector_config.py``), ``labels.txt`` and ``class_remap.json`` written from
+   the rows.
+5. Triton loads the model, and two warm-up inferences (batch 1 and the max batch) run.
 
-This is intentionally separate from ``src/routers/models_lifecycle.py`` —
-that router is YOLO11-specific (NMS plugin, TRT engine builder).
-YOLO26's NMS is internal to the forward pass, and Ultralytics' own
-guidance is to ship ONNX and let Triton's TensorRT execution
-accelerator JIT-compile. We need different scaffolding.
+A promote that cannot complete leaves the repository as it found it: the rows are withdrawn, the
+new version directory goes, a model with no earlier version loses its whole folder (never a
+config-only folder Triton lists but cannot serve) and an earlier version gets its files back.
 """
 
 from __future__ import annotations
@@ -29,15 +26,18 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from src.core.logging import get_logger
+from src.domain.fused_detector_config import render_fused_config
 from src.services.training import model_registry
 from src.services.training.onnx_head import nms_free_head_problem
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
+    EngineBuildError,
     ModelNameConflictError,
     ModelNotPromotedError,
     PromoteError,
@@ -48,20 +48,34 @@ from src.services.training.triton_repo import resolve_triton_http_url, resolve_t
 from src.services.training.yolo_triton_config import (
     DEFAULT_INPUT_SIZE,
     DEFAULT_MAX_BATCH,
-    Yolo26TritonConfig,
-    render_config,
     render_labels_file,
 )
-from src.utils.uint8_input import add_uint8_input
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from src.services.training.job_models import TrainJobStatus
 
 
 logger = get_logger(__name__)
+
+
+# The model-level files a promote rewrites; a failed re-promote puts the served version's back.
+MODEL_LEVEL_FILES = ('config.pbtxt', 'labels.txt', 'class_remap.json')
+PLAN_FILE = 'model.plan'
+
+
+class EngineBuilder(Protocol):
+    """Builds the TensorRT plan of ``onnx`` at ``plan``; raises :class:`EngineBuildError`.
+
+    The API image carries no TensorRT: the production builder is the export image's
+    (``export/promote_tasks.py``), injected by the job handler.
+    """
+
+    async def __call__(
+        self, onnx: Path, plan: Path, *, max_batch: int, input_size: int, fp16: bool
+    ) -> None: ...
 
 
 class RecordedPromotion(Protocol):
@@ -98,16 +112,9 @@ class PromoteResult:
     triton_loaded: bool
     version: str = '1'
     class_remap_source: str = 'none'
-    # This promoter's onnxruntime+TensorRT-accelerator config.pbtxt (see
-    # yolo_triton_config.py): Triton's /load only loads the ONNX graph --
-    # the TensorRT execution accelerator JIT-builds the actual engine on
-    # the model's first inference, synchronously (~85s on a toy
-    # single-class model, final E2E run 2026-09-26). promote() issues that
-    # first inference itself once the model is loaded, so a real request
-    # after it is warm. The warm-up covers batch 1 and max_batch_size (the
-    # accelerator rebuilds for a batch outside the range it has seen). True only
-    # when it did not fully happen (Triton unreachable, load refused, or a
-    # warm-up request failed).
+    # promote() runs a warm-up inference at batch 1 and at max_batch_size once the plan is
+    # loaded, so the first real request does not pay the engine's first-run setup. True only
+    # when that did not fully happen (Triton unreachable or a warm-up request failed).
     cold_start_expected_on_first_inference: bool = True
 
 
@@ -139,12 +146,9 @@ class TritonPromoter(TritonHttpControl):
         *,
         triton_models_dir: Path | None = None,
         triton_http_url: str | None = None,
-        # 30s was too short for a real TensorRT JIT-build on /load (the
-        # engine gets compiled synchronously on first load for a model
-        # the .onnx cache doesn't already have a plan for). 300s
-        # comfortably covers a cold build for models in this pipeline's
-        # size range; the fail-soft-on-connection-error/5xx vs
-        # hard-fail-on-4xx distinction in _trigger_load is unchanged.
+        # Loading a plan and the max-batch warm-up on a busy card take well past 30 s; the
+        # fail-soft-on-connection-error/5xx vs hard-fail-on-4xx distinction in _trigger_load
+        # is unchanged.
         http_timeout: float = 300.0,
     ) -> None:
         # Resolved from OP_TRITON_MODEL_REPO / OP_TRITON_HTTP_URL at
@@ -169,45 +173,43 @@ class TritonPromoter(TritonHttpControl):
         status: TrainJobStatus,
         triton_name: str,
         recorder: PromotionRecorder,
+        engine_builder: EngineBuilder,
         max_batch_size: int = DEFAULT_MAX_BATCH,
         input_size: int = DEFAULT_INPUT_SIZE,
         fp16: bool = True,
         overwrite: bool = False,
-        on_phase: Callable[[str], None] | None = None,
+        on_phase: Callable[[str], Awaitable[None]] | None = None,
     ) -> PromoteResult:
-        """Run the promote pipeline end-to-end.
+        """Build the engine, place it as a new version, record it, load it and warm it up.
 
-        ``on_phase`` (optional) is told ``'exporting'`` (copy + config),
-        ``'loading'`` (Triton /load), ``'building'`` (first warm-up
-        inference, where the TensorRT engine compiles) and ``'warming'``
-        (max-batch warm-up) as each begins.
+        ``on_phase`` (optional) is told ``'exporting'`` (checks of the trained ONNX),
+        ``'building'`` (the TensorRT build), ``'loading'`` (placing the version, the rows and
+        the Triton load) and ``'warming'`` (warm-up inferences) as each begins.
 
         Args:
-            status: The trained run's TrainJobStatus (read by the caller
-                from jobs.read_status). We read ``checkpoint_path`` to
-                find the ONNX file.
-            triton_name: Desired Triton model name (URL-safe;
-                lowercase + underscore preferred).
-            recorder: Stores the promotion rows once the version directory is
-                known; ``labels.txt`` is rendered from the stored labels, and
-                the rows are withdrawn if a later step fails.
-            max_batch_size: Triton dynamic-batch upper bound. Default 8.
-            input_size: Square input dim. Must match the model's export.
-            fp16: TensorRT precision mode for the JIT-compiled engine.
-            overwrite: If False (default), refuses to clobber an
-                existing model of the same name (409). If True,
-                deletes the directory first.
+            status: The trained run's TrainJobStatus; ``checkpoint_path`` locates the ONNX.
+            triton_name: Triton model name (alphanumeric with ``_`` or ``-``).
+            recorder: Stores the promotion rows once the version directory is placed;
+                ``labels.txt`` is rendered from the stored labels, and the rows are withdrawn if
+                a later step fails.
+            engine_builder: Builds the TensorRT plan (the export image's builder).
+            max_batch_size: The engine's batch profile maximum and Triton's
+                ``max_batch_size``.
+            input_size: Square input side of the engine.
+            fp16: Bake FP16 into the engine (``False`` builds FP32).
+            overwrite: Refuse (409) when the name already serves a version, unless ``True``;
+                a new version is then added beside the old one.
+            on_phase: Phase callback.
 
         Returns:
-            :class:`PromoteResult` with the on-disk paths and load
-            status.
+            :class:`PromoteResult` with the on-disk paths and load status.
         """
         if not triton_name or not triton_name.replace('_', '').replace('-', '').isalnum():
             msg = f'invalid triton_name {triton_name!r}: must be alphanumeric with optional _ or -'
             raise PromoteError(msg, status_code=400)
 
         if on_phase:
-            on_phase('exporting')
+            await on_phase('exporting')
         onnx_src = self._locate_onnx(status)
         head_problem = await asyncio.to_thread(nms_free_head_problem, onnx_src)
         if head_problem:
@@ -216,73 +218,46 @@ class TritonPromoter(TritonHttpControl):
 
         model_dir = self.triton_models_dir / triton_name
         existing_versions = self._existing_version_dirs(model_dir)
-
-        # A model repo dir can exist without any served version yet (e.g.
-        # a previous promote attempt that failed before copying weights
-        # in, or a bare config-only checkout). Only gate on there being an
-        # actual previously-promoted version — that's what `overwrite`
-        # historically protected against.
+        # Only a served version is protected by ``overwrite``: a folder with no version is the
+        # leftover of a failed promote and is replaced.
         if existing_versions and not overwrite:
             raise ModelNameConflictError(triton_name)
-        if existing_versions and overwrite:
+        if existing_versions:
             logger.warning(
                 'train_promote_overwrite',
                 triton_name=triton_name,
                 existing_versions=[str(v) for v in existing_versions],
             )
-
-        # Never rmtree an existing model dir before the new weights are
-        # safely copied in — that made every promote destructive
-        # in-place with no rollback if the copy failed partway. Triton
-        # natively supports multiple numbered version subdirectories and
-        # serves the highest by default (`config.pbtxt`'s default
-        # `version_policy: { latest: { num_versions: 1 } }`), so we always
-        # ADD a new version directory instead of clobbering. Prior
-        # versions are left on disk untouched — if the copy or config
-        # write fails, the previously-serving version is never touched
-        # and Triton keeps serving it without interruption.
+        # Triton serves the highest numbered version (the default ``version_policy``), so a
+        # re-promote adds a version and never touches the one being served.
         next_version = (max(existing_versions) + 1) if existing_versions else 1
         version_dir = model_dir / str(next_version)
-        await asyncio.to_thread(version_dir.mkdir, parents=True, exist_ok=False)
 
-        # Copy ONNX in. shutil.copy2 preserves mtime for traceability;
-        # we don't atomic-rename because a half-written file is
-        # straight-up rejected by Triton on load anyway, so observable
-        # damage is bounded. If the copy fails, roll back the *new*
-        # version dir only — pre-existing versions are never touched, so
-        # there's nothing to "restore": the model already on disk (if
-        # any) was simply never modified.
-        onnx_dst = version_dir / 'model.onnx'
-        try:
-            # Serving copy only: uint8 input, /255 inside the graph (like the built-in
-            # engines). The trainer's best.onnx next to best.pt stays standard FP32.
-            await asyncio.to_thread(add_uint8_input, onnx_src, onnx_dst)
-        except Exception:
-            logger.error(
-                'train_promote_copy_failed_rolling_back',
-                triton_name=triton_name,
-                version=str(next_version),
-                onnx_src=str(onnx_src),
+        if on_phase:
+            await on_phase('building')
+        with tempfile.TemporaryDirectory(prefix='op-promote-') as scratch:
+            built = Path(scratch) / PLAN_FILE
+            await engine_builder(
+                onnx_src, built, max_batch=max_batch_size, input_size=input_size, fp16=fp16
             )
-            await asyncio.to_thread(shutil.rmtree, version_dir, ignore_errors=True)
-            raise
+            if not await asyncio.to_thread(built.is_file):
+                raise EngineBuildError(
+                    f'job {status.job_id}: the build of {onnx_src.name} returned but left no engine'
+                )
+            if on_phase:
+                await on_phase('loading')
+            saved = await asyncio.to_thread(_read_model_level_files, model_dir)
+            await asyncio.to_thread(_place_plan, built, version_dir)
 
         # The rows come first: labels.txt and class_remap.json are rendered from what was stored,
         # so the registry, not a side file, says what the model's outputs mean (class identity is
-        # the name). A step that fails after this withdraws the rows and the new version dir.
+        # the name). Any failure from here withdraws the rows and puts the repository back.
         try:
             recorded = await recorder.record(triton_name=triton_name, triton_version=next_version)
-            # config.pbtxt and labels.txt are shared across versions (Triton's repo layout keeps
-            # them at the model-dir level), so a re-promote updates them too.
             config_path = model_dir / 'config.pbtxt'
             labels_path = model_dir / 'labels.txt'
-            cfg = Yolo26TritonConfig(
-                model_name=triton_name,
-                input_size=input_size,
-                max_batch_size=max_batch_size,
-                fp16=fp16,
-            )
-            await asyncio.to_thread(config_path.write_text, render_config(cfg), encoding='utf-8')
+            config = render_fused_config(triton_name, max_batch_size, input_size=input_size)
+            await asyncio.to_thread(config_path.write_text, config, encoding='utf-8')
             await asyncio.to_thread(
                 labels_path.write_text,
                 render_labels_file(dict(enumerate(recorded.labels))),
@@ -297,10 +272,6 @@ class TritonPromoter(TritonHttpControl):
                     json.dumps({**remap, 'version': str(next_version)}, indent=2, sort_keys=True),
                     encoding='utf-8',
                 )
-            # Trigger Triton load, then pay the first-inference engine build here rather than
-            # on the first real request.
-            if on_phase:
-                on_phase('loading')
             loaded = await self._trigger_load(triton_name)
             warmed = loaded and await self._warm_up(
                 triton_name, input_size, max_batch_size, on_phase=on_phase
@@ -312,14 +283,16 @@ class TritonPromoter(TritonHttpControl):
                 version=str(next_version),
             )
             await recorder.withdraw()
-            await asyncio.to_thread(shutil.rmtree, version_dir, ignore_errors=True)
+            await asyncio.to_thread(
+                _roll_back, model_dir, version_dir, saved, keep_folder=bool(existing_versions)
+            )
             raise
 
         logger.info(
             'train_promote_ok',
             job_id=status.job_id,
             triton_name=triton_name,
-            onnx=str(onnx_dst),
+            onnx=str(onnx_src),
             version=str(next_version),
             loaded=loaded,
         )
@@ -327,7 +300,7 @@ class TritonPromoter(TritonHttpControl):
         return PromoteResult(
             job_id=status.job_id,
             triton_name=triton_name,
-            onnx_path=str(onnx_dst),
+            onnx_path=str(onnx_src),
             config_path=str(config_path),
             labels_path=str(labels_path),
             triton_loaded=loaded,
@@ -419,6 +392,57 @@ class TritonPromoter(TritonHttpControl):
 
 
 # =============================================================================
+# Repository writes (run on a worker thread)
+# =============================================================================
+
+
+def _read_model_level_files(model_dir: Path) -> dict[str, bytes]:
+    """The model-level files as they are before a promote rewrites them."""
+    return {
+        name: (model_dir / name).read_bytes()
+        for name in MODEL_LEVEL_FILES
+        if (model_dir / name).is_file()
+    }
+
+
+def _place_plan(built: Path, version_dir: Path) -> None:
+    """Make ``version_dir/model.plan`` from the built plan; the directory appears complete.
+
+    The plan is copied under a dotted name and renamed, so Triton never sees a half-written
+    engine.
+    """
+    version_dir.mkdir(parents=True, exist_ok=False)
+    staging = version_dir / f'.{PLAN_FILE}.partial'
+    try:
+        shutil.copyfile(built, staging)
+        staging.replace(version_dir / PLAN_FILE)
+    except BaseException:
+        shutil.rmtree(version_dir, ignore_errors=True)
+        raise
+
+
+def _roll_back(
+    model_dir: Path, version_dir: Path, saved: Mapping[str, bytes], *, keep_folder: bool
+) -> None:
+    """Undo a promote that placed ``version_dir`` but did not complete.
+
+    With an earlier served version (``keep_folder``) only the new version goes and the
+    model-level files return to what they were. Without one the whole folder goes: a folder
+    holding a config and no version is a model Triton lists but cannot serve.
+    """
+    if not keep_folder:
+        shutil.rmtree(model_dir, ignore_errors=True)
+        return
+    shutil.rmtree(version_dir, ignore_errors=True)
+    for name in MODEL_LEVEL_FILES:
+        path = model_dir / name
+        if name in saved:
+            path.write_bytes(saved[name])
+        else:
+            path.unlink(missing_ok=True)
+
+
+# =============================================================================
 # Public API
 # =============================================================================
 
@@ -428,12 +452,13 @@ async def promote_yolo26_to_triton(
     status: TrainJobStatus,
     triton_name: str,
     recorder: PromotionRecorder,
+    engine_builder: EngineBuilder,
     max_batch_size: int = DEFAULT_MAX_BATCH,
     input_size: int = DEFAULT_INPUT_SIZE,
     fp16: bool = True,
     overwrite: bool = False,
     promoter: TritonPromoter | None = None,
-    on_phase: Callable[[str], None] | None = None,
+    on_phase: Callable[[str], Awaitable[None]] | None = None,
 ) -> PromoteResult:
     """Convenience wrapper. The promote job uses this; tests pass a custom promoter."""
     p = promoter or TritonPromoter()
@@ -441,6 +466,7 @@ async def promote_yolo26_to_triton(
         status=status,
         triton_name=triton_name,
         recorder=recorder,
+        engine_builder=engine_builder,
         max_batch_size=max_batch_size,
         input_size=input_size,
         fp16=fp16,

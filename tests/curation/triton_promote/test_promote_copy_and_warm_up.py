@@ -6,10 +6,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
-import onnx
 import pytest
 
-from curation.triton_promote._helpers import CLASS_MAP, FakeRecorder, _promoter
+from curation.triton_promote._helpers import (
+    CLASS_MAP,
+    PLAN_BYTES,
+    FakeEngineBuilder,
+    FakeRecorder,
+    _promoter,
+)
 from src.services.training.promote_errors import ModelNameConflictError
 from src.services.training.triton_promote import TritonPromoter
 
@@ -59,6 +64,7 @@ async def test_promote_does_not_rmtree_before_copy(
         status=fake_status,
         triton_name=triton_name,
         recorder=FakeRecorder(CLASS_MAP),
+        engine_builder=FakeEngineBuilder(),
         overwrite=True,
     )
 
@@ -67,11 +73,9 @@ async def test_promote_does_not_rmtree_before_copy(
         'the old version must survive completely untouched'
     )
     assert result.version == '2'
-    served = onnx.load(str(model_dir / '2' / 'model.onnx'))
-    assert served.graph.input[0].type.tensor_type.elem_type == onnx.TensorProto.UINT8
-    # the trainer's own best.onnx (the shared/exported copy) stays standard FP32
-    source = onnx.load(str(Path(fake_status.checkpoint_path).with_suffix('.onnx')))  # type: ignore[arg-type]
-    assert source.graph.input[0].type.tensor_type.elem_type == onnx.TensorProto.FLOAT
+    assert (model_dir / '2' / 'model.plan').read_bytes() == PLAN_BYTES
+    # the engine was built from the trainer's own best.onnx, which stays where it was
+    assert result.onnx_path == str(Path(fake_status.checkpoint_path).with_suffix('.onnx'))  # type: ignore[arg-type]
     assert 'TYPE_UINT8' in (model_dir / 'config.pbtxt').read_text()
 
 
@@ -89,9 +93,10 @@ async def test_promote_fresh_model_uses_version_1(
         status=fake_status,
         triton_name='op_smoke_v1',
         recorder=FakeRecorder(CLASS_MAP),
+        engine_builder=FakeEngineBuilder(),
     )
     assert result.version == '1'
-    assert (scratch_models_dir / 'op_smoke_v1' / '1' / 'model.onnx').is_file()
+    assert (scratch_models_dir / 'op_smoke_v1' / '1' / 'model.plan').is_file()
 
 
 @pytest.mark.asyncio
@@ -100,17 +105,14 @@ async def test_promote_result_flags_cold_start(
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PromoteResult must surface the TensorRT-accelerator cold-start
-    caveat (final E2E run 2026-09-26: first post-promote inference took
-    ~85s because the onnxruntime+TensorRT config.pbtxt JIT-builds the
-    engine on first real inference, not on /load) so a caller doesn't
-    mistake it for a hang."""
+    """Without a completed warm-up the result says the first inference may be slow."""
     monkeypatch.setattr(TritonPromoter, '_trigger_load', AsyncMock(return_value=True))
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
         triton_name='op_smoke_cold_start',
         recorder=FakeRecorder(CLASS_MAP),
+        engine_builder=FakeEngineBuilder(),
     )
     assert result.cold_start_expected_on_first_inference is True
 
@@ -149,7 +151,10 @@ async def test_promote_warm_up_runs_batch_1_and_max_batch_after_the_load_and_cle
     )
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
-        status=fake_status, triton_name='op_warm_up_ok', recorder=FakeRecorder(CLASS_MAP)
+        status=fake_status,
+        triton_name='op_warm_up_ok',
+        recorder=FakeRecorder(CLASS_MAP),
+        engine_builder=FakeEngineBuilder(),
     )
     assert calls == [
         '/v2/models/op_warm_up_ok/ready',
@@ -185,7 +190,10 @@ async def test_promote_warm_up_failure_keeps_the_cold_flag_and_does_not_fail_the
     )
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
-        status=fake_status, triton_name='op_warm_up_bad', recorder=FakeRecorder(CLASS_MAP)
+        status=fake_status,
+        triton_name='op_warm_up_bad',
+        recorder=FakeRecorder(CLASS_MAP),
+        engine_builder=FakeEngineBuilder(),
     )
     assert result.triton_loaded is True
     assert result.cold_start_expected_on_first_inference is True
@@ -208,6 +216,7 @@ async def test_promote_without_overwrite_still_conflicts(
             status=fake_status,
             triton_name='op_smoke_v1',
             recorder=FakeRecorder(CLASS_MAP),
+            engine_builder=FakeEngineBuilder(),
             overwrite=False,
         )
 
@@ -232,7 +241,10 @@ async def test_promote_refuses_a_raw_one_to_many_head(
 
     with pytest.raises(PromoteError, match=r'\[84, -1\]') as err:
         await _promoter(scratch_models_dir).promote(
-            status=fake_status, triton_name='raw_head_v1', recorder=FakeRecorder(CLASS_MAP)
+            status=fake_status,
+            triton_name='raw_head_v1',
+            recorder=FakeRecorder(CLASS_MAP),
+            engine_builder=FakeEngineBuilder(),
         )
 
     assert err.value.status_code == 422

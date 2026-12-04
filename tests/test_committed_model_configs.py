@@ -46,7 +46,7 @@ def committed(model: str) -> dict[str, Any]:
 )
 def test_the_detector_configs_match_the_exporter(model: str, max_batch: int) -> None:
     """Both head kinds are served as the same fused tensor, so one renderer writes both."""
-    from yolo_triton_config import render_fused_config
+    from src.domain.fused_detector_config import render_fused_config
 
     rendered = signature(render_fused_config(model, max_batch, 'output0', [300, 6]))
     assert committed(model) == rendered

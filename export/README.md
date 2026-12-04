@@ -8,7 +8,7 @@ The export process transforms PyTorch models into optimized TensorRT engines for
 
 ## Where these scripts run
 
-In the `model-export` image (the `export` target of the root `Dockerfile`), never in the API image: it carries TensorRT and ModelOpt. `./openprocessor models install|repair` and `export`, and the `make` export targets, start it as a one-shot container (`docker compose run --rm model-export ...`; profile `setup`). The API's own upload and export routes are served by the long-running `model-export-worker` service of the same image (profile `export`: `docker compose --profile export up -d model-export-worker`); they answer 503 naming it while it is down.
+In the `model-export` image (the `export` target of the root `Dockerfile`), never in the API image: it carries TensorRT and ModelOpt. `./openprocessor models install|repair` and `export`, and the `make` export targets, start it as a one-shot container (`docker compose run --rm model-export ...`; profile `setup`). The API's own upload and export routes, and the promote of a trained run (`export/promote_tasks.py`: the run's ONNX through `yolo_trt_build.py`), are served by the long-running `model-export-worker` service of the same image (profile `export`, or `training` with the trainer: `docker compose --profile export up -d model-export-worker`); they answer 503 naming it while it is down.
 
 ## Export Scripts
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import onnx
 
-from src.services.training.yolo_triton_config import YOLO26_DET_DIMS, YOLO26_TOPK
+from src.domain.fused_detector_config import FUSED_OUTPUT_DIMS
 
 
 if TYPE_CHECKING:
@@ -29,9 +29,9 @@ def nms_free_head_problem(onnx_path: Path) -> str | None:
         return f'expected one output, found {[o.name for o in outputs]}'
     out = outputs[0]
     dims = [d.dim_value if d.dim_value > 0 else -1 for d in out.type.tensor_type.shape.dim[1:]]
-    if dims != [YOLO26_TOPK, YOLO26_DET_DIMS]:
+    if dims != list(FUSED_OUTPUT_DIMS):
         return (
             f'output {out.name!r} has per-item dims {dims}, expected '
-            f'[{YOLO26_TOPK}, {YOLO26_DET_DIMS}] (a raw one-to-many head: export with nms=False)'
+            f'{list(FUSED_OUTPUT_DIMS)} (a raw one-to-many head: export with nms=False)'
         )
     return None

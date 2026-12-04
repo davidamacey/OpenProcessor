@@ -1,9 +1,11 @@
 """Live: a finished training run is promoted and the promoted model is served.
 
 The fake trainer (``docker/test/fake_trainer.py``) writes a real tiny detector ONNX
-(``docker/test/fake_onnx.py``: the NMS-free ``[N, 300, 6]`` head). The promote then runs for real in
-the API: head check, uint8 serving copy, ``config.pbtxt`` and ``labels.txt``, Triton load and
-warm-up inference. Triton is ``fake_triton.py``, which lists a promoted model once loaded.
+(``docker/test/fake_onnx.py``: the NMS-free ``[N, 300, 6]`` head). The promote then runs its real
+handler on the ``gpu_export`` consumer (``fake_consumers.py``): head check, engine build (the one
+faked step: TensorRT is not in the harness), plan placement, ``config.pbtxt`` and ``labels.txt``,
+Triton load and warm-up inference. Triton is ``fake_triton.py``, which loads only a
+``tensorrt_plan`` model with a ``model.plan``, as the shipped TensorRT-only image does.
 """
 
 from __future__ import annotations

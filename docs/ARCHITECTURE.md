@@ -703,7 +703,9 @@ overwrite it. A cluster a person named or anchored keeps its members in a re-run
   The trainer writes checkpoints and a manifest with lineage (dataset hash, code
   versions, evaluation).
 - **Promotion.** `POST /curation/projects/{project}/train/promote/{job_id}`
-  installs the run into Triton under `<slug>__<name>`, with a `labels.txt` and,
+  builds the run's TensorRT engine on the model-export worker (the Triton image
+  serves TensorRT plans only) and installs it into Triton under `<slug>__<name>`,
+  with a `labels.txt` and,
   for a class-subset run, the class remap. A subset run with no resolvable
   remap is refused. Another project can use the model through
   `PUT /curation/projects/{project}/models/{model_name}/sharing`; classes map

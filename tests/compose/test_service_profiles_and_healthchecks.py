@@ -301,11 +301,12 @@ def test_evaluator_is_on_demand_not_in_the_curation_profile() -> None:
 def test_model_export_services_are_opt_in() -> None:
     """The export image (~15 GB) never starts on a bare `up`: model-export is the one-shot
     toolchain container (`run --rm`, profile setup); model-export-worker is the
-    `gpu_export` queue consumer behind /models/upload and /models/{name}/export."""
+    `gpu_export` queue consumer behind /models/upload, /models/{name}/export and the promote of
+    a trained run, so it also comes up with the trainer's `training` profile."""
     services = _services()
     one_shot, worker = services['model-export'], services['model-export-worker']
     assert one_shot['profiles'] == ['setup']
-    assert worker['profiles'] == ['export']
+    assert worker['profiles'] == ['export', 'training']
     assert one_shot['restart'] == 'no'
     assert not one_shot.get('ports')
     assert not worker.get('ports')

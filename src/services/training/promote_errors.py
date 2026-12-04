@@ -51,6 +51,10 @@ class TritonLoadError(PromoteError):
     """Triton's load endpoint returned an error."""
 
 
+class EngineBuildError(PromoteError):
+    """The TensorRT engine of the trained ONNX could not be built; nothing was placed."""
+
+
 class ModelNotPromotedError(PromoteError):
     """No on-disk model repo directory exists for this name.
 

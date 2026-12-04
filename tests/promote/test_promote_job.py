@@ -2,12 +2,14 @@
 
 The Triton handoff itself is faked (``execute_promote``); what runs for real is the repository
 (rows, the partial unique index, the advisory lock), ``start_job`` (exclusivity, one message) and
-the registered task through the job wrapper.
+the task the export image registers (``export/promote_tasks.py``) through the job wrapper. The
+export-worker check of the route is a broker call, answered here as "a worker listens".
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib
 import uuid
 from types import SimpleNamespace
 
@@ -25,6 +27,14 @@ from src.services.training import promote_job
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
 
+@pytest.fixture(autouse=True)
+def _an_export_worker_listens(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def listens() -> None:
+        return None
+
+    monkeypatch.setattr('src.services.training.promote_job.require_export_consumer', listens)
+
+
 def new_model(project, name: str, labels=('car', 'truck')) -> repo.NewModel:
     return repo.NewModel(
         project_id=project,
@@ -33,7 +43,7 @@ def new_model(project, name: str, labels=('car', 'truck')) -> repo.NewModel:
         family='yolo26',
         task='detect',
         labels=labels,
-        artifact_storage_key=f'models/{name}/1/model.onnx',
+        artifact_storage_key=f'models/{name}/1/model.plan',
         created_by='test',
     )
 
@@ -129,6 +139,10 @@ async def test_start_queues_one_job_and_a_second_start_of_the_name_is_busy(
 def worker_app(queue_env):
     from src.tasks.app import app
 
+    # Registers op.promote.run on every app; importlib, because export/ is on mypy_path under its
+    # bare module names and a static import would be a second name for the same file.
+    importlib.import_module('export.promote_tasks')
+
     app.loader.import_default_modules()
     return app
 
@@ -150,10 +164,10 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
         started = await promote_job.start_promote(session, project, plan, payload, requested_by='t')
     job_id = started.job.id
 
-    async def fake_execute(the_plan, the_payload, recorder, on_phase=None):
-        on_phase('exporting')
+    async def fake_execute(the_plan, the_payload, recorder, engine_builder, on_phase=None):
+        await on_phase('exporting')
         recorded = await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
-        on_phase('loading')
+        await on_phase('loading')
         assert list(recorded.labels) == ['car', 'truck']
         return PromoteResponse(
             job_id=the_plan.job_id,
@@ -204,7 +218,7 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
         started = await promote_job.start_promote(session, project, plan, payload, requested_by='t')
     job_id = started.job.id
 
-    async def failing(the_plan, the_payload, recorder, on_phase=None):
+    async def failing(the_plan, the_payload, recorder, engine_builder, on_phase=None):
         await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
         await recorder.withdraw()
         raise RequestRejectedError(502, 'triton refused the load')

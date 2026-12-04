@@ -1022,7 +1022,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
-      # The promote job writes the served model under the Triton repository.
+      # A project delete (a job) unloads its promoted models and removes their folders.
       - ./models:/app/models
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
     healthcheck:
@@ -1934,8 +1934,10 @@ services:
 
   # ===================================================================
   # model-export-worker: the consumer of queue `gpu_export`: runs the engine builds the API
-  # queues for POST /models/upload and POST /models/{model_name}/export. Opt in with
-  # `--profile export`; the routes answer 503 naming this service while it is down.
+  # queues for POST /models/upload and POST /models/{model_name}/export, and the promote of a
+  # trained run (its TensorRT engine; the Triton image serves plans only). Opt in with
+  # `--profile export`, or `--profile training` with the trainer; the routes answer 503 naming
+  # this service while it is down.
   # ===================================================================
   model-export-worker:
     init: true
@@ -1945,6 +1947,7 @@ services:
       - no-new-privileges:true
     profiles:
       - export
+      - training
     restart: unless-stopped
     command: celery -A export.export_tasks worker -Q gpu_export -c 1 --max-tasks-per-child=1 --hostname gpu_export@%h -E
     # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft shutdown (30 s).
@@ -1969,6 +1972,9 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
+      # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
+      - openprocessor-state:/var/lib/openprocessor:ro
     shm_size: 8g
     ulimits:
       memlock: -1

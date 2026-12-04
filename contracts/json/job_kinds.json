@@ -1934,7 +1934,7 @@
       "name": "promote",
       "pausable": false,
       "project_scope": "project",
-      "queue": "jobs",
+      "queue": "gpu_export",
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
