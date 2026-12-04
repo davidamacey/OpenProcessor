@@ -559,7 +559,11 @@ def request_pause(session: Session, job_id: uuid.UUID, token: int, reason: str) 
 
 
 def _json(value: Mapping[str, Any]) -> str:
-    return json.dumps(value, default=str)
+    """Strict JSON: jsonb refuses NaN and Infinity, so they fail here, naming the cause, not in the database."""
+    try:
+        return json.dumps(value, default=str, allow_nan=False)
+    except ValueError as exc:
+        raise ValueError(f'a job value is not valid JSON: {exc}') from exc
 
 
 def _end_attempt(
