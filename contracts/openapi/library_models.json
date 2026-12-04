@@ -13845,6 +13845,176 @@
         "title": "GoogleStartRequest",
         "type": "object"
       },
+      "GpxFileResult": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "accepted": true,
+            "code": null,
+            "file_name": "lisbon.gpx",
+            "sentence": null,
+            "track_ids": [
+              "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+            ]
+          }
+        ],
+        "properties": {
+          "accepted": {
+            "description": "The file was read and its segments stored as tracks.",
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "too_large",
+                  "not_gpx",
+                  "dtd_forbidden",
+                  "too_many_segments"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the file was refused; null when accepted.",
+            "title": "Code"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served words for the refusal; null when accepted.",
+            "title": "Sentence"
+          },
+          "track_ids": {
+            "description": "The tracks the file made; empty when refused, or when no segment had a usable fix.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file_name",
+          "accepted",
+          "track_ids",
+          "code",
+          "sentence"
+        ],
+        "title": "GpxFileResult",
+        "type": "object"
+      },
+      "GpxUpload": {
+        "additionalProperties": false,
+        "description": "``POST {L}/library/tracks/gpx``: one answer per file, in the order sent. A refused file does not stop\nthe others; `tracks` holds the cards of every track the accepted files made.",
+        "examples": [
+          {
+            "files": [
+              {
+                "accepted": true,
+                "code": null,
+                "file_name": "lisbon.gpx",
+                "sentence": null,
+                "track_ids": [
+                  "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+                ]
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "tracks": [
+              {
+                "bbox": [
+                  -9.2,
+                  38.7,
+                  -9.1,
+                  38.8
+                ],
+                "device": "Garmin",
+                "end_utc": "2019-06-14T17:30:00Z",
+                "file_name": "lisbon.gpx",
+                "image_id": null,
+                "n_points": 2400,
+                "source_kind": "gpx",
+                "source_label": "GPX file",
+                "start_utc": "2019-06-14T08:00:00Z",
+                "title": "GPS track of June 14, 2019",
+                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GpxFileResult"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackCard"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "tracks",
+          "files"
+        ],
+        "title": "GpxUpload",
+        "type": "object"
+      },
       "Grant": {
         "additionalProperties": false,
         "description": "One person or one group an album is shared with.",

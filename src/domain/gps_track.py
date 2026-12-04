@@ -7,8 +7,10 @@ Pure: no database, no clock, no network.
 from __future__ import annotations
 
 import math
+import xml.etree.ElementTree as ET  # nosec B405  parsed only by _gpx_text, which refuses any DOCTYPE
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.domain.capture_metadata import CaptureMetadata, _gps_offset
@@ -136,8 +138,16 @@ COARSE_SPACING_S: Final = 30
 SIMPLIFIED_MAX_POSITIONS: Final = 500
 
 
+GpxRefusal = Literal['too_large', 'not_gpx', 'dtd_forbidden', 'too_many_segments']
+
+
 class GpxRefusedError(ValueError):
-    """A GPX file this code will not parse, with the reason in the message."""
+    """A GPX file this code will not parse: the message is the sentence served for it, ``code`` the
+    reason a client can act on."""
+
+    def __init__(self, message: str, code: GpxRefusal = 'not_gpx') -> None:
+        super().__init__(message)
+        self.code: GpxRefusal = code
 
 
 def _every_bucket(fixes: Sequence[TrackFix], seconds: int) -> list[TrackFix]:
@@ -190,7 +200,7 @@ def cut_segments(fixes: Sequence[TrackFix]) -> list[tuple[TrackFix, ...]]:
     ]
     if len(segments) > MAX_SEGMENTS:
         msg = f'{len(segments)} segments of at most {SEGMENT_MAX_POINTS} points; at most {MAX_SEGMENTS}'
-        raise GpxRefusedError(msg)
+        raise GpxRefusedError(msg, 'too_many_segments')
     return segments
 
 
@@ -228,21 +238,45 @@ def summarise(segment: Sequence[TrackFix]) -> SegmentSummary:
 # --- GPX ------------------------------------------------------------------------------------------
 
 
-def _check_gpx_bytes(data: bytes, max_bytes: int) -> str:
+def _refuse_doctype(_name: str, _pubid: str, _system: str) -> None:
+    msg = 'a GPX file has no DTD or entity declaration'
+    raise GpxRefusedError(msg, 'dtd_forbidden')
+
+
+def _no_doctype_target() -> SimpleNamespace:
+    """The parser target of a tree builder that refuses any DOCTYPE, the way ``defusedxml`` forbids a DTD:
+    an entity can only be declared inside one, so none can be declared or expanded."""
+    tree = ET.TreeBuilder()
+    return SimpleNamespace(
+        start=tree.start, end=tree.end, data=tree.data, close=tree.close, doctype=_refuse_doctype
+    )
+
+
+_GPX_NAMESPACE: Final = '{http://www.topografix.com/GPX/1/'
+
+
+def _gpx_text(data: bytes, max_bytes: int) -> str:
+    """The file as namespace-free XML text for ``gpxpy``. The XML parser reads the bytes, so a BOM and
+    the ``encoding`` declaration (UTF-16, ISO-8859-1, windows-1252 from older exporters) decide the
+    encoding as the XML specification says (https://www.w3.org/TR/xml/#sec-guessing); the GPX 1.0 and 1.1
+    namespaces (https://www.topografix.com/gpx.asp) are dropped, so a file with either or none reads
+    the same."""
     if len(data) > max_bytes:
         msg = f'a GPX file is at most {max_bytes} bytes, this one has {len(data)}'
-        raise GpxRefusedError(msg)
-    if b'\x00' in data:
-        msg = 'a GPX file is UTF-8 text'
-        raise GpxRefusedError(msg)
-    if b'<!DOCTYPE' in data or b'<!ENTITY' in data:
-        msg = 'a GPX file has no DTD or entity declaration'
-        raise GpxRefusedError(msg)
+        raise GpxRefusedError(msg, 'too_large')
+    parser = ET.XMLParser(target=_no_doctype_target())  # nosec B314  _no_doctype_target refuses every DOCTYPE, so no entity exists
     try:
-        return data.decode('utf-8-sig')
-    except UnicodeDecodeError as exc:
-        msg = 'a GPX file is UTF-8 text'
+        parser.feed(data)
+        root = parser.close()
+    except GpxRefusedError:
+        raise
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        msg = f'not a GPX file: {exc}'
         raise GpxRefusedError(msg) from exc
+    for element in root.iter():
+        if isinstance(element.tag, str) and element.tag.startswith(_GPX_NAMESPACE):
+            element.tag = element.tag.split('}', 1)[1]
+    return ET.tostring(root, encoding='unicode')
 
 
 def as_utc(moment: datetime) -> datetime:
@@ -252,12 +286,11 @@ def as_utc(moment: datetime) -> datetime:
 def parse_gpx(data: bytes, *, max_bytes: int) -> tuple[str | None, list[tuple[TrackFix, ...]]]:
     """The creator and the segments of a GPX 1.0 or 1.1 file, parsed by ``gpxpy``.
 
-    A file over ``max_bytes`` (``GPX_MAX_BYTES`` of ``src/core/upload_limits.py``), or with a ``<!DOCTYPE`` or ``<!ENTITY``, is refused before
-    ``gpxpy`` sees it (GPX never needs one, which closes entity expansion whatever XML parser gpxpy
-    uses). A point with no time, or at (0, 0), is dropped; each ``trkseg`` becomes at least one
+    A file over ``max_bytes`` (``GPX_MAX_BYTES`` of ``src/core/upload_limits.py``), or with a DOCTYPE
+    (so any entity), is refused before ``gpxpy`` sees it (GPX never needs one). A point with no time, or at (0, 0), is dropped; each ``trkseg`` becomes at least one
     segment of at most :data:`SEGMENT_MAX_POINTS` points, and more than :data:`MAX_SEGMENTS` is refused.
     """
-    text = _check_gpx_bytes(data, max_bytes)
+    text = _gpx_text(data, max_bytes)
     import gpxpy
     from gpxpy.gpx import GPXException
 
@@ -289,5 +322,5 @@ def parse_gpx(data: bytes, *, max_bytes: int) -> tuple[str | None, list[tuple[Tr
             segments.extend(cut_segments(thin_per_second(fixes)))
     if len(segments) > MAX_SEGMENTS:
         msg = f'{len(segments)} segments; at most {MAX_SEGMENTS}'
-        raise GpxRefusedError(msg)
+        raise GpxRefusedError(msg, 'too_many_segments')
     return gpx.creator or None, segments

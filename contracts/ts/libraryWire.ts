@@ -1519,6 +1519,23 @@ export interface GoogleStartRequest {
   account_id: string | null;
 }
 
+export interface GpxFileResult {
+  file_name: string;
+  accepted: boolean;
+  track_ids: string[];
+  code: string | null;
+  sentence: string | null;
+}
+
+export interface GpxUpload {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  tracks: TrackCard[];
+  files: GpxFileResult[];
+}
+
 export interface Grant {
   grant_id: string;
   user_id: string | null;
