@@ -225,6 +225,11 @@ def apply_grants(conn: Connection, settings: DatabaseSettings) -> None:
         'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {}',
         # The schema check reads the revision; only a migration may change it.
         'REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM {}',
+        # The audit log is append only for the application role: a table privilege is checked before row
+        # security, so UPDATE, DELETE and TRUNCATE are refused outright instead of matching no row
+        # (https://www.postgresql.org/docs/18/sql-revoke.html, https://www.postgresql.org/docs/18/ddl-priv.html).
+        # The retention prune is the SECURITY DEFINER ``op_audit_prune``, which runs as the owner.
+        'REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM {}',
     ):
         conn.execute(sql.SQL(statement).format(app))
     # The vector role makes tables in ``vec`` and references ``projects``; the owner owns both.
