@@ -36,6 +36,7 @@ from src.domain.outbound import (
 from src.schemas.curation.library_running import Outbound, OutboundEntry
 from src.services.labeling import vlm_endpoints
 from src.services.labeling.vlm_url_policy import (
+    STACK_VLM_SERVICE,
     acompute_locality,
     parse_endpoint_url,
     sends_images_externally,
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 
 STORAGE_ENDPOINT_VAR = 'OP_STORAGE_S3_ENDPOINT'
 HF_HOST = 'huggingface.co'
+THIS_SERVER_MODEL = 'the labelling model on this server'
 POINTS_HOST = "github.com (the project's releases)"
 GOOGLE_HOST = 'Google (accounts.google.com, www.googleapis.com)'
 _TRUE = frozenset({'1', 'true', 'yes', 'on'})
@@ -183,6 +185,8 @@ async def _place(url: str) -> Place:
         host = parse_endpoint_url(url).host
     except ValueError:
         return Place(urlsplit(url).hostname or ELSEWHERE, True)
+    if host == STACK_VLM_SERVICE:
+        return Place(THIS_SERVER_MODEL, sends_images_externally(locality))
     return Place(host, sends_images_externally(locality))
 
 

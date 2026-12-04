@@ -35,7 +35,7 @@ WITHOUT_COLOURS_CAP = 100_000
 def without_colours_sentence(n: int, *, capped: bool) -> str:
     """What to tell the person about the ``n`` photos with no colours (``capped``: at least ``n``)."""
     if n == 0:
-        return 'Every photo has its colours.'
+        return 'Every photo has its colours. Pick a colour to find photos where it stands out.'
     if n == 1:
         return '1 photo has no colours yet; ingest it again to give it some.'
     lead = 'At least ' if capped else ''

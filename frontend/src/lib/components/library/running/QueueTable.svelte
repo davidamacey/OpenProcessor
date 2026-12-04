@@ -203,6 +203,7 @@
                     size="sm"
                     icon="play"
                     loading={busyQueue === q.queue}
+                    aria-label="Resume {q.label}"
                     data-testid="queue-resume-{q.queue}"
                     onclick={() => void setPaused(q, false)}
                   >
@@ -213,6 +214,7 @@
                     size="sm"
                     icon="pause"
                     loading={busyQueue === q.queue}
+                    aria-label="Pause {q.label}"
                     data-testid="queue-pause-{q.queue}"
                     onclick={() => void setPaused(q, true)}
                   >
@@ -248,6 +250,10 @@
                 <p class="text-body text-fg-1">{s.label}</p>
                 <p class="text-meta text-fg-3 tabular-nums">
                   {plural(s.n_missing, 'photo')} miss it
+                </p>
+                <p class="text-meta text-fg-3">
+                  Run again redoes this work for the photos that miss it, or for every
+                  photo.
                 </p>
               </div>
               <Button

@@ -23,7 +23,7 @@
       description="Select photos in Photos and choose Hide to keep them out of sight. They wait here."
     >
       {#snippet action()}
-        <LibraryHomeLink />
+        <LibraryHomeLink label="Open Photos" />
       {/snippet}
     </EmptyState>
   {/snippet}

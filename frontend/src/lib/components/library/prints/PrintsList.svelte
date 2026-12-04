@@ -34,15 +34,17 @@
     description="Photo books, printed calendars, prints, collages and contact sheets made from your photos."
   >
     {#snippet actions()}
-      <Button
-        variant="primary"
-        icon="plus"
-        class="touch:min-h-11"
-        onclick={() => (creating = true)}
-        data-testid="print-new"
-      >
-        Make a book or calendar
-      </Button>
+      {#if list.cards.length > 0}
+        <Button
+          variant="primary"
+          icon="plus"
+          class="touch:min-h-11"
+          onclick={() => (creating = true)}
+          data-testid="print-new"
+        >
+          Make a book or calendar
+        </Button>
+      {/if}
     {/snippet}
   </PageHeader>
 
@@ -73,6 +75,7 @@
           {/each}
         </ul>
         <Button
+          variant="primary"
           class="touch:min-h-11"
           icon="plus"
           onclick={() => (creating = true)}

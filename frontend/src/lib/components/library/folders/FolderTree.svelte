@@ -51,14 +51,25 @@
       <span class="text-meta text-fg-2 tabular-nums" data-testid="folder-count">
         {folderCountText(node)}
       </span>
-      <a
-        class="btn-sm btn-ghost touch:min-h-11"
-        href={resolve(folderPhotosHref(node.path) as '/')}
-        aria-label="Show photos in {node.name}"
-        data-testid="folder-photos"
-      >
-        Show photos
-      </a>
+      {#if node.count === 0 && !node.count_unknown}
+        <span
+          class="btn-sm btn-ghost touch:min-h-11 pointer-events-none opacity-50"
+          aria-disabled="true"
+          title="This folder holds no photos"
+          data-testid="folder-photos"
+        >
+          Show photos
+        </span>
+      {:else}
+        <a
+          class="btn-sm btn-ghost touch:min-h-11"
+          href={resolve(folderPhotosHref(node.path) as '/')}
+          aria-label="Show photos in {node.name}"
+          data-testid="folder-photos"
+        >
+          Show photos
+        </a>
+      {/if}
     </li>
   {/each}
 </ul>

@@ -22,3 +22,18 @@ export const ACCEPT_OPTIONS = [
   { value: 'pick', label: 'Picks only' },
   { value: 'reject', label: 'Rejects only' },
 ] as const;
+
+/** The suggestions a mark covers for the chosen kind, with whether the served count is only the
+ *  least there are (`CullingCounts` carries the cap per kind). */
+export function markCount(
+  counts: { pick: number; reject: number; pick_capped: boolean; reject_capped: boolean },
+  accept: string,
+): { n: number; capped: boolean } {
+  const pick = accept === 'reject' ? null : counts.pick;
+  const reject = accept === 'pick' ? null : counts.reject;
+  return {
+    n: (pick ?? 0) + (reject ?? 0),
+    capped:
+      (pick !== null && counts.pick_capped) || (reject !== null && counts.reject_capped),
+  };
+}

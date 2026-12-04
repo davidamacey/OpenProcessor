@@ -22,13 +22,10 @@ SUBJECT_LABELS: Final[Mapping[str, str]] = {
 }
 
 LIST_SENTENCE = (
-    'Imports run from the import scripts, outside this page. Run a script again to bring in changes: '
+    'Imports run from the command line, outside this page. Run an import again to bring in changes: '
     'what is already in stays as it is, and what you changed here is kept.'
 )
-EMPTY_SENTENCE = (
-    'Nothing has been imported yet. The import scripts bring in a Google Takeout or an Immich library; '
-    'the guide shows the steps.'
-)
+EMPTY_SENTENCE = 'Bring in a Google Takeout or an Immich library from the command line; the guide shows the steps.'
 PERSON_REFUSED = 'People are not imported by name: a named person comes in through face regions.'
 NOT_IN_LIBRARY = 'This photo is not in the library: bring the file in first, then send its details.'
 REF_REUSED = (

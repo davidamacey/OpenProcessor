@@ -59,7 +59,7 @@
       {#snippet action()}
         <!-- eslint-disable svelte/no-navigation-without-resolve -- the guide is the docs site, proxied same-origin, not a SvelteKit route -->
         <a
-          class="btn touch:min-h-11"
+          class="btn btn-primary touch:min-h-11"
           href={IMPORT_GUIDE_HREF}
           data-testid="imports-guide"
         >

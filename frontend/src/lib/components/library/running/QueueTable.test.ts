@@ -77,6 +77,15 @@ beforeEach(() => {
 });
 
 describe('QueueTable', () => {
+  it('names the queue in the accessible name of its pause button', async () => {
+    const el = mountUi(QueueTable);
+    await settle();
+    const label = el
+      .querySelector('[data-testid="queue-pause-library"]')!
+      .getAttribute('aria-label');
+    expect(label).toBe('Pause Library work');
+  });
+
   it('shows one row per served queue with the served sentence', async () => {
     const el = mountUi(QueueTable);
     await settle();

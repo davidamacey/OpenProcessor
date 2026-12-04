@@ -152,3 +152,16 @@ def test_email_notifications_are_on_only_while_a_mail_account_is_set_and_name_it
     assert 'mail.example.test' in entry.sends
     assert entry.setting == 'OP_SMTP_HOST'
     assert entry.scope == 'deployment'
+
+
+@pytest.mark.asyncio
+async def test_the_models_own_container_is_named_in_words_not_by_its_service_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def locality(_url: str, **_kw: object) -> str:
+        return 'loopback'
+
+    monkeypatch.setattr(outbound, 'acompute_locality', locality)
+    place = await outbound._place('http://vlm:8000/v1')
+    assert place.where == outbound.THIS_SERVER_MODEL
+    assert 'vlm' not in place.where.split()

@@ -77,8 +77,16 @@ async def test_a_snapshot_is_served_with_its_time_and_its_figures(
     async def read(*_: Any) -> repo.Snapshot:
         return repo.Snapshot(at, body)
 
+    async def months(*_: Any) -> list[tuple[dt.date, int]]:
+        return [(dt.date(2020, 3, 1), 7)]
+
+    async def no_videos(*_: Any) -> int:
+        return 0
+
     monkeypatch.setattr(statistics, 'project_tx', _Tx)
     monkeypatch.setattr(repo, 'read_snapshot', read)
+    monkeypatch.setattr(repo, 'shown_photos_per_month', months)
+    monkeypatch.setattr(repo, 'shown_video_count', no_videos)
     served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
     assert served.computed_at == '2026-11-28T04:15:00Z'
     assert served.model_dump(exclude={'computed_at', 'sentence'}) == {
@@ -278,3 +286,45 @@ def test_a_photo_added_late_in_the_evening_counts_on_the_librarys_own_day(w: Peo
             )
         )
     ] == [dt.date(2026, 11, 19)]
+
+
+@pytest.mark.asyncio
+async def test_the_photo_count_and_the_years_are_read_live_from_the_sidebars_tallies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale nightly snapshot (3,608 photos, two years) must not show beside a sidebar that says 5,288:
+    the count and the year chart come from the timeline tallies at each request."""
+    body = {
+        'n_photos': 3608, 'n_videos': 0, 'n_live_photos': 0, 'n_raw_pairs': 0,
+        'bytes_uploaded': 0, 'bytes_on_folders': 0, 'bytes_videos': 0,
+        'photos_by_year': {'2019': 1803, '2020': 1805}, 'days': [],
+    }  # fmt: skip
+
+    async def read(*_: Any) -> repo.Snapshot:
+        return repo.Snapshot(dt.datetime(2026, 12, 4, 11, 15, tzinfo=dt.UTC), body)
+
+    async def months(*_: Any) -> list[tuple[dt.date, int]]:
+        return [
+            (dt.date(2019, 5, 1), 1803),
+            (dt.date(2020, 5, 1), 1805),
+            (dt.date(2023, 1, 1), 1680),
+        ]
+
+    async def no_videos(*_: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(statistics, 'project_tx', _Tx)
+    monkeypatch.setattr(repo, 'read_snapshot', read)
+    monkeypatch.setattr(repo, 'shown_photos_per_month', months)
+    monkeypatch.setattr(repo, 'shown_video_count', no_videos)
+    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    assert served.n_photos == 5288
+    assert served.photos_by_year == {'2019': 1803, '2020': 1805, '2023': 1680}
+
+
+def test_the_statistics_and_the_sidebar_read_the_same_tally_and_visibility() -> None:
+    from src.db.repos import library_photo_reads as reads
+
+    assert 'sum_timeline_now' in str(reads.SHOWN_SQL)
+    assert 'sum_timeline_now' in repo.summary_buckets_sql('vis')
+    assert repo.SHOWN == reads.SHOWN
