@@ -425,3 +425,23 @@ LINK_ZIP_STATES: Final[dict[str, str]] = {
     'cancelled': 'Stopped',
     'expired': 'No longer available',
 }
+
+# --- uploads into a shared album (lane L-GU) ---------------------------------------------------------------------
+SHARE_UPLOAD_LIMIT_WORDS: Final = (
+    'This link has reached its limit for photos or size. Nothing was added.'
+)
+SHARE_UPLOAD_REFUSED_WORDS: Final = 'This photo was not added.'
+LINK_UPLOADS_NONE_WORDS: Final = 'No photos were added through this link.'
+LINK_UPLOADS_WORDS: Final = '{n} photos were added through this link.'
+LINK_UPLOADS_ONE_WORDS: Final = '1 photo was added through this link.'
+LINK_UPLOADS_GUESTS_MAX: Final = 100
+"""The most guest names one answer lists."""
+LINK_UPLOADS_REMOVE_MAX: Final = 2000
+"""The most photos one link can hold (its upload limit), so one remove act names them all."""
+
+
+def link_uploads_sentence(n: int) -> str:
+    """The owner's one line about what guests added through a link."""
+    if n == 0:
+        return LINK_UPLOADS_NONE_WORDS
+    return LINK_UPLOADS_ONE_WORDS if n == 1 else LINK_UPLOADS_WORDS.format(n=n)

@@ -54,6 +54,7 @@ from src.db.repos import (
     share_forget,
     share_links,
     share_reads,
+    share_uploads,
     user_groups,
 )
 from src.domain.library_filter import LibraryFilterSpec
@@ -1251,3 +1252,62 @@ def test_s4_the_photos_a_person_may_take_out_of_an_album_read_primary_keys_and_t
         found = _scoped_plan(read_world, statement, owner.project)
         assert 'uq_photos_image_id' in found, (only_mine, found)
         _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_contributions')
+
+
+GUEST_PHOTOS = 20_000
+
+
+@pytest.fixture(scope='module')
+def upload_world(world):
+    """A link whose guests added 20,000 photos, among the contributions of a household's other albums."""
+    conn, lib = world['conn'], world['lib']
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id, link_key, guest_name) '
+        "SELECT %s, 900000000 + n, %s, %s, 'guest' || mod(n, 5) FROM generate_series(1, %s) n",
+        (lib.share, lib.project, world['link'], GUEST_PHOTOS),
+    )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'share_contributions')
+    return world
+
+
+def test_s16_the_guests_of_a_link_and_its_photos_read_the_link_index(upload_world) -> None:
+    lib: Library = upload_world['lib']
+    key = upload_world['link']
+    guests = _scoped_plan(
+        upload_world, share_uploads.guests_of_link_stmt(lib.project, key, 100), lib.project
+    )
+    assert 'ix_share_contributions_link' in guests, guests
+    _no_scan(guests, 'share_contributions')
+    page = _scoped_plan(
+        upload_world, share_uploads.photo_keys_of_link_stmt(lib.project, key, 0, 2000), lib.project
+    )
+    assert 'ix_share_contributions_link' in page, page
+    _no_scan(page, 'share_contributions')
+
+
+def test_the_counted_update_of_a_links_uploads_and_its_reads_use_the_primary_key(
+    upload_world,
+) -> None:
+    lib: Library = upload_world['lib']
+    key = upload_world['link']
+    for statement in (
+        share_uploads.reserve_stmt(lib.project, key, 3, 300),
+        share_uploads.refund_stmt(lib.project, key, 3, 300),
+        share_uploads.counters_stmt(lib.project, key),
+        share_uploads.album_of_link_stmt(lib.project, key),
+    ):
+        found = _scoped_plan(upload_world, statement, lib.project)
+        assert 'share_links_pkey' in found or 'pk_share_links' in found, found
+        _no_scan(found, 'share_links', 'album_shares')
+
+
+def test_the_photos_that_pass_the_share_rule_are_read_by_the_primary_key_of_photo_state(
+    upload_world,
+) -> None:
+    lib: Library = upload_world['lib']
+    statement = share_uploads.passing_stmt(SHARE_RULE).bindparams(p=lib.project, keys=[1, 2, 3])
+    found = _scoped_plan(upload_world, statement, lib.project)
+    assert 'photo_state_pkey' in found or 'pk_photo_state' in found, found
+    _no_scan(found, 'photo_state')

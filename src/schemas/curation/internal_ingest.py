@@ -25,6 +25,23 @@ class ProjectKeyAnswer(BaseModel):
     bytes_left: int | None = None
 
 
+class ShareTargetRequest(BaseModel):
+    """The body of the two ``.../share_target`` calls: how many bytes the front saw declared for the body
+    (its ``Content-Length``), ``None`` when none was declared."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    declared_bytes: int | None = Field(default=None, ge=0)
+
+
+class ShareTargetAnswer(ProjectKeyAnswer):
+    """What the front needs to read a share upload: the library's key and what may still be taken. ``bytes_left``
+    is the smaller of the link's remaining bytes and the library owner's quota left; ``files_left`` is the
+    link's remaining files. ``None`` is no limit."""
+
+    files_left: int | None = None
+
+
 class UploadedPhoto(BaseModel):
     """One photo the front landed: its landing key and what the front measured of it."""
 
