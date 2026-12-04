@@ -19,7 +19,7 @@ from scripts.bench._phone_store import ALBUM, KINDS, MEMBER, PHOTO, parse_ack
 
 
 LIB = '/curation/projects/p/library'
-DELETE_OF = {PHOTO: 'photo.delete.v1', ALBUM: 'album.delete.v1', MEMBER: 'album_member.delete.v1'}
+DELETE_OF = {PHOTO: 'photo.delete.v2', ALBUM: 'album.delete.v1', MEMBER: 'album_member.delete.v1'}
 
 
 def photo_row(image_id: str, **over: Any) -> dict[str, Any]:
@@ -46,6 +46,9 @@ class FakePhoneServer:
         self.acks_received: list[list[str]] = []
         self.hidden: set[str] = set()
         self.always_reset = False
+        self.pinned_horizon: int | None = (
+            None  # a transaction that has run a long time holds xmin back
+        )
         self.ignore_checkpoints = False  # a bug: the feed forgets what it was told
 
     # ---- the library
@@ -90,7 +93,7 @@ class FakePhoneServer:
 
     def hide(self, image_id: str) -> None:
         self.hidden.add(image_id)
-        self._mark(PHOTO, (image_id, ''), 'photo.delete.v1', {'image_id': image_id})
+        self._mark(PHOTO, (image_id, ''), 'photo.delete.v2', {'image_id': image_id})
         for album_id, ids in self.members.items():
             if image_id in ids:
                 self._mark(
@@ -145,9 +148,10 @@ class FakePhoneServer:
             return self.refuse(404, 'device_not_found')
         if any(k not in KINDS for k in body['kinds']):
             return self.refuse(422, 'sync_type_unknown')
-        horizon = self.xid + 1  # the next xid to be assigned: every mark is below it
+        xmax = self.xid + 1  # the next xid to be assigned
+        horizon = xmax if self.pinned_horizon is None else self.pinned_horizon
         mine = self.checkpoints[body['device_id']]
-        ahead = any(c[0] > horizon for c in mine.values())
+        ahead = any(c[0] >= xmax for c in mine.values())
         pruned = any(c[0] < self.floor for c in mine.values())
         if body['reset'] or ahead or pruned or self.always_reset:
             return httpx.Response(
@@ -172,6 +176,9 @@ class FakePhoneServer:
         return httpx.Response(200, content=''.join(json.dumps(x) + '\n' for x in out))
 
     def ack(self, method: str, body: dict[str, Any]) -> httpx.Response:
+        self.xid += (
+            1  # a write takes a transaction id: the counter is past an ack at the old horizon
+        )
         if method == 'DELETE':
             for kind in body['kinds']:
                 self.checkpoints[body['device_id']].pop(kind, None)

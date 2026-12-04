@@ -168,6 +168,29 @@ def test_the_floor_case_resets_once_and_fails_when_the_prune_sets_no_floor(tmp_p
     assert got['feed_pruned_checkpoint_reset_once'] == 'fail'
 
 
+def test_a_red_store_comparison_names_the_photo_and_the_column_that_differ(tmp_path: Path) -> None:
+    server = library()
+    server.photos['img001'] = {
+        **server.photos['img001'],
+        'favourite': True,
+    }  # the view moved, no mark did
+    row = sync_rows.row_feed(make_kit(server, tmp_path), relaxed('feed'))[0]
+    assert row['verdict'] == 'fail'
+    assert row['photos_changed'] == {'img001': ['favourite']}
+    assert (row['photos_missing'], row['photos_extra']) == ([], [])
+
+
+def test_the_ahead_case_is_ahead_of_the_counter_however_far_the_horizon_lags(
+    tmp_path: Path,
+) -> None:
+    """The horizon is the oldest running transaction, the counter can be millions of ids further on."""
+    server = library()
+    server.pinned_horizon = server.xid + 1
+    server.xid += 5_000_000
+    got = by_bar(sync_rows.row_feed(make_kit(server, tmp_path), relaxed('feed')))
+    assert got['feed_ahead_checkpoint_reset_once'] == 'pass'
+
+
 def test_the_unknown_kind_check_needs_a_422_with_the_served_code(tmp_path: Path) -> None:
     kit = make_kit(library(), tmp_path)
     assert sync_rows.feed_unknown_kind(relaxed('feed'), kit.http)['verdict'] == 'pass'

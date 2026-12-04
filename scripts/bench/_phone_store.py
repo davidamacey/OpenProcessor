@@ -176,7 +176,7 @@ class PhoneStore:
                 'INSERT OR REPLACE INTO members VALUES (?, ?, ?)',
                 (data['album_id'], data['image_id'], data.get('position')),
             )
-        elif kind == 'photo.delete.v1':
+        elif kind == 'photo.delete.v2':
             db.execute('DELETE FROM photos WHERE image_id = ?', (data['image_id'],))
         elif kind == 'album.delete.v1':
             db.execute('DELETE FROM albums WHERE album_id = ?', (data['album_id'],))

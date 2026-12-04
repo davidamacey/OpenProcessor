@@ -29,9 +29,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from scripts.bench._eval_api import Bar
+    from scripts.bench._phone_api import Comparison
 
 CUTS = 25
-AHEAD_BY = 1_000_000  # xids above the highest ack: a checkpoint no cluster has reached
+AHEAD_XID = (
+    2**62
+)  # past any counter: the server's test is "at or past the next id to assign", and the horizon it acked lags that
 FLOOR_TRASHED = 3
 ASSIGNED_PHOTOS = 5
 HIDDEN_PHOTOS = 10
@@ -43,6 +46,7 @@ PERSON_PHOTO_PAGE = 200
 DETAIL_SCAN_LIMIT = 400  # photo details read while looking for photos that hold an unassigned face
 UNKNOWN_KIND = 'photo.v99'
 PRUNE_TIMEOUT_SECONDS = 600
+NAMED_DIFFERENCES = 10
 
 
 def same_store(a: PhoneStore, b: PhoneStore) -> bool:
@@ -64,6 +68,7 @@ def row_feed(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
         score(
             bars, 'feed_store_differences', comparison.differences, comparison.compared,
             photos=comparison.photos.differences, albums=comparison.albums.differences, members=comparison.members.differences,
+            **named_differences(comparison),
         ),
     ]  # fmt: skip
     if kit.timing:
@@ -82,6 +87,22 @@ def row_feed(kit: Kit, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     out.append(feed_floor(kit, bars))
     out.append(feed_unknown_kind(bars, http))
     return out
+
+
+def named_differences(comparison: Comparison) -> dict[str, Any]:
+    """Which rows differ, so a red names its cause: for each kind, the first few keys the phone lacks, holds extra
+    or holds with another value (the columns)."""
+    named: dict[str, Any] = {}
+    for kind, diff in (
+        ('photos', comparison.photos),
+        ('albums', comparison.albums),
+        ('members', comparison.members),
+    ):
+        if diff.differences:
+            named[f'{kind}_missing'] = diff.missing[:NAMED_DIFFERENCES]
+            named[f'{kind}_extra'] = diff.extra[:NAMED_DIFFERENCES]
+            named[f'{kind}_changed'] = dict(list(diff.changed.items())[:NAMED_DIFFERENCES])
+    return named
 
 
 def feed_cuts(
@@ -121,8 +142,7 @@ def feed_ahead(bars: Mapping[str, Bar], http: PhoneHttp) -> dict[str, Any]:
     gets ``sync.reset.v1`` once, the re-sync equals the view and the next stream is not a reset."""
     store, device = new_phone(http)
     sync_once(http, store, device)
-    top = max(a.xid for a in store.book.seen.values())
-    http.post_acks(device, [f'{KINDS[0]}:{top + AHEAD_BY}:0:0']).raise_for_status()
+    http.post_acks(device, [f'{KINDS[0]}:{AHEAD_XID}:0:0']).raise_for_status()
     first = sync_once(http, store, device)
     next_ = sync_once(http, store, device)
     ok = (
