@@ -683,7 +683,11 @@ def test_every_hdr_kind_and_hint_kind_has_served_words() -> None:
 
 
 def test_the_feature_sentences_are_served_words() -> None:
-    assert set(phone_words.FEATURE_REFUSAL_WORDS) == {'title_drafts_off', 'title_facts_changed'}
+    assert set(phone_words.FEATURE_REFUSAL_WORDS) == {
+        'hints_off',
+        'title_drafts_off',
+        'title_facts_changed',
+    }
     assert set(phone_words.HINT_WORDS) == {'hint_photo_not_in_view'}
     for sentence in [*phone_words.FEATURE_REFUSAL_WORDS.values(), *phone_words.HINT_WORDS.values()]:
         assert sentence.strip().endswith('.')

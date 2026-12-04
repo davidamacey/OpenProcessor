@@ -55,6 +55,8 @@ from src.schemas.curation.phone import (
     BackupCheckRequest,
     DeviceId,
     DeviceReport,
+    HintBatch,
+    HintBatchAnswer,
     PhoneConfig,
     PhoneConnect,
     PhoneDevice,
@@ -68,7 +70,7 @@ from src.schemas.curation.phone import (
 )
 from src.services.curation.list_cursor import CursorError
 from src.services.library.scope import require_library
-from src.services.phone import acks, backup, config as phone_config, devices, feed, media
+from src.services.phone import acks, backup, config as phone_config, devices, feed, hints, media
 
 
 TAG = 'Phone'
@@ -265,6 +267,16 @@ async def post_backup_verify(
         )
     except (PhotoPathUnavailableError, PhotoPathCallError) as exc:
         raise api_error(503, 'image_engine_unavailable', str(exc)) from exc
+
+
+@router.post(
+    '/library/phone/hints', response_model=HintBatchAnswer, dependencies=LIBRARY, tags=[TAG]
+)
+async def post_phone_hints(body: HintBatch, caller: CallerDep) -> HintBatchAnswer:
+    """What the phone read in up to 200 photos (text, labels, a quality or aesthetics score), kept as a
+    second opinion beside the server's own values. Photos outside the phone's view are dropped and counted.
+    409 `hints_off` while the server does not keep them; 404 `device_not_found`."""
+    return await hints.store(current_project_id(), body, caller.api_key_id)
 
 
 class _FirstRange(Response):

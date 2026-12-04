@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Final, Self
 from urllib.parse import urlsplit
 
-from src.config.env import EnvError, env_int, env_optional_str, env_str
+from src.config.env import EnvError, env_bool, env_int, env_optional_str, env_str
 from src.config.library_secrets import cropwright_port
 from src.config.settings import get_settings
 
@@ -44,6 +44,7 @@ TOMBSTONE_DAYS_DEFAULT: Final = 60
 UPLOAD_MAX_BYTES_VAR: Final = 'OP_PHONE_UPLOAD_MAX_BYTES'
 UPLOAD_EXPIRE_H_VAR: Final = 'OP_PHONE_UPLOAD_EXPIRE_H'
 UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
+HINTS_VAR: Final = 'OP_PHONE_HINTS'
 DEFAULT_UPLOAD_EXPIRE_HOURS: Final = 72
 MAX_UPLOAD_EXPIRE_HOURS: Final = 24 * 365
 DEFAULT_UPLOAD_ROOT: Final = '/data/store/phone-uploads'
@@ -59,6 +60,11 @@ def sync_page() -> int:
 def tombstone_days() -> int:
     """Days a device may stay away before the prune may take the tombstones it has not read."""
     return env_int(TOMBSTONE_DAYS_ENV, TOMBSTONE_DAYS_DEFAULT, minimum=1, maximum=3_650)
+
+
+def hints_enabled() -> bool:
+    """Whether the server keeps what a phone read in a photo (default on)."""
+    return env_bool(HINTS_VAR, True)
 
 
 def upload_max_bytes() -> int:

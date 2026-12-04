@@ -680,6 +680,19 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('DELETE', '/library/phone/sync/ack'): lambda p: {
         'json': {'device_id': p['sync_device_id'], 'kinds': ['photo.v2']}
     },
+    ('POST', '/library/phone/hints'): lambda p: {
+        'json': {
+            'device_id': p['sync_device_id'],
+            'items': [
+                {
+                    'image_id': p['member_image_id'],
+                    'kind': 'labels',
+                    'model': 'Vision, iOS 26.1',
+                    'payload': {'labels': [{'label': 'beach', 'confidence': 0.9}]},
+                }
+            ],
+        }
+    },
     ('POST', '/library/phone/backup/check'): lambda p: {
         'json': {
             'device_id': p['sync_device_id'],
@@ -758,6 +771,7 @@ queues too. A new print document queues its layout job the same way: the relayou
 LIBRARY_ACTORS: dict[tuple[str, str], str] = {
     ('PUT', '/library/phone/devices/{device_id}'): PHONE,
     ('DELETE', '/library/phone/devices/{device_id}'): PHONE,
+    ('POST', '/library/phone/hints'): PHONE,
     ('POST', '/library/phone/backup/check'): PHONE,
     ('POST', '/library/phone/backup/verify'): PHONE,
     ('GET', '/library/locked/photos'): UNLOCKED,
@@ -805,6 +819,9 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ),
     ('POST', '/library/queues/{queue}/pause'): (
         'the hold is deployment-wide (a row with no project), which no library owns'
+    ),
+    ('POST', '/library/phone/hints'): (
+        'writes a phone_hints row, which the witness does not count; the hints are in tests/phone/test_hints.py'
     ),
     ('POST', '/library/phone/backup/check'): 'planning only: which of the files the library holds',
     ('POST', '/library/phone/backup/verify'): 'a read: whether each stored copy is safe',

@@ -1,2 +1,3 @@
 tests/phone/test_sync_offline.py::test_a_video_in_view_is_a_video_row_with_its_length_and_no_hdr_reading_yet	gone: renamed test_a_video_in_view_is_a_video_row_with_its_length in the same file; hdr_kind is now read from the capture row (lane c17-hn)
 tests/schemas/test_phone_wire.py::test_a_v2_line_carries_the_same_row_and_delete_payload_as_v1	gone: renamed test_a_photo_line_carries_the_row_and_the_delete_payload in the same file; photo.v1 is retired (lane c17-hn)
+tests/db/test_phone2_plans.py::test_h2_the_upsert_of_a_hint_names_the_primary_key_as_its_arbiter	gone: renamed test_h2_the_upsert_of_a_batch_of_hints_names_the_primary_key_as_its_arbiter in the same file; the statement is the batch upsert the repository runs (lane c17-hn)

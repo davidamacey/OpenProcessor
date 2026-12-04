@@ -314,6 +314,7 @@ ErrorCode = Literal[
     'library_not_writable',
     'credential_refused',
     'device_code_invalid',
+    'hints_off',
     # accounts and sign-in (src/domain/account_words.py holds the sentences)
     'not_signed_in',
     'setup_required',

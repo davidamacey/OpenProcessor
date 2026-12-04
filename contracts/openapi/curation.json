@@ -15367,6 +15367,7 @@
               "library_not_writable",
               "credential_refused",
               "device_code_invalid",
+              "hints_off",
               "not_signed_in",
               "setup_required",
               "session_expired",
@@ -26858,6 +26859,158 @@
           "excluded"
         ],
         "title": "HiddenCounts",
+        "type": "object"
+      },
+      "HintBatch": {
+        "additionalProperties": false,
+        "description": "``POST {L}/phone/hints``: at most 200 hints; photos outside the phone's view are dropped.",
+        "examples": [
+          {
+            "device_id": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "items": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "kind": "labels",
+                "model": "Vision, iOS 26.1",
+                "payload": {
+                  "labels": [
+                    {
+                      "confidence": 0.93,
+                      "label": "beach"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "device_id": {
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HintItem"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "items"
+        ],
+        "title": "HintBatch",
+        "type": "object"
+      },
+      "HintBatchAnswer": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "dropped": 1,
+            "dropped_sentence": "Some photos are not ones this phone may send readings for, so their readings were not kept.",
+            "stored": 199
+          }
+        ],
+        "properties": {
+          "dropped": {
+            "description": "Hints for photos the phone may not send readings for.",
+            "minimum": 0.0,
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "dropped_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served when `dropped` is above 0; else null.",
+            "title": "Dropped Sentence"
+          },
+          "stored": {
+            "minimum": 0.0,
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stored",
+          "dropped",
+          "dropped_sentence"
+        ],
+        "title": "HintBatchAnswer",
+        "type": "object"
+      },
+      "HintItem": {
+        "additionalProperties": false,
+        "description": "One reading of one photo by the phone. ``payload`` is the shape of ``kind``: ``text`` lines with\nboxes, ``labels``, or a named score (``quality`` 0 to 1, ``aesthetics`` -1 to 1).",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "kind": "labels",
+            "model": "Vision, iOS 26.1",
+            "payload": {
+              "labels": [
+                {
+                  "confidence": 0.93,
+                  "label": "beach"
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "labels",
+              "quality",
+              "aesthetics"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "description": "The framework and OS version that made it.",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextHintPayload"
+              },
+              {
+                "$ref": "#/components/schemas/LabelsHintPayload"
+              },
+              {
+                "$ref": "#/components/schemas/ScoreHintPayload"
+              }
+            ],
+            "title": "Payload"
+          }
+        },
+        "required": [
+          "image_id",
+          "kind",
+          "model",
+          "payload"
+        ],
+        "title": "HintItem",
         "type": "object"
       },
       "HoldoutClassBucket": {
@@ -120073,6 +120226,60 @@
           }
         },
         "summary": "Put Phone Device",
+        "tags": [
+          "Curation",
+          "Phone"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/phone/hints": {
+      "post": {
+        "description": "What the phone read in up to 200 photos (text, labels, a quality or aesthetics score), kept as a\nsecond opinion beside the server's own values. Photos outside the phone's view are dropped and counted.\n409 `hints_off` while the server does not keep them; 404 `device_not_found`.",
+        "operationId": "post_phone_hints_curation_projects__project__library_phone_hints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HintBatchAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Phone Hints",
         "tags": [
           "Curation",
           "Phone"
