@@ -203,7 +203,7 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
     """Recall at 10 over the judged queries against the photo reference library; the served moment inside
     a judged span (2 s slack) for the hits that are right."""
     queries = truth_rows(ctx.truth, ctx.set_v, 'moments')
-    names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
+    names = video_names(library_items(ctx.api, library_tiles(ctx.api), ctx.set_v))
     ref_names: dict[str, str] | None = (
         json.loads(ctx.reference_map.read_text()) if ctx.reference_map else None
     )
@@ -243,7 +243,7 @@ def row_moments(ctx: Ctx) -> list[dict[str, Any]]:
 def row_text(ctx: Ctx) -> list[dict[str, Any]]:
     """Planted strings found by text search: the video in the first 10 with its moment within 2 s."""
     planted = truth_rows(ctx.truth, ctx.set_v, 'text')
-    names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
+    names = video_names(library_items(ctx.api, library_tiles(ctx.api), ctx.set_v))
     found = anywhere = 0
     for row in planted:
         tiles = search_tiles(ctx.api, row['string'])
@@ -290,7 +290,7 @@ def row_people(ctx: Ctx) -> list[dict[str, Any]]:
     track. Purity is counted per track as RV6 does (share of the track's judged frames carrying its majority
     letter); the bar is judged on the mean over tracks and the minimum over tracks is reported beside it."""
     judged = truth_rows(ctx.truth, ctx.set_v, 'people')
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     person_of = persons_of_stills(ctx.api, items, judged)
     served: dict[str, list[tuple[str, float, float]]] = {
         v: served_spans(ctx.api, items[v].image_id)
@@ -383,7 +383,7 @@ def row_exclusion(ctx: Ctx) -> list[dict[str, Any]]:
     output (both levels); a video not yet analysed is not in one while the rule exists."""
     judged = truth_rows(ctx.truth, ctx.set_v, 'people')
     queries = [q['query'] for q in truth_rows(ctx.truth, ctx.set_v, 'moments')][:EXCLUSION_QUERIES]
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     names = video_names(items)
     person_of = persons_of_stills(ctx.api, items, judged)
     if not person_of:
@@ -450,7 +450,7 @@ def vtt_cues(text: str) -> list[SrtCue]:
 def row_captions(ctx: Ctx) -> list[dict[str, Any]]:
     """Every caption source of set V served as WebVTT whose cues equal the source, and its words searchable."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     read_vtt = ctx.vtt_cues or vtt_cues
     bad = compared = 0
     texts: dict[str, str] = {}

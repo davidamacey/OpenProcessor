@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
 import subprocess  # nosec B404  fixed argument lists, no shell
 from pathlib import Path
 
@@ -91,10 +92,16 @@ def parse_luma(metadata_text: str) -> float | None:
 # --- ffprobe: colour tags and media facts of a file the kit fetched --------------------------------------
 
 
-def ffprobe_of(ffmpeg: str) -> str:
-    """The ffprobe that sits beside the product's ffmpeg (jellyfin-ffmpeg ships both); ``ffprobe`` on a bare name."""
-    path = Path(ffmpeg)
-    return str(path.with_name('ffprobe')) if path.parent != Path() else 'ffprobe'
+def ffprobe_of(ffmpeg: str, explicit: str | None = None) -> str:
+    """The ffprobe the kit runs: ``explicit`` (``--ffprobe``) when given; else the one beside the product's
+    ffmpeg when that file is there; else the first ``ffprobe`` on the ``PATH``. The product's media image ships
+    ``/opt/ffmpeg/ffmpeg`` alone, so a copy of it is run with the host's ffprobe (same ffmpeg family)."""
+    if explicit:
+        return explicit
+    beside = Path(ffmpeg).with_name('ffprobe')
+    if Path(ffmpeg).parent != Path() and beside.is_file():
+        return str(beside)
+    return shutil.which('ffprobe') or 'ffprobe'
 
 
 def run_ffprobe(ffprobe: str, argv: list[str], timeout_s: float = FFMPEG_TIMEOUT_S) -> str:

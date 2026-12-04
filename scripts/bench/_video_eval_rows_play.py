@@ -194,7 +194,7 @@ def _sdr_fetch(ctx: Ctx, f: VideoFile, item: Item, supported: list[str]) -> bool
     seg = ctx.fetch.get_file(ROUTE_HLS.format(item.image_id, first), folder / first)
     whole = folder / 'first.mp4'
     whole.write_bytes(init.read_bytes() + seg.read_bytes())
-    probe = rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.colour_argv(whole))
+    probe = rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg, ctx.ffprobe), rub.colour_argv(whole))
     return rub.is_bt709(rub.parse_colour(probe))
 
 
@@ -202,7 +202,7 @@ def row_playback(ctx: Ctx) -> list[dict[str, Any]]:
     """The served mode of each codec class in each browser profile equals the decision table; a ProRes
     and an HDR file play after a transcode with SDR tags; a hover preview is at most 6 s, silent, 480 px."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     first_of_class: dict[tuple[str, str, str | None], VideoFile] = {}
     for f in set_v.of_kind('clip'):
         if f.name in items:
@@ -243,7 +243,9 @@ def _preview_rows(ctx: Ctx, items: dict[str, Item]) -> list[dict[str, Any]]:
         if url and len(facts) < PREVIEW_SAMPLE:
             path = ctx.fetch.get_file(url, ctx.work / 'previews' / f'{item.image_id}.mp4')
             facts.append(
-                rub.parse_media(rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.media_argv(path)))
+                rub.parse_media(
+                    rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg, ctx.ffprobe), rub.media_argv(path))
+                )
             )
     if not facts:
         note = 'no video has a prepared hover preview yet'
@@ -278,7 +280,7 @@ def _motion_mode(ctx: Ctx, image_id: str) -> str:
 def row_motion(ctx: Ctx) -> list[dict[str, Any]]:
     """Crafted range files refused with their code, good motion photos playing, no pairing of stem collisions."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     crafted = set_v.of_kind('motion_crafted')
     refused_wrong = [
         f.name
@@ -331,7 +333,7 @@ def frames_off(duration_s: float, expected_s: float, fps: float) -> float:
 def row_trim(ctx: Ctx) -> list[dict[str, Any]]:
     """Trim three clips, save a copy of each, hash the originals before and after, re-scan, read the trims."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     chosen = [f for f in set_v.of_kind('clip') if f.name in items][:TRIM_FILES]
     before = {f.name: sha256_of(set_v.root / f.file) for f in chosen}
     wrong: list[str] = []
@@ -365,7 +367,9 @@ def _copy_error_frames(ctx: Ctx, f: VideoFile, item: Item, trim_s: float) -> flo
         refuse(f'the clip job of {f.name} did not complete: no saved copy to measure')
     clip = ctx.api.get(ROUTE_CLIP.format(item.image_id))
     path = ctx.fetch.get_file(clip['file_url'], ctx.work / 'clips' / f'{f.id}.mp4')
-    facts = rub.parse_media(rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg), rub.media_argv(path)))
+    facts = rub.parse_media(
+        rub.run_ffprobe(rub.ffprobe_of(ctx.ffmpeg, ctx.ffprobe), rub.media_argv(path))
+    )
     return frames_off(float(facts['duration_s'] or 0.0), trim_s, f.fps)
 
 

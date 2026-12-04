@@ -93,6 +93,7 @@ class Ctx:
     set_v: SetV | None
     work: Path
     ffmpeg: str = 'ffmpeg'
+    ffprobe: str | None = None
     timing: bool = False
     measurements: dict[str, Any] = field(default_factory=dict)
     engine_metrics_urls: tuple[str, ...] = ()
@@ -154,13 +155,20 @@ class Item:
     detail: dict[str, Any]
 
 
-def library_items(api: Api, tiles: list[dict[str, Any]]) -> dict[str, Item]:
-    """The items by file name; a video's detail is read from the video route, a photo's from the photo route."""
+def library_items(
+    api: Api, tiles: list[dict[str, Any]], set_v: SetV | None = None
+) -> dict[str, Item]:
+    """The items by file name, as ``SetV.key_of`` names them (a name set V holds in several folders is told
+    apart by the folder the detail serves); a video's detail is read from the video route, a photo's from the
+    photo route."""
     items: dict[str, Item] = {}
     for tile in tiles:
         route = ROUTE_VIDEO if tile.get('media_kind') == 'video' else ROUTE_PHOTO
         detail = api.get(route.format(tile['image_id']))
-        items[detail['file_name']] = Item(tile['image_id'], detail['file_name'], tile, detail)
+        name = detail['file_name']
+        if set_v is not None:
+            name = set_v.key_of(name, detail.get('folder', ''))
+        items[name] = Item(tile['image_id'], name, tile, detail)
     return items
 
 

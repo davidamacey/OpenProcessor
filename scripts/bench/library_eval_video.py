@@ -5,10 +5,13 @@ One script, one library per run. Run it on the PE library and again on the Mobil
 (the encoder is read from ``GET {L}/encoder``, never typed). ``<kit>`` of the gate is::
 
     .venv/bin/python -I scripts/bench/library_eval_video.py --project <slug> --work <dir> --row <row> \
-        [--api http://localhost:4603] [--set-v <manifest>] [--truth <dir>] [--ffmpeg <path>] \
+        [--api http://localhost:4603] [--set-v <manifest>] [--truth <dir>] [--ffmpeg <path>] [--ffprobe <path>] \
         [--measurements <json>] [--timing] [--prepare | --score]
 
-Rows: see ``--help``. The kit reads; it never fetches, derives or decodes. DV14's fetch and the MS14 and RV
+Rows: see ``--help`` (the first card of this kit named rows ``decode`` and ``speed``; the rescoped chapter replaced
+them by the ``engine`` row, ``chapters/14_video_rescope_deepstream.md`` sections 2 and 7.2, so neither exists).
+
+The kit reads; it never fetches, derives or decodes. DV14's fetch and the MS14 and RV
 runs are coordinator steps on the GPU (``chapters/14_lanes/INTERFACE.md`` section 17), so the kit reads their
 outputs: set V's manifest (DV14's ``video_set_v.json`` in the dataset manifests folder; ``--set-v``), the judged truth folder
 (``--truth``) and the measurements file (``--measurements``: MS14's report with its NVDEC ceilings). Frames, SSIM, luma and loudness come from the
@@ -183,6 +186,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument('--ffmpeg', default='ffmpeg', help="the product's ffmpeg (jellyfin-ffmpeg)")
     ap.add_argument(
+        '--ffprobe',
+        help='the ffprobe to run; default: the one beside --ffmpeg, else the first on the PATH (the product image ships no ffprobe)',
+    )
+    ap.add_argument(
         '--measurements', type=Path, help='the decode and photo-rate measurements (L-VD1b, MS14)'
     )
     ap.add_argument(
@@ -304,6 +311,7 @@ def _build_ctx(ap: argparse.ArgumentParser, args: argparse.Namespace, api: Any, 
         set_v=load_set_v(args.set_v, args.data_root or _env_root()) if args.set_v else None,
         work=args.work,
         ffmpeg=args.ffmpeg,
+        ffprobe=args.ffprobe,
         timing=args.timing,
         measurements=measurements,
         engine_metrics_urls=tuple(args.engine_metrics),

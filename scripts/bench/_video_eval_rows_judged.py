@@ -96,7 +96,7 @@ def prepare_highlight(ctx: Ctx) -> int:
     """Write what the judge reads: three frames of each highlight (the ffmpeg CLI) and the loudness at the
     span's ends (ebur128 into a metadata file), as one sheet row per highlight, with the rubric beside."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     judged = truth_rows(ctx.truth, ctx.set_v, 'people') if ctx.truth else []
     label = excluded_label(ctx, items, judged) if judged else None
     folder = ctx.work / 'highlight'
@@ -203,7 +203,7 @@ def prepare_memories(ctx: Ctx) -> int:
     """Render up to ten memories that hold clips and measure every clip: frames against the source span
     (ssim) and the loudness of the speech and of the mix (ebur128); written to ``memories_prepare.json``."""
     set_v = ctx.need_set_v()
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     names = video_names(items)
     judged = truth_rows(ctx.truth, ctx.set_v, 'people') if ctx.truth else []
     label = excluded_label(ctx, items, judged) if judged else None

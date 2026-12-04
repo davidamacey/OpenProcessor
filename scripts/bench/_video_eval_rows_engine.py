@@ -291,7 +291,7 @@ def nvdec_ceiling(ctx: Ctx, cls: str, gpu: int, fps: float) -> float | None:
 
 def _measure_classes(ctx: Ctx) -> tuple[dict[str, dict[str, Any]], int]:
     """Per codec class: its video seconds, fps and the repetitions' walls, counters and load."""
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     reps = TIMING_REPETITIONS if ctx.timing else 1
     out: dict[str, dict[str, Any]] = {}
     gpu1 = 0
@@ -452,7 +452,7 @@ def row_engine(ctx: Ctx) -> list[dict[str, Any]]:
         ids = [
             i.image_id
             for f in clips_of(ctx, ENGINE_CLASSES)
-            if (i := library_items(ctx.api, library_tiles(ctx.api)).get(f.name))
+            if (i := library_items(ctx.api, library_tiles(ctx.api), ctx.set_v).get(f.name))
         ]
         rows.append(
             {
@@ -491,7 +491,7 @@ def row_objects(ctx: Ctx) -> list[dict[str, Any]]:
     """Recall and precision at 10 over videos of DV14b's queries, by two routes (the class as typed words and
     the ``class_name`` filter with ``media_kind = video``); the served object moment inside a judged chunk."""
     truth = object_truth(ctx.truth, ctx.need_set_v())
-    names = video_names(library_items(ctx.api, library_tiles(ctx.api)))
+    names = video_names(library_items(ctx.api, library_tiles(ctx.api), ctx.set_v))
     arms = {
         'words': lambda q: search_tiles(ctx.api, q['class_name']),
         'filter': lambda q: _filter_tiles(ctx.api, q['class_name']),
@@ -616,7 +616,7 @@ def row_transcript(ctx: Ctx) -> list[dict[str, Any]]:
             'the transcript row needs --transcribe-files (clip file name to OpenTranscribe file uuid)'
         )
     clips = speech_clips(ctx)
-    items = library_items(ctx.api, library_tiles(ctx.api))
+    items = library_items(ctx.api, library_tiles(ctx.api), ctx.set_v)
     ids = [items[f.name].image_id for f in clips]
     if ctx.ot_stopped:
         return [_down_row(ctx, ids)]
