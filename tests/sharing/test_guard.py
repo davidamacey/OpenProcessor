@@ -51,6 +51,7 @@ from src.domain.share_words import (
     SESSION_MAX_PER_LINK,
     SHARE_EXPIRED_WORDS,
     SHARE_NOT_FOUND_WORDS,
+    SHARE_ROLE_MISSING_WORDS,
     VIEWER,
     link_cookie_name,
 )
@@ -300,10 +301,12 @@ def test_a_weaker_role_is_refused_and_a_route_with_no_role_is_not_found(
     monkeypatch.setattr(share_roles, 'ROUTE_ROLES', roles)
     guard.enforce_route_role(_scope(EDITOR), 'PUT', '/r/order')
     guard.enforce_route_role(_scope(VIEWER), 'GET', '/r/photos')
-    with pytest.raises(AccountRefusalError) as weaker:
+    with pytest.raises(RequestRejectedError) as weaker:
         guard.enforce_route_role(_scope(CONTRIBUTOR), 'PUT', '/r/order')
-    assert (weaker.value.status, weaker.value.code) == (403, 'scope_missing')
-    with pytest.raises(AccountRefusalError):
+    assert weaker.value.status_code == 403
+    assert weaker.value.detail['error'] == 'share_role_missing'
+    assert weaker.value.detail['message'] == SHARE_ROLE_MISSING_WORDS
+    with pytest.raises(RequestRejectedError):
         guard.enforce_route_role(
             _scope(VISITOR), 'GET', '/r/photos'
         )  # a visitor holds no album role

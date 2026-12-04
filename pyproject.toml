@@ -443,6 +443,7 @@ exempt-modules = [
     "src.schemas.curation.library_today",        # EventPatch: the body of PATCH {L}/events/{id}
     "src.schemas.curation.library_organise",     # LibrarySelection: the body of POST {L}/videos/analyse
     "src.domain.access",                         # Role, UserState: field types of the account wire models
+    "src.routers.curation.sharing.scopes",        # AlbumScopeDep: the scope dependency of every album share route
     "collections.abc",
 ]
 

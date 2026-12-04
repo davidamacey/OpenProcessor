@@ -1,10 +1,12 @@
 """The owner's side of sharing: ``{L}`` is ``/curation/projects/{project}/library``.
 
 Album shares and their grants, links, partners and shared-people links of one library, for the
-library's owner. No route yet: each lane of chapter 15 appends its own (``INTERFACE.md`` section 11).
+library's owner. Each lane of chapter 15 appends its own routes (``INTERFACE.md`` section 11).
 """
 
 from __future__ import annotations
+
+import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
@@ -16,6 +18,10 @@ from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.sharing import (
+    AlbumShare,
+    AlbumShareSettings,
+    GrantCreate,
+    GrantEdit,
     LinkCreate,
     LinkEdit,
     PartnerCreate,
@@ -23,18 +29,75 @@ from src.schemas.curation.sharing import (
     PartnerShare,
     PartnerShares,
     PersonLinks,
+    ShareChoices,
     ShareLink,
     ShareLinkCreated,
     ShareLinks,
     ShareOptout,
 )
 from src.services.library.scope import require_library
-from src.services.sharing import links, partners, people
+from src.services.sharing import albums, links, partners, people
 
 
 router = APIRouter(prefix='/library', tags=['Sharing'], dependencies=[Depends(require_library)])
 OWNER_ONLY = [Depends(require_project_owner)]
 """Sharing is the library owner's act (chapter 13: a library has exactly one owner)."""
+
+# --- album shares (lane L-AL): who an album is shared with, and what they may do ---
+
+
+@router.get('/shares/choices', response_model=ShareChoices)
+async def get_share_choices() -> ShareChoices:
+    """What the share dialog offers in this library: the roles, the details choices (each with whether the
+    library's location policy allows it), the expiries, every bound, and the address links are built from."""
+    return await albums.share_choices()
+
+
+@router.get('/albums/{album_id}/share', response_model=AlbumShare)
+async def get_album_share(album_id: str) -> AlbumShare:
+    """The share of an album: its settings, who it is shared with and what it leaves out. An album that is
+    not shared is answered with the default settings and no grants (`shared` false)."""
+    return await albums.read_share(current_project_id(), album_id)
+
+
+@router.put('/albums/{album_id}/share', response_model=AlbumShare)
+async def put_album_share(album_id: str, body: AlbumShareSettings, request: Request) -> AlbumShare:
+    """Set what everyone the album is shared with is allowed (details, download, comments). The first call
+    shares the album with nobody. 422 `share_details_refused` for a choice the location policy does not allow."""
+    return await albums.put_settings(current_project_id(), album_id, body, request_context(request))
+
+
+@router.post('/albums/{album_id}/share/grants', response_model=AlbumShare)
+async def post_album_grant(album_id: str, body: GrantCreate, request: Request) -> AlbumShare:
+    """Share the album with a person or a group as viewer, contributor or editor. Someone who has a grant
+    already gets the new role. 422 `share_self`, `share_unknown_user`."""
+    return await albums.add_grant(current_project_id(), album_id, body, request_context(request))
+
+
+@router.patch('/albums/{album_id}/share/grants/{grant_id}', response_model=AlbumShare)
+async def patch_album_grant(
+    album_id: str, grant_id: uuid.UUID, body: GrantEdit, request: Request
+) -> AlbumShare:
+    """Change a role; it holds at the person's next request."""
+    return await albums.edit_grant(
+        current_project_id(), album_id, grant_id, body, request_context(request)
+    )
+
+
+@router.delete('/albums/{album_id}/share/grants/{grant_id}', response_model=AlbumShare)
+async def delete_album_grant(album_id: str, grant_id: uuid.UUID, request: Request) -> AlbumShare:
+    """The person or group loses the album at once."""
+    return await albums.remove_grant(
+        current_project_id(), album_id, grant_id, request_context(request)
+    )
+
+
+@router.delete('/albums/{album_id}/share', status_code=204)
+async def delete_album_share(album_id: str, request: Request) -> Response:
+    """Stop sharing the album: its grants, links, activity and who-added-what go with the share."""
+    await albums.stop_sharing(current_project_id(), album_id, request_context(request))
+    return Response(status_code=204)
+
 
 # --- shared people (lane L-SP): the links of a person of this library to persons of libraries shared with it ---
 

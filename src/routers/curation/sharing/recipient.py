@@ -1,8 +1,10 @@
 """What a signed-in recipient reads: ``{R}`` is ``/curation/shared``.
 
 Albums shared with the person, their photos and pictures, the activity of an album, and the libraries
-shared as a partner. Lanes L-AL and L-CP append theirs; the activity routes are L-AC's and the partner
-routes (lane L-PA) are the last section.
+shared as a partner. Lane L-AL holds the album routes; the activity routes are L-AC's, the partner routes
+(lane L-PA) are the last section, and L-CP appends its own. Every album route takes the share through
+``AlbumScopeDep`` (the guard finds it live, binds its library and enforces the route's least role from
+``ROUTE_ROLES``), so no handler can forget either.
 """
 
 from __future__ import annotations
@@ -13,9 +15,9 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from src.config.curation_accessors import base_curation_config
-from src.core.auth import Principal, current_principal
-from src.domain.share_words import ACTIVITY_PAGE, SHARE_NOT_FOUND_WORDS
-from src.routers.curation._api_error import api_error
+from src.core.auth import Principal, PrincipalDep, current_principal, request_context
+from src.domain.share_words import ACTIVITY_PAGE
+from src.routers.curation._api_error import api_error, revision_conflict_error
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation.sharing._pictures import send_download, send_picture, set_no_store
 from src.routers.curation.sharing.scopes import (
@@ -31,12 +33,18 @@ from src.schemas.curation.sharing_reads import (
     PartnerLibrary,
     ShareActivity,
     ShareActivityItem,
+    SharedAlbum,
+    SharedAlbumEdit,
+    SharedOrder,
     SharedPartners,
     SharedPhotoDetail,
     SharedPhotos,
+    SharedRemove,
+    SharedWithMe,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.sharing import activity, partners, views
+from src.services.record.human import RevisionConflictError
+from src.services.sharing import activity, albums, partners, views
 from src.services.sharing.refusals import not_found
 
 
@@ -53,10 +61,10 @@ activity_router = APIRouter(
 )
 
 
-def _person(principal: Principal) -> tuple[int, uuid.UUID]:
-    """The signed-in person (the scope dependency already refused a request with none)."""
-    if principal.user_key is None or principal.user_id is None:
-        raise api_error(404, 'share_not_found', SHARE_NOT_FOUND_WORDS)
+def _person_ids(principal: Principal) -> tuple[int, uuid.UUID]:
+    """The signed-in person's key and public id: a job's or a service's key is no recipient."""
+    if principal.kind != 'user' or principal.user_key is None or principal.user_id is None:
+        raise not_found('no_person')
     return principal.user_key, principal.user_id
 
 
@@ -76,7 +84,7 @@ async def get_activity(
     ] = None,
 ) -> ShareActivity:
     """Newest first, one keyset page. A line about a photo that is not shared now is left out."""
-    person, _ = _person(principal)
+    person, _ = _person_ids(principal)
     try:
         return await activity.activity_page(
             scope, person=person, after=after, limit=ACTIVITY_PAGE, base=_album_base(share_id)
@@ -101,7 +109,7 @@ async def post_activity(
 ) -> ShareActivityItem:
     """A comment (`body`, and `image_id` for one photo) or a like (`image_id`). 403 `share_comment_refused`
     while comments are off, 422 for text that is not allowed; a photo that is not shared now is the one 404."""
-    person, person_id = _person(principal)
+    person, person_id = _person_ids(principal)
     if isinstance(body, CommentCreate):
         return await activity.post_comment(
             scope,
@@ -123,7 +131,7 @@ async def post_activity(
 @activity_router.delete('/{activity_id}', status_code=204, summary='Delete a comment or a like')
 async def delete_activity(activity_id: str, scope: AlbumScopeDep, principal: PersonDep) -> Response:
     """The author's own line, or any line when you own the library. Anyone else gets the one 404."""
-    person, _ = _person(principal)
+    person, _ = _person_ids(principal)
     await activity.delete_activity(scope, person=person, activity_id=activity_id)
     return Response(status_code=204)
 
@@ -218,3 +226,121 @@ async def download_partner_photo(image_id: str, scope: PartnerScopeDep) -> Respo
 
 
 router.include_router(partner_router)
+
+
+def _person(principal: PrincipalDep) -> int:
+    """The key of the signed-in person: a job's or a service's key is no recipient."""
+    if principal.kind != 'user' or principal.user_key is None:
+        raise not_found('no_person')
+    return principal.user_key
+
+
+@router.get('', response_model=SharedWithMe)
+async def get_shared_with_me(principal: PrincipalDep, response: Response) -> SharedWithMe:
+    """The albums shared with you, directly or through a group you are in, newest share first. Each carries
+    your role, what you may do as served flags, and a count and cover under the share's own rule."""
+    set_no_store(response)
+    return await albums.shared_with_me(_person(principal))
+
+
+@router.get('/albums/{share_id}', response_model=SharedAlbum)
+async def get_shared_album(scope: AlbumScopeDep, share_id: str, response: Response) -> SharedAlbum:
+    """One album shared with you: title, owner, cover, count, your role and every permission as a flag."""
+    set_no_store(response)
+    return await views.shared_album(scope, share_id, base=albums.album_base(share_id))
+
+
+@router.get('/albums/{share_id}/photos', response_model=SharedPhotos)
+async def get_shared_photos(
+    scope: AlbumScopeDep,
+    share_id: str,
+    page: Annotated[PageQuery, Query()],
+    response: Response,
+) -> SharedPhotos:
+    """A page of the album's photos in the album's own order. Every photo passes the share rule now, so one
+    hidden, archived or trashed a moment ago is not on the next page."""
+    set_no_store(response)
+    return await views.photo_page(scope, page.cursor, page.limit, base=albums.album_base(share_id))
+
+
+@router.get('/albums/{share_id}/photos/{image_id}', response_model=SharedPhotoDetail)
+async def get_shared_photo(
+    scope: AlbumScopeDep, share_id: str, image_id: str, response: Response
+) -> SharedPhotoDetail:
+    """One photo with exactly the details the share's choice allows."""
+    set_no_store(response)
+    return await views.photo_detail(scope, image_id, base=albums.album_base(share_id))
+
+
+@router.get('/albums/{share_id}/photos/{image_id}/thumbnail')
+async def get_shared_thumbnail(
+    scope: AlbumScopeDep, image_id: str, size: Literal[256, 512] = 256
+) -> Response:
+    """A thumbnail, 256 or 512 pixels on the long side."""
+    return await send_picture(scope, image_id, 'thumbnail', size=size)
+
+
+@router.get('/albums/{share_id}/photos/{image_id}/preview')
+async def get_shared_preview(scope: AlbumScopeDep, image_id: str) -> Response:
+    """The 1600 pixel preview."""
+    return await send_picture(scope, image_id, 'preview')
+
+
+@router.get('/albums/{share_id}/photos/{image_id}/full')
+async def get_shared_full(scope: AlbumScopeDep, image_id: str) -> Response:
+    """The whole frame, up to 8192 pixels on the long side."""
+    return await send_picture(scope, image_id, 'full')
+
+
+@router.get('/albums/{share_id}/photos/{image_id}/download')
+async def get_shared_download(scope: AlbumScopeDep, image_id: str) -> Response:
+    """The photo as a file, only when the album allows downloads (else the one 404)."""
+    return await send_download(scope, image_id)
+
+
+@router.patch('/albums/{share_id}', response_model=SharedAlbum)
+async def patch_shared_album(
+    scope: AlbumScopeDep, share_id: str, body: SharedAlbumEdit, response: Response
+) -> SharedAlbum:
+    """An editor changes the title, the description or the cover. 409 `revision_conflict` when the album
+    changed since it was loaded."""
+    set_no_store(response)
+    try:
+        return await albums.edit_album(scope, share_id, body)
+    except RevisionConflictError as exc:
+        raise revision_conflict_error('this album', exc.actual) from exc
+
+
+@router.put('/albums/{share_id}/order', response_model=SharedAlbum)
+async def put_shared_order(
+    scope: AlbumScopeDep, share_id: str, body: SharedOrder, response: Response
+) -> SharedAlbum:
+    """An editor moves photos to just after another (null: to the front). The owner can undo it."""
+    set_no_store(response)
+    try:
+        return await albums.reorder_album(scope, share_id, body)
+    except RevisionConflictError as exc:
+        raise revision_conflict_error('this album', exc.actual) from exc
+
+
+@router.delete('/albums/{share_id}/photos', response_model=SharedAlbum)
+async def delete_shared_photos(
+    scope: AlbumScopeDep,
+    share_id: str,
+    body: SharedRemove,
+    principal: PrincipalDep,
+    response: Response,
+) -> SharedAlbum:
+    """Take photos out of the album, never into the trash. A contributor may take out the photos they added,
+    an editor any photo the album shows."""
+    set_no_store(response)
+    return await albums.remove_photos(scope, share_id, _person(principal), body)
+
+
+@router.delete('/albums/{share_id}/membership', status_code=204)
+async def delete_shared_membership(
+    scope: AlbumScopeDep, share_id: str, principal: PrincipalDep, request: Request
+) -> Response:
+    """Leave the album: a direct share ends, a share through a group ends for you while you stay in the group."""
+    await albums.leave(scope, share_id, _person(principal), request_context(request))
+    return Response(status_code=204)

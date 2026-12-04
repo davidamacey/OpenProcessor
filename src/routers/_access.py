@@ -169,6 +169,40 @@ _ADMIN_USERS = {
     **_routes('admin', 'GET', '/curation/server/remote_access'),
 }
 
+# chapter 15's album shares: the owner's dialog (lane L-AL). Under the member prefix already; listed one by one
+# so the share tables name every route of section 11.
+_ALBUM_SHARE = f'{LIBRARY_SEGMENT}/albums/{{album_id}}/share'
+_SHARE_OWNER = {
+    **_routes('member', 'GET', f'{LIBRARY_SEGMENT}/shares/choices', _ALBUM_SHARE),
+    **_routes('member', 'PUT', _ALBUM_SHARE),
+    **_routes('member', 'POST', f'{_ALBUM_SHARE}/grants'),
+    **_routes('member', 'PATCH', f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
+    **_routes('member', 'DELETE', _ALBUM_SHARE, f'{_ALBUM_SHARE}/grants/{{grant_id}}'),
+}
+
+# chapter 15's recipient side of album shares (lane L-AL): the class says who may reach the route (a person whose
+# share the guard finds live); the least role of each is in ``src/domain/share_roles.py``.
+_SHARED_ROOT = '/curation/shared'
+_SHARED_ALBUM = f'{_SHARED_ROOT}/albums/{{share_id}}'
+_SHARED_PHOTO = f'{_SHARED_ALBUM}/photos/{{image_id}}'
+_SHARE_RECIPIENT = {
+    **_routes(
+        'shared',
+        'GET',
+        _SHARED_ROOT,
+        _SHARED_ALBUM,
+        f'{_SHARED_ALBUM}/photos',
+        _SHARED_PHOTO,
+        f'{_SHARED_PHOTO}/thumbnail',
+        f'{_SHARED_PHOTO}/preview',
+        f'{_SHARED_PHOTO}/full',
+        f'{_SHARED_PHOTO}/download',
+    ),
+    **_routes('shared', 'PATCH', _SHARED_ALBUM),
+    **_routes('shared', 'PUT', f'{_SHARED_ALBUM}/order'),
+    **_routes('shared', 'DELETE', f'{_SHARED_ALBUM}/photos', f'{_SHARED_ALBUM}/membership'),
+}
+
 _SESSION = {
     **_routes('session', 'POST', '/curation/auth/logout', '/curation/auth/reauth'),
     **_routes('session', 'GET', '/curation/auth/oidc/reauth'),
@@ -259,6 +293,8 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **_USER,
     **_ADMIN,
     **_ADMIN_USERS,
+    **_SHARE_OWNER,
+    **_SHARE_RECIPIENT,
     **_SESSION,
     **_SHARED,
     **_LINK,
