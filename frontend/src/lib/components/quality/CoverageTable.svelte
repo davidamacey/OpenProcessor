@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Per-class coverage as served: how far a person has checked each class's items. */
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { ClassCoverage } from '$lib/types_quality';
 
@@ -30,19 +31,29 @@
         ).toLocaleString();
 </script>
 
-<div data-testid="readiness-coverage" class="space-y-1">
-  <p class="text-meta text-fg-2" data-testid="coverage-total">
-    {coverage.length.toLocaleString()}
-    {coverage.length === 1 ? 'class' : 'classes'}
-  </p>
-  <DataTable
-    {columns}
-    rows={coverage}
-    rowKey={(r) => r.class_name}
-    label="Coverage per class"
-    maxHeightClass="max-h-96"
-    initialSort={{ column: 'validated', dir: 'asc' }}
-  >
-    {#snippet cell(row, col)}{cellText(row, col.id)}{/snippet}
-  </DataTable>
-</div>
+{#if coverage.length === 0}
+  <div data-testid="readiness-coverage">
+    <EmptyState
+      icon="keyword"
+      title="No classes yet"
+      description="Coverage shows once the project has classes. Add them on the Classes page, or import a dataset that has them."
+    />
+  </div>
+{:else}
+  <div data-testid="readiness-coverage" class="space-y-1">
+    <p class="text-meta text-fg-2" data-testid="coverage-total">
+      {coverage.length.toLocaleString()}
+      {coverage.length === 1 ? 'class' : 'classes'}
+    </p>
+    <DataTable
+      {columns}
+      rows={coverage}
+      rowKey={(r) => r.class_name}
+      label="Coverage per class"
+      maxHeightClass="max-h-96"
+      initialSort={{ column: 'validated', dir: 'asc' }}
+    >
+      {#snippet cell(row, col)}{cellText(row, col.id)}{/snippet}
+    </DataTable>
+  </div>
+{/if}

@@ -20,6 +20,12 @@ describe('CoverageTable', () => {
     );
   });
 
+  it('with no classes shows an empty state, not a bare header row', () => {
+    const el = mountUi(CoverageTable, { coverage: [] });
+    expect(el.querySelector('[data-testid="empty-state"]')).not.toBeNull();
+    expect(el.querySelector('table')).toBeNull();
+  });
+
   it('names a class by its served display name, not by the id it is stored by', () => {
     const el = mountUi(CoverageTable, {
       coverage: [
