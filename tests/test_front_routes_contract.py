@@ -32,6 +32,8 @@ def test_the_upload_route_the_core_ingest_routes_and_probes_are_listed() -> None
     assert _routes(front_routes_contract.render()) == [
         ('GET', '/live'),
         ('POST', '/curation/projects/{project}/ingest/upload'),
+        ('POST', '/curation/s/{link_id}/upload'),
+        ('POST', '/curation/shared/albums/{share_id}/upload'),
         ('POST', '/ingest'),
         ('POST', '/ingest/batch'),
         ('POST', '/v1/ingest'),
