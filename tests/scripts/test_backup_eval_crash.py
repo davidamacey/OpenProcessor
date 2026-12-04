@@ -10,6 +10,7 @@ import pytest
 
 from scripts.bench._eval_api import EXIT_PRECONDITION
 from scripts.bench.backup_eval_rows import crash_coverage, rows_crash, stack as stk, wire
+from src.services.backup import swap
 from tests.scripts._backup_eval_fakes import (
     LIVE,
     POINT,
@@ -320,6 +321,18 @@ def test_the_killed_at_line_names_each_step_and_which_ones_were_not_reached_exac
         'tests/backup/test_restore_swap_resume_db.py::test_a_worker_killed_at_any_step_restarts_and_the_swap_finishes_with_no_hand_on_the_database',
     ]
     assert finished['not_reached'] == killed['not_reached']
+    off, health = killed['not_reached'][2], killed['not_reached'][3]
+    assert off['reason'] == 'terminal, nothing to resume'
+    assert off['covered_by'] == [
+        'tests/backup/test_restore_swap.py::test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupted_run'
+    ]
+    assert health == {
+        'step': 11,
+        'name': 'health',
+        'covered_by': [],
+        'reason': 'nightly health tick, not a resume point',
+    }
+    assert 'reason' not in killed['not_reached'][1]
     assert [d['step'] for d in killed['steps']] == list(range(1, 12))
     assert killed['steps'][4]['killed_at'] == 7
 
@@ -352,7 +365,15 @@ def test_a_reached_step_that_did_not_finish_fails_but_an_unreached_one_does_not(
 
 
 def test_the_step_names_are_the_products_and_each_step_has_a_covering_test_that_exists() -> None:
-    assert set(crash_coverage.STEP_NAMES) == set(wire.SWAP_STEPS) == set(crash_coverage.COVERED_BY)
+    assert set(crash_coverage.STEP_NAMES) == set(wire.SWAP_STEPS)
+    assert set(crash_coverage.STEP_NAMES) == set(crash_coverage.COVERED_BY) | set(
+        crash_coverage.NOT_A_RESUME_POINT
+    )
+    table = ' '.join(
+        (swap.__doc__ or '').split()
+    )  # the swap's own table states why 10 and 11 are no resume points
+    assert 'nothing: the journal left with the file' in table
+    assert 'the health reports of 11 come with the nightly tick' in table
     assert crash_coverage.STEP_NAMES[4] == 'set_aside'
     root = Path(__file__).resolve().parents[2]
     for nodes in crash_coverage.COVERED_BY.values():
