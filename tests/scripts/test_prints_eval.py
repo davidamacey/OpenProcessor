@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 from test_print_rules import Plan, build
 
 from scripts.bench import (
@@ -901,6 +901,23 @@ def test_a_right_photo_cut_a_pixel_wider_at_its_own_resolution_passes_the_ssim_b
         box = (round(crop[0] * w), round(crop[1] * h), round(crop[2] * w) + 1, round(crop[3] * h))
         wider = photo.convert('RGB').crop(box)
     assert vision.picture_similarity(wider, original, crop) >= vision.SSIM_MIN
+
+
+def test_a_photo_tagged_adobe_rgb_is_compared_in_srgb_as_the_engine_writes_it() -> None:
+    """The engine converts a tagged photo to sRGB; the reference must too, or the tone change reads as another picture
+    (0.92 against the untagged reading on this photo)."""
+    icc = (
+        Path(__file__).resolve().parents[1] / 'fixtures' / 'icc' / 'AdobeCompat-v4.icc'
+    ).read_bytes()
+    noise = np.random.default_rng(11).integers(0, 256, (24, 32, 3), dtype=np.uint8)
+    photo = Image.fromarray(noise).resize((320, 240), Image.Resampling.BICUBIC)
+    out = io.BytesIO()
+    photo.save(out, 'JPEG', quality=95, icc_profile=icc)
+    srgb = ImageCms.profileToProfile(
+        photo, ImageCms.ImageCmsProfile(io.BytesIO(icc)), vision.SRGB, outputMode='RGB'
+    )
+    assert srgb is not None
+    assert vision.picture_similarity(srgb, out.getvalue(), [0, 0, 1, 1]) >= vision.SSIM_MIN
 
 
 def test_a_cut_moved_beyond_the_search_or_another_photo_still_fails_the_ssim_bar() -> None:

@@ -28,12 +28,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pypdfium2 as pdfium
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 from scipy.ndimage import gaussian_filter
 
 from scripts.bench import _print_rules as rules
 from scripts.bench._eval_api import refuse
 from scripts.bench._print_eval_kit import Case, Kit, not_measured, placed_slots, verdict
+from scripts.bench.icc_srgb import profile_kind
 
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ SSIM_SIDE = (
 )
 # picture of a bare tree reads 0.913 at 400 against Lanczos and 0.964 at 256, while a wrong photo reads at most 0.49 and
 # a turned one 0.55 at 256: the scale where the resampler stops being measured and a wrong cut still fails
+SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB'))
 REGISTER_SHIFT_PX = 2  # the largest move of the cut's box each way, in pixels of the original
 SSIM_SIGMA = 1.5
 SSIM_K1, SSIM_K2 = 0.01, 0.03
@@ -119,9 +121,25 @@ def ssim(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def oriented_grey(original: bytes) -> Image.Image:
-    """The stored original turned by its Exif orientation, in grey (the cut is taken from this)."""
+    """The stored original turned by its Exif orientation and brought to sRGB, in grey (the cut is taken from this).
+
+    The print engine writes sRGB pixels: a photo tagged with another RGB profile (Adobe RGB from a camera, Display P3 from
+    a phone) is converted by the decode rule of ``icc_srgb`` (``profile_kind`` ``convert``; littleCMS through Pillow,
+    perceptual intent, https://pillow.readthedocs.io/en/stable/reference/ImageCms.html). The reference follows the same
+    rule, so the tone of a tagged photo is not read as a different picture.
+    """
     with Image.open(io.BytesIO(original)) as stored:
-        return ImageOps.exif_transpose(stored).convert('L')
+        icc = stored.info.get('icc_profile')
+        image = ImageOps.exif_transpose(stored)
+        if icc and profile_kind(icc) == 'convert':
+            converted = ImageCms.profileToProfile(
+                image.convert('RGB'),
+                ImageCms.ImageCmsProfile(io.BytesIO(icc)),
+                SRGB,
+                outputMode='RGB',
+            )
+            image = converted if converted is not None else image
+        return image.convert('L')
 
 
 def bounded(picture: Image.Image, side: int) -> tuple[int, int]:
