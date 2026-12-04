@@ -38,6 +38,7 @@ from scripts.bench.backup_eval_rows import (
 )
 from tests.scripts._backup_eval_fakes import (
     BRACKET_TOTAL,
+    CREATED_ALBUM,
     GROUPS,
     LIVE,
     MAINT,
@@ -649,7 +650,7 @@ def test_the_rollback_row_writes_what_the_chapter_file_says(
         ),
         (
             'rollback_album_still_present',
-            lambda w: setattr(w, 'albums_after', [rows_restore.ALBUM_TITLE]),
+            lambda w: setattr(w, 'albums_after', [CREATED_ALBUM]),
         ),
         ('rollback_training_runs_not_interrupted', lambda w: setattr(w, 'train_status', 'running')),
     ],
@@ -770,6 +771,15 @@ def test_rollback_compares_summaries_with_the_point_and_undo_with_the_state_befo
     assert got['rollback_folded_summary_differences']['verdict'] == 'pass'
     undone = {v['bar']: v for v in rows_restore.row_undo(ctx)}
     assert undone['undo_folded_summary_differences']['verdict'] == 'pass'
+
+
+def test_an_album_an_earlier_run_left_under_the_same_title_is_not_this_runs_album(
+    stub_probe: type[StubProbe], tmp_path: Path
+) -> None:
+    world = Rollback()
+    world.albums_after = ['album-of-an-earlier-run']
+    verdicts = rollback_verdicts(world, tmp_path)
+    assert verdicts['rollback_album_still_present'] == 'pass'
 
 
 def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(

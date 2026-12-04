@@ -168,8 +168,8 @@ def trashed_ids(ctx: Ctx) -> set[str]:
     return {r['image_id'] for r in paged(ctx.papi, wire.TRASH_LIST, 'photos')}
 
 
-def album_titles(ctx: Ctx) -> set[str]:
-    return {a['title'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
+def album_ids(ctx: Ctx) -> set[str]:
+    return {a['album_id'] for a in paged(ctx.papi, wire.ALBUMS, 'albums')}
 
 
 def ensure_export(ctx: Ctx) -> None:
@@ -250,7 +250,9 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     tid = cx.target_id(ctx, name)
     point = cx.newest_point(ctx, tid)
     ctx.papi.post(wire.TRASH, {'selection': {'image_ids': photos}})
-    ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})
+    album_id = ctx.papi.post(wire.ALBUMS, {'title': ALBUM_TITLE})[
+        'album_id'
+    ]  # an earlier run's leftover shares the title
     ctx.shared['rollback'] = {
         'name': name,
         'tid': tid,
@@ -269,7 +271,7 @@ def row_rollback(ctx: Ctx) -> list[dict[str, Any]]:
     diffs = snapshot.differences(manifest, after, snapshot.COUNT_IGNORE)
     folded_diffs = snapshot.differences(folded_at_point, snapshot.take_folded(ctx.stack))
     still_trashed = len(set(photos) & trashed_ids(ctx))
-    album_left = int(ALBUM_TITLE in album_titles(ctx))
+    album_left = int(album_id in album_ids(ctx))
     interrupted = training_status(ctx, train_job) == 'interrupted'
     return [
         score(bars, 'rollback_read_only_writes_accepted', verdict['writes_accepted'], verdict['checked_write']),

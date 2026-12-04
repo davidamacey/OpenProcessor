@@ -93,6 +93,8 @@ GROUPS = ('claims', 'albums', 'people', 'exclusions', 'config_documents', 'train
 
 ORIGINAL_NAMES = ('aa11', 'bb22', 'cc33')
 
+CREATED_ALBUM = 'album-of-this-run'
+
 
 def library() -> dict[str, Any]:
     return {
@@ -305,7 +307,7 @@ class Rollback(World):
         self.before: dict[str, Any] = {}
         self.trash_after: list[str] = []
         self.trash_moves_summaries = False
-        self.albums_after: list[str] = []
+        self.albums_after: list[str] = []  # ids of the albums the library lists after the restore
         self.train_status = 'interrupted'  # what the restored row reads
         self.train_phase = 'running'  # what the live run reads until the restore
         self.train_ends_at_backup = False
@@ -406,7 +408,7 @@ class Rollback(World):
             'GET', JOB, lambda _p, job_id: {'status': self.job_status(job_id)}
         )  # the project's job route
         api.on('POST', wire.TRASH, self.trash)
-        api.on('POST', wire.ALBUMS, lambda _b: {})
+        api.on('POST', wire.ALBUMS, lambda _b: {'album_id': CREATED_ALBUM})
         api.on('POST', wire.TRAIN_START, self.train_start)
         api.on(
             'GET',
@@ -425,7 +427,12 @@ class Rollback(World):
         api.on(
             'GET',
             wire.ALBUMS,
-            lambda _p: {'albums': [{'title': t} for t in self.albums_after], 'next_cursor': None},
+            lambda _p: {
+                'albums': [
+                    {'album_id': i, 'title': rows_restore.ALBUM_TITLE} for i in self.albums_after
+                ],
+                'next_cursor': None,
+            },
         )
         return api
 
