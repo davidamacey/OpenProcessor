@@ -183,6 +183,36 @@ async def test_a_duplicate_answers_the_held_image_and_writes_no_facts(calls: _Ca
 
 
 @pytest.mark.asyncio
+async def test_a_second_copy_of_a_video_in_one_call_is_a_duplicate_of_the_first(
+    calls: _Calls,
+) -> None:
+    """Two files with the same bytes in one chunk (a copy in the same day folder) are one photo: the
+    second gets no facts row, which ``uq_library_videos_photo`` would refuse and fail the whole scan."""
+    answers = await _register([_video('source/a.mp4'), _video('source/copy_of_a.mp4')])
+
+    first, second = answers
+    assert first.outcome == 'registered'
+    assert (second.outcome, second.image_id) == ('duplicate', first.image_id)
+    assert [v.content_key for _photo, v in calls.facts] == ['source/a.mp4']
+    assert {e.photo_key for e in calls.ledger} == {100}
+    assert len(calls.capture) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_second_video_with_the_same_imohash_but_other_bytes_is_not_stored(
+    calls: _Calls,
+) -> None:
+    other = dataclasses.replace(
+        _video('source/b.mp4'), content=ContentRef(size=4096, imohash=IMOHASH, sha256='ef' * 32)
+    )
+
+    first, second = await _register([_video('source/a.mp4'), other])
+
+    assert (first.outcome, second.outcome) == ('registered', 'failed')
+    assert [v.content_key for _photo, v in calls.facts] == ['source/a.mp4']
+
+
+@pytest.mark.asyncio
 async def test_each_video_of_a_call_gets_its_own_answer_in_order(calls: _Calls) -> None:
     videos = [
         _video('source/a.mp4', 'aa' * 16),
