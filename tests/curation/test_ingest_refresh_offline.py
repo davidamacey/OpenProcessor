@@ -603,6 +603,12 @@ async def test_a_refresh_deletes_the_box_vectors_of_the_items_a_claim_holds_that
         return 0
 
     monkeypatch.setattr(ingest_refresh, 'delete_box_vectors_of_items', drop)
+    forgotten: list[tuple[list[uuid.UUID], list[int]]] = []
+
+    async def forget(_session: Any, space_ids: Any, item_keys: Any) -> None:
+        forgotten.append((list(space_ids), sorted(item_keys)))
+
+    monkeypatch.setattr(ingest_refresh, 'forget_box_gaps', forget)
     svc, _engine = _service(tmp_path, A, B, sized={B: (32, 48)} if cropped else None)
     first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
     photo_key = record_rows.photo_keys[first.image_id]
@@ -614,6 +620,9 @@ async def test_a_refresh_deletes_the_box_vectors_of_the_items_a_claim_holds_that
 
     [(spaces, item_keys)] = deleted
     assert spaces == ['box_space']
+    assert forgotten == [([box_space.id], item_keys)], (
+        'a box that failed on the old pixels is tried again'
+    )
     assert held in item_keys
     if not cropped:
         assert item_keys == [held], 'the items the run found are read again by the region stage'

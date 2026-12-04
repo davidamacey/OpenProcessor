@@ -221,6 +221,21 @@ async def test_the_gaps_of_subjects_are_forgotten_in_one_statement() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_gaps_of_the_boxes_of_items_are_forgotten_in_one_statement() -> None:
+    session = _Session()
+    spaces = [uuid.UUID(int=3)]
+
+    await repo.forget_box_gaps(_db(session), spaces, [5, 4, 5])
+
+    ((statement, params),) = session.calls
+    assert statement is repo.FORGET_BOX_GAPS_SQL
+    assert params == {'spaces': spaces, 'items': [4, 5]}
+    await repo.forget_box_gaps(_db(session), [], [4])
+    await repo.forget_box_gaps(_db(session), spaces, [])
+    assert len(session.calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_the_faces_of_a_batch_are_one_read_with_the_kind_of_each_faces_analyser() -> None:
     row = SimpleNamespace(
         photo_key=7,

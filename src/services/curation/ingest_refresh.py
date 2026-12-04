@@ -41,6 +41,7 @@ from src.db.repos.photo_refresh import (
     clear_refreshed,
     delete_faces,
     faces_of_photos,
+    forget_box_gaps,
     forget_gaps,
     reread_for_refresh,
     update_photo_contents,
@@ -295,11 +296,12 @@ async def clear_held_box_vectors(
     their token does not move, but the pixels under it did (a crop, a rotation or a colour edit alike): the vector
     stands for the old pixels and region "more like this" and box clustering would read it. With no vector the
     box is absent from the space, which the backfill reads (``op.periodic.embedding_backfill``) and embeds again
-    from the new pixels."""
+    from the new pixels; a box that failed on the old pixels has its gap forgotten, so the backfill tries it again."""
     if not item_keys:
         return
     spaces = await list_spaces(session, project, target=Target.BOX, live_only=True)
     await delete_box_vectors_of_items(session, lock_key, spaces, item_keys)
+    await forget_box_gaps(session, [s.id for s in spaces], item_keys)
 
 
 @dataclass(frozen=True)

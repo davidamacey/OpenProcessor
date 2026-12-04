@@ -12,7 +12,8 @@ all in ``tests/db/test_photo_refresh_plans.py``:
   ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
   ``CLEAR_LEDGER_SQL``: ``pk_analysis_ledger`` (the photo leads).
 * ``FACES_OF_PHOTOS_SQL``: ``ix_faces_photo_key``, each face's analyser by its primary key; ``DELETE_FACES_SQL``:
-  ``pk_faces``; ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads); ``HELD_ITEMS_SQL``: ``ix_items_photo``.
+  ``pk_faces``; ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads); ``FORGET_BOX_GAPS_SQL``: ``uq_region_boxes_item_box``
+  then ``pk_vector_gaps``; ``HELD_ITEMS_SQL``: ``ix_items_photo``.
 * ``FOLDER_FILES_SQL``: ``pk_ingest_source_files`` in key order, the project's folder sources by
   ``uq_ingest_sources_project_id_name``.
 
@@ -333,6 +334,24 @@ async def forget_gaps(
     keys = sorted(set(subject_keys))
     if keys and space_ids:
         await session.execute(FORGET_GAPS_SQL, {'spaces': list(space_ids), 'keys': keys})
+
+
+FORGET_BOX_GAPS_SQL = text(
+    'DELETE FROM vector_gaps AS g USING region_boxes AS b '
+    'WHERE g.space_id = ANY(CAST(:spaces AS uuid[])) AND g.subject_key = b.box_key '
+    'AND b.item_key = ANY(CAST(:items AS bigint[]))'
+)
+
+
+async def forget_box_gaps(
+    session: AsyncSession, space_ids: Sequence[uuid.UUID], item_keys: Sequence[int]
+) -> None:
+    """Forget why the boxes of these items had no vector in these box spaces, one statement (the boxes by
+    ``uq_region_boxes_item_box``, the gaps by ``pk_vector_gaps``): a box that failed on the old pixels is tried
+    again on the new ones."""
+    keys = sorted(set(item_keys))
+    if keys and space_ids:
+        await session.execute(FORGET_BOX_GAPS_SQL, {'spaces': list(space_ids), 'items': keys})
 
 
 HELD_ITEMS_SQL = text(

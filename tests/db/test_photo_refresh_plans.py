@@ -13,7 +13,7 @@ section and read no table of a library by a sequential scan:
 * ``reread_for_refresh`` and ``update_photo_contents`` (the refresh of a group): the photo's primary key;
 * each delete of ``clear_refreshed``: ``ix_detections_photo_key``, ``ix_text_lines_photo_key``, ``pk_photo_places``,
   ``pk_meaning_keep_out``, ``ix_exclusion_candidates_photo``, ``ix_entity_edges_subject``, ``pk_analysis_ledger``;
-* ``forget_gaps``: ``pk_vector_gaps``;
+* ``forget_gaps``: ``pk_vector_gaps``; ``forget_box_gaps``: ``uq_region_boxes_item_box`` then ``pk_vector_gaps``;
 * ``faces_of_photos``: ``ix_faces_photo_key``; ``delete_faces``: ``pk_faces``, the persons that held them ``pk_face_state``; ``held_item_counts``: ``ix_items_photo``.
 
 * the two conditional health writes (``upsert_findings_if_current``, ``mark_checked_if_current``): the photo's primary
@@ -47,6 +47,7 @@ from src.db.repos.photo_refresh import (
     DELETE_FACES_SQL,
     FACES_OF_PHOTOS_SQL,
     FOLDER_FILES_SQL,
+    FORGET_BOX_GAPS_SQL,
     FORGET_GAPS_SQL,
     HELD_ITEMS_SQL,
     PERSONS_OF_FACES_SQL,
@@ -305,6 +306,18 @@ def test_the_pixel_edges_of_a_group_are_found_by_the_subject_index(planner) -> N
     )
 
     _assert_indexed(plan, 'ix_entity_edges_subject', 'pk_entity_edges')
+
+
+def test_the_gaps_of_the_boxes_of_held_items_are_forgotten_through_the_item_box_index(
+    planner,
+) -> None:
+    conn, project, _source = planner
+    spaces = [uuid.uuid4()]
+
+    plan = _plan(conn, project, FORGET_BOX_GAPS_SQL, {'spaces': spaces, 'items': KEYS})
+
+    _assert_indexed(plan, 'uq_region_boxes_item_box')
+    _assert_indexed(plan, 'pk_vector_gaps')
 
 
 def test_the_gaps_of_a_group_are_forgotten_by_the_primary_key(planner) -> None:
