@@ -66,6 +66,12 @@ pub struct IngestImageResponse {
     /// The later detectors that failed on this photo; the other detectors' boxes stand.
     #[serde(default)]
     pub detector_errors: Vec<DetectorError>,
+    /// The photo was a changed folder file refreshed in place; an upload never is.
+    #[serde(default)]
+    pub refreshed: bool,
+    /// Human-validated boxes kept through a refresh.
+    #[serde(default)]
+    pub human_geometry_kept: u64,
 }
 
 /// A later detector that failed on one photo (`DetectorError`).
@@ -99,6 +105,8 @@ impl IngestImageResponse {
             error_kind: Some(error_kind.to_string()),
             source_identifier: Some(identifier.to_string()),
             detector_errors: Vec::new(),
+            refreshed: false,
+            human_geometry_kept: 0,
         }
     }
 

@@ -321,3 +321,63 @@ fn sync_complete_moves_every_kind_to_the_horizon() {
         ]
     );
 }
+
+fn photo_with_etag(id: &str, etag: &str, ack: &str) -> String {
+    photo(id, ack).replace(
+        r#""updated":"u""#,
+        &format!(r#""updated":"u","content_etag":"{etag}""#),
+    )
+}
+
+#[test]
+fn a_row_with_a_new_etag_marks_the_photo_refreshed_and_keeps_its_albums() {
+    let mut store = Store::open_in_memory().unwrap();
+    apply_page(
+        &mut store,
+        &[
+            photo_with_etag("p1", "aaa", "photo.v2:10:1:0"),
+            album("a1", "album.v1:10:2:0"),
+            member("a1", "p1", "album_member.v1:10:3:0"),
+        ],
+    )
+    .unwrap();
+    let outcome = apply_page(
+        &mut store,
+        &[photo_with_etag("p1", "bbb", "photo.v2:10:4:0")],
+    )
+    .unwrap();
+    assert_eq!(outcome.refreshed, vec!["p1".to_string()]);
+    assert_eq!(
+        photos::get(store.conn(), "p1")
+            .unwrap()
+            .unwrap()
+            .content_etag
+            .as_deref(),
+        Some("bbb")
+    );
+    assert_eq!(member_ids(store.conn(), "a1"), vec!["p1".to_string()]);
+}
+
+#[test]
+fn a_row_with_the_same_etag_or_a_first_etag_refreshes_nothing() {
+    let mut store = Store::open_in_memory().unwrap();
+    apply_page(&mut store, &[photo("p1", "photo.v2:10:1:0")]).unwrap();
+    let first = apply_page(
+        &mut store,
+        &[photo_with_etag("p1", "aaa", "photo.v2:10:2:0")],
+    )
+    .unwrap();
+    assert!(first.refreshed.is_empty(), "no stored etag, nothing stale");
+    let same = apply_page(
+        &mut store,
+        &[photo_with_etag("p1", "aaa", "photo.v2:10:3:0")],
+    )
+    .unwrap();
+    assert!(same.refreshed.is_empty());
+    let new_photo = apply_page(
+        &mut store,
+        &[photo_with_etag("p2", "zzz", "photo.v2:10:4:0")],
+    )
+    .unwrap();
+    assert!(new_photo.refreshed.is_empty());
+}

@@ -23,7 +23,7 @@ struct SyntheticLibrary: LibraryReading {
       imageId: String(format: "synthetic-%06d", index), aspect: 1, thumbhash: nil,
       takenLocal: month(ofBlock: index / Self.perMonth) + "-15T12:00:00", takenUtc: nil, favourite: false,
       inTimeline: true, media: .photo, durationS: nil, stackId: nil, stackPick: nil, badges: [],
-      alt: "Photo \(index + 1)", updated: "", hdrKind: nil)
+      alt: "Photo \(index + 1)", updated: "", hdrKind: nil, contentEtag: nil)
   }
 
   func months() throws -> [MonthCount] {
