@@ -218,8 +218,12 @@ class NearDupDecisionView(BaseModel):
     decision: Literal['same', 'different']
     decided_by: str
     decided_at: str
-    a_thumbnail_url: str
-    b_thumbnail_url: str
+    a_thumbnail_url: str | None = Field(
+        description='null when that photo is no longer in the library'
+    )
+    b_thumbnail_url: str | None = Field(
+        description='null when that photo is no longer in the library'
+    )
 
 
 class NearDupDecisionPage(BaseModel):

@@ -93,6 +93,9 @@ class DerivedPhoto:
     """``video`` for a registered video: the engine cuts its files from the poster, never from the video."""
     locked: bool = False
     """The photo is in the locked folder: every answer that carries its bytes is ``no-store``."""
+    cache_key: str | None = None
+    """The content cache key of a photo read from ``photos`` (``c=`` of its urls); what a ``no-cache`` answer's
+    ETag names, since the id and the path stay when the file is edited in place."""
 
 
 @dataclass(frozen=True)

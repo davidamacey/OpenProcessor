@@ -100,5 +100,5 @@ def test_no_track_a_bad_id_or_a_track_without_beats_names_no_file(
 
 def test_the_served_answer_carries_the_beats(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(timelines, 'project_api_base', lambda: '/api')
-    served = timelines._served(_timeline(None), 4, [0.5, 1.0])
+    served = timelines._served(_timeline(None), 4, [0.5, 1.0], {})
     assert (served.beats, served.revision) == ([0.5, 1.0], 4)

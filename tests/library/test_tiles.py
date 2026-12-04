@@ -16,6 +16,8 @@ def _row(key: int, **over: Any) -> dict[str, Any]:
     row = {
         'photo_key': key,
         'image_id': uuid.UUID(int=key),
+        'content_sha256': bytes([key % 256]) * 32,
+        'imohash': bytes([key % 256]) * 16,
         'taken_local': dt.datetime.fromisoformat('2019-06-14T18:22:05'),
         'favourite': False,
         'pick': 'none',
@@ -110,7 +112,7 @@ async def test_alt_url_thumbhash_and_time(bound_library) -> None:
     assert placed.thumbhash == 'AQI='
     assert placed.taken_local == '2019-06-14T18:22:05'
     assert placed.thumbnail_url == (
-        f'/curation/projects/{bound_library.slug}/images/{uuid.UUID(int=1).hex}/thumbnail'
+        f'/curation/projects/{bound_library.slug}/images/{uuid.UUID(int=1).hex}/thumbnail?c={"01" * 6}'
     )
     assert undated.alt == 'Photo with no date'
     assert undated.taken_local is None

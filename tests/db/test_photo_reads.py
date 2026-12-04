@@ -228,6 +228,41 @@ def test_the_analyser_names_read_the_primary_key(world) -> None:
     assert 'analysers' in plan, plan
 
 
+def test_the_cover_pictures_read_the_primary_key(world) -> None:
+    conn, project = world
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 3', (project,)
+        )
+    ]
+    plan = _plan(conn, str(photo_reads.PIN_PICTURES_SQL), {'keys': keys})
+    assert 'pk_photos' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_the_pictures_of_wire_ids_read_the_unique_image_index(world) -> None:
+    conn, project = world
+    ids = [
+        r[0]
+        for r in conn.execute(
+            'SELECT image_id FROM photos WHERE project_id = %s LIMIT 3', (project,)
+        )
+    ]
+    plan = _plan(conn, str(photo_reads.PICTURES_BY_ID_SQL), {'project': project, 'ids': ids})
+    assert 'uq_photos_image_id' in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+def test_the_cache_keys_of_crops_read_the_unique_crop_index(world) -> None:
+    conn, project = world
+    plan = _plan(
+        conn, str(photo_reads.CROP_CACHE_KEYS_SQL), {'project': project, 'ids': [uuid.uuid4()]}
+    )
+    assert 'uq_items_crop_id' in plan, plan
+    assert 'Seq Scan on items' not in plan, plan
+
+
 def test_a_filtered_total_counts_photos_by_the_project_walk(world) -> None:
     conn, project = world
     flt = PageFilter(photo=['p.source = :view_source'], params={'view_source': 'disk'})

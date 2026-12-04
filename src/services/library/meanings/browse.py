@@ -24,7 +24,7 @@ from src.schemas.curation.library_create import (
     PhotoMeaning,
     PhotoMeanings,
 )
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import list_pages, query
 from src.services.library.meanings import document, status
@@ -93,8 +93,10 @@ async def _covers(
     best = await reads.cover_photos(
         session, project, [r.entity_key for r in rows], built.where, built.params
     )
-    ids = await photo_reads.pin_image_ids(session, list(best.values()))
-    return {k: thumbnail_url(project_api_base(), ids[p]) for k, p in best.items() if p in ids}
+    ids = await photo_reads.pin_pictures(session, list(best.values()))
+    return {
+        k: picture_thumbnail_url(project_api_base(), ids[p]) for k, p in best.items() if p in ids
+    }
 
 
 def _item(

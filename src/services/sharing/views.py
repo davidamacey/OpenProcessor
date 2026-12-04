@@ -65,7 +65,7 @@ from src.schemas.curation.sharing_reads import (
     SharedPhotoDetail,
     SharedPhotos,
 )
-from src.services.curation.image_facts import stored_file_name
+from src.services.curation.image_facts import shared_picture_url, stored_file_name
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import albums, query
 from src.services.library.memories.eligibility import shown_clauses
@@ -115,10 +115,6 @@ async def _policy(session: AsyncSession, scope: ShareScope) -> str:
 async def location_policy(scope: ShareScope) -> str:
     async with share_read(scope) as session:
         return await _policy(session, scope)
-
-
-def _pictures(base: str, image_id: str, kind: str) -> str:
-    return f'{base}/photos/{image_id}/{kind}'
 
 
 def _source_kind(scope: ShareScope) -> tuple[str, dict[str, int]]:
@@ -278,10 +274,14 @@ def _photo(
         width=row.width,
         height=row.height,
         alt=shared_alt(scope.details, row.taken, row.town, level),
-        thumbnail_url=_pictures(base, image_id, 'thumbnail'),
-        preview_url=_pictures(base, image_id, 'preview'),
-        full_url=_pictures(base, image_id, 'full'),
-        download_url=_pictures(base, image_id, 'download') if scope.allow_download else None,
+        thumbnail_url=shared_picture_url(base, image_id, 'thumbnail', row.cache_key),
+        preview_url=shared_picture_url(base, image_id, 'preview', row.cache_key),
+        full_url=shared_picture_url(base, image_id, 'full', row.cache_key),
+        download_url=(
+            shared_picture_url(base, image_id, 'download', row.cache_key)
+            if scope.allow_download
+            else None
+        ),
         taken=row.taken.isoformat() if dated and row.taken is not None else None,
         added_by=added_by,
         can_remove=_can_remove(scope, row),
@@ -490,7 +490,11 @@ async def shared_album(scope: ShareScope, share_id: str, *, base: str) -> Shared
         owner_name=owner_name,
         role=scope.role,
         role_label=role_label(scope.role),
-        cover_url=None if row.cover is None else _pictures(base, row.cover, 'thumbnail'),
+        cover_url=(
+            None
+            if row.cover is None or row.cover_key is None
+            else shared_picture_url(base, row.cover, 'thumbnail', row.cover_key)
+        ),
         photo_count=count.n,
         sort=albums.album_sort(row),
         revision=row.revision,

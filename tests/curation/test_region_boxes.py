@@ -286,7 +286,7 @@ def test_region_boxes_to_wire_carries_region_boxes_and_stats() -> None:
         'region_set_complete': True,
         'region_revision': 2,
     }
-    item = region_boxes_to_wire(src, crop_id='x', prefix='')
+    item = region_boxes_to_wire(src, crop_id='x', prefix='', cache_key='aaaaaaaaaaaa')
     # bbox_in_parent / thumbnail_url / locked are derived wire-only additions
     # on top of the stored element (the lock rule) -- not part of
     # RegionBox.to_doc(); the storage-only match keys are left off the wire.
@@ -300,7 +300,9 @@ def test_region_boxes_to_wire_carries_region_boxes_and_stats() -> None:
             'thumbnail_url': item['region_boxes'][0]['thumbnail_url'],
         }
     ]
-    assert item['region_boxes'][0]['thumbnail_url'].endswith('/crops/x/region_thumbnail?box_id=b1')
+    assert item['region_boxes'][0]['thumbnail_url'].endswith(
+        '/crops/x/region_thumbnail?box_id=b1&c=aaaaaaaaaaaa'
+    )
     assert item['region_count'] == 1
     assert item['region_rejected_count'] == 0
     assert item['region_max_score'] == 0.9

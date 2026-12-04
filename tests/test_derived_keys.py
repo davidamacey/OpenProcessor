@@ -129,3 +129,18 @@ def test_the_raw_preview_cases_are_the_python_rule() -> None:
 def test_a_thumbnail_key_is_on_the_store_root() -> None:
     key = make_key('store', *dk.derived_dir(12).split('/'), dk.THUMBS, 'a' * 32, 'grid_360.jpg')
     assert key == f'store/projects/12/derived/thumbs/{"a" * 32}/grid_360.jpg'
+
+
+SHA = bytes.fromhex('3f9a1c04d2b7e85a6c11b9d0f4a2e3c7a1b2c3d4e5f60718293a4b5c6d7e8f90')
+IMOHASH = bytes.fromhex('a1b2c3d4e5f60718293a4b5c6d7e8f90')
+
+
+def test_the_cache_key_is_twelve_hex_of_the_content_hash_else_of_the_file_fingerprint() -> None:
+    # the phone feed's SQL twin is left(encode(coalesce(content_sha256, imohash), 'hex'), 12)
+    assert dk.cache_key(SHA, IMOHASH) == '3f9a1c04d2b7'
+    assert dk.cache_key(None, IMOHASH) == 'a1b2c3d4e5f6'
+
+
+def test_the_hex_form_gives_the_same_key() -> None:
+    assert dk.cache_key_of_hex(SHA.hex(), IMOHASH.hex()) == dk.cache_key(SHA, IMOHASH)
+    assert dk.cache_key_of_hex(None, IMOHASH.hex()) == dk.cache_key(None, IMOHASH)

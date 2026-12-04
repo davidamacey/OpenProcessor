@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from src.db.repos import memory_timeline_reads as reads, music_tracks as tracks
+from src.db.repos.photo_reads import PictureRef
 from src.services.library import timelines
 from src.services.library.render import music
 
@@ -100,7 +101,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def keys_by_id(_s: Any, _p: Any, ids: list[str]) -> dict[str, int]:
         return {m: 100 + i for i, m in enumerate(ids)}
 
+    async def pictures(_s: Any, _p: Any, ids: list[str]) -> dict[str, PictureRef]:
+        return {i: PictureRef(i, 'c' * 12) for i in ids}
+
     monkeypatch.setattr(timelines, 'photo_keys_by_image_id', keys_by_id)
+    monkeypatch.setattr(timelines.photo_reads, 'pictures_by_image_id', pictures)
     monkeypatch.setattr(reads, 'member_rows', member_rows)
     monkeypatch.setattr(reads, 'stored_timeline', stored)
     monkeypatch.setattr(timelines, 'eligible_photo_keys', eligible)

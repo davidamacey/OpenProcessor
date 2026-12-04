@@ -36,7 +36,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import project_api_base
-from src.db.repos import library_memory_reads, memory_timeline_reads as reads, music_tracks
+from src.db.repos import (
+    library_memory_reads,
+    memory_timeline_reads as reads,
+    music_tracks,
+    photo_reads,
+)
 from src.db.repos.entities import lock_entities
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import async_session_factory, project_tx
@@ -52,6 +57,7 @@ from src.schemas.curation.library_timeline import (
     MemoryTimelineWrite,
     TimelineDocument,
 )
+from src.services.curation.image_facts import preview_url
 from src.services.library import music_tracks as music_service
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memory_subjects import photo_subjects
@@ -65,6 +71,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.photo_reads import PictureRef
     from src.domain.framing import PhotoSubject
     from src.domain.memory_timeline import Preset
     from src.services.library.memories.eligibility import Eligibility
@@ -170,13 +177,17 @@ async def _as_eligible_now(
     return reframe_after_drop(timeline, keep, await _subjects(session, project, keys))
 
 
-def _served(timeline: Timeline, revision: int, beats: list[float]) -> MemoryTimeline:
+def _served(
+    timeline: Timeline, revision: int, beats: list[float], pictures: Mapping[str, PictureRef]
+) -> MemoryTimeline:
     base = project_api_base()
     return MemoryTimeline(
         timeline=TimelineDocument.model_validate(timeline.as_document()),
         beats=beats,
         preview_urls={
-            s.image_id: f'{base}/library/photos/{s.image_id}/preview' for s in timeline.items
+            s.image_id: preview_url(base, s.image_id, pictures[s.image_id].cache_key)
+            for s in timeline.items
+            if s.image_id in pictures
         },
         revision=revision,
     )
@@ -198,8 +209,11 @@ async def get_timeline(session: AsyncSession, project: uuid.UUID, memory_id: str
             timeline = await _as_eligible_now(session, project, e, stored, memory.entity_key)
             revision = stored.revision
         beats_key = await _beats_key(session, project, timeline)
+        pictures = await photo_reads.pictures_by_image_id(
+            session, project, [s.image_id for s in timeline.items]
+        )
     beats = [] if beats_key is None else (await asyncio.to_thread(music.read_grid, beats_key)).beats
-    return _served(timeline, revision, beats)
+    return _served(timeline, revision, beats, pictures)
 
 
 async def timeline_for_render(

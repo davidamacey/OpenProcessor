@@ -385,7 +385,8 @@ def test_the_person_list_takes_its_covers_and_counts_through_the_view(
     covered = uuid.UUID(int=8)
     row = {
         'entity_key': 5, 'entity_id': uuid.UUID(int=5), 'name': 'Ana', 'hidden': False,
-        'member_count': 3, 'revision': 1, 'state': 'active', 'cover_face_id': covered, 'pinned': False,
+        'member_count': 3, 'revision': 1, 'state': 'active', 'cover_face_id': covered, 'cover_sha256': None, 'cover_imohash': bytes(16),
+        'pinned': False,
     }  # fmt: skip
     seen = _stub_detail(monkeypatch, HIDE_VIEW)
 

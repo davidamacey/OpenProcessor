@@ -35,6 +35,7 @@ ROW = reads.PersonRow(
     revision=1,
     state='active',
     cover_face_id=None,
+    cover_key=None,
 )
 
 

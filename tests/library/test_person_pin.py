@@ -163,7 +163,7 @@ async def test_a_later_page_has_no_pinned_block_but_still_leaves_the_pinned_out(
 
 
 def _person(*, pinned: bool) -> reads.PersonRow:
-    return reads.PersonRow(5, uuid.UUID(int=5), 'Ana', False, 3, 1, 'active', None, pinned)
+    return reads.PersonRow(5, uuid.UUID(int=5), 'Ana', False, 3, 1, 'active', None, None, pinned)
 
 
 def _held(monkeypatch: pytest.MonkeyPatch, n: int) -> list[str]:

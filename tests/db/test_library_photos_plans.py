@@ -128,3 +128,12 @@ def test_each_read_uses_its_index_and_never_scans_its_large_table(
 def test_every_statement_of_the_module_has_a_case() -> None:
     constants = {n for n in dir(reads) if n.endswith('_SQL')}
     assert constants == {c[0] for c in CASES}, sorted(constants ^ {c[0] for c in CASES})
+
+
+def test_the_id_the_presence_probe_derives_is_the_id_ingest_derives(planner) -> None:
+    from src.services.near_duplicates.content_key import content_image_id
+
+    conn, _ = planner
+    digest = bytes(range(16))
+    sql = f'SELECT {reads._id_of("imohash")} FROM (SELECT %s::bytea AS imohash) p'
+    assert conn.execute(sql, (digest,)).fetchone()[0] == uuid.UUID(content_image_id(digest.hex()))

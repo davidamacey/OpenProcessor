@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.config.project_context import project_api_base
 from src.db.queries.keyset import before_clause, before_segments, column_label
 from src.db.queries.library_filter import (
     capped_count_sql,
@@ -35,7 +36,7 @@ from src.db.queries.library_filter import (
 from src.db.queries.library_filter.exclusions import hidden_months_sql
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
 from src.db.queries.totals import scalar_in_budget
-from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
+from src.db.repos.photo_reads import pin_media_kinds, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.date_words import day_words, month_words
@@ -50,6 +51,7 @@ from src.schemas.curation.library_organise import (
     TimelineLocate,
     TimelinePhotos,
 )
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library import list_pages, query
 
 
@@ -62,7 +64,9 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import FilterScope
     from src.db.queries.keyset import Segment
     from src.db.queries.library_filter.objects import LibraryScope
+    from src.db.repos.photo_reads import PictureRef
     from src.domain.library_filter import LibraryFilterSpec
+    from src.domain.list_totals import Total
     from src.schemas.curation.library_organise import (
         NeighboursQuery,
         TimelineBucketsQuery,
@@ -327,13 +331,33 @@ async def neighbours(
         after_keys = [int(r['photo_key']) for r in rows]
         before_keys = await _before(session, built, values, q.reach)
         position = await _position(session, built, values)
-        ids = await pin_image_ids(session, [*before_keys, *after_keys])
+        pictures = await pin_pictures(session, [*before_keys, *after_keys])
         kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
+    return neighbours_answer(before_keys, after_keys, pictures, kinds, position, total)
+
+
+def neighbours_answer(
+    before_keys: Sequence[int],
+    after_keys: Sequence[int],
+    pictures: Mapping[int, PictureRef],
+    kinds: Mapping[int, str],
+    position: int | None,
+    total: Total,
+) -> PhotoNeighbours:
+    """The neighbours answer of two lists of photo keys: each side's ids, kinds and thumbnail urls
+    (with the content cache key), nearest first."""
+    prefix = project_api_base()
+
+    def urls(keys: Sequence[int]) -> list[str]:
+        return [picture_thumbnail_url(prefix, pictures[k]) for k in keys]
+
     return PhotoNeighbours(
-        before=[ids[k] for k in before_keys],
-        after=[ids[k] for k in after_keys],
+        before=[pictures[k].image_id for k in before_keys],
+        after=[pictures[k].image_id for k in after_keys],
         before_kinds=[kinds[k] for k in before_keys],
         after_kinds=[kinds[k] for k in after_keys],
+        before_thumbnail_urls=urls(before_keys),
+        after_thumbnail_urls=urls(after_keys),
         position=position,
         **total.as_wire(),
     )

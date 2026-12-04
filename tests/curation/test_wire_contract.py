@@ -161,7 +161,9 @@ def test_a_rejected_only_item_serves_its_boxes_with_per_box_urls_and_frames() ->
     (box,) = item['region_boxes']
     assert box['bbox_norm'] == [0.3, 0.6, 0.4, 0.7]
     assert box['bbox_in_parent'] == pytest.approx([0.25, 0.5, 0.5, 0.75])
-    assert box['thumbnail_url'] == f'/curation/crops/{item["crop_id"]}/region_thumbnail?box_id=b1'
+    assert box['thumbnail_url'] == (
+        f'/curation/crops/{item["crop_id"]}/region_thumbnail?box_id=b1&c=aaaaaaaaaaaa'
+    )
     assert 'region_thumbnail_url' not in item
     assert 'region_bbox_norm' not in item
 

@@ -43,7 +43,7 @@ def record(n: int, **over: Any) -> ItemRecord:
     crop = uuid.UUID(int=n)
     return ItemRecord(
         item_key=n, crop_id=crop, photo_key=n, image_id=uuid.UUID(int=1000 + n),
-        photo_source='camera', class_name=over.pop('class_name', None),
+        cache_key='aaaaaaaaaaaa', photo_source='camera', class_name=over.pop('class_name', None),
         state=state(crop_id=crop, photo_key=n, **over),
     )  # fmt: skip
 

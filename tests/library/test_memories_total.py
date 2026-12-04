@@ -18,6 +18,7 @@ from _exclusion_worlds import create_person_rule
 from _memories_world import bound, build, days, meanings_off, small_profile
 
 from src.db.repos import library_memory_views as views
+from src.db.repos.photo_reads import PictureRef
 from src.db.session import async_session_factory
 from src.schemas.curation.library_create import MemoriesQuery, MemoryKind, MemoryKindCount
 from src.services.library.memories import detail
@@ -105,8 +106,8 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     async def covers(_s: Any, _p: Any, keys: list[int], where: Any, params: Any) -> dict[int, int]:
         return {1: 100}
 
-    async def pin(_s: Any, keys: list[int]) -> dict[int, str]:
-        return {100: 'a' * 32}
+    async def pin(_s: Any, keys: list[int]) -> dict[int, PictureRef]:
+        return {100: PictureRef('a' * 32, 'a' * 12)}
 
     async def total(
         _s: Any, _p: Any, *, state: Any, kind: Any, stage: Any, where: Any, params: Any
@@ -136,7 +137,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     monkeypatch.setattr(detail.views, 'eligible_covers', covers)
     monkeypatch.setattr(detail.views, 'total', total)
     monkeypatch.setattr(detail.eligible_reads, 'eligible_counts', counts)
-    monkeypatch.setattr(detail.photo_reads, 'pin_image_ids', pin)
+    monkeypatch.setattr(detail.photo_reads, 'pin_pictures', pin)
     monkeypatch.setattr(detail.writes, 'mark_seen', mark_seen)
     monkeypatch.setattr(detail.views, 'kind_counts', kind_counts)
     monkeypatch.setattr(detail.library_settings, 'read_values', values)

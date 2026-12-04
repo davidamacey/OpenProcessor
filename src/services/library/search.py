@@ -44,7 +44,7 @@ from src.db.repos import (
     vector_search,
     video_object_reads as object_reads,
 )
-from src.db.repos.photo_reads import pin_image_ids, pin_media_kinds
+from src.db.repos.photo_reads import pin_media_kinds, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
@@ -72,7 +72,7 @@ from src.schemas.curation.library_search import (
 )
 from src.schemas.curation.library_today import CollectionHit
 from src.schemas.curation.library_video_analysis import VideoMoments
-from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
@@ -622,16 +622,9 @@ async def search_neighbours(
             return PhotoNeighbours(before=[], after=[], position=None, **total.as_wire())
         at = ranked.keys.index(own)
         before_keys, after_keys = around(ranked.keys, at, q.reach)
-        ids = await pin_image_ids(session, [*before_keys, *after_keys])
+        pictures = await pin_pictures(session, [*before_keys, *after_keys])
         kinds = await pin_media_kinds(session, [*before_keys, *after_keys])
-    return PhotoNeighbours(
-        before=[ids[k] for k in before_keys],
-        after=[ids[k] for k in after_keys],
-        before_kinds=[kinds[k] for k in before_keys],
-        after_kinds=[kinds[k] for k in after_keys],
-        position=at,
-        **total.as_wire(),
-    )
+    return timeline.neighbours_answer(before_keys, after_keys, pictures, kinds, at, total)
 
 
 class _Prepared(NamedTuple):
@@ -790,13 +783,13 @@ async def _album_shown(
     summaries = await library_event_reads.member_summaries(
         session, [r.entity_key for r in rows], built.where, built.params
     )
-    covers = await pin_image_ids(session, [s.cover_photo_key for s in summaries.values()])
+    covers = await pin_pictures(session, [s.cover_photo_key for s in summaries.values()])
     base = project_api_base()
     return {
         r.entity_key: _Shown(
             r.name or '',
             summaries[r.entity_key].n,
-            thumbnail_url(base, covers[summaries[r.entity_key].cover_photo_key]),
+            picture_thumbnail_url(base, covers[summaries[r.entity_key].cover_photo_key]),
         )
         for r in rows
         if r.entity_key in summaries
@@ -819,14 +812,16 @@ async def _memory_shown(
         covers = await memory_views.eligible_covers(
             session, project_id, keys, e.member_where, e.params
         )
-        ids = await pin_image_ids(session, list(covers.values()))
+        pictures = await pin_pictures(session, list(covers.values()))
     base = project_api_base()
     return {
         r.entity_key: _Shown(
-            r.name or '', counts[r.entity_key], thumbnail_url(base, ids[covers[r.entity_key]])
+            r.name or '',
+            counts[r.entity_key],
+            picture_thumbnail_url(base, pictures[covers[r.entity_key]]),
         )
         for r in rows
-        if counts.get(r.entity_key) and covers.get(r.entity_key) in ids
+        if counts.get(r.entity_key) and covers.get(r.entity_key) in pictures
     }
 
 

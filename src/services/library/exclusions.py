@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import text
 
 from src.config.faces import faces_enabled
+from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
     ALBUM_KEY_SQL,
@@ -63,6 +64,7 @@ from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.text_query import EMPTY, NEGATION_ONLY, text_query_fault
+from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_curate import (
     SUBJECT_MODELS,
     AuditRow,
@@ -79,11 +81,11 @@ from src.schemas.curation.library_curate import (
     ExclusionSubject,
 )
 from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
+from src.services.curation.image_facts import face_thumbnail_url
 from src.services.library import query
 from src.services.library.exclusion_holiday import holiday_subject
 from src.services.library.exclusion_identity import identity_note
 from src.services.library.exclusion_words import EXCLUSION_OPTIONS
-from src.services.library.people.listing import face_thumbnail_url
 from src.services.phone import marks_job
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
@@ -161,8 +163,10 @@ async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, 
         entity = None if r['entity_id'] is None else uuid.UUID(str(r['entity_id']))
         person = live.get(entity) if entity is not None else None
         subjects[int(r['rule_key'])] = _served(r, person, names)
-        if person is not None and person.cover_face_id is not None:
-            covers[int(r['rule_key'])] = face_thumbnail_url(person.cover_face_id)
+        if person is not None and person.cover_face_id is not None and person.cover_key is not None:
+            covers[int(r['rule_key'])] = face_thumbnail_url(
+                project_api_base(), to_wire(person.cover_face_id), person.cover_key
+            )
     active = {int(r['rule_key']): active_rule(r, scope.person_keys) for r in rows}
     return _Rules(rows, scope, active, subjects, covers)
 

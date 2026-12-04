@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from src.config.project_context import project_api_base
 from src.config.video_engine import analysis_enabled
+from src.domain.derived_keys import cache_key
 from src.domain.photo_alt import photo_alt
 from src.domain.video_analysis import analysis_state
 from src.domain.video_words import ANALYSIS_TILE_WORDS, format_duration
@@ -33,7 +34,7 @@ if TYPE_CHECKING:
     from src.db.queries.item_filter.scope import FilterScope
 
 TILES_SQL = (
-    'SELECT s.photo_key, p.image_id, s.taken_local, s.favourite, s.pick, s.hidden, s.archived, '
+    'SELECT s.photo_key, p.image_id, p.content_sha256, p.imohash, s.taken_local, s.favourite, s.pick, s.hidden, s.archived, '
     's.trashed_at IS NOT NULL AS trashed, s.lat IS NOT NULL AS located, '
     'COALESCE(d.aspect, p.width::real / p.height) AS aspect, d.thumbhash, pl.locality, '
     'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
@@ -99,7 +100,9 @@ def _tile(
         image_id=image_id,
         aspect=float(row['aspect']),
         thumbhash=None if thumbhash is None else base64.b64encode(thumbhash).decode(),
-        thumbnail_url=thumbnail_url(prefix, image_id),
+        thumbnail_url=thumbnail_url(
+            prefix, image_id, cache_key(row['content_sha256'], row['imohash'])
+        ),
         taken_local=None if taken is None else taken.isoformat(),
         favourite=row['favourite'],
         pick=row['pick'],

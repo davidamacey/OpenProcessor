@@ -32,6 +32,7 @@ from src.db.repos.identity_text_policies import read_policy
 from src.db.repos.item_provenance import ItemProvenance, read_provenance
 from src.db.repos.near_dup import item_groups
 from src.db.repos.photo_provenance import item_wire_provenance_statement
+from src.domain.derived_keys import cache_key
 from src.domain.item_origin import CombineClaim, CombineSource, ItemOrigin, item_origin
 
 
@@ -291,6 +292,8 @@ class ItemRecord:
     crop_id: uuid.UUID
     photo_key: int
     image_id: uuid.UUID
+    cache_key: str
+    """The content cache key of the item's photo (``c=`` of the urls of its crops)."""
     photo_source: str | None
     class_name: str | None
     state: ItemStateRecord
@@ -326,13 +329,22 @@ _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
 _S = table(
     'item_state', column('item_key'), column('project_id'), *map(column, _STATE_COLUMNS)
 ).alias('s')
-_P = table('photos', column('photo_key'), column('image_id'), column('source')).alias('p')
+_P = table(
+    'photos',
+    column('photo_key'),
+    column('image_id'),
+    column('content_sha256'),
+    column('imohash'),
+    column('source'),
+).alias('p')
 _C = table('project_classes', column('project_id'), column('class_id'), column('name')).alias('c')
 _STATE_SELECT = select(
     _S.c.item_key,
     _S.c.project_id,
     _S.c.crop_id.label('item_crop_id'),
     _P.c.image_id,
+    _P.c.content_sha256,
+    _P.c.imohash,
     _P.c.source.label('photo_source'),
     _C.c.name.label('class_name'),
     *[_S.c[name] for name in _STATE_COLUMNS if name != 'crop_id'],
@@ -536,6 +548,7 @@ def _record(
         crop_id=state['item_crop_id'],
         photo_key=state['photo_key'],
         image_id=state['image_id'],
+        cache_key=cache_key(state['content_sha256'], state['imohash']),
         photo_source=state['photo_source'],
         class_name=state['class_name'],
         state=_state_of(state),

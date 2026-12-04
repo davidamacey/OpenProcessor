@@ -137,11 +137,13 @@ async def run(session: AsyncSession, project: uuid.UUID, run_id: uuid.UUID) -> w
 
 
 def _summary_view(
-    level: wire.Level, row: repo.GroupSummaryRow, wire_ids: dict[int, str]
+    level: wire.Level, row: repo.GroupSummaryRow, wire_ids: dict[int, str], keys: dict[str, str]
 ) -> wire.NearDupGroupSummary:
     representative = wire_ids[row.representative_id]
     return wire.NearDupGroupSummary(
-        representative_thumbnail_url=member_views.thumbnail_url(level, representative),
+        representative_thumbnail_url=member_views.thumbnail_url(
+            level, representative, keys[representative]
+        ),
         group_id=str(row.lineage_id), purpose=row.purpose,
         size=row.member_count, representative_id=representative,
         min_edge_cosine=row.min_edge_cosine, min_cosine_to_rep=row.min_cosine_to_rep,
@@ -332,8 +334,9 @@ async def groups(
         wire_ids = await repo.member_wire_ids(
             session, project, level, [r.representative_id for r in found.shown]
         )
+        keys = await member_views.cache_keys(session, project, level, list(wire_ids.values()))
     return wire.NearDupGroupPage(
-        items=[_summary_view(level, r, wire_ids) for r in found.shown],
+        items=[_summary_view(level, r, wire_ids, keys) for r in found.shown],
         next_cursor=None if found.next_row is None else _encode_cursor(found.next_row),
         empty_reason=None
         if found.any_stored or cursor
@@ -399,20 +402,28 @@ async def group(
         representative = wire_ids[summary.representative_id]
         pinned = await verdicts.live_verdicts(session, project, level, member=representative)
         keyed_facts = await repo.member_facts(session, project, level, wire_ids)
+        keys = await member_views.cache_keys(session, project, level, list(wire_ids.values()))
     facts = {wire_ids[k]: f for k, f in keyed_facts.items()}
     pins = member_views.pins_to(representative, pinned)
     return wire.NearDupGroupDetail(
-        group=_summary_view(level, summary, wire_ids),
-        members=[member_views.member_view(level, m, facts, pins) for m in members],
+        group=_summary_view(level, summary, wire_ids, keys),
+        members=[member_views.member_view(level, m, facts, pins, keys) for m in members],
     )
 
 
-def _decision_view(row: verdicts.VerdictRow) -> wire.NearDupDecisionView:
+def _picture(level: str, member_id: str, keys: Mapping[str, str]) -> str | None:
+    """A member's picture url, ``None`` once the member is gone: the verdict stays in the person's
+    history (an undo reads it) without a picture."""
+    key = keys.get(member_id)
+    return None if key is None else member_views.thumbnail_url(level, member_id, key)
+
+
+def _decision_view(row: verdicts.VerdictRow, keys: Mapping[str, str]) -> wire.NearDupDecisionView:
     return wire.NearDupDecisionView(
         id=str(row.verdict_id), level=row.level, a_id=row.first, b_id=row.second,
         decision=row.decision, decided_by=row.actor, decided_at=row.at.isoformat(),
-        a_thumbnail_url=member_views.thumbnail_url(row.level, row.first),  # type: ignore[arg-type]
-        b_thumbnail_url=member_views.thumbnail_url(row.level, row.second),  # type: ignore[arg-type]
+        a_thumbnail_url=_picture(row.level, row.first, keys),
+        b_thumbnail_url=_picture(row.level, row.second, keys),
     )  # fmt: skip
 
 
@@ -463,9 +474,18 @@ async def decisions(
                 hidden |= await library_hidden.hidden_wire_ids(session, project, lv, ids)
             shown = library_view.shown_decisions(scanned, hidden)
         shown = await _pairs_in_view(session, project, shown)
+        keys: dict[str, dict[str, str]] = {
+            level: await member_views.cache_keys(
+                session,
+                project,
+                level,
+                sorted({m for r in shown if r.level == level for m in (r.first, r.second)}),
+            )
+            for level in LEVELS
+        }
     last = scanned[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
-        items=[_decision_view(r) for r in shown],
+        items=[_decision_view(r, keys[r.level]) for r in shown],
         next_cursor=None if last is None else _make_cursor(last.claim_id),
     )
 
@@ -577,10 +597,14 @@ async def decide(
             await write_verdict(session, project, body.level, (first, second), body.decision, keys)
         ).verdict_id
         row = await verdicts.find_verdict(session, project, verdict_id)
+        if row is not None:
+            pictures = await member_views.cache_keys(
+                session, project, row.level, [row.first, row.second]
+            )
     if row is None:
         msg = f'verdict {verdict_id} was written but is not live'
         raise RuntimeError(msg)
-    return _decision_view(row)
+    return _decision_view(row, pictures)
 
 
 async def undecide(session: AsyncSession, project: uuid.UUID, decision_id: uuid.UUID) -> None:

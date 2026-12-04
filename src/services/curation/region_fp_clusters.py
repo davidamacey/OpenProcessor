@@ -12,12 +12,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id, project_api_base
-from src.db.repos import region_cluster_reads as reads
+from src.db.repos import photo_reads, region_cluster_reads as reads
 from src.db.session import project_tx
 from src.domain.wire_ids import to_wire
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
+from src.services.curation.image_facts import region_thumbnail_url
 from src.services.curation.region_box_page import rows_for_pairs
-from src.services.curation.wire import box_thumbnail_url, display_name_of
+from src.services.curation.wire import display_name_of
 
 
 if TYPE_CHECKING:
@@ -53,6 +54,9 @@ async def region_cluster_cards(
             max_rank=max_rank,
             per_cluster=per_cluster,
         )
+        keys = await photo_reads.crop_cache_keys(
+            session, project, [to_wire(c) for ids in reps.values() for c, _box in ids]
+        )
     base = project_api_base()
     clusters: list[dict[str, Any]] = []
     rep_pairs: list[tuple[str, str | None, dict[str, Any]]] = []
@@ -73,7 +77,8 @@ async def region_cluster_cards(
                 'representative_crop_ids': [crop_id for crop_id, _box_id in pairs],
                 'representative_box_ids': [box_id for _crop_id, box_id in pairs],
                 'representative_thumb_urls': [
-                    box_thumbnail_url(base, crop_id, box_id) for crop_id, box_id in pairs
+                    region_thumbnail_url(base, crop_id, box_id, keys[crop_id])
+                    for crop_id, box_id in pairs
                 ],
             }
         )

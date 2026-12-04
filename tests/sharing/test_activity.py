@@ -23,6 +23,7 @@ from scripts.bench._share_rows_roles import CRAFTED
 from src.core.auth import Principal, current_principal
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import share_activity as repo
+from src.db.repos.photo_reads import PictureRef
 from src.domain.share_words import BIDI_CONTROLS, COMMENTS_OFF_WORDS
 from src.routers.curation.sharing import recipient
 from src.routers.curation.sharing.scopes import album_scope
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 OWNER, ME, OTHER = 1, 2, 3
 SHARE_ID = str(uuid.uuid4())
 IMAGE = uuid.uuid4().hex
+KEY = 'aaaaaaaaaaaa'
 UNSHARED = uuid.uuid4().hex
 NOW = dt.datetime(2026, 12, 3, 10, 0, tzinfo=dt.UTC)
 BASE = f'/curation/shared/albums/{SHARE_ID}'
@@ -123,6 +125,9 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> _Seen:
     async def owner_key_of(session: Any, project: Any) -> int | None:
         return log.owner
 
+    async def pin_pictures(session: Any, keys: Any) -> dict[int, PictureRef]:
+        return {k: PictureRef(IMAGE, KEY) for k in keys}
+
     async def insert_comment(*args: Any) -> repo.Written:
         log.comments.append(args[1:])
         return repo.Written(10, uuid.UUID(int=10), NOW)
@@ -149,6 +154,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> _Seen:
     monkeypatch.setattr(activity, '_write', write)
     monkeypatch.setattr(views, 'shared_photo_key', shared_photo_key)
     monkeypatch.setattr(activity, 'owner_key_of', owner_key_of)
+    monkeypatch.setattr(activity, 'pin_pictures', pin_pictures)
     monkeypatch.setattr(repo, 'insert_comment', insert_comment)
     monkeypatch.setattr(repo, 'insert_like', insert_like)
     monkeypatch.setattr(repo, 'delete_activity', delete_activity)
@@ -203,7 +209,7 @@ async def test_a_comment_on_a_photo_needs_the_photo_shared_now_and_tells_the_own
         True,
     )
     assert item.image_id == IMAGE
-    assert item.thumbnail_url == f'{BASE}/photos/{IMAGE}/thumbnail'
+    assert item.thumbnail_url == f'{BASE}/photos/{IMAGE}/thumbnail?c={KEY}'
     assert item.author.model_dump() == {'name': 'Alice', 'kind': 'person'}
 
 
@@ -471,12 +477,12 @@ def test_a_cursor_cuts_each_stream_by_the_same_row_comparison() -> None:
 def _comment_row(minute: int, key: int) -> repo.ActivityRow:
     at = NOW + dt.timedelta(minutes=minute)
     keys = {'k0': at, 'k1': 1, 'k2': key}
-    return repo.ActivityRow(uuid.UUID(int=key), 'comment', ME, 'x', at, None, keys)
+    return repo.ActivityRow(uuid.UUID(int=key), 'comment', ME, 'x', at, None, None, keys)
 
 
 def _added_row(minute: int, tie: int) -> repo.AddedRow:
     at = NOW + dt.timedelta(minutes=minute)
-    return repo.AddedRow(ME, None, 3, at, uuid.UUID(int=tie), {'k0': at, 'k1': 0, 'k2': tie})
+    return repo.AddedRow(ME, None, 3, at, uuid.UUID(int=tie), KEY, {'k0': at, 'k1': 0, 'k2': tie})
 
 
 def test_the_two_streams_are_merged_newest_first_and_the_cursor_resumes_after_the_last_line() -> (

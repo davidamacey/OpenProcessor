@@ -22,6 +22,7 @@ import numpy as np
 from src.db.repos import library_people_reads as people_reads, person_faces, person_links as links
 from src.db.repos.accounts import user_by_key
 from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.photo_reads import pictures_by_image_id
 from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx, system_actor
 from src.domain.embedding_spaces import Target
@@ -36,6 +37,7 @@ from src.domain.wire_ids import to_wire
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.sharing import PersonLink, PersonLinks
 from src.services.accounts import audit
+from src.services.curation.image_facts import shared_picture_url
 from src.services.face_identity.graph import reference_hits
 from src.services.face_identity.grouping import Decisions, face_vectors, read_decisions
 from src.services.jobs.bound import bound_job_project
@@ -336,9 +338,16 @@ class _Seen:
 
     owner_name: str
     kept_in: bool
-    crop: tuple[str, uuid.UUID] | None
+    crop: tuple[str, uuid.UUID, str] | None
     """Where the share's pictures are (``albums/<share id>`` or ``partners/<partner id>``, under the share
     routes) and the photo of a picture of the person in them, or ``None``."""
+
+
+async def _cache_key(session: AsyncSession, library: uuid.UUID, photo: uuid.UUID) -> str:
+    """The cache key of a photo of ``library`` (what its picture url carries); the session is inside that
+    library's ``project_tx``."""
+    wire = to_wire(photo)
+    return (await pictures_by_image_id(session, library, [wire]))[wire].cache_key
 
 
 async def _seen(library: uuid.UUID, reach: _Reach, other_person: uuid.UUID) -> _Seen | None:
@@ -357,12 +366,28 @@ async def _seen(library: uuid.UUID, reach: _Reach, other_person: uuid.UUID) -> _
             image = await links.photo_of_person_in_library(
                 session, library, key, rule.where_shared, rule.params
             )
-            crop = None if image is None else (f'partners/{reach.partner.partner_id}', image)
+            crop = (
+                None
+                if image is None
+                else (
+                    f'partners/{reach.partner.partner_id}',
+                    image,
+                    await _cache_key(session, library, image),
+                )
+            )
         elif by_album:
             photo = await links.photo_of_person(
                 session, library, list(by_album), key, rule.where_shared, rule.params
             )
-            crop = None if photo is None else (f'albums/{by_album[photo[0]]}', photo[1])
+            crop = (
+                None
+                if photo is None
+                else (
+                    f'albums/{by_album[photo[0]]}',
+                    photo[1],
+                    await _cache_key(session, library, photo[1]),
+                )
+            )
         owner = await owner_key_of(session, library)
         user = None if owner is None else await user_by_key(session, owner)
     return _Seen(user.display_name if user else '', kept_in, crop)
@@ -404,7 +429,7 @@ async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> P
             )
             if seen is None or (row.state == 'proposed' and seen.crop is None):
                 continue
-            where, photo = seen.crop if seen.crop else (None, None)
+            where, photo, key = seen.crop if seen.crop else (None, None, None)
             shown.append(
                 PersonLink(
                     link_id=str(row.link_id),
@@ -413,8 +438,10 @@ async def person_links(project: uuid.UUID, person_id: str, api_prefix: str) -> P
                     person_name=person.name,
                     owner_name=seen.owner_name,
                     crop_url=''
-                    if where is None or photo is None
-                    else f'{api_prefix}/shared/{where}/photos/{to_wire(photo)}/thumbnail',
+                    if where is None or photo is None or key is None
+                    else shared_picture_url(
+                        f'{api_prefix}/shared/{where}', to_wire(photo), 'thumbnail', key
+                    ),
                     active=row.state == 'accepted' and seen.kept_in,
                     created_at=row.created_at.isoformat(),
                     decided_at=None if row.decided_at is None else row.decided_at.isoformat(),

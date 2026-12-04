@@ -10,6 +10,7 @@ person set on the shots that stay.
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from typing import Any
 
@@ -85,7 +86,10 @@ def test_a_memory_with_no_edit_answers_a_built_timeline_at_revision_zero(
     assert served.timeline.title_card is not None
     assert served.timeline.title_card.title == 'Summer in June'
     assert set(served.preview_urls) == set(ids)
-    assert all(u.endswith(f'/library/photos/{i}/preview') for i, u in served.preview_urls.items())
+    assert all(
+        re.fullmatch(rf'.*/library/photos/{i}/preview\?c=[0-9a-f]{{12}}', u)
+        for i, u in served.preview_urls.items()
+    )
     assert _stored(w, memory) is None
 
 
