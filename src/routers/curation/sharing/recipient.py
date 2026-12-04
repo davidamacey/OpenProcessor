@@ -9,14 +9,21 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from src.config.curation_accessors import base_curation_config
 from src.core.auth import Principal, current_principal
-from src.domain.share_words import SHARE_NOT_FOUND_WORDS
+from src.domain.share_words import ACTIVITY_PAGE, SHARE_NOT_FOUND_WORDS
 from src.routers.curation._api_error import api_error
+from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation.sharing.scopes import AlbumScopeDep, album_scope
-from src.schemas.curation.sharing_reads import CommentCreate, LikeCreate, ShareActivityItem
+from src.schemas.curation.sharing_reads import (
+    CommentCreate,
+    LikeCreate,
+    ShareActivity,
+    ShareActivityItem,
+)
+from src.services.curation.list_cursor import CursorError
 from src.services.sharing import activity
 
 
@@ -42,6 +49,27 @@ def _person(principal: Principal) -> tuple[int, uuid.UUID]:
 
 def _base(share_id: str) -> str:
     return f'{base_curation_config().api_prefix}/shared/albums/{share_id}'
+
+
+@activity_router.get(
+    '', response_model=ShareActivity, summary='The comments, likes and added photos of an album'
+)
+async def get_activity(
+    share_id: str,
+    scope: AlbumScopeDep,
+    principal: PersonDep,
+    after: Annotated[
+        str | None, Query(description='The `next_after` of the previous page.')
+    ] = None,
+) -> ShareActivity:
+    """Newest first, one keyset page. A line about a photo that is not shared now is left out."""
+    person, _ = _person(principal)
+    try:
+        return await activity.activity_page(
+            scope, person=person, after=after, limit=ACTIVITY_PAGE, base=_base(share_id)
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
 
 
 @activity_router.post(

@@ -27,6 +27,7 @@ from src.domain.share_words import BIDI_CONTROLS, COMMENTS_OFF_WORDS
 from src.routers.curation.sharing import recipient
 from src.routers.curation.sharing.scopes import album_scope
 from src.schemas.curation.sharing import MAX_COMMENT
+from src.services.curation.list_cursor import CursorError, decode_cursor_state
 from src.services.sharing import activity, credentials, guard, views
 
 
@@ -325,9 +326,22 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     async def delete_activity(scope: Any, **kw: Any) -> None:
         calls.append(('delete', kw))
 
+    async def activity_page(scope: Any, **kw: Any) -> Any:
+        calls.append(('page', kw))
+        if kw['after'] == 'garbage':
+            raise CursorError('cursor is not one this route served')
+        return activity.ShareActivity(
+            items=[item],
+            next_after=None,
+            comments_enabled=True,
+            comments_off_sentence=None,
+            comment_max_length=MAX_COMMENT,
+        )
+
     monkeypatch.setattr(activity, 'post_comment', post_comment)
     monkeypatch.setattr(activity, 'post_like', post_like)
     monkeypatch.setattr(activity, 'delete_activity', delete_activity)
+    monkeypatch.setattr(activity, 'activity_page', activity_page)
     monkeypatch.setattr(
         curation_accessors, 'base_curation_config', lambda: SimpleNamespace(api_prefix='/curation')
     )
@@ -389,6 +403,11 @@ def test_delete_is_204_and_the_list_passes_the_cursor_and_refuses_a_foreign_one(
     client: TestClient,
 ) -> None:
     assert client.delete(f'{BASE}/activity/{uuid.UUID(int=10).hex}').status_code == 204
+    assert client.get(f'{BASE}/activity').json()['comment_max_length'] == MAX_COMMENT
+    page = client.state.calls[-1][1]  # type: ignore[attr-defined]
+    assert (page['person'], page['after'], page['limit']) == (ME, None, 50)
+    bad = client.get(f'{BASE}/activity', params={'after': 'garbage'})
+    assert (bad.status_code, bad.json()['detail']['error']) == (400, 'cursor_invalid')
 
 
 def test_the_routes_are_in_the_access_and_role_tables() -> None:
@@ -397,11 +416,78 @@ def test_the_routes_are_in_the_access_and_role_tables() -> None:
 
     template = '/curation/shared/albums/{share_id}/activity'
     for method, path in (
+        ('GET', template),
         ('POST', template),
         ('DELETE', f'{template}/{{activity_id}}'),
     ):
         assert route_class(method, path) == 'shared'
         assert ROUTE_ROLES[(method, path)] == 'viewer'
+
+
+# --- the list: its statements, its merge and its cursor ------------------------------------------------------------
+
+RULE = ['s.hidden = false', 's.trashed_at IS NULL']
+
+
+def _sql(statement: Any) -> str:
+    return str(statement.compile())
+
+
+def test_the_list_reads_by_keyset_with_the_share_rule_as_one_exists_and_never_by_offset() -> None:
+    for build in (repo.activity_stmt, repo.added_stmt):
+        first, no_params = build(RULE, None)
+        sql = _sql(first)
+        assert no_params == {}
+        assert 'OFFSET' not in sql.upper()
+        assert 'ORDER BY k0 DESC, k1 DESC, k2 DESC' in sql
+        assert 'AND s.hidden = false AND s.trashed_at IS NULL' in sql
+        assert 'membership_state m' in sql  # the photo must still be in the album
+    sql = _sql(repo.activity_stmt(RULE, None)[0])
+    assert 'EXISTS (SELECT 1 FROM photo_state s' in sql
+    assert 'a.photo_key IS NULL OR' in sql
+
+
+def test_a_cursor_cuts_each_stream_by_the_same_row_comparison() -> None:
+    after = [NOW, 1, 40]
+    statement, params = repo.activity_stmt(RULE, after)
+    assert '(a.created_at, 1::bigint, a.activity_key) <' in _sql(statement)
+    assert params == {'ks0': NOW, 'ks1': 1, 'ks2': 40}
+    statement, params = repo.added_stmt(RULE, after)
+    assert '(g.at, 0::bigint, g.tie) <' in _sql(statement)
+    assert params == params | {'ks1': 1}
+
+
+def _comment_row(minute: int, key: int) -> repo.ActivityRow:
+    at = NOW + dt.timedelta(minutes=minute)
+    keys = {'k0': at, 'k1': 1, 'k2': key}
+    return repo.ActivityRow(uuid.UUID(int=key), 'comment', ME, 'x', at, None, keys)
+
+
+def _added_row(minute: int, tie: int) -> repo.AddedRow:
+    at = NOW + dt.timedelta(minutes=minute)
+    return repo.AddedRow(ME, None, 3, at, uuid.UUID(int=tie), {'k0': at, 'k1': 0, 'k2': tie})
+
+
+def test_the_two_streams_are_merged_newest_first_and_the_cursor_resumes_after_the_last_line() -> (
+    None
+):
+    comments = [_comment_row(5, 9), _comment_row(1, 8)]
+    added = [_added_row(5, 3), _added_row(2, 2)]
+    kept, cursor = activity._merged(comments, added, 3)
+    assert [type(r).__name__ for r in kept] == ['ActivityRow', 'AddedRow', 'AddedRow']
+    assert [r.keys['k0'].minute for r in kept] == [
+        5,
+        5,
+        2,
+    ]  # at equal time a comment comes before photos added
+    assert cursor is not None
+    state = decode_cursor_state(cursor, repo.ACTIVITY_SORT).after
+    assert state == [kept[-1].keys['k0'], 0, 2]
+    # the rest after that cursor is the last comment: comparisons agree with the sort
+    assert (comments[1].keys['k0'], 1, 8) < (state[0], state[1], state[2])
+    last, no_cursor = activity._merged(comments, added, 4)
+    assert len(last) == 4
+    assert no_cursor is None
 
 
 # --- the database tier (pending the wave run) -------------------------------------------------------------------
@@ -428,6 +514,11 @@ async def _say(
             scope, person=user, person_id=public or uuid.uuid4(), share_id=str(s.share_id), body=body,
             image_id=image, base=BASE,
         )  # fmt: skip
+
+
+async def _page(s: Any, user: int, limit: int = 50, after: str | None = None) -> Any:
+    async with _as(s, user) as scope:
+        return await activity.activity_page(scope, person=user, after=after, limit=limit, base=BASE)
 
 
 @pytest.fixture
@@ -476,6 +567,8 @@ async def test_the_30_crafted_inputs_are_stored_byte_for_byte_and_served_as_plai
         assert item.body == text
     stored = [r[0] for r in _rows(shared.conn, shared.lib.share, 'comment')]
     assert stored == sent
+    page = await _page(shared, folks.bob[0], limit=len(sent))
+    assert sorted(i.body for i in page.items) == sorted(sent)
     for refused in (t for t in CRAFTED if len(t) <= MAX_COMMENT and BIDI_CONTROLS & set(t)):
         with pytest.raises(RequestRejectedError):
             await _say(shared, folks.bob[0], refused)
@@ -536,7 +629,9 @@ async def test_comments_off_refuses_new_ones_and_keeps_the_old_visible(
     with pytest.raises(RequestRejectedError) as exc:
         await _say(shared, folks.bob[0], 'after')
     assert _refusal(exc) == (403, 'share_comment_refused')
-    assert [r[0] for r in _rows(shared.conn, shared.lib.share)] == ['before']
+    page = await _page(shared, folks.bob[0])
+    assert [i.body for i in page.items] == ['before']
+    assert (page.comments_enabled, page.comments_off_sentence) == (False, COMMENTS_OFF_WORDS)
 
 
 @pytest.mark.db
@@ -556,6 +651,27 @@ async def test_a_comment_on_a_photo_that_stopped_being_shared_is_the_one_404(
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_a_photo_that_is_hidden_leaves_the_list_and_comes_back_with_its_comments(
+    shared: Any, folks: SimpleNamespace
+) -> None:
+    kept, hidden = shared.ids([0])[0], shared.ids([1])[0]
+    await _say(shared, folks.bob[0], 'on the kept one', kept)
+    await _say(shared, folks.bob[0], 'on the hidden one', hidden)
+    await _say(shared, folks.bob[0], 'on the album')
+    shared.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', shared.key(1))
+    assert sorted(i.body for i in (await _page(shared, folks.bob[0])).items) == [
+        'on the album',
+        'on the kept one',
+    ]
+    shared.sql('UPDATE photo_state SET hidden = false WHERE photo_key = %s', shared.key(1))
+    assert len((await _page(shared, folks.bob[0])).items) == 3
+    shared.sql('UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s', shared.key(1))
+    with pytest.raises(RequestRejectedError):
+        await _say(shared, folks.bob[0], 'too late', hidden)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_an_erased_photo_takes_its_comments_and_likes_with_it(
     shared: Any, folks: SimpleNamespace
 ) -> None:
@@ -565,6 +681,7 @@ async def test_an_erased_photo_takes_its_comments_and_likes_with_it(
         await activity.post_like(scope, person=folks.bob[0], image_id=photo, base=BASE)
     shared.conn.execute('DELETE FROM photos WHERE photo_key = %s', (shared.key(2),))
     assert _rows(shared.conn, shared.lib.share) == []
+    assert (await _page(shared, folks.bob[0])).items == []
 
 
 @pytest.mark.db
@@ -582,3 +699,45 @@ async def test_one_comment_writes_one_comment_added_row_for_the_owner_and_none_f
     assert [r[0] for r in rows] == [folks.owner, folks.owner]
     assert len({r[2] for r in rows}) == 2
     assert all(set(r[1]) == {'share_id', 'author'} for r in rows)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_list_holds_comments_likes_and_photos_added_by_author_and_day_across_pages(
+    shared: Any, folks: SimpleNamespace
+) -> None:
+    for i in (3, 4, 5):
+        shared.sql(
+            'INSERT INTO share_contributions (share_key, photo_key, project_id, contributor_user_key, created_at) '
+            "VALUES (%s, %s, %s, %s, '2026-12-01 10:00:00+00')",
+            shared.lib.share, shared.key(i), shared.lib.project, shared.alice,
+        )  # fmt: skip
+    shared.sql(
+        'INSERT INTO share_contributions (share_key, photo_key, project_id, contributor_user_key, created_at) '
+        "VALUES (%s, %s, %s, %s, '2026-12-02 10:00:00+00')",
+        shared.lib.share, shared.key(0), shared.lib.project, shared.alice,
+    )  # fmt: skip
+    await _say(shared, folks.bob[0], 'a comment', shared.ids([3])[0])
+    async with _as(shared, folks.bob[0]) as scope:
+        await activity.post_like(scope, person=folks.bob[0], image_id=shared.ids([4])[0], base=BASE)
+    shared.sql('UPDATE photo_state SET hidden = true WHERE photo_key = %s', shared.key(5))
+    seen: list[Any] = []
+    after = None
+    while True:
+        page = await _page(shared, folks.bob[0], limit=2, after=after)
+        seen.extend(page.items)
+        if page.next_after is None:
+            break
+        after = page.next_after
+    assert [i.kind for i in seen].count('photos_added') == 2
+    counts = sorted(i.n_photos for i in seen if i.kind == 'photos_added')
+    assert counts == [1, 2]  # one on the 2nd, two on the 1st (the hidden one is not counted)
+    assert sorted(i.sentence for i in seen if i.kind == 'photos_added') == [
+        'Alice added 2 photos',
+        'Alice added a photo',
+    ]
+    assert len(seen) == 4
+    assert len({(i.kind, i.activity_id, i.created_at) for i in seen}) == 4
+    mine = [i for i in seen if i.kind in ('comment', 'like')]
+    assert all(i.can_delete for i in mine)
+    assert not any(i.can_delete for i in seen if i.kind == 'photos_added')

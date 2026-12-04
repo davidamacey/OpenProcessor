@@ -32,7 +32,8 @@ from src.domain.share_words import (
 )
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.sharing import MAX_COMMENT
-from src.schemas.curation.sharing_reads import AddedBy, ShareActivityItem
+from src.schemas.curation.sharing_reads import AddedBy, ShareActivity, ShareActivityItem
+from src.services.curation.list_cursor import cursor_for_row, decode_cursor_state
 from src.services.rejections import rejection
 from src.services.sharing import credentials, views
 from src.services.sharing.email.outbox import enqueue
@@ -41,11 +42,11 @@ from src.services.sharing.refusals import not_found
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.share_activity import Written
+    from src.db.repos.share_activity import ActivityRow, AddedRow, Written
 
 
 # --- the text of a comment ------------------------------------------------------------------------------
@@ -94,6 +95,12 @@ def _album(scope: ShareScope) -> AlbumSource:
 # --- the line as it is served ---------------------------------------------------------------------------
 
 
+def _author(key: int | None, owner: int | None, names: dict[int, str]) -> AddedBy:
+    if key is None or key not in names:
+        return AddedBy(name=PERSON_LEFT_NAME, kind='left')
+    return AddedBy(name=names[key], kind='owner' if key == owner else 'person')
+
+
 def _iso(moment: Any) -> str:
     return str(moment.isoformat())
 
@@ -107,7 +114,7 @@ def _tile(base: str, image_id: uuid.UUID | None) -> tuple[str | None, str | None
 
 def _item(
     kind: str,
-    written: Written,
+    written: Written | ActivityRow,
     *,
     author: AddedBy,
     body: str | None,
@@ -233,3 +240,88 @@ async def delete_activity(scope: ShareScope, *, person: int, activity_id: str) -
         )
     if not gone:
         raise not_found('activity_not_deletable')
+
+
+# --- the list ---------------------------------------------------------------------------------------------
+
+
+def _merged(
+    comments: Sequence[ActivityRow], added: Sequence[AddedRow], limit: int
+) -> tuple[list[ActivityRow | AddedRow], str | None]:
+    """The two streams in the one order, ``limit`` of them, and the cursor of the next page."""
+    both: list[ActivityRow | AddedRow] = sorted(
+        [*comments, *added],
+        key=lambda r: (r.keys['k0'], r.keys['k1'], r.keys['k2']),
+        reverse=True,
+    )
+    kept = both[:limit]
+    more = len(both) > limit
+    return kept, (cursor_for_row(repo.ACTIVITY_SORT, kept[-1].keys) if more and kept else None)
+
+
+def _added_item(
+    row: AddedRow, owner: int | None, names: dict[int, str], base: str
+) -> ShareActivityItem:
+    if row.author is None and row.guest_name:
+        who = AddedBy(name=row.guest_name, kind='guest')
+    else:
+        who = _author(row.author, owner, names)
+    wire, tile = _tile(base, row.image_id)
+    return ShareActivityItem(
+        activity_id=None,
+        kind='photos_added',
+        author=who,
+        body=None,
+        image_id=wire,
+        thumbnail_url=tile,
+        n_photos=row.n_photos,
+        sentence=activity_sentence('photos_added', who.name, row.n_photos),
+        created_at=_iso(row.at),
+        can_delete=False,
+    )
+
+
+async def activity_page(
+    scope: ShareScope, *, person: int, after: str | None, limit: int, base: str
+) -> ShareActivity:
+    """One page of the list, newest first: comments, likes and "Sam added 12 photos" (by author and day), the
+    lines of photos not shared now left out. A line is the person's to delete when they wrote it or own the
+    library.
+
+    Raises:
+        CursorError: ``after`` is not a cursor this list served.
+    """
+    source = _album(scope)
+    state = None if after is None else decode_cursor_state(after, repo.ACTIVITY_SORT).after
+    rule, values = scope.rule.where_shared, scope.rule.params
+    async with views.share_read(scope) as session:
+        args = (scope.project_id, source.share_key, source.album_entity_key, rule, values, state)
+        comments = await repo.activity_page(session, *args, limit + 1)
+        added = await repo.added_page(session, *args, limit + 1)
+        owner = await owner_key_of(session, scope.project_id)
+    kept, next_after = _merged(comments, added, limit)
+    wanted = {r.author for r in kept if r.author is not None}
+    if owner is not None:
+        wanted.add(owner)
+    names = await credentials.display_names(sorted(wanted))
+    items = [
+        _added_item(r, owner, names, base)
+        if isinstance(r, repo.AddedRow)
+        else _item(
+            r.kind,
+            r,
+            author=_author(r.author, owner, names),
+            body=r.body,
+            image_id=r.image_id,
+            base=base,
+            can_delete=person in (r.author, owner),
+        )
+        for r in kept
+    ]
+    return ShareActivity(
+        items=items,
+        next_after=next_after,
+        comments_enabled=scope.comments_enabled,
+        comments_off_sentence=None if scope.comments_enabled else COMMENTS_OFF_WORDS,
+        comment_max_length=MAX_COMMENT,
+    )

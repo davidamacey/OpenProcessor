@@ -31,7 +31,8 @@ _ALBUM: Final = '/curation/shared/albums/{share_id}'
 
 ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
     {
-        # activity (lane L-AC): a viewer may comment, like, and delete their own line
+        # activity (lane L-AC): a viewer may read, comment, like, and delete their own line
+        ('GET', f'{_ALBUM}/activity'): VIEWER,
         ('POST', f'{_ALBUM}/activity'): VIEWER,
         ('DELETE', f'{_ALBUM}/activity/{{activity_id}}'): VIEWER,
     }

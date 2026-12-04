@@ -298,6 +298,8 @@ EMAIL_NOT_SET_UP: Final = (
 
 # --- comments, likes and the activity list (lane L-AC) ----------------------------------------------------------
 
+ACTIVITY_PAGE: Final = 50
+"""Lines of activity one page of an album's list holds."""
 COMMENT_REFUSAL_WORDS: Final[dict[str, str]] = {
     'comments_off': COMMENTS_OFF_WORDS,
     'control': 'A comment may hold letters, marks, emoji and line breaks, nothing else that does not show.',

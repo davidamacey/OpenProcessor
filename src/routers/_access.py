@@ -210,6 +210,7 @@ _SESSION = {
 # chapter 15's share routes: one line per route, each lane appends its own
 _SHARED = {
     # activity (lane L-AC)
+    **_routes('shared', 'GET', '/curation/shared/albums/{share_id}/activity'),
     **_routes('shared', 'POST', '/curation/shared/albums/{share_id}/activity'),
     **_routes('shared', 'DELETE', '/curation/shared/albums/{share_id}/activity/{activity_id}'),
 }
