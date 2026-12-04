@@ -40,7 +40,7 @@ from src.db.repos.photo_reads import pin_media_kinds, pin_pictures
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.colours import index_of
-from src.domain.date_words import day_words, month_words
+from src.domain.date_words import day_words, month_words, short_month_words
 from src.domain.library_filter import UNDATED, UNDATED_BUCKET, parse_bucket
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP
 from src.domain.wire_ids import WireIdError
@@ -393,6 +393,16 @@ def bucket_label(key: str) -> str:
     return day_words(dt.date(int(year), month, int(key[8:10])))
 
 
+def bucket_short_label(key: str) -> str:
+    """The short label a scrubber mark can carry: ``2019``, ``Jun``, ``Jun 14`` or ``No date``."""
+    if key == UNDATED:
+        return 'No date'
+    if len(key) == 4:
+        return key
+    short = short_month_words(int(key[5:7]))
+    return short if len(key) == 7 else f'{short} {int(key[8:10])}'
+
+
 def buckets_revision(served: Sequence[tuple[str, int]]) -> int:
     """The first 53 bits of a BLAKE2b hash of the served ``(key, count)`` list: it changes exactly
     when a bucket count changes, and fits a JavaScript number."""
@@ -501,6 +511,7 @@ async def timeline_buckets(
         TimelineBucket(
             key=(key := bucket_key(start, q.granularity)),
             label=bucket_label(key),
+            short_label=bucket_short_label(key),
             count=n,
             first_taken_local=_local(first),
             last_taken_local=_local(last),
@@ -512,6 +523,7 @@ async def timeline_buckets(
             TimelineBucket(
                 key=UNDATED,
                 label=bucket_label(UNDATED),
+                short_label=bucket_short_label(UNDATED),
                 count=undated,
                 first_taken_local=None,
                 last_taken_local=None,
@@ -531,6 +543,7 @@ __all__ = [
     'PhotoNotInLibraryError',
     'bucket_key',
     'bucket_label',
+    'bucket_short_label',
     'buckets_revision',
     'context_spec',
     'defaulted',

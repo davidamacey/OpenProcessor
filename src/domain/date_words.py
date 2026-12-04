@@ -38,6 +38,11 @@ def time_words(moment: dt.datetime) -> str:
     return f'{hour}:{moment.minute:02d}:{moment.second:02d} {suffix}'
 
 
+def short_month_words(month: int) -> str:
+    """ "Jun": the month's three-letter name, for a mark with little room."""
+    return _MONTHS[month - 1][:3]
+
+
 def month_words(year: int, month: int) -> str:
     """ "June 2019"."""
     return f'{_MONTHS[month - 1]} {year}'
@@ -53,4 +58,11 @@ def weekday_words(first_weekday: int) -> tuple[str, ...]:
     return _WEEKDAYS[start:] + _WEEKDAYS[:start]
 
 
-__all__ = ['annual_words', 'day_words', 'month_words', 'time_words', 'weekday_words']
+__all__ = [
+    'annual_words',
+    'day_words',
+    'month_words',
+    'short_month_words',
+    'time_words',
+    'weekday_words',
+]

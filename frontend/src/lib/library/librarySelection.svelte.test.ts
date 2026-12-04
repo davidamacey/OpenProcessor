@@ -5,6 +5,7 @@ import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 const bucket = (key: string, count: number) => ({
   key,
   label: key,
+  short_label: key,
   count,
   first_taken_local: null,
   last_taken_local: null,
