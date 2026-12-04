@@ -23,6 +23,7 @@
   import SaveSearchDialog from '$components/library/search/SaveSearchDialog.svelte';
   import CollectionHits from '$components/library/search/CollectionHits.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
+  import SavedSearchBar from '$components/library/search/SavedSearchBar.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
   import UnderstoodChips from '$components/library/search/UnderstoodChips.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -459,11 +460,24 @@
     </div>
   </PageShell>
 
+  {#if search.filter.smart_album}
+    {#key search.filter.smart_album}
+      <SavedSearchBar smartAlbumId={search.filter.smart_album} />
+    {/key}
+  {/if}
   <div class="px-4 pb-3 md:px-gutter">
     <SearchBar
       bind:value={words}
       {suggest}
-      onsearch={(q) => go({ q, filter: search.filter, drop: [], pick: [], ask: asking })}
+      onsearch={(q) =>
+        go({
+          q,
+          // Typed words replace an opened saved search; the library refuses both at once.
+          filter: { ...search.filter, smart_album: null },
+          drop: [],
+          pick: [],
+          ask: asking,
+        })}
       {onpick}
       {questions}
       {asking}

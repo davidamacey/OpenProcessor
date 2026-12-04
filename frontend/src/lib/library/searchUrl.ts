@@ -1,7 +1,8 @@
 /**
  * The search screen's address: the words and the filter terms, in a form a person can share.
  * Object classes use the library's own `class` key (`filterOf`); the other terms are named by
- * what they are. Reading and writing are inverses.
+ * what they are. `saved_search` is a saved search the address opens (its words or example photo
+ * and terms are read from the library). Reading and writing are inverses.
  */
 import type { LibraryFilter } from '$contracts/ts/libraryWire';
 import { filterOf, libraryHref, writeBrowseTerms } from '$lib/library/libraryUrl';
@@ -40,6 +41,7 @@ export function searchStateOf(url: SearchUrl): ReadSearchState {
     ...filterOf(url),
     text: params.get('text'),
     album: params.get('album'),
+    smart_album: params.get('saved_search'),
   };
   for (const [param, key] of LISTS) {
     const values = params.getAll(param);
@@ -76,6 +78,7 @@ export function searchQueryOf(state: SearchState): string {
   if (filter.taken_to) params.set('to', filter.taken_to);
   if (filter.text) params.set('text', filter.text);
   if (filter.album) params.set('album', filter.album);
+  if (filter.smart_album) params.set('saved_search', filter.smart_album);
   if (filter.geo_bbox) params.set('bbox', filter.geo_bbox.join(','));
   writeBrowseTerms(params, filter);
   return params.toString();

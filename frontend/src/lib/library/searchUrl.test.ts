@@ -165,3 +165,11 @@ describe('mergeUnderstood', () => {
     expect(mergeUnderstood(NO_FILTER, served({ rule: chip })).rule).toBe(chip);
   });
 });
+
+describe('saved search address', () => {
+  it('carries the opened saved search both ways', () => {
+    const state = searchStateOf(new URL('http://x/?saved_search=ss1'));
+    expect(state.filter.smart_album).toBe('ss1');
+    expect(searchQueryOf(state)).toBe('saved_search=ss1');
+  });
+});
