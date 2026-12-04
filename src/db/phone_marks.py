@@ -449,7 +449,11 @@ def trigger_statement(table: str, event: str) -> str:
 
 
 TRIGGER_STATEMENTS: Final = tuple(trigger_statement(t, e) for t, e in TRIGGERS)
-DROP_TRIGGERS: Final = tuple(f'DROP TRIGGER {trigger_name(e)} ON {t}' for t, e in TRIGGERS)
+DROP_TRIGGERS: Final = tuple(
+    f'DROP TRIGGER IF EXISTS {trigger_name(e)} ON {t}' for t, e in TRIGGERS
+)
+"""``IF EXISTS``: revision 0039 renders this module, so its downgrade also names a trigger a later revision
+made and already dropped on its own downgrade (0046, ``phone_marks_update`` on ``photos``)."""
 DROP_FUNCTIONS: Final = tuple(
     f'DROP FUNCTION public.{function_name(t)}()' for t in dict.fromkeys(t for t, _ in TRIGGERS)
 )
