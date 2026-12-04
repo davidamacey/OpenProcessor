@@ -595,6 +595,16 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the feed, which resets a checkpoint below the floor (lane L-SF)',
         'chapter 16',
     ),
+    'phone_hints': (
+        'the hints route, one row per photo and kind (lane L-HN); the erasure of its photo removes it',
+        "the photo's detail, which serves hints after the server's own values (lane L-HN)",
+        'chapter 17',
+    ),
+    'memory_title_drafts': (
+        'the title drafts route, and the use and dismiss routes (lane L-HN); the erasure of its memory removes it',
+        "the title requests of a phone and the memory's detail (lane L-HN)",
+        'chapter 17',
+    ),
     'album_shares': (
         'the album share routes (lane L-AL); the erasure of its album removes it',
         'the share dialog, the shared-with-me list and every share read (lanes L-AL, L-SV, L-SG)',

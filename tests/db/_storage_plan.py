@@ -16,6 +16,7 @@ import _library_plan as library
 import _memories8_plan as memories8
 import _memory_event_plan as memory_event
 import _motion_plan as motion
+import _phone2_plan as phone2
 import _phone_plan as phone
 import _photo_source_version_plan as photo_source_version
 import _place_parents_plan as place_parents
@@ -391,6 +392,8 @@ FOREIGN_KEYS_0036 = {(t, new, 'users', 'a') for t, (_, new) in accounts.SEAM_COL
 ADDED_COLUMNS_0045 = photo_source_version.ADDED_COLUMNS
 # revision 0047: the flag that a photo's colours were counted (the colours are rows of their own table)
 ADDED_COLUMNS_0047 = colour.ADDED_COLUMNS
+# revision 0048: the HDR kind of a capture
+ADDED_COLUMNS_0048 = phone2.ADDED_COLUMNS
 
 
 def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
@@ -404,6 +407,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *place_parents.ADDED_COLUMNS.get(table, ()),  # 0043
         *ADDED_COLUMNS_0045.get(table, ()),  # 0045
         *ADDED_COLUMNS_0047.get(table, ()),  # 0047
+        *ADDED_COLUMNS_0048.get(table, ()),  # 0048
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
@@ -419,6 +423,7 @@ COLUMNS_NOW = {
     **motion.COLUMNS,
     **phone.COLUMNS,  # 0039
     **colour.COLUMNS,  # 0047
+    **phone2.COLUMNS,  # 0048
 }
 TABLES_NOW = (
     TABLES
@@ -436,6 +441,7 @@ TABLES_NOW = (
     | backup.TABLES
     | phone.TABLES
     | colour.TABLES
+    | phone2.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

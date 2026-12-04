@@ -88,6 +88,7 @@ _AccountAuditKind = Literal[
     'oidc_claims_applied',
     'owner_setup',
     'rate_limited',
+    'device_connected',
     'device_forgotten',
 ]
 SharingAuditKind = Literal[

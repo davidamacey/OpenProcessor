@@ -34,7 +34,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_OBJECT, NOW, Xid8, check, in_list
+from src.domain.phone_words import HintKind
+from src.schemas.curation.library_create import TitleDraftState
 from src.schemas.curation.phone import MAX_DEVICE_NAME, MAX_LAST_ERROR, Platform
+from src.schemas.curation.phone_hints import MAX_HINT_PAYLOAD_BYTES
+from src.schemas.curation.phone_titles import MAX_TITLE_DRAFT
 
 
 PLATFORMS: Final[tuple[str, ...]] = get_args(Platform)
@@ -42,13 +46,26 @@ MARK_PHOTO: Final = 1
 MARK_ALBUM: Final = 2
 MARK_ALBUM_MEMBER: Final = 3
 MARK_KINDS: Final = (MARK_PHOTO, MARK_ALBUM, MARK_ALBUM_MEMBER)
-"""The kinds of a mark and of a checkpoint (``kind smallint``): 1 photo, 2 album, 3 album member."""
+"""The kinds of a mark (``kind smallint``): 1 photo, 2 album, 3 album member."""
+CHECKPOINT_SHARED_ALBUM: Final = 4
+CHECKPOINT_SHARED_ALBUM_MEMBER: Final = 5
+CHECKPOINT_KINDS: Final = (*MARK_KINDS, CHECKPOINT_SHARED_ALBUM, CHECKPOINT_SHARED_ALBUM_MEMBER)
+"""The kinds of a checkpoint: a mark's kind, and the two feeds of albums other people share (chapter 17). A
+shared album's marks are the album and member marks of its own library (kinds 2 and 3, read by
+``op_phone_shared_marks``), so a mark never has kind 4 or 5, only a device's position in those feeds."""
+HINT_KINDS: Final[tuple[str, ...]] = get_args(HintKind)
+DRAFT_STATES: Final[tuple[str, ...]] = get_args(TitleDraftState)
+HINT_PAYLOAD_TEXT_BYTES: Final = 2 * MAX_HINT_PAYLOAD_BYTES
+"""The bound on the stored payload's text form. The request is held to ``MAX_HINT_PAYLOAD_BYTES`` of compact
+JSON; ``jsonb`` prints a space after each ``:`` and ``,``, so the table's check leaves room for that and
+still refuses a payload that did not come through the request's check."""
 CODE_HASH_BYTES: Final = 32
 """A connect code is kept only as its SHA-256."""
 CHALLENGE_CHARS: Final = 43
 """A PKCE S256 challenge: base64url of 32 bytes without padding (RFC 7636 section 4.2)."""
 
 _KINDS_SQL = f'kind IN ({", ".join(str(k) for k in MARK_KINDS)})'
+_CHECKPOINT_KINDS_SQL = f'kind IN ({", ".join(str(k) for k in CHECKPOINT_KINDS)})'
 
 
 class PhoneDevice(Base):
@@ -97,7 +114,7 @@ class PhoneSyncCheckpoint(Base):
     __tablename__ = 'phone_sync_checkpoints'
     __table_args__ = (
         fk_index('phone_sync_checkpoints', 'project_id'),
-        check('kind', _KINDS_SQL),
+        check('kind', _CHECKPOINT_KINDS_SQL),
     )
 
     device_key: Mapped[int] = mapped_column(
@@ -185,3 +202,59 @@ class PhoneSyncFloor(Base):
         ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
     )
     pruned_below: Mapped[int] = mapped_column(Xid8())
+
+
+class PhoneHint(Base):
+    """What a phone read in one photo (chapter 17): a second opinion beside the server's own values, kept
+    one row per photo and kind and replaced by the next reading. H1 (the hints of a page of photos) and H2
+    (the upsert of a batch) use the primary key, which leads with the photo. It goes with its photo, and
+    stays, device unnamed, when its phone is forgotten."""
+
+    __tablename__ = 'phone_hints'
+    __table_args__ = (
+        fk_index('phone_hints', 'project_id'),
+        fk_index('phone_hints', 'device_key', partial=True),
+        check('kind', in_list('kind', HINT_KINDS)),
+        check('payload', "jsonb_typeof(payload) = 'object'"),
+        check('payload_size', f'octet_length(payload::text) <= {HINT_PAYLOAD_TEXT_BYTES}'),
+    )
+
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE'), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    device_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('phone_devices.device_key', ondelete='SET NULL')
+    )
+    model: Mapped[str]
+    """The framework and OS version that made it."""
+    payload: Mapped[Any] = mapped_column(JSONB)
+    at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class MemoryTitleDraft(Base):
+    """A title a phone drafted for a memory: one live draft per memory (the primary key), a suggestion until
+    the person uses it. H3 (the memories that want a draft) and H4 (the draft of a memory) read it by the
+    primary key. It goes with its memory, and stays, device unnamed, when its phone is forgotten."""
+
+    __tablename__ = 'memory_title_drafts'
+    __table_args__ = (
+        fk_index('memory_title_drafts', 'project_id'),
+        fk_index('memory_title_drafts', 'device_key', partial=True),
+        check('draft', f'char_length(draft) BETWEEN 1 AND {MAX_TITLE_DRAFT}'),
+        check('state', in_list('state', DRAFT_STATES)),
+    )
+
+    memory_entity_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('entities.entity_key', ondelete='CASCADE'), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    device_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('phone_devices.device_key', ondelete='SET NULL')
+    )
+    draft: Mapped[str]
+    facts_revision: Mapped[int] = mapped_column(BigInteger)
+    """The revision of the memory's facts the phone read; a draft of an older one is refused (H3)."""
+    state: Mapped[str]
+    at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

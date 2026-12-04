@@ -174,8 +174,10 @@ from src.db.models.near_dup import (
 )
 from src.db.models.ops import PrivacyPurge, UpgradeRun
 from src.db.models.phone import (
+    MemoryTitleDraft,
     PhoneConnectCode,
     PhoneDevice,
+    PhoneHint,
     PhoneSyncCheckpoint,
     PhoneSyncFloor,
     PhoneSyncMark,
@@ -333,6 +335,7 @@ __all__ = [
     'MemoryDetail',
     'MemorySurfaced',
     'MemoryTimeline',
+    'MemoryTitleDraft',
     'Model',
     'ModelEngine',
     'ModelShare',
@@ -354,6 +357,7 @@ __all__ = [
     'PersonShareOptout',
     'PhoneConnectCode',
     'PhoneDevice',
+    'PhoneHint',
     'PhoneSyncCheckpoint',
     'PhoneSyncFloor',
     'PhoneSyncMark',
