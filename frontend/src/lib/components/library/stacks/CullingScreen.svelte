@@ -25,6 +25,7 @@
   import {
     ACCEPT_OPTIONS,
     SUGGEST_LABEL,
+    markCount,
   } from '$lib/components/library/stacks/stackLabels';
   import { formatCount, formatTotal, pluralTotal } from '$lib/format/count';
   import { plural } from '$lib/format/plural';
@@ -38,7 +39,8 @@
     return () => store.dispose();
   });
 
-  const nothingToApply = $derived(store.counts.pick + store.counts.reject === 0);
+  const toMark = $derived(markCount(store.counts, store.accept));
+  const nothingToApply = $derived(toMark.n === 0);
 </script>
 
 <PageShell width="full" data-testid="culling-screen">
@@ -122,7 +124,9 @@
           data-testid="culling-apply"
           onclick={() => void store.askPreview()}
         >
-          Mark the suggestions
+          {nothingToApply
+            ? 'Mark the suggestions'
+            : `Mark ${pluralTotal(toMark.n, toMark.capped, 'suggestion')}`}
         </Button>
       {:else}
         <span class="text-body text-fg-1" role="status" data-testid="culling-preview">
