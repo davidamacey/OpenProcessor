@@ -438,3 +438,13 @@ def test_a_face_or_a_big_animal_on_the_photos_own_edge_is_cut_by_its_frame() -> 
     assert not framing.frame_cut(PhotoSubject(6000, 4000, faces=((0.3, 0.2, 0.4, 0.4),)))
     assert not framing.frame_cut(PhotoSubject(6000, 4000, animals=((0.0, 0.0, 0.05, 0.05),)))
     assert not framing.frame_cut(PhotoSubject(6000, 4000, persons=((0.0, 0.0, 0.5, 1.0),)))
+
+
+def test_animals_clipped_allows_less_of_a_box_the_frame_already_cuts() -> None:
+    crop = (0.0, 0.0, 1.0, 0.95)
+    cut = PhotoSubject(4000, 3000, animals=((0.0, 0.0, 1.0, 1.0),))
+    inside = PhotoSubject(4000, 3000, animals=((0.1, 0.1, 0.9, 1.0 - 0.0001 - 0.01),))
+    assert framing.animals_clipped(cut, crop, 0.1, 0.02) is None
+    assert framing.animals_clipped(cut, crop, 0.1, 0.06) == 1
+    assert framing.animals_clipped(inside, crop, 0.1, 0.02) == 1
+    assert framing.animals_clipped(inside, (0.0, 0.0, 1.0, 1.0), 0.1, 0.02) == 0

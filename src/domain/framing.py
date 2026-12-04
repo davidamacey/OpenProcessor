@@ -355,6 +355,20 @@ def animal_losses(subject: PhotoSubject, crop: Rect) -> tuple[float, ...]:
     return tuple(out)
 
 
+def animals_clipped(
+    subject: PhotoSubject, crop: Rect, limit: float, cut_limit: float
+) -> int | None:
+    """How many animal boxes ``crop`` clips, or ``None`` when it leaves out more of one than allowed: ``limit``
+    of a box, ``cut_limit`` of a box the photo's own frame already cuts (it runs to the photo's edge)."""
+    cut = tuple(a for a in subject.animals if touches_edge(a))
+    free = tuple(a for a in subject.animals if not touches_edge(a))
+    tight = animal_losses(replace(subject, animals=cut), crop)
+    loose = animal_losses(replace(subject, animals=free), crop)
+    if max(tight, default=0.0) > cut_limit or max(loose, default=0.0) > limit:
+        return None
+    return len(tight) + len(loose)
+
+
 def touches_edge(box: Sequence[float]) -> bool:
     """Whether a box runs to a side of the photo."""
     return min(box[0], box[1], 1.0 - box[2], 1.0 - box[3]) <= EDGE_TOUCH
