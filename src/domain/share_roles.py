@@ -27,7 +27,26 @@ ScopeRole = Literal['viewer', 'contributor', 'editor', 'visitor', 'partner']
 
 _ALBUM_RANK: Final[dict[str, int]] = {VIEWER: 1, CONTRIBUTOR: 2, EDITOR: 3}
 
-ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType({})
+_ALBUM = '/curation/shared/albums/{share_id}'
+_PHOTO = f'{_ALBUM}/photos/{{image_id}}'
+
+ROUTE_ROLES: Final[Mapping[tuple[str, str], str]] = MappingProxyType(
+    {
+        # album shares, the recipient's side (lane L-AL); GET /curation/shared lists the person's own albums
+        ('GET', '/curation/shared'): VIEWER,
+        ('GET', _ALBUM): VIEWER,
+        ('GET', f'{_ALBUM}/photos'): VIEWER,
+        ('GET', _PHOTO): VIEWER,
+        ('GET', f'{_PHOTO}/thumbnail'): VIEWER,
+        ('GET', f'{_PHOTO}/preview'): VIEWER,
+        ('GET', f'{_PHOTO}/full'): VIEWER,
+        ('GET', f'{_PHOTO}/download'): VIEWER,
+        ('PATCH', _ALBUM): EDITOR,
+        ('PUT', f'{_ALBUM}/order'): EDITOR,
+        ('DELETE', f'{_ALBUM}/photos'): CONTRIBUTOR,
+        ('DELETE', f'{_ALBUM}/membership'): VIEWER,
+    }
+)
 """(method, path template) to the least role, for the ``shared`` and ``link`` routes; read-only, a route lane
 adds its rows to the literal. ``HEAD`` is read as ``GET``."""
 

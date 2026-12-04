@@ -3597,3 +3597,25 @@ belongs to the person who made it: another person's group is the same 404 `not_f
 | `DELETE /curation/account/groups/{group_id}` | 204; the people and every album grant that names the group go with it |
 | `PUT /curation/account/groups/{group_id}/members` (`GroupMembers`) | `UserGroup`: the whole list; a person already in the group stays whatever their state; a new one must be active |
 | `GET /curation/account/people?q=` | `UserPicks`: at most 20 active people whose display name starts with `q` (2 to 80 characters after trimming); 422 `validation_failed` when shorter; 429 `too_many_attempts` over 60 a minute |
+
+## Album shares, chapter 15 (lane L-AL)
+
+Owner routes sit under `{L}` (class `member`: only the library's owner; any other person gets the 404 `project_not_found`).
+Recipient routes are class `shared`; the guard finds the share live and binds its library, and every refusal of a share that is
+not the person's is the one 404 `share_not_found`. A recipient whose role is too weak for the act gets `403 share_role_missing`.
+Share JSON answers `Cache-Control: no-store`. The least role of each route is `ROUTE_ROLES` in `src/domain/share_roles.py`.
+
+| Route | Answer |
+|---|---|
+| `GET {L}/shares/choices` | `ShareChoices`: roles, details choices (each `allowed` with a reason), expiries, limits, `public_url` with its state and sentence |
+| `GET {L}/albums/{album_id}/share` | `AlbumShare`: settings (defaults when `shared` is false), grants, `NotShared`; 409 `read_only` for the Favourites album |
+| `PUT {L}/albums/{album_id}/share` (`AlbumShareSettings`) | `AlbumShare`; the first call shares the album; 422 `share_details_refused` |
+| `POST {L}/albums/{album_id}/share/grants` (`GrantCreate`) | `AlbumShare`; a grantee who has a grant gets the new role; 422 `share_self`, `share_unknown_user` (also a group that is not the owner's), `validation_failed` (500 grants) |
+| `PATCH {L}/albums/{album_id}/share/grants/{grant_id}` (`GrantEdit`), `DELETE ...` | `AlbumShare`; 404 `not_found` |
+| `DELETE {L}/albums/{album_id}/share` | 204, also when the album is not shared; grants, links, activity and contributions go with the share |
+| `GET /curation/shared` | `SharedWithMe`: the albums shared with the person, directly or by group, each read in its own library |
+| `GET /curation/shared/albums/{share_id}`, `.../photos?cursor=&limit=`, `.../photos/{image_id}`, `/thumbnail?size=256\|512`, `/preview`, `/full`, `/download` | `SharedAlbum`, `SharedPhotos`, `SharedPhotoDetail`, pictures (`private, max-age=600`) |
+| `PATCH /curation/shared/albums/{share_id}` (`SharedAlbumEdit`; editor) | `SharedAlbum`; 409 `revision_conflict` |
+| `PUT /curation/shared/albums/{share_id}/order` (`SharedOrder`; editor) | `SharedAlbum`; 409 `revision_conflict`, 422 for a photo not in the album |
+| `DELETE /curation/shared/albums/{share_id}/photos` (`SharedRemove`; contributor own, editor any) | `SharedAlbum`; 422 `validation_failed` for a photo this person may not take out (one answer for every reason) or more than 200 at a time |
+| `DELETE /curation/shared/albums/{share_id}/membership` | 204: a direct grant is deleted, a group grant is answered by an exit row |

@@ -369,16 +369,6 @@ _.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: most sampled frames in one 
 _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: share of damaged frames that refuses a window: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: most face crops kept per sampled frame: first caller lane L-VI2 (chapter 14); entry removed by that lane
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: width of a face crop of a video face: first caller lane L-VI2 (chapter 14); entry removed by that lane
-_.AlbumShare  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.GrantCreate  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.GrantEdit  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.ShareChoices  # src/schemas/curation/sharing.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedWithMe  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedAlbumEdit  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedOrder  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedRemove  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedPhotoDetail  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
-_.SharedPhotos  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AL (chapter 15); entry removed by that lane
 _.CommentCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.LikeCreate  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
 _.ShareActivity  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-AC (chapter 15); entry removed by that lane
@@ -402,8 +392,6 @@ _.PartnerShares  # src/schemas/curation/sharing.py: wire model of a chapter 15 r
 _.SharedPartners  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-PA (chapter 15); entry removed by that lane
 _.RemoteAccess  # src/schemas/curation/sharing_account.py: wire model of a chapter 15 route: first caller lane L-EX (chapter 15); entry removed by that lane
 _.SharedCopy  # src/schemas/curation/sharing_reads.py: wire model of a chapter 15 route: first caller lane L-CP (chapter 15); entry removed by that lane
-_.DETAILS_WORDS  # src/domain/share_words.py: the details choices' words: first caller lane L-AL (chapter 15); entry removed by that lane
-_.ROLE_WORDS  # src/domain/share_words.py: the roles' words: first caller lane L-AL (chapter 15); entry removed by that lane
 _.EXPIRY_DAYS  # src/domain/share_words.py: the expiry choices: first caller lane L-SL (chapter 15); entry removed by that lane
 _.expiry_label  # src/domain/share_words.py: the expiry choices' words: first caller lane L-SL (chapter 15); entry removed by that lane
 _.DEFAULT_EXPIRY_DAYS  # src/domain/share_words.py: the link form's default expiry: first caller lane L-SL (chapter 15); entry removed by that lane
@@ -436,36 +424,15 @@ _.TitleDraftAnswer  # src/schemas/curation/phone_titles.py: wire model of a chap
 _.NotificationOutbox  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-EM (chapter 15); entry removed by that lane
 _.PersonShareOptout  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SP (chapter 15); entry removed by that lane
 _.ShareContribution  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-GU (chapter 15); entry removed by that lane
-_.ShareGrantExit  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-AL (chapter 15); entry removed by that lane
 _.ShareLinkPhoto  # src/db/models/sharing.py: a table of chapter 15 (0038_sharing): first caller lane L-SL (chapter 15); entry removed by that lane
 _.set_link_cookie  # src/core/auth.py: the one builder of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
 _.clear_link_cookie  # src/core/auth.py: the one remover of a link visitor's cookie: first caller lane L-SL (chapter 15); entry removed by that lane
 _.link_by_key  # src/services/sharing/credentials.py: the open route's lookup of a link by its key: first caller lane L-SL (chapter 15); entry removed by that lane
 _.end_all  # src/services/sharing/link_sessions.py: a revoke, a password change and a rotated key end a link's sessions: first caller lane L-SL (chapter 15); entry removed by that lane
-_.AlbumScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under an album share: first caller lane L-AL (chapter 15); entry removed by that lane
 _.LinkScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a link: first caller lane L-SV (chapter 15); entry removed by that lane
 _.PartnerScopeDep  # src/routers/curation/sharing/scopes.py: the annotation of a handler under a partner share: first caller lane L-PA (chapter 15); entry removed by that lane
 _.activity_sentence  # src/domain/share_words.py: the line an album's activity shows for a like or photos added: first caller lane L-AC (chapter 15); entry removed by that lane
-_.not_shared  # src/services/sharing/views.py: what an album share leaves out, for the owner's dialog: first caller lane L-AL (chapter 15); entry removed by that lane
 _.partner_months  # src/services/sharing/views.py: a partner's shared photos by month: first caller lane L-PA (chapter 15); entry removed by that lane
-_.shared_album  # src/services/sharing/views.py: an album shared with a person, with its count and cover under the share rule: first caller lane L-AL (chapter 15); entry removed by that lane
-_.send_picture  # src/routers/curation/sharing/_pictures.py: the picture routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
-_.send_download  # src/routers/curation/sharing/_pictures.py: the download routes of an album, a link and a partner share: first caller lanes L-AL, L-SL, L-PA (chapter 15); entry removed by the first of them
-_.set_no_store  # src/routers/curation/sharing/_pictures.py: every share JSON route answers no-store: first caller lane L-AL (chapter 15); entry removed by that lane
 _.groups_of  # src/services/sharing/groups.py: the groups a person belongs to, read by lane L-AL (chapter 15) for group grants; entry removed by that lane
-_.enqueue  # src/services/sharing/email/outbox.py: first caller lanes L-AL, L-AC, L-PA, L-GU (chapter 15); entry removed by the first of them
 _.photos_added_key  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
 _.digest_due  # src/services/sharing/email/outbox.py: first caller lane L-GU (chapter 15); entry removed by that lane
-_.delete_direct_grant  # src/db/repos/album_shares.py: leaving an album share by a direct grant: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.delete_grant  # src/db/repos/album_shares.py: ending one grant: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.delete_share  # src/db/repos/album_shares.py: stopping the sharing of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.ensure_share  # src/db/repos/album_shares.py: the share row of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.forget_contributions  # src/db/repos/album_shares.py: who added a photo that left the album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.grant_of_share  # src/db/repos/album_shares.py: one grant of a share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.grants_of_share  # src/db/repos/album_shares.py: the grants of a share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.holds_group_grant  # src/db/repos/album_shares.py: whether a person reaches a share through a group: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.put_exit  # src/db/repos/album_shares.py: leaving an album share held through a group: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.put_grant  # src/db/repos/album_shares.py: giving a person or a group a role: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.removable_photos  # src/db/repos/album_shares.py: the photos a person may take out of an album: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.set_grant_role  # src/db/repos/album_shares.py: changing a grant's role: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit
-_.update_settings  # src/db/repos/album_shares.py: the settings of an album share: first caller lane L-AL (chapter 15), src/services/sharing/albums.py in its next commit; entry removed by that commit

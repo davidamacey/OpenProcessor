@@ -2607,3 +2607,26 @@ through it. A group holds up to 200 people, you can have up to 100 groups, and t
 To find someone, type at least two letters of their display name: the search shows up to 20 active people whose name starts
 with them, each with a masked address (`d***@example.org`) so two people with the same name can be told apart. It never shows
 a full address and never lists everyone. It is limited to 60 searches a minute per person.
+
+## Share an album
+
+The owner of a library shares one of its albums with people and groups from the album's share dialog
+(`GET {L}/shares/choices` serves every choice with its words and the library's verdict on it). Each person or group
+(`POST {L}/albums/{album_id}/share/grants`) gets a role: a **viewer** sees the album and its photos, comments and downloads
+when the share allows it; a **contributor** also adds photos and takes out the photos they added; an **editor** also takes out
+any photo, changes the order and edits the title, description and cover. The share has three settings for everyone
+(`PUT {L}/albums/{album_id}/share`): what a photo tells (everything, the place blurred, no place, only the picture; a choice the
+library's location policy does not allow is listed with the reason and refused with `share_details_refused`), whether
+photos can be downloaded, and whether comments are on. `GET {L}/albums/{album_id}/share` also says what the share leaves out and
+why (hidden, archived or in the trash; kept out by a rule; not processed yet; videos), counted within a time budget. A role
+change (`PATCH .../grants/{grant_id}`) and the end of a grant (`DELETE .../grants/{grant_id}`) hold at the person's next
+request, and `DELETE {L}/albums/{album_id}/share` stops the share and everything under it. A person who already has a grant
+gets the new role, not a second grant or a second email; each new person gets one `album_shared` email.
+
+A person you share with finds the album under "Shared with me" (`GET /curation/shared`) and opens it from there
+(`GET /curation/shared/albums/{share_id}` and its `/photos`). What each person may do is served as flags on the album, and a
+weaker role is refused with `403 share_role_missing`. An editor's edit and reorder are the library's own operations, written
+under the editor's name, so the owner sees them in the operations log and can undo them. Taking photos out
+(`DELETE .../photos`) removes them from the album and never trashes them; a contributor can name only photos they added, and
+more than 200 at a time is refused. Anyone can leave (`DELETE .../membership`): a direct share ends, and a share held through a
+group ends for that person while they stay in the group.

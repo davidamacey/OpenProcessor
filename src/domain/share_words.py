@@ -174,6 +174,32 @@ def not_shared_sentence(counts: dict[str, int], *, unknown: bool) -> str:
     return f'{total} {noun} not shared: {", ".join(names)}.'
 
 
+# --- album shares: the owner's dialog and a recipient's acts (lane L-AL) ------------------------------------------
+
+DEFAULT_DETAILS_ORDER: Final = (COARSE, DROP, STRIP)
+"""A new share offers the first of these the library's location policy allows: the place blurred, then none."""
+SHARE_DETAILS_REFUSED_WORDS: Final = (
+    "The library's location policy does not allow that choice for a share."
+)
+SHARE_SELF_WORDS: Final = 'You own this album, so it is already yours. Choose someone else.'
+SHARE_UNKNOWN_USER_WORDS: Final = (
+    'That person is not on this server, has not set up their sign-in yet, or cannot be added.'
+)
+SHARE_UNKNOWN_GROUP_WORDS: Final = 'That group does not exist, or it is not yours.'
+SHARE_FAVOURITES_WORDS: Final = 'The Favourites album is your hearted photos and cannot be shared. Make an album of them to share.'
+SHARE_TOO_MANY_GRANTS_WORDS: Final = 'An album can be shared with at most {grants} people and groups. Remove one before adding another.'
+GRANT_NOT_FOUND_WORDS: Final = 'This album is not shared with that person or group.'
+NOTHING_SHARED_WITH_ME_WORDS: Final = 'No one has shared an album with you yet.'
+REMOVE_ONLY_OWN_WORDS: Final = 'You can take out only the photos you added to this album.'
+REMOVE_AT_A_TIME_WORDS: Final = 'Take out at most {photos} photos at a time.'
+PUBLIC_URL_MISSING_WORDS: Final = 'This server has no public address yet, so links cannot be made. Ask the person who runs it to set one.'
+PUBLIC_URL_NEEDS_HTTPS_WORDS: Final = (
+    'Links need a secure (https) address. Ask the person who runs this server to set one.'
+)
+THIS_DEVICE_ONLY_WORDS: Final = (
+    'Links made now work on this computer only, because the server has no public address.'
+)
+
 # --- user groups and the people directory (lane L-UG) --------------------------------------------------
 
 MAX_GROUPS_PER_PERSON: Final = 100
