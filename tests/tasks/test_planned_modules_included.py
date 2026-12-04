@@ -50,6 +50,7 @@ TASK_FAMILIES = (
     'library_print',
     'library_print_export',
     'phone',
+    'share_people',
     'clustering',
     'embedding_reindex',
     'near_dup',
