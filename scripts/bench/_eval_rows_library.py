@@ -15,7 +15,9 @@ from scripts.bench._eval_api import (
     paged,
     post_when_free,
     refuse,
+    register_folder_source,
     scan_folder_source,
+    set_library_setting,
     wait_job,
 )
 from scripts.bench._eval_run_ch9 import score
@@ -40,6 +42,10 @@ SCAN_OK = ('completed', 'completed_with_errors')
 LISTED_NAMES_MAX = 40  # a folder with at most this many photos is also checked name by name
 EDIT_CLASSES = ('edit_pair', 'edit_vs_own_frame')
 CUT_SHARE = 0.95
+HEALTH_SET = 'health'
+HEALTH_PHOTOS = 'photos'  # the set's folder the library watches (the faults are planted in it)
+HEALTH_SOURCE = 'completeness-health'
+HEALTH_SHARE = 1.0  # the nightly check covers 0.05 of the photos; the row needs every one checked
 PHOTO_EXTENSIONS = frozenset(
     ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'tif', 'tiff', 'avif', 'heic', 'jp2', 'j2k', 'mpo')
 )  # a set's photos are written by Pillow in these formats
@@ -260,7 +266,9 @@ def health_findings(api: Api) -> list[dict[str, Any]]:
 
 
 def run_health(run: Run) -> list[dict[str, Any]]:
-    """Start a health run, wait for it and read the report."""
+    """The product's re-run: read the watched folder again (the source scan records unknown and missing files and
+    resolves the ones that are fixed), then start a health run (checksums), wait for it and read the report."""
+    scan_set_photos(run, HEALTH_SET, HEALTH_PHOTOS, HEALTH_SOURCE)
     ref = run.api.post(wire.HEALTH_RUN, {})
     status = wait_job(run.api, ref['id'], run.timeout)
     if status != 'completed':
@@ -279,6 +287,8 @@ def row_health(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     a repaired fault is marked resolved."""
     set_dir = run.work.under('health')
     plan = read_manifest(run.work, 'health')['truth']['plan']
+    set_library_setting(run.api, 'health_check_share', HEALTH_SHARE)
+    register_folder_source(run.api, HEALTH_SOURCE, f'{run.root}/{HEALTH_SET}/{HEALTH_PHOTOS}')
     ids = ingested_ids(run, 'health')
     originals = {p.name: p.read_bytes() for p in (set_dir / 'photos').iterdir()}
     apply_faults(set_dir, plan)

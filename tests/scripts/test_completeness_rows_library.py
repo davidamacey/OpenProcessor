@@ -453,12 +453,39 @@ def health_world(tmp_path: Path) -> tuple[Any, run_mod.Run, dict[str, Any]]:
         return {'id': 'job-1'}
 
     api = FakeApi()
-    api.on(
-        'POST',
-        '/ingest/image',
-        lambda b: {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1]},
-    )
-    api.on('POST', wire.HEALTH_RUN, scan)
+    state: dict[str, Any] = {'share': 0.05, 'revision': 1, 'sources': [], 'scanned': 0}
+
+    def ingest_one(b: dict[str, Any]) -> dict[str, Any]:
+        assert state['sources'], 'the folder source must be registered before the ingest'
+        return {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1]}
+
+    def patch(b: dict[str, Any]) -> dict[str, Any]:
+        assert b['expected_revision'] == state['revision']
+        state['share'] = b['health_check_share']
+        state['revision'] += 1
+        return {}
+
+    def add_source(b: dict[str, Any]) -> dict[str, Any]:
+        state['sources'].append({'source_id': 's1', 'folder': b['folder'], 'name': b['name']})
+        return state['sources'][0]
+
+    def run_scan(_b: dict[str, Any], sid: str) -> dict[str, Any]:
+        state['scanned'] += 1
+        scan({})  # unknown and missing files are the source scan's findings
+        return {'run_id': 'r1'}
+
+    def health_job(_b: dict[str, Any]) -> dict[str, Any]:
+        assert state['share'] == 1.0, 'the nightly share of 0.05 would leave photos unchecked'
+        return {'id': 'job-1'}
+
+    api.on('POST', '/ingest/image', ingest_one)
+    api.on('GET', '/library/settings', lambda _p: {'revision': state['revision']})
+    api.on('PATCH', '/library/settings', patch)
+    api.on('GET', '/ingest/sources', lambda _p: {'items': state['sources']})
+    api.on('POST', '/ingest/sources', add_source)
+    api.on('POST', '/ingest/sources/{sid}/run', run_scan)
+    api.on('GET', '/ingest/bulk/{rid}', lambda _p, rid: {'status': 'completed', 'progress': {}})
+    api.on('POST', wire.HEALTH_RUN, health_job)
     api.on('GET', '/jobs/{key}', lambda _p, key: {'status': 'completed'})
     api.on(
         'GET',
@@ -484,12 +511,26 @@ def test_the_health_row_reports_each_planted_fault_once_and_not_the_repeat(tmp_p
     assert (by['health_faults_resolved']['k'], by['health_faults_resolved']['n']) == (3, 3)
 
 
+def test_the_health_row_sets_the_share_and_watches_the_planted_folder(tmp_path: Path) -> None:
+    api, run, _plan = health_world(tmp_path)
+    rows.row_health(run, relaxed('health'))
+    patched = [c for c in api.calls if c[0] == 'PATCH']
+    assert [c[2]['health_check_share'] for c in patched] == [1.0]
+    assert (
+        api.paths('POST').count('/ingest/sources') == 1
+    )  # one source, over the set's photos folder
+    assert (
+        api.paths('POST').count('/ingest/sources/s1/run') == 3
+    )  # after the faults, again, after the repair
+
+
 def test_the_health_row_fails_when_the_repeat_is_reported_unknown(tmp_path: Path) -> None:
     api, run, _plan = health_world(tmp_path)
-    report = api._routes[3][2]
-    api._routes[3] = (
+    at = next(i for i, r in enumerate(api._routes) if r[1].pattern.endswith('health_report'))
+    report = api._routes[at][2]
+    api._routes[at] = (
         'GET',
-        api._routes[3][1],
+        api._routes[at][1],
         lambda p: {
             'findings': [
                 *report(p)['findings'],
