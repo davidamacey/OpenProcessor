@@ -215,7 +215,7 @@ What follows from `image_id` no longer naming the bytes:
    - If the SHA-256 id is taken too, the photo still fails.
 7. **The phone.** `photo_derivatives` already marks a photo when `thumbhash` or `aspect` changes
    (`src/db/phone_marks.py:128-135`). A new `('photos', 'update')` trigger covers the rest, firing only when
-   `content_sha256` changes. The `photo.v1` row carries `content_etag` so the app downloads the files again.
+   `content_sha256` changes. The `photo.v2` row carries `content_etag` so the app downloads the files again.
    `wire1` needs no update, since `image_id` does not change.
 
 **Doc updates (lane H).**
@@ -364,7 +364,7 @@ folder scan (new mtime:size -> new queue key; unchanged)
   - the optional `c` query parameter on every photo, face, crop and share picture route;
   - `thumbnail_url` on the neighbours answer the photo viewer reads (lane W finds it from
     `frontend/src/lib/library/viewerContext.ts`, `neighboursQuery`);
-  - `content_etag` on the phone `photo.v1` row;
+  - `content_etag` on the phone `photo.v2` row;
   - a line each for `refreshed`, `content_changed_in_place`, `path_held_twice` and `changed_meanwhile` in
     `docs/design/curation_api_contract.md`.
 - Error kinds (lane B, `src/services/curation/ingest_models.py`):
@@ -564,7 +564,7 @@ one owning lane**; a lane that starts from another lane's commit owns only its o
 
 | Lane | Effort | Owns (exact files) | Starts after |
 |---|---|---|---|
-| **W** wire | medium | the wire models named in section 6 (`ingest_models.py` result fields, `_common_models.py`, `internal_ingest.py`, the `c` parameter on routes in `src/routers/curation/library_photos.py`, `images.py`, `library_people.py`, `phone.py`, `sharing/link.py`, `sharing/recipient.py`, the neighbours answer schema, the phone `photo.v1` schema), `contracts/`, `docs/design/curation_api_contract.md` | none |
+| **W** wire | medium | the wire models named in section 6 (`ingest_models.py` result fields, `_common_models.py`, `internal_ingest.py`, the `c` parameter on routes in `src/routers/curation/library_photos.py`, `images.py`, `library_people.py`, `phone.py`, `sharing/link.py`, `sharing/recipient.py`, the neighbours answer schema, the phone `photo.v2` schema), `contracts/`, `docs/design/curation_api_contract.md` | none |
 | **R** fingerprint mtime | high | the Rust front's fingerprint handler in `native/op_api` (find it from `native/op_api/tests/front/photo_fingerprint.rs`), that test, `src/clients/photo_path.py` and `src/clients/photo_path_answers.py` (parse), `src/domain/content_ref.py`, `tests/clients/test_photo_path_fingerprint_mtime.py` | none |
 | **D** domain rules | medium | `src/domain/photo_refresh.py`, `src/services/curation/bulk_ingest/folder_scan.py` (`file_version` at `:90`), `tests/domain/test_photo_refresh.py`, `tests/storage/test_refresh_policy_covers_catalogue.py` | none |
 | **S** schema and repos | high | `src/db/migrations/versions/0045_photo_source_version.py`, `src/db/models/photos.py`, `src/db/repos/photos.py`, `src/db/repos/library_files.py`, `src/services/library/metadata/bundles.py` (call sites), `src/db/repos/photo_refresh.py`, `src/db/repos/library_health.py`, `src/services/source_backfill/` (new step), the tests naming `photos_by_storage_key`, `tests/db/test_photo_refresh_plans.py` | none |

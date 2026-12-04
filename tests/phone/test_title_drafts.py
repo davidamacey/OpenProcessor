@@ -1,6 +1,6 @@
 """Title drafts on a real PostgreSQL (pending the wave run): who is asked, what is kept, what is served in
-the memory's detail and what dismiss does (chapter 17 INTERFACE section 7). The use of a draft through the
-title edit and its undo need the claim machinery and are in the wave's end-to-end phone check."""
+the memory's detail and what dismiss does (chapter 17 INTERFACE section 7). The facts a draft is asked for and the
+use of a draft with its undo are in ``tests/library/test_memory_title_draft.py`` (they need the library's world)."""
 
 from __future__ import annotations
 

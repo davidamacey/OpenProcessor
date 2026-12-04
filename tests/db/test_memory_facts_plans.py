@@ -22,7 +22,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from src.config.project_context import bind_project
-from src.db.repos import library_memory_facts as reads
+from src.db.repos import library_memory_facts as reads, library_memory_title_facts as title_reads
 from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
@@ -177,4 +177,82 @@ async def test_every_facts_statement_names_its_index_and_scans_no_large_table(li
     for name, statement, parameters in captured:
         if name in expected:
             problems += _check(conn, name, expected[name], statement, parameters)
+    assert not problems, '\n'.join(problems)
+
+
+MEMORIES = 20
+MEMBERS_EACH = 300
+
+
+@pytest.fixture(scope='module')
+def memories(library):
+    """Twenty memories holding 300 photos each, the photos with a town, a region or only a country."""
+    conn, project = library
+    gen = analyser(conn, 'memories', 'title-facts-plan', '1')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO entities (project_id, kind, analyser_id) SELECT %s, %s, %s FROM generate_series(1, %s)',
+            (project, 'memory', gen, MEMORIES),
+        )
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+            "SELECT m.entity_key, %s, 'photo', p.photo_key, 'generator' FROM "
+            '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
+            "WHERE project_id = %s AND kind = 'memory') m JOIN (SELECT photo_key, "
+            'row_number() OVER (ORDER BY photo_key) - 1 AS n FROM photo_state WHERE project_id = %s '
+            'LIMIT %s) p ON p.n %% %s = m.n',
+            (project, project, project, MEMORIES * MEMBERS_EACH, MEMORIES),
+        )
+        conn.execute(
+            'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, country_code, '
+            "admin1, locality) SELECT photo_key, project_id, %s, 1000 + photo_key %% 7, 'PT', '14', "
+            "CASE WHEN photo_key %% 3 = 0 THEN NULL ELSE 'Town ' || photo_key %% 7 END FROM photo_state "
+            'WHERE project_id = %s ON CONFLICT DO NOTHING',
+            (gen, project),
+        )
+    seed.seed.vacuum(conn, 'membership_state', 'photo_places')
+    keys = [
+        r[0]
+        for r in conn.execute(
+            "SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'memory'", (project,)
+        )
+    ]
+    return conn, project, keys
+
+
+async def test_the_title_facts_of_a_page_of_memories_are_one_statement_each_on_the_member_keys(
+    memories,
+) -> None:
+    conn, project, keys = memories
+    captured: list[tuple[str, str, Any]] = []
+    label = {'name': ''}
+
+    def capture(_c: Any, _cur: Any, statement: str, parameters: Any, _x: Any, _m: Any) -> None:
+        verb = statement.lstrip().upper().split(' ', 1)[0]
+        if label['name'] and verb in ('SELECT', 'WITH') and not binds_settings(statement):
+            captured.append((label['name'], statement, parameters))
+
+    ((slug,),) = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchall()
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        with bind_project(record_from_row(await get_row(slug))):
+            async with async_session_factory()() as session:
+                e = await eligibility(session, project)
+        async with async_session_factory()() as session, project_tx(session, project):
+            label['name'] = 'places of memories'
+            places = await title_reads.places_of(session, project, keys, e.where, e.params)
+            label['name'] = 'people of memories'
+            await title_reads.people_of(session, project, keys, e.where, e.params)
+            label['name'] = ''
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+
+    assert places, 'the seeded memories hold eligible photos with places'
+    assert {c[0] for c in captured} == {'places of memories', 'people of memories'}
+    assert len(captured) == 2, 'one statement per kind for the whole page'
+    problems = []
+    for name, statement, parameters in captured:
+        problems += _check(
+            conn, name, 'pk_membership_state|ix_membership_state_weight', statement, parameters
+        )
     assert not problems, '\n'.join(problems)

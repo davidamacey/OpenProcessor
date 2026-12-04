@@ -21,7 +21,7 @@ from src.db.repos import phone_hints as repo
 from src.schemas.curation.phone import HintBatch, HintItem
 from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
-from src.services.phone import hints, titles
+from src.services.phone import hints, title_facts, titles
 
 
 PROJECT = uuid.uuid4()
@@ -198,17 +198,21 @@ def test_a_draft_the_database_did_not_keep_is_refused_as_facts_changed(
 
 def test_the_facts_are_words_with_no_key_and_no_place_or_person_yet() -> None:
     memory = repo.WantingMemory(
-        5, uuid.uuid4(), 'trip', dt.date(2026, 6, 10), dt.date(2026, 6, 14), 3
+        5, uuid.uuid4(), 'trip', dt.date(2026, 6, 10), dt.date(2026, 6, 14), 3, None
     )
-    facts = titles.facts_of(memory).model_dump()
+    facts = title_facts.facts_of(
+        memory, places=[], people=[], events=[], southern=False
+    ).model_dump()
     assert facts['period'] == 'June 2026'
     assert facts['days'] == 5
     assert not [k for k in facts if k.endswith('_key')]
     assert (
-        titles.period_words(dt.date(2025, 12, 30), dt.date(2026, 1, 2))
+        title_facts.period_words(dt.date(2025, 12, 30), dt.date(2026, 1, 2))
         == 'December 2025 to January 2026'
     )
-    assert titles.period_words(dt.date(2026, 6, 28), dt.date(2026, 8, 2)) == 'June to August 2026'
+    assert (
+        title_facts.period_words(dt.date(2026, 6, 28), dt.date(2026, 8, 2)) == 'June to August 2026'
+    )
 
 
 def test_using_a_draft_sets_the_title_through_the_one_title_edit_at_the_revision_read(

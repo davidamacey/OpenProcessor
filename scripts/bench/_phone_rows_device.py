@@ -492,7 +492,7 @@ def revoked_accepted(
         '/phone/sync/stream',
         json={
             'device_id': '00000000-0000-0000-0000-000000000000',
-            'kinds': ['photo.v1'],
+            'kinds': ['photo.v2'],
             'reset': False,
         },
     )

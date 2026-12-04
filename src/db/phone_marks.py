@@ -62,7 +62,7 @@ PHOTO_STATE_SERVED: Final = (
     'taken_local', 'taken_utc', 'favourite', 'pick', 'hidden', 'archived', 'trashed_at', 'title',
     'caption', 'stack_pick_group', 'lat', 'lon', 'media_kind', 'locked',
 )  # fmt: skip
-"""T1: the ``photo_state`` columns ``photo.v1`` serves or the view rules read. ``lat`` and ``lon`` are read
+"""T1: the ``photo_state`` columns ``photo.v2`` serves or the view rules read. ``lat`` and ``lon`` are read
 by the tile's ``location`` badge and by a place rule's box (``op_state_photos_in_box``). ``media_kind``
 (chapter 14) is the tile's video mark; ``locked`` (chapter 13) moves a photo into or out of the locked folder, which
 the phone must not show."""
