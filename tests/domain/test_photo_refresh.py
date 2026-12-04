@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from src.domain import photo_refresh as pr
+from src.services.curation.ingest_library import face_id_of
 
 
 if TYPE_CHECKING:
@@ -194,6 +196,120 @@ def test_rule8_nothing_at_the_key_is_new() -> None:
 def test_rule8_only_a_missing_photo_at_the_key_is_new() -> None:
     d = decide(at=(at_key(1, state='missing'),))
     assert d.identity is pr.PathIdentity.NEW
+
+
+# ---- geometry
+
+
+def geo(frame: int = 1, width: int = 1000, height: int = 1000) -> pr.Geometry:
+    return pr.Geometry(frame=frame, width=width, height=height)
+
+
+def test_geometry_kept_when_the_aspect_moves_by_0_4_percent() -> None:
+    assert pr.geometry_kept(geo(width=1000), geo(width=1004))
+
+
+def test_geometry_not_kept_when_the_aspect_moves_by_0_6_percent() -> None:
+    assert not pr.geometry_kept(geo(width=1000), geo(width=1006))
+
+
+def test_geometry_not_kept_when_the_frame_changes() -> None:
+    assert not pr.geometry_kept(geo(frame=1), geo(frame=6))
+
+
+def test_geometry_kept_for_identical_geometry() -> None:
+    assert pr.geometry_kept(geo(), geo())
+
+
+# ---- faces
+
+
+FULL = (0.0, 0.0, 1.0, 1.0)
+
+
+def old_face(
+    key: int, box: tuple[float, float, float, float], kind: str = 'face_detector'
+) -> pr.OldFace:
+    return pr.OldFace(face_key=key, face_id=uuid.UUID(int=key), box=box, analyser_kind=kind)
+
+
+def new_face(index: int, box: tuple[float, float, float, float]) -> pr.NewFace:
+    return pr.NewFace(index=index, box=box)
+
+
+def test_iou_exactly_half_matches_and_keeps_the_old_id() -> None:
+    plan = pr.match_faces([old_face(1, FULL)], [new_face(0, (0.0, 0.0, 1.0, 0.5))], True)
+    assert plan.keep == (pr.KeptFace(index=0, face_id=uuid.UUID(int=1)),)
+    assert plan.delete_keys == ()
+    assert plan.insert == ()
+
+
+def test_iou_below_half_does_not_match() -> None:
+    plan = pr.match_faces([old_face(1, FULL)], [new_face(0, (0.0, 0.0, 1.0, 0.49))], True)
+    assert plan.keep == ()
+    assert plan.delete_keys == (1,)
+    assert plan.insert == (0,)
+
+
+def test_the_best_match_goes_first_and_matching_is_one_to_one() -> None:
+    old = [old_face(1, (0.0, 0.0, 1.0, 1.0))]
+    new = [new_face(0, (0.0, 0.0, 1.0, 0.6)), new_face(1, (0.0, 0.0, 1.0, 0.9))]
+    plan = pr.match_faces(old, new, True)
+    assert plan.keep == (pr.KeptFace(index=1, face_id=uuid.UUID(int=1)),)
+    assert plan.insert == (0,)
+    assert plan.delete_keys == ()
+
+
+def test_each_old_face_pairs_with_its_own_new_face() -> None:
+    a, b = (0.0, 0.0, 0.4, 0.4), (0.6, 0.6, 1.0, 1.0)
+    plan = pr.match_faces([old_face(1, a), old_face(2, b)], [new_face(0, b), new_face(1, a)], True)
+    assert {k.index: k.face_id for k in plan.keep} == {
+        0: uuid.UUID(int=2),
+        1: uuid.UUID(int=1),
+    }
+
+
+def test_an_unmatched_old_machine_face_is_deleted_and_an_unmatched_new_one_inserted() -> None:
+    a, b = (0.0, 0.0, 0.3, 0.3), (0.7, 0.7, 1.0, 1.0)
+    plan = pr.match_faces([old_face(1, a)], [new_face(0, b)], True)
+    assert (plan.keep, plan.delete_keys, plan.insert) == ((), (1,), (0,))
+
+
+def test_drawn_and_imported_faces_are_kept_out_of_matching_and_deletion() -> None:
+    old = [
+        old_face(1, FULL, 'face_drawn'),
+        old_face(2, FULL, 'face_region_import'),
+        old_face(3, (0.0, 0.0, 0.2, 0.2)),
+    ]
+    plan = pr.match_faces(old, [new_face(0, FULL)], True)
+    assert plan.keep == ()
+    assert plan.delete_keys == (3,)
+    assert plan.insert == (0,)
+    assert plan.drop_vector_keys == ()
+
+
+def test_geometry_changed_deletes_every_machine_face_and_inserts_every_new_one() -> None:
+    old = [old_face(1, FULL), old_face(2, (0.0, 0.0, 0.2, 0.2))]
+    plan = pr.match_faces(old, [new_face(0, FULL), new_face(1, (0.5, 0.5, 0.9, 0.9))], False)
+    assert plan.keep == ()
+    assert plan.delete_keys == (1, 2)
+    assert plan.insert == (0, 1)
+
+
+def test_geometry_changed_drops_the_vectors_of_drawn_faces_but_keeps_them() -> None:
+    old = [old_face(1, FULL, 'face_drawn'), old_face(2, FULL, 'face_region_import')]
+    plan = pr.match_faces(old, [], False)
+    assert plan.delete_keys == ()
+    assert plan.drop_vector_keys == (1, 2)
+
+
+def test_refreshed_face_id_is_deterministic_and_never_a_kept_face_id() -> None:
+    first = pr.refreshed_face_id(IMAGE_ID, SHA, 0)
+    assert first == pr.refreshed_face_id(IMAGE_ID, SHA, 0)
+    assert first == uuid.uuid5(uuid.UUID(hex=IMAGE_ID), f'face:{SHA[:16]}:0')
+    assert first != face_id_of(IMAGE_ID, 0)
+    assert first != pr.refreshed_face_id(IMAGE_ID, SHA, 1)
+    assert first != pr.refreshed_face_id(IMAGE_ID, 'e' * 64, 0)
 
 
 # ---- the folder scan names the same version

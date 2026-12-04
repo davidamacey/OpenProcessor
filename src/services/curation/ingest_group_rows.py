@@ -1,0 +1,137 @@
+"""What a commit group derives from its prepared photos before it writes them: the derivative, capture and ledger rows
+of the photos written as new, the photos a re-run replaces output on, the items created, the library answer of each new
+photo (faces under the ids the face rule gave them), and the boxes a person's claim holds on a refreshed photo.
+
+Split out of :mod:`src.services.curation.ingest_index`, which decides what the group stores in its transaction; each
+function here reads the group and writes nothing but ``held_items``, one read.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.analysers import LedgerEntry
+from src.db.repos.photo_refresh import PhotoFace, held_item_counts
+from src.db.repos.results import ResultWrite
+from src.domain.photo_refresh import Geometry
+from src.services.curation.ingest_library import LibraryPhoto
+from src.services.curation.ingest_refresh import FaceRefresh, Refresh, plan_faces
+from src.services.source_backfill.capture import capture_row
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.curation.ingest_index import ImageContext, PreparedImage, _Group
+    from src.services.curation.ingest_rerun import Replaces
+    from src.services.curation.item_doc import DetectedItem
+    from src.services.record.attach import AttachOutcome
+
+
+def photo_rows(
+    group: _Group, policy: str | None, *, renditions: int, reader: int
+) -> tuple[list[ResultWrite], list[dict[str, Any]], list[LedgerEntry]]:
+    """The ``photo_derivatives`` and ``photo_capture`` rows of the new photos, and their ledger."""
+    derivatives: list[dict[str, Any]] = []
+    captures: list[dict[str, Any]] = []
+    ledger: list[LedgerEntry] = []
+    for i in sorted(group.inserted):
+        ctx, key = group.prepared[i].ctx, group.photo_keys[i]
+        frame = ctx.require_frame()
+        derivatives.append(
+            {
+                'photo_key': key,
+                'analyser_id': renditions,
+                'thumbhash': frame.thumbhash,
+                'aspect': ctx.width / ctx.height,
+                'grid_key': frame.grid_key,
+            }
+        )
+        ledger.append(LedgerEntry(key, 'renditions', renditions, 'done'))
+        if ctx.capture is None or ctx.capture.parser is None or policy is None:
+            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'failed', 'unavailable'))
+        else:
+            captures.append(capture_row(ctx.capture, policy, photo_key=key, analyser_id=reader))
+            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'done'))
+    results = [ResultWrite('photo_derivatives', derivatives)] if derivatives else []
+    return results, captures, ledger
+
+
+def replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
+    """The stored photos of the group by what a re-run replaces on them (a new photo has none)."""
+    by_replaces: dict[Replaces, list[int]] = {}
+    for i, key in group.photo_keys.items():
+        replaces = group.prepared[i].replaces
+        if replaces is not None and i not in group.inserted:
+            by_replaces.setdefault(replaces, []).append(key)
+    return by_replaces
+
+
+def new_items(
+    prepared: Sequence[PreparedImage], group: _Group, attached: AttachOutcome
+) -> list[tuple[int, DetectedItem]]:
+    """``(item key, detected item)`` of each object whose item this call created."""
+    created = set(attached.created)
+    return [
+        (attached.item_keys[cid], item)
+        for i in sorted(group.photo_keys)
+        for cid, item in zip(prepared[i].cids, prepared[i].items, strict=True)
+        if attached.item_keys.get(cid) in created
+    ]
+
+
+def library_photos(group: _Group) -> list[LibraryPhoto]:
+    """The new photos of the group with the faces and text the engine answered; a photo whose
+    frame carries no library answer gets no row (its two face ledger rows stay ``pending``, written
+    by :func:`store_new_photos`)."""
+    photos = []
+    for i in sorted(group.inserted):
+        ctx = group.prepared[i].ctx
+        answer = ctx.require_frame().library
+        if answer is not None:
+            plan = group.faces.get(i)
+            photos.append(
+                LibraryPhoto(
+                    group.photo_keys[i],
+                    ctx.image_id,
+                    ctx.width,
+                    ctx.height,
+                    answer,
+                    None if plan is None else plan.face_ids,
+                )
+            )
+    return photos
+
+
+def face_rule(ctx: ImageContext, refresh: Refresh, old: Sequence[PhotoFace]) -> FaceRefresh:
+    """The faces of a refreshed photo against the engine's answer for its new pixels (no answer: no new faces, so
+    every old machine face goes and a person's stay)."""
+    frame = ctx.require_frame()
+    answer = frame.library.faces if frame.library is not None and frame.library.faces else None
+    boxes = [] if answer is None else answer['face_boxes']
+    stored = refresh.resolved
+    return plan_faces(
+        old,
+        boxes,
+        ctx.image_id,
+        ctx.content.sha256,
+        Geometry(stored.frame, stored.width, stored.height),
+        Geometry(refresh.content.frame, refresh.content.width, refresh.content.height),
+    )
+
+
+async def held_items(
+    session: AsyncSession, group: _Group, attached: AttachOutcome
+) -> dict[int, int]:
+    """For each refreshed photo whose geometry changed, how many boxes and faces a person's claim keeps where they
+    were while the pixels moved under them: the items attach kept without finding them again, and the person's
+    drawn faces."""
+    moved = {i: plan for i, plan in group.faces.items() if plan.geometry_changed}
+    if not moved:
+        return {}
+    items = await held_item_counts(
+        session, [group.photo_keys[i] for i in moved], sorted(attached.item_keys.values())
+    )
+    return {i: plan.drawn_kept + items.get(group.photo_keys[i], 0) for i, plan in moved.items()}

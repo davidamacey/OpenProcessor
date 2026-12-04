@@ -28,7 +28,7 @@ from src.db.repos.gallery_state import store_face_states
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.text_search import put_photo_text
-from src.db.repos.vectors import VectorRow, insert_vectors
+from src.db.repos.vectors import VectorRow, insert_vectors, replace_vectors
 from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import Target
 from src.domain.face_geometry import side_px, yaw_deg
@@ -157,6 +157,9 @@ class LibraryPhoto:
     width: int
     height: int
     answer: LibraryAnswer
+    face_ids: Sequence[uuid.UUID] | None = None
+    """The id of each face of the answer, in order, for a refreshed photo (the face rule matched some to old faces);
+    ``None``: :func:`face_id_of` by place."""
 
 
 @dataclass(frozen=True)
@@ -208,7 +211,9 @@ def _face_rows(
     ):
         rows.append(
             {
-                'face_id': face_id_of(photo.image_id, i),
+                'face_id': face_id_of(photo.image_id, i)
+                if photo.face_ids is None
+                else photo.face_ids[i],
                 'photo_key': photo.photo_key,
                 'analyser_id': analyser,
                 'bbox': box,
@@ -333,12 +338,16 @@ async def store_library(
     lock_key: int,
     face_space: SpaceRow,
     photos: Sequence[LibraryPhoto],
+    *,
+    replacing: bool = False,
 ) -> list[LedgerEntry]:
     """Write the faces (with their sharpness), face vectors and states, the photos' sharpness and
     exposure, whole-photo text and search rows of the group's new library photos, in the caller's transaction; the ledger entries for the caller to record.
 
     The faces are new in this transaction, so nothing else holds them; their lock (rank 7, the
-    last) is taken before their state is folded, as :func:`store_face_states` requires.
+    last) is taken before their state is folded, as :func:`store_face_states` requires. With ``replacing`` (a group
+    holding a refreshed photo) a face the rule matched to an old one keeps its row, state and claims through the upsert
+    and its vector is replaced, not inserted.
     """
     if not photos:
         return []
@@ -357,7 +366,8 @@ async def store_library(
         [ResultWrite('faces', rows.faces), ResultWrite('photo_signals', rows.signals)],
     )
     keys = await face_keys_by_id(session, project, [face_id.hex for face_id in rows.vectors])
-    await insert_vectors(
+    write_face_vectors = replace_vectors if replacing else insert_vectors
+    await write_face_vectors(
         session,
         project,
         lock_key,

@@ -1,15 +1,30 @@
 """A file edited in place stays the same photo: the pure rules (docs/design/changed_file_same_photo_plan.md).
 
-:func:`decide_path_identity` says what an ingest of a folder file is to the photo already at its key (section 3,
-first match wins), and :func:`file_version` names a file's version, one rule for the folder scan and the Rust front.
+Four rules live here and nothing else:
+
+- :func:`decide_path_identity` says what an ingest of a folder file is to the photo already at its key
+  (section 3, first match wins);
+- :func:`geometry_kept` and :func:`match_faces` plan which faces of a refreshed photo keep their rows
+  (section 5, the face rule);
+- :data:`REFRESH_POLICY` holds one decision for each table of the erasure catalogue, and
+  :data:`PIXEL_EDGE_KINDS` the analysers whose photo edges are derived from pixels (section 5);
+- :func:`file_version` names a file's version, one rule for the folder scan and the Rust front.
+
+The exported XMP sidecar is keyed by the storage key and holds what a person edited; its writer
+(``library_sidecars.edited_photo_keys``) selects photos by claims and keyword edits, not by the analysis
+ledger, so a refresh needs no sidecar step and the next export writes the photo's current values: follow.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
+
+from src.domain.box_overlap import LABEL_IOU_MATCH, iou
+from src.domain.wire_ids import to_uuid
 
 
 if TYPE_CHECKING:
@@ -17,8 +32,14 @@ if TYPE_CHECKING:
 
 _EPOCH: Final = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
 _NS_PER_US: Final = 1000
+ASPECT_TOLERANCE: Final = 0.005
+"""A refreshed photo keeps its boxes when its aspect ratio moved by at most this share (0.5 %)."""
+
 TOUCHED_REFUSAL: Final = 'content_changed_in_place'
 PATH_HELD_TWICE: Final = 'path_held_twice'
+
+DRAWN_FACE_KINDS: Final = ('face_drawn', 'face_region_import')
+"""Analyser kinds of faces a person drew or imported: never moved or deleted by a refresh."""
 
 PIXEL_EDGE_KINDS: Final = ('meanings',)
 """Analyser kinds whose photo-subject ``entity_edges`` come from the pixels and are deleted on a refresh.
@@ -130,6 +151,108 @@ def _held_or_new(held_key: int | None) -> Decision:
     if held_key is None:
         return Decision(PathIdentity.NEW)
     return Decision(PathIdentity.DUPLICATE, held_key)
+
+
+# ---- geometry and faces
+
+
+@dataclass(frozen=True)
+class Geometry:
+    frame: int
+    width: int
+    height: int
+
+
+Box = tuple[float, float, float, float]
+
+
+def geometry_kept(old: Geometry, new: Geometry) -> bool:
+    """True when the frame is equal and the aspect ratio differs by at most 0.5 %: boxes still fit."""
+    if old.frame != new.frame:
+        return False
+    old_aspect = old.width / old.height
+    new_aspect = new.width / new.height
+    return abs(new_aspect - old_aspect) <= ASPECT_TOLERANCE * old_aspect
+
+
+@dataclass(frozen=True)
+class OldFace:
+    face_key: int
+    face_id: uuid.UUID
+    box: Box
+    analyser_kind: str
+
+
+@dataclass(frozen=True)
+class NewFace:
+    index: int
+    """The face's place in the engine's answer."""
+    box: Box
+
+
+@dataclass(frozen=True)
+class KeptFace:
+    index: int
+    """The new face (its place in the answer) that takes ``face_id``."""
+    face_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class FacePlan:
+    keep: tuple[KeptFace, ...]
+    """New faces that take an old machine face's id: the upsert keeps its row, state and claims."""
+    delete_keys: tuple[int, ...]
+    """Old machine faces with no match; their vectors and state go with them."""
+    insert: tuple[int, ...]
+    """New faces with no match, to be stored under :func:`refreshed_face_id`."""
+    drop_vector_keys: tuple[int, ...] = ()
+    """Drawn or imported faces whose vector is deleted, with a gap, because the geometry changed."""
+
+
+def match_faces(old: Sequence[OldFace], new: Sequence[NewFace], geometry_is_kept: bool) -> FacePlan:
+    """Which faces of a refreshed photo keep their row (section 5, the face rule).
+
+    Drawn and imported faces are never matched or deleted. Machine faces match one to one, best overlap
+    first, at ``LABEL_IOU_MATCH`` or better, and only when the geometry is kept; otherwise every old
+    machine face is deleted and every new face inserted.
+    """
+    drawn = [f for f in old if f.analyser_kind in DRAWN_FACE_KINDS]
+    machine = [f for f in old if f.analyser_kind not in DRAWN_FACE_KINDS]
+    drop = () if geometry_is_kept else tuple(f.face_key for f in drawn)
+    pairs: list[tuple[float, int, int]] = []
+    if geometry_is_kept:
+        pairs = sorted(
+            (
+                (-score, oi, ni)
+                for oi, o in enumerate(machine)
+                for ni, n in enumerate(new)
+                if (score := iou(o.box, n.box)) >= LABEL_IOU_MATCH
+            )
+        )
+    used_old: set[int] = set()
+    used_new: set[int] = set()
+    kept: list[KeptFace] = []
+    for _, oi, ni in pairs:
+        if oi in used_old or ni in used_new:
+            continue
+        used_old.add(oi)
+        used_new.add(ni)
+        kept.append(KeptFace(new[ni].index, machine[oi].face_id))
+    return FacePlan(
+        keep=tuple(sorted(kept, key=lambda k: k.index)),
+        delete_keys=tuple(o.face_key for i, o in enumerate(machine) if i not in used_old),
+        insert=tuple(n.index for i, n in enumerate(new) if i not in used_new),
+        drop_vector_keys=drop,
+    )
+
+
+def refreshed_face_id(image_id: str, content_sha256: str, index: int) -> uuid.UUID:
+    """The id of an unmatched new face on a refreshed photo.
+
+    Carries the content's SHA-256 so it never equals a kept ``face:{index}`` id, and the same bytes give
+    the same ids on a retry.
+    """
+    return uuid.uuid5(to_uuid(image_id), f'face:{content_sha256[:16]}:{index}')
 
 
 # ---- per-table policy

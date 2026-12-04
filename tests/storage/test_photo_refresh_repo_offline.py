@@ -212,3 +212,64 @@ async def test_the_gaps_of_subjects_are_forgotten_in_one_statement() -> None:
     await repo.forget_gaps(_db(session), [], [7])
     await repo.forget_gaps(_db(session), spaces, [])
     assert len(session.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_faces_of_a_batch_are_one_read_with_the_kind_of_each_faces_analyser() -> None:
+    row = SimpleNamespace(
+        photo_key=7,
+        face_key=3,
+        face_id=uuid.UUID(int=5),
+        bbox=[0.1, 0.2, 0.3, 0.4],
+        kind='face_drawn',
+    )
+    session = _Session([row])
+
+    faces = await repo.faces_of_photos(_db(session), PROJECT, [9, 7])
+
+    assert faces == [repo.PhotoFace(7, 3, uuid.UUID(int=5), (0.1, 0.2, 0.3, 0.4), 'face_drawn')]
+    ((statement, params),) = session.calls
+    assert statement is repo.FACES_OF_PHOTOS_SQL
+    assert params == {'project': PROJECT, 'keys': [7, 9]}
+    text = str(statement)
+    assert 'video_frame_key IS NULL' in text, "a video's faces are not a photo's"
+    assert 'a.kind' in text
+    assert 'a.kind =' not in text, 'every kind comes back: the rule tells them apart'
+    assert await repo.faces_of_photos(_db(_Session()), PROJECT, []) == []
+
+
+@pytest.mark.asyncio
+async def test_faces_are_deleted_with_what_names_them_and_their_state_cascades() -> None:
+    session = _Session()
+    session.rows = [
+        SimpleNamespace(face_key=3),
+        SimpleNamespace(face_key=9),
+    ]  # the locked faces still there
+
+    await repo.delete_faces(_db(session), PROJECT, [9, 3, 9])
+
+    statements = [str(c[0]) for c in session.calls]
+    assert statements[-1] == str(repo.DELETE_FACES_SQL)
+    assert session.calls[-1][1] == {'project': PROJECT, 'keys': [3, 9]}
+    assert 'FOR NO KEY UPDATE' in _sql(session.calls[0][0]), 'the faces are held first (rank 7)'
+    assert any('entity_edges' in text for text in statements), 'what names a face goes with it'
+
+
+@pytest.mark.asyncio
+async def test_no_faces_delete_nothing() -> None:
+    session = _Session()
+    await repo.delete_faces(_db(session), PROJECT, [])
+    assert session.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_held_items_are_counted_per_photo_in_one_read() -> None:
+    session = _Session([SimpleNamespace(photo_key=7, n=2)])
+
+    counts = await repo.held_item_counts(_db(session), [9, 7], [5, 3, 5])
+
+    assert counts == {7: 2}
+    ((statement, params),) = session.calls
+    assert statement is repo.HELD_ITEMS_SQL
+    assert params == {'keys': [7, 9], 'found': [3, 5]}
+    assert await repo.held_item_counts(_db(_Session()), [], [1]) == {}

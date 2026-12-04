@@ -23,6 +23,7 @@ from src.domain.item_geometry import crop_revision
 from src.routers.curation import ingest as ingest_route
 from src.services.curation import (
     ingest_dedup,
+    ingest_group_rows,
     ingest_index,
     ingest_objects,
     ingest_refresh,
@@ -111,6 +112,8 @@ class Record:
     """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
     created_at: dict[str, dt.datetime] = field(default_factory=dict)
     """Wire id to when the photo was stored (set by ``insert_photos``; a test may set it)."""
+    faces: list[Any] = field(default_factory=list)
+    """The ``PhotoFace`` rows of the still photos (a test sets them; ``delete_faces`` removes from it)."""
     contents: dict[str, Any] = field(default_factory=dict)
     """Wire id to the ``PhotoContent`` a refresh wrote last."""
     versions_set: list[tuple[int, str]] = field(default_factory=list)
@@ -289,6 +292,20 @@ class Record:
 
     async def mark_checked(self, _s: Any, _p: Any, keys: Sequence[int]) -> None:
         self.calls.append(('mark_checked', sorted(keys)))
+
+    async def faces_of_photos(self, _s: Any, _p: Any, keys: Sequence[int]) -> list[Any]:
+        self.calls.append(('faces_of_photos', sorted(set(keys))))
+        return [f for f in self.faces if f.photo_key in set(keys)]
+
+    async def delete_faces(self, _s: Any, _p: Any, keys: Sequence[int]) -> None:
+        self.calls.append(('delete_faces', sorted(set(keys))))
+        self.faces = [f for f in self.faces if f.face_key not in set(keys)]
+
+    async def held_item_counts(
+        self, _s: Any, keys: Sequence[int], found: Sequence[int]
+    ) -> dict[int, int]:
+        self.calls.append(('held_item_counts', sorted(set(keys))))
+        return {}
 
     async def forget_gaps(
         self, _s: Any, space_ids: Sequence[uuid.UUID], keys: Sequence[int]
@@ -538,6 +555,7 @@ class Record:
             'delete_detections',
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))
+        monkeypatch.setattr(ingest_group_rows, 'held_item_counts', self.held_item_counts)
         for name in (
             'lock_photos',
             'reread_for_refresh',
@@ -546,6 +564,8 @@ class Record:
             'resolve_for_photos',
             'mark_checked',
             'forget_gaps',
+            'faces_of_photos',
+            'delete_faces',
             'list_spaces',
             'delete_vectors',
             'replace_vectors',

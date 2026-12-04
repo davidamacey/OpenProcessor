@@ -12,11 +12,11 @@ section and read no table of a library by a sequential scan:
 * ``reread_for_refresh`` and ``update_photo_contents`` (the refresh of a group): the photo's primary key;
 * each delete of ``clear_refreshed``: ``ix_detections_photo_key``, ``ix_text_lines_photo_key``, ``pk_photo_places``,
   ``pk_meaning_keep_out``, ``ix_exclusion_candidates_photo``, ``ix_entity_edges_subject``, ``pk_analysis_ledger``;
-* ``forget_gaps``: ``pk_vector_gaps``.
+* ``forget_gaps``: ``pk_vector_gaps``;
+* ``faces_of_photos``: ``ix_faces_photo_key``; ``delete_faces``: ``pk_faces``; ``held_item_counts``: ``ix_items_photo``.
 
-The statements that lane B adds with the face rule (``faces_of_photos``, ``delete_faces``, ``held_item_counts``) and
-lane H adds (the conditional health writes, the repair group page) append their plans to this file with their
-functions.
+The statements that lane H adds (the conditional health writes, the repair group page) append their plans to this
+file with their functions.
 """
 
 from __future__ import annotations
@@ -40,8 +40,11 @@ from src.db.repos.photo_refresh import (
     CLEAR_LEDGER_SQL,
     CLEAR_PHOTO_TEXT_SQL,
     CLEAR_PLACES_SQL,
+    DELETE_FACES_SQL,
+    FACES_OF_PHOTOS_SQL,
     FOLDER_FILES_SQL,
     FORGET_GAPS_SQL,
+    HELD_ITEMS_SQL,
     UPDATE_CONTENTS_SQL,
     reread_statement,
 )
@@ -61,6 +64,8 @@ LARGE = (
     'entity_edges',
     'analysis_ledger',
     'vector_gaps',
+    'faces',
+    'items',
 )
 """The tables that hold a row per photo or per queued file."""
 FILES = 20_000
@@ -111,6 +116,12 @@ def _seed_derived(conn: Any, project: uuid.UUID) -> None:
     )
     space = make_space(
         conn, project, make_model_version(conn, f'm{project.hex[:10]}'), 'pe_core_v1'
+    )
+    conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
+        "SELECT project_id, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', "
+        'array_fill(0.5::real, ARRAY[10]), 0.9 FROM photos WHERE project_id = %s',
+        (det, project),
     )
     conn.execute(
         'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
@@ -274,3 +285,29 @@ def test_the_gaps_of_a_group_are_forgotten_by_the_primary_key(planner) -> None:
     plan = _plan(conn, project, FORGET_GAPS_SQL, {'spaces': spaces, 'keys': KEYS})
 
     _assert_indexed(plan, 'pk_vector_gaps')
+
+
+def test_the_faces_of_a_group_are_found_by_the_photo_index_and_their_analyser_by_its_key(
+    planner,
+) -> None:
+    conn, project, _source = planner
+
+    plan = _plan(conn, project, FACES_OF_PHOTOS_SQL, {'project': project, 'keys': KEYS})
+
+    _assert_indexed(plan, 'ix_faces_photo_key')
+
+
+def test_the_old_faces_are_deleted_by_the_face_primary_key(planner) -> None:
+    conn, project, _source = planner
+
+    plan = _plan(conn, project, DELETE_FACES_SQL, {'project': project, 'keys': KEYS})
+
+    _assert_indexed(plan, 'pk_faces', 'uq_faces_face_id')
+
+
+def test_the_items_a_run_did_not_find_are_counted_through_the_photo_index(planner) -> None:
+    conn, project, _source = planner
+
+    plan = _plan(conn, project, HELD_ITEMS_SQL, {'keys': KEYS, 'found': [1, 2, 3]})
+
+    _assert_indexed(plan, 'ix_items_photo')

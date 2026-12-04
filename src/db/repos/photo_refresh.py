@@ -11,7 +11,8 @@ all in ``tests/db/test_photo_refresh_plans.py``:
   ``CLEAR_PLACES_SQL``: ``pk_photo_places``; ``CLEAR_KEEP_OUT_SQL``: ``pk_meaning_keep_out`` (the photo leads);
   ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
   ``CLEAR_LEDGER_SQL``: ``pk_analysis_ledger`` (the photo leads).
-* ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads).
+* ``FACES_OF_PHOTOS_SQL``: ``ix_faces_photo_key``, each face's analyser by its primary key; ``DELETE_FACES_SQL``:
+  ``pk_faces``; ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads); ``HELD_ITEMS_SQL``: ``ix_items_photo``.
 * ``FOLDER_FILES_SQL``: ``pk_ingest_source_files`` in key order, the project's folder sources by
   ``uq_ingest_sources_project_id_name``.
 
@@ -31,6 +32,8 @@ from sqlalchemy import BigInteger, Text, bindparam, select, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.db.models.photos import Photo
+from src.db.repos.erasure import FACE_ENTRIES, ChunkRows, delete_explicit
+from src.db.repos.faces import lock_faces
 from src.db.repos.library_files import STORED_COLUMNS, StoredAtKey, stored_of_row
 from src.db.repos.upserts import any_of
 from src.domain.photo_refresh import CLEARED_TABLES
@@ -65,6 +68,19 @@ class PhotoContent:
     ingest_run_tag: str | None = None
     ingest_job_id: uuid.UUID | None = None
     ingest_request_id: str | None = None
+
+
+@dataclass(frozen=True)
+class PhotoFace:
+    """A still photo's face before a refresh, with the kind of analyser that made it: what the face rule matches
+    new boxes against (``face_detector`` is the machine's; ``face_drawn`` and ``face_region_import`` are a person's
+    and a file's)."""
+
+    photo_key: int
+    face_key: int
+    face_id: uuid.UUID
+    bbox: tuple[float, float, float, float]
+    analyser_kind: str
 
 
 @dataclass(frozen=True)
@@ -221,6 +237,54 @@ async def clear_refreshed(
             await session.execute(statement, {'keys': keys})
 
 
+FACES_OF_PHOTOS_SQL = text(
+    'SELECT f.photo_key, f.face_key, f.face_id, f.bbox, a.kind FROM faces f '
+    'JOIN analysers a ON a.analyser_id = f.analyser_id '
+    'WHERE f.project_id = :project AND f.photo_key = ANY(:keys) AND f.video_frame_key IS NULL '
+    'ORDER BY f.photo_key, f.face_key'
+).bindparams(_KEYS)
+
+
+async def faces_of_photos(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> list[PhotoFace]:
+    """Every still-photo face of these photos with its analyser's kind, in photo and face key order: one read for the
+    batch (``ix_faces_photo_key``). A video's faces (``video_frame_key``) are not among them."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    rows = await session.execute(FACES_OF_PHOTOS_SQL, {'project': project_id, 'keys': keys})
+    return [
+        PhotoFace(
+            r.photo_key, r.face_key, r.face_id, (r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]), r.kind
+        )
+        for r in rows
+    ]
+
+
+DELETE_FACES_SQL = text(
+    'DELETE FROM faces WHERE project_id = :project AND face_key = ANY(:keys)'
+).bindparams(_KEYS)
+
+
+async def delete_faces(
+    session: AsyncSession, project_id: uuid.UUID, face_keys: Sequence[int]
+) -> None:
+    """Hold the faces (rank 7, in key order), delete what names them (entity edges, gaps, cluster members) and the
+    rows, whose ``face_state`` cascades; their claims stay and go dormant. The vectors are deleted by the caller
+    first (:func:`~src.db.repos.vectors.delete_vectors`), as the erasure does."""
+    keys = sorted(set(face_keys))
+    if not keys:
+        return
+    held = await lock_faces(session, keys)
+    if not held:
+        return
+    await delete_explicit(
+        session, project_id, ChunkRows((), (), (), tuple(held), (), (), (), ()), only=FACE_ENTRIES
+    )
+    await session.execute(DELETE_FACES_SQL, {'project': project_id, 'keys': held})
+
+
 FORGET_GAPS_SQL = text(
     'DELETE FROM vector_gaps WHERE space_id = ANY(CAST(:spaces AS uuid[])) '
     'AND subject_key = ANY(CAST(:keys AS bigint[]))'
@@ -235,6 +299,26 @@ async def forget_gaps(
     keys = sorted(set(subject_keys))
     if keys and space_ids:
         await session.execute(FORGET_GAPS_SQL, {'spaces': list(space_ids), 'keys': keys})
+
+
+HELD_ITEMS_SQL = text(
+    'SELECT photo_key, count(*) AS n FROM items WHERE photo_key = ANY(:keys) '
+    'AND item_key <> ALL(:found) GROUP BY photo_key'
+).bindparams(_KEYS, bindparam('found', type_=ARRAY(BigInteger())))
+
+
+async def held_item_counts(
+    session: AsyncSession, photo_keys: Sequence[int], found_item_keys: Sequence[int]
+) -> dict[int, int]:
+    """For each photo, how many of its items the run did not find: the ones a person's claim keeps (``ix_items_photo``),
+    which a refresh with another geometry leaves where they are."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return {}
+    rows = await session.execute(
+        HELD_ITEMS_SQL, {'keys': keys, 'found': sorted(set(found_item_keys))}
+    )
+    return {r.photo_key: r.n for r in rows}
 
 
 FOLDER_FILES_SQL: TextClause = text(

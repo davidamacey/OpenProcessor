@@ -22,13 +22,14 @@ from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.faces_drawn import DrawnFace, drawn_analyser, insert_face
 from src.db.repos.library_files import StoredAtKey, stored_at_keys
 from src.db.repos.library_health import NewFinding, upsert_findings
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
-from src.domain.photo_refresh import file_version
+from src.domain.photo_refresh import file_version, refreshed_face_id
 from src.services.curation import ingest_index
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
 from src.services.curation.ingest_library import LibraryAnswer
@@ -41,6 +42,8 @@ from tests.projects.conftest import aseed_project
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.services.record.apply import FoldContext
 
 
@@ -75,6 +78,20 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield SimpleNamespace(record=record, dims=dims)
 
 
+def _library(boxes: Sequence[tuple[float, float, float, float]], face_dim: int) -> LibraryAnswer:
+    """The engine's answer about the faces of the photo: one face per box (none: the branch ran and found none)."""
+    n = len(boxes)
+    faces = {
+        'face_boxes': [list(b) for b in boxes],
+        'face_landmarks': [[0.5] * 10] * n,
+        'face_scores': [0.9] * n,
+        'face_quality': [0.8] * n,
+        'face_sharpness': [1.0] * n,
+        'face_embeddings': [[0.5] * face_dim] * n,
+    }
+    return LibraryAnswer(faces, None, 'done')
+
+
 def _prepared(
     data: bytes,
     dims: dict[Target, int],
@@ -83,6 +100,8 @@ def _prepared(
     refresh: StoredAtKey | None = None,
     image_id: str | None = None,
     key: str = KEY,
+    size: tuple[int, int] = (400, 300),
+    boxes: Sequence[tuple[float, float, float, float]] = (),
 ) -> PreparedImage:
     """One decoded folder photo of ``data`` at ``key``; with ``refresh`` it is the edit of that stored photo."""
     content = replace(ContentRef.of_bytes(data), mtime_ns=mtime_ns)
@@ -102,8 +121,8 @@ def _prepared(
         created=True,
         refresh=refresh,
         source_version=file_version(mtime_ns, content.size),
-        width=400,
-        height=300,
+        width=size[0],
+        height=size[1],
         imohash=content.imohash,
         content=content,
         source='folder',
@@ -114,7 +133,7 @@ def _prepared(
                 storage_key=key,
                 grid_key='grid.jpg',
                 thumbhash=b'th',
-                library=LibraryAnswer(None, None, 'skipped', None),
+                library=_library(boxes, dims[Target.FACE]),
             ),
         ),
         decode_route='gpu',
@@ -329,3 +348,108 @@ async def _open_findings(record: Any) -> list[Any]:
             {'p': record.id},
         )
         return list(rows.all())
+
+
+FACE = (0.1, 0.1, 0.3, 0.4)
+
+
+def _faces(record: Any) -> list[Any]:
+    return asyncio.run(
+        _read(
+            text(
+                'SELECT f.face_key, f.face_id, a.kind, f.bbox FROM faces f JOIN analysers a '
+                'ON a.analyser_id = f.analyser_id JOIN photos p USING (photo_key) '
+                'WHERE p.project_id = :p ORDER BY f.face_key'
+            ),
+            record.id,
+        )
+    )
+
+
+async def _draw(record: Any, photo_key: int) -> uuid.UUID:
+    """A face a person drew on the photo, which no refresh may delete."""
+    face_id = uuid.uuid4()
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        analyser = await drawn_analyser(session)
+        await insert_face(
+            session,
+            record.id,
+            analyser,
+            DrawnFace(face_id, photo_key, (0.5, 0.5, 0.7, 0.7), None, None, None, None, 50),
+        )
+    return face_id
+
+
+def test_a_refresh_keeps_a_face_its_new_box_overlaps_and_a_persons_drawn_face(library: Any) -> None:
+    [first] = asyncio.run(
+        commit_group(
+            _service(), [_prepared(b'faces-old', library.dims, mtime_ns=OLD_NS, boxes=[FACE])]
+        )
+    )
+    [stored] = asyncio.run(_stored(library.record))
+    drawn = asyncio.run(_draw(library.record, _row(library.record).photo_key))
+    [machine] = [f for f in _faces(library.record) if f.kind == 'face_detector']
+    moved = (0.11, 0.11, 0.31, 0.41)
+
+    [outcome] = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'faces-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                    boxes=[moved],
+                )
+            ],
+        )
+    )
+
+    after = _faces(library.record)
+    assert (first.result.status, outcome.result.status) == ('success', 'success')
+    kept = [f for f in after if f.kind == 'face_detector']
+    assert [(f.face_key, f.face_id) for f in kept] == [(machine.face_key, machine.face_id)]
+    assert list(kept[0].bbox) == pytest.approx(list(moved), abs=1e-6), 'the box is the new one'
+    assert [f.face_id for f in after if f.kind == 'face_drawn'] == [drawn]
+    assert outcome.result.human_geometry_kept == 0, 'the geometry is kept'
+
+
+def test_a_crop_replaces_the_machine_faces_and_leaves_a_persons_face_where_it_was(
+    library: Any,
+) -> None:
+    asyncio.run(
+        commit_group(
+            _service(), [_prepared(b'crop-old', library.dims, mtime_ns=OLD_NS, boxes=[FACE])]
+        )
+    )
+    [stored] = asyncio.run(_stored(library.record))
+    drawn = asyncio.run(_draw(library.record, _row(library.record).photo_key))
+    [machine] = [f for f in _faces(library.record) if f.kind == 'face_detector']
+
+    [outcome] = asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'crop-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                    size=(200, 300),
+                    boxes=[FACE],
+                )
+            ],
+        )
+    )
+
+    after = _faces(library.record)
+    machines = [f for f in after if f.kind == 'face_detector']
+    assert machine.face_key not in {f.face_key for f in machines}, 'no box is matched after a crop'
+    assert [f.face_id for f in machines] == [
+        refreshed_face_id(stored.image_id, ContentRef.of_bytes(b'crop-new').sha256, 0)
+    ]
+    assert [f.face_id for f in after if f.kind == 'face_drawn'] == [drawn], 'a drawn face stays'
+    assert outcome.result.human_geometry_kept == 1

@@ -59,7 +59,6 @@ from src.db.repos.photos import (
     photo_keys_by_image_id,
     photos_by_sha256,
 )
-from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.embedding_state import EMBEDDED, FAILED
@@ -68,8 +67,15 @@ from src.services.accounts import quota
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
+from src.services.curation.ingest_group_rows import (
+    face_rule,
+    held_items,
+    library_photos,
+    new_items,
+    photo_rows,
+    replaced_photos,
+)
 from src.services.curation.ingest_library import (
-    LibraryPhoto,
     encoder_targets,
     is_library,
     pending_face_work,
@@ -98,7 +104,9 @@ from src.services.curation.ingest_objects import (
 )
 from src.services.curation.ingest_policy import select_for_embedding
 from src.services.curation.ingest_refresh import (
+    FaceRefresh,
     Refresh,
+    forget_old_faces,
     forget_old_raw_previews,
     refresh_of,
     refresh_rows,
@@ -122,7 +130,7 @@ from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
-from src.services.source_backfill.capture import capture_analyser, capture_row
+from src.services.source_backfill.capture import capture_analyser
 from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
 
@@ -141,6 +149,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.library_files import StoredAtKey
+    from src.db.repos.photo_refresh import PhotoFace
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.clustering.assign import Placement
@@ -360,6 +369,8 @@ class _Group:
     """The photos written as new photos this transaction: the inserted ones and the refreshed ones."""
     refreshed: dict[int, Refresh] = field(default_factory=dict)
     """Photo index in the group to the refresh applied to its stored photo (``photo_keys`` holds its key)."""
+    faces: dict[int, FaceRefresh] = field(default_factory=dict)
+    """Photo index of a refreshed photo to what the face rule decided for its faces."""
 
     def live(self) -> list[int]:
         return [i for i in range(len(self.prepared)) if i not in self.outcomes]
@@ -401,6 +412,8 @@ class PhotoStore:
     """Not stored, the owner's quota has no room for the stored original (only when the caller asked)."""
     refreshed: dict[str, int] = field(default_factory=dict)
     """Rewritten now (a ``refreshing`` row): image id to ``photo_key``."""
+    faces: dict[int, list[PhotoFace]] = field(default_factory=dict)
+    """The still-photo faces each rewritten photo had before, by ``photo_key``."""
     changed: set[str] = field(default_factory=set)
     """Not stored, a photo is present at the file's folder key now (only when the caller asked for one present photo per
     folder key): another run stored the file between this run's read and its write, and the retry resolves it as a
@@ -552,6 +565,7 @@ async def store_new_photos(
         lost=lost,
         over_quota=over_quota,
         refreshed=rewritten.refreshed,
+        faces=rewritten.faces,
         changed=changed | rewritten.changed,
         unframed={
             r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
@@ -572,6 +586,7 @@ def _map_refreshed(group: _Group, refreshing: Mapping[int, Refresh], answer: Pho
             group.photo_keys[i] = answer.refreshed[refresh.image_id]
             group.inserted.add(i)
             group.refreshed[i] = refresh
+            group.faces[i] = face_rule(ctx, refresh, answer.faces.get(group.photo_keys[i], []))
         else:
             msg = f'{ctx.image_path} changed meanwhile; retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_CHANGED_MEANWHILE)
@@ -662,47 +677,13 @@ async def _find_stored(session: AsyncSession, project: uuid.UUID, group: _Group)
             )
 
 
-def _photo_rows(
-    group: _Group, policy: str | None, *, renditions: int, reader: int
-) -> tuple[list[ResultWrite], list[dict[str, Any]], list[LedgerEntry]]:
-    """The ``photo_derivatives`` and ``photo_capture`` rows of the new photos, and their ledger."""
-    derivatives: list[dict[str, Any]] = []
-    captures: list[dict[str, Any]] = []
-    ledger: list[LedgerEntry] = []
-    for i in sorted(group.inserted):
-        ctx, key = group.prepared[i].ctx, group.photo_keys[i]
-        frame = ctx.require_frame()
-        derivatives.append(
-            {
-                'photo_key': key,
-                'analyser_id': renditions,
-                'thumbhash': frame.thumbhash,
-                'aspect': ctx.width / ctx.height,
-                'grid_key': frame.grid_key,
-            }
-        )
-        ledger.append(LedgerEntry(key, 'renditions', renditions, 'done'))
-        if ctx.capture is None or ctx.capture.parser is None or policy is None:
-            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'failed', 'unavailable'))
-        else:
-            captures.append(capture_row(ctx.capture, policy, photo_key=key, analyser_id=reader))
-            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'done'))
-    results = [ResultWrite('photo_derivatives', derivatives)] if derivatives else []
-    return results, captures, ledger
-
-
-def _replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
-    """The stored photos of the group by what a re-run replaces on them (a new photo has none)."""
-    by_replaces: dict[Replaces, list[int]] = {}
-    for i, key in group.photo_keys.items():
-        replaces = group.prepared[i].replaces
-        if replaces is not None and i not in group.inserted:
-            by_replaces.setdefault(replaces, []).append(key)
-    return by_replaces
-
-
 def _stored_outcome(
-    p: PreparedImage, attached: AttachOutcome, created: set[int], *, refreshed: bool
+    p: PreparedImage,
+    attached: AttachOutcome,
+    created: set[int],
+    *,
+    refreshed: bool,
+    human_kept: int,
 ) -> IndexOutcome:
     items = p.items
     crop_ids = [attached.item_ids[cid] for cid in p.cids]
@@ -720,39 +701,12 @@ def _stored_outcome(
             crops_updated=len(items) - len(made),
             detector_errors=p.detector_errors,
             refreshed=refreshed,
+            human_geometry_kept=human_kept,
         ),
         crop_ids=crop_ids,
         created_ids=made,
         removed=len(attached.deleted),
     )
-
-
-def _new_items(
-    prepared: Sequence[PreparedImage], group: _Group, attached: AttachOutcome
-) -> list[tuple[int, DetectedItem]]:
-    """``(item key, detected item)`` of each object whose item this call created."""
-    created = set(attached.created)
-    return [
-        (attached.item_keys[cid], item)
-        for i in sorted(group.photo_keys)
-        for cid, item in zip(prepared[i].cids, prepared[i].items, strict=True)
-        if attached.item_keys.get(cid) in created
-    ]
-
-
-def _library_photos(group: _Group) -> list[LibraryPhoto]:
-    """The new photos of the group with the faces and text the engine answered; a photo whose
-    frame carries no library answer gets no row (its two face ledger rows stay ``pending``, written
-    by :func:`store_new_photos`)."""
-    photos = []
-    for i in sorted(group.inserted):
-        ctx = group.prepared[i].ctx
-        answer = ctx.require_frame().library
-        if answer is not None:
-            photos.append(
-                LibraryPhoto(group.photo_keys[i], ctx.image_id, ctx.width, ctx.height, answer)
-            )
-    return photos
 
 
 def _exported_edits(group: _Group) -> dict[int, dict[str, Any]]:
@@ -795,8 +749,8 @@ async def _store_group(
     await _find_stored(session, project, group)
     exported = _exported_edits(group)
     before = await revisions_before(session, project, group)
-    await delete_replaced(session, list(profile_settings(service)), _replaced_photos(group))
-    results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
+    await delete_replaced(session, list(profile_settings(service)), replaced_photos(group))
+    results, captures, ledger = photo_rows(group, policy, renditions=renditions, reader=reader)
     found = {
         group.photo_keys[i]: found_objects(
             prepared[i], detectors, open_vocab.get(i), imported.get(i)
@@ -821,34 +775,45 @@ async def _store_group(
         ),
     )  # fmt: skip
     await place_created(session, project, group, attached)
-    await seed_region_stage(session, project, _new_items(prepared, group, attached), context)
+    await seed_region_stage(session, project, new_items(prepared, group, attached), context)
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
         ledger += [
             LedgerEntry(group.photo_keys[i], 'detector', main, 'done') for i in group.inserted
         ]
     if spaces.face is not None:
+        await forget_old_faces(session, project, lock_key, group.faces)
         ledger += await store_library(
-            session, project, lock_key, spaces.face, _library_photos(group)
+            session,
+            project,
+            lock_key,
+            spaces.face,
+            library_photos(group),
+            replacing=bool(group.faces),
         )
     ledger += await pending_marks(
         session, project, exported
     )  # cleared by the import after the commit
     await record_ledger(session, project, ledger)
     created = set(attached.created)
+    held = await held_items(session, group, attached)
     for i in sorted(group.photo_keys):
         group.outcomes[i] = _stored_outcome(
-            prepared[i], attached, created, refreshed=i in group.refreshed
+            prepared[i],
+            attached,
+            created,
+            refreshed=i in group.refreshed,
+            human_kept=held.get(i, 0),
         )
     stored = [group.outcomes[i] for i in sorted(group.photo_keys)]
-    new_items = [(cid, o.result.image_id) for o in stored for cid in o.created_ids]
+    made = [(cid, o.result.image_id) for o in stored for cid in o.created_ids]
     items = sorted({cid for o in stored for cid in o.crop_ids})
     images = sorted(prepared[i].ctx.image_id for i in group.inserted)
     if items:
         await enqueue_pending(session, project, 'item', items, 'added')
     if images:
         await enqueue_pending(session, project, 'image', images, 'added')
-    await apublish_crops_created(new_items, session=session)
+    await apublish_crops_created(made, session=session)
     outcomes = [group.outcomes[i] for i in range(len(prepared))]
     return outcomes, exported, stale_raw_previews(list(group.refreshed.values()))
 

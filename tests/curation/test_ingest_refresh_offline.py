@@ -9,6 +9,8 @@ whole scenario ``tests/library/test_changed_file_same_photo.py``.
 from __future__ import annotations
 
 import dataclasses
+import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,14 +18,17 @@ import pytest
 from curation.engine_fakes import Engine, engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
 from src.clients.photo_path_keys import file_key
+from src.db.repos.photo_refresh import PhotoFace
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.domain.photo_refresh import PathIdentity, file_version
+from src.domain.embedding_spaces import Role, Target
+from src.domain.photo_refresh import Geometry, PathIdentity, file_version, refreshed_face_id
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_models import (
     ERROR_KIND_CHANGED_MEANWHILE,
     ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
     ERROR_KIND_PATH_HELD_TWICE,
 )
+from src.services.curation.ingest_refresh import FaceRefresh, forget_old_faces, plan_faces
 
 
 if TYPE_CHECKING:
@@ -267,3 +272,80 @@ async def test_new_bytes_another_photo_stored_meanwhile_are_a_duplicate_of_it(
     assert record_rows.photos[first.image_id].content_sha256 == bytes.fromhex(
         ContentRef.of_bytes(A).sha256
     )
+
+
+OLD_GEOMETRY = Geometry(frame=1, width=400, height=300)
+FACE_BOX = (0.1, 0.1, 0.3, 0.4)
+
+
+def _old_face(key: int, kind: str, box: tuple[float, ...] = FACE_BOX) -> PhotoFace:
+    return PhotoFace(7, key, uuid.UUID(int=key), box, kind)  # type: ignore[arg-type]  # a four-box
+
+
+def test_a_new_box_over_an_old_machine_face_keeps_its_id_and_the_rest_get_refresh_ids() -> None:
+    old = [_old_face(3, 'face_detector')]
+    moved = (0.11, 0.11, 0.31, 0.41)  # the same face, a little moved
+    elsewhere = (0.6, 0.6, 0.9, 0.9)
+
+    plan = plan_faces(old, [moved, elsewhere], 'a' * 32, 'f' * 64, OLD_GEOMETRY, OLD_GEOMETRY)
+
+    assert plan.face_ids[0] == uuid.UUID(int=3)  # the upsert then keeps its row, state and claims
+    assert plan.face_ids[1] == refreshed_face_id('a' * 32, 'f' * 64, 1)
+    assert (plan.delete_keys, plan.drop_vector_keys, plan.geometry_changed) == ((), (), False)
+
+
+def test_an_old_machine_face_with_no_new_box_is_deleted_and_a_drawn_one_never() -> None:
+    old = [
+        _old_face(3, 'face_detector'),
+        _old_face(4, 'face_drawn'),
+        _old_face(5, 'face_region_import'),
+    ]
+
+    plan = plan_faces(old, [], 'a' * 32, 'f' * 64, OLD_GEOMETRY, OLD_GEOMETRY)
+
+    assert plan.delete_keys == (3,)
+    assert plan.drop_vector_keys == ()  # the geometry is kept: their vectors still fit
+
+
+def test_a_crop_deletes_every_machine_face_and_drops_the_vectors_of_a_persons_faces() -> None:
+    old = [_old_face(3, 'face_detector'), _old_face(4, 'face_drawn')]
+    cropped = Geometry(frame=1, width=200, height=300)
+
+    plan = plan_faces(old, [FACE_BOX], 'a' * 32, 'f' * 64, OLD_GEOMETRY, cropped)
+
+    assert plan.face_ids == (refreshed_face_id('a' * 32, 'f' * 64, 0),)  # nothing is matched by box
+    assert (plan.delete_keys, plan.drop_vector_keys, plan.geometry_changed) == ((3,), (4,), True)
+    assert plan.drawn_kept == 1
+
+
+@pytest.mark.asyncio
+async def test_the_old_faces_go_with_their_vectors_and_a_persons_faces_keep_their_rows_and_get_a_gap(
+    record_rows: Record,
+) -> None:
+    space = SimpleNamespace(
+        id=uuid.uuid4(), space_key='face_space', target=Target.FACE, role=Role.PRIMARY
+    )
+    record_rows.spaces.append(space)
+    record_rows.vectors['face_space'] = {3: [1.0], 4: [1.0], 5: [1.0]}
+    record_rows.faces = [_old_face(3, 'face_detector'), _old_face(5, 'face_drawn')]
+    plan = FaceRefresh((), delete_keys=(3,), drop_vector_keys=(5,), geometry_changed=True)
+
+    await forget_old_faces(None, uuid.uuid4(), 1, {7: plan})  # type: ignore[arg-type]  # the fake takes no session
+
+    assert record_rows.vectors['face_space'] == {
+        4: [1.0]
+    }  # 3 and 5 lost their vectors, 4 is no photo face
+    assert [f.face_key for f in record_rows.faces] == [
+        5
+    ]  # the deleted face is gone, the drawn one stays
+    assert record_rows.gaps[space.id] == {5: 'not_selected'}
+    assert ('delete_faces', [3]) in record_rows.calls
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_asked_when_the_rule_deletes_nothing(record_rows: Record) -> None:
+    plans = {7: FaceRefresh((), (), (), geometry_changed=False)}
+
+    await forget_old_faces(None, uuid.uuid4(), 1, plans)  # type: ignore[arg-type]  # the fake takes no session
+
+    assert record_rows.calls == []

@@ -12,6 +12,9 @@ the steps that are a refresh and nothing else:
   lock the photo is locked (rank 5), read again, its derived rows deleted, its content written and its findings
   resolved, and the later steps of the group write the rows of a new photo (capture, derivatives, vectors, faces, text,
   ledger);
+* the faces follow the face rule (:func:`plan_faces`, :func:`forget_old_faces`): a new box that overlaps an old machine
+  face keeps that face's id, its state and its claims; an old machine face with no box is deleted; a person's drawn
+  faces are never deleted.
 
 A kept item's vector (:func:`redo_kept`) and the old frame vector (:func:`clear_frame_vectors`) stood for the old
 pixels, so they are replaced or deleted with a gap.
@@ -32,7 +35,10 @@ from src.db.repos.library_health import mark_checked, resolve_for_photos
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import (
     PhotoContent,
+    PhotoFace,
     clear_refreshed,
+    delete_faces,
+    faces_of_photos,
     forget_gaps,
     reread_for_refresh,
     update_photo_contents,
@@ -40,7 +46,15 @@ from src.db.repos.photo_refresh import (
 from src.db.repos.vectors import VectorRow, delete_vectors, record_gaps, replace_vectors
 from src.domain import derived_keys
 from src.domain.embedding_spaces import Target
-from src.domain.photo_refresh import PIXEL_EDGE_KINDS
+from src.domain.photo_refresh import (
+    PIXEL_EDGE_KINDS,
+    Geometry,
+    NewFace,
+    OldFace,
+    geometry_kept,
+    match_faces,
+    refreshed_face_id,
+)
 from src.domain.raw_formats import is_raw_candidate
 from src.services.curation.ingest_library import is_library, pending_face_work
 
@@ -78,6 +92,8 @@ class RefreshOutcome:
 
     refreshed: dict[str, int] = field(default_factory=dict)
     """Rewritten now: image id to ``photo_key``."""
+    faces: dict[int, list[PhotoFace]] = field(default_factory=dict)
+    """The still-photo faces each rewritten photo had before the refresh, by ``photo_key``."""
     changed: set[str] = field(default_factory=set)
     """Not rewritten: the photo is not what the ingest resolved (gone, no longer present, other content or version,
     or the call asked for it twice); the retry resolves the file again."""
@@ -191,6 +207,8 @@ async def refresh_rows(
     if not live:
         return outcome
     keys = sorted(r.resolved.photo_key for r in live)
+    for face in await faces_of_photos(session, project, keys):
+        outcome.faces.setdefault(face.photo_key, []).append(face)
     await clear_refreshed(session, project, keys, PIXEL_EDGE_KINDS)
     await clear_frame_vectors(session, project, lock_key, keys)
     await update_photo_contents(session, project, [(r.resolved.photo_key, r.content) for r in live])
@@ -222,3 +240,64 @@ async def redo_kept(
     await replace_vectors(session, project, lock_key, space, fresh)
     await delete_vectors(session, lock_key, [space], stale)
     await record_gaps(session, project, space.id, [(k, kept[k][1]) for k in stale])
+
+
+@dataclass(frozen=True)
+class FaceRefresh:
+    """What the face rule decided for one refreshed photo."""
+
+    face_ids: tuple[uuid.UUID, ...]
+    """The id of each face of the engine's answer, in order: an old machine face's id for a matched box, else the
+    refresh id."""
+    delete_keys: tuple[int, ...]
+    """The old machine faces with no match: their vectors and rows go."""
+    drop_vector_keys: tuple[int, ...]
+    """A person's drawn or imported faces whose vector is deleted because the geometry changed; the faces stay."""
+    geometry_changed: bool
+
+    @property
+    def drawn_kept(self) -> int:
+        """The person's faces the refresh left where they were while the pixels moved under them."""
+        return len(self.drop_vector_keys)
+
+
+def plan_faces(
+    old: Sequence[PhotoFace],
+    boxes: Sequence[Sequence[float]],
+    image_id: str,
+    content_sha256: str,
+    before: Geometry,
+    after: Geometry,
+) -> FaceRefresh:
+    """The face rule of a refreshed photo (plan section 5): ``old`` its faces now, ``boxes`` the boxes of the engine's
+    answer (normalised ``[x1, y1, x2, y2]``), ``content_sha256`` the new content's hex."""
+    still = geometry_kept(before, after)
+    plan = match_faces(
+        [OldFace(f.face_key, f.face_id, f.bbox, f.analyser_kind) for f in old],
+        [NewFace(i, (b[0], b[1], b[2], b[3])) for i, b in enumerate(boxes)],
+        still,
+    )
+    kept = {k.index: k.face_id for k in plan.keep}
+    ids = tuple(
+        kept.get(i) or refreshed_face_id(image_id, content_sha256, i) for i in range(len(boxes))
+    )
+    return FaceRefresh(ids, plan.delete_keys, plan.drop_vector_keys, not still)
+
+
+async def forget_old_faces(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    plans: Mapping[int, FaceRefresh],
+) -> None:
+    """Delete the old machine faces the rule did not match (vectors first, then rows, entries and state) and the
+    vectors of a person's faces that now stand on other pixels, which get a gap; the faces themselves stay."""
+    delete = sorted({k for p in plans.values() for k in p.delete_keys})
+    drop = sorted({k for p in plans.values() for k in p.drop_vector_keys})
+    if not delete and not drop:
+        return
+    spaces = await list_spaces(session, project, target=Target.FACE, live_only=True)
+    await delete_vectors(session, lock_key, spaces, [*delete, *drop])
+    await delete_faces(session, project, delete)
+    for space in spaces:
+        await record_gaps(session, project, space.id, [(k, 'not_selected') for k in drop])
