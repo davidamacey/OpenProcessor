@@ -639,8 +639,8 @@
       "datatype": "INT64",
       "name": "colour_counts",
       "shape": [
-        1,
-        11
+        2,
+        12
       ]
     }
   ],

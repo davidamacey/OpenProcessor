@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.embedding_spaces import SpaceRow
+    from src.domain.colours import ColourHit
 
 
 def frame_time(t_s: float) -> float:
@@ -337,7 +338,7 @@ class PosterWrite:
     vector: Sequence[float]
     sharpness: float | None
     exposure: float | None
-    colours: Sequence[int] | None
+    colours: Sequence[ColourHit] | None
 
 
 _DONE = text(
@@ -391,7 +392,9 @@ async def finish_video(
                             'analyser_id': analysers['signals'],
                             'sharpness': poster.sharpness,
                             'exposure': poster.exposure,
-                            'colours': None if poster.colours is None else list(poster.colours),
+                            'colours': None
+                            if poster.colours is None
+                            else [hit.index for hit in poster.colours],
                         }
                     ],
                 )

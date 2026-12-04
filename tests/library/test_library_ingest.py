@@ -16,7 +16,7 @@ from src.clients import frame_engine
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
 from src.db.repos import analysers
-from src.domain import frame_engine_wire as wire
+from src.domain import colours as colour_domain, frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
@@ -80,26 +80,23 @@ QUALITY_SUMS = np.array(
     [[_QUALITY_PIXELS, 0, _QUALITY_PIXELS * 25, _QUALITY_PIXELS // 8, _QUALITY_PIXELS * 3 // 8]],
     np.int64,
 )
-# the same picture's colours: 55 in 100 pixels blue, 30 red, 10 black (neutral, under its 0.4 bar), 5 pink
-COLOUR_COUNTS = np.array(
-    [
-        [
-            _QUALITY_PIXELS // 10,
-            0,
-            0,
-            _QUALITY_PIXELS * 30 // 100,
-            0,
-            0,
-            0,
-            _QUALITY_PIXELS * 55 // 100,
-            0,
-            0,
-            0,
-        ]
-    ],
-    np.int64,
+# the same picture's colours, the whole picture then its centre box (pixels per 100): blue, red, black
+# (neutral, under its 0.35 bar) and pink, none unnamed. Strengths: blue 0.625, red 0.25
+_COLOUR_SHARES = (
+    {'blue': 55, 'red': 30, 'black': 10, 'pink': 5},
+    {'blue': 70, 'red': 20, 'black': 5, 'pink': 5},
 )
-COLOUR_COUNTS[0, 9] = _QUALITY_PIXELS - COLOUR_COUNTS[0].sum()
+
+
+def _colour_counts() -> np.ndarray:
+    out = np.zeros((2, colour_domain.CLASSES), np.int64)
+    for row, shares in enumerate(_COLOUR_SHARES):
+        for name, share in shares.items():
+            out[row, colour_domain.index_of(name)] = _QUALITY_PIXELS * share // 100
+    return out
+
+
+COLOUR_COUNTS = _colour_counts()
 
 
 def _answer(

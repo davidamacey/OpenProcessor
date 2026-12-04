@@ -1,0 +1,12 @@
+# Lane c9-colour3 (colour naming v2): the nearest-prototype table is replaced by the lch3 model, the pick rule
+# reads two rows (picture and centre box) and keeps strengths, so the tests of the old rule are renamed or gone.
+tests/domain/test_colours.py::test_a_colour_needs_eight_in_a_hundred_pixels	python: tests/domain/test_colours.py::test_a_colour_needs_a_strength_of_eight_in_a_hundred
+tests/domain/test_colours.py::test_a_neutral_colour_needs_forty_in_a_hundred_pixels	python: tests/domain/test_colours.py::test_a_neutral_colour_needs_a_strength_of_thirty_five_in_a_hundred
+tests/domain/test_colours.py::test_a_prototype_is_in_exactly_one_colour	gone: the table is a parametric model of lightness, chroma and hue, with no prototypes (plan section 2.1)
+tests/domain/test_colours.py::test_a_row_that_is_not_a_picture_is_refused	python: tests/domain/test_colours.py::test_a_row_that_is_not_a_picture_is_refused_in_either_position
+tests/domain/test_colours.py::test_a_solid_picture_counts_all_its_pixels_in_one_colour	python: tests/domain/test_colours.py::test_a_solid_picture_counts_all_its_pixels_in_one_class
+tests/domain/test_colours.py::test_counts_of_sums_to_the_pixels	python: tests/domain/test_colours.py::test_counts_of_sums_to_the_pixels_in_both_rows
+tests/domain/test_colours.py::test_every_colour_has_a_label_a_swatch_and_prototypes	python: tests/domain/test_colours.py::test_every_colour_has_a_label_and_a_swatch
+tests/domain/test_colours.py::test_every_prototype_falls_in_its_own_cell_colour	gone: the table is a parametric model with no prototypes; test_a_solid_picture_counts_all_its_pixels_in_one_class holds the named colours to their cells
+tests/domain/test_colours.py::test_the_largest_share_comes_first	python: tests/domain/test_colours.py::test_the_strongest_colour_comes_first_and_its_strength_is_the_mean_of_two_shares
+tests/domain/test_colours.py::test_the_table_has_a_cell_for_every_64_levels_triple	python: tests/domain/test_colours.py::test_the_table_has_a_cell_for_every_64_levels_triple_and_names_every_class

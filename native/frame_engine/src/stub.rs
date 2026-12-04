@@ -54,10 +54,10 @@ use bytes::Bytes;
 use tokio::sync::Notify;
 
 use crate::admission::Overload;
-use crate::branches::crops;
 use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::branches::faces::region;
+use crate::branches::{colour_names, crops};
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
 use crate::photo::derived_files::{DerivedRequest, DerivedStore, WriteError};
@@ -207,15 +207,21 @@ fn quality_tensor(frame: (u32, u32)) -> Tensor {
     }
 }
 
-/// The `colour_counts` of the stub's photo: half of its pixels red and the rest blue.
+/// The `colour_counts` of the stub's photo: half of its pixels red and the rest blue, in the whole
+/// picture and in its centre box alike, nothing unnamed.
 fn colour_tensor(frame: (u32, u32)) -> Tensor {
-    let pixels = i64::from(frame.0) * i64::from(frame.1);
-    let mut data = vec![0; 11];
-    data[3] = pixels / 2;
-    data[7] = pixels - pixels / 2;
+    let (x0, x1, y0, y1) = colour_names::centre_box(frame.0, frame.1);
+    let row = |pixels: i64| {
+        let mut row = vec![0; colour_names::CLASSES];
+        row[3] = pixels / 2;
+        row[7] = pixels - pixels / 2;
+        row
+    };
+    let whole = row(i64::from(frame.0) * i64::from(frame.1));
+    let centre = row(i64::from(x1 - x0) * i64::from(y1 - y0));
     Tensor::Int64 {
-        shape: vec![1, 11],
-        data,
+        shape: vec![2, colour_names::CLASSES as i64],
+        data: [whole, centre].concat(),
     }
 }
 

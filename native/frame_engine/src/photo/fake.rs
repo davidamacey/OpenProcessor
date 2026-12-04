@@ -20,6 +20,7 @@ use super::device::{
     CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
 };
 use super::source::Origin;
+use crate::branches::colour_names;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
 use crate::branches::faces::scrfd::{FPN_STRIDES, OUTPUT_NAMES};
@@ -413,10 +414,17 @@ impl Device for Fake {
                 blur: job.blur.iter().map(|[x1, _, x2, _]| [*x1, *x2]).collect(),
                 signals: job.signals.as_ref().map(|p| {
                     let pixels = i64::from(p.size.0) * i64::from(p.size.1);
+                    let (x0, x1, y0, y1) = colour_names::centre_box(p.size.0, p.size.1);
+                    let centre = i64::from(x1 - x0) * i64::from(y1 - y0);
+                    // a plain red picture
+                    let red = |n: i64| {
+                        let mut row = [0; colour_names::CLASSES];
+                        row[3] = n;
+                        row
+                    };
                     Signals {
                         sums: [pixels, 7, 49, 1, 2],
-                        // a plain red picture
-                        colours: [0, 0, 0, pixels, 0, 0, 0, 0, 0, 0, 0],
+                        colours: [red(pixels), red(centre)],
                     }
                 }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),

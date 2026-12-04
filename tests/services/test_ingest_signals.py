@@ -223,7 +223,16 @@ def test_the_answer_holds_the_values_of_the_quality_sums() -> None:
 def test_the_answer_holds_the_colours_of_the_colour_counts() -> None:
     answer = library_answer(_answer(_plan()), W, H, faces_on=True)
     assert answer.signals is not None
-    assert answer.signals.colours == (colour_domain.index_of('blue'), colour_domain.index_of('red'))
+    assert answer.signals.colours is not None
+    # blue is 55 in 100 pixels of the picture and 70 of its centre box, red 30 and 20: the rest is
+    # under the bar (black 0.075 of 0.35, pink 0.05 of 0.08)
+    assert [hit.index for hit in answer.signals.colours] == [
+        colour_domain.index_of('blue'),
+        colour_domain.index_of('red'),
+    ]
+    assert [hit.strength for hit in answer.signals.colours] == pytest.approx(
+        [0.625, 0.25], rel=1e-5
+    )
 
 
 def test_an_answer_without_colour_counts_has_the_sums_and_no_colours() -> None:

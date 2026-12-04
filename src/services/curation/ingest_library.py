@@ -138,7 +138,7 @@ def _signals(eng: Engine) -> QualityValues | None:
         eng.outputs[wire.QUALITY_SUMS].reshape(-1).tolist(),
         eng.width,
         eng.height,
-        None if counts is None else counts.reshape(-1).tolist(),
+        None if counts is None else counts.tolist(),
     )
 
 
@@ -288,7 +288,7 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
                     'exposure': None if values is None else values.exposure,
                     'colours': None
                     if values is None or values.colours is None
-                    else list(values.colours),
+                    else [hit.index for hit in values.colours],
                 }
             )
         status = photo.answer.faces_status

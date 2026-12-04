@@ -122,8 +122,9 @@ THUMBHASH = 'thumbhash'
 #: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
 #: "exposure bad".
 QUALITY_SUMS = 'quality_sums'
-#: INT64 ``[1, 11]`` of the branch ``signals``: the pixels of the same picture in each basic colour,
-#: in :data:`src.domain.colours.PALETTE` order; the reader keeps up to three (``pick_colours``).
+#: INT64 ``[2, 12]`` of the branch ``signals``: the pixels of the same picture in each class, the eleven
+#: basic colours in :data:`src.domain.colours.PALETTE` order and then unnamed; row 0 is the whole picture,
+#: row 1 its centre box. The reader keeps up to three colours (``pick_colours``).
 COLOUR_COUNTS = 'colour_counts'
 
 INPUT_DATATYPES: Mapping[str, str] = {

@@ -41,10 +41,12 @@ fn the_row_is_pixels_then_the_laplacian_pair_then_the_exposure_pair() {
 }
 
 #[test]
-fn the_outputs_are_an_int64_row_of_five_and_one_of_eleven() {
+fn the_outputs_are_an_int64_row_of_five_and_two_rows_of_twelve() {
+    let whole: [i64; 12] = std::array::from_fn(|k| k as i64 + 1);
+    let centre: [i64; 12] = std::array::from_fn(|k| 100 + k as i64);
     let [(name, tensor), (colour_name, colours)] = outputs(Signals {
         sums: [6, 1, 2, 3, 4],
-        colours: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        colours: [whole, centre],
     });
     assert_eq!(name, "quality_sums");
     assert_eq!(
@@ -58,8 +60,8 @@ fn the_outputs_are_an_int64_row_of_five_and_one_of_eleven() {
     assert_eq!(
         colours,
         Tensor::Int64 {
-            shape: vec![1, 11],
-            data: (1..=11).collect()
+            shape: vec![2, 12],
+            data: (1..=12).chain(100..112).collect()
         }
     );
 }

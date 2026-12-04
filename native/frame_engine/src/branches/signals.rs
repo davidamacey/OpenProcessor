@@ -10,7 +10,8 @@
 //! (`derivatives::render_one`), which `lap_sums` and `exposure_counts` read unchanged. The device
 //! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
 //! checked against (`tests/golden_signals.rs` holds it to numpy's integers). The same picture is
-//! counted into the eleven basic colours, [`COLOUR_OUTPUT`] (`branches/colour_names.rs`).
+//! counted into the eleven basic colours and unnamed, for the whole picture and its centre box,
+//! [`COLOUR_OUTPUT`] (`branches/colour_names.rs`).
 //!
 //! Reduction, done by the reader of the tensor (`[n, sum, squares, dark, bright]`): sharpness is
 //! `(n * squares - sum^2) / n^2` (R5's `laplacian_variance`, 0.0 for a picture under 2 pixels on a
@@ -146,25 +147,26 @@ pub fn row(pixels: u64, lap: [i64; 2], exposure: [i64; 2]) -> [i64; SUM_COUNT] {
 pub struct Signals {
     /// `[pixels, Laplacian sum, Laplacian sum of squares, dark, bright]`.
     pub sums: [i64; SUM_COUNT],
-    /// Pixels of each colour, in the order of [`colour_names::NAMES`].
-    pub colours: [i64; colour_names::COUNT],
+    /// Pixels of each class, in the order of [`colour_names::NAMES`] then unnamed: row 0 the whole
+    /// picture, row 1 its centre box ([`colour_names::centre_box`]).
+    pub colours: [[i64; colour_names::CLASSES]; 2],
 }
 
 /// The output tensors of one photo: `quality_sums` INT64 `[1, 5]`, then `colour_counts` INT64
-/// `[1, 11]`.
+/// `[2, 12]`.
 pub fn outputs(signals: Signals) -> [(&'static str, Tensor); 2] {
-    let row = |name, data: &[i64]| {
+    let tensor = |name, rows: i64, data: Vec<i64>| {
         (
             name,
             Tensor::Int64 {
-                shape: vec![1, data.len() as i64],
-                data: data.to_vec(),
+                shape: vec![rows, data.len() as i64 / rows],
+                data,
             },
         )
     };
     [
-        row(OUTPUT, &signals.sums),
-        row(COLOUR_OUTPUT, &signals.colours),
+        tensor(OUTPUT, 1, signals.sums.to_vec()),
+        tensor(COLOUR_OUTPUT, 2, signals.colours.concat()),
     ]
 }
 

@@ -27,8 +27,8 @@ import pool as judged_pool
 
 HEAD = 50
 
-#: ``hue_min`` is the rule's (the membership share of a hue); every other key is an ``Lch3Params`` field.
-#: ``chosen`` is the defaults of ``Lch3Params`` (rule ``g_lch3``); the others change one thing.
+#: ``hue_min`` is the rule's (the membership share of a hue); every other key is an ``Lch3Weighted`` field.
+#: ``chosen`` is the defaults of ``Lch3Weighted`` (rule ``g_lch3``); the others change one thing.
 VARIANTS: dict[str, dict[str, float]] = {
     'chosen': {},
     'focal_and_chroma': {'focal_core': 10.0, 'focal_fall': 25.0, 'ramp': 15.0},
@@ -62,7 +62,7 @@ def run(
 ) -> dict:
     params = dict(params)
     hue_min = params.pop('hue_min', rules.RULES['f_lch3'].hue_min)
-    p = replace(models.Lch3Params(), **params)
+    p = replace(models.Lch3Weighted(), **params)
     key = f'lch3:{name}'
     models.MODELS[key] = lambda: models.lch3_classes(p)
     models.WEIGHTS[key] = lambda: models.lch3_weights(p)

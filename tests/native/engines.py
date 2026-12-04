@@ -26,7 +26,8 @@ import numpy as np
 from tritonclient.grpc import InferInput, service_pb2, service_pb2_grpc
 from tritonclient.utils import serialize_byte_tensor
 
-from src.domain import frame_engine_wire as wire
+from scripts.codegen.frame_engine_colour_goldens import centre_box
+from src.domain import colours as colour_domain, frame_engine_wire as wire
 from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 
 
@@ -108,12 +109,18 @@ def _quality_row() -> list[int]:
     return [pixels, *_sums_row(pixels)[1:], pixels // 16, pixels // 32]
 
 
-def _colour_row() -> list[int]:
-    """The stub's ``colour_counts`` row (``colour_tensor`` in ``stub.rs``): half red, half blue."""
-    pixels = STUB_SIZE[0] * STUB_SIZE[1]
-    row = [0] * 11
-    row[3], row[7] = pixels // 2, pixels - pixels // 2
-    return row
+def _colour_rows() -> list[list[int]]:
+    """The stub's ``colour_counts`` rows (``colour_tensor`` in ``stub.rs``): half red, half blue, in the
+    whole picture and in its centre box, nothing unnamed."""
+    x0, x1, y0, y1 = centre_box(*STUB_SIZE)
+
+    def row(pixels: int) -> list[int]:
+        out = [0] * colour_domain.CLASSES
+        out[colour_domain.index_of('red')] = pixels // 2
+        out[colour_domain.index_of('blue')] = pixels - pixels // 2
+        return out
+
+    return [row(STUB_SIZE[0] * STUB_SIZE[1]), row((x1 - x0) * (y1 - y0))]
 
 
 def _detect_tensors(input_size: int) -> dict[str, Any]:
@@ -184,7 +191,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.OCR_OVERFLOW: np.zeros(1, np.int32),
         wire.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
         wire.QUALITY_SUMS: np.array([_quality_row()], np.int64),
-        wire.COLOUR_COUNTS: np.array([_colour_row()], np.int64),
+        wire.COLOUR_COUNTS: np.array(_colour_rows(), np.int64),
     }
     every.update(detect)
     every.update(_face_tensors(plan))

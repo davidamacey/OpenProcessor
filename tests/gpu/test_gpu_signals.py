@@ -107,8 +107,8 @@ def test_the_colour_counts_equal_numpys_integers_on_a_lossless_picture(
     assert status == 'ok'
     assert branches['signals'] == {'status': 'ok'}
     assert got is not None
-    assert got.shape == (1, colour_domain.COUNT)
-    assert got[0].tolist() == colour_twin.counts_of(rgb, colour_twin.class_table())
+    assert got.shape == (2, colour_domain.CLASSES)
+    assert got.tolist() == colour_twin.counts_of(rgb, colour_twin.class_table())
 
 
 def _variance(row: np.ndarray) -> float:
