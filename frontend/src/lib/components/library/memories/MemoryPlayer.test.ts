@@ -30,17 +30,38 @@ const timeline = {
 };
 
 describe('MemoryPlayer', () => {
-  it("Play preview on the stage is a plain button: Make video is the page's one filled act", () => {
-    const el = mountUi(MemoryPlayer, {
-      timeline,
-      previewUrls: {},
-      aspects: new Map(),
-      alts: new Map(),
-      musicLabel: null,
-    });
-    const start = el.querySelector('[data-testid="player-start"]')!;
-    expect(start.textContent).toContain('Play preview');
+  const props = {
+    timeline,
+    previewUrls: {},
+    aspects: new Map(),
+    alts: new Map(),
+    musicLabel: null,
+  };
+
+  it('has one play control, and it is not a filled button', () => {
+    const el = mountUi(MemoryPlayer, props);
+    expect(el.querySelector('[data-testid="player-start"]')).toBeNull();
+    expect(el.querySelectorAll('[data-testid="player-toggle"]')).toHaveLength(1);
     expect(el.querySelector('.btn-primary')).toBeNull();
+  });
+
+  it('offers Choose music beside "No music chosen"', () => {
+    const choose = vi.fn();
+    const el = mountUi(MemoryPlayer, { ...props, onchoosemusic: choose });
+    expect(el.querySelector('[data-testid="player-music"]')?.textContent).toContain(
+      'No music chosen',
+    );
+    const button = el.querySelector<HTMLButtonElement>(
+      '[data-testid="player-choose-music"]',
+    )!;
+    expect(button.textContent).toContain('Choose music');
+    button.click();
+    expect(choose).toHaveBeenCalledOnce();
+  });
+
+  it('does not offer Choose music when a track is chosen', () => {
+    const el = mountUi(MemoryPlayer, { ...props, musicLabel: 'Dawn, A. Artist' });
+    expect(el.querySelector('[data-testid="player-choose-music"]')).toBeNull();
   });
 });
 
