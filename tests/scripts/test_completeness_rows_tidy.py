@@ -161,7 +161,14 @@ def test_cleanup_listing_sees_freed_and_moved_that_exceed_the_bytes(tmp_path: Pa
 class Library:
     """Two near-copy stacks S0 {k0, x0, y0} and S1 {k1, x1, y1} (keeper first) and one edited_copy stack E."""
 
-    def __init__(self, *, drop_location_rule: bool = False, skip_albums: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        drop_location_rule: bool = False,
+        skip_albums: bool = False,
+        undo_as_job: bool = False,
+        undo_loses: str | None = None,
+    ) -> None:
         self.photos: dict[str, dict[str, Any]] = {
             i: {'albums': [], 'favourite': False, 'caption': None, 'loc': None, 'trashed': False}
             for i in ('k0', 'x0', 'y0', 'k1', 'x1', 'y1', 'e0', 'e1')
@@ -175,6 +182,11 @@ class Library:
         self.undo_state: dict[str, Any] = {}
         self.drop_location_rule = drop_location_rule
         self.skip_albums = skip_albums
+        self.undo_as_job = undo_as_job
+        self.undo_loses = (
+            undo_loses  # a stack whose keeper's caption the undo leaves as the merge wrote it
+        )
+        self.pending: dict[str, Any] | None = None
 
     def api(self) -> FakeApi:
         api = FakeApi()
@@ -202,7 +214,14 @@ class Library:
         api.on('GET', wire.PHOTO, lambda _p, key: self.detail(key))
         api.on('POST', wire.CLEANUP_MERGE, self.merge)
         api.on('POST', wire.UNDO, self.undo)
+        api.on('GET', '/jobs/{job}', self.job)
+        api.on('GET', wire.CLEANUP, lambda _p: {'categories': []})
         return api
+
+    def job(self, _p: Any, job: str) -> dict[str, Any]:
+        if self.pending is not None:  # the undo job finishes on its first poll
+            self.photos, self.pending = self.pending, None
+        return {'status': 'completed'}
 
     def create_album(self, body: dict[str, Any]) -> dict[str, Any]:
         self.albums[f'A{len(self.albums)}'] = body['title']
@@ -264,7 +283,16 @@ class Library:
         return {'dry_run': False, 'n_photos': 1, 'op_id': 'op-1', 'job_id': None}
 
     def undo(self, _body: dict[str, Any], key: str) -> dict[str, Any]:
-        self.photos = self.undo_state
+        restored = self.undo_state
+        if self.undo_loses:
+            keeper = self.stacks[self.undo_loses][1][0]
+            restored = {i: dict(p) for i, p in restored.items()}
+            restored[keeper]['caption'] = 'left by the merge'
+            restored[keeper]['favourite'] = True
+        if self.undo_as_job:
+            self.pending = restored
+            return {'job_id': 'J1'}
+        self.photos = restored
         return {}
 
 
@@ -300,6 +328,110 @@ def test_cleanup_merge_row_counts_a_stack_whose_albums_were_not_carried(tmp_path
         make_run(Library(skip_albums=True).api(), tmp_path), relaxed('cleanup')
     )
     assert {r['bar']: r for r in out}['cleanup_keeper_union_misses']['k'] == 2
+
+
+def test_cleanup_merge_waits_for_the_undo_job_before_it_reads_the_photos(tmp_path: Path) -> None:
+    # a large undo answers a job id (the product runs more than 200 photos as the job): a read before the job ends sees a half-undone library
+    api = Library(undo_as_job=True).api()
+    out = tidy.cleanup_merge(make_run(api, tmp_path), relaxed('cleanup'))
+    assert {r['bar']: r for r in out}['cleanup_merge_undone_exactly']['k'] == 2
+    assert '/jobs/J1' in api.paths('GET')
+
+
+def test_cleanup_merge_writes_what_differs_for_a_group_the_undo_did_not_restore(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lib = Library(undo_loses='S1')
+    out = tidy.cleanup_merge(make_run(lib.api(), tmp_path), relaxed('cleanup'))
+    by = {r['bar']: r for r in out}
+    assert (by['cleanup_merge_undone_exactly']['k'], by['cleanup_merge_undone_exactly']['n']) == (
+        1,
+        2,
+    )
+    diffs = json.loads((tmp_path / 'work' / 'cleanup' / 'undo_diffs_p.json').read_text())
+    assert [d['group_id'] for d in diffs] == ['S1']
+    keeper = next(m for m in diffs[0]['members'] if m['image_id'] == 'k1')
+    assert keeper['differs'] == ['favourite', 'caption']
+    assert keeper['fields']['caption'] == {
+        'before': None,
+        'after': 'left by the merge',
+        'same': False,
+    }
+    assert keeper['fields']['albums']['same'] is True
+    other = next(m for m in diffs[0]['members'] if m['image_id'] == 'x1')
+    assert other['differs'] == []
+    printed = capsys.readouterr().out
+    assert 'cleanup_undo_not_exact [p]: group S1: caption, favourite' in printed
+
+
+def test_cleanup_merge_writes_no_diff_file_when_every_group_is_restored(tmp_path: Path) -> None:
+    tidy.cleanup_merge(make_run(Library().api(), tmp_path), relaxed('cleanup'))
+    assert not (tmp_path / 'work' / 'cleanup').exists()
+
+
+def test_cleanup_merge_prints_the_stack_counts_against_the_bar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tidy.cleanup_merge(make_run(Library().api(), tmp_path), relaxed('cleanup'))
+    line = next(
+        x for x in capsys.readouterr().out.splitlines() if x.startswith('cleanup_stack_counts')
+    )
+    assert (
+        'near_copy stacks 2; with 2+ members 2 of the 200 the merge bar needs (SHORT by 198' in line
+    )
+    assert 'edited_copy stacks 1' in line
+
+
+def test_cleanup_merge_takes_the_edited_stacks_from_the_edited_project(tmp_path: Path) -> None:
+    lib = Library()
+    other = Library()
+    other.stacks = {
+        'E1': ('edited_copy', ['e0', 'e1']),
+        'E2': ('edited_copy', ['e0', 'e1']),
+        'E3': ('edited_copy', ['e0', 'e1']),
+    }
+    run = make_run(lib.api(), tmp_path, edited_api=other.api(), edited_project='edits')
+    by = {r['bar']: r for r in tidy.cleanup_merge(run, relaxed('cleanup'))}
+    assert by['cleanup_edited_copy_stacks_merged']['n'] == 3
+    assert (
+        by['cleanup_merge_undone_exactly']['n'] == 2
+    )  # the near-copy stacks stay the main project's
+
+
+def test_cleanup_merge_undoes_a_stack_of_two_members(tmp_path: Path) -> None:
+    lib = Library()
+    lib.stacks['S2'] = ('near_copy', ['k0', 'x0'])
+    lib.stacks.pop('S1')
+    out = tidy.cleanup_merge(make_run(lib.api(), tmp_path), relaxed('cleanup'))
+    by = {r['bar']: r for r in out}
+    assert (by['cleanup_merge_undone_exactly']['k'], by['cleanup_merge_undone_exactly']['n']) == (
+        2,
+        2,
+    )
+    assert (
+        by['cleanup_keeper_union_misses']['n'] == 1
+    )  # only the three-member stack carries scripted claims
+
+
+def test_the_edited_project_option_connects_a_second_library_for_the_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main_lib, edits = Library(), Library()
+    edits.stacks = {'E1': ('edited_copy', ['e0', 'e1'])}
+    libraries = {'a': main_lib.api(), 'b': edits.api()}
+    argv = [
+        '--work',
+        str(tmp_path / 'w'),
+        '--project',
+        'a',
+        '--edited-project',
+        'b',
+        '--row',
+        'cleanup',
+    ]
+    kit.main(argv, api_for=libraries.__getitem__)
+    assert libraries['b'].paths('POST') == [wire.CLEANUP_MERGE]  # the edited stack's dry run only
+    assert 'edited_copy stacks 1 [b]' in capsys.readouterr().out
 
 
 def test_the_colour_count_the_chapter_names_is_eleven() -> None:
