@@ -333,7 +333,7 @@ services:
       # The model files and their manifest; a missing folder fails the start instead of
       # creating an empty one.
       - type: bind
-        source: ./pytorch_models/video
+        source: ${OP_MODEL_CACHE_DIR:-.}/pytorch_models/video
         target: /models/video
         read_only: true
         bind:
