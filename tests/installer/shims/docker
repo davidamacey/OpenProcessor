@@ -41,7 +41,8 @@
 #   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
 #                       (otherwise it lists the default place `local`)
 #   up_env.log          written: the image variables the caller's environment passed to each `compose up`
-#   run_env.log         written: the image variables the caller's environment passed to each `compose run`
+#   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
+#                       and the OP_IMAGE_TAG of the --env-file it ran with (envfile_tag=)
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
 #                       (without it: `<name>: kept`)
@@ -301,8 +302,8 @@ JSON
             ;;
         run)
             refuse compose run
-            printf 'run OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s\n' "${OP_IMAGE_TAG-<unset>}" \
-                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" >> "${state}/run_env.log"
+            printf 'run OP_IMAGE_TAG=%s OP_IMAGE_REPO=%s OP_API_IMAGE=%s envfile_tag=%s\n' "${OP_IMAGE_TAG-<unset>}" \
+                "${OP_IMAGE_REPO-<unset>}" "${OP_API_IMAGE-<unset>}" "$(env_val "$envfile" OP_IMAGE_TAG)" >> "${state}/run_env.log"
             if [[ " ${args[*]:-} " == *" scripts.backup.cli target list"* ]]; then
                 if [[ -e "${state}/backup_no_place" ]]; then
                     echo "No backup place is set up. Run ./openprocessor backup init."

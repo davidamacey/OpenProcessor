@@ -432,9 +432,42 @@ bootstrap_child_setup() {
 }
 
 _op_cleanup() {
+    local rc=$?
     [[ -n "${_OP_BOOT_TMP:-}" ]] && rm -rf -- "$_OP_BOOT_TMP"
     [[ -n "${_OP_SCRATCH:-}" ]] && rm -rf -- "$_OP_SCRATCH"
+    (( rc != 0 )) && [[ -n "${_OP_UNDO_DIR:-}" ]] && undo_changed_install
     return 0
+}
+
+# undo_changed_install -- the way back for an upgrade or re-run that stops before it starts the new version
+# (every refusal, every failed check, Ctrl-C). From the backup made before the first file changed it puts back
+# the release files, .env, managed.env, state.json and groups.tsv, so the install names the version it had and
+# a plain `openprocessor start` runs that version. Files that only the new release has stay in place, unused;
+# secrets and directories made on the way are additive and stay. Commit (_OP_UNDO_DIR cleared) is the step
+# right before anything of the new version is started. Docker is not touched here.
+undo_changed_install() {
+    local src="$_OP_UNDO_DIR" ver="${_OP_UNDO_VERSION:-the installed version}" stopped="${_OP_SERVICES_STOPPED:-0}"
+    _OP_UNDO_DIR=""
+    if restore_install_files "$src"; then
+        log_error "the new version was not started: the files, .env and state of ${ver} were put back from ${src}, so the install is as it was before this run (files only the new release has were left in place, unused)"
+        (( stopped )) && log_error "the services of ${ver} were stopped for the GPU plan and stay stopped: ./openprocessor start starts them again"
+    else
+        log_error "the upgrade stopped and the files of ${ver} could not be put back automatically: ./setup-openprocessor.sh --rollback restores them from ${src}"
+    fi
+    return 0
+}
+
+# restore_install_files BACKUP [UNDO] -- every file of a backups/<timestamp>/ directory placed back over the
+# install by rename (a running script keeps its old inode); with UNDO, the files it replaces are kept there.
+restore_install_files() {
+    local src="$1" undo="${2:-}" rel
+    while IFS= read -r -d '' rel; do
+        rel="${rel#"$src"/}"
+        if [[ -n "$undo" && -f "${OP_DIR}/${rel}" ]]; then
+            mkdir -p "${undo}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${undo}/${rel}" || return 1
+        fi
+        mkdir -p "${OP_DIR}/$(dirname "$rel")" && _place_file "${src}/${rel}" "${OP_DIR}/${rel}" || return 1
+    done < <(find "$src" -type f -print0)
 }
 
 # _short_ref REF -> a 40-hex branch SHA shortened to 12 for display; a release
@@ -462,6 +495,7 @@ refuse_pre_070() {
 _op_on_signal() {
     trap - INT TERM
     local msg="[WARN] interrupted (${1}): nothing was rolled back; re-run the same command to continue where it stopped"
+    [[ -n "${_OP_UNDO_DIR:-}" ]] && msg="[WARN] interrupted (${1}) before the new version was started: the install is being put back to the version it had; re-run the same command to try again"
     if [[ -n "${_OP_TTY_FD:-}" ]]; then
         printf '%s\n' "$msg" >&"$_OP_TTY_FD"
     else
@@ -707,12 +741,13 @@ backup_install() {
     dest="${OP_DIR}/backups/${ts}"
     mkdir -p "$dest"
     chmod 700 "${OP_DIR}/backups" "$dest"
+    # a backup that is not whole is no way back: it is removed, never left for --rollback to find
     while IFS= read -r rel; do
-        mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || return 1
+        mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || { rm -rf "$dest"; return 1; }
     done < <(manifest_installed_files "$OP_DIR")
     for rel in .env .install/state.json .install/managed.env .install/groups.tsv; do
         if [[ -f "${OP_DIR}/${rel}" ]]; then
-            mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || return 1
+            mkdir -p "${dest}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${dest}/${rel}" || { rm -rf "$dest"; return 1; }
         fi
     done
     echo "$dest"
@@ -860,6 +895,7 @@ stop_own_services_for_gpu_plan() {
     [[ -n "$running" ]] || return 0
     log_info "stopping this install's running services before the GPU plan: their VRAM is free for the plan and the model exports, and the upgrade starts them again (if the plan is refused they stay stopped: ./openprocessor start)"
     dc --profile '*' stop || die "could not stop the running services of '${OP_PROJECT}' for the GPU plan"
+    _OP_SERVICES_STOPPED=1
 }
 
 # gpu_subtract_own GPUS OWN -- GPUS rows "index total used" minus OWN rows
@@ -2842,15 +2878,7 @@ do_rollback() {
     load_compose_files_lib "$OP_DIR"
     mkdir -p "$undo"
     chmod 700 "${OP_DIR}/.install/rollback-undo" "$undo"
-    while IFS= read -r -d '' rel; do
-        rel="${rel#"$newest"/}"
-        if [[ -f "${OP_DIR}/${rel}" ]]; then
-            mkdir -p "${undo}/$(dirname "$rel")"
-            cp -p "${OP_DIR}/${rel}" "${undo}/${rel}"
-        fi
-        mkdir -p "${OP_DIR}/$(dirname "$rel")"
-        _place_file "${newest}/${rel}" "${OP_DIR}/${rel}"
-    done < <(find "$newest" -type f -print0)
+    restore_install_files "$newest" "$undo" || die "could not restore ${newest}; the files it replaced are kept in ${undo}"
 
     IMAGE_MODE=lock
     if [[ -z "$(read_env_var "$ENV_FILE" OP_TRITON_IMAGE || true)" ]]; then
@@ -3169,7 +3197,7 @@ backup_foreign_dir() {
     chmod 700 "$dest"
     tar -C "$OP_REAL_DIR" --exclude=./models --exclude=./pytorch_models --exclude=./data --exclude=./cache \
         --exclude=./backups -czf "${dest}/${ts}-pre-install.tar.gz" . \
-        || die "could not back up ${OP_REAL_DIR}; nothing was changed"
+        || { rm -f "${dest}/${ts}-pre-install.tar.gz"; die "could not back up ${OP_REAL_DIR}; nothing was changed"; }
     chmod 600 "${dest}/${ts}-pre-install.tar.gz"
     log_info "backed up the existing files to ${dest}/${ts}-pre-install.tar.gz"
 }
@@ -3530,8 +3558,13 @@ do_install() {
         # The backup starts postgres with the CURRENT install's files and .env; only the library that
         # builds the file list comes from the new, verified release.
         load_compose_files_lib "${OP_DIR}/.install/staging"
-        bdir="$(backup_install)" || die "could not back up the current install; nothing was changed"
+        bdir="$(backup_install)" || die "could not back up the current install; its files, .env and state were not changed"
         log_info "backed up the current install to ${bdir}"
+        # From here every file is the new release's until the commit below: a stop before it puts them back.
+        if [[ "$OP_DRY_RUN" != 1 ]]; then
+            _OP_UNDO_VERSION="$(_short_ref "$prev")"
+            _OP_UNDO_DIR="$bdir"
+        fi
     fi
     install_staged "${OP_DIR}/.install/staging"
 
@@ -3866,6 +3899,9 @@ do_install() {
         fi
     fi
 
+    # Commit: every check that can refuse has passed. From here the new configuration stays whatever
+    # happens next (model setup and the start have their own repair path: --repair).
+    _OP_UNDO_DIR=""
     if [[ "$OP_NO_START" == 1 ]]; then
         log_info "--no-start: configuration and images are ready; nothing was started"
         HEALTH_RESULT="not-started"
@@ -3969,6 +4005,9 @@ main() {
     # readable because containers running as other users bind-mount them.
     umask 022
     _OP_SCRATCH=""
+    _OP_UNDO_DIR=""
+    _OP_UNDO_VERSION=""
+    _OP_SERVICES_STOPPED=0
     bootstrap_child_setup
     trap _op_cleanup EXIT
     trap '_op_on_signal INT 2' INT
