@@ -206,7 +206,15 @@ def preflight(specs: Sequence[dict[str, Any]]) -> list[str]:
     ops = {path for spec in specs for path in spec['paths']}
     bad = [
         f'route {p}'
-        for p in (wire.LOGIN, wire.LOGOUT, wire.SESSION, wire.REAUTH, wire.ADMIN_USERS)
+        for p in (
+            wire.LOGIN,
+            wire.LOGOUT,
+            wire.SESSION,
+            wire.REAUTH,
+            wire.ADMIN_USERS,
+            wire.ADMIN_SOURCE_ROOTS,
+            wire.USER_SOURCE_ROOTS,
+        )
         if p not in ops
     ]
     merged: dict[str, Any] = {'components': {'schemas': {}}}

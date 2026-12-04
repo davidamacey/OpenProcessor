@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -26,8 +27,10 @@ from scripts.bench import (
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
+from scripts.bench._accounts_ctx import Person
 from scripts.bench._accounts_http import Client, Reply
 from scripts.bench._accounts_rows_creds import retry_after_s, wait_out_limit
+from scripts.bench._accounts_rows_data import grant_source_roots
 from scripts.bench._accounts_stack import Stack, StackError
 
 
@@ -1148,3 +1151,39 @@ def test_a_failing_library_tool_names_its_stderr_and_hides_the_key() -> None:
     assert 'ValueError' in text
     assert 'SECRETSECRET' not in text
     assert '<key>' in text
+
+
+# --- the quota person's source folders -----------------------------------------------------------------------
+
+
+def _quota_ctx(roots: list[str], seen: list[httpx.Request]) -> Any:
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith('/admin/source_roots'):
+            return httpx.Response(
+                200,
+                json={'roots': [{'root_name': r, 'label': r, 'granted_count': 0} for r in roots]},
+            )
+        return httpx.Response(204)
+
+    owner = Person('a', 'a@example.test', 'pw-a')
+    return SimpleNamespace(session=lambda _name: front(handler), people={'a': owner})
+
+
+def test_the_quota_person_is_granted_every_offered_source_folder_after_a_step_up() -> None:
+    seen: list[httpx.Request] = []
+    person = Person('q1', 'q1@example.test', 'pw', user_id='u-1')
+    assert grant_source_roots(_quota_ctx(['family', 'work'], seen), person) is True
+    assert [(r.method, r.url.path) for r in seen] == [
+        ('GET', '/curation/admin/source_roots'),
+        ('POST', '/curation/auth/reauth'),
+        ('PUT', '/curation/admin/users/u-1/source_roots'),
+    ]
+    assert json.loads(seen[-1].content) == {'root_names': ['family', 'work']}
+
+
+def test_an_install_that_offers_no_source_folder_leaves_the_folder_step_unmeasured() -> None:
+    seen: list[httpx.Request] = []
+    person = Person('q1', 'q1@example.test', 'pw', user_id='u-1')
+    assert grant_source_roots(_quota_ctx([], seen), person) is False
+    assert len(seen) == 1

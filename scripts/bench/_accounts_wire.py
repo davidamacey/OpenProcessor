@@ -29,6 +29,8 @@ OIDC_CALLBACK: Final = f'{AUTH}/oidc/callback'
 ACCOUNT_SESSIONS: Final = f'{ACCOUNT}/sessions'
 ACCOUNT_KEYS: Final = f'{ACCOUNT}/api_keys'
 ADMIN_USERS: Final = f'{ADMIN}/users'
+ADMIN_SOURCE_ROOTS: Final = f'{ADMIN}/source_roots'
+USER_SOURCE_ROOTS: Final = f'{ADMIN_USERS}/{{user_id}}/source_roots'
 PROJECTS: Final = f'{API}/projects'
 PROJECT_STATS: Final = f'{API}/projects/{{project}}/stats'
 UPLOAD: Final = f'{API}/projects/{{project}}/ingest/upload'  # the front's route (front_routes.json)
@@ -118,6 +120,7 @@ REQUEST_FIELDS: Final[dict[str, tuple[str, ...]]] = {
     'AdminUserPatch': ('state', 'role', 'quota_bytes', 'require_passkey'),
     'PinSet': ('pin',),
     'PinUnlock': ('pin',),
+    'SourceRootGrant': ('root_names',),
 }
 
 # The audit kinds a person's account can show, closed (the kit counts the rows of each).
