@@ -113,6 +113,8 @@ class Record:
     """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
     created_at: dict[str, dt.datetime] = field(default_factory=dict)
     """Wire id to when the photo was stored (set by ``insert_photos``; a test may set it)."""
+    face_vector_rows: dict[int, list[float]] = field(default_factory=dict)
+    """Face key to the embedding the face space holds (``face_vectors`` answers from it)."""
     faces: list[Any] = field(default_factory=list)
     """The ``PhotoFace`` rows of the still photos (a test sets them; ``delete_faces`` removes from it)."""
     contents: dict[str, Any] = field(default_factory=dict)
@@ -309,6 +311,12 @@ class Record:
 
     async def mark_checked(self, _s: Any, _p: Any, keys: Sequence[int]) -> None:
         self.calls.append(('mark_checked', sorted(keys)))
+
+    async def face_vectors(self, _s: Any, _p: Any, keys: Sequence[int]) -> dict[int, Any]:
+        self.calls.append(('face_vectors', sorted(set(keys))))
+        return {
+            k: self.face_vector_rows[k] for k in sorted(set(keys)) if k in self.face_vector_rows
+        }
 
     async def lock_faces(self, _s: Any, keys: Iterable[int]) -> list[int]:
         self.calls.append(('lock_faces', sorted(set(keys))))
@@ -593,6 +601,7 @@ class Record:
             'mark_checked',
             'forget_gaps',
             'faces_of_photos',
+            'face_vectors',
             'delete_faces',
             'lock_faces',
             'list_spaces',

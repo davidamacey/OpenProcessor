@@ -18,12 +18,14 @@ ledger, so a refresh needs no sidecar step and the next export writes the photo'
 from __future__ import annotations
 
 import datetime as dt
+import math
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.domain.box_overlap import LABEL_IOU_MATCH, iou
+from src.domain.person_identity import AUTO_COSINE
 from src.domain.wire_ids import to_uuid
 
 
@@ -181,6 +183,8 @@ class OldFace:
     face_id: uuid.UUID
     box: Box
     analyser_kind: str
+    vector: tuple[float, ...] | None = None
+    """The face's embedding (a unit vector), read only when the geometry changed."""
 
 
 @dataclass(frozen=True)
@@ -188,6 +192,8 @@ class NewFace:
     index: int
     """The face's place in the engine's answer."""
     box: Box
+    vector: tuple[float, ...] | None = None
+    """The face's embedding (a unit vector) as the engine answered it."""
 
 
 @dataclass(frozen=True)
@@ -209,26 +215,42 @@ class FacePlan:
     """Drawn or imported faces whose vector is deleted, with a gap, because the geometry changed."""
 
 
+def cosine(a: Sequence[float], b: Sequence[float]) -> float:
+    """The cosine of two vectors (0 when either has no length)."""
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return 0.0 if norm == 0 else sum(x * y for x, y in zip(a, b, strict=True)) / norm
+
+
+def _likeness(old: OldFace, new: NewFace, geometry_is_kept: bool) -> float | None:
+    """How much the new face is the old one, or ``None`` when it is not (below the bar of its kind)."""
+    if geometry_is_kept:
+        score = iou(old.box, new.box)
+        return score if score >= LABEL_IOU_MATCH else None
+    if old.vector is None or new.vector is None:
+        return None
+    score = cosine(old.vector, new.vector)
+    return score if score >= AUTO_COSINE else None
+
+
 def match_faces(old: Sequence[OldFace], new: Sequence[NewFace], geometry_is_kept: bool) -> FacePlan:
     """Which faces of a refreshed photo keep their row (section 5, the face rule).
 
-    Drawn and imported faces are never matched or deleted. Machine faces match one to one, best overlap
-    first, at ``LABEL_IOU_MATCH`` or better, and only when the geometry is kept; otherwise every old
-    machine face is deleted and every new face inserted.
+    Drawn and imported faces are never matched or deleted. Machine faces match one to one, best first. While the
+    geometry is kept they match by overlap, at ``LABEL_IOU_MATCH`` or better. After a crop or rotation the boxes no
+    longer fit, so they match by what the face is: the cosine of their embeddings at ``AUTO_COSINE`` or better, the
+    threshold that assigns a face to a person; the matched face keeps its row, state and claims (confirmed, rejected,
+    named) and takes the new box and vector. A face with no vector on either side is not matched. An old machine
+    face with no match is deleted and a new one with none is inserted.
     """
     drawn = [f for f in old if f.analyser_kind in DRAWN_FACE_KINDS]
     machine = [f for f in old if f.analyser_kind not in DRAWN_FACE_KINDS]
     drop = () if geometry_is_kept else tuple(f.face_key for f in drawn)
-    pairs: list[tuple[float, int, int]] = []
-    if geometry_is_kept:
-        pairs = sorted(
-            (
-                (-score, oi, ni)
-                for oi, o in enumerate(machine)
-                for ni, n in enumerate(new)
-                if (score := iou(o.box, n.box)) >= LABEL_IOU_MATCH
-            )
-        )
+    pairs = sorted(
+        (-score, oi, ni)
+        for oi, o in enumerate(machine)
+        for ni, n in enumerate(new)
+        if (score := _likeness(o, n, geometry_is_kept)) is not None
+    )
     used_old: set[int] = set()
     used_new: set[int] = set()
     kept: list[KeptFace] = []

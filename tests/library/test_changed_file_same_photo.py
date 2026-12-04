@@ -80,8 +80,17 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield SimpleNamespace(record=record, dims=dims)
 
 
-def _library(boxes: Sequence[tuple[float, float, float, float]], face_dim: int) -> LibraryAnswer:
-    """The engine's answer about the faces of the photo: one face per box (none: the branch ran and found none)."""
+def _unit(dim: int, at: int) -> list[float]:
+    return [1.0 if i == at else 0.0 for i in range(dim)]
+
+
+def _library(
+    boxes: Sequence[tuple[float, float, float, float]],
+    face_dim: int,
+    vectors: Sequence[Sequence[float]] | None = None,
+) -> LibraryAnswer:
+    """The engine's answer about the faces of the photo: one face per box (none: the branch ran and found none),
+    with the embeddings given (all alike by default)."""
     n = len(boxes)
     faces = {
         'face_boxes': [list(b) for b in boxes],
@@ -89,7 +98,7 @@ def _library(boxes: Sequence[tuple[float, float, float, float]], face_dim: int) 
         'face_scores': [0.9] * n,
         'face_quality': [0.8] * n,
         'face_sharpness': [1.0] * n,
-        'face_embeddings': [[0.5] * face_dim] * n,
+        'face_embeddings': [list(v) for v in vectors] if vectors else [[0.5] * face_dim] * n,
     }
     return LibraryAnswer(faces, None, 'done')
 
@@ -576,4 +585,75 @@ def test_a_deleted_face_lowers_the_photo_count_of_the_person_who_held_it(library
 
     assert _member_count(library.record, person) == 2, (
         'her photo with the deleted face no longer counts'
+    )
+
+
+def _states(record: Any) -> dict[Any, Any]:
+    rows = asyncio.run(
+        _read(
+            text(
+                'SELECT f.face_id, fs.person_state, fs.person_entity_key FROM faces f '
+                'JOIN face_state fs USING (face_key) JOIN photos p USING (photo_key) '
+                'WHERE p.project_id = :p'
+            ),
+            record.id,
+        )
+    )
+    return {r.face_id: r for r in rows}
+
+
+def test_after_a_crop_a_confirmed_face_keeps_its_person_and_a_rejected_one_stays_rejected(
+    library: Any,
+) -> None:
+    dim = library.dims[Target.FACE]
+    seen, false_positive = _unit(dim, 0), _unit(dim, 1)
+    other = (0.5, 0.5, 0.8, 0.9)
+    asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'crop-people-old',
+                    library.dims,
+                    mtime_ns=OLD_NS,
+                    library=_library([FACE, other], dim, [seen, false_positive]),
+                )
+            ],
+        )
+    )
+    [stored] = asyncio.run(_stored(library.record))
+    person = asyncio.run(_person(library.record))
+    face, wrong = _faces(library.record)
+    asyncio.run(_confirm(library.record, face.face_key, person))
+    asyncio.run(_confirm(library.record, wrong.face_key, person, 'face_rejected'))
+
+    asyncio.run(
+        commit_group(
+            _service(),
+            [
+                _prepared(
+                    b'crop-people-new',
+                    library.dims,
+                    mtime_ns=NEW_NS,
+                    refresh=stored,
+                    image_id=stored.image_id,
+                    size=(200, 300),
+                    library=_library(
+                        [other, FACE], dim, [false_positive, seen]
+                    ),  # the crop reorders them
+                )
+            ],
+        )
+    )
+
+    states = _states(library.record)
+    assert set(states) == {face.face_id, wrong.face_id}, (
+        'both faces were matched by what they look like'
+    )
+    assert (states[face.face_id].person_state, states[face.face_id].person_entity_key) == (
+        'confirmed',
+        person,
+    ), 'the confirmed face keeps its person'
+    assert states[wrong.face_id].person_state != 'confirmed', (
+        'the rejected face is not given to her'
     )

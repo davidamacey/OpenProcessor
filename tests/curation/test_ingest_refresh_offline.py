@@ -486,3 +486,52 @@ def test_a_refreshed_photo_with_the_same_geometry_loses_only_the_boxes_of_the_de
     group.refreshed = {0: kept, 1: moved}
 
     assert replaced_photos(group) == {Replaces(detectors=True): [7]}
+
+
+def test_after_a_crop_the_faces_are_matched_by_embedding_and_keep_their_ids() -> None:
+    old = [_old_face(3, 'face_detector'), _old_face(4, 'face_detector')]
+    cropped = Geometry(frame=1, width=200, height=300)
+    elsewhere = (0.6, 0.6, 0.9, 0.9)
+
+    plan = plan_faces(
+        old,
+        [elsewhere, FACE_BOX],
+        'a' * 32,
+        'f' * 64,
+        OLD_GEOMETRY,
+        cropped,
+        old_vectors={3: [1.0, 0.0], 4: [0.0, 1.0]},
+        new_vectors=[[0.0, 1.0], [1.0, 0.0]],
+    )
+
+    assert plan.face_ids == (uuid.UUID(int=4), uuid.UUID(int=3)), (
+        'each new face took the id of the face it is'
+    )
+    assert (plan.delete_keys, plan.kept_keys) == ((), (3, 4))
+
+
+@pytest.mark.asyncio
+async def test_the_embeddings_of_the_old_faces_are_read_only_when_the_geometry_changed(
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
+) -> None:
+    cropped = _jpeg_bytes((32, 48), seed=9)
+    svc, _engine = _service(tmp_path, A, B, sized={cropped: (32, 48)})
+    first = await svc.ingest_one(_file(photo_front, 'a.jpg', A, OLD_NS), '/lib/a.jpg')
+    photo = record_rows.photo_keys[first.image_id]
+    record_rows.faces = [
+        PhotoFace(photo, 3, uuid.UUID(int=3), FACE_BOX, 'face_detector'),
+        PhotoFace(photo, 4, uuid.UUID(int=4), FACE_BOX, 'face_drawn'),
+    ]
+    record_rows.face_vector_rows = {3: [1.0, 0.0], 4: [0.0, 1.0]}
+
+    record_rows.calls.clear()
+    await svc.ingest_one(_file(photo_front, 'a.jpg', B, NOW_NS), '/lib/a.jpg')
+    kept_geometry = [c for c in record_rows.calls if c[0] == 'face_vectors']
+    record_rows.calls.clear()
+    await svc.ingest_one(_file(photo_front, 'a.jpg', cropped, LATER_NS), '/lib/a.jpg')
+    cropped_calls = [c for c in record_rows.calls if c[0] == 'face_vectors']
+
+    assert kept_geometry == [], 'the boxes still fit: no embedding is read'
+    assert cropped_calls == [('face_vectors', [3])], (
+        'the machine face only: a drawn face is never matched'
+    )

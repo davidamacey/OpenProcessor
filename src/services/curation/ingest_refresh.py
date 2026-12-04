@@ -49,6 +49,7 @@ from src.db.repos.vectors import VectorRow, delete_vectors, record_gaps, replace
 from src.domain import derived_keys
 from src.domain.embedding_spaces import Target
 from src.domain.photo_refresh import (
+    DRAWN_FACE_KINDS,
     PIXEL_EDGE_KINDS,
     Geometry,
     NewFace,
@@ -59,6 +60,7 @@ from src.domain.photo_refresh import (
 )
 from src.domain.raw_formats import is_raw_candidate
 from src.services.curation.ingest_library import is_library, pending_face_work
+from src.services.face_identity.grouping import face_vectors
 
 
 if TYPE_CHECKING:
@@ -107,6 +109,9 @@ class RefreshOutcome:
     """Rewritten now: image id to ``photo_key``."""
     faces: dict[int, list[PhotoFace]] = field(default_factory=dict)
     """The still-photo faces each rewritten photo had before the refresh, by ``photo_key``."""
+    face_vectors: dict[int, Sequence[float]] = field(default_factory=dict)
+    """The embedding of each old machine face of a photo whose geometry changed, by face key: what a new face is
+    matched against when the boxes no longer fit."""
     changed: set[str] = field(default_factory=set)
     """Not rewritten: the photo is not what the ingest resolved (gone, no longer present, other content or version,
     or the call asked for it twice); the retry resolves the file again."""
@@ -228,6 +233,16 @@ async def refresh_rows(
     keys = sorted(r.resolved.photo_key for r in live)
     for face in await faces_of_photos(session, project, keys):
         outcome.faces.setdefault(face.photo_key, []).append(face)
+    cropped = {r.resolved.photo_key for r in live if r.geometry_changed}
+    machine = [
+        f.face_key
+        for key in cropped
+        for f in outcome.faces.get(key, [])
+        if f.analyser_kind not in DRAWN_FACE_KINDS
+    ]
+    if machine:
+        found = await face_vectors(session, project, machine)
+        outcome.face_vectors = {key: [float(x) for x in vec] for key, vec in found.items()}
     scopes = {
         'text_written': [r.resolved.photo_key for r in live if r.text_written],
         'geometry_changed': [r.resolved.photo_key for r in live if r.geometry_changed],
@@ -286,6 +301,10 @@ class FaceRefresh:
         return len(self.drop_vector_keys)
 
 
+def _vector(values: Sequence[float] | None) -> tuple[float, ...] | None:
+    return None if values is None else tuple(float(v) for v in values)
+
+
 def plan_faces(
     old: Sequence[PhotoFace],
     boxes: Sequence[Sequence[float]],
@@ -293,13 +312,28 @@ def plan_faces(
     content_sha256: str,
     before: Geometry,
     after: Geometry,
+    *,
+    old_vectors: Mapping[int, Sequence[float]] | None = None,
+    new_vectors: Sequence[Sequence[float]] = (),
 ) -> FaceRefresh:
     """The face rule of a refreshed photo (plan section 5): ``old`` its faces now, ``boxes`` the boxes of the engine's
-    answer (normalised ``[x1, y1, x2, y2]``), ``content_sha256`` the new content's hex."""
+    answer (normalised ``[x1, y1, x2, y2]``), ``content_sha256`` the new content's hex. After a crop or rotation the
+    faces are matched by embedding (``old_vectors`` by face key, ``new_vectors`` in the answer's order)."""
     still = geometry_kept(before, after)
+    known = old_vectors or {}
     plan = match_faces(
-        [OldFace(f.face_key, f.face_id, f.bbox, f.analyser_kind) for f in old],
-        [NewFace(i, (b[0], b[1], b[2], b[3])) for i, b in enumerate(boxes)],
+        [
+            OldFace(f.face_key, f.face_id, f.bbox, f.analyser_kind, _vector(known.get(f.face_key)))
+            for f in old
+        ],
+        [
+            NewFace(
+                i,
+                (b[0], b[1], b[2], b[3]),
+                _vector(new_vectors[i] if i < len(new_vectors) else None),
+            )
+            for i, b in enumerate(boxes)
+        ],
         still,
     )
     kept = {k.index: k.face_id for k in plan.keep}

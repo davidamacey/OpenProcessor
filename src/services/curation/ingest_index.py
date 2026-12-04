@@ -415,6 +415,8 @@ class PhotoStore:
     """Rewritten now (a ``refreshing`` row): image id to ``photo_key``."""
     faces: dict[int, list[PhotoFace]] = field(default_factory=dict)
     """The still-photo faces each rewritten photo had before, by ``photo_key``."""
+    face_vectors: dict[int, Sequence[float]] = field(default_factory=dict)
+    """The embeddings of the old machine faces of the photos that were cropped or turned, by face key."""
     changed: set[str] = field(default_factory=set)
     """Not stored, a photo is present at the file's folder key now (only when the caller asked for one present photo per
     folder key): another run stored the file between this run's read and its write, and the retry resolves it as a
@@ -567,6 +569,7 @@ async def store_new_photos(
         over_quota=over_quota,
         refreshed=rewritten.refreshed,
         faces=rewritten.faces,
+        face_vectors=rewritten.face_vectors,
         changed=changed | rewritten.changed,
         unframed={
             r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
@@ -587,7 +590,9 @@ def _map_refreshed(group: _Group, refreshing: Mapping[int, Refresh], answer: Pho
             group.photo_keys[i] = answer.refreshed[refresh.image_id]
             group.inserted.add(i)
             group.refreshed[i] = refresh
-            plan = face_rule(ctx, refresh, answer.faces.get(group.photo_keys[i], []))
+            plan = face_rule(
+                ctx, refresh, answer.faces.get(group.photo_keys[i], []), answer.face_vectors
+            )
             if plan is not None:
                 group.faces[i] = plan
         else:

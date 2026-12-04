@@ -21,7 +21,7 @@ from src.services.source_backfill.capture import capture_row
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -118,7 +118,12 @@ def library_photos(group: _Group) -> list[LibraryPhoto]:
     return photos
 
 
-def face_rule(ctx: ImageContext, refresh: Refresh, old: Sequence[PhotoFace]) -> FaceRefresh | None:
+def face_rule(
+    ctx: ImageContext,
+    refresh: Refresh,
+    old: Sequence[PhotoFace],
+    vectors: Mapping[int, Sequence[float]] | None = None,
+) -> FaceRefresh | None:
     """The faces of a refreshed photo against the engine's answer for its new pixels. ``None`` when the engine gave no
     answer about faces (the branch failed or did not run, or the frame carries no library answer): that is not an
     answer of "no faces", so every old face and its vector stays and the ledger row says what happened. A branch that
@@ -135,6 +140,8 @@ def face_rule(ctx: ImageContext, refresh: Refresh, old: Sequence[PhotoFace]) -> 
         ctx.content.sha256,
         Geometry(stored.frame, stored.width, stored.height),
         Geometry(refresh.content.frame, refresh.content.width, refresh.content.height),
+        old_vectors=vectors,
+        new_vectors=library.faces.get('face_embeddings', ()),
     )
 
 

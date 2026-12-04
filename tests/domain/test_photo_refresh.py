@@ -233,8 +233,20 @@ def old_face(
     return pr.OldFace(face_key=key, face_id=uuid.UUID(int=key), box=box, analyser_kind=kind)
 
 
-def new_face(index: int, box: tuple[float, float, float, float]) -> pr.NewFace:
-    return pr.NewFace(index=index, box=box)
+def new_face(
+    index: int, box: tuple[float, float, float, float], vector: tuple[float, ...] | None = None
+) -> pr.NewFace:
+    return pr.NewFace(index=index, box=box, vector=vector)
+
+
+def seen_as(key: int, vector: tuple[float, ...] | None, kind: str = 'face_detector') -> pr.OldFace:
+    """An old face with its embedding, somewhere the crop no longer has."""
+    return pr.OldFace(key, uuid.UUID(int=key), FULL, kind, vector)
+
+
+def toward(cosine: float) -> tuple[float, ...]:
+    """A unit vector at ``cosine`` to ``(1, 0)``."""
+    return (cosine, (1 - cosine * cosine) ** 0.5)
 
 
 def test_iou_exactly_half_matches_and_keeps_the_old_id() -> None:
@@ -294,6 +306,75 @@ def test_geometry_changed_deletes_every_machine_face_and_inserts_every_new_one()
     assert plan.keep == ()
     assert plan.delete_keys == (1, 2)
     assert plan.insert == (0, 1)
+
+
+def test_after_a_crop_a_new_face_with_the_same_embedding_keeps_the_old_face_and_its_claims() -> (
+    None
+):
+    old = [seen_as(1, (1.0, 0.0)), seen_as(2, (0.0, 1.0))]
+    new = [
+        new_face(0, (0.5, 0.5, 0.9, 0.9), (0.0, 1.0)),
+        new_face(1, (0.1, 0.1, 0.3, 0.3), (1.0, 0.0)),
+    ]
+
+    plan = pr.match_faces(old, new, False)
+
+    assert [(k.index, k.face_id) for k in plan.keep] == [
+        (0, uuid.UUID(int=2)),
+        (1, uuid.UUID(int=1)),
+    ]
+    assert (plan.delete_keys, plan.insert) == ((), ()), (
+        'a confirmed face and a rejected one both stay'
+    )
+
+
+def test_the_embedding_bar_is_the_one_that_assigns_a_face_to_a_person() -> None:
+    from src.domain.person_identity import AUTO_COSINE
+
+    old = [seen_as(1, (1.0, 0.0))]
+
+    at = pr.match_faces(old, [new_face(0, FULL, toward(AUTO_COSINE + 1e-6))], False)
+    below = pr.match_faces(old, [new_face(0, FULL, toward(AUTO_COSINE - 0.01))], False)
+
+    assert [k.face_id for k in at.keep] == [uuid.UUID(int=1)]
+    assert below.keep == ()
+    assert (below.delete_keys, below.insert) == ((1,), (0,))
+
+
+def test_after_a_crop_the_best_embedding_goes_first_and_the_match_is_one_to_one() -> None:
+    old = [seen_as(1, (1.0, 0.0))]
+    new = [new_face(0, FULL, toward(0.7)), new_face(1, FULL, toward(0.9))]
+
+    plan = pr.match_faces(old, new, False)
+
+    assert [(k.index, k.face_id) for k in plan.keep] == [(1, uuid.UUID(int=1))], 'the better of two'
+    assert plan.insert == (0,)
+
+
+def test_after_a_crop_a_face_without_an_embedding_is_not_matched() -> None:
+    plan = pr.match_faces([seen_as(1, None)], [new_face(0, FULL, (1.0, 0.0))], False)
+    other = pr.match_faces([seen_as(1, (1.0, 0.0))], [new_face(0, FULL, None)], False)
+
+    assert plan.keep == () == other.keep
+    assert plan.delete_keys == (1,)
+
+
+def test_while_the_geometry_is_kept_the_embedding_is_not_what_matches() -> None:
+    old = [pr.OldFace(1, uuid.UUID(int=1), (0.0, 0.0, 0.2, 0.2), 'face_detector', (1.0, 0.0))]
+    new = [pr.NewFace(0, (0.6, 0.6, 0.9, 0.9), (1.0, 0.0))]
+
+    assert pr.match_faces(old, new, True).keep == (), (
+        'the boxes still fit: they decide, not the vectors'
+    )
+
+
+def test_a_drawn_face_is_never_matched_by_embedding() -> None:
+    old = [seen_as(1, (1.0, 0.0), 'face_drawn')]
+
+    plan = pr.match_faces(old, [new_face(0, FULL, (1.0, 0.0))], False)
+
+    assert plan.keep == ()
+    assert plan.drop_vector_keys == (1,)
 
 
 def test_geometry_changed_drops_the_vectors_of_drawn_faces_but_keeps_them() -> None:
