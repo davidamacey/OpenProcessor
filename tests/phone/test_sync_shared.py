@@ -129,7 +129,7 @@ def test_no_readable_share_is_an_empty_snapshot() -> None:
 def test_a_shown_album_is_a_row_with_the_shares_choices() -> None:
     updated = dt.datetime(2026, 11, 30, 9, 14, 2, tzinfo=dt.UTC)
     line = shared.decide_album(
-        'shared_album.v1',
+        'shared_album.v1:50:0:0',
         _share('coarse', download=False),
         _mark(2),
         _album_row(),
@@ -138,7 +138,7 @@ def test_a_shown_album_is_a_row_with_the_shares_choices() -> None:
         'Ana',
     )
     assert line.type == 'shared_album.v1'
-    assert line.ack == 'shared_album.v1:10:44:0'
+    assert line.ack == 'shared_album.v1:50:0:0'
     data = line.data
     assert (data.share_id, data.album_id, data.name, data.count) == (
         str(SHARE),
@@ -160,7 +160,7 @@ def test_a_shown_album_is_a_row_with_the_shares_choices() -> None:
     ],
 )
 def test_a_gone_hidden_or_unshown_album_is_a_delete_line(mark: Any, row: Any) -> None:
-    line = shared.decide_album('shared_album.v1', _share(), mark, row, 0, None, None)
+    line = shared.decide_album('shared_album.v1:50:0:0', _share(), mark, row, 0, None, None)
     assert line.type == 'shared_album.delete.v1'
     assert line.data.model_dump() == {'share_id': str(SHARE), 'album_id': str(ALBUM_WIRE)}
 
@@ -170,7 +170,7 @@ def test_a_gone_hidden_or_unshown_album_is_a_delete_line(mark: Any, row: Any) ->
 
 def _member(details: str, **change: Any) -> Any:
     return shared.decide_member(
-        'shared_album_member.v1', _share(details), _mark(3, 44, 5), _facts(details, **change)
+        'shared_album_member.v1:50:0:0', _share(details), _mark(3, 44, 5), _facts(details, **change)
     )
 
 
@@ -233,7 +233,7 @@ def test_a_photo_the_share_no_longer_lets_out_is_a_delete_line(change: dict[str,
 
 def test_a_deleted_member_mark_is_a_delete_line_whatever_the_facts_say() -> None:
     line = shared.decide_member(
-        'shared_album_member.v1', _share(), _mark(3, 44, 5, deleted=True), _facts('keep')
+        'shared_album_member.v1:50:0:0', _share(), _mark(3, 44, 5, deleted=True), _facts('keep')
     )
     assert line.type == 'shared_album_member.delete.v1'
 
@@ -253,9 +253,11 @@ def test_an_unreadable_share_turns_every_mark_into_a_delete_line(
 
     monkeypatch.setattr(shared.guard, 'album_binding', lambda *a, **k: _Refused())
     marks = [_mark(2), _mark(3, 44, 5)]
-    albums = asyncio.run(shared.page_lines(9, 'shared_album.v1', marks, {(PROJECT, 44): _share()}))
+    albums = asyncio.run(
+        shared.page_lines(9, 'shared_album.v1', marks, {(PROJECT, 44): _share()}, 50)
+    )
     members = asyncio.run(
-        shared.page_lines(9, 'shared_album_member.v1', marks, {(PROJECT, 44): _share()})
+        shared.page_lines(9, 'shared_album_member.v1', marks, {(PROJECT, 44): _share()}, 50)
     )
     assert [line.type for line in albums] == ['shared_album.delete.v1']
     assert [line.type for line in members] == ['shared_album_member.delete.v1']
@@ -264,13 +266,13 @@ def test_an_unreadable_share_turns_every_mark_into_a_delete_line(
 def test_a_page_keeps_the_marks_of_its_kind_of_readable_albums_in_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def fake(person: int, kind: str, share: Any, marks: list[Any]) -> list[Any]:
+    async def fake(person: int, kind: str, ack: str, share: Any, marks: list[Any]) -> list[Any]:
         return [m.key2 for m in marks]
 
     monkeypatch.setattr(shared, '_share_lines', fake)
     marks = [_mark(3, 44, 9), _mark(2, 44, 0), _mark(3, 50, 1), _mark(3, 44, 2)]
     got: Any = asyncio.run(
-        shared.page_lines(9, 'shared_album_member.v1', marks, {(PROJECT, 44): _share()})
+        shared.page_lines(9, 'shared_album_member.v1', marks, {(PROJECT, 44): _share()}, 50)
     )
     assert got == [9, 2]  # the album mark is another kind; album 50 is not readable
 
@@ -290,7 +292,9 @@ def test_the_stream_sends_the_snapshot_first_pages_by_the_marks_and_acks_the_hor
         asked.append(after)
         return pages[len(asked) - 1]
 
-    async def fake_page_lines(person: int, kind: str, marks: list[Any], readable: Any) -> list[str]:
+    async def fake_page_lines(
+        person: int, kind: str, marks: list[Any], readable: Any, horizon: int
+    ) -> list[str]:
         return [f'{kind}:{m.sync_xid}' for m in marks]
 
     async def fake_readable(person: int) -> dict[Any, Any]:
@@ -321,4 +325,77 @@ def test_the_stream_sends_the_snapshot_first_pages_by_the_marks_and_acks_the_hor
     ]
     assert asked == [(0, 0, 0), (2, 44, 5)]  # the second page starts after the last mark read
     assert got[-1].type == 'sync.complete.v1'
-    assert got[-1].data.acks == ['shared_album_member.v1:50:0:0']
+    fp = shared.fingerprint({(PROJECT, 44): _share()})
+    assert got[-1].data.acks == [f'shared_album_member.v1:50:{fp}:0']
+
+
+# --- backfill: a changed set of shares is read from the beginning ------------------------------------------
+
+
+def _other_share() -> SharedWithPerson:
+    return SharedWithPerson(_share(key=4).share._replace(share_id=uuid.UUID(int=1)), 'viewer')
+
+
+def test_the_fingerprint_names_the_set_whatever_its_order_and_changes_with_it() -> None:
+    one = {(PROJECT, 44): _share()}
+    both = {(PROJECT, 44): _share(), (PROJECT, 45): _other_share()}
+    swapped = {(PROJECT, 45): _other_share(), (PROJECT, 44): _share()}
+    assert shared.fingerprint(both) == shared.fingerprint(swapped)
+    assert shared.fingerprint(one) != shared.fingerprint(both)
+    assert shared.fingerprint({}) > 0
+    assert 0 < shared.fingerprint(both) < 2**63
+
+
+def test_a_device_with_the_same_set_reads_on_from_its_horizon_and_any_other_from_the_start() -> (
+    None
+):
+    fp = shared.fingerprint({(PROJECT, 44): _share()})
+    assert shared.start_after((30, fp, 0), fp) == (30, 0, 0)
+    assert shared.start_after((30, fp, 0), fp + 1) == (
+        0,
+        0,
+        0,
+    )  # a share granted or lost: a backfill
+    assert shared.start_after((0, 0, 0), fp) == (0, 0, 0)  # a new device
+
+
+def test_only_the_final_ack_carries_the_fingerprint_so_a_cut_backfill_is_repeated() -> None:
+    assert shared.line_ack('shared_album.v1', 50) == 'shared_album.v1:50:0:0'
+    assert shared.complete_ack('shared_album.v1', 50, 77) == 'shared_album.v1:50:77:0'
+    done = feed.complete_line(['photo.v1', 'shared_album.v1'], 50, 77)
+    assert done.data.acks == ['photo.v1:50:0:0', 'shared_album.v1:50:77:0']
+
+
+def _stream_starts(
+    monkeypatch: pytest.MonkeyPatch, stored: tuple[int, int, int], readable: Any
+) -> list[tuple[int, int, int]]:
+    asked: list[tuple[int, int, int]] = []
+
+    async def fake_marks(
+        person: int, after: tuple[int, int, int], horizon: int, limit: int
+    ) -> list[Any]:
+        asked.append(after)
+        return []
+
+    async def fake_readable(person: int) -> Any:
+        return readable
+
+    monkeypatch.setattr(credentials, 'shared_marks', fake_marks)
+    monkeypatch.setattr(shared, 'readable_shares', fake_readable)
+    opened = feed.Opened(PROJECT, ('shared_album.v1',), {'shared_album.v1': stored}, 50, None, 2, 9)
+
+    async def collect() -> None:
+        _ = [line async for line in feed.lines(opened)]
+
+    asyncio.run(collect())
+    return asked
+
+
+def test_a_stream_with_a_new_share_backfills_and_one_without_reads_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = {(PROJECT, 44): _share()}
+    after = {**before, (PROJECT, 45): _other_share()}
+    fp = shared.fingerprint(before)
+    assert _stream_starts(monkeypatch, (30, fp, 0), before) == [(30, 0, 0)]
+    assert _stream_starts(monkeypatch, (30, fp, 0), after) == [(0, 0, 0)]

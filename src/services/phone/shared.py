@@ -20,13 +20,22 @@ group, a revoked grant and a disabled person leave no mark the person may read, 
 (:func:`snapshot_line`) is how the phone hears of them: it drops every shared album, member and cached file
 whose ``share_id`` is not in it.
 
-The marks cursor does not see an album that became readable after its marks were written, so a ``share_id``
-the app has no album for is fetched by dropping its checkpoints of the two shared kinds
-(``DELETE {L}/phone/sync/ack``); the next stream then starts from the beginning.
+Backfill. A cursor over marks cannot see an album that became readable after its marks were written (a new
+share, a new grant, a joined group). Immich's sync v2 handles a newly added partner or album as a backfill
+that runs entity by entity, its checkpoint holding the entity's creation id and the last item sent or
+``complete`` (``PartnerAssetBackfillV2`` and ``AlbumAssetBackfillV2``, ``server/src/services/sync.service.ts``,
+https://github.com/immich-app/immich/blob/main/server/src/services/sync.service.ts; the design is in
+https://immich.app/blog/sync-v2). Here the checkpoint of each shared kind is ``(horizon, fingerprint, 0)``,
+where ``fingerprint`` names the set of shares readable when the stream was read (:func:`fingerprint`): when the
+stored one is not today's, the stream reads the marks of every readable share from the beginning and only its
+final line stores the new fingerprint, so an interrupted backfill is repeated, never half counted. Within the
+existing checkpoint table there is no room for one marker per share (that is Immich's per-entity ``createId``),
+so a change of the set backfills the whole set; the lines are upserts, so a repeat changes nothing.
 """
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
@@ -86,6 +95,7 @@ SHARED_KINDS: Final = {
 }
 """Each shared feed kind with its checkpoint position and the kind of mark it reads."""
 SHARES_PAGE: Final = 200
+_MASK: Final = 2**63 - 1
 
 type SharedLine = (
     SharedAlbumLine
@@ -120,6 +130,32 @@ async def readable_shares(person: int) -> Readable:
     return found
 
 
+def fingerprint(readable: Readable) -> int:
+    """A positive 63-bit number that names the set of shares readable now (order does not matter).
+
+    It rides in the second number of the shared kinds' final ack: ``(horizon, fingerprint, 0)``. A stream
+    whose stored fingerprint is not the current one is a backfill (see the module docstring)."""
+    names = ''.join(sorted(str(e.share.share_id) for e in readable.values()))
+    digest = hashlib.blake2b(names.encode(), digest_size=8).digest()
+    return (int.from_bytes(digest) & _MASK) or 1
+
+
+def line_ack(kind: str, horizon: int) -> str:
+    """The ack every shared line carries: the horizon with no fingerprint, so a stream cut short never
+    counts as a finished backfill; only the final line (:func:`complete_ack`) carries the fingerprint."""
+    return acks.format_ack(kind, (horizon, 0, 0))
+
+
+def complete_ack(kind: str, horizon: int, readable_fingerprint: int) -> str:
+    return acks.format_ack(kind, (horizon, readable_fingerprint, 0))
+
+
+def start_after(start: tuple[int, int, int], readable_fingerprint: int) -> tuple[int, int, int]:
+    """Where the marks are read from: after the stored horizon when the stored fingerprint is today's, else
+    from the beginning (a backfill: a share the device has not seen, or one it lost, is read in full)."""
+    return (start[0], 0, 0) if start[1] == readable_fingerprint else (0, 0, 0)
+
+
 def snapshot_line(readable: Readable) -> SharedAlbumSetLine:
     """Sent first: the wire ids of every shared album readable now (no ack: it is a snapshot)."""
     ids = sorted(str(e.share.share_id) for e in readable.values())[:MAX_SHARED_ALBUMS]
@@ -130,7 +166,7 @@ def snapshot_line(readable: Readable) -> SharedAlbumSetLine:
 
 
 def decide_album(
-    kind: str,
+    ack: str,
     share: SharedWithPerson,
     mark: phone_sync.Mark,
     row: library_albums.AlbumRow | None,
@@ -139,7 +175,6 @@ def decide_album(
     shared_by: str | None,
 ) -> SharedAlbumLine | SharedAlbumDeleteLine:
     """An album mark on the wire: the album when it is shown under the share's rule, else a delete line."""
-    ack = acks.format_ack(kind, mark.position)
     share_id = str(share.share.share_id)
     if mark.deleted or row is None or not row.visible:
         return SharedAlbumDeleteLine(
@@ -184,11 +219,10 @@ NOTHING = MemberFacts({}, False, frozenset(), {}, {}, {}, {}, 'none')
 
 
 def decide_member(
-    kind: str, share: SharedWithPerson, mark: phone_sync.Mark, facts: MemberFacts
+    ack: str, share: SharedWithPerson, mark: phone_sync.Mark, facts: MemberFacts
 ) -> SharedAlbumMemberLine | SharedAlbumMemberDeleteLine:
     """A member mark on the wire: the photo with the fields of the share's details choice when the membership
     exists, the album is shown and the photo passes ``where_shared``; else a delete line."""
-    ack = acks.format_ack(kind, mark.position)
     share_id = str(share.share.share_id)
     member = facts.held.get((mark.key1, mark.key2))
     tile = facts.tiles.get(mark.key2)
@@ -237,11 +271,16 @@ def decide_member(
 
 
 async def page_lines(
-    person: int, kind: str, marks: Sequence[phone_sync.SharedMark], readable: Readable
+    person: int,
+    kind: str,
+    marks: Sequence[phone_sync.SharedMark],
+    readable: Readable,
+    horizon: int,
 ) -> list[SharedLine]:
     """The lines of one page of the shared marks for ``kind``, in mark order. A mark of an album that is not
     in ``readable`` (unshared since the snapshot) gives no line: the snapshot already drops it."""
     mark_kind = SHARED_KINDS[kind][1]
+    ack = line_ack(kind, horizon)
     mine = [m for m in marks if m.kind == mark_kind and (m.project_id, m.key1) in readable]
     by_share: dict[tuple[uuid.UUID, int], list[phone_sync.SharedMark]] = defaultdict(list)
     for mark in mine:
@@ -249,14 +288,14 @@ async def page_lines(
     decided: dict[tuple[uuid.UUID, int, int], SharedLine] = {}
     for key, group in by_share.items():
         for mark, line in zip(
-            group, await _share_lines(person, kind, readable[key], group), strict=True
+            group, await _share_lines(person, kind, ack, readable[key], group), strict=True
         ):
             decided[(mark.project_id, mark.key1, mark.key2)] = line
     return [decided[(m.project_id, m.key1, m.key2)] for m in mine]
 
 
 async def _share_lines(
-    person: int, kind: str, share: SharedWithPerson, marks: Sequence[phone_sync.Mark]
+    person: int, kind: str, ack: str, share: SharedWithPerson, marks: Sequence[phone_sync.Mark]
 ) -> list[SharedLine]:
     """One share's marks of one kind, decided against its library bound as the share (the database refuses a
     share that is not live: then every mark is a delete line)."""
@@ -267,19 +306,19 @@ async def _share_lines(
             views.share_read(scope) as session,
         ):
             if is_album:
-                return await _album_lines(session, scope, kind, share, marks)
+                return await _album_lines(session, scope, ack, share, marks)
             facts = await _member_facts(session, scope, share, marks)
     except RequestRejectedError:
         facts = NOTHING
         if is_album:
-            return [decide_album(kind, share, m, None, 0, None, None) for m in marks]
-    return [decide_member(kind, share, m, facts) for m in marks]
+            return [decide_album(ack, share, m, None, 0, None, None) for m in marks]
+    return [decide_member(ack, share, m, facts) for m in marks]
 
 
 async def _album_lines(
     session: AsyncSession,
     scope: guard.ShareScope,
-    kind: str,
+    ack: str,
     share: SharedWithPerson,
     marks: Sequence[phone_sync.Mark],
 ) -> list[SharedLine]:
@@ -294,7 +333,7 @@ async def _album_lines(
     _owner, shared_by = await views.owner_of(session, scope)
     return [
         decide_album(
-            kind,
+            ack,
             share,
             m,
             rows.get(m.key1),
