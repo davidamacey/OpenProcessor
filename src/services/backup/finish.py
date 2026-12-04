@@ -7,7 +7,9 @@ exists, the newest restore can be taken back or its kept library freed; both ref
   database, the restored one is set aside as ``<live>_undone_<stamp>`` and dropped at the executor's step 10 (it is
   a copy of a restore point still in the repository). Before it hands over, the job opens the kept database to
   connections (step 3 of the restore closed it), copies today's backup places into it by name and writes the undo's
-  own row there, which the executor's step 6 closes, exactly as the prepare does for a restore.
+  own row there, which the executor's step 6 closes, and its own job row as finished (the live database's row goes
+  with the restored database the undo drops, and a client polling the job must still find it), in one transaction,
+  exactly as the prepare does for a restore.
 - **Discard** closes the kept database to new connections and drops it ``WITH (FORCE)`` (PostgreSQL 18, DROP
   DATABASE), then records the discard in the live database. The product never drops it on its own.
 """
@@ -29,6 +31,7 @@ from src.db.repos import (
     backup_databases as databases,
     backup_runs as runs_repo,
     backup_targets as targets_repo,
+    jobs as jobs_repo,
 )
 from src.db.session import deployment_tx
 from src.domain import backup_words as words
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.jobs import JobRow
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -77,10 +81,17 @@ class UndoRequest:
     live: str
     stamp: str
     live_targets: tuple[Mapping[str, Any], ...]
+    job: JobRow | None = None
+    """The finish job's own row in the live database, written into the kept database as finished."""
 
     @property
     def undone_db(self) -> str:
         return swap.undone_name(self.live, self.stamp)
+
+
+def undo_result(request: UndoRequest) -> dict[str, Any]:
+    """What the undo job ends with, as the live database and the kept one both record it."""
+    return {'run_id': str(request.run_id), 'status': 'prepared', 'restore_db': request.kept.name}
 
 
 @dataclass(frozen=True)
@@ -151,8 +162,10 @@ class _LiveDeps:
                     detail={},
                     kind=swap.UNDO_KIND,
                 )
-            if not written:
-                raise JobFailedError('restore_failed', words.RESTORE_FAILED)
+                if not written:
+                    raise JobFailedError('restore_failed', words.RESTORE_FAILED)
+                if request.job is not None:
+                    jobs_repo.insert_finished_copy(session, request.job, undo_result(request))
         finally:
             engine.dispose()
 
@@ -224,16 +237,18 @@ async def run_finish_job(ctx: JobContext) -> dict[str, Any]:
         raise JobFailedError('pooler_in_path', words.ERROR_WORDS['pooler_in_path'])
     async with ctx.session() as session:
         live_targets = await targets_repo.list_all(session)
+        job = await session.run_sync(lambda sync: jobs_repo.get(sync, ctx.job_id))
     request = UndoRequest(
         run_id=uuid.UUID(str(ctx.job_id)),
         kept=kept,
         live=settings.name,
         stamp=dt.datetime.now(dt.UTC).strftime(swap.STAMP_FORMAT),
         live_targets=tuple(restore.target_document(t) for t in live_targets),
+        job=job,
     )
     journal = await asyncio.to_thread(undo, request, live.deps())
     logger.info('restore_undo_prepared', run_id=journal.run_id, kept=kept.name)
-    return {'run_id': journal.run_id, 'status': 'prepared', 'restore_db': journal.restore_db}
+    return undo_result(request)
 
 
 # --- the routes -----------------------------------------------------------------------------------------------

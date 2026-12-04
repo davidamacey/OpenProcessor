@@ -2,7 +2,7 @@
 
 C11-6: the backup's own target rows keep their settings (a fresh install's default row must not turn
 ``include_originals`` back off); C11-7: the restore's own job row is committed, so ``GET /jobs/<id>`` finds it after
-the swap.
+the swap; C11-7b (run 4): the undo's own job row the same, into the kept database it swaps back.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from backup.test_restore_prepare import POINT, TARGET
 from fixtures.job_rows import deployment_session, new_job, sql
 
 from src.db.repos import jobs as jobs_repo
-from src.services.backup import restore, swap
+from src.services.backup import finish, restore, swap
 
 
 if TYPE_CHECKING:
@@ -43,6 +43,26 @@ def _request(
     )
 
 
+def _job_row_elsewhere(pg: PgDatabase, kind: str) -> object:
+    """A job row of the live database, which the database the swap brings in never held."""
+    with deployment_session(pg.engine('app')) as session:
+        queued = jobs_repo.insert_queued(
+            session,
+            new_job(
+                None,
+                kind,
+                queue='backup',
+                exclusive_group='backup',
+                params={},
+                max_queue_wait=dt.timedelta(hours=2),
+            ),
+        ).job
+    with deployment_session(pg.engine('app')) as session:
+        row = jobs_repo.get(session, queued.id)
+    sql(pg, 'DELETE FROM jobs WHERE id = %s', queued.id)
+    return row
+
+
 def _seeded(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> tuple[restore.PrepareRequest, str]:
     """The restore database holds the backup's row (originals on); the live install's default row says off."""
     name = f'bk-{uuid.uuid4().hex[:8]}'
@@ -52,22 +72,7 @@ def _seeded(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> tuple[restore.Pr
         "VALUES (%s, 'local', '/backup/local/repository', true)",
         name,
     )
-    with deployment_session(pg.engine('app')) as session:
-        queued = jobs_repo.insert_queued(
-            session,
-            new_job(
-                None,
-                'backup_restore',
-                queue='backup',
-                exclusive_group='backup',
-                params={},
-                max_queue_wait=dt.timedelta(hours=2),
-            ),
-        ).job
-    with deployment_session(pg.engine('app')) as session:
-        row = jobs_repo.get(session, queued.id)
-    # the restored database never held the live database's job row
-    sql(pg, 'DELETE FROM jobs WHERE id = %s', queued.id)
+    row = _job_row_elsewhere(pg, 'backup_restore')
     monkeypatch.setattr(swap, 'super_engine', lambda *_a, **_k: pg.engine('super'))
     return _request(pg, live_name=name, live_id=uuid.uuid4(), job=row), name
 
@@ -93,3 +98,34 @@ def test_the_restores_own_job_row_is_committed_into_the_restore_database(
     deps = restore.LiveDeps(pg.settings, request.target, None)  # type: ignore[arg-type]
     deps.seed(request)
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', request.job.id) == [('completed',)]
+
+
+def test_the_undos_own_job_row_is_committed_into_the_kept_database(
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The finish job's row lives in the restored database, which the undo sets aside and drops; the kept database
+    it swaps back gets the row as finished, in the transaction that writes the undo's run row."""
+    name = f'bk-{uuid.uuid4().hex[:8]}'
+    sql(
+        pg,
+        "INSERT INTO backup_targets (name, kind, repository) VALUES (%s, 'local', '/backup/local/repository')",
+        name,
+    )
+    [(target_id,)] = sql(pg, 'SELECT target_id FROM backup_targets WHERE name = %s', name)
+    row = _job_row_elsewhere(pg, finish.JOB_KIND)
+    monkeypatch.setattr(swap, 'super_engine', lambda *_a, **_k: pg.engine('super'))
+    request = finish.UndoRequest(
+        run_id=row.id,  # type: ignore[attr-defined]
+        kept=finish.Kept(name=pg.settings.name, target_id=target_id),
+        live=pg.settings.name,
+        stamp=STAMP,
+        live_targets=(),
+        job=row,  # type: ignore[arg-type]
+    )
+    finish._LiveDeps(pg.settings).seed_undo(request)
+    assert sql(pg, 'SELECT status, result FROM jobs WHERE id = %s', row.id) == [  # type: ignore[attr-defined]
+        ('completed', finish.undo_result(request))
+    ]
+    assert sql(pg, 'SELECT kind FROM backup_runs WHERE run_id = %s', request.run_id) == [
+        (swap.UNDO_KIND,)
+    ]
