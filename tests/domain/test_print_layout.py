@@ -548,6 +548,22 @@ def test_the_title_and_chapter_pages_carry_their_words() -> None:
     assert cover.slots[0].photo_key == 1
 
 
+def test_a_line_that_repeats_the_title_is_dropped_from_the_title_and_chapter_pages() -> None:
+    photos = _photos(40, seed=6, chapters=(20, 20))
+    opts = pl.BookOptions(
+        title='December 22, 2020', subtitle='December 22, 2020', period='December 22, 2020'
+    )
+    book = pl.layout_book(photos, CAT.profile('office'), A4, opts)
+    assert {t.role: t.text for t in book.pages[0].texts} == {'title': 'December 22, 2020'}
+    same = [dataclasses.replace(p, chapter=pl.Chapter(0, 'June', 'june')) for p in photos]
+    chapter = [
+        p
+        for p in pl.layout_book(same, CAT.profile('office'), A4, _opts()).pages
+        if p.role == 'chapter'
+    ]
+    assert {t.role: t.text for t in chapter[0].texts} == {'chapter': 'June'}
+
+
 def test_the_ladder_side_and_level_of_every_slot_follow_its_pixels_and_inches() -> None:
     book = _book(70, 'lulu_interior', seed=31)
     levels = set()
