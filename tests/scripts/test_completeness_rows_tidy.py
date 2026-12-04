@@ -47,13 +47,11 @@ def colour_world(count: int = 11) -> FakeApi:
         lambda _p: {'colours': [{'name': n, 'label': n, 'swatch': '#000'} for n in NAMES[:count]]},
     )
     api.on(
-        'GET', wire.BUCKETS, lambda p: {'buckets': [{'key': p['colour'][0]}], 'undated_count': 0}
-    )
-    api.on(
         'GET',
-        wire.TIMELINE_PHOTOS,
-        lambda p: {
-            'photos': [{'image_id': f'{p["colour"][0]}-{i}'} for i in range(60)],
+        wire.COLOUR_PHOTOS,
+        lambda _p, colour: {
+            'colour': colour,
+            'photos': [{'image_id': f'{colour}-{i}'} for i in range(60)],
             'next_cursor': None,
         },
     )

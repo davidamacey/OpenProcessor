@@ -45,8 +45,9 @@ def row_colour(run: Run, bars: Mapping[str, Bar]) -> list[dict[str, Any]]:
     served = [c['name'] for c in run.api.get(wire.COLOURS)['colours']]
     if len(served) != EXPECTED_COLOURS:
         refuse(f'the library serves {len(served)} colours; the gate names {EXPECTED_COLOURS}')
+    # The gate reads each colour's ranked list (strongest first), the list Search shows for one colour.
     sheet = {
-        name: wire.first_filtered(run.api, {'colour': [name]}, COLOUR_SHEET_PHOTOS)
+        name: wire.first_ids(run.api, wire.COLOUR_PHOTOS.format(colour=name), COLOUR_SHEET_PHOTOS)
         for name in served
     }
     path = run.work.write(

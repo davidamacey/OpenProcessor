@@ -44,6 +44,9 @@ UNDO = '/library/operations/{key}/undo'
 FOLDERS = '/library/folders'  # Folders (folders[FolderNode: name, path, count, has_children])
 SEARCH_SAVE = '/library/search/save'  # SearchSaveRequest (title, q, filter) -> SmartAlbum
 COLOURS = '/library/colours'  # ColourChoices (colours[name, label, swatch]); the chapter does not fix the path
+COLOUR_PHOTOS = (
+    '/library/colours/{colour}/photos'  # ColourPhotos: one colour's photos, strongest first
+)
 CLEANUP = (
     '/library/cleanup'  # Cleanup (categories[kind, count, bytes, bytes_freed, bytes_moved, filter])
 )
