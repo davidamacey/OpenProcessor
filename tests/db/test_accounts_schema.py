@@ -30,6 +30,7 @@ TABLES = (
     'users', 'user_sessions', 'api_keys', 'passkeys', 'auth_flows', 'project_members',
     'user_source_roots', 'audit_events',
 )  # fmt: skip
+_DATA_RIGHTS = ('SELECT', 'INSERT', 'UPDATE', 'DELETE')
 PREVIOUS_HEAD = '0035_prints_books'
 ACCOUNTS = '0036_accounts'
 HEAD = '0049_library_scan_queue'  # chapters 14, 15 and 16 chain after 0036
@@ -89,7 +90,9 @@ def test_every_table_forces_row_level_security(super_conn) -> None:
 def test_the_application_role_has_data_rights_on_every_table_and_no_ddl(pg, super_conn) -> None:
     app = pg.settings.app_user
     for table in TABLES:
-        for right in ('SELECT', 'INSERT', 'UPDATE', 'DELETE'):
+        # the audit log is append only for the application role: no UPDATE or DELETE right at all
+        rights = ('SELECT', 'INSERT') if table == 'audit_events' else _DATA_RIGHTS
+        for right in rights:
             assert super_conn.execute(
                 'SELECT has_table_privilege(%s, %s, %s)', (app, table, right)
             ).fetchone() == (True,), (table, right)
@@ -581,18 +584,34 @@ def test_the_owner_role_cannot_change_or_delete_an_audit_row_the_trigger_refuses
             owner.execute('DELETE FROM audit_events WHERE event_key = %s', (key,))
 
 
-def test_the_application_role_changes_and_deletes_no_audit_row(pg, world) -> None:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        (key,) = _audit_rows(conn, (500,))
+def test_the_application_role_changes_and_deletes_no_audit_row(pg, world, super_conn) -> None:
+    """Refused outright (no right), not a silent zero rows; appending and reading still work."""
+    app_role = pg.settings.app_user
+    (key,) = _audit_rows(super_conn, (500,))
+    for right in ('UPDATE', 'DELETE', 'TRUNCATE'):
+        assert super_conn.execute(
+            'SELECT has_table_privilege(%s, %s, %s)', (app_role, 'audit_events', right)
+        ).fetchone() == (False,), right
+    refused = (
+        "UPDATE audit_events SET outcome = 'failed' WHERE event_key = %s",
+        'DELETE FROM audit_events WHERE event_key = %s',
+    )
+    for statement in refused:
+        # the privilege check comes before row security, so the statement is refused, not a silent zero rows
+        with _bound(pg, 'deployment', None, 'system', None) as app:
+            app.execute("SELECT set_config('op.audit_prune', 'on', true)")  # forged
+            with pytest.raises(errors.InsufficientPrivilege):
+                app.execute(statement, (key,))
+    with (
+        pytest.raises(errors.InsufficientPrivilege),
+        _bound(pg, 'deployment', None, 'system', None) as app,
+    ):
+        app.execute('TRUNCATE audit_events')
     with _bound(pg, 'deployment', None, 'system', None) as app:
-        app.execute("SELECT set_config('op.audit_prune', 'on', true)")  # forged
-        assert (
-            app.execute(
-                "UPDATE audit_events SET outcome = 'failed' WHERE event_key = %s", (key,)
-            ).rowcount
-            == 0
-        )
-        assert app.execute('DELETE FROM audit_events WHERE event_key = %s', (key,)).rowcount == 0
+        assert app.execute(
+            'INSERT INTO audit_events (kind, outcome) VALUES (%s, %s) RETURNING event_key',
+            ('sign_in', 'ok'),
+        ).fetchone()
         assert app.execute(
             'SELECT count(*) FROM audit_events WHERE event_key = %s', (key,)
         ).fetchone() == (1,)

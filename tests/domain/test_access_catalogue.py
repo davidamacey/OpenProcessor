@@ -140,7 +140,8 @@ def test_every_rate_limit_string_parses_with_the_limits_library(name: str) -> No
 def test_the_rate_limits_are_the_interface_strings() -> None:
     assert access.RATE_LIMITS == {
         'sign_in_account': '5/minute;20/hour',
-        'sign_in_address': '30/minute',
+        'sign_in_failed_address': '30/minute',
+        'sign_in_requests': '300/minute',
         'setup_link_address': '10/minute',
         'passkey_verify_address': '30/minute',
         'step_up_person': '5/minute',

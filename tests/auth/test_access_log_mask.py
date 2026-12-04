@@ -33,6 +33,8 @@ def _logged(path: str, caplog: pytest.LogCaptureFixture) -> str:
         f'/curation/auth/setup/{TOKEN}/password',
         f'/curation/auth/setup/{TOKEN}/passkey/options',
         f'/curation/auth/setup/{TOKEN}?next=/x',
+        f'/setup/{TOKEN}',
+        f'/curation/notifications/unsubscribe/{TOKEN}',
     ],
 )
 def test_the_token_segment_is_masked_and_the_rest_of_the_line_is_kept(
@@ -40,7 +42,7 @@ def test_the_token_segment_is_masked_and_the_rest_of_the_line_is_kept(
 ) -> None:
     line = _logged(path, caplog)
     assert TOKEN not in line
-    assert '/curation/auth/setup/***' in line
+    assert '/***' in line
     assert 'POST' in line
     assert '200' in line
     assert '172.20.0.5:5000' in line

@@ -54,7 +54,9 @@ async def sign_in_with_password(email: str, password: str, context: audit.AuditC
     if not account_settings().password_sign_in:
         raise AccountRefusalError(401, 'login_failed')
     account = rate_limits.account_key(wanted)
-    await rate_limits.count('sign_in_address', rate_limits.address_key(context.ip), context=context)
+    address = rate_limits.address_key(context.ip)
+    await rate_limits.count('sign_in_requests', address, context=context)
+    await rate_limits.ensure_room('sign_in_failed_address', address, context=context)
     await rate_limits.ensure_room('sign_in_account', account, context=context)
     async with credential_tx('sign-in lookup') as session:
         user = await accounts.user_by_email(session, wanted)
@@ -63,6 +65,7 @@ async def sign_in_with_password(email: str, password: str, context: audit.AuditC
     ok, rehash = await passwords.verify_password(stored, password)
     if not ok or user is None:
         await rate_limits.record_failure('sign_in_account', account)
+        await rate_limits.record_failure('sign_in_failed_address', address)
         await _record_failed(context, user, 'login_failed')
         raise AccountRefusalError(401, 'login_failed')
     if user.require_passkey and passkeys:

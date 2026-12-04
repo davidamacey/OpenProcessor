@@ -231,7 +231,12 @@ MAX_PAGE: Final = 200
 
 RATE_LIMIT_KEY_PREFIX: Final = 'op:rl:'
 SIGN_IN_PER_ACCOUNT: Final = '5/minute;20/hour'
-SIGN_IN_PER_ADDRESS: Final = '30/minute'
+SIGN_IN_FAILED_PER_ADDRESS: Final = '30/minute'
+"""Failed sign-ins from one address; a correct sign-in is not counted (OWASP Authentication Cheat Sheet: the
+counter is about failures, and the account's own counter is the lockout)."""
+SIGN_IN_REQUESTS_PER_ADDRESS: Final = '300/minute'
+"""Every sign-in request from one address, correct or not: a flood cap far above any household or office,
+not a lockout (Credential Stuffing Prevention Cheat Sheet: an address block is never the main defence)."""
 SETUP_LINK_PER_ADDRESS: Final = '10/minute'
 PASSKEY_VERIFY_PER_ADDRESS: Final = '30/minute'
 STEP_UP_PER_PERSON: Final = '5/minute'
@@ -259,7 +264,8 @@ DEVICE_CODE_WRONG_PER_CODE: Final = '10/15 minutes'
 
 RATE_LIMITS: Final[dict[str, str]] = {
     'sign_in_account': SIGN_IN_PER_ACCOUNT,
-    'sign_in_address': SIGN_IN_PER_ADDRESS,
+    'sign_in_failed_address': SIGN_IN_FAILED_PER_ADDRESS,
+    'sign_in_requests': SIGN_IN_REQUESTS_PER_ADDRESS,
     'setup_link_address': SETUP_LINK_PER_ADDRESS,
     'passkey_verify_address': PASSKEY_VERIFY_PER_ADDRESS,
     'step_up_person': STEP_UP_PER_PERSON,

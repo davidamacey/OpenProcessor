@@ -27,7 +27,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Final, Literal, cast
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import iter_route_contexts
 from sqlalchemy.exc import SQLAlchemyError
@@ -49,6 +49,8 @@ from src.services.accounts import (
     rate_limits,
     sessions,
 )
+from src.services.projects import membership
+from src.services.projects.registry import get_project_registry
 from src.services.sharing import link_sessions, refusals
 
 
@@ -378,6 +380,24 @@ def _authorize(
         raise AccountRefusalError(403, 'scope_missing')
 
 
+async def _refusal_after_membership(
+    request: Request, principal: Principal | None, refusal: AccountRefusalError
+) -> AccountRefusalError | HTTPException:
+    """The refusal a route's class or scope earned, unless the route names a project the caller may not
+    reach: then the one 404 ``project_not_found`` every project route answers, so no scope refusal tells
+    that the project exists. Runs once the database actor is bound (membership is read as that person)."""
+    slug = request.path_params.get('project')
+    if slug is None or principal is None:
+        return refusal
+    record = await get_project_registry().lookup(str(slug))
+    if record is None or not await membership.may_reach(record, key_project=principal.project_id):
+        return HTTPException(
+            status_code=404,
+            detail=error_body('project_not_found', f"no project named '{slug}'", project=str(slug)),
+        )
+    return refusal
+
+
 @contextmanager
 def _database_actor(principal: Principal | None) -> Iterator[None]:
     """The person (or, for a service key, the system) every transaction of this request acts as."""
@@ -420,6 +440,7 @@ async def authenticate(request: Request) -> AsyncIterator[None]:
         raise AccountRefusalError(400, 'two_credentials')
     public_post = csrf.is_public_auth_post(klass, request.method, template)
     principal: Principal | None = None
+    refusal: AccountRefusalError | None = None
     if token is None and authorization is None:
         _check_csrf(request, has_cookie=False, public_auth_post=public_post)
         if klass != 'public':
@@ -437,9 +458,14 @@ async def authenticate(request: Request) -> AsyncIterator[None]:
                 raise
         _check_csrf(request, has_cookie=token is not None, public_auth_post=public_post)
         if principal is not None and klass != 'public':
-            _authorize(request, principal, klass, request.method, template)
+            try:
+                _authorize(request, principal, klass, request.method, template)
+            except AccountRefusalError as refused:
+                refusal = refused
     request.state.principal = principal
     with _database_actor(principal), locked_access.bound(request.state.session_record):
+        if refusal is not None:
+            raise await _refusal_after_membership(request, principal, refusal)
         yield
 
 

@@ -132,24 +132,29 @@ class StripQueryString(logging.Filter):
 
 
 class MaskSetupToken(logging.Filter):
-    """Mask the token of a setup link in the request line of uvicorn's access log.
+    """Mask a secret path segment in the request line of uvicorn's access log.
 
-    ``/curation/auth/setup/<token>`` and its sub-paths carry a one-time secret in the path; anyone who
-    reads the log would hold a way into an account until it is used or expires (chapter 13 finding F6).
+    ``/curation/auth/setup/<token>`` (and its sub-paths), the page ``/setup/<token>`` and the email
+    unsubscribe link ``/curation/notifications/unsubscribe/<token>`` carry a one-time secret in the
+    path; anyone who reads the log would hold a way into an account until it is used or expires
+    (chapter 13 finding F6; OWASP Logging Cheat Sheet, "Data to exclude": access tokens and other
+    secrets are not logged). The Rust front (``native/op_api/src/middleware/log_path.rs``) and the
+    nginx log (``frontend/nginx.conf``) mask the same segments.
     Same hook as :class:`StripQueryString`: the filter changes the record's arguments.
     """
 
     PATH_ARG = 2
-    TOKEN = re.compile(r'(/auth/setup/)[^/?#\s]+')
+    TOKEN = re.compile(r'(/(?:setup|unsubscribe)/)[^/?#\s]+')
     MASK = '***'
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args
         if isinstance(args, tuple) and len(args) > self.PATH_ARG:
             path = args[self.PATH_ARG]
-            if isinstance(path, str) and '/auth/setup/' in path:
+            if isinstance(path, str):
                 masked = self.TOKEN.sub(rf'\1{self.MASK}', path)
-                record.args = (*args[: self.PATH_ARG], masked, *args[self.PATH_ARG + 1 :])
+                if masked != path:
+                    record.args = (*args[: self.PATH_ARG], masked, *args[self.PATH_ARG + 1 :])
         return True
 
 

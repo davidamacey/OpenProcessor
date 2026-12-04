@@ -1,7 +1,8 @@
 //! The layers every request passes, in this order from the outside in:
 //!
 //! 1. [`request_id::assign`]: the id of the request, on the request and on the response.
-//! 2. tower-http's `TraceLayer`: one JSON log line per request with its `request_id`.
+//! 2. tower-http's `TraceLayer`: one JSON log line per request with its `request_id`; the path in
+//!    it has a secret segment (a setup or unsubscribe token) masked ([`log_path`]).
 //! 3. [`crate::cors::on_front_answers`]: CORS headers on the answers the front builds itself
 //!    (the 503s, 502, 400 and the 500 below), so a browser on another origin can read them.
 //! 4. `catch_panic`: a panic in a handler answers 500 with the Python 500 body, request id
@@ -21,6 +22,7 @@
 //! Pages: <https://docs.rs/tower-http/0.7.1/tower_http/>, <https://docs.rs/tower/0.5.3/tower/>,
 //! <https://docs.rs/axum/0.8.9/axum/middleware/index.html> (the order of `Router::layer`).
 
+pub mod log_path;
 pub mod maintenance;
 pub mod record;
 pub mod request_id;
@@ -63,7 +65,7 @@ pub fn common(router: Router, origins: &AllowedOrigins) -> Router {
                             "request",
                             request_id = request_id::of(request).unwrap_or("-"),
                             method = %request.method(),
-                            path = request.uri().path(),
+                            path = %log_path::masked(request.uri().path()),
                         )
                     })
                     .on_response(DefaultOnResponse::new().level(Level::INFO)),
@@ -157,5 +159,76 @@ async fn catch_panic(request: Request, next: axum::middleware::Next) -> Response
             }
             .into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    use axum::routing::get;
+    use tower::ServiceExt;
+    use tracing_subscriber::fmt::MakeWriter;
+
+    use super::*;
+    use op_config::Env;
+
+    const TOKEN: &str = "k3Jx9_aBcD-eFgHiJkLmNoPqRsTuVwXyZ0123456789";
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Captured {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> MakeWriter<'a> for Captured {
+        type Writer = Self;
+
+        fn make_writer(&'a self) -> Self {
+            self.clone()
+        }
+    }
+
+    /// The log of one request through [`common`] to `uri`.
+    async fn logged(uri: &str) -> String {
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(captured.clone())
+            .with_ansi(false)
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let router = Router::new().route("/{*rest}", get(|| async { "ok" }));
+        let origins = AllowedOrigins::from_env(&Env::from_pairs([("OP_PUBLIC_URL", "")])).unwrap();
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        common(router, &origins).oneshot(request).await.unwrap();
+        String::from_utf8(captured.0.lock().unwrap().clone()).unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_access_log_never_holds_the_token_of_a_setup_link() {
+        for uri in [
+            format!("/setup/{TOKEN}"),
+            format!("/curation/auth/setup/{TOKEN}/password"),
+            format!("/curation/notifications/unsubscribe/{TOKEN}"),
+        ] {
+            let log = logged(&uri).await;
+            assert!(!log.contains(TOKEN), "{uri}: {log}");
+            assert!(log.contains("/***"), "{uri}: {log}");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn the_access_log_keeps_the_path_of_any_other_request() {
+        let log = logged("/curation/auth/status").await;
+        assert!(log.contains("/curation/auth/status"), "{log}");
     }
 }
