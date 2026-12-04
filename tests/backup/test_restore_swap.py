@@ -1,9 +1,9 @@
 """The restore's executor: the swap of databases driven by the journal.
 
 Offline: a fake cluster plays ``pg_database`` (a rename onto an existing name or of a database with sessions is
-refused, as PostgreSQL refuses it) and every other step; the real maintenance file is written in a temporary
-folder. A crash (an exception nothing catches, like a killed worker) is simulated after every statement of a whole
-run, then the executor runs again. Against PostgreSQL (``-m db``, pending the wave run): the cluster statements.
+refused, as PostgreSQL refuses it; the swap's renames commit together or not at all, as one transaction does) and
+every other step; the real maintenance file is written in a temporary folder. A crash (an exception nothing
+catches, like a killed worker) is simulated after every statement of a whole run, then the executor runs again. Against PostgreSQL (``-m db``, pending the wave run): the cluster statements.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ class World:
     kept: list[KeptFacts] = field(default_factory=list)
     fail: dict[str, int] = field(default_factory=dict)
     sessions_stay: bool = False
+    session_comes_back: str | None = None
+    """A session opens on this database between the sessions' end and the swap (once)."""
     clock: float = 0.0
     slept: float = 0.0
     snapshots: list[dict[str, bool]] = field(default_factory=list)
@@ -112,18 +114,26 @@ class FakeCluster:
         self.w.tick('terminate')
         return self.w.sessions.get(name, 0)
 
-    def rename(self, old: str, new: str) -> None:
-        self.w.failing('rename')
-        if old not in self.w.dbs:
-            raise _refused(f'database "{old}" does not exist')
-        if new in self.w.dbs:
-            raise _refused(f'database "{new}" already exists')
-        if self.w.sessions.get(old, 0):
-            raise _refused(f'database "{old}" is being accessed by other users')
-        self.w.dbs[new] = self.w.dbs.pop(old)
-        self.w.sessions[new] = self.w.sessions.pop(old, 0)
-        self.w.renames.append((old, new))
-        self.w.tick('rename')
+    def swap(self, renames: Sequence[tuple[str, str]], opened: str) -> None:
+        """One transaction: every statement is checked on a copy, the copy replaces the cluster at the commit."""
+        self.w.failing('swap')
+        if self.w.session_comes_back is not None:
+            self.w.sessions[self.w.session_comes_back] = 1
+            self.w.session_comes_back = None
+        dbs, sessions = dict(self.w.dbs), dict(self.w.sessions)
+        for old, new in renames:
+            if old not in dbs:
+                raise _refused(f'database "{old}" does not exist')
+            if new in dbs:
+                raise _refused(f'database "{new}" already exists')
+            if sessions.get(old, 0):
+                raise _refused(f'database "{old}" is being accessed by other users')
+            dbs[new] = dbs.pop(old)
+            sessions[new] = sessions.pop(old, 0)
+        dbs[opened] = True
+        self.w.dbs, self.w.sessions = dbs, sessions
+        self.w.renames.extend(renames)
+        self.w.tick('swap')
 
     def drop(self, name: str) -> None:
         self.w.dbs.pop(name, None)
@@ -305,7 +315,7 @@ def test_a_crash_after_any_statement_then_a_second_run_ends_like_an_uninterrupte
 
 
 @pytest.mark.parametrize('crash_at', CRASH_POINTS)
-def test_at_every_point_one_live_database_at_most_and_none_only_between_the_renames(
+def test_at_every_point_exactly_one_database_carries_the_live_name(
     world: World, state_file: Path, crash_at: int, whole_run_count: int
 ) -> None:
     if crash_at > whole_run_count:
@@ -317,9 +327,7 @@ def test_at_every_point_one_live_database_at_most_and_none_only_between_the_rena
     world.crash_at = None
     swap.run(_deps(world))
     for seen in world.snapshots:
-        if LIVE not in seen:
-            assert BEFORE in seen, seen
-            assert RESTORE in seen, seen
+        assert LIVE in seen, seen
     assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
 
 
@@ -365,7 +373,7 @@ def test_a_failed_step_after_the_renames_is_tried_again_and_never_runs_backwards
     world: World, state_file: Path
 ) -> None:
     _prepared(state_file)
-    world.fail['rename'] = 1
+    world.fail['swap'] = 1
     world.fail['reconcile'] = swap.FORWARD_TRIES - 1
     assert swap.run(_deps(world)) == 'done'
     assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
@@ -469,6 +477,107 @@ def test_the_start_of_a_restore_is_read_from_its_stamp() -> None:
     assert (started.year, started.hour, started.tzinfo is not None) == (2026, 3, True)
 
 
+# --- what a kill leaves at each journal step, and the next executor (C11-9, ch11 run 5) ----------------------
+
+SWAPPED = {LIVE: True, BEFORE: False}
+NOT_SWAPPED = {LIVE: True, RESTORE: True}
+KILL_STATES: dict[str, tuple[int, dict[str, bool]]] = {
+    'step 0, prepared': (0, NOT_SWAPPED),
+    'step 1, offline': (swap.STEP_OFFLINE, NOT_SWAPPED),
+    'step 2, work stopped': (swap.STEP_QUIESCE, NOT_SWAPPED),
+    'step 3, live closed': (swap.STEP_CLOSE, {LIVE: False, RESTORE: True}),
+    'inside step 4, both closed, no commit': (swap.STEP_CLOSE, {LIVE: False, RESTORE: False}),
+    'inside step 4, committed, journal still 3': (swap.STEP_CLOSE, SWAPPED),
+    'step 4, swapped': (swap.STEP_SET_ASIDE, SWAPPED),
+    'step 5, checked': (swap.STEP_SWITCH, SWAPPED),
+    'step 6, settled': (swap.STEP_SETTLE, SWAPPED),
+    'step 7, read only': (swap.STEP_READ_ONLY, SWAPPED),
+    'step 8, reconciled': (swap.STEP_RECONCILE, SWAPPED),
+    'step 9, files back': (swap.STEP_FILES, SWAPPED),
+}
+
+
+def _journal_at(state_file: Path, step: int) -> None:
+    journal = _prepared(state_file)
+    if step:
+        level = 'read_only' if step >= swap.STEP_READ_ONLY else 'offline'
+        writer.advance(step, level, journal.model_copy(update={'step': step}))
+
+
+@pytest.mark.parametrize('state', KILL_STATES, ids=list(KILL_STATES))
+def test_a_kill_at_each_journal_step_is_finished_by_the_next_executor_with_the_live_name_never_gone(
+    world: World, state_file: Path, state: str
+) -> None:
+    step, dbs = KILL_STATES[state]
+    world.dbs = dict(dbs)
+    world.sessions = {name: (4 if allow and name == LIVE else 0) for name, allow in dbs.items()}
+    _journal_at(state_file, step)
+    assert swap.run(_deps(world)) == 'done'
+    assert world.dbs == SWAPPED
+    assert not state_file.exists()
+    assert world.calls.get('settle', 0) == int(step < swap.STEP_SETTLE)
+    assert world.calls['health'] == 1
+    assert world.renames == ([(LIVE, BEFORE), (RESTORE, LIVE)] if RESTORE in dbs else [])
+    for seen in world.snapshots:
+        assert LIVE in seen, seen
+
+
+@pytest.mark.parametrize('step', [swap.STEP_CLOSE, swap.STEP_SET_ASIDE])
+def test_the_two_transaction_state_of_an_older_executor_is_finished_forward(
+    world: World, state_file: Path, step: int
+) -> None:
+    """{before, restore, no live}: an executor that renamed in two transactions was killed between them."""
+    world.dbs = {BEFORE: False, RESTORE: True}
+    world.sessions = {BEFORE: 0, RESTORE: 2}
+    _journal_at(state_file, step)
+    assert swap.run(_deps(world)) == 'done'
+    assert world.dbs == SWAPPED
+    assert world.renames == [(RESTORE, LIVE)]
+    assert not state_file.exists()
+
+
+def test_a_swap_transaction_that_fails_changes_no_name_and_the_step_is_tried_again(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.fail['swap'] = 1
+    assert swap.run(_deps(world)) == 'done'
+    assert world.calls['swap'] == 1
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+    assert world.dbs == SWAPPED
+    for seen in world.snapshots:
+        assert LIVE in seen, seen
+
+
+def test_a_session_that_comes_back_before_the_commit_rolls_the_swap_back_and_the_retry_ends_it(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.session_comes_back = RESTORE
+    assert swap.run(_deps(world)) == 'done'
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+    assert world.dbs == SWAPPED
+    for seen in world.snapshots:
+        assert LIVE in seen, seen
+
+
+def test_a_swap_that_fails_every_try_keeps_both_names_and_the_next_executor_ends_it(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file)
+    world.fail['swap'] = swap.FORWARD_TRIES
+    with pytest.raises(swap.SwapStoppedError, match='restore stopped at step 4'):
+        swap.run(_deps(world))
+    assert world.dbs == {LIVE: False, RESTORE: False}
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.journal is not None
+    assert held.journal.step == swap.STEP_CLOSE
+    assert swap.run(_deps(world)) == 'done'
+    assert world.dbs == SWAPPED
+    assert world.renames == [(LIVE, BEFORE), (RESTORE, LIVE)]
+
+
 # --- the cluster statements against PostgreSQL (pending the wave run) -------------------------------------
 
 
@@ -488,23 +597,47 @@ def scratch_databases(pg_env: PgDatabase) -> Iterator[tuple[swap.PgCluster, str,
 
 
 @pytest.mark.db
-def test_the_server_refuses_a_rename_while_a_session_is_connected(
+def test_the_server_refuses_a_swap_while_a_session_is_connected_and_renames_nothing(
     pg_env: PgDatabase, scratch_databases: tuple[swap.PgCluster, str, str]
 ) -> None:
     cluster, first, second = scratch_databases
     with psycopg.connect(pg_env.server.conninfo(first)):
         with pytest.raises(OperationalError, match='being accessed by other users'):
-            cluster.rename(first, second)
+            cluster.swap([(first, second)], opened=second)
+        assert cluster.databases([first, second]) == {first: True}
         cluster.set_allow_connections(first, allow=False)
         assert cluster.terminate_sessions(first) == 0
-    cluster.rename(first, second)
-    assert cluster.databases([first, second]) == {second: False}
-    with pytest.raises(psycopg.OperationalError):
-        psycopg.connect(pg_env.server.conninfo(second)).close()
-    cluster.set_allow_connections(second, allow=True)
+    cluster.swap([(first, second)], opened=second)
+    assert cluster.databases([first, second]) == {second: True}
+    psycopg.connect(pg_env.server.conninfo(second)).close()
     assert cluster.size_bytes(second) > 0
     cluster.drop(second)
     assert cluster.databases([second]) == {}
+
+
+@pytest.mark.db
+def test_both_renames_of_a_swap_commit_together_or_not_at_all(
+    pg_env: PgDatabase, scratch_databases: tuple[swap.PgCluster, str, str]
+) -> None:
+    """A database rename runs inside a transaction block (PostgreSQL 18 refuses only SET TABLESPACE there): the
+    first rename is taken back when the second one fails."""
+    cluster, first, second = scratch_databases
+    third = f'{second}_x'
+    with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE {second}')
+    try:
+        with (
+            psycopg.connect(pg_env.server.conninfo(second)),
+            pytest.raises(OperationalError, match='being accessed by other users'),
+        ):
+            cluster.swap([(first, third), (second, first)], opened=first)
+        assert cluster.databases([first, second, third]) == {first: True, second: True}
+        cluster.set_allow_connections(first, allow=False)
+        cluster.swap([(first, third), (second, first)], opened=first)
+        assert cluster.databases([first, second, third]) == {first: True, third: False}
+    finally:
+        with psycopg.connect(pg_env.server.conninfo(), autocommit=True) as conn:
+            conn.execute(f'DROP DATABASE IF EXISTS {third} WITH (FORCE)')
 
 
 @pytest.mark.db
@@ -602,6 +735,8 @@ def test_an_undo_crashed_anywhere_ends_the_same_when_run_again(
             swap.run(_deps(w))
     assert w.dbs == {LIVE: True}
     assert not state_file.exists()
+    for seen in w.snapshots:
+        assert LIVE in seen, seen
 
 
 def test_an_undo_taken_back_before_the_renames_keeps_the_kept_library(state_file: Path) -> None:
